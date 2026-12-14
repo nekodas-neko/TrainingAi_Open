@@ -92,6 +92,15 @@ export const changeLabels: Record<string, string> = {
   restrictions: 'Dietary restrictions',
   'plan-link': 'Planned meal link',
   'meal-status': 'Meal skipped',
+  // Health and Home queues (#4720).
+  body_metrics: 'Weight, steps or water',
+  manual_sleep: 'Sleep entry',
+  manual_bedtime: 'Bedtime',
+  partial_night: 'Partial night',
+  mood_logs: 'Readiness answer',
+  preferences: 'Home preference',
+  rest: 'Rest day',
+  'goal-review': 'Goal review',
 };
 
 // One set-aside change as Sync health lists it. `list` names the queue that holds it.

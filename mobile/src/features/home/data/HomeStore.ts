@@ -3,8 +3,18 @@ import { MoodFieldsSchema, type MoodFields } from '@trainingai/shared/validation
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
-import { UploadRejected, isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
+import { isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import {
+  ChangeRefused,
+  countRefusal,
+  deadLettered,
+  failedItem,
+  rejectionSchema,
+  type FailedItem,
+  type RetryState,
+} from '../../../core/sync/set-aside.ts';
+import { nextToSend, refusalBefore } from '../../../core/sync/send-order.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { dropSharedRead, sharedGet } from '../../../core/sync/SharedRead.ts';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
@@ -15,19 +25,33 @@ const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isCalendarDate);
+// The server's refusals of a queued change (#4720): counted with a back-off, then set aside at
+// MAX_MUTATION_ATTEMPTS. The change stays queued and shown until Retry or Discard in Sync health.
+const refused = { rejected: rejectionSchema.optional() };
 const operationSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('mood'),
     id: z.uuid(),
     date: dateSchema,
     payload: MoodFieldsSchema,
-    /** Server refusals of this push so far; set aside once they reach MAX_MUTATION_ATTEMPTS. */
+    /** A count kept by a build before `rejected`; read as the refusals so far (refusalBefore). */
     attempts: z.number().int().positive().optional(),
+    ...refused,
   }),
-  z.object({ kind: z.literal('preferences'), id: z.uuid(), payload: preferencesSchema }),
-  z.object({ kind: z.literal('rest'), id: z.uuid(), date: dateSchema, resting: z.boolean() }),
-  z.object({ kind: z.literal('goal-review'), id: z.uuid() }),
+  z.object({ kind: z.literal('preferences'), id: z.uuid(), payload: preferencesSchema, ...refused }),
+  z.object({
+    kind: z.literal('rest'),
+    id: z.uuid(),
+    date: dateSchema,
+    resting: z.boolean(),
+    ...refused,
+  }),
+  z.object({ kind: z.literal('goal-review'), id: z.uuid(), ...refused }),
 ]);
+// Changes about the same thing stay in order when one is held back; the rest go ahead.
+const sameSubject = (earlier: Operation, later: Operation) =>
+  earlier.kind === later.kind &&
+  (!('date' in earlier) || !('date' in later) || earlier.date === later.date);
 const diskSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -390,6 +414,70 @@ export class HomeStore {
     void work.finally(() => this.requests.delete(key));
     return work;
   }
+  // Sync health: the changes set aside, and Retry / Discard for one of them.
+  failed(): FailedItem[] {
+    return this.current.operations
+      .filter((op) => deadLettered(op))
+      .map((op) =>
+        failedItem(
+          'home',
+          op.id,
+          op.kind === 'mood' ? 'mood_logs' : op.kind,
+          'date' in op ? op.date : '',
+          op.rejected!,
+        ),
+      );
+  }
+  retryState(id: string): RetryState {
+    const op = this.current.operations.find((x) => x.id === id);
+    return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
+  }
+  async retryRejected(id: string) {
+    await this.write((state) => ({
+      operations: state.operations.map((op) =>
+        op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
+      ),
+    }));
+    await this.sync();
+  }
+  // Discard: the change leaves the queue and the value this phone held for it goes, so the
+  // server's copy shows again on the next read.
+  async discardRejected(id: string) {
+    const op = this.current.operations.find((x) => x.id === id && deadLettered(x));
+    if (!op) {
+      return;
+    }
+    this.revision++;
+    await this.write((state) => {
+      const { [op.kind === 'mood' && 'date' in op ? op.date : '']: _mood, ...moods } = state.moods;
+      const { [op.kind === 'rest' ? op.date : '']: _rest, ...restDays } = state.restDays;
+      return {
+        operations: state.operations.filter((x) => x.id !== id),
+        ...(op.kind === 'mood' && state.moods[op.date]?.id === op.id ? { moods } : {}),
+        ...(op.kind === 'rest' ? { restDays } : {}),
+        // A preference refresh puts the server's values back; drop the discarded fields now.
+        ...(op.kind === 'preferences'
+          ? {
+              preferences: Object.fromEntries(
+                Object.entries(state.preferences).filter(
+                  ([field]) => !(field in op.payload) || state.operations.some(
+                    (x) => x.id !== id && x.kind === 'preferences' && field in x.payload,
+                  ),
+                ),
+              ),
+            }
+          : {}),
+        // Ask for the server's copy afresh.
+        savedAt: Object.fromEntries(
+          Object.entries(state.savedAt).filter(
+            ([key]) => key !== 'preferences' && !key.startsWith('mood:'),
+          ),
+        ),
+      };
+    });
+    this.policies.clear();
+    this.changed(op.kind);
+  }
   /** The person has seen the set-aside notice; it no longer comes back after a sync or a restart. */
   async acknowledgeSetAside() {
     if (!this.current.setAside) {
@@ -407,7 +495,7 @@ export class HomeStore {
     if (
       this.current.ready &&
       !this.current.error &&
-      !this.current.operations.length
+      !this.current.operations.some((op) => !deadLettered(op))
     ) {
       // A write still in flight may be the change about to be queued: wait for it, then decide.
       return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
@@ -420,10 +508,13 @@ export class HomeStore {
       }
       this.publish({ syncing: true });
       try {
-        while (this.current.operations.length && generation === this.generation) {
-          const op = this.current.operations[0];
+        let waiting: string | null = null;
+        while (generation === this.generation) {
+          const op = nextToSend(this.current.operations, this.now(), sameSubject);
+          if (!op) {
+            break;
+          }
           let accepted = true;
-          let notice: string | null = null;
           try {
             if (op.kind === 'mood') {
               const result = z
@@ -441,23 +532,14 @@ export class HomeStore {
                   }),
                 );
               const verdict = readPushAnswer(
-                { id: op.id, domain: 'mood_logs', date: op.date, attempts: op.attempts },
+                { id: op.id, domain: 'mood_logs', date: op.date, attempts: refusalBefore(op)?.attempts },
                 result,
               );
               if (verdict.kind === 'hold') {
                 throw new Error(verdict.error);
               }
               if (verdict.kind === 'refused') {
-                if (verdict.final) {
-                  throw new UploadRejected();
-                }
-                // Counted and kept; the next sync tries it again (the queue waits behind it).
-                await this.write((state) => ({
-                  operations: state.operations.map((x) =>
-                    x.id === op.id && x.kind === 'mood' ? { ...x, attempts: verdict.attempts } : x,
-                  ),
-                }));
-                throw new Error(verdict.error);
+                throw new ChangeRefused(verdict.error);
               }
               const row = moodSchema
                 .nullable()
@@ -513,32 +595,52 @@ export class HomeStore {
               }));
             }
           } catch (cause) {
-            if (!isRejectedForGood(cause)) {
+            if (!(cause instanceof ChangeRefused) && !isRejectedForGood(cause)) {
               throw cause;
             }
-            // The server will never take this op. Keep the local value, drop the op, and let the
-            // rest of the queue flow instead of jamming behind it.
             if (generation !== this.generation) {
               return;
             }
-            accepted = false;
-            notice = failureNotice(
-              'One change was kept on this phone only; the server did not accept it.',
-              cause,
+            // The server answered about this change and said no. Count it: it waits out a back-off
+            // (the queue goes on without it), and at the fifth it is set aside. Either way it stays
+            // queued and shown, so the next refresh cannot replace it (#4720).
+            const rejected = countRefusal(
+              refusalBefore(op),
+              cause instanceof Error ? cause.message : 'Refused',
+              this.now(),
             );
+            const final = deadLettered({ rejected });
+            const notice = final
+              ? failureNotice(
+                  'One change was kept on this phone only; the server did not accept it.',
+                  cause,
+                )
+              : null;
+            await this.write((state) => ({
+              operations: state.operations.map((x) =>
+                x.id === op.id ? { ...x, rejected, attempts: undefined } : x,
+              ),
+              ...(notice ? { setAside: notice } : {}),
+              error: null,
+            }));
+            if (!final) {
+              waiting ??= rejected.error;
+            }
+            continue;
           }
           if (generation !== this.generation) {
             return;
           }
-          // The notice is saved in the write that drops the op, so a later op failing cannot lose it.
           await this.write((state) => ({
             operations: state.operations.filter((x) => x.id !== op.id),
-            ...(notice ? { setAside: notice } : {}),
             error: null,
           }));
           if (accepted) {
             this.confirmedKinds.add(op.kind);
           }
+        }
+        if (waiting !== null && generation === this.generation) {
+          throw new Error(waiting);
         }
         if (generation === this.generation) {
           // The set-aside notice has its own field and outlasts the sync; `error` is for live failures.

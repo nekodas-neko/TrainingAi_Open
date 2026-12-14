@@ -15,6 +15,8 @@ import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
+import { useHomeState } from '../../home/data/HomeProvider';
 import { SYNC_STEP_LIMIT_MS, withDeadline } from '../../../core/sync/deadline';
 const RETRY_SLOW =
   'Still retrying. The change stays saved on this phone and uploads on its own.';
@@ -25,7 +27,12 @@ function useSetAsideQueues(): SetAsideQueue[] {
     nutrition = useNutrition(),
     history = useHistoryQueue(),
     journal = useWorkoutJournal(),
-    training = useTrainingSync();
+    training = useTrainingSync(),
+    health = useHealthClock().store,
+    home = useHomeState().store;
+  // Re-render when either queue changes; the lists themselves are read from the stores below.
+  useHealthSelector((state) => state.operations);
+  useHealthSelector((state) => state.unreadable);
   const queues: SetAsideQueue[] = [];
   const activityStore = activities.store;
   if (activityStore) {
@@ -43,7 +50,14 @@ function useSetAsideQueues(): SetAsideQueue[] {
         item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
     });
   }
-  for (const store of [nutrition.store, history.queue, journal.controller, training.store]) {
+  for (const store of [
+    nutrition.store,
+    history.queue,
+    journal.controller,
+    training.store,
+    health,
+    home,
+  ]) {
     if (store) {
       queues.push({
         failed: store.failed(),

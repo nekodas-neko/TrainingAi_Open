@@ -46,6 +46,17 @@ import { createWorkout } from '../src/features/workouts/logging/workout.ts';
 const day = '2026-10-12';
 /** The server's own validation answer: a 400 with its JSON `{ error }` body. */
 const validation400 = () => new ApiError(400, undefined, undefined, undefined, true);
+/** Syncs `times` over, each past the last refusal's back-off, as the phone does across an hour. */
+async function syncThroughBackoff(
+  f: { advance: (ms: number) => void },
+  store: { sync: () => Promise<void> },
+  times = 5,
+) {
+  for (let attempt = 0; attempt < times; attempt++) {
+    f.advance(2 * 3_600_000);
+    await store.sync();
+  }
+}
 const cardTexts = (event: Parameters<typeof timelineCardContent>[0]) =>
   timelineCardContent(event).metrics.map((metric) => metric.text);
 
@@ -919,12 +930,62 @@ test('a preference the server rejects with a 400 is set aside and does not block
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
   await store.chooseRestDay(day, true);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   const state = store.getSnapshot();
-  assert.equal(state.operations.length, 0);
+  // The refused preference stays queued, shown and listed in Sync health; the rest day went up.
+  assert.deepEqual(
+    state.operations.map((op) => op.kind),
+    ['preferences'],
+  );
+  assert.equal(store.failed().length, 1);
   assert.equal(f.rests.has(day), true);
   assert.equal((state.preferences as Record<string, unknown>).energyHeroSize, 'large');
   assert.match(state.setAside ?? '', /kept on this phone only/);
+  // A refresh does not put the server's copy over it.
+  await store.refresh('preferences', day, true);
+  assert.equal(
+    (store.getSnapshot().preferences as Record<string, unknown>).energyHeroSize,
+    'large',
+  );
+  // Discarding is the person's call.
+  await store.discardRejected(store.failed()[0].id);
+  assert.equal(store.failed().length, 0);
+  assert.equal(store.getSnapshot().operations.length, 0);
+});
+
+test('a 422 on a rest day is kept and listed, not dropped at once (#4720)', async () => {
+  const f = fixture();
+  const post = f.connection.post;
+  let refusing = true;
+  let restPosts = 0;
+  f.connection.post = async (path: string, body: unknown) => {
+    if (path === '/api/log-rest-day' && refusing) {
+      restPosts++;
+      throw new ApiError(422, undefined, undefined, undefined, true);
+    }
+    return post(path, body);
+  };
+  const store = f.make();
+  await store.initialize();
+  await store.chooseRestDay(day, true);
+  await store.sync();
+  // One refusal is counted; the choice stays queued and shown, waiting out a back-off.
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 1);
+  assert.equal(store.getSnapshot().restDays[day], true);
+  assert.equal(store.failed().length, 0);
+  assert.equal(restPosts, 1);
+  await store.sync();
+  assert.equal(restPosts, 1, 'the back-off is honoured: nothing is sent yet');
+  await syncThroughBackoff(f, store, 4);
+  assert.equal(store.failed().length, 1);
+  assert.equal(store.getSnapshot().restDays[day], true);
+  assert.equal(store.retryState(store.failed()[0].id), 'failing');
+  // Retry sends it again, and it succeeds once the server takes it.
+  refusing = false;
+  await store.retryRejected(store.failed()[0].id);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(f.rests.has(day), true);
 });
 
 test('a 400 that is not the server\'s validation error holds the queue and is retried (#3392)', async () => {
@@ -960,7 +1021,7 @@ test('the set-aside notice survives a sync and a restart, and clears once shown 
   const store = f.make();
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   const notice = store.getSnapshot().setAside;
   assert.equal(store.getSnapshot().error, null); // a saved notice is not a live failure
   assert.match(notice ?? '', /kept on this phone only/);
@@ -989,8 +1050,9 @@ test('a Mood push answered 200 with a rejected item sets it aside and the rest g
   const post = f.connection.post;
   let pushes = 0;
   (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
-    if (path === '/api/sync/push' && pushes++ < 5) {
-      const m = (body as { mutations: { id: string; domain: string; date: string }[] }).mutations[0];
+    const m = (body as { mutations: { id: string; domain: string; date: string }[] }).mutations?.[0];
+    if (path === '/api/sync/push' && m?.date === day) {
+      pushes++;
       return {
         processed: 0,
         errors: [
@@ -1006,15 +1068,17 @@ test('a Mood push answered 200 with a rejected item sets it aside and the rest g
   await store.saveMood(day, { energyLevel: 'low', soreMuscles: [], bodyState: [] });
   await store.saveMood('2026-10-13', { energyLevel: 'good', soreMuscles: [], bodyState: [] });
   f.online(true);
-  // Each refusal counts; the queue waits behind it until the fifth, then the rest go through.
-  for (let attempt = 1; attempt < 5; attempt++) {
-    await store.sync();
-    assert.equal(store.getSnapshot().operations.length, 2);
-    assert.equal(store.getSnapshot().setAside, null);
-  }
+  // Each refusal counts and the refused answer waits out its back-off; the other day goes up at
+  // once and the refused one is set aside at the fifth, kept in the queue.
   await store.sync();
+  assert.deepEqual(f.sent.map((m) => m.date), ['2026-10-13']);
+  await syncThroughBackoff(f, store, 3);
+  assert.equal(store.getSnapshot().setAside, null);
+  await syncThroughBackoff(f, store, 1);
   const state = store.getSnapshot();
-  assert.equal(state.operations.length, 0);
+  assert.equal(pushes, 5);
+  assert.equal(state.operations.length, 1);
+  assert.equal(store.failed().length, 1);
   assert.deepEqual(f.sent.map((m) => m.date), ['2026-10-13']);
   assert.equal(state.moods[day]?.energyLevel, 'low');
   assert.match(state.setAside ?? '', /kept on this phone only/);
@@ -1036,10 +1100,10 @@ test('a rejected op followed by a transient failure keeps the notice through a r
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
   await store.chooseRestDay(day, true);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   assert.deepEqual(
     store.getSnapshot().operations.map((op) => op.kind),
-    ['rest'],
+    ['preferences', 'rest'],
   );
   assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
   const reopened = f.make();
@@ -1056,18 +1120,19 @@ test('a cancel while the set-aside is being written leaves the disk alone afterw
   const store = f.make();
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
+  await syncThroughBackoff(f, store, 4);
   let writes = 0;
   let canceledAt = -1;
   const set = f.storage.set;
   f.storage.set = async (key: string, value: string) => {
     await set(key, value);
     writes++;
-    if (JSON.parse(value).operations.length === 0 && canceledAt < 0) {
+    if (JSON.parse(value).operations[0]?.rejected?.attempts === 5 && canceledAt < 0) {
       canceledAt = writes;
-      store.cancel(); // a sign-out lands while the op is being dropped
+      store.cancel(); // a sign-out lands while the op is being set aside
     }
   };
-  await store.sync();
+  await syncThroughBackoff(f, store, 1);
   assert.ok(canceledAt > 0);
   assert.equal(writes, canceledAt);
 });
@@ -1221,7 +1286,7 @@ test('a saved set-aside notice is not a live error on a store that opens with it
   const store = f.make();
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   const reopened = f.make();
   await reopened.initialize();
   const state = reopened.getSnapshot();

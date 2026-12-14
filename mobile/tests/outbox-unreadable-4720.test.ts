@@ -206,3 +206,110 @@ test('activities: one unreadable queued row is set aside, the others upload and 
   await store.discardUnreadable(listed[0].id);
   assert.equal(JSON.parse(storage.values.get('activities.v1')!).unreadable.length, 0);
 });
+
+const day = '2026-10-10';
+const clockStart = Date.parse('2026-10-10T12:00:00Z');
+const weightOp = (n: number, kg: number, extra: Record<string, unknown> = {}) => ({
+  id: id(n),
+  domain: 'body_metrics',
+  date: day,
+  payload: { weightKg: kg, ...extra },
+  acknowledged: false,
+  attempted: true,
+});
+
+test('health: one unreadable queued change is set aside and the rest upload and new writes save', async () => {
+  const { HealthStore } = await import('../src/features/health/data/HealthStore.ts');
+  const { bodySpec } = await import('../src/features/health/data/models.ts');
+  const storage = memory();
+  const bad = weightOp(2, 81, { surprise: 1 });
+  storage.values.set(
+    'health-records.v1',
+    JSON.stringify({
+      version: 1,
+      origin,
+      userId: 'one',
+      body: null,
+      sleep: null,
+      bodyAt: 0,
+      sleepAt: 0,
+      operations: [weightOp(1, 80), bad],
+    }),
+  );
+  const pushed: string[] = [];
+  const body = bodySpec(day).schema.parse({ today: { date: day }, recent: [{ date: day }] });
+  const connection = {
+    origin,
+    userId: 'one',
+    timezone: 'Australia/Brisbane',
+    get: async () => body,
+    post: async (_path: string, envelope: unknown) => {
+      pushed.push((envelope as { mutations: Mutation[] }).mutations[0].id);
+      return { processed: 1, errors: [] };
+    },
+  } as unknown as AccountConnection;
+  let seq = 60;
+  const store = new HealthStore(storage, connection, () => id(seq++), () => {}, () => clockStart);
+  await store.initialize();
+  assert.equal(store.getSnapshot().ready, true);
+  await store.sync();
+  assert.deepEqual(pushed, [id(1)]);
+  await store.logMetric('steps', 4000, day); // a new write is accepted
+  await store.sync();
+  assert.equal(pushed.length, 2);
+  const stored = JSON.parse(storage.values.get('health-records.v1')!);
+  assert.deepEqual(stored.unreadable.map((entry: { raw: unknown }) => entry.raw), [bad]);
+  const listed = store.failed();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].label, UNREADABLE_LABEL);
+  await store.discardRejected(listed[0].id);
+  assert.equal(JSON.parse(storage.values.get('health-records.v1')!).unreadable.length, 0);
+});
+
+test('health: a check-in answer that is kept is not written over by the server answering none', async () => {
+  const { HealthStore } = await import('../src/features/health/data/HealthStore.ts');
+  const { bodySpec } = await import('../src/features/health/data/models.ts');
+  const storage = memory();
+  const body = bodySpec(day).schema.parse({ today: { date: day }, recent: [{ date: day }] });
+  let refuse = true;
+  const connection = {
+    origin,
+    userId: 'one',
+    timezone: 'Australia/Brisbane',
+    get: async (path: string) => (path === '/api/day-checkin' ? null : body),
+    post: async (_path: string, envelope: unknown) => {
+      const mutation = (envelope as { mutations: Mutation[] }).mutations[0];
+      return refuse
+        ? {
+            processed: 0,
+            errors: [{ id: mutation.id, domain: mutation.domain, date: mutation.date, error: 'invalid', retryable: false }],
+          }
+        : { processed: 1, errors: [] };
+    },
+  } as unknown as AccountConnection;
+  let clock = clockStart;
+  let seq = 80;
+  const store = new HealthStore(storage, connection, () => id(seq++), () => {}, () => clock);
+  await store.refresh();
+  await store.saveCheckin(day, {
+    phase: 'morning',
+    vsNormal: 'same',
+    vsNormalTouched: true,
+    sleepQualityFeel: 4,
+    sleepQualityFeelTouched: true,
+    soreMuscles: [],
+  });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    clock += 2 * HOUR;
+    await store.sync();
+  }
+  assert.equal(store.failed().length, 1);
+  // A read of the day that finds nothing on the server keeps the answer, and the change stays.
+  await store.readCheckin(day);
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal((store.getSnapshot().operations[0].payload as Record<string, unknown>).sleepQualityFeel, 4);
+  // Retry once the server accepts it.
+  refuse = false;
+  await store.retryRejected(store.failed()[0].id);
+  assert.equal(store.failed().length, 0);
+});

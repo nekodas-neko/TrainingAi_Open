@@ -13,6 +13,7 @@ import { ApiError } from '../src/features/account/api/client.ts';
 
 const date = '2026-10-10';
 const now = Date.parse('2026-10-10T12:00:00Z');
+const HOUR = 3_600_000;
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 function fixture() {
   const records = new Map<string, string>();
@@ -107,15 +108,18 @@ function fixture() {
       return { processed: 1, errors: [] };
     },
   };
+  let clock = now;
   const store = () =>
     new HealthStore(
       storage,
       connection,
       () => id(sequence++),
       () => {},
-      () => now,
+      () => clock,
     );
   return {
+    // Moves the phone's clock on, past a refused change's back-off.
+    later: (ms = 2 * HOUR) => void (clock += ms),
     store,
     connection,
     storage,
@@ -521,27 +525,38 @@ test('a Health push answered 200 with a rejected item sets it aside and the acce
   await store.sync(); // let the offline attempts settle
   f.setOnline(true);
   const post = f.connection.post;
-  let pushes = 0;
+  let weightPushes = 0;
   (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
-    if (path === '/api/sync/push' && pushes++ < 5) {
-      return rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+    const mutation = (body as { mutations: { id: string; payload: Record<string, unknown> }[] })
+      .mutations?.[0];
+    if (path === '/api/sync/push' && mutation && 'weightKg' in mutation.payload) {
+      weightPushes++;
+      return rejection(mutation, false);
     }
     return post(path, body);
   };
-  // Each refusal counts; the queue waits behind it until the fifth, then the rest go through.
+  // The weight is counted at each refusal and waits out its back-off; the water goes up behind the
+  // first one, and the weight is set aside at the fifth, kept in the queue.
   for (let attempt = 1; attempt < 5; attempt++) {
+    f.later();
     await store.sync();
-    assert.equal(store.getSnapshot().operations.length, 2);
+    assert.equal(store.getSnapshot().operations.filter((op) => 'weightKg' in op.payload).length, 1);
     assert.equal(store.getSnapshot().setAside, null);
   }
+  assert.equal(store.getSnapshot().operations.length, 1, 'the water went through');
+  f.later();
   await store.sync();
   const state = store.getSnapshot();
-  assert.equal(state.operations.length, 0);
-  assert.equal(pushes, 6);
+  assert.equal(state.operations.length, 1);
+  assert.equal(weightPushes, 5);
   assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.deepEqual(
+    store.failed().map((item) => [item.list, item.attempts]),
+    [['health', 5]],
+  );
 });
 
-test('a set-aside weight stays what the person logged until the next refresh replaces it (#3392)', async () => {
+test('a set-aside weight stays what the person logged, even after a refresh, until they discard it (#4720)', async () => {
   const f = fixture();
   const store = f.store();
   await store.refresh();
@@ -557,15 +572,27 @@ test('a set-aside weight stays what the person logged until the next refresh rep
   };
   assert.equal(shown(), 81);
   for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
     await store.sync();
   }
-  assert.equal(store.getSnapshot().operations.length, 0);
+  // Set aside, but still queued, shown and listed in Sync health.
+  assert.equal(store.getSnapshot().operations.length, 1);
   assert.equal(shown(), 81);
-  // It survives a restart, and the next refresh puts the server's value back.
+  assert.equal(store.failed().length, 1);
+  // It survives a restart, and a refresh does not put the server's value over it.
   const reopened = f.store();
   await reopened.initialize();
-  assert.equal(overlayBody(reopened.getSnapshot().body, [], date)?.latestWeightKg, 81);
+  assert.equal(reopened.failed().length, 1);
+  const reopenedShown = () => {
+    const state = reopened.getSnapshot();
+    return overlayBody(state.body, state.operations, date)?.latestWeightKg;
+  };
+  assert.equal(reopenedShown(), 81);
   await store.refresh(true);
+  assert.equal(shown(), 81, 'a refresh no longer replaces the entry');
+  // Discard is the person's call: then the server's value shows.
+  await store.discardRejected(store.failed()[0].id);
+  assert.equal(store.failed().length, 0);
   assert.equal(shown(), 80);
 });
 
@@ -578,19 +605,19 @@ test('a rejected change followed by a transient failure keeps the notice through
   await store.addWater(250, date);
   await store.sync();
   f.setOnline(true);
-  let pushes = 0;
   (f.connection as { post: unknown }).post = async (_path: string, body: unknown) => {
-    const m = (body as { mutations: { id: string }[] }).mutations[0];
-    if (pushes++ < 5) {
+    const m = (body as { mutations: { id: string; payload: Record<string, unknown> }[] })
+      .mutations[0];
+    if ('weightKg' in m.payload) {
       return rejection(m, false);
     }
     throw new Error('server unavailable');
   };
   for (let attempt = 0; attempt < 5; attempt++) {
-    await store.sync();
+    f.later();
+    await store.sync(); // the weight is refused; the water push fails
   }
-  await store.sync(); // the weight is set aside, then the water push fails
-  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal(store.getSnapshot().operations.length, 2, 'the weight stays queued, set aside');
   assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
   const reopened = f.store();
   await reopened.initialize();
@@ -608,11 +635,12 @@ test('a rejected change with a refusal that is not final is counted and kept (#3
   (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
     rejection((body as { mutations: { id: string }[] }).mutations[0], false);
   await store.sync();
+  f.later();
   await store.sync();
-  assert.equal(store.getSnapshot().operations[0].attempts, 2);
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 2);
   const reopened = f.store();
   await reopened.initialize();
-  assert.equal(reopened.getSnapshot().operations[0].attempts, 2);
+  assert.equal(reopened.getSnapshot().operations[0].rejected?.attempts, 2);
 });
 
 test('a Health push answered 200 with a retryable error holds the queue (#3392)', async () => {
@@ -642,6 +670,7 @@ test('the Health set-aside notice survives a sync and a restart, and clears once
   (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
     rejection((body as { mutations: { id: string }[] }).mutations[0], false);
   for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
     await store.sync();
   }
   const notice = store.getSnapshot().setAside;
@@ -760,6 +789,7 @@ test('a saved Health set-aside notice opens as a ready store with no live error,
   (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
     rejection((body as { mutations: { id: string }[] }).mutations[0], false);
   for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
     await store.sync();
   }
   const notice = store.getSnapshot().setAside;
@@ -846,6 +876,7 @@ test('a log the server never takes sets its queued undo aside too (#4371)', asyn
     return rejection(m, false);
   };
   for (let attempt = 0; attempt < 8 && store.getSnapshot().operations.length; attempt++) {
+    f.later();
     await store.sync();
   }
   // Only the log was ever sent; both are gone and the day reads as it did.
@@ -897,11 +928,14 @@ test('an undo of a log the server set aside queues nothing and says the log was 
   f.setOnline(true);
   (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
     rejection((body as { mutations: { id: string }[] }).mutations[0], false);
-  for (let attempt = 0; attempt < 5; attempt++) await store.sync();
-  assert.equal(store.getSnapshot().operations.length, 0);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
+    await store.sync();
+  }
+  assert.equal(store.getSnapshot().operations.length, 1, 'the log stays queued, set aside');
   await assert.rejects(
     () => store.addWater(-250, date, undefined, logged),
     /not saved, so there is nothing to undo/,
   );
-  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.getSnapshot().operations.length, 1);
 });

@@ -15,6 +15,7 @@ import {
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
+import { nextToSend } from '../../../core/sync/send-order.ts';
 import {
   isolateUnreadable,
   unreadableItems,
@@ -218,23 +219,6 @@ export class HistoryOutbox {
     });
     return this.flushing;
   }
-  // The next change to send: the first one not set aside and not waiting out its back-off, unless
-  // an earlier change that is waiting touches the same record, which it must not overtake (#4720).
-  private next(): HistoryOperation | null {
-    const now = this.now();
-    const waiting: HistoryOperation[] = [];
-    for (const operation of this.current.operations) {
-      if (deadLettered(operation)) {
-        continue;
-      }
-      if (operation.rejected?.retryAt !== undefined && operation.rejected.retryAt > now) {
-        waiting.push(operation);
-      } else if (!waiting.some((earlier) => sameRecord(earlier, operation))) {
-        return operation;
-      }
-    }
-    return null;
-  }
   private async flush(generation: number) {
     let refused: unknown;
     try {
@@ -242,7 +226,7 @@ export class HistoryOutbox {
       // A change set aside (#3638) is passed over. One refused but not yet set aside waits out its
       // back-off (`retryAt`); changes to other records go ahead of it, those to its own wait.
       while (generation === this.generation) {
-        const change = this.next();
+        const change = nextToSend(this.current.operations, this.now(), sameRecord);
         if (!change) {
           break;
         }
