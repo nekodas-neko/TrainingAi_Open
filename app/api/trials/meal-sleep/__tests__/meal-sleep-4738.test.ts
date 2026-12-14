@@ -6,8 +6,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const TZ = 'Australia/Brisbane'
 type Sleep = { id: string; userId: string; date: string; sleepStart: Date; sleepEnd: Date; durationHours: number; createdAt: Date; onsetLatencySec?: number; lowestHeartRate?: number; averageHrvMs?: number }
 const sleepBy: Record<string, Sleep[]> = {}
-const mealsBy: Record<string, { date: string; latestLoggedAt: Date }[]> = {}
-const seen: { sleepFrom?: string; mealFrom?: string } = {}
+// Eaten times per account; the fake read answers like the real one: the latest inside each window.
+const mealsBy: Record<string, Date[]> = {}
+const seen: { sleepFrom?: string; windows?: { from: Date; to: Date }[] } = {}
 let sessionUser: { id: string; timezone?: string } | null = null
 let allowed = true
 let authThrows = false
@@ -19,7 +20,10 @@ vi.mock('@/lib/observability', () => ({ reportServerError: () => {} }))
 vi.mock('@/lib/data', () => {
   const repo = async () => ({
     listSleepSessions: async (u: string, from: string) => { seen.sleepFrom = from; return sleepBy[u] ?? [] },
-    listLatestMealTimes: async (u: string, from: string) => { seen.mealFrom = from; return mealsBy[u] ?? [] },
+    latestMealInWindows: async (u: string, windows: { from: Date; to: Date }[]) => {
+      seen.windows = windows
+      return windows.map((w) => (mealsBy[u] ?? []).filter((d) => d >= w.from && d <= w.to).sort((a, b) => b.getTime() - a.getTime())[0] ?? null)
+    },
   })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
@@ -72,9 +76,8 @@ describe('GET /api/trials/meal-sleep', () => {
     for (const bad of ['0', '61', '1.5', '-1']) expect((await GET(req(`?nights=${bad}`))).status).toBe(400)
     expect((await GET(req('?nights=60'))).status).toBe(200)
     await GET(req())
-    // 2026-11-20 minus 30 nights is 2026-10-21; sleep is read from the day before, meals from two before.
+    // 2026-11-20 minus 30 nights is 2026-10-21; sleep is read from the day before.
     expect(seen.sleepFrom).toBe('2026-10-20')
-    expect(seen.mealFrom).toBe('2026-10-19')
   })
 
   it('takes the last food eaten that evening, through to a sleep start after midnight', async () => {
@@ -84,10 +87,7 @@ describe('GET /api/trials/meal-sleep', () => {
       // Sleep start 01:30 local on the 12th (the evening is the 11th); a snack at 22:00 local on the 11th.
       night('acct-a', '2026-11-12', '2026-11-11T15:30:00Z'),
     ]
-    mealsBy['acct-a'] = [
-      { date: '2026-11-10', latestLoggedAt: new Date('2026-11-10T10:00:00Z') },
-      { date: '2026-11-11', latestLoggedAt: new Date('2026-11-11T12:00:00Z') },
-    ]
+    mealsBy['acct-a'] = [new Date('2026-11-10T10:00:00Z'), new Date('2026-11-11T12:00:00Z')]
     const body = await (await GET(req())).json()
     expect(body.nights).toEqual([
       { date: '2026-11-11', sleepStart: '2026-11-10T13:00:00.000Z', lastMealAt: '2026-11-10T10:00:00.000Z', onsetLatencySec: 600, lowestHeartRate: 48, averageHrvMs: 70 },
@@ -102,12 +102,21 @@ describe('GET /api/trials/meal-sleep', () => {
     ]
     mealsBy['acct-a'] = [
       // 11:00 local on the evening day: before midday.
-      { date: '2026-11-10', latestLoggedAt: new Date('2026-11-10T01:00:00Z') },
-      // Eaten 23:30 local on the 12th, after the 23:00 sleep start, under the wake day's own diary.
-      { date: '2026-11-13', latestLoggedAt: new Date('2026-11-12T13:30:00Z') },
+      new Date('2026-11-10T01:00:00Z'),
+      // Eaten 23:30 local on the 12th, after the 23:00 sleep start.
+      new Date('2026-11-12T13:30:00Z'),
     ]
     const body = await (await GET(req())).json()
     expect(body.nights.map((n: { lastMealAt: unknown }) => n.lastMealAt)).toEqual([null, null])
+  })
+
+  it('uses the snack eaten after midnight, not the earlier dinner, and not the breakfast after waking', async () => {
+    // Sleep start 01:00 local on the 12th (15:00Z on the 11th). Dinner 18:30 local on the 11th, snack 00:30
+    // local on the 12th, breakfast 07:30 local on the 12th (after bed).
+    sleepBy['acct-a'] = [night('acct-a', '2026-11-12', '2026-11-11T15:00:00Z')]
+    mealsBy['acct-a'] = [new Date('2026-11-11T08:30:00Z'), new Date('2026-11-11T14:30:00Z'), new Date('2026-11-11T21:30:00Z')]
+    const body = await (await GET(req())).json()
+    expect(body.nights[0].lastMealAt).toBe('2026-11-11T14:30:00.000Z')
   })
 
   it('never reads another account, a nap or a night marked partial', async () => {

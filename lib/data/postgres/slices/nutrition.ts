@@ -631,6 +631,34 @@ export async function listLatestMealTimes(db: Db, userId: string, from: string, 
 }
 
 /**
+ * #4738. For each window `{ from, to }` (instants), the latest live food log eaten inside it, or null.
+ * Read by the last-meal-to-bedtime trial, which asks per night for the latest meal between 12:00 the
+ * evening before and sleep start. It reads `logged_at` itself, not a per-diary-day maximum, so a snack
+ * eaten after midnight on the next diary day cannot hide behind a later breakfast on that day.
+ * One query for all windows, scoped to the user, capped at 62 windows.
+ */
+export async function latestMealInWindows(db: Db, userId: string, windows: { from: Date; to: Date }[]): Promise<(Date | null)[]> {
+  if (windows.length === 0) return []
+  if (windows.length > 62) throw new Error('latestMealInWindows: too many windows')
+  const values = sql.join(
+    windows.map((w, i) => sql`(${i}::int, ${w.from.toISOString()}::timestamptz, ${w.to.toISOString()}::timestamptz)`),
+    sql`, `,
+  )
+  const res = await db.execute(sql`
+    SELECT w.idx AS idx, max(f.logged_at) AS latest
+    FROM (VALUES ${values}) AS w(idx, win_from, win_to)
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.win_from AND f.logged_at <= w.win_to
+    GROUP BY w.idx`)
+  const out: (Date | null)[] = windows.map(() => null)
+  for (const r of res.rows as { idx: number; latest: Date | string | null }[]) {
+    if (r.latest != null) out[Number(r.idx)] = new Date(r.latest)
+  }
+  return out
+}
+
+/**
  * Resolve when the food was eaten, for a log the caller is about to write (Q-413).
  *
  * **This is the single place both server write paths pass through** — the web route and the offline
