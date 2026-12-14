@@ -9,6 +9,14 @@ import type { ScopedStorage } from './LocalStorage.ts';
 const soon = (run: () => void) =>
   typeof setImmediate === 'function' ? setImmediate(run) : setTimeout(run, 0);
 
+// A few promise steps on, so reads asked for by callers a handful of awaits apart (a store's own
+// read and the epochs a view asks for next) go out together, with no wait for the event loop.
+const later = (run: () => void) => {
+  let hops = 8;
+  const hop = () => (--hops > 0 ? void Promise.resolve().then(hop) : run());
+  void Promise.resolve().then(hop);
+};
+
 type Waiter<T> = { resolve: (value: T) => void; reject: (reason: unknown) => void };
 
 export class BatchedStorage implements ScopedStorage {
@@ -35,7 +43,7 @@ export class BatchedStorage implements ScopedStorage {
       const waiting = this.reads.get(key);
       if (waiting) waiting.push({ resolve, reject });
       else this.reads.set(key, [{ resolve, reject }]);
-      if (this.reads.size === 1 && !waiting) soon(() => this.sendReads());
+      if (this.reads.size === 1 && !waiting) later(() => this.sendReads());
     });
   };
 
