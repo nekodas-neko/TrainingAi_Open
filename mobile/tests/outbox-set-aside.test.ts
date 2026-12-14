@@ -277,3 +277,12 @@ test('a server activity start time with seconds reaches every reader as HH:MM (#
   };
   assert.equal(activityPayload.safeParse(payload).success, true);
 });
+
+// #4726: what the Health notice, the Health insight and Home count as waiting to upload.
+test('waitingCount leaves out a set-aside change, so it neither shows as waiting nor blocks a read', async () => {
+  const { waitingCount } = await import('../src/core/sync/set-aside.ts');
+  const aside = { rejected: { error: 'no', at: 1, attempts: 5 } };
+  const refusedOnce = { rejected: { error: 'no', at: 1, attempts: 1, retryAt: 9 } };
+  assert.equal(waitingCount([aside]), 0);
+  assert.equal(waitingCount([aside, refusedOnce, {}]), 2);
+});

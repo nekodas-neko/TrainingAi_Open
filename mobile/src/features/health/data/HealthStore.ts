@@ -195,6 +195,23 @@ function subject(op: HealthOperation) {
       return `${op.domain}:${op.date}`;
   }
 }
+// Set-aside changes that a later accepted one makes obsolete: the same record, earlier in the queue.
+// Retrying them would put an older value over the newer one the server already holds.
+function replacedBy(accepted: HealthOperation, queue: HealthOperation[]): string[] {
+  if ('waterMlDelta' in accepted.payload || accepted.reverses) {
+    return [];
+  }
+  const at = queue.findIndex((op) => op.id === accepted.id);
+  return queue
+    .slice(0, Math.max(at, 0))
+    .filter(
+      (op) =>
+        deadLettered(op) &&
+        !('waterMlDelta' in op.payload) &&
+        subject(op) === subject(accepted),
+    )
+    .map((op) => op.id);
+}
 const sameKind = (earlier: HealthOperation, later: HealthOperation) =>
   subject(earlier) === subject(later);
 /** What a confirmed run tells the app: `workouts` is whether the workout catalogue may have changed. */
@@ -764,11 +781,20 @@ export class HealthStore {
               continue;
             }
             this.revision++;
-            await this.write((state) => ({
-              operations: state.operations.map((op) =>
-                op.id === change.id ? { ...op, acknowledged: true } : op,
-              ),
-            }));
+            await this.write((state) => {
+              // The server now holds a newer value for this record: an older one of ours that was
+              // set aside would overwrite it on Retry, so it is dropped instead (#4726). A water
+              // log is an amount to add, not a value, so none of those are replaced.
+              const older = replacedBy(change, state.operations);
+              return {
+                operations: state.operations
+                  .filter((op) => !older.includes(op.id))
+                  .map((op) => (op.id === change.id ? { ...op, acknowledged: true } : op)),
+                ...(older.length
+                  ? { setAside: 'An older change was replaced by a newer entry for the same record.' }
+                  : {}),
+              };
+            });
           }
           let confirmed: boolean;
           if (change.domain === 'day_checkins') {

@@ -529,6 +529,21 @@ const sameRequest = (
   earlier: NutritionState['http'][number],
   later: NutritionState['http'][number],
 ) => earlier.kind === later.kind && earlier.date === later.date;
+// A request that waits on a change still in the queue (held, set aside or behind one): `plan-link`
+// carries a saved meal's id, so it stays back while that meal is unsent. I chose the payload read
+// over holding every request, so a refused food change does not stop an unrelated target or
+// restriction upload. `complete` says a day's logging is done, so it also waits on a change that
+// day. Nothing else in a request body names a queued record.
+function waitsOnChange(request: NutritionState['http'][number], pending: NutritionOperation[]) {
+  const body = JSON.stringify(request.payload);
+  return pending.some((op) => {
+    const id = op.payload.id;
+    return (
+      (typeof id === 'string' && body.includes(id)) ||
+      (request.kind === 'complete' && op.date === request.date)
+    );
+  });
+}
 function withoutUnseen(op: NutritionOperation): NutritionOperation {
   const { unseen: _unseen, ...rest } = op;
   return rest;
@@ -1405,7 +1420,10 @@ export class NutritionStore {
     return (
       readyToSend(this.current.operations, this.now(), dependsOn).length > 0 ||
       readyToSend(
-        this.current.http.filter((op) => !deferredStatuses.has(op.id)),
+        this.current.http.filter(
+          (op) =>
+            !deferredStatuses.has(op.id) && !waitsOnChange(op, this.current.operations),
+        ),
         this.now(),
         sameRequest,
       ).length > 0
@@ -1479,7 +1497,9 @@ export class NutritionStore {
     }
     for (;;) {
       const op = readyToSend(
-        this.current.http.filter((x) => !deferredStatuses.has(x.id)),
+        this.current.http.filter(
+          (x) => !deferredStatuses.has(x.id) && !waitsOnChange(x, this.current.operations),
+        ),
         this.now(),
         sameRequest,
       )[0];

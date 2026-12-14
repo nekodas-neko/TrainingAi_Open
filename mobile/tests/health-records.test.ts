@@ -939,3 +939,51 @@ test('an undo of a log the server set aside queues nothing and says the log was 
   );
   assert.equal(store.getSnapshot().operations.length, 1);
 });
+
+test('an older set-aside weight is replaced when a newer one for the same day is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.logMetric('weightKg', 80.5, date);
+  await store.sync();
+  f.setOnline(true);
+  const post = f.connection.post;
+  const refuseAll = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  (f.connection as { post: unknown }).post = refuseAll;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
+    await store.sync();
+  }
+  assert.equal(store.failed().length, 1);
+  // The server comes back and takes a later weight for the same day.
+  (f.connection as { post: unknown }).post = post;
+  await store.logMetric('weightKg', 81, date);
+  await store.sync();
+  assert.equal(store.failed().length, 0, 'the older entry is gone, so Retry cannot overwrite 81');
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.match(store.getSnapshot().setAside ?? '', /replaced by a newer entry/);
+  assert.equal(f.mutations.at(-1)?.payload.weightKg, 81);
+});
+
+test('a set-aside water log is never replaced by a later one, since amounts add (#4726)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  const post = f.connection.post;
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
+    await store.sync();
+  }
+  (f.connection as { post: unknown }).post = post;
+  await store.addWater(100, date);
+  await store.sync();
+  assert.equal(store.failed().length, 1);
+});

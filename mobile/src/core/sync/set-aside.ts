@@ -24,9 +24,14 @@ export function deadLettered(row: { rejected?: { attempts: number } }) {
   return (row.rejected?.attempts ?? 0) >= MAX_MUTATION_ATTEMPTS;
 }
 
-// One more counted refusal. `retryAt` is the backoff a queue that can send its other changes first
-// waits out (the activity queue); an ordered queue retries its head on the next sync instead, so the
-// changes behind it wait minutes, not the better part of an hour, before it is set aside.
+// The changes still on their way to the server: a set-aside one is listed in Sync health instead,
+// so it neither shows as "waiting to upload" nor holds back what reads the server's copy.
+export function waitingCount(rows: readonly { rejected?: { attempts: number } }[]) {
+  return rows.filter((row) => !deadLettered(row)).length;
+}
+
+// One more counted refusal. `retryAt` is the back-off every queue waits out (readyToSend in
+// send-order.ts) before it sends that change again; changes about other records go ahead of it.
 export function countRefusal(previous: Rejection | undefined, error: string, at: number): Rejection {
   const attempts = (previous?.attempts ?? 0) + 1;
   return {
