@@ -61,6 +61,12 @@ export const partsFromNeed = (needMinutes: number): { hours: string; minutes: st
   minutes: String(needMinutes % 60),
 });
 
+/** The target editor's state: the stepper text and whether it is open over a saved need. */
+export type NeedDraft = { hours: string; minutes: string; editing: boolean };
+
+/** What Cancel leaves: the saved need's text in the steppers and the editor closed, so an abandoned draft is gone. */
+export const draftAfterCancel = (savedMinutes: number): NeedDraft => ({ ...partsFromNeed(savedMinutes), editing: false });
+
 export const isPaused = (state: SleepNeedState, today: string) => state.pauses.some((p) => p.to === null && p.from <= today);
 
 /** Pausing starts a range today; resuming closes it today, so nights since the pause began stay out. */

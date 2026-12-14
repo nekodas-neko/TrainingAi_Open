@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
@@ -12,8 +12,11 @@ import {
   readTrialState,
   trialGate,
   trialsAccountKey,
-  updateTrialOrRestore,
-  failedAfterWrite,
+  createWriteTracker,
+  failedIdFor,
+  failedWriteAfter,
+  writeTrialChange,
+  type FailedWrite,
   type TrialRecord,
   type TrialState,
 } from './trial-state';
@@ -35,7 +38,10 @@ export function useTrials() {
   const [read, setRead] = useState<{ key: string | null; state: TrialState } | null>(null);
   const state = read && read.key === accountKey ? read.state : heldTrialState(accountKey);
   // Which trial's change did not save, so the hub can say so on that card.
-  const [failedId, setFailedId] = useState<TrialId | null>(null);
+  // Kept with its account, like `read`, so a switch of account does not carry the line over (#4743).
+  const [failed, setFailed] = useState<FailedWrite | null>(null);
+  const failedId = failedIdFor(failed, accountKey);
+  const writes = useRef(createWriteTracker());
   useEffect(() => {
     let live = true;
     if (scoped) {
@@ -52,7 +58,7 @@ export function useTrials() {
   const change = useCallback(
     (id: TrialId, patch: Partial<TrialRecord>) => {
       if (!scoped) return;
-      setFailedId(null);
+      setFailed(null);
       // Shown at once; the saved state replaces it when the write lands.
       setRead((value) => {
         const base = value && value.key === accountKey ? value.state : heldTrialState(accountKey);
@@ -73,10 +79,12 @@ export function useTrials() {
         }
       }
       // A write that fails puts back what is really on the phone, so a change never stays shown unsaved.
-      void updateTrialOrRestore(scoped, id, patch).then((saved) => {
+      // Only the newest write to this trial reports: a slow restore read from an older failure must not
+      // put back older text or a failure line over a newer save (#4743).
+      void writeTrialChange(writes.current, scoped, accountKey, id, patch, (saved) => {
         holdTrialState(accountKey, saved.state);
         setRead({ key: accountKey, state: saved.state });
-        setFailedId((current) => failedAfterWrite(current, id, saved.ok));
+        setFailed((current) => failedWriteAfter(current, accountKey, id, saved.ok));
       });
     },
     [scoped, accountKey, resources],

@@ -38,6 +38,16 @@ test('consecutive deload sessions make one week, planned or early, newest first,
   assert.equal(deloadWeeks([sess('2026-10-01', false)], TODAY).length, 0);
 });
 
+test('one deload runs at most 21 days from its first session: a 3-week chain is one deload, a 4-week chain is two (#4737)', () => {
+  const start = '2026-03-02';
+  const chain = (weeks: number) => Array.from({ length: weeks + 1 }, (_, i) => sess(at(start, i * 7), true));
+  const three = deloadWeeks(chain(3), TODAY);
+  assert.equal(three.length, 1);
+  assert.deepEqual([three[0].start, three[0].end], [start, at(start, 21)]);
+  const four = deloadWeeks(chain(4), TODAY);
+  assert.deepEqual(four.map((w) => [w.start, w.end]), [[at(start, 28), at(start, 28)], [start, at(start, 21)]]);
+});
+
 test('fewer than 3 deloads says not enough yet and shows nothing else', () => {
   assert.equal(MIN_DELOADS, 3);
   const two = { sessions: data().sessions.filter((s) => s.date < '2026-10-01'), lifts: data().lifts };

@@ -180,3 +180,54 @@ export function failedAfterWrite(current: TrialId | null, id: TrialId, ok: boole
   if (!ok) return id;
   return current === id ? null : current;
 }
+
+/** A failed write, kept with the account it happened under so another account's card never shows it. */
+export type FailedWrite = { accountKey: string | null; id: TrialId };
+
+/** The trial whose card says its change did not save, for this account only. */
+export const failedIdFor = (failed: FailedWrite | null, accountKey: string | null): TrialId | null =>
+  failed && failed.accountKey === accountKey ? failed.id : null;
+
+/** `failedAfterWrite` for a failure kept with its account. */
+export function failedWriteAfter(current: FailedWrite | null, accountKey: string | null, id: TrialId, ok: boolean): FailedWrite | null {
+  const next = failedAfterWrite(failedIdFor(current, accountKey), id, ok);
+  return next === null ? (current && current.accountKey !== accountKey ? current : null) : { accountKey, id: next };
+}
+
+/**
+ * #4743. Counts the writes made to each trial of each account, so a result that settles late (a failed
+ * write does a second read before it answers) can tell it is no longer the newest and must not speak.
+ */
+export function createWriteTracker() {
+  const latest = new Map<string, number>();
+  const key = (accountKey: string | null, id: TrialId) => JSON.stringify([accountKey, id]);
+  return {
+    begin(accountKey: string | null, id: TrialId): number {
+      const n = (latest.get(key(accountKey, id)) ?? 0) + 1;
+      latest.set(key(accountKey, id), n);
+      return n;
+    },
+    isNewest: (accountKey: string | null, id: TrialId, n: number) => latest.get(key(accountKey, id)) === n,
+  };
+}
+export type WriteTracker = ReturnType<typeof createWriteTracker>;
+
+/**
+ * Writes one trial change and reports how it settled, but only if no newer write to the same trial has
+ * been made since: an older result would put back an older state and a failure line over a note that is
+ * stored. `begin` runs before the first await, so call order is write order. Returns whether it reported.
+ */
+export async function writeTrialChange(
+  tracker: WriteTracker,
+  storage: ScopedStorage,
+  accountKey: string | null,
+  id: TrialId,
+  patch: Partial<TrialRecord>,
+  onSettled: (saved: { ok: boolean; state: TrialState }) => void,
+): Promise<boolean> {
+  const n = tracker.begin(accountKey, id);
+  const saved = await updateTrialOrRestore(storage, id, patch);
+  if (!tracker.isNewest(accountKey, id, n)) return false;
+  onSettled(saved);
+  return true;
+}

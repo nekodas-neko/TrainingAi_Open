@@ -16,7 +16,7 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { DEBT_MIN_NIGHTS, WINDOWS, debtLabel, debtLine, durationText, isPaused, needFromParts, partsFromNeed, sleepDebt } from '../data/sleep-debt';
+import { DEBT_MIN_NIGHTS, WINDOWS, debtLabel, debtLine, draftAfterCancel, durationText, isPaused, needFromParts, partsFromNeed, sleepDebt } from '../data/sleep-debt';
 import { trialView } from '../data/trial-state';
 import { useSleepNeed } from '../data/useSleepNeed';
 import { useTrialGate } from '../data/useTrials';
@@ -98,8 +98,10 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
               />
               {needMinutes !== null && (
                 <AppButton title="Cancel" variant="ghost" accessibilityLabel="Cancel, keep your current target" onPress={() => {
-                    showNeed(needMinutes);
-                    setEditing(false);
+                    const next = draftAfterCancel(needMinutes);
+                    setHours(next.hours);
+                    setMinutes(next.minutes);
+                    setEditing(next.editing);
                   }}
                 />
               )}

@@ -1,4 +1,7 @@
-import { NextResponse } from "next/server";
+import { z } from "zod";
+import { withFaultAnswers } from "@/lib/api/fault-answers";
+import { noStoreJson } from "@/lib/api/no-store";
+import { rateLimit } from "@/lib/rate-limit";
 import { auth } from "@/auth";
 import { getRepositoryAsync } from "@/lib/data";
 import { formatInTimeZone } from "date-fns-tz";
@@ -10,15 +13,26 @@ import { isNightProvisional, isRingRollupNight } from "@/lib/sleep/provisional";
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 60;
 
-export async function GET(req: Request) {
+/** #4737. Absent means the default; a present value must be a whole number from 30 to 60 (30 is the default spelled out). */
+const querySchema = z.object({
+  days: z.coerce.number().int().min(DEFAULT_DAYS).max(MAX_DAYS).optional(),
+}).strict(); // only `days` is handed to it: other query keys (the app also sends `to`) are not parsed
+
+async function handleGet(req: Request) {
   const session = await auth();
-  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session?.user?.id) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${session.user.id}:sleep-sessions`, 60, 60_000)) {
+    return noStoreJson({ error: "Too many requests" }, { status: 429 });
+  }
+
+  const rawDays = new URL(req.url).searchParams.get("days");
+  const parsed = querySchema.safeParse({ days: rawDays === null ? undefined : rawDays === "" ? NaN : rawDays });
+  if (!parsed.success) return noStoreJson({ error: "days must be a whole number from 30 to 60" }, { status: 400 });
+  const days = parsed.data.days ?? DEFAULT_DAYS;
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const now = new Date();
   const to   = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const asked = Number(new URL(req.url).searchParams.get("days"));
-  const days = Number.isInteger(asked) && asked > DEFAULT_DAYS && asked <= MAX_DAYS ? asked : DEFAULT_DAYS;
   const from = shiftDateStr(to, -days);
 
   const repo = await getRepositoryAsync();
@@ -100,5 +114,9 @@ export async function GET(req: Request) {
     provisional: ringDates.has(r.date) && r.sleepEnd != null && isNightProvisional(new Date(r.sleepEnd).getTime(), coverageEndMs),
   }));
 
-  return NextResponse.json(withProvisional, { headers: { "Cache-Control": "private, no-store" } });
+  return noStoreJson(withProvisional);
 }
+
+// No leading slash on purpose: the reader scan in sleep-session-readers-pending-writes-2667 takes the
+// full route path in a file to mean a screen that reads the route.
+export const GET = withFaultAnswers("api/sleep-sessions", handleGet);

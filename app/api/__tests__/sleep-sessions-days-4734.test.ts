@@ -22,17 +22,20 @@ describe('/api/sleep-sessions days (#4734)', () => {
   beforeEach(() => { asked.length = 0; vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-09T02:00:00Z')) }) // local midday
   afterEach(() => { vi.useRealTimers() })
 
-  it('reads 30 days by default and up to 60 on request, and ignores anything else', async () => {
+  it('reads 30 days by default and up to 60 on request', async () => {
     await get('')
-    await get('')
+    await get('?days=30')
     await get('?days=56')
     await get('?days=60')
-    await get('?days=61')
-    await get('?days=abc')
-    await get('?days=10')
-    expect(asked.map((a) => a.from)).toEqual([
-      '2026-11-09', '2026-11-09', '2026-10-14', '2026-10-10', '2026-11-09', '2026-11-09', '2026-11-09',
-    ])
+    expect(asked.map((a) => a.from)).toEqual(['2026-11-09', '2026-11-09', '2026-10-14', '2026-10-10'])
     expect(new Set(asked.map((a) => a.to))).toEqual(new Set(['2026-12-09']))
+  })
+
+  // #4737: the only caller that sends days sends 56, so a present value outside 30-60 is a 400, not a quiet 30.
+  it.each(['61', 'abc', '10', '', '45.5', '-5', '1e1'])('refuses days=%s with a 400 and reads nothing', async (v) => {
+    const res = await get(`?days=${v}`)
+    expect(res.status).toBe(400)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(asked).toEqual([])
   })
 })

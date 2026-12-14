@@ -11,11 +11,13 @@ import { mean } from '@trainingai/shared/stats';
  * the average resting heart rate and HRV over the 14 local days before it and the 14 after. A deload session is
  * one the server stored as the deload phase or flagged an early deload (`/api/deload-lookback`, which also
  * leaves a zero estimate out by `isEstimatedOneRm` and drops the deload sessions' own lifts). Deload
- * sessions 7 days or fewer apart make one deload, so a two-week deload is one: its before window ends the day
+ * sessions 7 days or fewer apart make one deload, up to 21 days from its first session, so a two-week deload is one: its before window ends the day
  * before its first session and its after window starts the day after its last, or after its seventh day if that is later. It compares and counts, and advises nothing.
  */
 export const WINDOW = 14;
 export const WEEK = 7;
+/** One deload runs at most this many days from its first session; a session later than that starts the next one (#4737). */
+export const MAX_DELOAD_DAYS = 21;
 /** Fewer past deload weeks than this and the screen says so and shows nothing else. */
 export const MIN_DELOADS = 3;
 
@@ -44,7 +46,7 @@ export function deloadWeeks(sessions: LookbackData['sessions'], today: string): 
   const weeks: Deload[] = [];
   for (const row of rows) {
     const last = weeks[weeks.length - 1];
-    if (last && row.date <= shiftDateStr(last.end, WEEK)) {
+    if (last && row.date <= shiftDateStr(last.end, WEEK) && row.date <= shiftDateStr(last.start, MAX_DELOAD_DAYS)) {
       last.end = row.date > last.end ? row.date : last.end;
       last.early ||= row.early;
     } else weeks.push({ start: row.date, end: row.date, early: row.early });
