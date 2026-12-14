@@ -4,6 +4,7 @@ import { profileDisplayName } from '@trainingai/shared/greeting'
 import type { ChallengeScoreRow, FriendChallengeList, FriendChallengeScoreboard, FriendChallengeSummary, TeamWeekScoreboard } from '@trainingai/shared/types/friends'
 import { CHALLENGE_DAYS, type CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
 import type { getDb } from '../client'
+import { pairLockKey } from './social'
 
 type Db = ReturnType<typeof getDb>
 type Row = Record<string, unknown>
@@ -108,7 +109,15 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
 /** Answer an invite. One UPDATE on the caller's own row: not invited, already answered, over, or the
  *  creator no longer a friend all match zero rows and answer the same 404. */
 export async function acceptFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
-  const res = await db.execute(sql`
+  // Take the creator-and-viewer pair lock that removeFriend takes, so an accept and an unfriend of
+  // the same pair run one after the other. Without it, an accept that read the friendship just
+  // before an unfriend committed could leave the member accepted and still counted in a team total
+  // the ex-friend creator can watch. The UPDATE below runs after the lock, so it sees the unfriend.
+  return db.transaction(async tx => {
+  const [c] = (await tx.execute(sql`SELECT creator_id FROM friend_challenges WHERE id = ${challengeId}::uuid`)).rows as { creator_id: string }[]
+  if (!c) throw noSuchChallenge()
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(c.creator_id, viewerId)}, 0))`)
+  const res = await tx.execute(sql`
     UPDATE friend_challenge_members m
     SET state = 'accepted', timezone = u.timezone, responded_at = now(), accepted_at = now()
     FROM users u, friend_challenges c
@@ -119,6 +128,7 @@ export async function acceptFriendChallenge(db: Db, viewerId: string, challengeI
     RETURNING m.id
   `)
   if (res.rows.length === 0) throw noSuchChallenge()
+  })
 }
 
 export async function declineFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {

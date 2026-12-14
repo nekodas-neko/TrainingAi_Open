@@ -487,4 +487,34 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       expect(b.rows[0]).toEqual({ userId: ADA, name: 'Ada Test', isMe: true, state: 'accepted', score: 0, rank: 1 })
     })
   })
+
+  describe('an accept racing an unfriend (#4724 round 4)', () => {
+    it('waits for the unfriend, then refuses: the member is never left counted after the friendship is gone', async () => {
+      const id = await newTeam(ADA, 'sessions', 12, [BEN])
+      const { pairLockKey } = await import('@/lib/data/postgres/slices/social')
+      const { Pool } = await import('pg')
+      const other = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 })
+      const c2 = await other.connect()
+      try {
+        // An unfriend in progress: it holds the pair lock and has deleted the friendship, not yet committed.
+        await c2.query('BEGIN')
+        await c2.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [pairLockKey(ADA, BEN)])
+        await c2.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [ADA, BEN])
+        as(BEN)
+        const accept = act('accept', id)
+        await new Promise(r => setTimeout(r, 300))
+        await c2.query('COMMIT')
+        const res = await Promise.race([
+          accept,
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error('accept did not finish')), 10_000)),
+        ])
+        expect(res.status).toBe(404)
+        const { rows: [m] } = await pool.query(`SELECT state FROM friend_challenge_members WHERE challenge_id = $1 AND user_id = $2`, [id, BEN])
+        expect(m.state).toBe('invited')
+      } finally {
+        await c2.query('ROLLBACK').catch(() => {})
+        c2.release(); await other.end()
+      }
+    })
+  })
 })

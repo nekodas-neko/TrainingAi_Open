@@ -70,7 +70,8 @@ function pairWhere(a: string, b: string) {
   )
 }
 
-function pairLockKey(a: string, b: string): string {
+/** The advisory-lock key for one friendship pair, order-free. Challenge accepts take it too. */
+export function pairLockKey(a: string, b: string): string {
   return `friendship-pair:${a < b ? `${a}:${b}` : `${b}:${a}`}`
 }
 
