@@ -14,7 +14,7 @@ const MAX_BODY_BYTES = 4 * 1024
 
 // #4744: an email is at most 254 characters and a friend code is shorter; anything else is no
 // account, so it never reaches the lookup.
-const requestBody = z.object({ emailOrCode: z.string().trim().min(3).max(254) })
+const requestBody = z.object({ emailOrCode: z.string().trim().min(3).max(254) }).strict()
 
 // #4744: "no such account", "already requested" and "already friends" are one answer, so the
 // request sheet cannot be used to learn which emails hold an account or who is friends with whom.

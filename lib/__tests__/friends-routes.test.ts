@@ -195,8 +195,10 @@ describe('GET/POST /api/friends', () => {
       expect(res.status).toBe(400)
       expect(res.headers.get('Cache-Control')).toBe('private, no-store')
     }
-    expect(await (await post([])).status).toBe(400)
+    expect((await post([])).status).toBe(400)
+    expect((await post({ emailOrCode: 'abc', role: 'admin' })).status).toBe(400)
     expect(sendFriendRequest).not.toHaveBeenCalled()
+    freshUser()
     expect((await post({ emailOrCode: 'abc' })).status).toBe(201)
     expect((await post({ emailOrCode: `${'x'.repeat(242)}@example.com` })).status).toBe(201)
   })
