@@ -147,6 +147,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                 {actions.unsaved}
               </AppText>
             )}
+            {actions.lost && (
+              <AppText variant="caption" tone="muted" onPress={actions.dismissLost} accessibilityRole="button">
+                {actions.lost} Tap to dismiss.
+              </AppText>
+            )}
             {actions.scaleCut && (
               <AppText variant="caption" tone="muted">
                 {actions.scaleCut}

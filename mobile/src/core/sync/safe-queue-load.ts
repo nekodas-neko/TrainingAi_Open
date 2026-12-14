@@ -37,10 +37,13 @@ export async function loadSavedQueue<T>(
         parsed = null;
       }
       if (parsed?.success) return parsed.data;
-      await keepCorrupt(storage, key, raw, options.now ?? Date.now);
-      reportError(new Error(`Saved queue ${key} could not be read; kept under ${key}.corrupt`), {
-        apiPath: key,
-      });
+      const kept = await keepCorrupt(storage, key, raw, options.now ?? Date.now);
+      // An empty main key reads as nothing saved, so the same damage is not found on every launch.
+      await storage.set(key, '');
+      if (kept)
+        reportError(new Error(`Saved queue ${key} could not be read; kept under ${key}.corrupt`), {
+          apiPath: key,
+        });
       return null;
     } catch (error) {
       failure = error;
@@ -52,8 +55,12 @@ export async function loadSavedQueue<T>(
 
 async function keepCorrupt(storage: ScopedStorage, key: string, raw: string, now: () => number) {
   const slot = `${key}.corrupt`;
+  const names = (await storage.keys?.(`${slot}.`)) ?? [];
+  // Already kept in any copy: do not stack copies, never overwrite a different one.
+  for (const name of [slot, ...names.filter((n) => n.startsWith(`${slot}.`))]) {
+    if ((await storage.get(name)) === raw) return false;
+  }
   const held = await storage.get(slot);
-  // Already kept (an earlier launch copied it): do not stack copies, never overwrite a different one.
-  if (held === raw) return;
   await storage.set(held === null || held === undefined ? slot : `${slot}.${now()}`, raw);
+  return true;
 }
