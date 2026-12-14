@@ -26,8 +26,14 @@ const noSuchChallenge = () => new NotFoundError('Challenge')
 
 /** One creator can have this many unfinished challenges running; an invite flood is not a feature. */
 const MAX_ACTIVE_CREATED = 5
+/** One person can hold this many invites they have not answered. The incoming list (40 rows) also
+ *  holds accepted challenges, which are not capped; it would take about 30 accepted challenges at
+ *  once for a real invite to fall off it. */
+const MAX_PENDING_INVITES = 10
 /** How many finished challenges the list keeps. */
 const FINISHED_LIMIT = 5
+
+export const INVITE_CAP_MESSAGE = 'One of those friends can’t take another challenge right now. Try again later, or leave them out.'
 
 /** The viewer's accepted friends only. `a` and `b` are the two user-id expressions. */
 const areFriends = (a: ReturnType<typeof sql>, b: ReturnType<typeof sql>) => sql`EXISTS (
@@ -42,6 +48,11 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
   return db.transaction(async tx => {
     // One creator at a time: the count below and the insert must not interleave with another create.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('friend_challenges:create:' || ${creatorId.toLowerCase()}, 0))`)
+    // Several creators can aim at one invitee, so each invitee's pending count is also read under a
+    // lock of its own. Locks are taken in sorted order, so two creates can never wait on each other.
+    for (const invitee of [...invitees].sort()) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('friend_challenges:invitee:' || ${invitee}, 0))`)
+    }
     const active = (await tx.execute(sql`
       SELECT count(*)::int AS n FROM friend_challenges c
       JOIN users u ON u.id = c.creator_id
@@ -75,6 +86,21 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
       RETURNING user_id
     `)).rows as Row[]
     if (invited.length !== invitees.length) throw noSuchChallenge()
+    // Counted after the insert, so the new invite is in the number; over the cap refuses the whole
+    // create (and rolls the rows back). The words name no one: they would otherwise tell the creator
+    // which friend is holding the most invites.
+    const over = (await tx.execute(sql`
+      SELECT m.user_id FROM friend_challenge_members m
+      JOIN friend_challenges c ON c.id = m.challenge_id AND c.status = 'active'
+      JOIN users u ON u.id = m.user_id
+      WHERE m.state = 'invited' AND m.user_id IN (${sql.join(invitees.map(i => sql`${i}::uuid`), sql`, `)})
+        AND c.ends_on >= (now() AT TIME ZONE u.timezone)::date
+        -- Count only what the invitee can see and answer: an invite from someone no longer a friend
+        -- is hidden from their list and cannot be accepted, so it must not fill their place either.
+        AND ${areFriends(sql`c.creator_id`, sql`m.user_id`)}
+      GROUP BY m.user_id HAVING count(*) > ${MAX_PENDING_INVITES}::int
+    `)).rows as Row[]
+    if (over.length > 0) throw new UserFacingError(INVITE_CAP_MESSAGE, 409)
     return { id }
   })
 }
@@ -97,18 +123,36 @@ export async function acceptFriendChallenge(db: Db, viewerId: string, challengeI
 
 export async function declineFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
   const res = await db.execute(sql`
-    UPDATE friend_challenge_members SET state = 'declined', responded_at = now()
-    WHERE challenge_id = ${challengeId}::uuid AND user_id = ${viewerId}::uuid AND state = 'invited'
-    RETURNING id
+    UPDATE friend_challenge_members m SET state = 'declined', responded_at = now()
+    FROM friend_challenges c
+    WHERE m.challenge_id = ${challengeId}::uuid AND m.user_id = ${viewerId}::uuid AND m.state = 'invited'
+      AND c.id = m.challenge_id AND c.status = 'active'
+    RETURNING m.id
   `)
   if (res.rows.length === 0) throw noSuchChallenge()
 }
 
 export async function leaveFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
   const res = await db.execute(sql`
-    UPDATE friend_challenge_members SET state = 'left', responded_at = now()
-    WHERE challenge_id = ${challengeId}::uuid AND user_id = ${viewerId}::uuid AND state = 'accepted'
-    RETURNING id
+    UPDATE friend_challenge_members m SET state = 'left', responded_at = now()
+    FROM friend_challenges c
+    WHERE m.challenge_id = ${challengeId}::uuid AND m.user_id = ${viewerId}::uuid AND m.state = 'accepted'
+      AND c.id = m.challenge_id AND c.status = 'active'
+    RETURNING m.id
+  `)
+  if (res.rows.length === 0) throw noSuchChallenge()
+}
+
+/** The creator ends a challenge that has not finished. It disappears from every member's list and
+ *  scoreboard. One UPDATE keyed on the creator: anyone else, a finished or already cancelled
+ *  challenge, all match zero rows and answer the same 404. */
+export async function cancelFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
+  const res = await db.execute(sql`
+    UPDATE friend_challenges c SET status = 'cancelled'
+    FROM users u
+    WHERE c.id = ${challengeId}::uuid AND c.creator_id = ${viewerId}::uuid AND c.status = 'active'
+      AND u.id = c.creator_id AND c.ends_on >= (now() AT TIME ZONE u.timezone)::date
+    RETURNING c.id
   `)
   if (res.rows.length === 0) throw noSuchChallenge()
 }

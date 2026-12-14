@@ -35,6 +35,7 @@ export function FriendChallengesTrialScreen({ onBack }: { onBack: () => void }) 
       onAccept: (id) => void writes.run(id, 'accept', (a) => a.accept(id)),
       onDecline: (id) => void writes.run(id, 'decline', (a) => a.decline(id)),
       onLeave: (id) => void writes.run(id, 'leave', (a) => a.leave(id)),
+      onCancel: (id) => void writes.run(id, 'cancel', (a) => a.cancel(id)),
       onRematch: (metric, inviteeIds) => void writes.run('rematch', 'create', (a) => a.create(metric, inviteeIds)),
     }),
     [writes],

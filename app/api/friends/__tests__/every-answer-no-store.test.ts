@@ -37,6 +37,7 @@ const repo = {
   acceptFriendChallenge: answer(undefined),
   declineFriendChallenge: answer(undefined),
   leaveFriendChallenge: answer(undefined),
+  cancelFriendChallenge: answer(undefined),
   listPersonalRecordsDated: answer([]),
   // `null` is the route's own 404 for a friendship that is not there.
   listFriendSavedMeals: async () => {
@@ -88,6 +89,7 @@ async function routes() {
     accept: await import('../challenges/[id]/accept/route'),
     decline: await import('../challenges/[id]/decline/route'),
     leave: await import('../challenges/[id]/leave/route'),
+    cancel: await import('../challenges/[id]/cancel/route'),
   }
   const call = <A extends unknown[]>(h: unknown, ...a: A) => () => (h as (...x: A) => Promise<Response>)(...a)
   const reactionBody = { eventKind: 'pr', eventId: ID, kind: 'fire' }
@@ -196,7 +198,7 @@ async function routes() {
     { name: 'GET challenges?id 404', status: 404, notFound: true, run: call(challenges.GET, req(undefined, `http://localhost/api/x?id=${ID}`)) },
     { name: 'GET challenges?id 500', status: 500, fault: true, run: call(challenges.GET, req(undefined, `http://localhost/api/x?id=${ID}`)) },
 
-    ...(['accept', 'decline', 'leave'] as const).flatMap(v => [
+    ...(['accept', 'decline', 'leave', 'cancel'] as const).flatMap(v => [
       { name: `POST ${v} 200`, status: 200, run: call(verbs[v].POST, req(), ctx(ID)) },
       { name: `POST ${v} 401`, status: 401, user: false, run: call(verbs[v].POST, req(), ctx(ID)) },
       { name: `POST ${v} 429`, status: 429, limit: true, run: call(verbs[v].POST, req(), ctx(ID)) },
@@ -225,10 +227,10 @@ describe('friends routes answer private, no-store on every branch', () => {
       const p = join(d, n)
       return statSync(p).isDirectory() ? (n === '__tests__' || n === '__check_fixture__' ? [] : walk(p)) : n === 'route.ts' ? [p] : []
     })
-    expect(walk(root).length).toBe(13)
+    expect(walk(root).length).toBe(14)
     const names = new Set((await routes()).map(c => c.name.split(' ').slice(0, 2).join(' ')))
     // One entry per exported handler: a new handler or route file fails here until it has cases.
-    expect(names.size).toBe(18)
+    expect(names.size).toBe(19)
   })
 
   it('answers every case with its status and the header', async () => {

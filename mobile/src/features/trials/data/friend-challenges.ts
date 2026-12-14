@@ -101,7 +101,7 @@ export function rematchInvitees(rows: readonly ChallengeRow[]): string[] {
   return rows.filter((row) => !row.isMe).map((row) => row.userId).slice(0, CHALLENGE_MAX_MEMBERS - 1);
 }
 
-export type ChallengeAct = 'create' | 'accept' | 'decline' | 'leave';
+export type ChallengeAct = 'create' | 'accept' | 'decline' | 'leave' | 'cancel';
 
 const NOT_SENT: Record<string, string> = {
   'Sign in before contacting TrainingAi.': 'You’re signed out. Sign in again, then try again. Nothing was changed.',
@@ -124,6 +124,10 @@ export function challengeRefusalText(error: unknown, act: ChallengeAct): string 
   if (busy) return 'The server was busy. Nothing was changed. Try again in a moment.';
   if (status === 401) return 'Your sign-in has run out. Sign in again, then try again. Nothing was changed.';
   if (status === 429) return 'Too many tries in a short time. Wait a minute, then try again. Nothing was changed.';
+  // A full invitee is the only other 409 a create gets; the server's words name no one.
+  if (status === 409 && act === 'create' && /take another challenge/.test((error as ApiError).serverMessage ?? '')) {
+    return 'One of those friends can’t take another challenge right now. Try again later, or leave them out. Nothing was changed.';
+  }
   if (status === 409) return 'You already have the most challenges running. Wait for one to end. Nothing was changed.';
   if (status === 404) {
     return act === 'create'
@@ -180,7 +184,7 @@ export class FriendChallengeActions {
     });
   }
 
-  private answer(verb: 'accept' | 'decline' | 'leave', id: string) {
+  private answer(verb: 'accept' | 'decline' | 'leave' | 'cancel', id: string) {
     return this.once(async () => {
       const uuid = z.uuid().safeParse(id);
       if (!uuid.success) throw new TrainerRefusal('That challenge can’t be found. Nothing was changed.');
@@ -196,5 +200,9 @@ export class FriendChallengeActions {
   }
   leave(id: string) {
     return this.answer('leave', id);
+  }
+  /** The creator ends a challenge that has not finished; it leaves everyone's list. */
+  cancel(id: string) {
+    return this.answer('cancel', id);
   }
 }

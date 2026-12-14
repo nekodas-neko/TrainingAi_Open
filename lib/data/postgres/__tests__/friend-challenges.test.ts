@@ -20,6 +20,8 @@ const BEN = '00000000-0000-4000-8000-0000000fc002'
 const CAL = '00000000-0000-4000-8000-0000000fc003'
 const DEE = '00000000-0000-4000-8000-0000000fc004'
 const ALL = [ADA, BEN, CAL, DEE]
+// Twelve more made-up accounts, all friends of Ben, for the invite-cap tests.
+const CROWD = Array.from({ length: 12 }, (_, i) => `00000000-0000-4000-8000-0000000fc1${String(i).padStart(2, '0')}`)
 const MISSING = '00000000-0000-4000-8000-0000000fc0ff'
 const LA = 'America/Los_Angeles'
 
@@ -40,6 +42,7 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
     accept: await import('@/app/api/friends/challenges/[id]/accept/route'),
     decline: await import('@/app/api/friends/challenges/[id]/decline/route'),
     leave: await import('@/app/api/friends/challenges/[id]/leave/route'),
+    cancel: await import('@/app/api/friends/challenges/[id]/cancel/route'),
   })
   const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
   const req = (body?: unknown) => new Request('http://localhost/x', {
@@ -48,7 +51,7 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
   const create = async (metric: string, inviteeIds: string[]) => (await routes()).root.POST(req({ metric, inviteeIds }))
   const list = async () => (await (await routes()).root.GET(new Request('http://localhost/api/friends/challenges'))).json()
   const board = async (id: string) => (await routes()).root.GET(new Request(`http://localhost/api/friends/challenges?id=${encodeURIComponent(id)}`))
-  const act = async (verb: 'accept' | 'decline' | 'leave', id: string) => (await routes())[verb].POST(req(), ctx(id))
+  const act = async (verb: 'accept' | 'decline' | 'leave' | 'cancel', id: string) => (await routes())[verb].POST(req(), ctx(id))
   const count = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows[0].n as number
   const memberRows = async () => (await pool.query(
     `SELECT * FROM friend_challenge_members WHERE user_id = ANY($1::uuid[]) ORDER BY slot`, [ALL])).rows
@@ -88,7 +91,7 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
   const scoreOf = (b: { rows: Array<{ userId: string; score: number | null }> }, user: string) => b.rows.find(r => r.userId === user)?.score
 
   async function wipe() {
-    await pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [ALL])
+    await pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[...ALL, ...CROWD]])
   }
 
   beforeAll(async () => {
@@ -111,7 +114,7 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
   beforeEach(async () => {
     state.limitOk = true
     as(null)
-    await pool.query(`DELETE FROM friend_challenges WHERE creator_id = ANY($1::uuid[])`, [ALL])
+    await pool.query(`DELETE FROM friend_challenges WHERE creator_id = ANY($1::uuid[])`, [[...ALL, ...CROWD]])
     await pool.query(`DELETE FROM workout_sessions WHERE user_id = ANY($1::uuid[])`, [ALL])
     await befriend(ADA, BEN)
     await befriend(ADA, CAL)
@@ -485,6 +488,144 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
         `INSERT INTO users (id, email, password_hash, timezone, is_active, display_name, friend_code) VALUES
            ($1, 'challenges-01@example.com', 'x', 'Australia/Brisbane', true, 'Ada Test', 'TST-C01'),
            ($2, 'challenges-02@example.com', 'x', $3, true, 'Ben Test', 'TST-C02')`, [ADA, BEN, LA])
+    })
+  })
+
+  describe('cancelling (#4703)', () => {
+    const status = async (id: string) => (await pool.query(`SELECT status FROM friend_challenges WHERE id = $1`, [id])).rows[0].status as string
+
+    it('lets the creator cancel; it leaves every member’s list and its scoreboard is a 404', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN, CAL])
+      as(BEN)
+      await act('accept', id)
+      expect((await list()).challenges).toHaveLength(1)
+      as(ADA)
+      const res = await act('cancel', id)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await status(id)).toBe('cancelled')
+      for (const who of [ADA, BEN, CAL]) {
+        as(who)
+        expect((await list()).challenges).toEqual([])
+        expect((await board(id)).status).toBe(404)
+      }
+    })
+
+    it('a participant who is not the creator, and a stranger, get the 404 and nothing changes', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN])
+      as(BEN)
+      await act('accept', id)
+      for (const who of [BEN, CAL, DEE]) {
+        as(who)
+        expect((await act('cancel', id)).status).toBe(404)
+      }
+      expect(await status(id)).toBe('active')
+      as(ADA)
+      expect((await list()).challenges).toHaveLength(1)
+    })
+
+    it('a cancelled, a finished or an unknown challenge cannot be cancelled', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN])
+      as(ADA)
+      expect((await act('cancel', id)).status).toBe(200)
+      expect((await act('cancel', id)).status).toBe(404)
+      const over = await newChallenge(ADA, 'sessions', [BEN])
+      await pool.query(`UPDATE friend_challenges SET starts_on = starts_on - 10, ends_on = ends_on - 10 WHERE id = $1`, [over])
+      as(ADA)
+      expect((await act('cancel', over)).status).toBe(404)
+      expect(await status(over)).toBe('active')
+      expect((await act('cancel', MISSING)).status).toBe(404)
+    })
+
+    it('after a cancel, a member cannot leave and an invitee cannot decline: both get the 404 and nothing is rewritten', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN, CAL])
+      as(BEN)
+      await act('accept', id)
+      as(ADA)
+      expect((await act('cancel', id)).status).toBe(200)
+      const before = await memberRows()
+      as(BEN)
+      expect((await act('leave', id)).status).toBe(404)
+      as(CAL)
+      expect((await act('decline', id)).status).toBe(404)
+      expect(await memberRows()).toEqual(before)
+    })
+
+    it('frees the creator’s slot and the invitee’s pending invite', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN])
+      as(ADA)
+      await act('cancel', id)
+      as(BEN)
+      expect((await list()).challenges).toEqual([])
+      expect((await act('accept', id)).status).toBe(404)
+    })
+  })
+
+  describe('a cap on pending invites per person (#4703)', () => {
+    const pending = async (user: string) =>
+      count(`SELECT count(*)::int AS n FROM friend_challenge_members m JOIN friend_challenges c ON c.id = m.challenge_id
+             WHERE m.user_id = $1 AND m.state = 'invited' AND c.status = 'active'
+               AND c.ends_on >= (now() AT TIME ZONE 'Australia/Brisbane')::date`, [user])
+    // Each creator in CROWD is a friend of Ben, who is the invitee under test.
+    beforeEach(async () => {
+      for (const [i, id] of CROWD.entries()) {
+        await pool.query(
+          `INSERT INTO users (id, email, password_hash, timezone, is_active, display_name, friend_code)
+           VALUES ($1, $2, 'x', 'Australia/Brisbane', true, $3, $4) ON CONFLICT (id) DO NOTHING`,
+          [id, `challenges-crowd-${i}@example.com`, `Crowd ${i}`, `TST-D${String(i).padStart(2, '0')}`])
+        await befriend(id, BEN)
+      }
+    })
+
+    it('refuses the 11th pending invite with a plain 409 that names no one, and writes nothing', async () => {
+      for (const id of CROWD.slice(0, 10)) { as(id); expect((await create('sessions', [BEN])).status).toBe(201) }
+      expect(await pending(BEN)).toBe(10)
+      as(CROWD[10])
+      const res = await create('sessions', [BEN])
+      expect(res.status).toBe(409)
+      const said = JSON.stringify(await res.json())
+      expect(said).not.toMatch(/Ben/)
+      expect(await pending(BEN)).toBe(10)
+      expect(await count(`SELECT count(*)::int AS n FROM friend_challenges WHERE creator_id = $1`, [CROWD[10]])).toBe(0)
+    })
+
+    it('refuses the whole create when any one invitee is full, so the others are not invited either', async () => {
+      await befriend(CROWD[10], CAL)
+      for (const id of CROWD.slice(0, 10)) { as(id); await create('sessions', [BEN]) }
+      as(CROWD[10])
+      expect((await create('sessions', [CAL, BEN])).status).toBe(409)
+      expect(await pending(CAL)).toBe(0)
+    })
+
+    it('answering an invite frees a place; an ended challenge does not count', async () => {
+      const ids: string[] = []
+      for (const id of CROWD.slice(0, 10)) ids.push(await newChallenge(id, 'sessions', [BEN]))
+      as(BEN)
+      await act('decline', ids[0])
+      await pool.query(`UPDATE friend_challenges SET starts_on = starts_on - 10, ends_on = ends_on - 10 WHERE id = $1`, [ids[1]])
+      as(CROWD[10]); expect((await create('sessions', [BEN])).status).toBe(201)
+      as(CROWD[11]); expect((await create('sessions', [BEN])).status).toBe(201)
+      as(CROWD[11]); expect(await pending(BEN)).toBe(10)
+    })
+
+    it('invites from people who are no longer friends do not fill the place', async () => {
+      for (const id of CROWD.slice(0, 10)) { as(id); expect((await create('sessions', [BEN])).status).toBe(201) }
+      for (const id of CROWD.slice(0, 10)) {
+        await pool.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [id, BEN])
+      }
+      as(BEN)
+      expect((await list()).challenges).toEqual([])
+      as(CROWD[10])
+      expect((await create('sessions', [BEN])).status).toBe(201)
+    })
+
+    it('twelve creates at once aimed at one person leave at most ten pending invites', async () => {
+      const { getDb } = await import('@/lib/data/postgres/client')
+      const { createFriendChallenge } = await import('@/lib/data/postgres/slices/friend-challenges')
+      const results = await Promise.allSettled(CROWD.map(id => createFriendChallenge(getDb(), id, { metric: 'sessions', inviteeIds: [BEN] })))
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(10)
+      expect(results.filter(r => r.status === 'rejected')).toHaveLength(2)
+      expect(await pending(BEN)).toBe(10)
     })
   })
 })
