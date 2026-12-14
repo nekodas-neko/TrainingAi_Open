@@ -62,6 +62,27 @@ export type StreakChip = {
   status: string;
 };
 
+/** The six reads a streak can need; a streak whose input did not load is listed as missing, not hidden with the rest. */
+export type StreakRead = 'rows' | 'sleep' | 'targets' | 'goals' | 'food' | 'activity';
+const READ_NAME: Record<StreakRead, string> = {
+  rows: 'body readings',
+  sleep: 'sleep',
+  targets: 'nutrition targets',
+  goals: 'goals',
+  food: 'food log',
+  activity: 'activity',
+};
+const NEEDS: Record<StreakKey, readonly StreakRead[]> = {
+  protein: ['targets', 'food', 'rows'],
+  sleep: ['sleep'],
+  steps: ['goals', 'rows', 'activity'],
+};
+/** The line for a streak whose read failed, or null when everything it needs loaded. */
+export function unreadReason(key: StreakKey, label: string, failed: readonly StreakRead[]): string | null {
+  const first = NEEDS[key].find((read) => failed.includes(read));
+  return first ? `${label}: couldn’t read your ${READ_NAME[first]}. Pull down to retry.` : null;
+}
+
 export type StreakNoChip = { key: StreakKey; label: string; reason: string };
 
 const inWindow = (date: string, today: string, days = STREAK_DAYS) => date <= today && date >= shiftDateStr(today, -(days - 1));
@@ -101,6 +122,8 @@ function streakFrom(key: StreakKey, label: string, rule: string, hits: readonly 
  */
 export function streakChips(input: {
   rows: readonly DayRow[];
+  /** Reads that failed: the streaks that need them are listed as missing, the others still draw. Their inputs may be empty. */
+  failed?: readonly StreakRead[];
   /** `/api/nutrition/weekly-summary`: the last 7 days of counted food logs. */
   foodDays: readonly FoodDay[];
   /** Activity logs, for the treadmill steps the steps goal counts. */
@@ -119,8 +142,14 @@ export function streakChips(input: {
     return date && inWindow(date, today) ? [{ ...row, date }] : [];
   });
 
+  const failed = input.failed ?? [];
   const protein = input.proteinTargetG;
-  if (positive(protein)) {
+  const proteinUnread = unreadReason('protein', 'Protein target', failed);
+  const sleepUnread = unreadReason('sleep', 'Slept 7 hours or more', failed);
+  const stepsUnread = unreadReason('steps', 'Steps goal', failed);
+  if (proteinUnread) {
+    missing.push({ key: 'protein', label: 'Protein target', reason: proteinUnread });
+  } else if (positive(protein)) {
     // Food logged in the app first; the `body_metrics` figure only for a day with no food logged.
     const grams = new Map<string, number | null | undefined>();
     for (const row of rows) if (inWindow(row.date, today, PROTEIN_DAYS)) grams.set(row.date, row.protein);
@@ -145,10 +174,13 @@ export function streakChips(input: {
     (night) => inWindow(night.date, today) && !night.provisional && night.partialNightAt == null && night.recordingIncomplete !== true,
   );
   const slept = nights.filter((night) => positive(night.durationHours) && night.durationHours >= SLEEP_HOURS_GOAL).map((night) => night.date);
-  chips.push(streakFrom('sleep', 'Slept 7 hours or more', `A night of ${SLEEP_HOURS_GOAL} hours asleep or more, whole nights only.`, slept, today));
+  if (sleepUnread) missing.push({ key: 'sleep', label: 'Slept 7 hours or more', reason: sleepUnread });
+  else chips.push(streakFrom('sleep', 'Slept 7 hours or more', `A night of ${SLEEP_HOURS_GOAL} hours asleep or more, whole nights only.`, slept, today));
 
   const goal = input.stepsGoal;
-  if (input.stepsGoalType === 'weekly') {
+  if (stepsUnread) {
+    missing.push({ key: 'steps', label: 'Steps goal', reason: stepsUnread });
+  } else if (input.stepsGoalType === 'weekly') {
     missing.push({ key: 'steps', label: 'Steps goal', reason: 'Your steps goal is set per week, so there is no daily steps streak to count.' });
   } else if (positive(goal)) {
     // The way the steps goal counts a day: the device's steps plus treadmill steps (`dayStepCount`).

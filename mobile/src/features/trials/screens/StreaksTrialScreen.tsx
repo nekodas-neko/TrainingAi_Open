@@ -5,7 +5,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { activityHistorySpec, goalsSpec, sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { weeklySpec } from '../../nutrition/data/models';
-import { STREAKS_SAYS, nutritionTargetsSpec, streakChips } from '../data/streaks-trial';
+import { STREAKS_SAYS, nutritionTargetsSpec, streakChips, type StreakRead } from '../data/streaks-trial';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -30,21 +30,25 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
   const activity = useTrialResource(activityHistorySpec, gate);
   // `measuredOverview: null` is the server saying its history read failed: a failure, never an empty history.
   const rows = body.data?.measuredOverview ?? null;
-  const ready = !!rows && !!sleep.data && !!targets.data && !!goals.data && !!food.data && !!activity.data;
-  const result =
-    rows && sleep.data && targets.data && goals.data && food.data && activity.data
-      ? streakChips({
-          rows,
-          foodDays: food.data,
-          activities: activity.data.activityLogs,
-          nights: sleep.data,
-          proteinTargetG: targets.data.proteinG,
-          stepsGoal: goals.data.stepsGoal,
-          stepsGoalType: goals.data.stepsGoalType as string | null | undefined,
-          today,
-        })
-      : null;
-  const shown = trialView({ gate, hasData: ready, loading: body.loading || sleep.loading || targets.loading || goals.loading || food.loading || activity.loading, empty: false });
+  const reads = { rows: body, sleep, targets, goals, food, activity } as const;
+  const waiting = Object.values(reads).some((read) => !read.data && read.loading);
+  // A read that failed hides only the streaks that need it; the rest still draw.
+  const failed = (Object.keys(reads) as StreakRead[]).filter((name) => (name === 'rows' ? !rows : !reads[name].data));
+  const result = waiting
+    ? null
+    : streakChips({
+        rows: rows ?? [],
+        failed,
+        foodDays: food.data ?? [],
+        activities: activity.data?.activityLogs ?? [],
+        nights: sleep.data ?? [],
+        proteinTargetG: targets.data?.proteinG,
+        stepsGoal: goals.data?.stepsGoal,
+        stepsGoalType: goals.data?.stepsGoalType as string | null | undefined,
+        today,
+      });
+  const ready = !!result && result.chips.length > 0;
+  const shown = trialView({ gate, hasData: ready, loading: waiting, empty: false });
   const refresh = () => {
     body.refresh();
     sleep.refresh();
