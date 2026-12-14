@@ -161,3 +161,27 @@ test('the body read is the overview Profile reads, so turning the trial off leav
   assert.match(profile, /bodyOverviewSpec\(/, 'the app itself reads this view');
 });
 
+
+test('the answer is held for the session and can be changed (#4713)', async (t) => {
+  const { clearHeldSexAnswers, clearSexAnswer, heldSexAnswer, holdSexAnswer } = await import(
+    '../src/features/trials/data/strength-trial.ts'
+  );
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const one = storage.account('https://example.com', 'one');
+  t.after(clearHeldSexAnswers);
+  assert.equal(heldSexAnswer('a'), undefined, 'not read yet is not "none given"');
+  holdSexAnswer('a', 'female');
+  assert.equal(heldSexAnswer('a'), 'female', 'a repeat visit paints from memory, with no skeleton');
+  assert.equal(heldSexAnswer('b'), undefined, 'another account does not see it');
+  assert.equal(heldSexAnswer(null), undefined);
+  // Change table: the answer is forgotten here and on the phone, so the question is asked again.
+  await saveSexAnswer(one, 'male');
+  await clearSexAnswer(one);
+  holdSexAnswer('a', null);
+  assert.equal(await readSexAnswer(one), null);
+  assert.equal(heldSexAnswer('a'), null);
+  await saveSexAnswer(one, 'female');
+  assert.equal(await readSexAnswer(one), 'female', 'and a new pick is kept');
+});

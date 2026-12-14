@@ -42,6 +42,8 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
   const unitOfLift = useWeightUnitsByName();
   const bodyweightKg = body.data?.latestWeightKg ?? null;
   const sex = standardsSex(profile.data?.user.sex, phone.sex);
+  // The table came from the answer on this phone, not from the account: only that one can be changed here.
+  const chosenOnPhone = !standardsSex(profile.data?.user.sex, null) && !!phone.sex;
   const rows =
     records.data && bodyweightKg !== null && bodyweightKg > 0 && sex
       ? liftRows(records.data.records, sex, bodyweightKg, today, timezone)
@@ -143,6 +145,7 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
               <AppText variant="caption" tone="muted">
                 {LEVELS_BASIS}
               </AppText>
+              {chosenOnPhone && <AppButton title="Change table" variant="ghost" onPress={phone.clear} />}
             </>
           )}
         </Stack>
