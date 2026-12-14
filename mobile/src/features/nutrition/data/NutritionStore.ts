@@ -537,6 +537,23 @@ export const ROW_KEYS: Record<NutritionOperation['domain'], RowKeyRule> = {
 };
 // A change that names no row (a missing key field, an unknown domain) is its own row: matched to
 // nothing, so never dropped.
+// The phone keys a planned-meal answer on `op.date`; the server takes `payload.logDate ?? mut.date`
+// (the `plan_meal_answers` branch of pushMutations). Both come from the one date today, and a key
+// the server reads from somewhere else would drop or keep the wrong older answer, so the two are
+// checked to agree when the change is queued (#4736).
+export function assertSameAnswerDate(change: {
+  domain: string;
+  date: string;
+  payload: Record<string, unknown>;
+}) {
+  if (change.domain !== 'plan_meal_answers') {
+    return;
+  }
+  const logDate = change.payload.logDate;
+  if (logDate !== undefined && (typeof logDate !== 'string' || logDate.replace(/\//g, '-') !== change.date.replace(/\//g, '-'))) {
+    throw new Error('A planned meal answer must be dated the same day as its change.');
+  }
+}
 export function rowKeyOf(op: NutritionOperation) {
   const rule = (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain];
   const fields = rule?.key(op);
@@ -787,6 +804,7 @@ export class NutritionStore {
     if (!this.current.ready || this.current.denied || this.canceled) {
       throw new Error('Check your account before saving nutrition.');
     }
+    changes.forEach(assertSameAnswerDate);
     const operations = changes.map((change) =>
       operationSchema.parse({ ...change, id: this.uuid() }),
     );
