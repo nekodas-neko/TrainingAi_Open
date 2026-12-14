@@ -232,3 +232,23 @@ test('every program and injury change kind has a row key, and a sample change yi
     rowKeyOf({ ...sample('program_save', 2), targetId: id(8) } as TrainingCommand),
   );
 });
+
+test('an older resolve set aside is dropped when a newer save reopens the injury (#4736)', async () => {
+  // A save upserts the whole row with no resolved date, so it replaces what an older resolve wrote.
+  const f = rig((m) => m.payload.resolvedDate !== undefined);
+  await f.store.initialize();
+  await f.store.saveInjury(injuryBody, id(60));
+  f.state.online = true;
+  await f.store.sync();
+  await f.store.changeInjury(id(60), '2026-10-12');
+  await setAside(f.store, f.state);
+  const olderResolve = f.store.failed()[0].id;
+  await f.store.saveInjury({ ...injuryBody, notes: 'newer' }, id(60));
+  await f.store.sync();
+  assert.equal(f.store.failed().length, 0, 'the older resolve no longer waits in Sync health');
+  assert.match((f.store.getSnapshot().setAside ?? []).join(), /older injury change was replaced by a newer entry/);
+  const before = f.state.sent.length;
+  await f.store.retryRejected(olderResolve);
+  assert.equal(f.state.sent.length, before, 'Retry has nothing left to send');
+  assert.deepEqual(f.state.injury, { resolved: false, notes: 'newer' }, 'the newer save stands');
+});

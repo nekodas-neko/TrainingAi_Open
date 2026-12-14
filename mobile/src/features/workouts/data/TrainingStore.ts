@@ -963,9 +963,11 @@ export class TrainingStore {
   // Whether two changes are about the same program or injury row (ROW_KEYS).
   private sameRow = (frame: Frame) => (older: TrainingCommand, newer: TrainingCommand) =>
     rowKeyOf(older, frame.programIds) === rowKeyOf(newer, frame.programIds) ||
-    // A delete ends the injury, so it replaces an older resolve as well as an older save.
+    // A delete ends the injury, so it replaces an older resolve as well as an older save. A save
+    // upserts the whole row with no resolved date (createInjury), so it replaces an older resolve
+    // too. The reverse stays apart: a resolve writes only the date, never an older save's fields.
     (older.kind === 'injury_resolve' &&
-      newer.kind === 'injury_delete' &&
+      (newer.kind === 'injury_delete' || newer.kind === 'injury_save') &&
       older.targetId === newer.targetId);
   // `next`, with the set-aside changes the accepted `command` makes obsolete taken out and a
   // notice for them: Retry would put an older value over the one the server now holds.
