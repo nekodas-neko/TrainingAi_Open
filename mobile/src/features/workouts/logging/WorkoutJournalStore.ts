@@ -45,6 +45,7 @@ import {
   mutationFor,
   pauseWorkout,
   journalUnreadable,
+  mergeKeptJournal,
   openJournal,
   rereadSetAside,
   resumeWorkout,
@@ -277,13 +278,7 @@ export class WorkoutJournalStore {
       }
       const { journal } = openJournal(raw, this.connection, this.now());
       await this.write((data) => {
-        const have = new Set(data.workouts.map((workout) => workout.id));
-        const haveAside = new Set(data.setAside.map((item) => item.id));
-        return {
-          ...data,
-          workouts: [...data.workouts, ...journal.workouts.filter((workout) => !have.has(workout.id))],
-          setAside: [...data.setAside, ...journal.setAside.filter((item) => !haveAside.has(item.id))],
-        };
+        return mergeKeptJournal(data, journal, this.now());
       });
       return true;
     });

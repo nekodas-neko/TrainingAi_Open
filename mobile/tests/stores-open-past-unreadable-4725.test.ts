@@ -367,3 +367,73 @@ test('activities: a recording started while a kept one is being restored stays; 
   assert.equal(storage.values.has('activities.route.v1'), false, 'its route is not loaded');
   assert.equal(store.getSnapshot().kept.length, 1);
 });
+
+// Two journals, each with one active workout, written by real stores so the records are valid.
+async function twoJournals() {
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const { loggingFixture, programId } = await import('./logging-fixture.ts');
+  const f = loggingFixture();
+  const make = async () => {
+    const storage = memory();
+    const store = new WorkoutJournalStore(storage, f.connection, f.uuid, () => clockStart);
+    await store.initialize();
+    const workoutId = await store.start(f.session, programId);
+    return { storage, workoutId: workoutId!, raw: storage.values.get('workout-journal.v1')! };
+  };
+  const live = await make();
+  const kept = await make();
+  return { f, live, kept, WorkoutJournalStore };
+}
+
+test('journal restore: person-set preferences are merged, the live value winning key by key', async () => {
+  const { f, live, kept, WorkoutJournalStore } = await twoJournals();
+  const liveJournal = JSON.parse(live.raw);
+  liveJournal.workouts = [];
+  liveJournal.preferences = { units: {}, unitsByName: { squat: 'kg' }, timers: { warmup: true, setup: false } };
+  live.storage.values.set('workout-journal.v1', JSON.stringify(liveJournal));
+  const keptJournal = JSON.parse(kept.raw);
+  keptJournal.workouts = [];
+  keptJournal.preferences = {
+    units: { someLift: 'lb' },
+    unitsByName: { squat: 'lb', press: 'lb' },
+    timers: { warmup: false, setup: true, warmupSeconds: 90 },
+  };
+  live.storage.values.set('workout-journal.v1:unreadable:5', JSON.stringify(keptJournal));
+  const store = new WorkoutJournalStore(live.storage, f.connection, f.uuid, () => clockStart);
+  await store.initialize();
+  const { preferences } = store.getSnapshot().data;
+  assert.deepEqual(preferences.unitsByName, { squat: 'kg', press: 'lb' });
+  assert.deepEqual(preferences.units, { someLift: 'lb' });
+  assert.equal(preferences.timers.setup, false, 'a live setting stands');
+  assert.equal(preferences.timers.warmup, false, 'a kept setting fills what the live journal never set');
+  assert.equal(preferences.timers.warmupSeconds, 90);
+  assert.equal(live.storage.values.has('workout-journal.v1:unreadable:5'), false);
+  assert.deepEqual(JSON.parse(live.storage.values.get('workout-journal.v1')!).preferences.unitsByName, {
+    squat: 'kg',
+    press: 'lb',
+  });
+});
+
+test('journal restore: two active workouts end as one active and one set aside', async () => {
+  const { f, live, kept, WorkoutJournalStore } = await twoJournals();
+  live.storage.values.set('workout-journal.v1:unreadable:5', kept.raw);
+  const store = new WorkoutJournalStore(live.storage, f.connection, f.uuid, () => clockStart);
+  await store.initialize();
+  const { workouts, setAside } = store.getSnapshot().data;
+  assert.deepEqual(workouts.map((w) => w.id), [live.workoutId]);
+  assert.equal(workouts.filter((w) => w.status === 'active').length, 1);
+  assert.deepEqual(setAside.map((item) => item.id), [kept.workoutId]);
+  assert.equal(setAside[0].error, 'Multiple active workouts in storage.');
+  assert.equal(live.storage.values.has('workout-journal.v1:unreadable:5'), false);
+});
+
+test('journal restore: a kept workout the live journal already holds is not brought back over it', async () => {
+  const { f, live, WorkoutJournalStore } = await twoJournals();
+  const stale = JSON.parse(live.raw);
+  stale.workouts[0].notes = 'an older copy';
+  live.storage.values.set('workout-journal.v1:unreadable:5', JSON.stringify(stale));
+  const store = new WorkoutJournalStore(live.storage, f.connection, f.uuid, () => clockStart);
+  await store.initialize();
+  assert.equal(store.getSnapshot().data.workouts.length, 1);
+  assert.notEqual(store.getSnapshot().data.workouts[0].notes, 'an older copy');
+});
