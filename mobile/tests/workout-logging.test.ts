@@ -441,16 +441,16 @@ test('account and backend partitions cannot show or push another account’s wor
   assert.equal(f.requests.length, 0);
 });
 
-test('corrupt saved workouts block writes and preserve the original data', async (t) => {
+test('corrupt saved workouts are kept raw on their own key and the journal opens empty (#4725)', async (t) => {
   const f = await setup(t);
   f.controller.cancel();
   await f.scope.set('workout-journal.v1', '{broken');
   const controller = new WorkoutJournalStore(f.scope, f.connection, f.uuid);
   await controller.initialize();
-  assert.equal(controller.getSnapshot().ready, false);
-  assert.equal(await controller.start(f.session, programId), null);
-  await controller.retrySave();
-  assert.equal(await f.scope.get('workout-journal.v1'), '{broken');
+  const state = controller.getSnapshot();
+  assert.equal(state.ready, true);
+  assert.equal(state.kept.length, 1);
+  assert.equal(await f.scope.get(state.kept[0].id), '{broken', 'the original bytes are kept');
 });
 
 test('offline starts require an explicit saved plan; unauthorized prescriptions cannot start', async (t) => {

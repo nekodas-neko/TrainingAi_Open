@@ -263,7 +263,7 @@ test('journal: a failed copy keeps the store closed and writes nothing', async (
   const sets: string[] = [];
   const failing = {
     ...storage,
-    set: async (name: string, value: string) => {
+    set: async (name: string) => {
       sets.push(name);
       throw new Error('disk full');
     },
