@@ -1,3 +1,4 @@
+import { reportError } from '../../../core/reporting/index.ts';
 import { z } from 'zod';
 import {
   parseBatteryLevel,
@@ -99,6 +100,8 @@ export type StrapState = {
   cut: number;
   /** Samples held in memory only because the saved queue could not be read (#4719). */
   unsaved: number;
+  /** Samples held in memory that an account change or sign-out dropped; Data & Sync says so until dismissed. */
+  lost: number;
   /** Batches the server kept refusing, set aside for Sync health (#4719). */
   setAside: number;
 };
@@ -170,6 +173,7 @@ export class StrapSession {
       refused: 0,
       cut: 0,
       unsaved: 0,
+      lost: 0,
       setAside: 0,
     };
   }
@@ -224,7 +228,12 @@ export class StrapSession {
   setOutbox(outbox: HrOutbox | null) {
     if (outbox === this.outbox) return;
     this.flush();
+    const dropped = this.outbox?.unsavedSamples() ?? 0;
     this.outbox = outbox;
+    if (dropped > 0) {
+      reportError(new Error(`Strap samples held in memory were dropped: ${dropped}`));
+      this.publish({ lost: this.current.lost + dropped });
+    }
     if (outbox) {
       // Samples kept through a sign-out or an expired session belong to whoever recorded them.
       if (this.bufferAccount !== null && this.bufferAccount !== outbox.account)
@@ -233,6 +242,11 @@ export class StrapSession {
       this.flush();
     }
     this.publishQueued(outbox ? outbox.sync() : null);
+  }
+
+  /** The person dismissed the note about samples that could not be saved. */
+  dismissLost() {
+    if (this.current.lost !== 0) this.publish({ lost: 0 });
   }
 
   /** Uploads whatever is saved. The provider calls it on a timer and when the app returns. */

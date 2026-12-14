@@ -133,6 +133,8 @@ export class HrOutbox {
       ),
     );
     this.writes = result.catch(() => undefined);
+    // What was held in memory is on disk now; the next sync need not write it again.
+    void result.then(() => { this.heldInMemory = false; }, () => {});
     return result;
   }
 
