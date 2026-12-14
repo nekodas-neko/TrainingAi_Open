@@ -285,7 +285,9 @@ export class WorkoutJournalStore {
       await this.write((data) => {
         return mergeKeptJournal(data, journal, this.now());
       });
-      return true;
+      // A sign-out or account switch while the write waited makes the write return without
+      // writing: the copy then stays, and the next open of this account restores it.
+      return generation === this.generation;
     });
     if (generation === this.generation) {
       this.publish({ kept });

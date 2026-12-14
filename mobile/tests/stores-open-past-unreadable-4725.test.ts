@@ -505,3 +505,33 @@ test('a storage that cannot list its keys does not close an activities or journa
   assert.equal(journal.getSnapshot().ready, true);
   assert.equal(journal.getSnapshot().message, null);
 });
+
+test('journal restore: a store cancelled while the merge write waits keeps the kept copy', async () => {
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const { emptyJournal } = await import('../src/features/workouts/logging/workout.ts');
+  const storage = memory();
+  const aside = { id: id(730), date: '2026-10-09', error: 'x', at: 1, raw: { a: 1 } };
+  const readable = JSON.stringify({ ...emptyJournal({ origin, userId: 'one' }), setAside: [aside] });
+  storage.values.set('workout-journal.v1:unreadable:5', readable);
+  let store!: InstanceType<typeof WorkoutJournalStore>;
+  let cancelled = false;
+  // A sign-out or account switch lands while the restore's merge write is waiting to run.
+  const racing = {
+    ...storage,
+    get: async (k: string) => {
+      if (k === 'workout-journal.v1:unreadable:5' && !cancelled) {
+        cancelled = true;
+        setTimeout(() => store.cancel(), 0);
+      }
+      return storage.get(k);
+    },
+    set: async (k: string, v: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return storage.set(k, v);
+    },
+  };
+  store = new WorkoutJournalStore(racing as typeof storage, journalConnection, () => id(731), () => clockStart);
+  await store.initialize();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(storage.values.get('workout-journal.v1:unreadable:5'), readable, 'the kept journal is still on the phone');
+});
