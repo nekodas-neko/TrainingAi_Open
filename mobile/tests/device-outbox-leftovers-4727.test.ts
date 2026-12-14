@@ -173,3 +173,22 @@ test('healthy first sync does not repeat the save the first append made', async 
   // The one save after upload is the queue emptying; no extra identical write before it.
   assert.equal(storage.sets - afterAppend, 1);
 });
+
+test('clearing a corrupt queue never erases a good queue another loader wrote meanwhile', async () => {
+  const r = reports();
+  try {
+    const storage = memoryStorage({ q: 'bad' });
+    const good = JSON.stringify({ version: 1 });
+    const set = storage.set;
+    // While this loader keeps its copy, another one writes a good queue to the main key.
+    storage.set = async (key, value) => {
+      await set(key, value);
+      if (key === 'q.corrupt') storage.values.set('q', good);
+    };
+    assert.equal(await loadSavedQueue(storage, 'q', schema, instant), null);
+    assert.equal(storage.values.get('q'), good, 'the good queue survives');
+    assert.equal(storage.values.get('q.corrupt'), 'bad');
+  } finally {
+    r.restore();
+  }
+});

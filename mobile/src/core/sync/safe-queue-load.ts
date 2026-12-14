@@ -39,7 +39,9 @@ export async function loadSavedQueue<T>(
       if (parsed?.success) return parsed.data;
       const kept = await keepCorrupt(storage, key, raw, options.now ?? Date.now);
       // An empty main key reads as nothing saved, so the same damage is not found on every launch.
-      await storage.set(key, '');
+      // Clear only what was read: another loader may have written a good queue meanwhile, and a
+      // blind write would erase it.
+      if ((await storage.get(key)) === raw) await storage.set(key, '');
       if (kept)
         reportError(new Error(`Saved queue ${key} could not be read; kept under ${key}.corrupt`), {
           apiPath: key,
