@@ -6,6 +6,7 @@ import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, aiFailureText, isAuthRefusal } from '../../account/api/client.ts';
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
+import { BatchedStorage } from '../../../core/storage/BatchedStorage.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withRewardState } from '../../rewards/data/dependencies.ts';
@@ -144,15 +145,18 @@ export class WorkoutResources {
   private epoch: Promise<number> | null = null;
   private mediaRequests = new Map<string, Promise<string>>();
   readonly changes: TrainingStore;
+  // Saved views persist in one batch per short window, and reads in one tick go out together (#4707).
+  private storage: BatchedStorage;
   constructor(
-    private storage: ScopedStorage,
+    storage: ScopedStorage,
     readonly connection: AccountConnection,
     private now = Date.now,
     uuid: () => string = () => globalThis.crypto.randomUUID(),
     onTrainingSynced = () => {},
   ) {
+    this.storage = new BatchedStorage(storage, (key) => key.startsWith('workout-resource'));
     this.changes = new TrainingStore(
-      storage,
+      this.storage,
       connection,
       uuid,
       (confirmed, mutated) => {
@@ -333,6 +337,15 @@ export class WorkoutResources {
   private async fetch(entry: Entry, generation: number, manual: boolean, localOnly: boolean) {
     const key = `workout-resource.v1:${resourceKey(entry.spec)}`;
     const revision = entry.revision;
+    // Asked before the outbox is read, so storage answers the outbox and both epochs in one read.
+    const epochs = (async (): Promise<[number, number]> => {
+      await this.invalidationWrites;
+      const [epoch, hold] = await Promise.allSettled([this.readEpoch(), this.readHoldEpoch()]);
+      if (epoch.status === 'rejected') throw epoch.reason;
+      if (hold.status === 'rejected') throw hold.reason;
+      return [epoch.value, hold.value];
+    })();
+    epochs.catch(() => {});
     try {
       await this.changes.initialize();
     } catch (failure) {
@@ -364,9 +377,7 @@ export class WorkoutResources {
     let cacheEpoch = -1;
     let holdEpoch = 0;
     try {
-      await this.invalidationWrites;
-      cacheEpoch = await this.readEpoch();
-      holdEpoch = await this.readHoldEpoch();
+      [cacheEpoch, holdEpoch] = await epochs;
     } catch (failure) {
       reportError(failure);
     }
@@ -1184,7 +1195,12 @@ export class WorkoutResources {
   onCancel(hook: () => void) {
     this.cancelHooks.add(hook);
   }
+  /** Sends the saved views waiting to be written; the app calls it when it goes to the background. */
+  flushWrites() {
+    this.storage.flush();
+  }
   cancel() {
+    this.storage.flush();
     this.cancelHooks.forEach((hook) => hook());
     this.cancelHooks.clear();
     this.invalidationListeners.clear();

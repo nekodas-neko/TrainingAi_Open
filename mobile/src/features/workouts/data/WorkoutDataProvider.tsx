@@ -60,7 +60,12 @@ export function WorkoutResourcesProvider({
         void resources?.retryFailed();
       }
     }, 60_000);
+    // A saved view waits up to a short window to be written; the app going to the background sends it.
+    const backgrounded = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') resources?.flushWrites();
+    });
     return () => {
+      backgrounded.remove();
       listener.remove();
       clearInterval(retry);
       resources?.cancel();
