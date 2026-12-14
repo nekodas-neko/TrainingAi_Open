@@ -112,7 +112,7 @@ export function InviteCard({ challenge, controls }: { challenge: ChallengeSummar
           visible={declining}
           sheetTitle="Decline challenge"
           title="Decline this challenge?"
-          message={`${challenge.creatorName} will see that you said no.`}
+          message="The invite goes away. You can still be invited to another one."
           confirmLabel="Decline"
           danger
           busy={busy}
