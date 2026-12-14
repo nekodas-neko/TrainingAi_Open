@@ -170,6 +170,7 @@ function fixture() {
   let online = true;
   let failDisk = false;
   let lost = false;
+  let refusing = false;
   let now = Date.parse(day + 'T02:00:00Z');
   const moods = new Map<string, Record<string, unknown>>();
   const rests = new Set<string>();
@@ -211,6 +212,9 @@ function fixture() {
       if (!online) {
         throw new TypeError('offline');
       }
+      if (refusing) {
+        throw validation400();
+      }
       if (path === '/api/nutrition-goals/touch-review') {
         return { ok: true };
       }
@@ -240,6 +244,9 @@ function fixture() {
     patch: async (_path: string, body: unknown) => {
       if (!online) {
         throw new TypeError('offline');
+      }
+      if (refusing) {
+        throw validation400();
       }
       Object.assign(preferences, body);
       return { ...preferences };
@@ -272,6 +279,9 @@ function fixture() {
     },
     lost: () => {
       lost = true;
+    },
+    refuse: (value: boolean) => {
+      refusing = value;
     },
     advance: (ms: number) => {
       now += ms;
@@ -940,12 +950,12 @@ test('a preference the server rejects with a 400 is set aside and does not block
   assert.equal(store.failed().length, 1);
   assert.equal(f.rests.has(day), true);
   assert.equal((state.preferences as Record<string, unknown>).energyHeroSize, 'large');
-  assert.match(state.setAside ?? '', /kept on this phone only/);
-  // A refresh does not put the server's copy over it.
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
+  // A refresh shows the server's accepted value, not the set-aside one (#4726).
   await store.refresh('preferences', day, true);
   assert.equal(
     (store.getSnapshot().preferences as Record<string, unknown>).energyHeroSize,
-    'large',
+    undefined,
   );
   // Discarding is the person's call.
   await store.discardRejected(store.failed()[0].id);
@@ -1006,7 +1016,7 @@ test('a 400 that is not the server\'s validation error holds the queue and is re
     ['preferences'],
   );
   assert.match(store.getSnapshot().error ?? '', /Could not sync/);
-  assert.equal(store.getSnapshot().setAside, null);
+  assert.deepEqual(store.getSnapshot().setAside, []);
   proxyPage = false;
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 0);
@@ -1024,24 +1034,24 @@ test('the set-aside notice survives a sync and a restart, and clears once shown 
   await syncThroughBackoff(f, store);
   const notice = store.getSnapshot().setAside;
   assert.equal(store.getSnapshot().error, null); // a saved notice is not a live failure
-  assert.match(notice ?? '', /kept on this phone only/);
+  assert.match(notice.join(' '), /kept on this phone only/);
   await store.sync(); // nothing left to send: it used to clear the notice
-  assert.equal(store.getSnapshot().setAside, notice);
+  assert.deepEqual(store.getSnapshot().setAside, notice);
   assert.equal(store.getSnapshot().error, null);
   const reopened = f.make();
   await reopened.initialize();
-  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.deepEqual(reopened.getSnapshot().setAside, notice);
   assert.equal(reopened.getSnapshot().error, null);
   await reopened.sync();
-  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.deepEqual(reopened.getSnapshot().setAside, notice);
   assert.equal(reopened.getSnapshot().error, null);
   await reopened.acknowledgeSetAside();
-  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
   await reopened.sync();
-  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
   const again = f.make();
   await again.initialize();
-  assert.equal(again.getSnapshot().setAside, null);
+  assert.deepEqual(again.getSnapshot().setAside, []);
   assert.equal(again.getSnapshot().error, null);
 });
 
@@ -1073,7 +1083,7 @@ test('a Mood push answered 200 with a rejected item sets it aside and the rest g
   await store.sync();
   assert.deepEqual(f.sent.map((m) => m.date), ['2026-10-13']);
   await syncThroughBackoff(f, store, 3);
-  assert.equal(store.getSnapshot().setAside, null);
+  assert.deepEqual(store.getSnapshot().setAside, []);
   await syncThroughBackoff(f, store, 1);
   const state = store.getSnapshot();
   assert.equal(pushes, 5);
@@ -1081,7 +1091,7 @@ test('a Mood push answered 200 with a rejected item sets it aside and the rest g
   assert.equal(store.failed().length, 1);
   assert.deepEqual(f.sent.map((m) => m.date), ['2026-10-13']);
   assert.equal(state.moods[day]?.energyLevel, 'low');
-  assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
 });
 
 test('a rejected op followed by a transient failure keeps the notice through a reopen (#3392)', async () => {
@@ -1105,10 +1115,10 @@ test('a rejected op followed by a transient failure keeps the notice through a r
     store.getSnapshot().operations.map((op) => op.kind),
     ['preferences', 'rest'],
   );
-  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
   const reopened = f.make();
   await reopened.initialize();
-  assert.match(reopened.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(reopened.getSnapshot().setAside.join(' '), /kept on this phone only/);
   assert.equal(reopened.getSnapshot().error, null);
 });
 
@@ -1152,7 +1162,7 @@ test('a Mood push answered 200 with a retryable error holds the queue (#3392)', 
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 1);
   assert.match(store.getSnapshot().error ?? '', /Could not sync/);
-  assert.equal(store.getSnapshot().setAside, null);
+  assert.deepEqual(store.getSnapshot().setAside, []);
 });
 
 test('a 500 on a preference holds the queue so later writes wait behind it', async () => {
@@ -1191,7 +1201,7 @@ for (const status of [401, 403]) {
       ['preferences', 'rest'],
     );
     assert.equal(state.denied, true);
-    assert.doesNotMatch(state.setAside ?? '', /kept on this phone only/);
+    assert.doesNotMatch(state.setAside.join(' '), /kept on this phone only/);
   });
 }
 
@@ -1247,15 +1257,15 @@ test('a ring night\'s Woke up from the server also reads the time you woke (#342
 
 test('the set-aside notice counts as seen for each store that holds one while the header is up (#3392)', () => {
   const notice = 'One change was kept on this phone only; the server did not accept it.';
-  const none = { setAside: null };
-  const shown = { setAside: notice };
+  const none = { setAside: [] };
+  const shown = { setAside: [notice] };
   assert.deepEqual(setAsideShown(true, shown, none), { home: true, health: false });
   assert.deepEqual(setAsideShown(true, none, shown), { home: false, health: true });
   assert.deepEqual(setAsideShown(true, shown, shown), { home: true, health: true });
   assert.deepEqual(setAsideShown(true, none, none), { home: false, health: false });
   // A live failure beside the notice does not hide it any more, so it still counts as seen.
   assert.deepEqual(
-    setAsideShown(true, { setAside: notice, error: 'Could not sync.' } as never, none),
+    setAsideShown(true, { setAside: [notice], error: 'Could not sync.' } as never, none),
     { home: true, health: false },
   );
   // No header, no acknowledgement.
@@ -1264,8 +1274,8 @@ test('the set-aside notice counts as seen for each store that holds one while th
 
 test('the header lists a saved set-aside notice beside live errors, and a listed notice is the one counted as seen (#3477)', () => {
   const notice = 'One change was kept on this phone only; the server did not accept it.';
-  const home = { error: null, setAside: notice, errors: {} };
-  const health = { error: 'Could not sync.', setAside: null };
+  const home = { error: null, setAside: [notice], errors: {} };
+  const health = { error: 'Could not sync.', setAside: [] };
   const listed = storeHeaderMessages(home, health);
   assert.ok(listed.includes(notice));
   assert.ok(listed.includes('Could not sync.'));
@@ -1273,7 +1283,7 @@ test('the header lists a saved set-aside notice beside live errors, and a listed
   assert.deepEqual(setAsideShown(true, home, health), { home: true, health: false });
   // Nothing saved, nothing listed.
   assert.deepEqual(
-    storeHeaderMessages({ error: null, setAside: null, errors: {} }, { error: null, setAside: null }).filter(Boolean),
+    storeHeaderMessages({ error: null, setAside: [], errors: {} }, { error: null, setAside: [] }).filter(Boolean),
     [],
   );
 });
@@ -1291,7 +1301,7 @@ test('a saved set-aside notice is not a live error on a store that opens with it
   await reopened.initialize();
   const state = reopened.getSnapshot();
   assert.equal(state.ready, true);
-  assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
   assert.equal(state.error, null);
 });
 
@@ -1305,4 +1315,100 @@ test('the Admin Console row says what is waiting, and the profile badge opens th
   // With a count the avatar goes to the console; without one it is the plain More tab.
   assert.equal(profileDestination(2), 'admin');
   assert.equal(profileDestination(0), 'more');
+});
+
+// #4726 round 2: a set-aside older value never overwrites a newer accepted one, in Home too.
+async function setAsideThen(f: ReturnType<typeof fixture>, store: HomeStore, queue: () => Promise<void>) {
+  f.refuse(true);
+  await queue();
+  await syncThroughBackoff(f, store);
+  assert.equal(store.failed().length, 1, 'the older change is set aside');
+  f.refuse(false);
+}
+
+test('an older set-aside mood is dropped when a newer one for the day is accepted, and Retry finds nothing (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.saveMood(day, { energyLevel: 'low' } as never));
+  const older = store.failed()[0].id;
+  await store.saveMood(day, { energyLevel: 'good' } as never);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /older mood entry was replaced/);
+  assert.doesNotMatch(store.getSnapshot().setAside.join(' '), /low|good/, 'names the kind, not the value');
+  await store.retryRejected(older);
+  assert.equal(f.moods.get(day)?.energyLevel, 'good');
+  assert.equal(store.getSnapshot().moods[day]?.energyLevel, 'good');
+});
+
+test('an older set-aside rest day is dropped when a newer choice for the day is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  const older = store.failed()[0].id;
+  await store.chooseRestDay(day, false);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /rest-day choice was replaced/);
+  await store.retryRejected(older);
+  assert.equal(f.rests.has(day), false, 'the server ends on the newer choice');
+  assert.equal(store.getSnapshot().restDays[day], false);
+});
+
+test('an older set-aside preference is dropped when a newer one for that field is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.savePreferences({ energyHeroSize: 'large' } as never));
+  const older = store.failed()[0].id;
+  await store.savePreferences({ energyHeroSize: 'small' } as never);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /older preference change was replaced/);
+  await store.retryRejected(older);
+  assert.equal(f.preferences.energyHeroSize, 'small');
+  assert.equal(store.getSnapshot().preferences.energyHeroSize, 'small');
+});
+
+test('a set-aside preference stays out of the refresh overlay, so the screen shows the accepted value (#4726)', async () => {
+  const f = fixture();
+  f.preferences.energyHeroSize = 'small';
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.savePreferences({ energyHeroSize: 'large' } as never));
+  await store.refresh('preferences', day, true);
+  assert.equal(store.getSnapshot().preferences.energyHeroSize, 'small');
+});
+
+test('Retry on a set-aside change drops it when a newer one for the same thing is queued (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  const older = store.failed()[0].id;
+  f.online(false);
+  await store.chooseRestDay(day, false);
+  await store.retryRejected(older);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /rest-day choice was replaced/);
+  f.online(true);
+  await store.sync();
+  assert.equal(f.rests.has(day), false);
+});
+
+test('two notices are both kept until the person has seen them (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  await store.chooseRestDay(day, false);
+  await store.sync();
+  await setAsideThen(f, store, () => store.saveMood(day, { energyLevel: 'low' } as never));
+  await store.saveMood(day, { energyLevel: 'good' } as never);
+  await store.sync();
+  assert.equal(store.getSnapshot().setAside.length, 3, "one refusal notice and two replaced ones");
+  await store.acknowledgeSetAside();
+  assert.deepEqual(store.getSnapshot().setAside, []);
 });

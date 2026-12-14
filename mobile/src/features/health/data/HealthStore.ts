@@ -19,10 +19,13 @@ import {
 } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
+  addNotice,
   countRefusal,
   deadLettered,
   failedItem,
+  noticesSchema,
   rejectionSchema,
+  replacedNotice,
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
@@ -131,7 +134,7 @@ const savedSchema = z.object({
   checkins: z.record(z.string(), checkinSchema.nullable()).default({}),
   verdictResponses: z.array(verdictResponseSchema).default([]),
   readinessResponses: z.array(readinessResponseSchema).default([]),
-  setAside: z.string().nullable().default(null),
+  setAside: noticesSchema,
   // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
   unreadable: z.array(unreadableSchema).default([]),
 });
@@ -155,7 +158,7 @@ export type HealthState = {
   verdictResponses: z.infer<typeof verdictResponseSchema>[];
   readinessResponses: z.infer<typeof readinessResponseSchema>[];
   /** The set-aside notice, kept on disk until the person has seen it (acknowledgeSetAside). */
-  setAside: string | null;
+  setAside: string[];
   unreadable: Unreadable[];
 };
 export const emptyHealthState: HealthState = {
@@ -177,7 +180,7 @@ export const emptyHealthState: HealthState = {
   checkins: {},
   verdictResponses: [],
   readinessResponses: [],
-  setAside: null,
+  setAside: [],
   unreadable: [],
 };
 const key = 'health-records.v1';
@@ -211,6 +214,37 @@ function replacedBy(accepted: HealthOperation, queue: HealthOperation[]): string
         subject(op) === subject(accepted),
     )
     .map((op) => op.id);
+}
+// The kind of entry a notice names, never its value.
+function entryName(op: HealthOperation) {
+  switch (op.domain) {
+    case 'body_metrics':
+      return 'weightKg' in op.payload ? 'weight entry' : 'steps' in op.payload ? 'steps entry' : 'body entry';
+    case 'manual_sleep':
+    case 'partial_night':
+      return 'sleep entry';
+    case 'manual_bedtime':
+      return 'bedtime';
+    default:
+      return 'check-in';
+  }
+}
+// A later change about the same record, still on its way or out now: an older set-aside one would
+// overwrite it on Retry. Water logs and undos are amounts, not values, so none count.
+function newerQueued(older: HealthOperation, queue: HealthOperation[]): boolean {
+  if ('waterMlDelta' in older.payload || older.reverses) {
+    return false;
+  }
+  const at = queue.findIndex((op) => op.id === older.id);
+  return queue
+    .slice(at + 1)
+    .some(
+      (op) =>
+        !deadLettered(op) &&
+        !('waterMlDelta' in op.payload) &&
+        !op.reverses &&
+        subject(op) === subject(older),
+    );
 }
 const sameKind = (earlier: HealthOperation, later: HealthOperation) =>
   subject(earlier) === subject(later);
@@ -693,11 +727,11 @@ export class HealthStore {
   }
   /** The person has seen the set-aside notice; it no longer comes back after a sync or a restart. */
   async acknowledgeSetAside() {
-    if (!this.current.setAside) {
+    if (!this.current.setAside.length) {
       return;
     }
     await this.write(() => ({
-      setAside: null,
+      setAside: [],
     }));
   }
   sync(): Promise<void> {
@@ -786,12 +820,13 @@ export class HealthStore {
               // set aside would overwrite it on Retry, so it is dropped instead (#4726). A water
               // log is an amount to add, not a value, so none of those are replaced.
               const older = replacedBy(change, state.operations);
+              const named = state.operations.find((op) => older.includes(op.id));
               return {
                 operations: state.operations
                   .filter((op) => !older.includes(op.id))
                   .map((op) => (op.id === change.id ? { ...op, acknowledged: true } : op)),
-                ...(older.length
-                  ? { setAside: 'An older change was replaced by a newer entry for the same record.' }
+                ...(named
+                  ? { setAside: addNotice(state.setAside, replacedNotice(entryName(named))) }
                   : {}),
               };
             });
@@ -838,7 +873,7 @@ export class HealthStore {
           }
           await this.write((state) => ({
             verdictResponses: state.verdictResponses.filter((r) => r !== response),
-            ...(notice ? { setAside: notice } : {}),
+            ...(notice ? { setAside: addNotice(state.setAside, notice) } : {}),
           }));
           this.confirm(false);
         }
@@ -866,7 +901,7 @@ export class HealthStore {
           }
           await this.write((state) => ({
             readinessResponses: state.readinessResponses.filter((r) => r !== response),
-            ...(notice ? { setAside: notice } : {}),
+            ...(notice ? { setAside: addNotice(state.setAside, notice) } : {}),
           }));
           this.confirm(false);
         }
@@ -927,9 +962,12 @@ export class HealthStore {
         this.setAsideIds.add(change.id);
         return {
           operations: state.operations.filter((op) => op.id !== change.id && op.reverses !== change.id),
-          setAside: failureNotice(
-            'One change was kept on this phone only; the server did not accept it.',
-            new UploadRejected(),
+          setAside: addNotice(
+            state.setAside,
+            failureNotice(
+              'One change was kept on this phone only; the server did not accept it.',
+              new UploadRejected(),
+            ),
           ),
         };
       }
@@ -939,9 +977,12 @@ export class HealthStore {
         ),
         ...(final
           ? {
-              setAside: failureNotice(
-                'One change was kept on this phone only; the server did not accept it.',
-                new UploadRejected(),
+              setAside: addNotice(
+                state.setAside,
+                failureNotice(
+                  'One change was kept on this phone only; the server did not accept it.',
+                  new UploadRejected(),
+                ),
               ),
             }
           : {}),
@@ -967,23 +1008,42 @@ export class HealthStore {
   }
   async retryRejected(id: string) {
     this.revision++;
-    await this.write((state) => ({
-      operations: state.operations.map((op) =>
-        op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
-      ),
-    }));
+    await this.write((state) => {
+      const target = state.operations.find((op) => op.id === id && deadLettered(op));
+      // A newer value for the same record is queued or already going up: sending this one after
+      // it would put the older value over it. It is dropped, and the person is told.
+      if (target && newerQueued(target, state.operations)) {
+        return {
+          operations: state.operations.filter((op) => op.id !== id),
+          setAside: addNotice(state.setAside, replacedNotice(entryName(target))),
+        };
+      }
+      return {
+        operations: state.operations.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
+        ),
+      };
+    });
     await this.sync();
   }
   // Discard: the change leaves the queue (with an undo that points at it), so its overlay goes and
   // the server's copy shows again.
-  async discardRejected(id: string) {
+  // `unreadable` says the item is a raw record that could not be read: only that record goes, never
+  // a good change that happens to share its id.
+  async discardRejected(id: string, unreadable = false) {
     this.revision++;
+    if (unreadable) {
+      await this.write((state) => ({
+        unreadable: state.unreadable.filter((entry) => entry.id !== id),
+      }));
+      this.invalidate();
+      return;
+    }
     this.setAsideIds.add(id);
     await this.write((state) => ({
       operations: state.operations.filter(
         (op) => !((op.id === id && deadLettered(op)) || op.reverses === id),
       ),
-      unreadable: state.unreadable.filter((entry) => entry.id !== id),
     }));
     this.invalidate();
   }

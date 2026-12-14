@@ -483,7 +483,7 @@ test('a readiness answer the server rejects with a 400 is set aside, a 500 holds
   assert.equal(store.getSnapshot().verdictResponses.length, 0);
   assert.equal(store.getSnapshot().readinessResponses.length, 0);
   assert.deepEqual(f.readinessAnswers, [{ date, state: 'rated' }]);
-  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
 });
 
 test('a readiness answer rejected with a 400 is set aside even when the sleep answer ahead of it posts fine (#3392)', async () => {
@@ -505,7 +505,7 @@ test('a readiness answer rejected with a 400 is set aside even when the sleep an
   await store.sync();
   assert.equal(store.getSnapshot().verdictResponses.length, 0);
   assert.equal(store.getSnapshot().readinessResponses.length, 0);
-  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
 });
 
 const rejection = (m: { id: string }, retryable: boolean) => ({
@@ -541,7 +541,7 @@ test('a Health push answered 200 with a rejected item sets it aside and the acce
     f.later();
     await store.sync();
     assert.equal(store.getSnapshot().operations.filter((op) => 'weightKg' in op.payload).length, 1);
-    assert.equal(store.getSnapshot().setAside, null);
+    assert.deepEqual(store.getSnapshot().setAside, []);
   }
   assert.equal(store.getSnapshot().operations.length, 1, 'the water went through');
   f.later();
@@ -549,7 +549,7 @@ test('a Health push answered 200 with a rejected item sets it aside and the acce
   const state = store.getSnapshot();
   assert.equal(state.operations.length, 1);
   assert.equal(weightPushes, 5);
-  assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
   assert.deepEqual(
     store.failed().map((item) => [item.list, item.attempts]),
     [['health', 5]],
@@ -618,10 +618,10 @@ test('a rejected change followed by a transient failure keeps the notice through
     await store.sync(); // the weight is refused; the water push fails
   }
   assert.equal(store.getSnapshot().operations.length, 2, 'the weight stays queued, set aside');
-  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
   const reopened = f.store();
   await reopened.initialize();
-  assert.match(reopened.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(reopened.getSnapshot().setAside.join(' '), /kept on this phone only/);
 });
 
 test('a rejected change with a refusal that is not final is counted and kept (#3392)', async () => {
@@ -656,7 +656,7 @@ test('a Health push answered 200 with a retryable error holds the queue (#3392)'
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 1);
   assert.match(store.getSnapshot().error ?? '', /Saved on this phone/);
-  assert.equal(store.getSnapshot().setAside, null);
+  assert.deepEqual(store.getSnapshot().setAside, []);
 });
 
 test('the Health set-aside notice survives a sync and a restart, and clears once shown (#3392)', async () => {
@@ -675,22 +675,22 @@ test('the Health set-aside notice survives a sync and a restart, and clears once
   }
   const notice = store.getSnapshot().setAside;
   assert.equal(store.getSnapshot().error, null); // a saved notice is not a live failure
-  assert.match(notice ?? '', /kept on this phone only/);
+  assert.match(notice.join(' '), /kept on this phone only/);
   await store.sync();
-  assert.equal(store.getSnapshot().setAside, notice);
+  assert.deepEqual(store.getSnapshot().setAside, notice);
   assert.equal(store.getSnapshot().error, null);
   const reopened = f.store();
   await reopened.initialize();
-  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.deepEqual(reopened.getSnapshot().setAside, notice);
   assert.equal(reopened.getSnapshot().error, null);
   await reopened.sync();
-  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.deepEqual(reopened.getSnapshot().setAside, notice);
   assert.equal(reopened.getSnapshot().error, null);
   await reopened.acknowledgeSetAside();
-  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
   const again = f.store();
   await again.initialize();
-  assert.equal(again.getSnapshot().setAside, null);
+  assert.deepEqual(again.getSnapshot().setAside, []);
   assert.equal(again.getSnapshot().error, null);
 });
 
@@ -723,7 +723,7 @@ for (const status of [401, 403]) {
     state = store.getSnapshot();
     assert.equal(state.verdictResponses.length, 1);
     assert.equal(state.readinessResponses.length, 1);
-    assert.doesNotMatch(state.setAside ?? '', /kept on this phone only/);
+    assert.doesNotMatch(state.setAside.join(' '), /kept on this phone only/);
   });
 }
 
@@ -747,8 +747,8 @@ for (const route of ['/api/sleep-verdict', '/api/readiness-verdict']) {
     await store.sync();
     assert.equal(store.getSnapshot().verdictResponses.length, 0);
     assert.equal(store.getSnapshot().readinessResponses.length, 0);
-    assert.equal(store.getSnapshot().setAside, null);
-    assert.doesNotMatch(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+    assert.deepEqual(store.getSnapshot().setAside, []);
+    assert.doesNotMatch(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
   });
 
   test(`a ${route} 404 that is not the server's JSON (a proxy page, or no route) holds the answer (#3392)`, async () => {
@@ -773,7 +773,7 @@ for (const route of ['/api/sleep-verdict', '/api/readiness-verdict']) {
         ? store.getSnapshot().verdictResponses
         : store.getSnapshot().readinessResponses;
     assert.equal(held.length, 1);
-    assert.equal(store.getSnapshot().setAside, null);
+    assert.deepEqual(store.getSnapshot().setAside, []);
   });
 }
 
@@ -793,13 +793,13 @@ test('a saved Health set-aside notice opens as a ready store with no live error,
     await store.sync();
   }
   const notice = store.getSnapshot().setAside;
-  assert.match(notice ?? '', /kept on this phone only/);
+  assert.match(notice.join(' '), /kept on this phone only/);
 
   const reopened = f.store();
   await reopened.initialize();
   const opened = reopened.getSnapshot();
   assert.equal(opened.ready, true);
-  assert.equal(opened.setAside, notice);
+  assert.deepEqual(opened.setAside, notice);
   assert.equal(opened.error, null);
 
   // A later live failure sits in `error`; the notice is untouched, and acknowledging it leaves the failure.
@@ -808,9 +808,9 @@ test('a saved Health set-aside notice opens as a ready store with no live error,
   (f.connection as { post: unknown }).post = post;
   await reopened.sync();
   const live = reopened.getSnapshot();
-  assert.equal(live.setAside, notice);
+  assert.deepEqual(live.setAside, notice);
   await reopened.acknowledgeSetAside();
-  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
   assert.equal(reopened.getSnapshot().error, live.error);
 });
 test('a queued water correction is accepted, and never shows the day below zero', async () => {
@@ -883,7 +883,7 @@ test('a log the server never takes sets its queued undo aside too (#4371)', asyn
   assert.ok(sent.length >= 2);
   assert.ok(sent.every((delta) => delta === 250));
   assert.equal(store.getSnapshot().operations.length, 0);
-  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
   assert.equal(
     overlayBody(store.getSnapshot().body, store.getSnapshot().operations, date)!.today!.waterMl,
     1000,
@@ -963,7 +963,7 @@ test('an older set-aside weight is replaced when a newer one for the same day is
   await store.sync();
   assert.equal(store.failed().length, 0, 'the older entry is gone, so Retry cannot overwrite 81');
   assert.equal(store.getSnapshot().operations.length, 0);
-  assert.match(store.getSnapshot().setAside ?? '', /replaced by a newer entry/);
+  assert.match(store.getSnapshot().setAside.join(' '), /replaced by a newer entry/);
   assert.equal(f.mutations.at(-1)?.payload.weightKg, 81);
 });
 
@@ -986,4 +986,60 @@ test('a set-aside water log is never replaced by a later one, since amounts add 
   await store.addWater(100, date);
   await store.sync();
   assert.equal(store.failed().length, 1);
+});
+
+async function setAsideWeight(f: ReturnType<typeof fixture>, store: ReturnType<ReturnType<typeof fixture>['store']>) {
+  await store.refresh();
+  f.setOnline(false);
+  await store.logMetric('weightKg', 80.5, date);
+  await store.sync();
+  f.setOnline(true);
+  const post = f.connection.post;
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
+    await store.sync();
+  }
+  (f.connection as { post: unknown }).post = post;
+  assert.equal(store.failed().length, 1);
+  return { post, older: store.failed()[0].id };
+}
+
+test('Retry on a set-aside weight drops it while a newer weight for the day is queued (#4726)', async () => {
+  const f = fixture();
+  const store = f.store();
+  const { older } = await setAsideWeight(f, store);
+  f.setOnline(false);
+  await store.logMetric('weightKg', 81, date);
+  await store.retryRejected(older);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /older weight entry was replaced/);
+  assert.doesNotMatch(store.getSnapshot().setAside.join(' '), /80|81/, 'no value in the notice');
+  f.setOnline(true);
+  await store.sync();
+  assert.ok(!f.mutations.some((m) => m.payload.weightKg === 80.5 && m.id === older));
+  assert.equal(f.mutations.at(-1)?.payload.weightKg, 81);
+});
+
+test('Retry on a set-aside weight drops it while the newer weight is in flight (#4726)', async () => {
+  const f = fixture();
+  const store = f.store();
+  const { post, older } = await setAsideWeight(f, store);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    await gate;
+    return post(path, body);
+  };
+  const sending = store.logMetric('weightKg', 81, date).then(() => store.sync());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const retrying = store.retryRejected(older);
+  release();
+  await Promise.all([sending, retrying]);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.ok(!f.mutations.some((m) => m.id === older && m.payload.weightKg === 80.5));
+  assert.equal(f.mutations.at(-1)?.payload.weightKg, 81, 'the server ends on the newer value');
 });

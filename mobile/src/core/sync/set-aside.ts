@@ -30,6 +30,23 @@ export function waitingCount(rows: readonly { rejected?: { attempts: number } }[
   return rows.filter((row) => !deadLettered(row)).length;
 }
 
+// The notices a Health or Home store keeps until the person has seen them (acknowledgeSetAside).
+// A list, so a second notice does not overwrite a first one that has not been seen yet. A saved
+// record from a build that kept one string reads as a list of one.
+export const noticesSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? [value] : (value ?? [])),
+  z.array(z.string()).catch([]),
+);
+const MAX_NOTICES = 5;
+export function addNotice(notices: readonly string[], notice: string): string[] {
+  return [...notices.filter((text) => text !== notice), notice].slice(-MAX_NOTICES);
+}
+// An older entry dropped because a newer one for the same record was accepted. Names the kind of
+// entry ("weight", "mood", "a preference"), never a value.
+export function replacedNotice(what: string) {
+  return `An older ${what} was replaced by a newer entry and not sent.`;
+}
+
 // One more counted refusal. `retryAt` is the back-off every queue waits out (readyToSend in
 // send-order.ts) before it sends that change again; changes about other records go ahead of it.
 export function countRefusal(previous: Rejection | undefined, error: string, at: number): Rejection {

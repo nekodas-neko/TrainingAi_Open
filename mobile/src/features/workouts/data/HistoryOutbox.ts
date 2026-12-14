@@ -336,11 +336,14 @@ export class HistoryOutbox {
     await this.sync();
   }
   // Discard: the change leaves the queue, so its overlay goes and the server's copy shows again.
-  async discardRejected(id: string) {
+  // `unreadable`: the item is a raw record that could not be read; a good change sharing its id stays.
+  async discardRejected(id: string, unreadable = false) {
     await this.write(
       (operations) =>
-        operations.filter((operation) => !(operation.id === id && deadLettered(operation))),
-      (unreadable) => unreadable.filter((entry) => entry.id !== id),
+        unreadable
+          ? operations
+          : operations.filter((operation) => !(operation.id === id && deadLettered(operation))),
+      (entries) => (unreadable ? entries.filter((entry) => entry.id !== id) : entries),
     );
     this.invalidate();
   }

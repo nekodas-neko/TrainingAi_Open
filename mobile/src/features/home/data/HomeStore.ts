@@ -6,11 +6,14 @@ import type { AccountConnection } from '../../account/session.ts';
 import { isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
+  addNotice,
   ChangeRefused,
   countRefusal,
   deadLettered,
   failedItem,
+  noticesSchema,
   rejectionSchema,
+  replacedNotice,
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
@@ -52,6 +55,55 @@ const operationSchema = z.discriminatedUnion('kind', [
 const sameSubject = (earlier: Operation, later: Operation) =>
   earlier.kind === later.kind &&
   (!('date' in earlier) || !('date' in later) || earlier.date === later.date);
+// Whether `older` sets the same thing as `newer`: a preference field, or a day's mood or rest choice.
+// A goal-review postpone sets no value, so none of those is replaced.
+function sharesKey(older: Operation, newer: Operation) {
+  if (older.kind !== newer.kind) {
+    return false;
+  }
+  if (older.kind === 'preferences' && newer.kind === 'preferences') {
+    return Object.keys(older.payload).some((field) => field in newer.payload);
+  }
+  return (
+    (older.kind === 'mood' || older.kind === 'rest') && 'date' in newer && older.date === newer.date
+  );
+}
+const entryName = (op: Operation) =>
+  op.kind === 'mood'
+    ? 'mood entry'
+    : op.kind === 'rest'
+      ? 'rest-day choice'
+      : op.kind === 'preferences'
+        ? 'preference change'
+        : 'change';
+// The queue with the set-aside changes that `newer` makes obsolete taken out, and the notice to
+// show for them. A preference change that also sets other fields keeps those and loses only the
+// shared ones. Retrying an obsolete change would put its older value over the newer one.
+function withoutReplaced(
+  operations: Operation[],
+  newer: Operation,
+  notices: string[],
+  isEarlier: (op: Operation) => boolean,
+): { operations: Operation[]; setAside: string[] } {
+  let setAside = notices;
+  const kept: Operation[] = [];
+  for (const op of operations) {
+    if (op.id === newer.id || !isEarlier(op) || !deadLettered(op) || !sharesKey(op, newer)) {
+      kept.push(op);
+      continue;
+    }
+    setAside = addNotice(setAside, replacedNotice(entryName(op)));
+    if (op.kind === 'preferences' && newer.kind === 'preferences') {
+      const rest = Object.fromEntries(
+        Object.entries(op.payload).filter(([field]) => !(field in newer.payload)),
+      );
+      if (Object.keys(rest).length) {
+        kept.push({ ...op, payload: rest });
+      }
+    }
+  }
+  return { operations: kept, setAside };
+}
 const diskSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -62,7 +114,7 @@ const diskSchema = z.object({
   savedAt: z.record(z.string(), z.number()),
   restDays: z.record(z.string(), z.boolean()).default({}),
   markers: z.record(z.string(), z.boolean()).default({}),
-  setAside: z.string().nullable().default(null),
+  setAside: noticesSchema,
   answeredWalks: z.array(z.number()).default([]),
   offeredWalks: z
     .array(
@@ -90,7 +142,7 @@ export type HomeState = {
   restDays: Record<string, boolean>;
   markers: Record<string, boolean>;
   /** The set-aside notice, kept on disk until the person has seen it (acknowledgeSetAside). */
-  setAside: string | null;
+  setAside: string[];
   /** Start times of detected walks the person saved or dismissed, kept three days (#3625). */
   answeredWalks: number[];
   /** Today's detected walks as last offered, held until answered as the current app does (#3625). */
@@ -109,7 +161,7 @@ export const emptyHome: HomeState = {
   error: null,
   restDays: {},
   markers: {},
-  setAside: null,
+  setAside: [],
   answeredWalks: [],
   offeredWalks: [],
 };
@@ -376,9 +428,9 @@ export class HomeStore {
                 preferences: Object.assign(
                   {},
                   response,
-                  ...state.operations
-                    .filter((op) => op.kind === 'preferences')
-                    .map((op) => op.payload),
+                  ...state.operations.flatMap((op) =>
+                    op.kind === 'preferences' && !deadLettered(op) ? [op.payload] : [],
+                  ),
                 ),
               }),
           savedAt: { ...state.savedAt, [key]: this.now() },
@@ -433,11 +485,38 @@ export class HomeStore {
     return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
   }
   async retryRejected(id: string) {
-    await this.write((state) => ({
-      operations: state.operations.map((op) =>
-        op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
-      ),
-    }));
+    await this.write((state) => {
+      const target = state.operations.find((op) => op.id === id && deadLettered(op));
+      const at = target ? state.operations.indexOf(target) : -1;
+      // A later live change sets the same thing (queued, or going up now): sending this older one
+      // after it would put the older value over the newer. Drop it and say so.
+      const newer = target
+        ? state.operations.slice(at + 1).find((op) => !deadLettered(op) && sharesKey(target, op))
+        : undefined;
+      if (target && newer) {
+        const rest =
+          target.kind === 'preferences' && newer.kind === 'preferences'
+            ? Object.fromEntries(
+                Object.entries(target.payload).filter(([field]) => !(field in newer.payload)),
+              )
+            : {};
+        return {
+          operations: state.operations.flatMap((op) =>
+            op.id !== id
+              ? [op]
+              : target.kind === 'preferences' && Object.keys(rest).length
+                ? [{ ...target, payload: rest }]
+                : [],
+          ),
+          setAside: addNotice(state.setAside, replacedNotice(entryName(target))),
+        };
+      }
+      return {
+        operations: state.operations.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
+        ),
+      };
+    });
     await this.sync();
   }
   // Discard: the change leaves the queue and the value this phone held for it goes, so the
@@ -480,11 +559,11 @@ export class HomeStore {
   }
   /** The person has seen the set-aside notice; it no longer comes back after a sync or a restart. */
   async acknowledgeSetAside() {
-    if (!this.current.setAside) {
+    if (!this.current.setAside.length) {
       return;
     }
     await this.write(() => ({
-      setAside: null,
+      setAside: [],
     }));
   }
   sync(): Promise<void> {
@@ -589,7 +668,7 @@ export class HomeStore {
                   {},
                   response,
                   ...state.operations.flatMap((x) =>
-                    x.kind === 'preferences' && x.id !== op.id ? [x.payload] : [],
+                    x.kind === 'preferences' && x.id !== op.id && !deadLettered(x) ? [x.payload] : [],
                   ),
                 ),
               }));
@@ -620,7 +699,7 @@ export class HomeStore {
               operations: state.operations.map((x) =>
                 x.id === op.id ? { ...x, rejected, attempts: undefined } : x,
               ),
-              ...(notice ? { setAside: notice } : {}),
+              ...(notice ? { setAside: addNotice(state.setAside, notice) } : {}),
               error: null,
             }));
             if (!final) {
@@ -631,10 +710,35 @@ export class HomeStore {
           if (generation !== this.generation) {
             return;
           }
-          await this.write((state) => ({
-            operations: state.operations.filter((x) => x.id !== op.id),
-            error: null,
-          }));
+          await this.write((state) => {
+            // The server now holds this value: an older set-aside one for the same thing is dropped
+            // so Retry cannot put it back over this one.
+            const at = state.operations.findIndex((x) => x.id === op.id);
+            const next = withoutReplaced(
+              state.operations,
+              op,
+              state.setAside,
+              (x) => state.operations.indexOf(x) < at,
+            );
+            return {
+              operations: next.operations.filter((x) => x.id !== op.id),
+              setAside: next.setAside,
+              error: null,
+              // The accepted preference is the server's now; the screen shows it, not the dropped one.
+              ...(op.kind === 'preferences' && next.setAside !== state.setAside
+                ? {
+                    preferences: Object.assign(
+                      {},
+                      state.preferences,
+                      op.payload,
+                      ...next.operations.flatMap((x) =>
+                        x.kind === 'preferences' && x.id !== op.id && !deadLettered(x) ? [x.payload] : [],
+                      ),
+                    ),
+                  }
+                : {}),
+            };
+          });
           if (accepted) {
             this.confirmedKinds.add(op.kind);
           }

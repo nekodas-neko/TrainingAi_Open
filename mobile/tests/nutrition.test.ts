@@ -1089,7 +1089,7 @@ test('one unreadable queued nutrition change is set aside; the rest upload and n
   const again = f.make();
   await again.initialize();
   assert.deepEqual(again.failed().filter((item) => item.unreadable).map((item) => item.id), [second.id]);
-  await again.discardRejected(second.id);
+  await again.discardRejected(second.id, true);
   const last = f.make();
   await last.initialize();
   assert.equal(last.failed().length, 0);
@@ -1427,4 +1427,52 @@ test('a plan link waits for the saved meal it names: none sent while it is refus
   await store.retryRejected(meal.id);
   await syncTimes(store, 2, f);
   assert.equal(patches.length, 1, 'the link follows once the meal is accepted');
+});
+
+test('discarding a set-aside saved meal drops the plan link that names it, so it is not re-sent for ever (#4726)', async () => {
+  const f = fixture();
+  const patches: unknown[] = [];
+  (f.connection as { patch?: unknown }).patch = async (_path: string, body: unknown) => {
+    patches.push(body);
+    return {};
+  };
+  // The server keeps the saved meal it accepts, so the read-back shows it.
+  let kept: ReturnType<typeof mealSchema.parse>[] = [];
+  const originalGet = f.connection.get;
+  const originalPost = f.connection.post;
+  f.connection.get = async (path) =>
+    path.endsWith('saved-meals')
+      ? kept
+      : path.endsWith('/api/nutrition/meal-plans')
+        ? { plans: [{ variants: [{ meals: [{ id: id(900), savedMealId: kept[0]?.id ?? null }] }] }] }
+        : originalGet(path);
+  f.connection.post = async (path, body) => {
+    const op = (body as { mutations: { payload: Record<string, unknown>; domain: string }[] })
+      .mutations[0];
+    if (op.domain === 'saved_meals' && !f.refused.has(String(op.payload.id))) {
+      const p = op.payload as { id: string; name: string; servings: number; items: { foodItemId: string; quantityMultiplier: number }[] };
+      const items = p.items.map((i) => ({ ...i, foodItem: f.foods.find((x) => x.id === i.foodItemId)! }));
+      kept = [mealSchema.parse({ ...p, items, totals: recipeTotals(p.items, f.foods) })];
+    }
+    return originalPost(path, body);
+  };
+  const store = await ready(f);
+  f.online(false);
+  const [mealId] = await store.saveMeals(
+    [{ payload: { name: 'Rice meal', servings: 1, items: [{ foodItemId: food.id, quantityMultiplier: 1 }] }, foods: [] }],
+    date,
+  );
+  await store.queueHttp('plan-link', date, { planMealId: id(900), savedMealId: mealId });
+  f.refused.add(String(mealId));
+  f.online(true);
+  await syncTimes(store, 6, f);
+  assert.equal(patches.length, 0, 'the link is not sent while its saved meal is refused');
+  assert.equal(store.getSnapshot().http.length, 1, 'the link stays queued');
+  const meal = store.getSnapshot().operations.find((op) => op.domain === 'saved_meals');
+  assert.ok(meal);
+  await store.discardRejected(meal.id);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.getSnapshot().http.length, 0, 'the orphaned link goes with its meal');
+  await syncTimes(store, 2, f);
+  assert.equal(patches.length, 0, 'nothing is ever sent for it');
 });

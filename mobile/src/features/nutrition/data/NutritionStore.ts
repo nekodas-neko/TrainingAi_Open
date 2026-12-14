@@ -1584,12 +1584,26 @@ export class NutritionStore {
   }
   // Discard: drop that one change from this phone's queue. Nothing on the server is touched, and
   // the day's next read shows the server's copy again.
-  async discardRejected(id: string) {
-    await this.write((state) => ({
-      operations: state.operations.filter((op) => !(op.id === id && deadLettered(op))),
-      http: state.http.filter((op) => !(op.id === id && deadLettered(op))),
-      unreadable: state.unreadable.filter((entry) => entry.id !== id),
-    }));
+  //
+  // `unreadable` says the item is a raw record that could not be read: only that record goes, never
+  // a good change that happens to share its id. A discarded saved meal takes its `plan-link`
+  // request with it; sent alone, the link would name a meal that never reached the server and be
+  // refused for ever.
+  async discardRejected(id: string, unreadable = false) {
+    await this.write((state) => {
+      if (unreadable) {
+        return { unreadable: state.unreadable.filter((entry) => entry.id !== id) };
+      }
+      const gone = state.operations.find((op) => op.id === id && deadLettered(op));
+      return {
+        operations: state.operations.filter((op) => op !== gone),
+        http: state.http.filter(
+          (op) =>
+            !(op.id === id && deadLettered(op)) &&
+            !(gone && op.kind === 'plan-link' && op.payload.savedMealId === gone.payload.id),
+        ),
+      };
+    });
     this.changed();
   }
   // #4429. One day's run of changes: sent in one push, then each kind read back once, then each

@@ -79,7 +79,7 @@ test('history: one unreadable saved change is set aside and the rest upload', as
   await reopened.sync();
   assert.equal(reopened.failed().length, 1);
   assert.equal(posted.length, 3);
-  await reopened.discardRejected(reopened.failed()[0].id);
+  await reopened.discardRejected(reopened.failed()[0].id, true);
   assert.equal(reopened.failed().length, 0);
   assert.equal(JSON.parse(storage.values.get('workout-history-outbox.v1')!).unreadable.length, 0);
 });
@@ -262,7 +262,7 @@ test('health: one unreadable queued change is set aside and the rest upload and 
   const listed = store.failed();
   assert.equal(listed.length, 1);
   assert.equal(listed[0].label, UNREADABLE_LABEL);
-  await store.discardRejected(listed[0].id);
+  await store.discardRejected(listed[0].id, true);
   assert.equal(JSON.parse(storage.values.get('health-records.v1')!).unreadable.length, 0);
 });
 
@@ -360,4 +360,43 @@ test('journal: a refused workout write waits out its back-off, with the writes b
   await store.sync();
   assert.deepEqual(posts.slice(first), ['workout_log', 'complete_workout']);
   assert.equal(pending().length, 0);
+});
+
+test('health: discarding an unreadable record leaves a set-aside good change that shares its id (#4726)', async () => {
+  const { HealthStore } = await import('../src/features/health/data/HealthStore.ts');
+  const storage = memory();
+  const good = { ...weightOp(1, 80), rejected: { error: 'no', at: 1, attempts: 5 } };
+  const bad = weightOp(1, 81, { surprise: 1 });
+  storage.values.set(
+    'health-records.v1',
+    JSON.stringify({
+      version: 1,
+      origin,
+      userId: 'one',
+      body: null,
+      sleep: null,
+      bodyAt: 0,
+      sleepAt: 0,
+      operations: [good, bad],
+    }),
+  );
+  const connection = {
+    origin,
+    userId: 'one',
+    timezone: 'Australia/Brisbane',
+    get: async () => null,
+    post: async () => ({ processed: 1, errors: [] }),
+  } as unknown as AccountConnection;
+  const store = new HealthStore(storage, connection, () => id(70), () => {}, () => clockStart);
+  await store.initialize();
+  const listed = store.failed();
+  assert.equal(listed.length, 2);
+  const raw = listed.find((item) => item.unreadable)!;
+  await store.discardRejected(raw.id, true);
+  assert.equal(store.getSnapshot().unreadable.length, 0);
+  assert.deepEqual(
+    store.getSnapshot().operations.map((op) => op.id),
+    [id(1)],
+    'the good change stays',
+  );
 });

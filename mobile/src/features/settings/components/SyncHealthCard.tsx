@@ -62,7 +62,7 @@ function useSetAsideQueues(): SetAsideQueue[] {
       queues.push({
         failed: store.failed(),
         retry: (item) => store.retryRejected(item.id),
-        discard: (item) => store.discardRejected(item.id),
+        discard: (item) => store.discardRejected(item.id, item.unreadable),
         state: (item) => store.retryState(item.id),
       });
     }
