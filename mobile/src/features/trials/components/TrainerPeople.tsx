@@ -4,7 +4,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { withRefusalText, type TrainerActions } from '../data/trainer-actions';
 import type { TrainerRelationshipRow } from '../data/trainer-models';
-import { noPeople, personName, revokeConfirm, revokeKind, type PeopleGroups } from '../data/trainer-view';
+import { REQUEST_BUTTON, REQUEST_FIELD_HINT, noPeople, personName, revokeConfirm, revokeKind, type PeopleGroups } from '../data/trainer-view';
 
 /** People: ask someone to be your trainee, answer requests to you, and end any of it, from either side. */
 export function TrainerPeople({
@@ -75,11 +75,13 @@ export function TrainerPeople({
           value={typed}
           onChangeText={setTyped}
           maxLength={320}
+          hint={REQUEST_FIELD_HINT}
+          keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
           editable={!action.busy}
         />
-        <AppButton title="Ask to train them" disabled={!actions || !typed.trim()} busy={action.busy} onPress={send} />
+        <AppButton title={REQUEST_BUTTON} disabled={!actions || !typed.trim()} busy={action.busy} onPress={send} />
         {action.error && <Notice title="Training others" message={action.error} />}
         {!action.error && action.message && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
