@@ -8,7 +8,7 @@ import {
   EffortVsPlanSchema,
 } from '@trainingai/shared/workout/effort-vs-plan';
 import type { PendingWrite } from '../../../core/sync/pushMutation.ts';
-import { rejectionSchema } from '../../../core/sync/set-aside.ts';
+import { noticesSchema, rejectionSchema } from '../../../core/sync/set-aside.ts';
 import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catalog.ts';
 import { workoutFlow } from './flow.ts';
 import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
@@ -175,6 +175,10 @@ const journalSchema = z.object({
   workouts: z.array(workoutSchema),
   preferences: workoutPreferencesSchema.default(defaultWorkoutPreferences),
   setAside: z.array(setAsideWorkoutSchema).default([]),
+  // #4736: Sync health notices about uploads (an older write replaced, a newer server copy kept),
+  // never a value; kept until seen. Not `syncError`: nothing failed. Absent until there is one, so a
+  // journal with nothing to say is saved byte for byte as before.
+  notices: noticesSchema.optional(),
 });
 // The journal as saved, before each workout is read on its own.
 const savedJournalSchema = journalSchema.extend({ workouts: z.array(z.unknown()) });
@@ -618,6 +622,32 @@ function prefix<T, R>(values: T[], read: (value: T) => R | null): R[] {
     result.push(item);
   }
   return result;
+}
+
+// The row each kind of queued write sets, one entry per kind, never inferred (#4736). A newer write
+// with the same key makes an older set-aside one obsolete, so Retry must not send the older one.
+// `workout_log`: `logExerciseWithRepo` writes one exercise log by `exerciseLogId` (an edit stamp
+// decides which copy wins); `complete_workout`: `completeWorkoutWithRepo` completes one session by
+// `workoutSessionId`. `finishWorkout` queues each key once, so today no two live writes share one;
+// the table is the guard for a queue that ever holds two. A write that names no row is its own row.
+export const PENDING_ROW_KEYS: Record<
+  WorkoutRecord['pending'][number]['domain'],
+  (workout: WorkoutRecord, item: WorkoutRecord['pending'][number]) => string | null
+> = {
+  workout_log: (workout, item) => {
+    const log = workout.exercises.find((exercise) => exercise.id === item.exerciseId)?.logId;
+    return log ? `workout_log:${log}` : null;
+  },
+  complete_workout: (workout) => `complete_workout:${workout.id}`,
+};
+export function sharesPendingRow(
+  workout: WorkoutRecord,
+  older: WorkoutRecord['pending'][number],
+  newer: WorkoutRecord['pending'][number],
+) {
+  const key = (item: WorkoutRecord['pending'][number]) =>
+    PENDING_ROW_KEYS[item.domain]?.(workout, item) ?? `pending:${item.id}`;
+  return key(older) === key(newer);
 }
 
 export function mutationFor(
