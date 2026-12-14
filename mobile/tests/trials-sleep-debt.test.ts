@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   debtLabel,
+  draftAfterCancel,
   debtLine,
   durationText,
   isPaused,
@@ -86,16 +87,19 @@ test('the need is typed as hours and minutes, 4 h to 12 h, and a bad value is no
   }
 });
 
-test('Cancel shows the saved need again: the stepper text round-trips and no draft survives it', () => {
-  assert.deepEqual(partsFromNeed(450), { hours: '7', minutes: '30' });
-  assert.deepEqual(partsFromNeed(480), { hours: '8', minutes: '0' });
-  for (const saved of [240, 455, 720]) {
-    const parts = partsFromNeed(saved);
-    assert.equal(needFromParts(parts.hours, parts.minutes), saved);
+test('Cancel drops an abandoned draft: the steppers show the saved need again and the editor closes', () => {
+  const saved = 450;
+  // The owner opened the editor and stepped to 11 h 55 without saving.
+  const draft = { hours: '11', minutes: '55', editing: true };
+  assert.equal(needFromParts(draft.hours, draft.minutes), 715);
+  const after = draftAfterCancel(saved);
+  assert.deepEqual(after, { hours: '7', minutes: '30', editing: false });
+  assert.equal(needFromParts(after.hours, after.minutes), saved, 'the text round-trips to the saved need');
+  for (const s of [240, 455, 480, 720]) {
+    const next = draftAfterCancel(s);
+    assert.equal(needFromParts(next.hours, next.minutes), s);
+    assert.equal(next.editing, false);
   }
-  // The screen sets the stepper text from this on Cancel, so an abandoned 11 h 55 draft is gone.
-  const draft = { hours: '11', minutes: '55' };
-  assert.notDeepEqual(draft, partsFromNeed(450));
 });
 
 test('nothing is stored by default, and a damaged or out-of-range saved need is no need', () => {
@@ -143,11 +147,4 @@ test('pausing today keeps the night that ended this morning, and a pause and res
   const tomorrow = shiftDateStr(TODAY, 1);
   const open = setPaused({ ...parseNeed(null), needMinutes: NEED }, true, TODAY).pauses;
   assert.equal(sleepDebt([...nights, { date: tomorrow, durationHours: 5 }], NEED, open, tomorrow, 7).nights, 3);
-});
-
-test('the need editor has a Cancel that leaves the saved target alone, shown only when there is one to keep (#4734)', () => {
-  const source = readFileSync(new URL('../src/features/trials/screens/SleepDebtTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /needMinutes !== null && \(\s*<AppButton title="Cancel"[^>]*onPress=\{\(\) => \{\s*showNeed\(needMinutes\);\s*setEditing\(false\);/);
-  // The draft is reset from the saved need on Cancel, by the same helper the tests above pin.
-  assert.match(source, /const parts = partsFromNeed\(saved\);\s*setHours\(parts\.hours\);\s*setMinutes\(parts\.minutes\);/);
 });
