@@ -27,7 +27,7 @@ export const TEAM_TARGET_MAX = { sessions: 200, volume: 2_000_000 } as const
 export const CreateChallengeBodySchema = z.object({
   metric: z.enum(CHALLENGE_METRICS),
   mode: z.enum(CHALLENGE_MODES).default('compete'),
-  target: z.number().int().min(1).optional(),
+  target: z.number().int().min(1).max(Math.max(...Object.values(TEAM_TARGET_MAX))).optional(),
   inviteeIds: z.array(z.uuid()).min(1).max(CHALLENGE_MAX_MEMBERS - 1),
 }).strict().refine(b => new Set(b.inviteeIds.map(i => i.toLowerCase())).size === b.inviteeIds.length, {
   message: 'Each friend can be invited once',

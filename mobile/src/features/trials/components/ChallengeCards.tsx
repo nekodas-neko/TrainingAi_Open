@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AppButton, AppText, Badge, Card, ConfirmationCard, Sheet, Skeleton, Stack } from '../../../shared/ui';
+import { AppButton, AppText, Badge, Card, ConfirmationCard, ProgressBar, Sheet, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
@@ -10,6 +10,11 @@ import {
   resultHeadline,
   scoreText,
   scoreboardSpec,
+  teamNote,
+  teamProgressText,
+  teamTargetText,
+  teamSpoken,
+  type TeamWeek,
   windowText,
   type ChallengeRow,
   type ChallengeSummary,
@@ -97,7 +102,9 @@ export function InviteCard({ challenge, controls }: { challenge: ChallengeSummar
       <Stack gap="md">
         <Header challenge={challenge} note="Invite" />
         <AppText variant="caption">
-          {challenge.creatorName} asked you to a 7-day challenge: {METRIC_LABEL[challenge.metric].toLowerCase()}, counted from finished workouts.
+          {challenge.mode === 'team' && challenge.target !== null
+            ? `${challenge.creatorName} asked you to a team week: ${teamTargetText(challenge.metric, challenge.target)} between you in 7 days, counted from finished workouts.`
+            : `${challenge.creatorName} asked you to a 7-day challenge: ${METRIC_LABEL[challenge.metric].toLowerCase()}, counted from finished workouts.`}
         </AppText>
         <Stack direction="row" gap="sm">
           <Stack style={{ flex: 1 }}>
@@ -166,7 +173,8 @@ export function ChallengeCard({
 }) {
   const { theme } = useTheme();
   const board = useTrialResource(scoreboardSpec(challenge.id), gate);
-  const rows = board.data?.rows ?? [];
+  const week: TeamWeek | null = board.data && 'total' in board.data ? board.data : null;
+  const rows = board.data && 'rows' in board.data ? board.data.rows : [];
   const busy = controls.busyKey === challenge.id;
   const [confirming, setConfirming] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -174,11 +182,19 @@ export function ChallengeCard({
   return (
     <Card>
       <Stack gap="md">
-        <Header challenge={challenge} note={challenge.finished ? 'Finished' : daysLeftText(challenge.endsOn, today)} />
+        <Header
+          challenge={challenge}
+          note={week ? teamNote(week, challenge.finished) : challenge.finished ? 'Finished' : daysLeftText(challenge.endsOn, today)}
+        />
         {challenge.finished && rows.length > 0 && (
           <AppText variant="title">{resultHeadline(rows)}</AppText>
         )}
-        {board.data ? (
+        {week ? (
+          <Stack gap="xs" accessible accessibilityLabel={teamSpoken(challenge.metric, week, challenge.finished)}>
+            <AppText variant="title">{teamProgressText(challenge.metric, week.total, week.target)}</AppText>
+            <ProgressBar value={week.total / week.target} complete={week.reached} />
+          </Stack>
+        ) : board.data ? (
           <Rows rows={rows} metric={challenge.metric} />
         ) : board.error ? (
           <AppText variant="caption" tone="muted">Couldn’t load the scoreboard. Pull down to try again.</AppText>
@@ -186,14 +202,17 @@ export function ChallengeCard({
           <Skeleton style={{ height: theme.sizes.touchTarget * 2 }} />
         )}
         {challenge.finished ? (
-          <AppButton
-            title="Rematch"
-            variant="surface"
-            icon="refresh"
-            disabled={controls.busyKey !== null || rematchInvitees(rows).length === 0}
-            busy={busy}
-            onPress={() => setRematching(true)}
-          />
+          // A team week has no rows to rematch from, so it ends without the button.
+          challenge.mode === 'team' ? null : (
+            <AppButton
+              title="Rematch"
+              variant="surface"
+              icon="refresh"
+              disabled={controls.busyKey !== null || rematchInvitees(rows).length === 0}
+              busy={busy}
+              onPress={() => setRematching(true)}
+            />
+          )
         ) : challenge.isCreator ? (
           // The creator's own challenge is ended, not left: the button keeps Leave's place.
           <AppButton title="Cancel challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => setConfirming(true)} />
