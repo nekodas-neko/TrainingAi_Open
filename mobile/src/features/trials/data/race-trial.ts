@@ -98,7 +98,7 @@ export function raceTimes(logs: readonly Log[], today: string): RaceTimes {
   const { best: run, skipped } = bestRunAndSkipped(logs, today);
   const skippedNote =
     skipped > 0
-      ? `${plural(skipped, 'run', 'runs')} left out as implausible (faster than ${formatPace(MIN_PACE_SEC_PER_KM)} or a VDOT above ${MAX_VDOT}), most likely a GPS error.`
+      ? `${plural(skipped, 'run', 'runs')} left out as implausible (a pace faster than ${formatPace(MIN_PACE_SEC_PER_KM)}, or one beyond any runner), most likely a GPS error.`
       : '';
   if (!run) return { kind: 'none', message: skippedNote ? `${NO_RUN_MESSAGE} ${skippedNote}` : NO_RUN_MESSAGE };
   const paces = pacesFromVdot(run.vdot);
@@ -118,4 +118,4 @@ export function raceTimes(logs: readonly Log[], today: string): RaceTimes {
 }
 
 export const RACE_METHOD =
-  'Race times use Riegel’s formula from your best recent run: a time grows with distance to the power 1.06. Zone paces use Daniels’ VDOT, worked out from that same run. Both assume that run was a hard effort, so an easy run gives times slower than you could race. Estimates, not a plan: nothing in your training changes.';
+  'Estimated from your best recent run. For the curious: race times use Riegel’s formula, where a time grows with distance to the power 1.06. Zone paces use Daniels’ VDOT, worked out from that same run. Both assume that run was a hard effort, so an easy run gives times slower than you could race. Estimates, not a plan: nothing in your training changes.';
