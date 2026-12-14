@@ -148,6 +148,13 @@ export function useNutritionStore() {
  * result changes by identity, so `select` must return a stable reference for an unchanged input
  * (a field of the state, or `store.view(date)`, which is memoised).
  */
+/** Changes still on their way up; dead-lettered ones are listed in Sync health instead. */
+export function waitingChanges(state: NutritionState) {
+  return (
+    state.operations.filter((op) => !deadLettered(op)).length +
+    state.http.filter((op) => !deadLettered(op)).length
+  );
+}
 export function useNutritionSelector<T>(select: (state: NutritionState, store: NutritionStore | null) => T): T {
   const store = useNutritionStore();
   const get = () => select(store?.getSnapshot() ?? emptyNutrition, store);
@@ -178,9 +185,7 @@ export function useNutrition(date?: string) {
     ...state,
     ...context,
     // Changes still on their way up: one set aside (#3638) is listed in Sync health instead.
-    waiting:
-      state.operations.filter((op) => !deadLettered(op)).length +
-      state.http.filter((op) => !deadLettered(op)).length,
+    waiting: waitingChanges(state),
     date: day,
     connected: !!context.store,
     view: context.store?.view(day) ?? {

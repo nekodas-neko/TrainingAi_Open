@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, Icon, Stack, StatusIndicator, AppButton } from '../../../shared/ui';
@@ -32,7 +32,7 @@ const GAUGE = {
 // A lift for the white number over the dark wallpaper; the dark number in light mode needs none.
 const NUMBER_SHADOW = { textShadowRadius: 12, textShadowOffset: { width: 0, height: 1 } };
 
-export function HomeEnergy({ onOpen }: { onOpen: (detail: HealthDetail) => void }) {
+function HomeEnergyImpl({ onOpen }: { onOpen: (detail: HealthDetail) => void }) {
   const { theme } = useTheme();
   const health = useHealthData();
   const home = useHome();
@@ -287,3 +287,5 @@ export function HomeEnergy({ onOpen }: { onOpen: (detail: HealthDetail) => void 
     </View>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const HomeEnergy = memo(HomeEnergyImpl);

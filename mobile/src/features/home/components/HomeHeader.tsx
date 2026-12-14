@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { Image, View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
@@ -5,7 +6,7 @@ import { AppText, AttentionDot, IconButton, Stack, StatusIndicator } from '../..
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { homeGreeting, profileDisplayName } from '@trainingai/shared/greeting';
 import { WeatherChip } from '../../weather/components/WeatherChip';
-export function HomeHeader({
+function HomeHeaderImpl({
   today,
   timezone,
   user,
@@ -118,3 +119,5 @@ export function HomeHeader({
     </Stack>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const HomeHeader = memo(HomeHeaderImpl);

@@ -1,5 +1,5 @@
 import { formatRatio } from '@trainingai/shared/format/number';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
@@ -44,7 +44,7 @@ import { GoalRecommendation } from '../../nutrition/components/GoalRecommendatio
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { updatesStripLabel } from '../data/updates-strip';
 
-export function HomeBanners({
+function HomeBannersImpl({
   openWeek,
   openReview,
   openMorning,
@@ -441,3 +441,5 @@ export function HomeBanners({
     </>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const HomeBanners = memo(HomeBannersImpl);
