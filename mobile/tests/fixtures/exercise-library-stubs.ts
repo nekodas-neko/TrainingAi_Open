@@ -6,6 +6,7 @@ type Props = { children?: ReactNode; title?: string; subtitle?: string; label?: 
 export const mock = {
   data: null as unknown,
   pickerOptions: {} as Record<string, unknown[][]>,
+  rowRenders: 0,
 };
 export const useWorkoutResource = () => ({
   data: mock.data,
@@ -15,7 +16,7 @@ export const useWorkoutResource = () => ({
   error: null,
   refresh() {},
 });
-export const useTheme = () => ({ theme: { sizes: { timerRing: 10 } } });
+export const useTheme = () => ({ theme: { sizes: { timerRing: 10 }, spacing: { lg: 16, md: 12 } } });
 export const WorkoutLayout = ({ children }: Props) => h('main', null, children);
 export const ResourceStatus = () => null;
 export const ExerciseHeading = () => null;
@@ -26,7 +27,10 @@ export const IconButton = ({ label }: Props) => h('button', null, label);
 export const MuscleMap = () => null;
 export const Stack = ({ children }: Props) => h('div', null, children);
 export const Sheet = () => null;
-export const ListRow = ({ title }: Props) => h('button', null, title);
+export const ListRow = ({ title }: Props) => {
+  mock.rowRenders++;
+  return h('button', null, title);
+};
 export const TextField = ({
   label,
   onChangeText,
