@@ -15,6 +15,9 @@ import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
+import { useStrapSession } from '../../devices/strap/StrapProvider';
+import { useScaleSession } from '../../devices/scale/ScaleProvider';
+import { useSetAsideCount } from '../data/device-uploads';
 import { SYNC_STEP_LIMIT_MS, withDeadline } from '../../../core/sync/deadline';
 const RETRY_SLOW =
   'Still retrying. The change stays saved on this phone and uploads on its own.';
@@ -25,7 +28,12 @@ function useSetAsideQueues(): SetAsideQueue[] {
     nutrition = useNutrition(),
     history = useHistoryQueue(),
     journal = useWorkoutJournal(),
-    training = useTrainingSync();
+    training = useTrainingSync(),
+    strap = useStrapSession(),
+    scale = useScaleSession();
+  // The card re-renders when a device outbox sets a batch aside or one leaves it.
+  useSetAsideCount(strap);
+  useSetAsideCount(scale);
   const queues: SetAsideQueue[] = [];
   const activityStore = activities.store;
   if (activityStore) {
@@ -47,6 +55,16 @@ function useSetAsideQueues(): SetAsideQueue[] {
         retry: (item) => store.retryRejected(item.id),
         discard: (item) => store.discardRejected(item.id),
         state: (item) => store.retryState(item.id),
+      });
+    }
+  }
+  for (const device of [strap, scale]) {
+    if (device) {
+      queues.push({
+        failed: device.failed(),
+        retry: (item) => device.retryRejected(item.id),
+        discard: (item) => device.discardRejected(item.id),
+        state: (item) => device.retryState(item.id),
       });
     }
   }

@@ -2,6 +2,15 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, isValidationRejection } from '../../account/api/client.ts';
+import { loadSavedQueue, type SafeLoadOptions } from '../../../core/sync/safe-queue-load.ts';
+import {
+  countRefusal,
+  deadLettered,
+  failedItem,
+  rejectionSchema,
+  type FailedItem,
+  type RetryState,
+} from '../../../core/sync/set-aside.ts';
 
 // A weigh-in is saved on the phone first, then sent to `/api/scale-ble/samples`, the route the
 // current app's scale service posts to. The server bands it against the account's last confirmed
@@ -17,6 +26,8 @@ const reading = z.object({
   impedanceOhmsA: z.number().int(),
   impedanceOhmsB: z.number().int(),
   measuredAt: z.string(),
+  // The server's refusals of this reading (400, 413), counted until it is set aside (#4719).
+  rejected: rejectionSchema.optional(),
 });
 export type ScaleReading = z.infer<typeof reading>;
 const saved = z.object({
@@ -24,6 +35,8 @@ const saved = z.object({
   origin: z.string(),
   userId: z.string(),
   readings: z.array(reading),
+  // Readings the 50-reading cap dropped while the phone could not upload. Absent reads as zero.
+  cut: z.number().int().nonnegative().default(0),
 });
 
 /** The route's answer. Fields beyond `status` are read leniently: an older deploy omits some. */
@@ -39,11 +52,17 @@ export type ScaleVerdict = z.infer<typeof verdictSchema>;
 /** What happened to one saved reading when it was sent. */
 export type ScaleOutcome =
   | { kind: 'verdict'; reading: ScaleReading; verdict: ScaleVerdict }
-  /** The server refused it for good (a malformed or out-of-range frame); it was dropped. */
+  /** The server refused it (a 400 or 413: counted, set aside after repeated refusals), or filed it with an answer we cannot read. */
   | { kind: 'rejected'; reading: ScaleReading };
+
+/** What names one saved reading in Sync health: the moment the scale captured it, plus its frame. */
+const idOf = (r: ScaleReading) => `${r.measuredAt}|${r.rawHex}`;
+/** The reading as the route takes it: the refusal count stays on the phone. */
+const bodyOf = ({ rejected: _rejected, ...rest }: ScaleReading) => rest;
 
 export class ScaleOutbox {
   private readings: ScaleReading[] = [];
+  private cut = 0;
   private loaded: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
   private uploading: Promise<void> | null = null;
@@ -51,23 +70,42 @@ export class ScaleOutbox {
     private storage: ScopedStorage,
     private connection: Pick<AccountConnection, 'origin' | 'userId' | 'post'>,
     private onOutcome: (outcome: ScaleOutcome) => void = () => {},
+    private options: SafeLoadOptions = {},
   ) {}
 
-  private load() {
-    return (this.loaded ??= (async () => {
-      const raw = await this.storage.get(key).catch(() => null);
-      const parsed = raw ? saved.safeParse(JSON.parse(raw)) : null;
-      // Another account's weigh-ins are never filed as this one's.
-      if (
-        parsed?.success &&
-        parsed.data.origin === this.connection.origin &&
-        parsed.data.userId === this.connection.userId
-      )
-        this.readings = [...parsed.data.readings, ...this.readings];
-    })().catch(() => {}));
+  /**
+   * Reads what was saved, once. A read that keeps failing leaves the outbox unloaded (the next call
+   * tries again) so a save can never replace readings that were not read (#4719).
+   */
+  private load(): Promise<void> {
+    if (!this.loaded) {
+      const attempt: Promise<void> = (async () => {
+        const data = await loadSavedQueue(this.storage, key, saved, this.options);
+        // Another account's weigh-ins are never filed as this one's.
+        if (data && data.origin === this.connection.origin && data.userId === this.connection.userId) {
+          this.readings = [...data.readings, ...this.readings];
+          this.cut += data.cut;
+          this.applyCap();
+        }
+      })();
+      this.loaded = attempt;
+      attempt.catch(() => {
+        if (this.loaded === attempt) this.loaded = null;
+      });
+    }
+    return this.loaded;
   }
 
-  private save() {
+  private applyCap() {
+    if (this.readings.length <= MAX_SAVED_READINGS) return;
+    const over = this.readings.length - MAX_SAVED_READINGS;
+    this.readings.splice(0, over);
+    this.cut += over;
+  }
+
+  /** Writes the queue, after a good read of what was there. Rejects when it could not be read. */
+  private async save() {
+    await this.load();
     const result = this.writes.then(() =>
       this.storage.set(
         key,
@@ -76,6 +114,7 @@ export class ScaleOutbox {
           origin: this.connection.origin,
           userId: this.connection.userId,
           readings: this.readings,
+          cut: this.cut,
         }),
       ),
     );
@@ -88,17 +127,24 @@ export class ScaleOutbox {
     return JSON.stringify([this.connection.origin, this.connection.userId]);
   }
 
+  /** Readings still on their way up; a set-aside one is not (Sync health lists it). */
   pending() {
-    return this.readings.length;
+    return this.readings.filter((x) => !deadLettered(x)).length;
   }
 
-  /** Saves the reading on the phone. Resolves once it is written. */
+  /** Readings the 50-reading cap dropped, until the next clean upload empties the queue (#4719). */
+  cutReadings() {
+    return this.cut;
+  }
+
+  /**
+   * Saves the reading on the phone. Resolves once it is written, or, when the saved queue cannot be
+   * read, once it is held in memory to be written with the rest after a later good read.
+   */
   async append(next: ScaleReading) {
-    await this.load();
     this.readings.push(next);
-    if (this.readings.length > MAX_SAVED_READINGS)
-      this.readings.splice(0, this.readings.length - MAX_SAVED_READINGS);
-    await this.save();
+    this.applyCap();
+    await this.save().catch(() => {});
   }
 
   /** Sends everything saved, oldest first. Stops at the first network failure and keeps the rest. */
@@ -109,26 +155,78 @@ export class ScaleOutbox {
   }
 
   private async upload() {
-    await this.load();
-    while (this.readings.length) {
-      const next = this.readings[0];
+    try {
+      await this.load();
+    } catch {
+      return;
+    }
+    let stopped = false;
+    for (const next of [...this.readings]) {
+      // Set aside, or still waiting out the back-off after a refusal.
+      if (deadLettered(next) || (next.rejected?.retryAt ?? 0) > this.now()) continue;
       let outcome: ScaleOutcome;
       try {
-        const body = await this.connection.post('/api/scale-ble/samples', next);
+        const body = await this.connection.post('/api/scale-ble/samples', bodyOf(next));
         const verdict = verdictSchema.safeParse(body);
         // A 200 we cannot read was still filed; asking again would only file it twice.
         outcome = verdict.success
           ? { kind: 'verdict', reading: next, verdict: verdict.data }
           : { kind: 'rejected', reading: next };
       } catch (error) {
-        // A 400 or 413 would fail the same way forever; dropping it keeps the queue moving.
-        if (isValidationRejection(error) || (error instanceof ApiError && error.status === 413))
-          outcome = { kind: 'rejected', reading: next };
-        else break;
+        // A 400 or 413 is about this reading. It is counted and kept; after repeated refusals it is
+        // set aside for Sync health's Retry or Discard instead of being lost (#4719).
+        const status =
+          isValidationRejection(error) || (error instanceof ApiError && error.status === 413)
+            ? (error as ApiError).status
+            : null;
+        if (status === null) {
+          stopped = true;
+          break;
+        }
+        const rejected = countRefusal(next.rejected, `push rejected: HTTP ${status}`, this.now());
+        this.readings = this.readings.map((x) => (x === next ? { ...next, rejected } : x));
+        await this.save().catch(() => {});
+        this.onOutcome({ kind: 'rejected', reading: next });
+        stopped = true;
+        continue;
       }
       this.readings = this.readings.filter((x) => x !== next);
       await this.save().catch(() => {});
       this.onOutcome(outcome);
     }
+    // The cap's note clears with the next pass that left nothing waiting.
+    if (!stopped && this.cut > 0 && this.readings.length === 0) {
+      this.cut = 0;
+      await this.save().catch(() => {});
+    }
+  }
+
+  private now() {
+    return (this.options.now ?? Date.now)();
+  }
+
+  /** Readings the server refused again and again, for Sync health. */
+  failed(): FailedItem[] {
+    return this.readings
+      .filter((x) => deadLettered(x))
+      .map((x) => failedItem('scale', idOf(x), 'scale_reading', '', x.rejected!));
+  }
+  retryState(id: string): RetryState {
+    const found = this.readings.find((x) => idOf(x) === id);
+    return !found ? 'synced' : found.rejected ? 'failing' : 'waiting';
+  }
+  async retryRejected(id: string) {
+    await this.load();
+    this.readings = this.readings.map((x) =>
+      idOf(x) === id && deadLettered(x) ? { ...x, rejected: undefined } : x,
+    );
+    await this.save();
+    await this.sync();
+  }
+  /** Discard: the reading leaves the phone. Nothing on the server is touched. */
+  async discardRejected(id: string) {
+    await this.load();
+    this.readings = this.readings.filter((x) => !(idOf(x) === id && deadLettered(x)));
+    await this.save();
   }
 }

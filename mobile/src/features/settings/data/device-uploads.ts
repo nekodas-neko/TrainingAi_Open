@@ -21,6 +21,26 @@ export function useQueued(session: QueuedSource | null) {
   return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
 }
 
+/** How many batches a device outbox has set aside; re-renders Sync health when it changes. */
+export function useSetAsideCount(
+  session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { setAside: number } } | null,
+) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().setAside ?? 0,
+    () => 0,
+  );
+}
+
+/** Weigh-ins the scale's cap dropped; zero without a scale. */
+export function useCutReadings(session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { cut: number } } | null) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().cut ?? 0,
+    () => 0,
+  );
+}
+
 /**
  * Samples the strap's outbox dropped, in both ways it can: the server refused them for good (#4350),
  * or the four-hour cap cut them while the phone was offline (#4565). Zero without a strap.
@@ -59,6 +79,14 @@ export function refusedSamplesNote(refused: number, cut = 0) {
   return `${formatCount(total)} heart-rate samples from your strap were dropped: ${formatCount(
     refused,
   )} couldn't be uploaded, and ${over}.`;
+}
+
+/** The line under "waiting to upload" when the scale's 50-reading cap dropped weigh-ins (#4719). */
+export function cutReadingsNote(cut: number) {
+  if (cut <= 0) return null;
+  return `${formatCount(cut)} ${
+    cut === 1 ? 'weigh-in from your scale was' : 'weigh-ins from your scale were'
+  } dropped after too many waited to upload.`;
 }
 
 type Queue = readonly object[];

@@ -142,6 +142,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                 ? `${plural(actions.pending, 'change', 'changes')} waiting to upload`
                 : 'No changes waiting to upload'}
             </AppText>
+            {actions.scaleCut && (
+              <AppText variant="caption" tone="muted">
+                {actions.scaleCut}
+              </AppText>
+            )}
             {actions.strapRefused && (
               <AppText variant="caption" tone="muted">
                 {actions.strapRefused}

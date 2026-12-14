@@ -15,7 +15,7 @@ import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useHistoryDownload } from './HistoryDownloadProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
-import { pendingChanges, refusedSamplesNote, useQueued, useDroppedSamples } from './device-uploads';
+import { pendingChanges, refusedSamplesNote, cutReadingsNote, useQueued, useDroppedSamples, useCutReadings } from './device-uploads';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { runSyncNow } from './sync-now-steps';
 import { syncNowShared } from './sync-now-state';
@@ -44,6 +44,7 @@ export function useNativeDataActions() {
     scaleReadings = useQueued(scale);
   const dropped = useDroppedSamples(strap);
   const strapRefused = refusedSamplesNote(dropped.refused, dropped.cut);
+  const scaleCut = cutReadingsNote(useCutReadings(scale));
   const pending = pendingChanges({
     health,
     home,
@@ -102,5 +103,5 @@ export function useNativeDataActions() {
     await storage.clearAccount(connection.origin, connection.userId);
     await clearMapTiles();
   }
-  return { pending, strapRefused, busy, error, message, finishedAt, sync, clearAccount };
+  return { pending, strapRefused, scaleCut, busy, error, message, finishedAt, sync, clearAccount };
 }
