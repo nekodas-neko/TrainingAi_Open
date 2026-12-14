@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HomeStore, HOME_ROW_KEYS, type HomeChange } from '../src/features/home/data/HomeStore.ts';
+import {
+  HomeStore,
+  HOME_ROW_KEYS,
+  operationSchema,
+  sharesKey,
+  type HomeChange,
+} from '../src/features/home/data/HomeStore.ts';
 import {
   homeCardsPatch,
   homeSections,
@@ -1434,6 +1440,39 @@ test('discarding the older set-aside rest day keeps the newer in-flight choice o
 });
 
 // #4726 round 5: every Home kind declares how it names its row.
-test('every Home change kind has a row-key entry (#4726)', () => {
-  assert.deepEqual(Object.keys(HOME_ROW_KEYS).sort(), ['goal-review', 'mood', 'preferences', 'rest']);
+// #4736: the kinds come from the operation schema, not from a list written in the test, and every
+// entry has to name a real row for a sample change (a placeholder that names nothing would pass a
+// key-count check and quietly stop an older value from being dropped).
+type HomeOperation = Parameters<typeof sharesKey>[0];
+const homeKinds = operationSchema.options.map((option) => option.shape.kind.value);
+const homeSamples: Record<HomeOperation['kind'], HomeOperation> = {
+  mood: { kind: 'mood', id: 'a', date: '2026-10-09', payload: {} } as unknown as HomeOperation,
+  preferences: { kind: 'preferences', id: 'a', payload: { calorieTarget: 2000 } } as unknown as HomeOperation,
+  rest: { kind: 'rest', id: 'a', date: '2026-10-09', resting: true } as unknown as HomeOperation,
+  'goal-review': { kind: 'goal-review', id: 'a' } as unknown as HomeOperation,
+};
+test('every Home change kind has a row-key entry, and a sample change yields a real key (#4726, #4736)', () => {
+  assert.ok(homeKinds.length >= 4);
+  assert.deepEqual(Object.keys(HOME_ROW_KEYS).sort(), [...homeKinds].sort());
+  assert.deepEqual(Object.keys(homeSamples).sort(), [...homeKinds].sort());
+  for (const kind of homeKinds) {
+    const sample = homeSamples[kind];
+    const same = { ...sample, id: 'b' } as HomeOperation;
+    // A change names no row only when it sets no value: a goal-review postpone.
+    assert.equal(
+      sharesKey(sample, same),
+      HOME_ROW_KEYS[kind] !== 'none',
+      `${kind}: a second change of the same row is recognised, or the kind is declared to name none`,
+    );
+  }
+  assert.deepEqual(
+    homeKinds.filter((kind) => HOME_ROW_KEYS[kind] === 'none'),
+    ['goal-review'],
+  );
+  // Another day or another field is another row.
+  assert.equal(sharesKey(homeSamples.rest, { ...homeSamples.rest, date: '2026-10-10' } as HomeOperation), false);
+  assert.equal(
+    sharesKey(homeSamples.preferences, { kind: 'preferences', id: 'b', payload: { weightUnit: 'kg' } } as unknown as HomeOperation),
+    false,
+  );
 });

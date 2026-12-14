@@ -38,7 +38,7 @@ const dateSchema = z
 // The server's refusals of a queued change (#4720): counted with a back-off, then set aside at
 // MAX_MUTATION_ATTEMPTS. The change stays queued and shown until Retry or Discard in Sync health.
 const refused = { rejected: rejectionSchema.optional() };
-const operationSchema = z.discriminatedUnion('kind', [
+export const operationSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('mood'),
     id: z.uuid(),
@@ -72,7 +72,7 @@ export const HOME_ROW_KEYS: Record<Operation['kind'], 'fields' | 'date' | 'none'
   'goal-review': 'none',
 };
 // Whether `older` sets the same thing as `newer`: a preference field, or a day's mood or rest choice.
-function sharesKey(older: Operation, newer: Operation) {
+export function sharesKey(older: Operation, newer: Operation) {
   if (older.kind !== newer.kind) {
     return false;
   }
