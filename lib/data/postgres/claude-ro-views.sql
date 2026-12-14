@@ -657,7 +657,8 @@ SELECT
   t.starts_on,
   t.ends_on,
   t.status,
-  t.created_at
+  t.created_at,
+  t.target
 FROM public.friend_challenges t
 WHERE t.creator_id = current_setting('app.claude_ro_owner', true)::uuid OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = t.id AND m.user_id = current_setting('app.claude_ro_owner', true)::uuid);
 

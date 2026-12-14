@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { profileDisplayName } from '@trainingai/shared/greeting'
-import type { ChallengeScoreRow, FriendChallengeList, FriendChallengeScoreboard, FriendChallengeSummary } from '@trainingai/shared/types/friends'
+import type { ChallengeScoreRow, FriendChallengeList, FriendChallengeScoreboard, FriendChallengeSummary, TeamWeekScoreboard } from '@trainingai/shared/types/friends'
 import { CHALLENGE_DAYS, type CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
 import type { getDb } from '../client'
 
@@ -63,8 +63,8 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
       throw new UserFacingError('You already have the most challenges running. Wait for one to end.', 409)
     }
     const made = (await tx.execute(sql`
-      INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
-      SELECT u.id, ${body.metric}::text,
+      INSERT INTO friend_challenges (creator_id, metric, mode, target, starts_on, ends_on)
+      SELECT u.id, ${body.metric}::text, ${body.mode === 'team' ? 'team' : 'versus'}::text, ${body.mode === 'team' ? body.target ?? null : null}::int,
              (now() AT TIME ZONE u.timezone)::date,
              (now() AT TIME ZONE u.timezone)::date + ${CHALLENGE_DAYS - 1}::int
       FROM users u WHERE u.id = ${creatorId}::uuid
@@ -161,6 +161,9 @@ function toSummary(r: Row): FriendChallengeSummary {
   return {
     id: r.id as string,
     metric: r.metric as 'sessions' | 'volume',
+    // 'versus' is what the first challenges were stored as; the API calls it compete.
+    mode: r.mode === 'team' ? 'team' : 'compete',
+    target: r.target == null ? null : Number(r.target),
     startsOn: r.starts_on as string,
     endsOn: r.ends_on as string,
     myState: r.my_state as 'invited' | 'accepted',
@@ -176,7 +179,7 @@ function toSummary(r: Row): FriendChallengeSummary {
 /** The columns every read of a challenge summary needs. `m` is the viewer's membership row, `c` the
  *  challenge, `vu` the viewer, `cu` the creator. Dates leave Postgres as text, never as a Date. */
 const summaryColumns = (viewerId: string) => sql`
-  c.id, c.metric, to_char(c.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(c.ends_on, 'YYYY-MM-DD') AS ends_on,
+  c.id, c.metric, c.mode, c.target, to_char(c.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(c.ends_on, 'YYYY-MM-DD') AS ends_on,
   m.state AS my_state,
   (c.ends_on < (now() AT TIME ZONE vu.timezone)::date) AS finished,
   CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN c.creator_id END AS creator_id,
@@ -211,8 +214,49 @@ export async function listFriendChallenges(db: Db, viewerId: string): Promise<Fr
   }
 }
 
-/** One challenge's scoreboard, for an accepted member. Anyone else gets the same 404. */
-export async function getFriendChallengeScoreboard(db: Db, viewerId: string, challengeId: string): Promise<FriendChallengeScoreboard> {
+/** A member's one figure for the challenge's window: finished sessions, or the volume sum the app
+ *  already uses. `m` is the member row, `c` the challenge. Shared by the compete scoreboard (per
+ *  person) and the team week (summed, never returned per person). */
+const memberScore = (metric: 'sessions' | 'volume') => metric === 'sessions'
+  ? sql`(SELECT count(*) FROM workout_sessions w
+          WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM exercise_logs xl WHERE xl.workout_session_id = w.id AND xl.deleted_at IS NULL)
+            AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
+  : sql`(SELECT COALESCE(SUM(el.volume), 0) FROM workout_sessions w
+          JOIN exercise_logs el ON el.workout_session_id = w.id AND el.deleted_at IS NULL
+          WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
+            AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
+
+/** A team week's answer: the group total against the target, days left and head count, and no row
+ *  for any person. The total sums every accepted member (the whole team, so each member sees the
+ *  same bar); the query returns one aggregate row, so no per-person figure ever leaves Postgres. */
+async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: FriendChallengeSummary, challengeId: string, asOf: string): Promise<TeamWeekScoreboard> {
+  const agg = (await db.execute(sql`
+    SELECT COALESCE(SUM(${memberScore(challenge.metric)}), 0) AS total, count(*)::int AS members
+    FROM friend_challenge_members m
+    JOIN friend_challenges c ON c.id = m.challenge_id
+    WHERE m.challenge_id = ${challengeId}::uuid AND m.state = 'accepted'
+  `)).rows as Row[]
+  const left = (await db.execute(sql`
+    SELECT LEAST(${CHALLENGE_DAYS}::int, GREATEST(0, c.ends_on - (now() AT TIME ZONE vu.timezone)::date + 1))::int AS days_left
+    FROM friend_challenges c, users vu WHERE c.id = ${challengeId}::uuid AND vu.id = ${viewerId}::uuid
+  `)).rows as Row[]
+  const total = Math.round(Number(agg[0]?.total ?? 0) * 10) / 10
+  const target = challenge.target ?? 0
+  return {
+    challenge,
+    total,
+    target,
+    reached: target > 0 && total >= target,
+    daysLeft: challenge.finished ? 0 : Number(left[0]?.days_left ?? 0),
+    memberCount: Number(agg[0]?.members ?? 0),
+    asOf,
+  }
+}
+
+/** One challenge's scoreboard, for an accepted member. Anyone else gets the same 404. A team week
+ *  answers the group total instead of rows. */
+export async function getFriendChallengeScoreboard(db: Db, viewerId: string, challengeId: string): Promise<FriendChallengeScoreboard | TeamWeekScoreboard> {
   const head = (await db.execute(sql`
     SELECT ${summaryColumns(viewerId)}, now() AS as_of
     FROM friend_challenge_members m
@@ -227,15 +271,8 @@ export async function getFriendChallengeScoreboard(db: Db, viewerId: string, cha
   // Only the chosen metric is computed, and only for people the viewer may see: themselves and
   // accepted friends who are still in the challenge. A member who is not the viewer's friend is
   // simply not in the answer.
-  const scoreExpr = challenge.metric === 'sessions'
-    ? sql`(SELECT count(*) FROM workout_sessions w
-            WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
-              AND EXISTS (SELECT 1 FROM exercise_logs xl WHERE xl.workout_session_id = w.id AND xl.deleted_at IS NULL)
-              AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
-    : sql`(SELECT COALESCE(SUM(el.volume), 0) FROM workout_sessions w
-            JOIN exercise_logs el ON el.workout_session_id = w.id AND el.deleted_at IS NULL
-            WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
-              AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
+  if (challenge.mode === 'team') return getTeamWeekScoreboard(db, viewerId, challenge, challengeId, new Date(head[0].as_of as string | Date).toISOString())
+  const scoreExpr = memberScore(challenge.metric)
   const members = (await db.execute(sql`
     SELECT m.user_id, m.state, u.display_name, u.name,
            CASE WHEN m.state = 'accepted' THEN ${scoreExpr} END AS score
