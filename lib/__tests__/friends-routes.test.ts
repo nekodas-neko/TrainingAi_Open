@@ -187,12 +187,45 @@ describe('GET/POST /api/friends', () => {
     expect(sendFriendRequest).toHaveBeenCalledTimes(10)
   })
 
-  it('echoes a refusal without recording it as a server fault', async () => {
+  // #4744: the body is Zod-checked, 3 to 254 characters after trimming.
+  it('refuses a body that is too short, too long, not a string or padded to nothing', async () => {
     freshUser()
-    sendFriendRequest.mockRejectedValue(new UserFacingError('Already friends', 409))
+    for (const emailOrCode of ['ab', '   ab   ', ' '.repeat(10), 'x'.repeat(255), ['a@b.co'], { a: 1 }, null]) {
+      const res = await post({ emailOrCode })
+      expect(res.status).toBe(400)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    }
+    expect(await (await post([])).status).toBe(400)
+    expect(sendFriendRequest).not.toHaveBeenCalled()
+    expect((await post({ emailOrCode: 'abc' })).status).toBe(201)
+    expect((await post({ emailOrCode: `${'x'.repeat(242)}@example.com` })).status).toBe(201)
+  })
+
+  // #4744: no such account, already requested and already friends are one answer.
+  it('answers no account, already requested and already friends with the same 409', async () => {
+    freshUser()
+    const answers: unknown[] = []
+    for (const err of [
+      new NotFoundError('User'),
+      new UserFacingError('Friend request already exists', 409),
+      new UserFacingError('You are already friends', 409),
+    ]) {
+      sendFriendRequest.mockRejectedValueOnce(err)
+      const res = await post({ emailOrCode: 'sam@example.com' })
+      expect(res.status).toBe(409)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      answers.push(await res.json())
+    }
+    expect(answers).toEqual(Array(3).fill({ error: 'If that account exists, the request was sent or is already there' }))
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
+  it('still echoes another refusal, such as adding yourself, without recording a fault', async () => {
+    freshUser()
+    sendFriendRequest.mockRejectedValue(new UserFacingError('Cannot add yourself'))
     const res = await post({ emailOrCode: 'sam@example.com' })
-    expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: 'Already friends' })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Cannot add yourself' })
     expect(reportServerError).not.toHaveBeenCalled()
   })
 
