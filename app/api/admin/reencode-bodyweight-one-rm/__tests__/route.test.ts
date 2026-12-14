@@ -87,4 +87,18 @@ describe('POST /api/admin/reencode-bodyweight-one-rm (#2760)', () => {
     expect(res.status).toBe(409)
     expect((await res.json()).error).toMatch(/rolled back/)
   })
+
+  // #4702: a refusal is as private as a success.
+  it('answers 401, 403, 429 and 400 with private, no-store', async () => {
+    const { AdminError } = await import('@/lib/admin')
+    const noStore = (r: Response) => expect(r.headers.get('Cache-Control')).toBe('private, no-store')
+    authMock.mockResolvedValueOnce(null)
+    noStore(await call())
+    requireAdmin.mockRejectedValueOnce(new AdminError())
+    noStore(await call())
+    rateLimit.mockReturnValueOnce(false)
+    noStore(await call())
+    noStore(await call('?dryRun=maybe'))
+  })
+
 })

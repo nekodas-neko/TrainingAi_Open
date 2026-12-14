@@ -62,6 +62,18 @@ export async function listFriendships(db: Db, userId: string): Promise<Friendshi
   return rows.map(({ f, u }) => maskedForRequester(rowToFriendship(f, u), userId))
 }
 
+/** Both rows between two people, in either direction. */
+function pairWhere(a: string, b: string) {
+  return or(
+    and(eq(s.friendships.requesterId, a), eq(s.friendships.addresseeId, b)),
+    and(eq(s.friendships.requesterId, b), eq(s.friendships.addresseeId, a)),
+  )
+}
+
+function pairLockKey(a: string, b: string): string {
+  return `friendship-pair:${a < b ? `${a}:${b}` : `${b}:${a}`}`
+}
+
 export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode: string): Promise<Friendship> {
   const upper = emailOrCode.toUpperCase()
   const [target] = await db.select().from(s.users)
@@ -70,12 +82,33 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
     .limit(1)
   if (!target) throw new NotFoundError('User')
   if (target.id === requesterId) throw new UserFacingError('Cannot add yourself')
-  const [f] = await db.insert(s.friendships)
-    .values({ requesterId, addresseeId: target.id, status: 'pending' })
-    .onConflictDoNothing()
-    .returning()
-  if (!f) throw new UserFacingError('Friend request already exists', 409)
-  return maskedForRequester(rowToFriendship(f, target), requesterId, emailOrCode.trim())
+  // #4702. One friendship per pair, whichever way it points. The table's unique key covers one
+  // direction only, so A→B and B→A could both exist, and removing one left the other. The pair lock
+  // serialises two people asking each other at the same moment.
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(requesterId, target.id)}, 0))`)
+    const rows = await tx.select().from(s.friendships).where(pairWhere(requesterId, target.id))
+    if (rows.some(r => r.requesterId === requesterId)) {
+      throw new UserFacingError('Friend request already exists', 409)
+    }
+    const theirs = rows.find(r => r.requesterId === target.id)
+    if (theirs) {
+      // They already asked you: accepting theirs is the way in, and no second row is written.
+      if (theirs.status !== 'pending') throw new UserFacingError('You are already friends', 409)
+      const [accepted] = await tx.update(s.friendships)
+        .set({ status: 'accepted', updatedAt: new Date() })
+        .where(and(eq(s.friendships.id, theirs.id), eq(s.friendships.status, 'pending')))
+        .returning()
+      if (!accepted) throw new UserFacingError('Friend request already exists', 409)
+      return rowToFriendship(accepted, target)
+    }
+    const [f] = await tx.insert(s.friendships)
+      .values({ requesterId, addresseeId: target.id, status: 'pending' })
+      .onConflictDoNothing()
+      .returning()
+    if (!f) throw new UserFacingError('Friend request already exists', 409)
+    return maskedForRequester(rowToFriendship(f, target), requesterId, emailOrCode.trim())
+  })
 }
 
 export async function acceptFriendRequest(db: Db, friendshipId: string, userId: string): Promise<Friendship> {
@@ -94,11 +127,17 @@ export async function declineFriendRequest(db: Db, friendshipId: string, userId:
 }
 
 export async function removeFriend(db: Db, friendshipId: string, userId: string): Promise<void> {
-  await db.delete(s.friendships)
-    .where(and(
+  // #4702. The id names one row; every row between that pair goes, so a reverse row left by older
+  // data cannot keep the ex-friend's access. A row the caller is not part of deletes nothing.
+  await db.transaction(async tx => {
+    const [row] = await tx.select().from(s.friendships).where(and(
       eq(s.friendships.id, friendshipId),
       or(eq(s.friendships.requesterId, userId), eq(s.friendships.addresseeId, userId)),
-    ))
+    )).limit(1)
+    if (!row) return // not friends: nothing to remove
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(row.requesterId, row.addresseeId)}, 0))`)
+    await tx.delete(s.friendships).where(pairWhere(row.requesterId, row.addresseeId))
+  })
 }
 
 export async function getFriendIds(db: Db, userId: string): Promise<string[]> {
