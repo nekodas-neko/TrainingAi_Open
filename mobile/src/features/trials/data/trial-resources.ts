@@ -6,6 +6,7 @@ import { monthReviewView } from './month-trial';
 import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { nutritionTargetsSpec } from './streaks-trial';
 import { raceRunsSpec } from './race-trial';
+import { bestEffortRunsSpec } from './best-efforts';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 import { countedDaysSpec } from './reality-check';
 import { reactionsSpec, unseenSpec } from './friend-reactions';
@@ -82,6 +83,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'readiness-lifts': () => [],
   'best-time': () => [],
   'last-meal': () => [],
+  // The 90 days of runs are the saved view Race times reads under the same key: it goes with the last of the two.
+  'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

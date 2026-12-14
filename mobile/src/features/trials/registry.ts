@@ -204,6 +204,13 @@ export const TRIALS = [
       'The last 30 nights grouped by the gap between your last food and falling asleep (under 2 hours, 2 to 4 hours, over 4 hours), with the time to fall asleep, your lowest heart rate and HRV in each.',
     screen: 'more-trial-last-meal',
   },
+  {
+    id: 'best-efforts',
+    name: 'Best efforts',
+    sentence:
+      'Your fastest 1 km and 5 km inside a run over the last 90 days, as the bests you set along the way, each with its date and run, and a note when one is new this month.',
+    screen: 'more-trial-best-efforts',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
