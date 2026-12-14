@@ -51,16 +51,17 @@ export function createScanDriver(
         if (wait > 0) await sleep(wait);
         if (running.want === want) continue;
         running = null;
-        await api()
-          .stopDeviceScan()
+        // Through a promise so a synchronous throw from the BLE layer is caught too.
+        await Promise.resolve()
+          .then(() => api().stopDeviceScan())
           .catch(() => {});
         continue;
       }
       if (want && !running) {
         const started = want;
         running = { want: started, at: now() };
-        await api()
-          .startDeviceScan(started.services, options(started.lowLatency), (error, device) => {
+        await Promise.resolve()
+          .then(() => api().startDeviceScan(started.services, options(started.lowLatency), (error, device) => {
             if (error) {
               started.onError(error.message);
               return;
@@ -72,7 +73,7 @@ export function createScanDriver(
                 rssi: device.rssi,
                 services: device.serviceUUIDs,
               });
-          })
+          }))
           .catch((error: unknown) => {
             if (running?.want === started) running = null;
             if (want === started) want = null; // the hub gives up on an error; do not retry

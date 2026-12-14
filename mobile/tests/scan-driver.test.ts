@@ -69,3 +69,63 @@ test('a stop with nothing running calls nothing', async () => {
   await h.flush();
   assert.deepEqual(h.log, []);
 });
+
+test('a start that throws synchronously reports the error once and leaves nothing running', async () => {
+  const errors: string[] = [];
+  const log: string[] = [];
+  let throwOnStart = true;
+  const api: ScanApi = {
+    startDeviceScan(services) {
+      if (throwOnStart) throw new Error('radio off');
+      log.push(`start ${services.join(',')}`);
+      return Promise.resolve();
+    },
+    async stopDeviceScan() {
+      log.push('stop');
+    },
+  };
+  const driver = createScanDriver(() => api, () => ({}), () => 0, async () => {});
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  driver.start(['a'], false, noop, (m) => errors.push(m));
+  await flush();
+  assert.deepEqual(errors, ['radio off']);
+  throwOnStart = false;
+  driver.start(['b'], false, noop, noop);
+  await flush();
+  assert.deepEqual(log, ['start b']); // no stop for the scan that never started
+});
+
+test('a rejected start reports once and a later start still runs', async () => {
+  const errors: string[] = [];
+  const log: string[] = [];
+  let reject = true;
+  const api: ScanApi = {
+    async startDeviceScan(services) {
+      if (reject) throw new Error('busy');
+      log.push(`start ${services.join(',')}`);
+    },
+    async stopDeviceScan() {
+      log.push('stop');
+    },
+  };
+  const driver = createScanDriver(() => api, () => ({}), () => 0, async () => {});
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  driver.start(['a'], false, noop, (m) => errors.push(m));
+  await flush();
+  reject = false;
+  driver.start(['b'], false, noop, noop);
+  await flush();
+  assert.deepEqual(errors, ['busy']);
+  assert.deepEqual(log, ['start b']);
+});
+
+test('a stop during the settle wait still stops the scan', async () => {
+  const h = harness();
+  h.driver.start(['a'], false, noop, noop);
+  await h.flush();
+  h.driver.stop();
+  h.driver.start(['a'], false, noop, noop);
+  h.driver.stop(); // unmount while the swap is waiting
+  await h.flush();
+  assert.deepEqual(h.log, ['start a', 'stop']);
+});
