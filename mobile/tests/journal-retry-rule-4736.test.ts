@@ -2,9 +2,11 @@
 // `superseded` answer to a workout upload is a Sync health notice, never a failure.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
+import { SUPERSEDED_NOTICE } from '../src/core/sync/set-aside.ts';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
-import { PENDING_ROW_KEYS, sharesPendingRow } from '../src/features/workouts/logging/workout.ts';
+import { PENDING_ROW_KEYS, readJournal, sharesPendingRow } from '../src/features/workouts/logging/workout.ts';
 import { exerciseId, loggingFixture, programId } from './logging-fixture.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
@@ -147,4 +149,59 @@ test('every pending write kind has a row key, and a sample yields a real one (#4
   assert.equal(sharesPendingRow(workout, log, { ...log, id: NEWER_LOG }), true);
   assert.equal(sharesPendingRow(workout, log, completion), false, 'a log and a completion are two rows');
   assert.equal(sharesPendingRow(workout, log, { ...log, id: NEWER_LOG, exerciseId: undefined }), false);
+});
+
+// #4739: the server accepted a finished workout's log but kept a newer copy of it.
+test('a superseded workout log is a Sync health notice, not an error, and the write still leaves the queue (#4739)', async (t) => {
+  const f = await setup(t);
+  const controller = await f.open();
+  await controller.sync();
+  let offline = true;
+  const supersede = new Set<string>();
+  answers(f, (m) =>
+    offline
+      ? 'offline'
+      : {
+          processed: 1,
+          errors: [],
+          warnings: supersede.has(m.id)
+            ? [{ id: m.id, domain: m.domain, date: m.date, warning: SUPERSEDED_WARNING }]
+            : [],
+        },
+  );
+  const workout = await finished(f, controller);
+  const log = workout.pending.find((item) => item.domain === 'workout_log')!;
+  supersede.add(log.id);
+  await controller.sync();
+  offline = false;
+  await controller.sync();
+  const data = controller.getSnapshot().data;
+  assert.equal(data.workouts[0].pending.length, 0, 'the write left the queue as before');
+  assert.ok(data.workouts[0].syncedAt, 'the workout counts as uploaded');
+  assert.equal(data.workouts[0].syncError, null, 'nothing failed');
+  assert.deepEqual(data.notices, [SUPERSEDED_NOTICE]);
+  assert.equal(controller.failed().length, 0);
+  // Kept on the phone until seen, then gone.
+  const saved = readJournal(await f.scope.get('workout-journal.v1'), f.connection);
+  assert.deepEqual(saved.notices, [SUPERSEDED_NOTICE]);
+  await controller.acknowledgeSetAside();
+  assert.equal(controller.getSnapshot().data.notices, undefined);
+  const after = readJournal(await f.scope.get('workout-journal.v1'), f.connection);
+  assert.equal(after.notices, undefined);
+});
+
+test('a workout upload the server did not supersede leaves no notice and the same saved journal (#4739)', async (t) => {
+  const f = await setup(t);
+  const controller = await f.open();
+  await controller.sync();
+  let offline = true;
+  answers(f, () => (offline ? 'offline' : { processed: 1, errors: [], warnings: [{ id: 'x', warning: 'something else' }] }));
+  await finished(f, controller);
+  await controller.sync();
+  offline = false;
+  await controller.sync();
+  const data = controller.getSnapshot().data;
+  assert.equal(data.workouts[0].pending.length, 0);
+  assert.equal(data.notices, undefined);
+  assert.ok(!('notices' in JSON.parse((await f.scope.get('workout-journal.v1'))!)), 'nothing extra is saved');
 });

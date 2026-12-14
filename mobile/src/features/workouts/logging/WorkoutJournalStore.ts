@@ -9,6 +9,7 @@ import {
   failedItem,
   refusalOf,
   replacedNotice,
+  SUPERSEDED_NOTICE,
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
@@ -1479,7 +1480,7 @@ export class WorkoutJournalStore {
           continue;
         }
         try {
-          await pushMutation(this.connection, mutationFor(workout, pending));
+          const { superseded } = await pushMutation(this.connection, mutationFor(workout, pending));
           if (generation !== this.generation) {
             return;
           }
@@ -1509,9 +1510,17 @@ export class WorkoutJournalStore {
                 syncError: remaining.some(deadLettered) ? setAsideNotice : null,
               };
             });
-            return replaced
-              ? { ...next, notices: addNotice(next.notices ?? [], replacedNotice('workout upload')) }
-              : next;
+            // The server kept a newer copy of this record (#4739): accepted, so the write leaves
+            // the queue as before, and the person is told in Sync health. Never a value, never
+            // `syncError` (nothing failed).
+            let notices = next.notices ?? [];
+            if (replaced) {
+              notices = addNotice(notices, replacedNotice('workout upload'));
+            }
+            if (superseded) {
+              notices = addNotice(notices, SUPERSEDED_NOTICE);
+            }
+            return notices.length ? { ...next, notices } : next;
           });
           if (pending.domain === 'complete_workout' && generation === this.generation) {
             this.onSynced();
