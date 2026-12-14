@@ -24,13 +24,14 @@ import {
   type BehaviourKey,
   type MetricKey,
 } from '../data/behaviour-trial';
-import { experimentView } from '../data/experiment';
+import { experimentView, type ExperimentAction } from '../data/experiment';
 import { trialView } from '../data/trial-state';
 import { useExperiment } from '../data/useExperiment';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { ComparisonLines } from '../components/ComparisonLines';
+import { ExperimentConfirm } from '../components/ExperimentConfirm';
 import { TrialOff } from '../components/TrialOff';
 
 /**
@@ -50,6 +51,7 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
   const hasDays = !!days.data;
   const [behaviour, setBehaviour] = useState<BehaviourKey>('steps');
   const [metric, setMetric] = useState<MetricKey>('rhr');
+  const [asking, setAsking] = useState<ExperimentAction | null>(null);
   // `measuredOverview: null` is the server saying its history read failed: no rows, not an empty history.
   const history = trialRows(state.data?.measuredOverview ?? null, days.data?.days);
   const view = experiment ? experimentView(experiment, history, today, hasDays) : null;
@@ -161,14 +163,14 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
                   )}
                   <Stack direction="row" gap="md">
                     <AppButton
-                      title={view.state === 'running' ? 'End early' : 'Clear'}
+                      title={view.state === 'running' ? 'End this experiment' : 'Clear'}
                       variant="surface"
-                      onPress={end}
+                      onPress={() => setAsking(view.state === 'running' ? 'end' : 'clear')}
                     />
                     <AppButton
                       title="Restart from today"
                       variant="surface"
-                      onPress={() => start({ ...experiment, start: today })}
+                      onPress={() => setAsking('restart')}
                     />
                   </Stack>
                 </Card>
@@ -177,6 +179,16 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
           )}
         </Stack>
       </TabPanel>
+      <ExperimentConfirm
+        action={asking}
+        onCancel={() => setAsking(null)}
+        onConfirm={(action) => {
+          setAsking(null);
+          if (action === 'restart') {
+            if (experiment) start({ ...experiment, start: today });
+          } else end();
+        }}
+      />
     </PageLayout>
   );
 }

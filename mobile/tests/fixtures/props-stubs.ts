@@ -12,6 +12,7 @@ export const View = shown('View');
 export const Pressable = shown('Pressable');
 export const AppText = shown('AppText');
 export const Card = shown('Card');
+export const ConfirmationCard = shown('ConfirmationCard');
 export const ScrollView = shown('ScrollView');
 export const Stack = shown('Stack');
 export const AppButton = shown('AppButton');
