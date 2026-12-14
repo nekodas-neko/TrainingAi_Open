@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -15,7 +16,7 @@ import { reencodeBodyweightOneRm } from '@/lib/workout/reencode-bodyweight-one-r
  * Admin-only, POST because it writes, `dryRun` unless `dryRun=false`, the caller's own logs only.
  * It overwrites stored 1RMs: a verified snapshot first (docs/admin-actions.md section 11).
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
@@ -37,6 +38,8 @@ export async function POST(req: NextRequest) {
 
   const repo = await getRepository()
   const result = await reencodeBodyweightOneRm({ repo, userId, tz, dryRun })
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
-  return NextResponse.json(result.report, { headers: { 'Cache-Control': 'private, no-store' } })
+  if (!result.ok) return noStoreJson({ error: result.error }, { status: 409 })
+  return noStoreJson(result.report)
 }
+
+export const POST = withFaultAnswers('/api/admin/reencode-bodyweight-one-rm', handlePost)
