@@ -144,3 +144,6 @@ export function acceptedFriends(rows: readonly Friendship[] | undefined) {
     .filter((friend) => (seen.has(friend.id) ? false : (seen.add(friend.id), true)))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Shown on a friend's profile when a read for a comparison failed, in place of a section that would vanish. */
+export const COMPARE_FAILED = 'Couldn’t load the comparison. Close this profile and open it again to retry.';

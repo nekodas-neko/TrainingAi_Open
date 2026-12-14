@@ -167,3 +167,9 @@ test('the profile sections are drawn only while their trial is on, and read noth
   assert.match(source, /theirs\.notFound\) return null/, 'a removed friend’s lifts disappear even from a held copy');
   assert.doesNotMatch(source, /useWorkoutResource\b/, 'reads go through the trial hook');
 });
+
+test('a failed comparison read has a plain sentence, and it names no gesture the profile lacks (#4713)', async () => {
+  const { COMPARE_FAILED } = await import('../src/features/trials/data/friend-compare.ts');
+  assert.match(COMPARE_FAILED, /^Couldn’t load the comparison\./);
+  assert.doesNotMatch(COMPARE_FAILED, /pull/i);
+});
