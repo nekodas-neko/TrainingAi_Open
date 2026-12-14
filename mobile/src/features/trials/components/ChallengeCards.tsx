@@ -11,6 +11,7 @@ import {
   scoreText,
   scoreboardSpec,
   teamNote,
+  teamTwoNote,
   teamProgressText,
   teamTargetText,
   teamSpoken,
@@ -193,6 +194,7 @@ export function ChallengeCard({
           <Stack gap="xs" accessible accessibilityLabel={teamSpoken(challenge.metric, week, challenge.finished)}>
             <AppText variant="title">{teamProgressText(challenge.metric, week.total, week.target)}</AppText>
             <ProgressBar value={week.total / week.target} complete={week.reached} />
+            {teamTwoNote(week) && <AppText variant="caption" tone="muted">{teamTwoNote(week)}</AppText>}
           </Stack>
         ) : board.data ? (
           <Rows rows={rows} metric={challenge.metric} />

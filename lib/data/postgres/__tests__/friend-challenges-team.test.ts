@@ -297,22 +297,16 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
     })
   })
 
-  describe('an ex-friend is out of the answer (D1)', () => {
-    it('after the creator unfriends a member, that member gets the 404 and the week leaves their list', async () => {
-      const id = await newTeam(ADA, 'sessions', 5, [BEN, CAL])
-      as(BEN); await act('accept', id)
-      as(BEN)
-      expect((await board(id)).status).toBe(200)
-      expect((await list()).challenges.map((c: { id: string }) => c.id)).toEqual([id])
-      await unfriend(ADA, BEN)
-      expect((await board(id)).status).toBe(404)
-      expect((await list()).challenges).toEqual([])
-      // Still the same 404 a stranger gets, and the creator is unaffected.
-      as(DEE); expect((await board(id)).status).toBe(404)
-      as(ADA); expect((await board(id)).status).toBe(200)
-    })
-
-    it('the remaining members\' total no longer holds the removed member, and the head count agrees in list and scoreboard', async () => {
+  describe('an unfriend is a leave, and moves nobody\'s total (D1)', () => {
+    /** The real removal path: the friendship id, as `who`. */
+    const removeFriend = async (who: string, other: string) => {
+      const { rows: [f] } = await pool.query(
+        `SELECT id FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [who, other])
+      const repo = await (await import('@/lib/data')).getRepositoryAsync()
+      await repo.removeFriend(f.id, who)
+    }
+    const totalFor = async (who: string, id: string) => { as(who); return (await (await board(id)).json()) }
+    const seed3 = async () => {
       const id = await newTeam(ADA, 'sessions', 9, [BEN, CAL])
       as(BEN); await act('accept', id)
       as(CAL); await act('accept', id)
@@ -323,23 +317,41 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       await seedSession(BEN, s, LA, 60)
       await seedSession(BEN, s, LA, 120)
       await seedSession(CAL, s, BNE, 60)
+      return { id, s }
+    }
+
+    it('the creator unfriends a member: the total is unchanged for the creator and the others, the member gets the 404', async () => {
+      const { id } = await seed3()
+      expect(await totalFor(ADA, id)).toMatchObject({ total: 4, memberCount: 3 })
+      await removeFriend(ADA, BEN)
       for (const who of [ADA, CAL]) {
-        as(who)
-        expect((await (await board(id)).json())).toMatchObject({ total: 4, memberCount: 3 })
-      }
-      // Ada unfriends Ben. Cal is still Ada's friend, and Ben is no longer in anyone's count.
-      await unfriend(ADA, BEN)
-      for (const who of [ADA, CAL]) {
-        as(who)
-        const b = await (await board(id)).json()
-        expect(b).toMatchObject({ total: 2, memberCount: 2 })
+        const b = await totalFor(who, id)
+        expect(b).toMatchObject({ total: 4, memberCount: 2 })
         const row = (await list()).challenges.find((c: { id: string }) => c.id === id)
         expect(row.memberCount).toBe(b.memberCount)
-        expect(b.challenge.memberCount).toBe(b.memberCount)
       }
+      as(BEN)
+      expect((await board(id)).status).toBe(404)
+      expect((await list()).challenges).toEqual([])
+      expect(await count(`SELECT count(*)::int AS n FROM friend_challenge_members WHERE challenge_id = $1 AND user_id = $2 AND state = 'left' AND responded_at IS NOT NULL`, [id, BEN])).toBe(1)
     })
 
-    it('a member who left is dropped from the total too once the creator unfriends them', async () => {
+    it('a member unfriends the creator: same, in the other direction', async () => {
+      const { id } = await seed3()
+      await removeFriend(BEN, ADA)
+      for (const who of [ADA, CAL]) expect(await totalFor(who, id)).toMatchObject({ total: 4, memberCount: 2 })
+      as(BEN); expect((await board(id)).status).toBe(404)
+    })
+
+    it('sessions after the unfriend do not count, and the share before it stays', async () => {
+      const { id } = await seed3()
+      await removeFriend(ADA, BEN)
+      const { s } = await dates(id)
+      await seedSession(BEN, s, LA, 60 * 24 * 3) // starts after the unfriend
+      expect((await totalFor(ADA, id)).total).toBe(4)
+    })
+
+    it('an unfriend after a leave does not move the total either', async () => {
       const id = await newTeam(ADA, 'sessions', 9, [BEN])
       as(BEN); await act('accept', id)
       const { s } = await dates(id)
@@ -348,18 +360,31 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       await seedSession(ADA, s, BNE, 60)
       as(BEN); await act('leave', id)
       await setLeftAt(id, BEN, s, LA, 24 * 60)
-      as(ADA)
-      expect((await (await board(id)).json()).total).toBe(2)
-      await unfriend(ADA, BEN)
-      expect((await (await board(id)).json()).total).toBe(1)
+      expect((await totalFor(ADA, id)).total).toBe(2)
+      await removeFriend(ADA, BEN)
+      expect((await totalFor(ADA, id)).total).toBe(2)
     })
 
-    it('a compete challenge is not affected by an unfriend of the creator', async () => {
+    it('re-friending does not rejoin anyone', async () => {
+      const { id } = await seed3()
+      await removeFriend(ADA, BEN)
+      await befriend(ADA, BEN)
+      expect(await totalFor(ADA, id)).toMatchObject({ total: 4, memberCount: 2 })
+      as(BEN); expect((await board(id)).status).toBe(404)
+    })
+
+    it('a stranger still gets the same 404', async () => {
+      const { id } = await seed3()
+      as(DEE); expect((await board(id)).status).toBe(404)
+    })
+
+    it('a compete challenge is not affected by an unfriend', async () => {
       as(ADA)
       const res = await compete('sessions', [BEN])
       const id = (await res.json()).id as string
       as(BEN); await act('accept', id)
-      await unfriend(ADA, BEN)
+      await removeFriend(ADA, BEN)
+      expect(await count(`SELECT count(*)::int AS n FROM friend_challenge_members WHERE challenge_id = $1 AND state = 'accepted'`, [id])).toBe(2)
       as(BEN)
       expect((await board(id)).status).toBe(200)
     })

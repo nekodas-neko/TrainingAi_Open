@@ -137,6 +137,19 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
     if (!row) return // not friends: nothing to remove
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(row.requesterId, row.addresseeId)}, 0))`)
     await tx.delete(s.friendships).where(pairWhere(row.requesterId, row.addresseeId))
+    // #4718. A team week's total shows no one's figure only while it does not move when one person
+    // goes. An unfriend between the creator and a member is a leave for that member, in either
+    // direction: their share so far stays in the total, later sessions do not count. Compete
+    // challenges are untouched.
+    await tx.execute(sql`
+      UPDATE friend_challenge_members m
+      SET state = 'left', responded_at = now()
+      FROM friend_challenges c
+      WHERE m.challenge_id = c.id AND c.mode = 'team' AND c.status = 'active'
+        AND m.state = 'accepted' AND m.user_id <> c.creator_id
+        AND ((c.creator_id = ${row.requesterId}::uuid AND m.user_id = ${row.addresseeId}::uuid)
+          OR (c.creator_id = ${row.addresseeId}::uuid AND m.user_id = ${row.requesterId}::uuid))
+    `)
   })
 }
 

@@ -187,12 +187,10 @@ const summaryColumns = (viewerId: string) => sql`
   CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN cu.name END AS creator_name,
   (c.creator_id = m.user_id) AS is_creator,
   CASE WHEN c.mode = 'team' THEN
-    -- A team week counts the creator and the accepted members who are still the creator's friends,
-    -- the same people its total is made of, so the list and the scoreboard agree and an ex-friend
-    -- is not in the head count.
+    -- A team week counts its accepted members. An unfriend turns a member into 'left' (see
+    -- removeFriend), so friendship is not tested here and the list and scoreboard agree.
     (SELECT count(*) FROM friend_challenge_members o
-      WHERE o.challenge_id = c.id AND o.state = 'accepted'
-        AND (o.user_id = c.creator_id OR ${areFriends(sql`c.creator_id`, sql`o.user_id`)}))
+      WHERE o.challenge_id = c.id AND o.state = 'accepted')
   ELSE
     (SELECT count(*) FROM friend_challenge_members o
       WHERE o.challenge_id = c.id AND o.state IN ('invited', 'accepted')
@@ -200,7 +198,7 @@ const summaryColumns = (viewerId: string) => sql`
   END AS member_count`
 
 /** A team week is seen only by its creator and by members who are still the creator's friends: the
- *  total holds the creator's friends' figures, so someone the creator has unfriended gets the 404 of
+ *  total holds members' figures, so someone the creator has unfriended gets the 404 of
  *  a stranger and the week is absent from their list. A compete challenge is not touched. `m` is the
  *  viewer's membership row, `c` the challenge. */
 const teamWeekVisible = sql`(c.mode <> 'team' OR c.creator_id = m.user_id OR ${areFriends(sql`c.creator_id`, sql`m.user_id`)})`
@@ -253,8 +251,9 @@ const memberScore = (metric: 'sessions' | 'volume', team = false) => {
 }
 
 /** A team week's answer: the group total against the target, days left and head count, and no row
- *  for any person. The total sums the creator and the members (accepted, or left, whose share stays)
- *  who are still the creator's friends, so each viewer sees the same bar; the query returns one
+ *  for any person. The total sums the creator and every member who accepted (accepted, or left,
+ *  whose share stays), whatever the friendship is now: an unfriend is a leave (removeFriend), so it
+ *  cannot move the total. Friendship decides only who may view. Each viewer sees the same bar; the query returns one
  *  aggregate row, so no per-person figure ever leaves Postgres. */
 async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: FriendChallengeSummary, challengeId: string, asOf: string): Promise<TeamWeekScoreboard> {
   const agg = (await db.execute(sql`
@@ -263,7 +262,6 @@ async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: Friend
     FROM friend_challenge_members m
     JOIN friend_challenges c ON c.id = m.challenge_id
     WHERE m.challenge_id = ${challengeId}::uuid AND m.state IN ('accepted', 'left')
-      AND (m.user_id = c.creator_id OR ${areFriends(sql`c.creator_id`, sql`m.user_id`)})
   `)).rows as Row[]
   const left = (await db.execute(sql`
     SELECT LEAST(${CHALLENGE_DAYS}::int, GREATEST(0, c.ends_on - (now() AT TIME ZONE vu.timezone)::date + 1))::int AS days_left

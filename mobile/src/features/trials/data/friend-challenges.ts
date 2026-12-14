@@ -123,6 +123,12 @@ export function teamNote(week: Pick<TeamWeek, 'reached' | 'daysLeft'>, finished:
   return week.daysLeft <= 1 ? 'Last day' : `${plural(week.daysLeft, 'day', 'days')} left`;
 }
 
+/** Shown on the card, not only in the start sheet, when a week is down to two counted people: with
+ *  only two, one can subtract their own figure and read the other's. Null with three or more. */
+export function teamTwoNote(week: Pick<TeamWeek, 'memberCount'>): string | null {
+  return week.memberCount <= 2 ? 'With two of you, each can work out the other’s total.' : null;
+}
+
 /** What a screen reader says for the card: the group, never a person. */
 export function teamSpoken(metric: ChallengeMetric, week: TeamWeek, finished: boolean): string {
   const state = week.reached

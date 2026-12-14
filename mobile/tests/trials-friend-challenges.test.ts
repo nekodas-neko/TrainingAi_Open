@@ -16,6 +16,7 @@ import {
   rematchInvitees,
   resultHeadline,
   teamNote,
+  teamTwoNote,
   teamProgressText,
   teamSpoken,
   teamWeekSchema,
@@ -339,6 +340,8 @@ test('team week words: N of M sessions or kg, days left, Reached, and a spoken s
   assert.equal(teamProgressText('sessions', 3, 12), '3 of 12 sessions');
   assert.equal(teamProgressText('sessions', 0, 1), '0 of 1 session');
   assert.equal(teamProgressText('volume', 800, 4000), '800 of 4,000 kg');
+  assert.equal(teamTwoNote({ memberCount: 2 }), 'With two of you, each can work out the other’s total.');
+  assert.equal(teamTwoNote({ memberCount: 3 }), null);
   assert.equal(teamNote({ reached: false, daysLeft: 5 }, false), '5 days left');
   assert.equal(teamNote({ reached: false, daysLeft: 1 }, false), 'Last day');
   assert.equal(teamNote({ reached: true, daysLeft: 2 }, false), 'Reached');
