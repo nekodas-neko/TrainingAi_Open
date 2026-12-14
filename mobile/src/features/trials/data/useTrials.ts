@@ -4,6 +4,8 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import type { TrialId } from '../registry';
 import { forgetTrialViews } from './trial-resources';
+import { SLEEP_NEED_KEY } from './sleep-debt';
+import { clearHeldSleepNeed } from './useSleepNeed';
 import {
   heldTrialState,
   holdTrialState,
@@ -63,6 +65,11 @@ export function useTrials() {
         const held = heldTrialState(accountKey);
         const stillOn = held ? (Object.keys(held) as TrialId[]).filter((other) => other !== id && held[other]?.on) : [];
         void forgetTrialViews(resources, id, stillOn).catch(() => undefined);
+        // The sleep debt trial's typed need is its own data: it goes with the trial.
+        if (id === 'sleep-debt') {
+          clearHeldSleepNeed();
+          void scoped.remove(SLEEP_NEED_KEY).catch(() => undefined);
+        }
       }
       void updateTrial(scoped, id, patch).then(
         (saved) => {

@@ -112,3 +112,8 @@ test('the screen asks for the need first, keeps it on the phone, and labels each
   const storage = readFileSync(new URL('../src/features/trials/data/sleep-debt.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(storage, /fetch\(|\.post\(|\.put\(/, 'the need is never sent anywhere');
 });
+
+test('switching the trial off removes the typed sleep need from the phone', () => {
+  const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
+  assert.match(hook, /if \(id === 'sleep-debt'\) \{\s*clearHeldSleepNeed\(\);\s*void scoped\.remove\(SLEEP_NEED_KEY\)/);
+});
