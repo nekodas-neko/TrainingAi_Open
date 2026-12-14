@@ -15,7 +15,7 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' }
  * URL is never read and a client that sends one more parameter still gets its answer (it is dropped, not
  * refused). `.strict()` guards the object this route builds, not the URL.
  */
-const querySchema = z.object({ days: z.coerce.number().int().min(7).max(14) }).strict()
+const querySchema = z.object({ days: z.coerce.number().int().min(7).max(56) }).strict()
 
 /**
  * The last N local days ending yesterday, then today flagged `isToday` (still being logged, so the
@@ -38,7 +38,7 @@ export async function GET(req: Request) {
   }
 
   const parsed = querySchema.safeParse({ days: new URL(req.url).searchParams.get('days') ?? undefined })
-  if (!parsed.success) return NextResponse.json({ error: 'days must be a whole number from 7 to 14' }, { status: 400, headers: NO_STORE })
+  if (!parsed.success) return NextResponse.json({ error: 'days must be a whole number from 7 to 56' }, { status: 400, headers: NO_STORE })
   const { days } = parsed.data
 
   const tz = session.user?.timezone ?? DEFAULT_TZ

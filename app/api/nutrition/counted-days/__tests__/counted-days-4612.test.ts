@@ -62,8 +62,8 @@ describe('GET /api/nutrition/counted-days', () => {
     expect(limited.headers.get('Cache-Control')).toBe('private, no-store')
   })
 
-  it('validates days as a whole number from 7 to 14 and drops unknown keys', async () => {
-    for (const bad of ['', '?days=6', '?days=15', '?days=abc', '?days=9.5']) {
+  it('validates days as a whole number from 7 to 56 (#4734) and drops unknown keys', async () => {
+    for (const bad of ['', '?days=6', '?days=57', '?days=abc', '?days=9.5']) {
       const res = await call(bad)
       expect(res.status, bad).toBe(400)
       expect(res.headers.get('Cache-Control')).toBe('private, no-store')
@@ -71,6 +71,9 @@ describe('GET /api/nutrition/counted-days', () => {
     const res = await call('?days=7&owner=acct-b&extra=1')
     expect(res.status).toBe(200)
     expect(await res.json()).toHaveLength(8)
+    const wide = await call('?days=56')
+    expect(wide.status).toBe(200)
+    expect(await wide.json()).toHaveLength(57)
   })
 
   it('returns the N days ending yesterday and then today, flagged, with whether logging is complete', async () => {

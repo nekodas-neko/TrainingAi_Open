@@ -6,14 +6,20 @@ import { DEFAULT_TZ, shiftDateStr } from "@trainingai/shared/date-utils";
 import { mergeByDate } from "@/lib/sleep/merge-sessions";
 import { isNightProvisional, isRingRollupNight } from "@/lib/sleep/provisional";
 
-export async function GET() {
+/** The nights read: 30 days back by default; a trial that looks further back asks for up to 60 (#4734). */
+const DEFAULT_DAYS = 30;
+const MAX_DAYS = 60;
+
+export async function GET(req?: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const now = new Date();
   const to   = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const from = shiftDateStr(to, -30);
+  const asked = Number(req ? new URL(req.url).searchParams.get("days") : null);
+  const days = Number.isInteger(asked) && asked > DEFAULT_DAYS && asked <= MAX_DAYS ? asked : DEFAULT_DAYS;
+  const from = shiftDateStr(to, -days);
 
   const repo = await getRepositoryAsync();
   const [rows, dailyRows, coverageEnd, bodyRows] = await Promise.all([
