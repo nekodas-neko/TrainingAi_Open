@@ -290,6 +290,10 @@ export class HrOutbox {
     const found = this.held.find((x) => x.id === id);
     return !found ? 'synced' : deadLettered(found) ? 'failing' : 'waiting';
   }
+  // Retry never has a newer batch to yield to (#4736): `/api/hr-ingest` stores each sample by its
+  // timestamp and keeps the first write (`onConflictDoNothing`), so a set-aside batch sent after a
+  // later one replaces nothing. That is why this does not go through `supersededOnRetry`; a test
+  // holds it.
   async retryRejected(id: string) {
     await this.load();
     // Back to the front of the queue as a fresh upload.
