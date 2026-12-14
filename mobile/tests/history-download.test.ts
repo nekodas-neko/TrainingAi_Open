@@ -82,18 +82,25 @@ test('a download killed mid-way resumes from its cursor and ends with each day s
   const remote = server('one');
   const resources = new WorkoutResources(scope, remote.connection);
   let release = () => {};
+  let thirdDayInFlight = () => {};
+  const reachedThirdDay = new Promise<void>((resolve) => (thirdDayInFlight = resolve));
   const killed = new HistoryDownload(scope, remote.connection, () =>
     dayDomain(resources, 5).map((domain) => ({
       ...domain,
       // The third day never answers: the app is killed while it is in flight.
       fetch: (date) =>
         date === '2026-10-17'
-          ? new Promise<void>((resolve) => (release = resolve))
+          ? new Promise<void>((resolve) => {
+              release = resolve;
+              thirdDayInFlight();
+            })
           : domain.fetch(date),
     })),
   );
   void killed.start({ anchor, days: 5 });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Wait for the third day's read to start, not for a stretch of time: that is the moment the first
+  // two days are saved and counted, however slow the machine is.
+  await reachedThirdDay;
   assert.equal(killed.getSnapshot().done, 2);
   killed.stop();
   release();
@@ -157,19 +164,24 @@ test('a cancelled download stays paused across a reopen until the user resumes i
   const remote = server('one');
   const resources = new WorkoutResources(scope, remote.connection);
   let gate = () => {};
+  let holding = () => {};
+  const reachedGate = new Promise<void>((resolve) => (holding = resolve));
   const download = new HistoryDownload(scope, remote.connection, () =>
     dayDomain(resources, 3).map((domain) => ({
       ...domain,
       fetch: async (date) => {
         await domain.fetch(date);
         if (date === anchor) {
-          await new Promise<void>((resolve) => (gate = resolve));
+          await new Promise<void>((resolve) => {
+            gate = resolve;
+            holding();
+          });
         }
       },
     })),
   );
   const run = download.start({ anchor, days: 3 });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await reachedGate;
   await download.cancel();
   gate();
   await run;
@@ -368,19 +380,24 @@ test('each account keeps its own download, and a switch mid-download writes noth
   const scopeOne = storage.account(origin, 'one');
   const scopeTwo = storage.account(origin, 'two');
   let release = () => {};
+  let holding = () => {};
+  const reachedHold = new Promise<void>((resolve) => (holding = resolve));
   const one = new HistoryDownload(scopeOne, first.connection, () =>
     dayDomain(new WorkoutResources(scopeOne, first.connection), 3).map((domain) => ({
       ...domain,
       fetch: async (date) => {
         if (date === '2026-10-18') {
-          await new Promise<void>((resolve) => (release = resolve));
+          await new Promise<void>((resolve) => {
+            release = resolve;
+            holding();
+          });
         }
         await domain.fetch(date);
       },
     })),
   );
-  void one.start({ anchor, days: 3 });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  const oneRun = one.start({ anchor, days: 3 });
+  await reachedHold;
   // The user switches to the second account: the first account's provider stops its download.
   one.stop();
   const two = new HistoryDownload(scopeTwo, second.connection, () =>
@@ -390,7 +407,8 @@ test('each account keeps its own download, and a switch mid-download writes noth
   assert.equal(two.getSnapshot().status, 'idle');
   assert.equal(two.getSnapshot().plan, null);
   release();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The stopped run ends once its late read lands; nothing is written after it.
+  await oneRun;
 
   await two.start({ anchor, days: 3 });
   const reopenedOne = new HistoryDownload(scopeOne, first.connection, () =>
