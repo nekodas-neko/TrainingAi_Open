@@ -102,6 +102,8 @@ export type FailedItem = {
   date: string;
   error: string;
   attempts: number;
+  // A saved change that could not be read (core/sync/unreadable.ts): Discard only, no Retry.
+  unreadable?: boolean;
 };
 export function failedItem(
   list: string,

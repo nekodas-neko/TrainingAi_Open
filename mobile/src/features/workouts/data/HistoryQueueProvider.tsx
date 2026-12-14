@@ -18,7 +18,13 @@ import { calendarSpec, daySpec } from './models';
 import { onResume } from '../../../core/sync/resume';
 
 const Context = createContext<HistoryOutbox | null>(null);
-const empty: HistoryQueueState = { ready: false, operations: [], syncing: false, error: null };
+const empty: HistoryQueueState = {
+  ready: false,
+  operations: [],
+  unreadable: [],
+  syncing: false,
+  error: null,
+};
 const noSubscribe = () => () => {};
 export function HistoryQueueProvider({ children }: PropsWithChildren) {
   const account = useAccountContext();

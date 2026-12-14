@@ -7,6 +7,7 @@ import {
   type Rejection,
 } from '../../../core/sync/set-aside.ts';
 import { z } from 'zod';
+import { isolateUnreadable, unreadableSchema } from '../../../core/sync/unreadable.ts';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
 import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -84,31 +85,27 @@ const localRow = z.object({
   pending: z.boolean(),
   rejected: rejection.optional(),
 });
+const localRun = z.object({
+  date: z.string(),
+  payload: PrescribedRunPatchBody,
+  pending: z.boolean(),
+  rejected: rejection.optional(),
+});
+const localTest = z.object({
+  payload: fitnessPayloadSchema,
+  pending: z.boolean(),
+  rejected: rejection.optional(),
+});
 const savedSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
   userId: z.string(),
   session: sessionSchema.nullable(),
   rows: z.array(localRow),
-  runs: z
-    .array(
-      z.object({
-        date: z.string(),
-        payload: PrescribedRunPatchBody,
-        pending: z.boolean(),
-        rejected: rejection.optional(),
-      }),
-    )
-    .default([]),
-  tests: z
-    .array(
-      z.object({
-        payload: fitnessPayloadSchema,
-        pending: z.boolean(),
-        rejected: rejection.optional(),
-      }),
-    )
-    .default([]),
+  runs: z.array(localRun).default([]),
+  tests: z.array(localTest).default([]),
+  // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
+  unreadable: z.array(unreadableSchema).default([]),
 });
 // The recording's GPS points, kept apart from the main record so a fix every few seconds does not
 // rewrite every saved activity with it. Tied to the recording by its start time, which is set once
@@ -143,7 +140,7 @@ const paceSchema = z.object({
   ),
   readings: z.array(z.tuple([z.number(), z.number()])),
 });
-type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs'>;
+type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable'>;
 export type ActivityState = Data & {
   route: RoutePoint[];
   ready: boolean;
@@ -155,6 +152,7 @@ export const emptyActivity: ActivityState = {
   rows: [],
   tests: [],
   runs: [],
+  unreadable: [],
   route: [],
   ready: false,
   syncing: false,
@@ -388,7 +386,16 @@ export class ActivityStore {
     const generation = this.generation;
     try {
       const raw = await this.storage.get(key);
-      const data = raw ? savedSchema.parse(JSON.parse(raw)) : null;
+      // One queued change that no longer parses is set aside on its own; the rest open (#4720).
+      const data = raw
+        ? savedSchema.parse(
+            isolateUnreadable(
+              JSON.parse(raw),
+              { rows: localRow, tests: localTest, runs: localRun },
+              this.now(),
+            ).value,
+          )
+        : null;
       if (
         data &&
         (data.origin !== this.connection.origin || data.userId !== this.connection.userId)
@@ -405,6 +412,7 @@ export class ActivityStore {
           rows: data?.rows ?? [],
           tests: data?.tests ?? [],
           runs: data?.runs ?? [],
+          unreadable: data?.unreadable ?? [],
           route,
           error: null,
         });
@@ -619,6 +627,7 @@ export class ActivityStore {
         rows: value.rows,
         tests: value.tests,
         runs: value.runs,
+        unreadable: value.unreadable,
         error: null,
       });
     });
@@ -1186,6 +1195,13 @@ export class ActivityStore {
   async retryRejected(list: QueueList, id: string) {
     await this.write((data) => retryRow(data, list, id));
     await this.sync();
+  }
+  // Sync health's Discard of a change that could not be read: dropped from this phone only.
+  async discardUnreadable(id: string) {
+    await this.write((data) => ({
+      ...data,
+      unreadable: data.unreadable.filter((entry) => entry.id !== id),
+    }));
   }
   // Sync health's Discard: drop one dead-lettered row from this phone's queue only.
   async discardRejected(list: QueueList, id: string) {

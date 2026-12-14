@@ -36,8 +36,11 @@ function useSetAsideQueues(): SetAsideQueue[] {
       discard: (item) =>
         isActivityList(item.list)
           ? activityStore.discardRejected(item.list, item.id)
-          : Promise.resolve(),
-      state: (item) => activityRetryState(activityStore.getSnapshot(), item),
+          : item.unreadable
+            ? activityStore.discardUnreadable(item.id)
+            : Promise.resolve(),
+      state: (item) =>
+        item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
     });
   }
   for (const store of [nutrition.store, history.queue, journal.controller, training.store]) {
@@ -61,6 +64,8 @@ export function SyncHealthCard() {
     [discarding, setDiscarding] = useState<FailedItem | null>(null),
     [notice, setNotice] = useState<string | null>(null);
   const failed = queues.flatMap((queue) => queue.failed);
+  // A change that could not be read has no Retry: it cannot be sent as it is (#4720).
+  const retryable = failed.filter((item) => !item.unreadable);
   const queueOf = (item: FailedItem) =>
     queues.find((queue) =>
       queue.failed.some((entry) => entry.list === item.list && entry.id === item.id),
@@ -118,12 +123,14 @@ export function SyncHealthCard() {
                   {itemDetail(item)}
                 </AppText>
                 <Stack direction="row">
-                  <AppButton
-                    title="Retry"
-                    variant="secondary"
-                    disabled={busy}
-                    onPress={() => void retry([item])}
-                  />
+                  {!item.unreadable && (
+                    <AppButton
+                      title="Retry"
+                      variant="secondary"
+                      disabled={busy}
+                      onPress={() => void retry([item])}
+                    />
+                  )}
                   <AppButton
                     title="Discard"
                     variant="danger"
@@ -133,11 +140,11 @@ export function SyncHealthCard() {
                 </Stack>
               </Stack>
             ))}
-            {failed.length > 1 && (
+            {retryable.length > 1 && (
               <AppButton
-                title={`Retry all ${failed.length}`}
+                title={`Retry all ${retryable.length}`}
                 busy={busy}
-                onPress={() => void retry(failed)}
+                onPress={() => void retry(retryable)}
               />
             )}
           </>

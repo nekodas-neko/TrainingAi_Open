@@ -65,7 +65,8 @@ test('history: an edit of a log deleted elsewhere is set aside and the delete be
     },
   } as unknown as AccountConnection;
   let seq = 1;
-  const outbox = new HistoryOutbox(storage, connection, () => id(seq++), () => {});
+  let clock = Date.parse('2026-10-18T02:00:00Z');
+  const outbox = new HistoryOutbox(storage, connection, () => id(seq++), () => {}, () => clock);
   await outbox.initialize();
   await outbox.enqueue('exercise_log_edit', '2026-10-18', {
     exerciseLogId: id(500),
@@ -76,17 +77,19 @@ test('history: an edit of a log deleted elsewhere is set aside and the delete be
   await outbox.sync();
   online = true;
   for (let n = 0; n < MAX_MUTATION_ATTEMPTS - 1; n++) {
+    clock += 2 * 60 * 60_000; // past each back-off
     await outbox.sync();
   }
   assert.deepEqual(
     posted.map((m) => m.domain),
-    Array(MAX_MUTATION_ATTEMPTS - 1).fill('exercise_log_edit'),
-    'the queue waits while the refusal is counted',
+    // The edit waits out its back-off; the delete of another log goes up behind its first refusal.
+    ['exercise_log_edit', 'exercise_log_delete', ...Array(MAX_MUTATION_ATTEMPTS - 2).fill('exercise_log_edit')],
   );
+  clock += 2 * 60 * 60_000;
   await outbox.sync();
   assert.deepEqual(
     posted.map((m) => m.domain),
-    [...Array(MAX_MUTATION_ATTEMPTS).fill('exercise_log_edit'), 'exercise_log_delete'],
+    ['exercise_log_edit', 'exercise_log_delete', ...Array(MAX_MUTATION_ATTEMPTS - 1).fill('exercise_log_edit')],
   );
   assert.deepEqual(
     outbox.failed().map((item) => [item.list, item.label, item.date, item.attempts]),
@@ -123,12 +126,14 @@ test('history: a deleted activity the day still lists is counted, not retried fo
     },
   } as unknown as AccountConnection;
   let seq = 1;
-  const outbox = new HistoryOutbox(storage, connection, () => id(seq++), () => {});
+  let clock = Date.parse('2026-10-18T02:00:00Z');
+  const outbox = new HistoryOutbox(storage, connection, () => id(seq++), () => {}, () => clock);
   await outbox.initialize();
   await outbox.enqueue('activity_logs', '2026-10-18', { id: id(600), deleted: true });
   await outbox.sync();
   online = true;
   for (let n = 0; n < MAX_MUTATION_ATTEMPTS; n++) {
+    clock += 2 * 60 * 60_000;
     await outbox.sync();
   }
   assert.deepEqual(

@@ -52,9 +52,15 @@ export function failedHeading(count: number) {
   return `${count} change${count > 1 ? 's' : ''} failed to sync`;
 }
 export function itemTitle(item: FailedItem) {
+  if (item.unreadable) {
+    return item.label;
+  }
   return item.date ? `${item.label} — ${formatDateDisplay(item.date, 'short')}` : item.label;
 }
 export function itemDetail(item: FailedItem) {
+  if (item.unreadable) {
+    return item.error;
+  }
   return `${item.error || 'Unknown error'} (${item.attempts} attempts)`;
 }
 type Data = Pick<Queues, QueueList>;
