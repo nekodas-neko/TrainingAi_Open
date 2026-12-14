@@ -15,7 +15,8 @@ export function ChipPicker<T extends string | number>({
 }: {
   label: string;
   value: T | null;
-  options: readonly { label: string; value: T }[];
+  /** `accessibilityLabel` is the spoken name when the visible text alone is ambiguous ("Keep" on 20 cards). */
+  options: readonly { label: string; value: T; accessibilityLabel?: string }[];
   onChange: (value: T | null) => void;
   disabled?: boolean;
   horizontal?: boolean;
@@ -32,7 +33,8 @@ export function ChipPicker<T extends string | number>({
           disabled={disabled}
           accessibilityRole="button"
           accessibilityState={{ selected: value === option.value, disabled }}
-          accessibilityLabel={option.label}
+          accessibilityLabel={option.accessibilityLabel ?? option.label}
+          accessibilityHint={value === option.value ? 'Double tap again to clear' : undefined}
           onPress={() => {
             feedback();
             onChange(value === option.value ? null : option.value);

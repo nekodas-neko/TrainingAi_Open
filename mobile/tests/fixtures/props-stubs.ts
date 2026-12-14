@@ -12,6 +12,7 @@ export const View = shown('View');
 export const Pressable = shown('Pressable');
 export const AppText = shown('AppText');
 export const Card = shown('Card');
+export const ScrollView = shown('ScrollView');
 export const Stack = shown('Stack');
 export const AppButton = shown('AppButton');
 export const ListRow = shown('ListRow');
@@ -20,6 +21,7 @@ export const IconButton = shown('IconButton');
 export const LoadingIndicator = shown('LoadingIndicator');
 export const Icon = shown('Icon');
 export const Sheet = ({ children }: Props) => h('div', { 'data-ui': 'Sheet' }, children);
+export const feedback = () => {};
 export const Linking = { openURL: async () => {} };
 export const AccessibilityInfo = { announceForAccessibility: () => {} };
 const anyValue: Record<string | symbol, unknown> = new Proxy(

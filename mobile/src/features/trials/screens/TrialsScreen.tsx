@@ -79,8 +79,8 @@ export function TrialsScreen({
                       label={`Verdict on ${trial.name}`}
                       value={record.verdict}
                       options={[
-                        { label: 'Keep', value: 'keep' },
-                        { label: 'Drop', value: 'drop' },
+                        { label: 'Keep', value: 'keep', accessibilityLabel: `Keep ${trial.name}` },
+                        { label: 'Drop', value: 'drop', accessibilityLabel: `Drop ${trial.name}` },
                       ]}
                       onChange={(verdict) => change(trial.id, { verdict })}
                       horizontal
