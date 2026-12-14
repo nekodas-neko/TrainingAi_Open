@@ -32,6 +32,9 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 const signals = vi.hoisted(() => ({ base: 0 }))
 // One named repository read rejects once; every other call goes to the real repository.
 const failOnce = vi.hoisted(() => ({ method: null as string | null, hits: 0 }))
+// Every repository call the route makes, so a read can wait for its fire-and-forget writes (the Body Battery
+// row is stored without the answer waiting on it) instead of guessing how long they take under load.
+const inFlight = vi.hoisted(() => ({ calls: [] as unknown[] }))
 vi.mock('@/lib/data', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/data')>()
   const wrap = <R extends object>(repo: R): R => new Proxy(repo, {
@@ -51,7 +54,9 @@ vi.mock('@/lib/data', async importOriginal => {
           failOnce.hits++
           return Promise.reject(new Error('connection terminated unexpectedly'))
         }
-        return (value as (...a: unknown[]) => unknown).apply(target, args)
+        const result = (value as (...a: unknown[]) => unknown).apply(target, args)
+        if (result instanceof Promise) inFlight.calls.push(result)
+        return result
       }
     },
   })
@@ -173,8 +178,13 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
     const res = await GET()
     expect(res.status).toBe(200)
     const body = await res.json()
-    // The write-through is fire-and-forget: let it land before looking at the table.
+    // The write-through is fire-and-forget: let it land before looking at the table. Wait for every repository
+    // call the pass started (a write issued after another settles is caught by the next round).
     const { flushPendingReports } = await import('@/lib/observability')
+    for (let round = 0; round < 5 && inFlight.calls.length > 0; round++) {
+      await Promise.allSettled(inFlight.calls.splice(0))
+      await new Promise(r => setTimeout(r, 0))
+    }
     await flushPendingReports()
     await new Promise(r => setTimeout(r, 150))
     return body as Record<string, unknown>
