@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { MAX_MUTATION_ATTEMPTS } from '@trainingai/shared/sync/push-retry';
 import { ApiError } from '../src/features/account/api/client.ts';
 import { ScaleOutbox, MAX_SAVED_READINGS, type ScaleReading } from '../src/features/devices/scale/ScaleOutbox.ts';
-import { HrOutbox, UPLOAD_BATCH, type StrapSample } from '../src/features/devices/strap/HrOutbox.ts';
+import { HrOutbox, UPLOAD_BATCH, MAX_SAVED_SAMPLES, type StrapSample } from '../src/features/devices/strap/HrOutbox.ts';
 import { cutReadingsNote } from '../src/features/settings/data/device-uploads.ts';
 import type { ScopedStorage } from '../src/core/storage/LocalStorage.ts';
 
@@ -189,4 +189,71 @@ test('strap: a refused batch is kept, set aside after repeated refusals, and Ret
   await outbox.discardRejected(outbox.failed()[0].id);
   assert.equal(outbox.failed().length, 0);
   assert.equal(outbox.refusedSamples(), 7);
+});
+
+test('scale: readings held in memory are counted as not saved, then written and cleared once a read works', async () => {
+  const storage = memoryStorage();
+  await savedScale(storage, 3);
+  storage.failReads = 99;
+  const outbox = new ScaleOutbox(storage, { ...account, post: async () => Promise.reject(new Error('offline')) }, undefined, instant);
+  await outbox.append(reading(4));
+  assert.equal(outbox.unsaved(), 1);
+  assert.equal(stored(storage, 'scale-outbox.v1').readings.length, 3);
+  storage.failReads = 0;
+  await outbox.sync();
+  assert.equal(outbox.unsaved(), 0);
+  assert.equal(stored(storage, 'scale-outbox.v1').readings.length, 4);
+});
+
+test('scale: the result says not yet saved while the queue cannot be read', async () => {
+  const { resultText } = await import('../src/features/devices/scale/labels.ts');
+  assert.match(resultText({ kind: 'unsaved' }).title, /not yet saved on this phone/);
+  const { unsavedNote } = await import('../src/features/settings/data/device-uploads.ts');
+  assert.match(unsavedNote(2, 0)!, /^Not saved on this phone yet: 2 weigh-ins/);
+  assert.equal(unsavedNote(0, 0), null);
+});
+
+test('strap: samples held in memory are counted as not saved, then written once a read works', async () => {
+  const storage = memoryStorage();
+  const first = new HrOutbox(storage, { ...account, post: async () => Promise.reject(new Error('offline')) }, undefined, instant);
+  await first.append(samples(30));
+  storage.failReads = 99;
+  const outbox = new HrOutbox(storage, { ...account, post: async () => Promise.reject(new Error('offline')) }, undefined, instant);
+  await outbox.append(samples(5, 100));
+  assert.equal(outbox.unsavedSamples(), 5);
+  storage.failReads = 0;
+  await outbox.sync();
+  assert.equal(outbox.unsavedSamples(), 0);
+  assert.equal(stored(storage, 'strap-hr-outbox.v1').samples.length, 35);
+});
+
+test('strap: refused batches count inside the cap, and what the cap drops is reported', async () => {
+  const storage = memoryStorage();
+  let refusing = true;
+  const outbox = new HrOutbox(
+    storage,
+    { ...account, post: async () => (refusing ? Promise.reject(refuse(400)) : {}) },
+    undefined,
+    instant,
+  );
+  await outbox.append(samples(UPLOAD_BATCH * 2));
+  await outbox.sync();
+  assert.equal(stored(storage, 'strap-hr-outbox.v1').held.length, 2);
+  refusing = false;
+  await outbox.append(samples(MAX_SAVED_SAMPLES, 10_000));
+  const data = stored(storage, 'strap-hr-outbox.v1');
+  const total = data.samples.length + data.held.reduce((n: number, b: { samples: unknown[] }) => n + b.samples.length, 0);
+  assert.equal(total, MAX_SAVED_SAMPLES);
+  assert.equal(outbox.cutSamples(), UPLOAD_BATCH * 2);
+  assert.equal(data.held.length, 0, 'the oldest, refused batches went first');
+});
+
+test('strap: two held batches never share an id', async () => {
+  const storage = memoryStorage();
+  const outbox = new HrOutbox(storage, { ...account, post: async () => Promise.reject(refuse(400)) }, undefined, instant);
+  await outbox.append(samples(UPLOAD_BATCH + 3, 1));
+  await outbox.sync();
+  const ids = stored(storage, 'strap-hr-outbox.v1').held.map((b: { id: string }) => b.id);
+  assert.equal(new Set(ids).size, 2);
+  assert.match(ids[0], /^1:500$/);
 });

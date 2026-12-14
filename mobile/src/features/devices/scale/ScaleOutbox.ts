@@ -63,6 +63,10 @@ const bodyOf = ({ rejected: _rejected, ...rest }: ScaleReading) => rest;
 export class ScaleOutbox {
   private readings: ScaleReading[] = [];
   private cut = 0;
+  /** True once the saved queue has been read, so what is in memory can be written without loss. */
+  private durable = false;
+  /** Readings taken before the first good read; they are written as soon as it succeeds. */
+  private heldInMemory = false;
   private loaded: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
   private uploading: Promise<void> | null = null;
@@ -81,6 +85,8 @@ export class ScaleOutbox {
     if (!this.loaded) {
       const attempt: Promise<void> = (async () => {
         const data = await loadSavedQueue(this.storage, key, saved, this.options);
+        this.heldInMemory = this.readings.length > 0;
+        this.durable = true;
         // Another account's weigh-ins are never filed as this one's.
         if (data && data.origin === this.connection.origin && data.userId === this.connection.userId) {
           this.readings = [...data.readings, ...this.readings];
@@ -132,6 +138,14 @@ export class ScaleOutbox {
     return this.readings.filter((x) => !deadLettered(x)).length;
   }
 
+  /**
+   * Readings taken while the saved queue could not be read. They are held in memory only, so a
+   * force-stop loses them; Data & Sync and the scale result say so until a read works (#4719).
+   */
+  unsaved() {
+    return this.durable ? 0 : this.readings.length;
+  }
+
   /** Readings the 50-reading cap dropped, until the next clean upload empties the queue (#4719). */
   cutReadings() {
     return this.cut;
@@ -159,6 +173,15 @@ export class ScaleOutbox {
       await this.load();
     } catch {
       return;
+    }
+    // The read works again: write what was held in memory, which clears the "not saved" note.
+    if (this.heldInMemory) {
+      await this.save().then(
+        () => {
+          this.heldInMemory = false;
+        },
+        () => {},
+      );
     }
     let stopped = false;
     for (const next of [...this.readings]) {

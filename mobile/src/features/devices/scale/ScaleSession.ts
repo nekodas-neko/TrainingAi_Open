@@ -66,6 +66,8 @@ export type ScaleState = {
   queued: number;
   /** Weigh-ins the 50-reading cap dropped while offline; Data & Sync says so (#4719). */
   cut: number;
+  /** Weigh-ins held in memory because the saved queue could not be read (#4719). */
+  unsaved: number;
   /** Weigh-ins the server kept refusing, set aside for Sync health (#4719). */
   setAside: number;
   scanning: boolean;
@@ -129,6 +131,7 @@ export class ScaleSession {
       result: null,
       queued: 0,
       cut: 0,
+      unsaved: 0,
       setAside: 0,
       scanning: false,
       scanned: false,
@@ -191,13 +194,19 @@ export class ScaleSession {
   /** Sends whatever is saved. The provider calls it on a timer and when the app returns. */
   sync() {
     const outbox = this.outbox;
-    void outbox?.sync().then(() => this.publish(this.counts(outbox)));
+    void outbox?.sync().then(() => {
+      this.publish(this.counts(outbox));
+      // The saved queue reads again and the held weigh-ins are written: the banner stops saying not saved.
+      if (outbox && this.current.result?.kind === 'unsaved' && outbox.unsaved() === 0)
+        this.publish({ result: outbox.pending() > 0 ? { kind: 'saved' } : null });
+    });
   }
 
   private counts(outbox: ScaleOutbox | null) {
     return {
       queued: outbox?.pending() ?? 0,
       cut: outbox?.cutReadings() ?? 0,
+      unsaved: outbox?.unsaved() ?? 0,
       setAside: outbox?.failed().length ?? 0,
     };
   }
@@ -467,12 +476,15 @@ export class ScaleSession {
       .append(reading)
       .then(() => {
         this.publish(this.counts(outbox));
+        // Not on disk: say so now, before the upload tries (and may retry the read).
+        if (outbox.unsaved() > 0) this.publish({ result: { kind: 'unsaved' } });
         return outbox.sync();
       })
       .then(() => {
         this.publish(this.counts(outbox));
         // Still queued after a send means the connection failed, not the scale.
-        if (outbox.pending() > 0) this.publish({ result: { kind: 'saved' } });
+        if (outbox.unsaved() > 0) this.publish({ result: { kind: 'unsaved' } });
+        else if (outbox.pending() > 0) this.publish({ result: { kind: 'saved' } });
       })
       .catch(() => {});
   }

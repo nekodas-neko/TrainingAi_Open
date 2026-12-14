@@ -17,7 +17,7 @@ import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
-import { useSetAsideCount } from '../data/device-uploads';
+import { useSetAsideCount, useUnsaved, unsavedNote } from '../data/device-uploads';
 import { SYNC_STEP_LIMIT_MS, withDeadline } from '../../../core/sync/deadline';
 const RETRY_SLOW =
   'Still retrying. The change stays saved on this phone and uploads on its own.';
@@ -77,13 +77,16 @@ export function SyncHealthCard() {
   const queues = useSetAsideQueues(),
     [busy, setBusy] = useState(false),
     [discarding, setDiscarding] = useState<FailedItem | null>(null),
-    [notice, setNotice] = useState<string | null>(null);
+    [notice, setNotice] = useState<string | null>(null),
+    strap = useStrapSession(),
+    scale = useScaleSession();
+  const unsaved = unsavedNote(useUnsaved(scale), useUnsaved(strap));
   const failed = queues.flatMap((queue) => queue.failed);
   const queueOf = (item: FailedItem) =>
     queues.find((queue) =>
       queue.failed.some((entry) => entry.list === item.list && entry.id === item.id),
     );
-  if (failed.length === 0 && !notice) {
+  if (failed.length === 0 && !notice && !unsaved) {
     return null;
   }
   async function retry(items: FailedItem[]) {
@@ -159,6 +162,11 @@ export function SyncHealthCard() {
               />
             )}
           </>
+        )}
+        {unsaved && (
+          <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            {unsaved}
+          </AppText>
         )}
         {notice && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">

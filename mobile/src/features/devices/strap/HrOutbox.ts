@@ -56,6 +56,10 @@ export class HrOutbox {
   private refused = 0;
   private cut = 0;
   private held: HeldBatch[] = [];
+  /** True once the saved queue has been read, so what is in memory can be written without loss. */
+  private durable = false;
+  /** Samples taken before the first good read; they are written as soon as it succeeds. */
+  private heldInMemory = false;
   constructor(
     private storage: ScopedStorage,
     private connection: Pick<AccountConnection, 'origin' | 'userId' | 'post'>,
@@ -71,6 +75,8 @@ export class HrOutbox {
     if (!this.loaded) {
       const attempt: Promise<void> = (async () => {
         const data = await loadSavedQueue(this.storage, key, saved, this.options);
+        this.heldInMemory = this.samples.length > 0;
+        this.durable = true;
         // Another account's samples are never uploaded as this one's.
         if (data && data.origin === this.connection.origin && data.userId === this.connection.userId) {
           this.samples = [...data.samples, ...this.samples];
@@ -87,11 +93,27 @@ export class HrOutbox {
     return this.loaded;
   }
 
+  /** Refused batches count inside the cap too: they are on the phone and grow while the server keeps refusing. */
+  private heldSamples() {
+    return this.held.reduce((sum, batch) => sum + batch.samples.length, 0);
+  }
+
+  /** Over the cap, the oldest samples go first: refused batches (older than the queue), then the queue. Counted in `cut`. */
   private applyCap() {
-    if (this.samples.length <= MAX_SAVED_SAMPLES) return;
-    const over = this.samples.length - MAX_SAVED_SAMPLES;
-    this.samples.splice(0, over);
+    let over = this.samples.length + this.heldSamples() - MAX_SAVED_SAMPLES;
+    if (over <= 0) return;
     this.cut += over;
+    while (over > 0 && this.held.length) {
+      const batch = this.held[0];
+      if (batch.samples.length <= over) {
+        over -= batch.samples.length;
+        this.held.shift();
+      } else {
+        this.held[0] = { ...batch, samples: batch.samples.slice(over) };
+        over = 0;
+      }
+    }
+    if (over > 0) this.samples.splice(0, over);
   }
 
   /** Writes the queue, after a good read of what was there. Rejects when it could not be read. */
@@ -125,6 +147,14 @@ export class HrOutbox {
       this.samples.length +
       this.held.reduce((sum, batch) => sum + (deadLettered(batch) ? 0 : batch.samples.length), 0)
     );
+  }
+
+  /**
+   * Samples taken while the saved queue could not be read. They are held in memory only, so a
+   * force-stop loses them; Data & Sync says so until a read works (#4719).
+   */
+  unsavedSamples() {
+    return this.durable ? 0 : this.samples.length;
   }
 
   /**
@@ -174,6 +204,15 @@ export class HrOutbox {
     } catch {
       return;
     }
+    // The read works again: write what was held in memory, which clears the "not saved" note.
+    if (this.heldInMemory) {
+      await this.save().then(
+        () => {
+          this.heldInMemory = false;
+        },
+        () => {},
+      );
+    }
     let sent = false;
     let dropped = false;
     let stopped = false;
@@ -189,14 +228,14 @@ export class HrOutbox {
       try {
         await this.connection.post('/api/hr-ingest', { samples: batch.samples });
         sent = true;
-        this.held = this.held.filter((x) => x !== batch);
+        this.held = this.held.filter((x) => x.id !== batch.id);
       } catch (error) {
         if (!isRefusal(error)) {
           stopped = true;
           break;
         }
         const rejected = countRefusal(batch.rejected, `push rejected: HTTP ${(error as ApiError).status}`, this.now());
-        this.held = this.held.map((x) => (x === batch ? { ...batch, rejected } : x));
+        this.held = this.held.map((x) => (x.id === batch.id ? { ...x, rejected } : x));
         dropped = true;
       }
       await persist();
@@ -223,7 +262,7 @@ export class HrOutbox {
       this.samples = this.samples.filter((x) => !done.has(x));
       if (refusal !== null)
         this.held.push({
-          id: `${batch[0].at}`,
+          id: `${batch[0].at}:${batch.length}`,
           samples: batch,
           rejected: countRefusal(undefined, `push rejected: HTTP ${refusal}`, this.now()),
         });

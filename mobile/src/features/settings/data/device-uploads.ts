@@ -89,6 +89,25 @@ export function cutReadingsNote(cut: number) {
   } dropped after too many waited to upload.`;
 }
 
+/** The count of strap samples or scale readings held in memory only, for the "Not saved" note. */
+export function useUnsaved(session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { unsaved: number } } | null) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().unsaved ?? 0,
+    () => 0,
+  );
+}
+
+/** Shown in Data & Sync and Sync health while a device queue cannot be read; null when nothing is held (#4719). */
+export function unsavedNote(readings: number, samples: number) {
+  const parts = [
+    readings > 0 ? `${formatCount(readings)} ${readings === 1 ? 'weigh-in' : 'weigh-ins'}` : null,
+    samples > 0 ? `${formatCount(samples)} heart-rate ${samples === 1 ? 'sample' : 'samples'}` : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return `Not saved on this phone yet: ${parts.join(' and ')} (the phone could not read its saved queue).`;
+}
+
 type Queue = readonly object[];
 /** What every counted store has waiting; the one place the Data & Sync tally is defined. */
 export type PendingSources = {
