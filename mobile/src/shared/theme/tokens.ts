@@ -79,6 +79,9 @@ export const sizes = {
   compactMetricWidth: 104,
   actionTile: 112,
   weekVolumeChart: 128,
+  // One day in a 30-day adherence grid, and its outline: the fill and the outline say the state as well as colour (#4734).
+  gridCell: 16,
+  gridCellBorder: 2,
   // home-day-timeline.tsx: the event icon sits in a w-9 h-9 circle.
   timelineMarker: 36,
   // home-nutrition-card.tsx: the ring is w-[58px] h-[58px].

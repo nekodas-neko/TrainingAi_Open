@@ -56,4 +56,7 @@ export type MoreDetail =
   | 'more-trial-weekly-reality-check'
   | 'more-trial-rep-records'
   | 'more-trial-record-age'
-  | 'more-trial-sleep-debt';
+  | 'more-trial-sleep-debt'
+  | 'more-trial-weekday-weekend'
+  | 'more-trial-supplement-adherence'
+  | 'more-trial-deload-lookback';

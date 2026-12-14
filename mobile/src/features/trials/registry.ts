@@ -162,6 +162,27 @@ export const TRIALS = [
       'You type how much sleep you aim for; the last 7 and 14 nights then show as one running gap to that target, with a pause for illness or travel.',
     screen: 'more-trial-sleep-debt',
   },
+  {
+    id: 'weekday-weekend',
+    name: 'Weekday versus weekend',
+    sentence:
+      'The last 8 weeks split into Monday to Friday and Saturday to Sunday, comparing your average logged calories and protein (days marked complete), steps, sleep time and bedtime.',
+    screen: 'more-trial-weekday-weekend',
+  },
+  {
+    id: 'supplement-adherence',
+    name: 'Supplement adherence',
+    sentence:
+      'A 30-day grid for each supplement you use that shows each day as taken, missed or not scheduled, with a count such as taken 26 of 30 days.',
+    screen: 'more-trial-supplement-adherence',
+  },
+  {
+    id: 'deload-lookback',
+    name: 'Deload look-back',
+    sentence:
+      'Your past deload weeks, planned and early, each with the best estimated one-rep max of your main lifts and your resting heart rate and HRV in the 2 weeks before and the 2 weeks after.',
+    screen: 'more-trial-deload-lookback',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

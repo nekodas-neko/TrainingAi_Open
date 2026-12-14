@@ -80,6 +80,9 @@ import { PlateLoaderTrialScreen } from '../features/trials/screens/PlateLoaderTr
 import { RepRangeRecordsTrialScreen } from '../features/trials/screens/RepRangeRecordsTrialScreen';
 import { RecordAgeTrialScreen } from '../features/trials/screens/RecordAgeTrialScreen';
 import { SleepDebtTrialScreen } from '../features/trials/screens/SleepDebtTrialScreen';
+import { WeekdayWeekendTrialScreen } from '../features/trials/screens/WeekdayWeekendTrialScreen';
+import { SupplementAdherenceTrialScreen } from '../features/trials/screens/SupplementAdherenceTrialScreen';
+import { DeloadLookbackTrialScreen } from '../features/trials/screens/DeloadLookbackTrialScreen';
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
 import { StreaksTrialScreen } from '../features/trials/screens/StreaksTrialScreen';
@@ -406,6 +409,12 @@ function AppShell() {
         return <RecordAgeTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-sleep-debt':
         return <SleepDebtTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-weekday-weekend':
+        return <WeekdayWeekendTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-supplement-adherence':
+        return <SupplementAdherenceTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-deload-lookback':
+        return <DeloadLookbackTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-sleep-regularity':
         return <SleepRegularityTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-protein':
