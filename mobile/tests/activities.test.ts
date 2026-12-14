@@ -602,6 +602,40 @@ test('a run PATCH answering 404 five times is dead-lettered and the next run upl
   assert.equal(patched.filter((runId) => runId === runA).length, 5);
   assert.equal(runRow(store, runA).pending, true);
 });
+// #4736: completing a run again after its first complete was set aside replaces it, instead of
+// being ignored until the person finds Retry or Discard in Sync health.
+test('completing a run whose earlier complete was set aside replaces it, and says so (#4736)', async () => {
+  let refusing = true;
+  const { f, store, patched } = runFixture(async (path, body) =>
+    refusing ? failing(400)() : accepted(path, body),
+  );
+  await store.initialize();
+  await store.completeRun('2026-10-12', runBody(runA));
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await store.sync();
+    f.advance(2 * HOUR);
+  }
+  assert.equal(deadLettered(runRow(store, runA)), true, 'the first complete is set aside');
+  refusing = false;
+  await store.completeRun('2026-10-12', runBody(runA));
+  assert.equal(store.getSnapshot().runs.filter((row) => row.payload.id === runA).length, 1);
+  assert.equal(deadLettered(runRow(store, runA)), false, 'the new complete is waiting to upload');
+  assert.match(store.getSnapshot().setAside.join(' '), /older prescribed run was replaced by a newer entry/);
+  await store.sync();
+  assert.equal(runRow(store, runA).pending, false, 'and it uploaded');
+  assert.equal(patched.length, 6);
+});
+test('completing a run that is still waiting to upload leaves the queued one alone (#4736)', async () => {
+  const { store, patched } = runFixture(failing(503));
+  await store.initialize();
+  await store.completeRun('2026-10-12', runBody(runA));
+  await store.sync();
+  const before = JSON.stringify(store.getSnapshot().runs);
+  await store.completeRun('2026-10-12', runBody(runA));
+  assert.equal(JSON.stringify(store.getSnapshot().runs), before);
+  assert.deepEqual(store.getSnapshot().setAside, []);
+  assert.equal(patched.length, 1);
+});
 test('a run PATCH answering 500 is never counted, retries, and the next run still uploads', async () => {
   const { f, store, patched } = runFixture(async (path, body) =>
     (body as { id: string }).id === runA ? failing(500)() : accepted(path, body),

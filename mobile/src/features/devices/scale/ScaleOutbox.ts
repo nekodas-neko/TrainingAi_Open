@@ -240,6 +240,10 @@ export class ScaleOutbox {
     const found = this.readings.find((x) => idOf(x) === id);
     return !found ? 'synced' : found.rejected ? 'failing' : 'waiting';
   }
+  // Retry never has a newer reading to yield to (#4736): the route files every reading as its own
+  // archive row, and the day's weight is the lowest reading whatever order they arrive in
+  // (`applyScaleReadingToBodyMetrics`), so a set-aside weigh-in sent after a later one replaces
+  // nothing. That is why this does not go through `supersededOnRetry`; a test holds it.
   async retryRejected(id: string) {
     await this.load();
     this.readings = this.readings.map((x) =>

@@ -1,11 +1,15 @@
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { effectiveRestSec } from '@trainingai/shared/workout/rest-target';
 import { pushMutation } from '../../../core/sync/pushMutation.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
+  addNotice,
   countRefusal,
   deadLettered,
   failedItem,
   refusalOf,
+  replacedNotice,
+  SUPERSEDED_NOTICE,
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
@@ -50,6 +54,7 @@ import {
   rereadSetAside,
   resumeWorkout,
   setValues,
+  sharesPendingRow,
   type WorkoutJournal,
   type WorkoutRecord,
   type WorkoutSet,
@@ -1475,22 +1480,48 @@ export class WorkoutJournalStore {
           continue;
         }
         try {
-          await pushMutation(this.connection, mutationFor(workout, pending));
+          const { superseded } = await pushMutation(this.connection, mutationFor(workout, pending));
           if (generation !== this.generation) {
             return;
           }
           const now = this.now();
-          await this.write((data) =>
-            replaceWorkout(data, workout.id, (latest) => {
-              const remaining = latest.pending.filter((item) => item.id !== pending.id);
+          await this.write((data) => {
+            // Set-aside writes for the same row, earlier in the queue, are made obsolete by this
+            // accepted one: Retry would put an older value over it.
+            let replaced = 0;
+            const next = replaceWorkout(data, workout.id, (latest) => {
+              const upTo = latest.pending.slice(
+                0,
+                latest.pending.findIndex((item) => item.id === pending.id) + 1,
+              );
+              const older = latest.pending.filter(
+                (item) =>
+                  item.id !== pending.id &&
+                  supersededOnRetry(upTo, item.id, (a, b) => sharesPendingRow(latest, a, b)) !== null,
+              );
+              replaced = older.length;
+              const remaining = latest.pending.filter(
+                (item) => item.id !== pending.id && !older.some((x) => x.id === item.id),
+              );
               return {
                 ...latest,
                 pending: remaining,
                 syncedAt: remaining.length === 0 ? now : null,
                 syncError: remaining.some(deadLettered) ? setAsideNotice : null,
               };
-            }),
-          );
+            });
+            // The server kept a newer copy of this record (#4739): accepted, so the write leaves
+            // the queue as before, and the person is told in Sync health. Never a value, never
+            // `syncError` (nothing failed).
+            let notices = next.notices ?? [];
+            if (replaced) {
+              notices = addNotice(notices, replacedNotice('workout upload'));
+            }
+            if (superseded) {
+              notices = addNotice(notices, SUPERSEDED_NOTICE);
+            }
+            return notices.length ? { ...next, notices } : next;
+          });
           if (pending.domain === 'complete_workout' && generation === this.generation) {
             this.onSynced();
           }
@@ -1575,16 +1606,41 @@ export class WorkoutJournalStore {
       await this.sync();
       return;
     }
-    await this.write((data) => ({
-      ...data,
-      workouts: data.workouts.map((workout) => ({
-        ...workout,
-        pending: workout.pending.map((item) =>
-          item.id === id && deadLettered(item) ? { ...item, rejected: undefined } : item,
-        ),
-      })),
-    }));
+    await this.write((data) => {
+      // A later live write sets the same row (queued, or going up now): sending this older one
+      // after it would put the older value over the newer. Drop it and say so.
+      const owner = data.workouts.find((workout) => workout.pending.some((item) => item.id === id));
+      if (owner && supersededOnRetry(owner.pending, id, (a, b) => sharesPendingRow(owner, a, b))) {
+        const now = this.now();
+        const next = replaceWorkout(data, owner.id, (latest) => {
+          const remaining = latest.pending.filter((item) => item.id !== id);
+          return {
+            ...latest,
+            pending: remaining,
+            syncedAt: remaining.length === 0 ? now : null,
+            syncError: remaining.some(deadLettered) ? setAsideNotice : null,
+          };
+        });
+        return { ...next, notices: addNotice(next.notices ?? [], replacedNotice('workout upload')) };
+      }
+      return {
+        ...data,
+        workouts: data.workouts.map((workout) => ({
+          ...workout,
+          pending: workout.pending.map((item) =>
+            item.id === id && deadLettered(item) ? { ...item, rejected: undefined } : item,
+          ),
+        })),
+      };
+    });
     await this.sync();
+  };
+  // The person has seen the notices.
+  acknowledgeSetAside = async () => {
+    if (!this.current.data.notices?.length) {
+      return;
+    }
+    await this.write(({ notices: _seen, ...data }) => data);
   };
   // #3880: the done screen's Retry upload. A plain sync passes over a write set aside (#3638), so
   // this clears the refusals on every write of this one workout and sends them again.

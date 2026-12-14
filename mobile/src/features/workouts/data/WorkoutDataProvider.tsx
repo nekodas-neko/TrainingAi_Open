@@ -80,7 +80,7 @@ const emptyTraining = { ready: false, syncing: false, error: null, operations: [
 export function useTrainingSync() {
   const resources = useWorkoutResources();
   const state = useSyncExternalStore<
-    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations'>
+    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations' | 'setAside'>
   >(
     resources?.changes.subscribe ?? noSubscribe,
     resources?.changes.getSnapshot ?? (() => emptyTraining),

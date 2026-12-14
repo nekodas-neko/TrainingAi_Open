@@ -547,6 +547,23 @@ export function rowKeyOf(op: NutritionOperation) {
 }
 const kindOf = (op: NutritionOperation) =>
   (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain]?.kind ?? 'change';
+// The phone keys a planned-meal answer on `op.date`; the server takes `payload.logDate ?? mut.date`
+// (the `plan_meal_answers` branch of pushMutations). Both come from the one date today, and a key
+// the server reads from somewhere else would drop or keep the wrong older answer, so the two are
+// checked to agree when the change is queued (#4736).
+export function assertSameAnswerDate(change: {
+  domain: string;
+  date: string;
+  payload: Record<string, unknown>;
+}) {
+  if (change.domain !== 'plan_meal_answers') {
+    return;
+  }
+  const logDate = change.payload.logDate;
+  if (logDate !== undefined && (typeof logDate !== 'string' || logDate.replace(/\//g, '-') !== change.date.replace(/\//g, '-'))) {
+    throw new Error('A planned meal answer must be dated the same day as its change.');
+  }
+}
 // Set-aside changes a later accepted one makes obsolete: the same row, earlier in the queue.
 // Retrying them would put an older value over the newer one the server already holds (#4726).
 function replacedBy(accepted: NutritionOperation[], queue: NutritionOperation[]): Set<string> {
@@ -580,6 +597,12 @@ type HttpRequest = NutritionState['http'][number];
 // The row an http request is about. `complete` is per day, `targets` and `restrictions` are one
 // row each, `plan-link` is per planned meal, `meal-status` per meal type and day (the key its
 // enqueue coalesces on). A request that names no row is its own row, matched to nothing.
+//
+// `targets` and `restrictions` have one key for the whole kind. That is right while their editors
+// send every field each time (`wholeTargets` fills the rest of a target in; the restrictions editor
+// sends the whole list). If a build ever sent only some fields, a newer whole save would drop an
+// older partial one that is set aside, and the fields only it set would never reach the server. A
+// partial body from an older build still queued on a phone would be dropped the same way.
 const HTTP_KINDS: Record<HttpRequest['kind'], string> = {
   complete: 'food logging complete',
   targets: 'target',
@@ -787,6 +810,7 @@ export class NutritionStore {
     if (!this.current.ready || this.current.denied || this.canceled) {
       throw new Error('Check your account before saving nutrition.');
     }
+    changes.forEach(assertSameAnswerDate);
     const operations = changes.map((change) =>
       operationSchema.parse({ ...change, id: this.uuid() }),
     );

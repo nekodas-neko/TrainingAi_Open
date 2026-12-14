@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HomeStore, HOME_ROW_KEYS, type HomeChange } from '../src/features/home/data/HomeStore.ts';
+import {
+  HomeStore,
+  HOME_ROW_KEYS,
+  operationSchema,
+  sharesKey,
+  type HomeChange,
+} from '../src/features/home/data/HomeStore.ts';
 import {
   homeCardsPatch,
   homeSections,
@@ -1372,6 +1378,45 @@ test('an older set-aside preference is dropped when a newer one for that field i
   assert.equal(store.getSnapshot().preferences.energyHeroSize, 'small');
 });
 
+// #4736: a newer preference that sets only some of an older set-aside one's fields leaves the rest
+// of it listed under the same label, so the notice says "partly", not that the change was replaced.
+test('a set-aside preference partly replaced keeps the rest, and the notice says so (#4736)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () =>
+    store.savePreferences({ energyHeroSize: 'large', homeWidgets: ['steps'] } as never),
+  );
+  await store.savePreferences({ energyHeroSize: 'small' } as never);
+  await store.sync();
+  assert.equal(store.failed().length, 1, 'the field the newer one did not set is still set aside');
+  const notice = store.getSnapshot().setAside.join(' ');
+  assert.match(notice, /partly replaced/);
+  assert.match(notice, /still kept/);
+  assert.doesNotMatch(notice, /large|small|steps/, 'names the kind, not a value');
+  assert.doesNotMatch(notice, /was replaced by a newer entry and not sent/);
+  assert.equal(f.preferences.energyHeroSize, 'small');
+});
+
+test('Retry of a partly replaced preference says so too (#4736)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () =>
+    store.savePreferences({ energyHeroSize: 'large', homeWidgets: ['steps'] } as never),
+  );
+  const older = store.failed()[0].id;
+  f.online(false);
+  await store.savePreferences({ energyHeroSize: 'small' } as never);
+  await store.retryRejected(older);
+  assert.match(store.getSnapshot().setAside.join(' '), /partly replaced/);
+  assert.equal(store.failed().length, 1, 'the field only the older change set is still kept');
+  f.online(true);
+  await store.sync();
+  assert.equal(f.preferences.energyHeroSize, 'small', 'the server ends on the newer value');
+  assert.equal(f.preferences.homeWidgets, undefined, 'the kept remainder is not sent until Retry');
+});
+
 test('a set-aside preference stays out of the refresh overlay, so the screen shows the accepted value (#4726)', async () => {
   const f = fixture();
   f.preferences.energyHeroSize = 'small';
@@ -1434,6 +1479,39 @@ test('discarding the older set-aside rest day keeps the newer in-flight choice o
 });
 
 // #4726 round 5: every Home kind declares how it names its row.
-test('every Home change kind has a row-key entry (#4726)', () => {
-  assert.deepEqual(Object.keys(HOME_ROW_KEYS).sort(), ['goal-review', 'mood', 'preferences', 'rest']);
+// #4736: the kinds come from the operation schema, not from a list written in the test, and every
+// entry has to name a real row for a sample change (a placeholder that names nothing would pass a
+// key-count check and quietly stop an older value from being dropped).
+type HomeOperation = Parameters<typeof sharesKey>[0];
+const homeKinds = operationSchema.options.map((option) => option.shape.kind.value);
+const homeSamples: Record<HomeOperation['kind'], HomeOperation> = {
+  mood: { kind: 'mood', id: 'a', date: '2026-10-09', payload: {} } as unknown as HomeOperation,
+  preferences: { kind: 'preferences', id: 'a', payload: { calorieTarget: 2000 } } as unknown as HomeOperation,
+  rest: { kind: 'rest', id: 'a', date: '2026-10-09', resting: true } as unknown as HomeOperation,
+  'goal-review': { kind: 'goal-review', id: 'a' } as unknown as HomeOperation,
+};
+test('every Home change kind has a row-key entry, and a sample change yields a real key (#4726, #4736)', () => {
+  assert.ok(homeKinds.length >= 4);
+  assert.deepEqual(Object.keys(HOME_ROW_KEYS).sort(), [...homeKinds].sort());
+  assert.deepEqual(Object.keys(homeSamples).sort(), [...homeKinds].sort());
+  for (const kind of homeKinds) {
+    const sample = homeSamples[kind];
+    const same = { ...sample, id: 'b' } as HomeOperation;
+    // A change names no row only when it sets no value: a goal-review postpone.
+    assert.equal(
+      sharesKey(sample, same),
+      HOME_ROW_KEYS[kind] !== 'none',
+      `${kind}: a second change of the same row is recognised, or the kind is declared to name none`,
+    );
+  }
+  assert.deepEqual(
+    homeKinds.filter((kind) => HOME_ROW_KEYS[kind] === 'none'),
+    ['goal-review'],
+  );
+  // Another day or another field is another row.
+  assert.equal(sharesKey(homeSamples.rest, { ...homeSamples.rest, date: '2026-10-10' } as HomeOperation), false);
+  assert.equal(
+    sharesKey(homeSamples.preferences, { kind: 'preferences', id: 'b', payload: { weightUnit: 'kg' } } as unknown as HomeOperation),
+    false,
+  );
 });

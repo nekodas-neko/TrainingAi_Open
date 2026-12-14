@@ -5,6 +5,7 @@ import {
   ROW_KEYS,
   domainSchema,
   rowKeyOf,
+  assertSameAnswerDate,
   emptyNutrition,
   nutritionView,
 } from '../src/features/nutrition/data/NutritionStore.ts';
@@ -1733,4 +1734,31 @@ test('targets: a newer accepted request drops the older set-aside one (#4726)', 
   await syncTimes(store, 1, { later: () => void (clock += 40 * 60_000) });
   assert.equal(server.puts.length, sentBefore, 'the older targets are never re-sent');
   assert.equal(server.puts.at(-1)?.proteinG, 120);
+});
+
+// #4736: the phone keys a planned-meal answer on its change's date, the server on `logDate ?? date`.
+// They come from one date today; queueing one that disagrees is refused, not keyed two ways.
+test('a planned meal answer is queued only when its payload date matches its change date (#4736)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const planMealId = id(40);
+  await assert.rejects(
+    store.enqueue([
+      { domain: 'plan_meal_answers', date, payload: { planMealId, logDate: '2026-10-12', deleted: true } },
+    ]),
+    /same day/,
+  );
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing was queued');
+  // The same date, in either separator, and an answer with no logDate (the server uses the change's date).
+  assert.doesNotThrow(() =>
+    assertSameAnswerDate({ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: '2026/10/11' } }),
+  );
+  assert.doesNotThrow(() => assertSameAnswerDate({ domain: 'plan_meal_answers', date, payload: { planMealId } }));
+  assert.throws(() =>
+    assertSameAnswerDate({ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: 5 } }),
+  );
+  // Other domains are not asked.
+  assert.doesNotThrow(() => assertSameAnswerDate({ domain: 'food_logs', date, payload: { logDate: 'x' } }));
+  await store.enqueue([{ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: date, deleted: true } }]);
+  assert.equal(store.getSnapshot().operations.length, 1);
 });

@@ -909,13 +909,20 @@ export class ActivityStore {
   }
   async completeRun(date: string, payload: unknown) {
     const record = PrescribedRunPatchBody.parse(payload);
-    if (this.current.runs.some((row) => row.payload.id === record.id)) {
+    // A run already waiting to upload is left as it is. One that was set aside is replaced by this
+    // complete, as a saved activity or fitness test replaces its set-aside row (replaceRow), so the
+    // person is not stuck until they Retry or Discard it in Sync health (#4736).
+    if (this.current.runs.some((row) => row.payload.id === record.id && !deadLettered(row))) {
       return;
     }
-    await this.write((data) => ({
-      ...data,
-      runs: [...data.runs, { date, payload: record, pending: true }],
-    }));
+    await this.write((data) => {
+      const kept = replaceRow(data.runs, record.id, data.setAside, 'prescribed run');
+      return {
+        ...data,
+        runs: [...kept.rows, { date, payload: record, pending: true }],
+        setAside: kept.setAside,
+      };
+    });
     this.invalidate();
     void this.sync();
   }

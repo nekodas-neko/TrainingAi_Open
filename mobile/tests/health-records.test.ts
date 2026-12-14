@@ -1088,8 +1088,29 @@ test('Retry on a set-aside bedtime drops it while a newer bedtime for the night 
 });
 
 // #4726 round 5: every Health domain declares its row key, and a change that names none is its own row.
-test('every Health domain has an explicit row-key entry (#4726)', () => {
+// #4736: HEALTH_DOMAINS is the list the operation schema itself is built from. Every entry must
+// also name a real row for a sample change: a `() => null` entry has the right keys and names none,
+// which is how the bedtime gap got through.
+const healthSamples = {
+  body_metrics: { id: 'a', domain: 'body_metrics', date: '2026-10-09', payload: { weightKg: 80 } },
+  manual_sleep: { id: 'a', domain: 'manual_sleep', date: '2026-10-09', payload: { id: 'night' } },
+  partial_night: { id: 'a', domain: 'partial_night', date: '2026-10-09', payload: { id: 'night' } },
+  day_checkins: { id: 'a', domain: 'day_checkins', date: '2026-10-09', payload: { phase: 'morning' } },
+  manual_bedtime: { id: 'a', domain: 'manual_bedtime', date: '2026-10-09', payload: { at: null } },
+} as unknown as Record<HealthOperation['domain'], HealthOperation>;
+test('every Health domain has an explicit row-key entry, and a sample change yields a real key (#4726, #4736)', () => {
   assert.deepEqual(Object.keys(SUBJECTS).sort(), [...HEALTH_DOMAINS].sort());
+  assert.deepEqual(Object.keys(healthSamples).sort(), [...HEALTH_DOMAINS].sort());
+  for (const domain of HEALTH_DOMAINS) {
+    const key = subject(healthSamples[domain]);
+    assert.ok(!key.startsWith('op:'), `${domain} names a row for a sample change`);
+    assert.ok(key.startsWith(`${domain}:`));
+    assert.equal(
+      subject({ ...healthSamples[domain], id: 'b' }),
+      key,
+      `${domain}: the same row is recognised whatever the change's id`,
+    );
+  }
 });
 test('Health row keys: a night is keyed by its wake date, an unnamed change by its own id (#4726)', () => {
   const op = (domain: HealthOperation['domain'], date: string, payload: Record<string, unknown>, n: number) =>
