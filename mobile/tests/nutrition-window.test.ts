@@ -162,6 +162,10 @@ function counting(scope: ScopedStorage) {
         if (key.startsWith('nutrition-day.v2:')) reads.push(key);
         return scope.get(key);
       },
+      getMany: async (keys: string[]) => {
+        reads.push(...keys.filter((key) => key.startsWith('nutrition-day.v2:')));
+        return scope.getMany!(keys);
+      },
     } satisfies ScopedStorage,
   };
 }
@@ -445,4 +449,82 @@ test('old #3096 day entries are removed even when their index is damaged', async
   assert.deepEqual(keys('nutrition-day.v1:'), []);
   assert.deepEqual(keys('nutrition-records.v2'), []);
   assert.equal(reopened.view(anchor).logs.length, 2);
+});
+
+// Item 1 of #4707: a cold open reads days and photos in a few calls, not one per entry.
+function photoLogs(date: string, n: number) {
+  return Array.from({ length: 6 }, (_, i) => {
+    const f = food((n * 6 + i) % 60);
+    return scaledLog(f, {
+      id: `${id(0).slice(0, 24)}${String(n * 10 + i).padStart(12, '0')}`,
+      date,
+      mealTypeId: mealType.id,
+      foodItemId: f.id,
+      quantityMultiplier: 1,
+      loggedAt: `${date}T02:00:00.000Z`,
+    } as Parameters<typeof scaledLog>[1]);
+  });
+}
+async function saved90WithPhotos(scope: ScopedStorage) {
+  const dates = Array.from({ length: 90 }, (_, n) => daysAgo(n));
+  const frame = {
+    version: 1,
+    origin,
+    userId: 'one',
+    data: {
+      supplementDate: null,
+      mealTypes: [mealType],
+      foods: [],
+      meals: [],
+      supplements: [],
+      targets: {},
+      planLinks: {},
+      days: Object.fromEntries(dates.map((date, n) => [date, photoLogs(date, n)])),
+      checkins: {},
+      answers: {},
+      mealStatuses: {},
+    },
+    operations: [],
+    loaded: ['mealTypes', ...dates.map((date) => `logs:${date}`)],
+    savedAt: Object.fromEntries(dates.map((date) => [`logs:${date}`, 1])),
+    http: [],
+  };
+  await new NutritionPersistence(scope).write(frame as unknown as NutritionFrame);
+}
+function readCounts(scope: ScopedStorage) {
+  const calls = { get: 0, getMany: 0, keys: 0 };
+  const storage: ScopedStorage = {
+    ...scope,
+    get: async (key) => (calls.get++, scope.get(key)),
+    keys: async (prefix) => (calls.keys++, scope.keys!(prefix)),
+  };
+  if (scope.getMany) {
+    storage.getMany = async (keys) => (calls.getMany++, scope.getMany!(keys));
+  }
+  return { calls, storage };
+}
+
+test('opening 90 saved days with 60 pictures makes at most 6 gets, and reads the same state', async (t) => {
+  const { scope } = await open(t);
+  await saved90WithPhotos(scope);
+  const counted = readCounts(scope);
+  const batched = await new NutritionPersistence(counted.storage).read();
+  assert.ok(
+    counted.calls.get + counted.calls.getMany <= 6,
+    `${counted.calls.get} gets and ${counted.calls.getMany} getMany`,
+  );
+  // The old path: the same storage with no batched read.
+  const { getMany: _unused, ...plain } = scope;
+  const old = await new NutritionPersistence(plain).read();
+  assert.deepEqual(batched, old);
+  assert.ok(JSON.stringify(batched).includes('data:image/webp;base64,'));
+});
+
+test('a day entry the index lists but storage lacks still refuses to open, batched or not', async (t) => {
+  const { scope, db } = await open(t);
+  await saved90WithPhotos(scope);
+  db.connection.prepare('DELETE FROM local_values WHERE key = ?').run(`nutrition-day.v2:${daysAgo(5)}`);
+  await assert.rejects(new NutritionPersistence(scope).read(), /missing/);
+  const { getMany: _unused, ...plain } = scope;
+  await assert.rejects(new NutritionPersistence(plain).read(), /missing/);
 });

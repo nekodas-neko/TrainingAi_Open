@@ -6,6 +6,8 @@ export type ScopedStorage = {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
+  // The saved value of each key that exists, in one call. A key with no entry is left out.
+  getMany?(keys: string[]): Promise<Map<string, string>>;
   // Writes (or, for null, removes) every entry in one transaction: all of them land or none do.
   setMany?(entries: [key: string, value: string | null][]): Promise<void>;
   // Every saved key that starts with `prefix`, so entries an index no longer lists can be found.
@@ -27,6 +29,8 @@ function accountScope(origin: string, accountId: string) {
   }
   return JSON.stringify(['account', url.origin, accountId]);
 }
+
+const READ_CHUNK = 400;
 
 export class LocalStorage {
   private database: StorageDatabase;
@@ -128,6 +132,21 @@ export class LocalStorage {
             key,
           );
           return row?.value ?? null;
+        }),
+      getMany: (keys) =>
+        this.run(async () => {
+          const found = new Map<string, string>();
+          // Stay under SQLite's limit on bound values in one statement.
+          for (let start = 0; start < keys.length; start += READ_CHUNK) {
+            const chunk = keys.slice(start, start + READ_CHUNK);
+            const rows = await this.database.getAllAsync<{ key: string; value: string }>(
+              `SELECT key, value FROM local_values WHERE scope = ? AND key IN (${chunk.map(() => '?').join(',')})`,
+              scope,
+              ...chunk,
+            );
+            for (const row of rows) found.set(row.key, row.value);
+          }
+          return found;
         }),
       set: (key, value) =>
         this.write(async () => {

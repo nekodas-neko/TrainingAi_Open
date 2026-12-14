@@ -779,3 +779,83 @@ test('holding the good copy clears a failed-read notice but keeps a could-not-sa
   assert.match(String(one.state(spec).error), /could not save/i);
 });
 
+
+// Item 4 of #4707: 25 saved views opening together write and read in a few storage calls.
+test('25 views loading at once make 1 setMany and at most 2 reads, and every view is saved', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const scope = storage.account('https://example.com', 'one');
+  const calls = { get: 0, getMany: 0, set: 0, setMany: 0 };
+  const counted = {
+    ...scope,
+    get: async (key: string) => (calls.get++, scope.get(key)),
+    getMany: async (keys: string[]) => (calls.getMany++, scope.getMany!(keys)),
+    set: async (key: string, value: string) => (calls.set++, scope.set(key, value)),
+    setMany: async (entries: [string, string | null][]) => (calls.setMany++, scope.setMany!(entries)),
+  };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async (path: string) => ({ value: path.length }),
+    post: async () => ({}),
+  };
+  const specs = Array.from({ length: 25 }, (_, n) => ({
+    path: `/api/made-up-view-${n}`,
+    schema: z.object({ value: z.number() }),
+  }));
+  const resources = new WorkoutResources(counted, connection);
+  await Promise.all(specs.map((spec) => resources.load(spec)));
+  assert.equal(calls.setMany, 1, JSON.stringify(calls));
+  assert.equal(calls.set, 0, JSON.stringify(calls));
+  assert.ok(calls.get + calls.getMany <= 2, JSON.stringify(calls));
+  for (const spec of specs) {
+    assert.equal(resources.state(spec).data?.value, spec.path.length);
+    assert.equal(resources.state(spec).error, null);
+  }
+  const rows = db.connection
+    .prepare("SELECT count(*) AS n FROM local_values WHERE key LIKE 'workout-resource.v1:%made-up-view-%'")
+    .get() as { n: number };
+  assert.equal(rows.n, 25);
+});
+
+test('a saved view waiting in the write window is written when the app goes to the background', async (t) => {
+  // The window's next-turn timer never fires here, so only the flush can write the row.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setImmediate'] });
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const scope = storage.account('https://example.com', 'one');
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => ({ value: 7 }),
+    post: async () => ({}),
+  };
+  const spec = { path: '/api/made-up-view', schema: z.object({ value: z.number() }) };
+  const resources = new WorkoutResources(scope, connection);
+  const loading = resources.load(spec);
+  const count = () =>
+    (
+      db.connection
+        .prepare("SELECT count(*) AS n FROM local_values WHERE key LIKE 'workout-resource.v1:%made-up-view%'")
+        .get() as { n: number }
+    ).n;
+  const turns = async () => {
+    for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+  };
+  // Release the reads' next-turn timers one at a time, and stop as soon as the save is waiting.
+  for (let turn = 0; turn < 500 && !resources['storage'].waiting(); turn++) {
+    await turns();
+    if (!resources['storage'].waiting()) t.mock.timers.tick(1);
+  }
+  assert.equal(resources['storage'].waiting(), 1);
+  assert.equal(count(), 0);
+  resources.flushWrites();
+  await turns();
+  assert.equal(count(), 1);
+  await loading;
+  assert.equal(resources.state(spec).data?.value, 7);
+});
