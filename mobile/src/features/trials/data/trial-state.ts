@@ -124,8 +124,23 @@ const held = new Map<string, TrialState>();
 export const heldTrialState = (accountKey: string | null): TrialState | null =>
   accountKey ? (held.get(accountKey) ?? null) : null;
 
+// Screens that are open at once (the hub stays mounted under a Trial) each read the state for themselves. When
+// one holds a newer state, the others are told, so the hub's "Last opened" is right after Back (#4768).
+const listeners = new Set<(accountKey: string, state: TrialState) => void>();
+
 export function holdTrialState(accountKey: string | null, state: TrialState) {
-  if (accountKey) held.set(accountKey, state);
+  if (!accountKey) return;
+  held.set(accountKey, state);
+  for (const listener of [...listeners]) listener(accountKey, state);
+}
+
+/** Calls `listener` with each state held for this account from now on. Returns the way to stop. */
+export function subscribeTrialState(accountKey: string | null, listener: (state: TrialState) => void): () => void {
+  const wrapped = (key: string, state: TrialState) => {
+    if (key === accountKey) listener(state);
+  };
+  listeners.add(wrapped);
+  return () => void listeners.delete(wrapped);
 }
 
 /** For tests: forget everything held. */

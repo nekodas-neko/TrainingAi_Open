@@ -28,6 +28,7 @@ import { RetainedView } from '../shared/ui/RetainedView';
 import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
+import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
@@ -734,7 +735,8 @@ function AppShell() {
         entry.screen === 'coach' ? null : (
           <RetainedView key={`${entry.key}:${accountKey}`} active={entry === current}>
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
-              {screenFor(entry)}
+              {/* The hub is returned to if it is already on the stack, not opened twice. */}
+              <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>{screenFor(entry)}</OpenTrialsProvider>
             </OpenAccountProvider>
           </RetainedView>
         ),

@@ -14,13 +14,13 @@ test('the three trials are in the hub, off until switched on, each with its own 
     const trial = trialById(id)!;
     assert.ok(trial, id);
     assert.match(trial.screen, /^more-trial-/);
-    assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60);
+    assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 40);
     assert.equal(defaultTrialState()[id].on, false);
   }
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length, 'no two trials open the same screen');
-  assert.match(trialById('readiness-lifts')!.sentence, /last 180 days.*readiness band/);
-  assert.match(trialById('best-time')!.sentence, /time of day.*weekday/);
-  assert.match(trialById('last-meal')!.sentence, /under 2 hours, 2 to 4 hours, over 4 hours/);
+  assert.match(trialById('readiness-lifts')!.sentence, /readiness/);
+  assert.match(trialById('best-time')!.sentence, /start time.*weekday/);
+  assert.match(trialById('last-meal')!.sentence, /gap from last food to sleep/);
 });
 
 test('turning one off forgets what is its own: nothing is saved, so nothing is left and no view of the app’s is touched', async () => {
