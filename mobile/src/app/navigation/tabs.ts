@@ -76,4 +76,7 @@ export type MoreDetail =
   | 'more-trial-big-three-dots'
   | 'more-trial-food-sources'
   | 'more-trial-route-repeats'
-  | 'more-trial-weigh-in-rhythm';
+  | 'more-trial-weigh-in-rhythm'
+  | 'more-trial-run-mileage'
+  | 'more-trial-lift-targets'
+  | 'more-trial-warm-up-ladder';

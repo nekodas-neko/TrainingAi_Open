@@ -275,6 +275,24 @@ export const TRIALS = [
     sentence: 'Each weigh-in against your week, by weekday and after lifting days, plus the day-to-day swing.',
     screen: 'more-trial-weigh-in-rhythm',
   },
+  {
+    id: 'run-mileage',
+    name: 'Weekly run mileage',
+    sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
+    screen: 'more-trial-run-mileage',
+  },
+  {
+    id: 'lift-targets',
+    name: 'Lift targets',
+    sentence: 'Set a one-rep max target for a main lift, or match a friend’s best, and see the gap.',
+    screen: 'more-trial-lift-targets',
+  },
+  {
+    id: 'warm-up-ladder',
+    name: 'Warm-up ladder',
+    sentence: 'Warm-up sets for a working weight, rounded to your bar and plates, in a ladder you can change.',
+    screen: 'more-trial-warm-up-ladder',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

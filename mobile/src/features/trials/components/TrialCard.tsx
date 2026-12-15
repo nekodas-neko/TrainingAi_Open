@@ -5,7 +5,7 @@ import { AppButton, AppText, Card, ChipPicker, Stack, SwitchRow } from '../../..
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { TrialId } from '../registry';
 import { SAVE_FAILED_NOTE, lastOpenedLine, type Verdict } from '../data/trial-state';
-import { SWITCH_OFF_NOTE, onOffText, openAppearsAnnouncement, trialGroupLabel } from '../data/trial-switch';
+import { onOffText, switchOffNoteFor, openAppearsAnnouncement, trialGroupLabel } from '../data/trial-switch';
 import { TrialNote } from './TrialNote';
 
 /**
@@ -73,9 +73,9 @@ function TrialCardView({
         <AppText tone="muted">{sentence}</AppText>
       </View>
       {/* The switch speaks its own name, state and what turning it off does; the visible copies stay silent. */}
-      <SwitchRow label={`Try ${name}`} value={on} onValueChange={toggle} labelHidden hint={SWITCH_OFF_NOTE} />
+      <SwitchRow label={`Try ${name}`} value={on} onValueChange={toggle} labelHidden hint={switchOffNoteFor(id)} />
       <AppText variant="caption" tone="muted" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {SWITCH_OFF_NOTE}
+        {switchOffNoteFor(id)}
       </AppText>
       <AppText variant="caption" tone="muted" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {opened}

@@ -3,6 +3,18 @@ import type { TrialId } from '../registry.ts';
 /** The line under each Trial's switch: what turning it off does to what the Trial saved on this phone. */
 export const SWITCH_OFF_NOTE = 'Turning this off clears what it saved on this phone.';
 
+/**
+ * Trials whose screens hold something the person typed. Switching one off forgets its saved views but keeps
+ * what was typed (#4788): throwing away what someone wrote is data deletion, which is the owner's call.
+ */
+const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
+  'lift-targets': 'Turning this off keeps the targets you set on this phone.',
+  'warm-up-ladder': 'Turning this off keeps your warm-up ladder on this phone.',
+};
+
+/** The line under a Trial's switch: the standard note, or the one that says typed values stay. */
+export const switchOffNoteFor = (id: TrialId) => KEEPS_WHAT_YOU_TYPED[id] ?? SWITCH_OFF_NOTE;
+
 /** Only the Trial that keeps something the person typed (the sleep target) asks before it is switched off. */
 const ASKS_BEFORE_OFF: readonly TrialId[] = ['sleep-debt'];
 
