@@ -16,9 +16,12 @@ const MAX_BODY_BYTES = 4 * 1024
 // account, so it never reaches the lookup.
 const requestBody = z.object({ emailOrCode: z.string().trim().min(3).max(254) }).strict()
 
-// #4744: "no such account", "already requested" and "already friends" are one answer, so the
-// request sheet cannot be used to learn which emails hold an account or who is friends with whom.
-// Both screens (web toast, native status line) show the text and read no status or wording.
+// #4744, #4756: a request to a real account, to no account, to someone already asked and to a
+// friend all answer 202 with this one body, so the sheet cannot be used to learn which emails or
+// friend codes hold an account, or who is friends with whom. The screens show the text and then
+// re-read their own list from GET /api/friends; neither reads the new friendship from this answer.
+// Errors that name nothing about another account (bad body, asking yourself, rate limit, not
+// signed in) keep their own answers.
 const SAME_ANSWER = 'If that account exists, the request was sent or is already there'
 
 async function handleGet() {
@@ -33,9 +36,8 @@ async function handlePost(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
 
-  // 10 friend-request attempts per user per 15 minutes — limits how fast an
-  // account can be used to enumerate registered emails via the 201/400 split
-  // in sendFriendRequest below.
+  // 10 friend-request attempts per user per 15 minutes. The answer no longer depends on whether the
+  // account exists; the limit stays as a second layer against guessing and against request spam.
   if (!rateLimit(`friend-request:${session.user.id}`, 10, 15 * 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
@@ -53,15 +55,13 @@ async function handlePost(req: Request) {
   const { emailOrCode } = parsed.data
   const repo = await getRepositoryAsync()
   try {
-    const friendship = await repo.sendFriendRequest(session.user.id, emailOrCode)
-    // #4702: when they had already asked you, theirs is accepted and the answer says so.
-    return noStoreJson(
-      friendship.status === 'accepted' ? { friendship, message: "You're now friends" } : { friendship },
-      { status: 201 },
-    )
+    // #4702: when they had already asked you, theirs is accepted. The answer is the same either way;
+    // the caller's own list shows the result.
+    await repo.sendFriendRequest(session.user.id, emailOrCode)
+    return noStoreJson({ message: SAME_ANSWER }, { status: 202 })
   } catch (e: unknown) {
     if (isNotFoundError(e) || (isUserFacingError(e) && e.status === 409)) {
-      return noStoreJson({ error: SAME_ANSWER }, { status: 409 })
+      return noStoreJson({ message: SAME_ANSWER }, { status: 202 })
     }
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/friends' })
     return noStore(refusalResponse(e, 'Could not send that request'))

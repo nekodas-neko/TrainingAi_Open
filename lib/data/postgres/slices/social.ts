@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { eq, and, or, desc, sql } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
@@ -81,14 +82,17 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
     // LA-61: stored emails are normalised, so the typed one must be too, or a capital letter misses.
     .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, upper)))
     .limit(1)
-  if (!target) throw new NotFoundError('User')
-  if (target.id === requesterId) throw new UserFacingError('Cannot add yourself')
+  if (target && target.id === requesterId) throw new UserFacingError('Cannot add yourself')
   // #4702. One friendship per pair, whichever way it points. The table's unique key covers one
   // direction only, so A→B and B→A could both exist, and removing one left the other. The pair lock
   // serialises two people asking each other at the same moment.
+  // #4756. A made-up address takes the same lock and reads the same pair against a throwaway id, so
+  // the time taken does not separate it from a real account. It is refused only after the reads.
+  const targetId = target?.id ?? randomUUID()
   return db.transaction(async tx => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(requesterId, target.id)}, 0))`)
-    const rows = await tx.select().from(s.friendships).where(pairWhere(requesterId, target.id))
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(requesterId, targetId)}, 0))`)
+    const rows = await tx.select().from(s.friendships).where(pairWhere(requesterId, targetId))
+    if (!target) throw new NotFoundError('User')
     if (rows.some(r => r.requesterId === requesterId)) {
       throw new UserFacingError('Friend request already exists', 409)
     }

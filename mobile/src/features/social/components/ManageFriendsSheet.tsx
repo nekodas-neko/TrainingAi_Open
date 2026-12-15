@@ -54,18 +54,17 @@ export function ManageFriendsSheet({
     if (!service) {
       return;
     }
-    let nowFriends = false;
+    let answer: string | null = null;
     if (
       await action.run(
         async () => {
-          const changed = await service.change(kind, value, row);
-          nowFriends = kind === 'add' && changed?.status === 'accepted';
+          answer = await service.change(kind, value, row);
           if (kind === 'add') {
             draft.setValue({ value: '' });
           }
         },
         kind === 'add'
-          ? () => (nowFriends ? "You're now friends." : 'Friend request sent.')
+          ? () => answer ?? 'If that account exists, the request was sent or is already there'
           : kind === 'accept'
             ? 'Friend request accepted.'
             : kind === 'decline'
