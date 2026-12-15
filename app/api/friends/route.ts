@@ -17,11 +17,13 @@ const MAX_BODY_BYTES = 4 * 1024
 const requestBody = z.object({ emailOrCode: z.string().trim().min(3).max(254) }).strict()
 
 // #4744, #4756: a request to a real account, to no account, to someone already asked and to a
-// friend all answer 202 with this one body, so the sheet cannot be used to learn which emails or
-// friend codes hold an account, or who is friends with whom. The screens show the text and then
-// re-read their own list from GET /api/friends; neither reads the new friendship from this answer.
-// Errors that name nothing about another account (bad body, asking yourself, rate limit, not
-// signed in) keep their own answers.
+// friend all answer 202 with this one body, so this answer alone does not say which emails or
+// friend codes hold an account, or who is friends with whom. #4756 accepted that the sender's own
+// list (GET /api/friends) then shows a sent request when one was made and none when it was not, so
+// a person can still tell by waiting for it to appear; that row carries no id of the other account
+// (#4803). The screens show the text and then re-read their own list; neither reads the new
+// friendship from this answer. Errors that name nothing about another account (bad body, asking
+// yourself, rate limit, not signed in) keep their own answers.
 const SAME_ANSWER = 'If that account exists, the request was sent or is already there'
 
 async function handleGet() {

@@ -40,12 +40,19 @@ function rowToFriendship(
  * beyond what they typed. Returning the target's name, avatar and friend code let anyone probe an
  * email address and get a profile back. The ADDRESSEE still sees the requester in full: the
  * requester chose to reveal themselves, and the addressee needs that to decide.
+ *
+ * #4803. The other account's user id goes too, from `otherUser.id` and from `addresseeId`. In their
+ * place both carry the friendship's own id, which the requester already holds: the two still match,
+ * so a reader that sorts sent from received by comparing them keeps working, and cancelling goes by
+ * the friendship id. A pending row sent to a made-up address never exists, so nothing here can
+ * tell a real account from a made-up one.
  */
 function maskedForRequester(f: Friendship, viewerId: string, typed: string | null = null): Friendship {
   if (f.status !== 'pending' || f.requesterId !== viewerId) return f
   return {
     ...f,
-    otherUser: { id: f.otherUser.id, displayName: typed, name: null, avatar: null, friendCode: null, equippedTitle: null },
+    addresseeId: f.id,
+    otherUser: { id: f.id, displayName: typed, name: null, avatar: null, friendCode: null, equippedTitle: null },
   }
 }
 

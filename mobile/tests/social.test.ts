@@ -111,6 +111,21 @@ test('incoming requests and sent requests have distinct available actions', () =
     [outgoing.id],
   );
 });
+test('a sent request that names no other account is still sent, and cancels by its own id', async () => {
+  // #4803: the server puts the friendship's own id where the other account's id used to be.
+  const masked = {
+    ...outgoing,
+    addresseeId: outgoing.id,
+    otherUser: { ...outgoing.otherUser, id: outgoing.id },
+  };
+  const grouped = pendingRequests([incoming, masked]);
+  assert.deepEqual(grouped.outgoing.map((row) => row.id), [masked.id]);
+  assert.deepEqual(grouped.incoming.map((row) => row.id), [incoming.id]);
+  const f = fixture();
+  await f.resources.replace(friendsSpec, { friendships: [masked] });
+  await f.service.change('remove', masked.id, masked);
+  assert.equal(f.calls.length, 1);
+});
 test('cannot accept a sent request as the requester', async () => {
   const f = fixture();
   await f.resources.replace(friendsSpec, { friendships: [outgoing] });

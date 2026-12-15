@@ -3,7 +3,8 @@
 // the phone's notification settings for an app that no longer posts to them. Only the real app
 // ID has them: Preview and the Dev build never ran the old code.
 //
-// `health-alerts` is left out on purpose: the native app posts to a channel with that same id.
+// `health-alerts` is left out on purpose: the native app made a channel with that id too, and
+// `healthAlert` itself replaces it with the private `health-alerts-private` (#4803).
 export const OLD_APP_PACKAGE = 'com.trainingai.app';
 
 export const OLD_APP_CHANNELS: readonly string[] = [

@@ -23,7 +23,7 @@ describe('rebuild.js vetTarget', () => {
   })
 
   it('refuses a remote host — the Railway shapes that sit in a developer .env.local', () => {
-    expect(() => vetTarget('postgresql://u:p@kodama.proxy.rlwy.net:16635/railway')).toThrow(/local servers only/)
+    expect(() => vetTarget('postgresql://u:p@example-host.proxy.rlwy.net:12345/railway')).toThrow(/local servers only/)
     expect(() => vetTarget('postgresql://u:p@db.internal:5432/trainingai_dev')).toThrow(/local servers only/)
   })
 

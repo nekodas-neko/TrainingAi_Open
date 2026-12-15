@@ -357,10 +357,11 @@ test("the old-channel list matches the old app's code and shares no id with the 
   assert.deepEqual([...OLD_APP_CHANNELS].sort(), [...old].sort());
   const native = [
     ...quoted(read('mobile/src/integrations/notifications/platform.native.ts'), /(?:setNotificationChannelAsync\(|channelId: )'([^']+)'/g),
+    ...quoted(read('mobile/src/integrations/notifications/health-alert-channel.ts'), /CHANNEL_ID = '([^']+)'/g),
     ...quoted(read('mobile/modules/activity-service/android/src/main/java/expo/modules/activityservice/ActivityNotification.kt'), /CHANNEL_ID = "([^"]+)"/g),
     ...quoted(read('mobile/modules/workout-status/android/src/main/java/expo/modules/workoutstatus/WorkoutStatusNotifier.kt'), /CHANNEL_ID = "([^"]+)"/g),
   ];
-  assert.ok(native.includes('health-alerts') && native.length >= 6);
+  assert.ok(native.includes('health-alerts-private') && native.length >= 6);
   for (const id of native) assert.ok(!OLD_APP_CHANNELS.includes(id), `${id} is a native channel and would be deleted`);
 });
 

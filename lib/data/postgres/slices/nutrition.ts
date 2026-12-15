@@ -1234,7 +1234,9 @@ export async function updateSavedMeal(db: Db, id: string, userId: string, name: 
 export async function deleteSavedMeal(db: Db, id: string, userId: string): Promise<boolean> {
   return db.transaction(async tx => {
     const rows = await tx.update(s.savedMeals)
-      .set({ deletedAt: new Date() })
+      // #4803. The tombstone keeps the name and items, which food logs still point at, but not the
+      // picture: a deleted meal keeps no photo.
+      .set({ deletedAt: new Date(), imageDataUri: null })
       .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
       .returning({ id: s.savedMeals.id })
     if (rows.length === 0) return false

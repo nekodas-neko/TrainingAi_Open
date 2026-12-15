@@ -1,5 +1,6 @@
 import { ApiError, backendOrigin, createApiClient, REFRESH_TOKEN_RE } from './api/client.ts';
 import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
+import { clearAccountCaches } from '../../core/account-caches.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
 import {
   DEVICE_RECORD_KEY,
@@ -222,6 +223,9 @@ export class AccountSession {
     if (!deps) return 'ok';
     const result = await reconcileDevice(deps, this.origin, userId, await this.api.dataEpoch());
     this.device = result.record;
+    // A switch to another account, or a wipe, leaves nothing held from the one before. A plain resume
+    // ('ok': same owner, same epoch) keeps them, so a Trial screen still paints at once (#4805).
+    if (result.outcome === 'wiped') clearAccountCaches();
     return result.outcome;
   }
   /**
@@ -893,6 +897,8 @@ export class AccountSession {
     }
   }
   private clearAccountData() {
+    // #4803. The in-memory reads held per account for the run go with the account's scope.
+    clearAccountCaches();
     try {
       this.platform.clearAccountData?.();
     } catch {}

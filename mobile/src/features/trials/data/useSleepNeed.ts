@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { registerAccountCache } from '../../../core/account-caches';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { emptyNeed, readNeed, saveNeed, setPaused, type SleepNeedState } from './sleep-debt';
@@ -6,7 +7,7 @@ import { trialsAccountKey } from './trial-state';
 
 // The last state read or saved per account in this run, so a repeat visit never waits on storage.
 const held = new Map<string, SleepNeedState>();
-export const clearHeldSleepNeed = () => held.clear();
+export const clearHeldSleepNeed = registerAccountCache(() => held.clear());
 
 /**
  * The sleep need the person typed and their pauses, kept on this phone under the account's own key and
