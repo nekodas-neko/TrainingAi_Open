@@ -22,6 +22,9 @@ type WorkoutContext = CatalogState & {
   timezone: string;
 };
 const Context = createContext<WorkoutContext | null>(null);
+// `refreshIfStale` alone: it changes only with the account, so a reader of it (the app shell)
+// does not re-render on catalog publishes (#4777).
+const RefreshContext = createContext<(() => void) | null>(null);
 const empty: CatalogState = {
   cacheReady: false,
   status: 'loading',
@@ -108,7 +111,19 @@ export function WorkoutCatalogProvider({
     }),
     [state, controller, accountLoading, refresh, refreshIfStale, invalidate, timezone],
   );
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  return (
+    <RefreshContext.Provider value={refreshIfStale}>
+      <Context.Provider value={value}>{children}</Context.Provider>
+    </RefreshContext.Provider>
+  );
+}
+
+export function useWorkoutRefreshIfStale() {
+  const value = useContext(RefreshContext);
+  if (!value) {
+    throw new Error('WorkoutProvider is required.');
+  }
+  return value;
 }
 
 export function useWorkoutContext() {

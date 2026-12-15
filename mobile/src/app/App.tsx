@@ -39,7 +39,7 @@ import {
 import { WorkoutScreen } from '../features/workouts/screens/WorkoutScreen';
 import { SessionScreen } from '../features/workouts/screens/SessionScreen';
 import { WorkoutLogScreen } from '../features/workouts/screens/WorkoutLogScreen';
-import { useWorkoutContext } from '../features/workouts/WorkoutProvider';
+import { useWorkoutRefreshIfStale } from '../features/workouts/WorkoutProvider';
 import { NutritionScreen } from '../features/nutrition/screens/NutritionScreen';
 import { ProfileGoalsScreen } from '../features/settings/screens/ProfileGoalsScreen';
 import { MoreScreen } from '../features/settings/screens/MoreScreen';
@@ -125,8 +125,15 @@ import { installErrorReporting } from '../core/reporting/install';
 
 installErrorReporting();
 
+// Its own component, so only this notice follows the Health readings, not the whole shell (#4777).
+function DeviceHealthError() {
+  const { error } = useHealthContext();
+  return error ? (
+    <Notice title={`Unable to read ${deviceHealthName}`} message={error} error />
+  ) : null;
+}
+
 function AppShell() {
-  const health = useHealthContext();
   const { dataReader } = useAccountContext();
   const accountKey = JSON.stringify([dataReader?.origin, dataReader?.userId]);
   const { theme } = useTheme();
@@ -170,11 +177,11 @@ function AppShell() {
       selectTab('Nutrition');
     }
   }
-  const workouts = useWorkoutContext();
+  const refreshWorkoutsIfStale = useWorkoutRefreshIfStale();
   function selectTab(next: Tab) {
     setNav((value) => stack.selectTab(value, next));
     if (next === 'Workout') {
-      workouts.refreshIfStale();
+      refreshWorkoutsIfStale();
     }
   }
   // Tapping the tab you are on scrolls it to the top.
@@ -612,13 +619,7 @@ function AppShell() {
             contentStyle={{ paddingBottom: theme.spacing.xxl, gap: theme.spacing.xl }}
           >
             {entry.screen === 'health-data' ? <DataScreen /> : <SettingsScreen />}
-            {health.error && entry.screen === 'health-data' && (
-              <Notice
-                title={`Unable to read ${deviceHealthName}`}
-                message={health.error}
-                error
-              />
-            )}
+            {entry.screen === 'health-data' && <DeviceHealthError />}
           </PageLayout>
         );
     }
