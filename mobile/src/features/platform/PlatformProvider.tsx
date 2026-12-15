@@ -24,6 +24,7 @@ import { AlertScheduler } from './data/AlertScheduler';
 import { anyMealReminderOn, planAlerts } from './data/alert-plan';
 import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
 import { useDailyReminders } from './useDailyReminders';
+import { useWeeklyCheck } from './useWeeklyCheck';
 import { useMealTypes } from '../nutrition/data/NutritionProvider';
 import { useRingBatteryAlertOn } from '../devices/useRingBatteryAlertOn';
 import {
@@ -47,6 +48,8 @@ const Context = createContext<{
   mealRemindersOn: boolean;
   /** True when the ring battery alert is on and the ring has a reading (#3434). */
   ringBatteryAlertOn: boolean;
+  /** True when the Weekly targets Trial is on and has a reminder set (#4809). */
+  weeklyCheckOn: boolean;
 } | null>(null);
 export function PlatformProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext(),
@@ -67,6 +70,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
   const daily = useDailyReminders(lastMealReminders.current);
   const mealRemindersOn = anyMealReminderOn(useMealTypes());
   const ringBatteryAlertOn = useRingBatteryAlertOn();
+  const weeklyCheck = useWeeklyCheck();
   const requestedRestPermission = useRef<string | null>(null);
   const requestedCuePermission = useRef<string | null>(null);
   const mounted = useRef(false);
@@ -210,6 +214,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
             lastMealReminders.current,
             daily.input,
             daily.clock,
+            weeklyCheck,
           ),
         )
       : '[]';
@@ -262,8 +267,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       dailyRemindersOn: daily.on,
       mealRemindersOn,
       ringBatteryAlertOn,
+      weeklyCheckOn: !!weeklyCheck,
     }),
-    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn],
+    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn, weeklyCheck],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

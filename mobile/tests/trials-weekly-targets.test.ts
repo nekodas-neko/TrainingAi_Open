@@ -147,7 +147,7 @@ test('targets are kept per account and survive switching the Trial off', async (
   assert.deepEqual(await readWeeklyTargets(one), TARGETS);
   assert.ok(!TRIAL_VIEWS['weekly-targets']().some((view) => view.path.includes('weekly')), 'no view of the targets is forgotten');
   assert.equal(await one.get(WEEKLY_TARGETS_KEY) !== null, true);
-  assert.match(switchOffNoteFor('weekly-targets'), /keeps the targets you set on this phone/);
+  assert.match(switchOffNoteFor('weekly-targets'), /keeps the targets you set on this phone and takes the reminder away/);
 });
 
 test('the Trial is in the hub with a sentence, and its screen reads through the gate and is never sent a target', () => {

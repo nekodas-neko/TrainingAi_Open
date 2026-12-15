@@ -38,6 +38,7 @@ export function IntegrationSettings() {
     dailyRemindersOn,
     mealRemindersOn,
     ringBatteryAlertOn,
+    weeklyCheckOn,
   } = usePlatformIntegrations();
   const { theme } = useTheme();
   const journal = useWorkoutJournal();
@@ -71,6 +72,7 @@ export function IntegrationSettings() {
       dailyRemindersOn,
       mealRemindersOn,
       ringBatteryAlertOn,
+      weeklyCheckOn,
     });
   return (
     <Card>
