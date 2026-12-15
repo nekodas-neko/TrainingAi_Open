@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, TabPanel } from '../../../shared/ui';
+import { FlatList, View } from 'react-native';
+import { AppText, Card, PageLayout, Skeleton, Stack, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { TRIALS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
 import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
+import { useListScroller } from '../components/useListScroller';
 import { TrialCard } from '../components/TrialCard';
 import { TrialSwitchOffConfirm } from '../components/TrialSwitchOffConfirm';
 import { switchAction } from '../data/trial-switch';
@@ -38,49 +40,76 @@ export function TrialsScreen({
   }, []);
   const setVerdict = useCallback((id: TrialId, verdict: Verdict | null) => change(id, { verdict }), [change]);
   const setNote = useCallback((id: TrialId, note: string) => change(id, { note }), [change]);
+  const listRef = useRef<FlatList<never>>(null);
+  useListScroller(listRef);
+  const ready = signedIn && !!state;
+  const renderCard = useCallback(
+    ({ item }: { item: (typeof TRIALS)[number] }) => {
+      const record = state?.[item.id];
+      if (!record) return null;
+      return (
+        <TrialCard
+          id={item.id}
+          name={item.name}
+          sentence={item.sentence}
+          on={record.on}
+          lastOpened={record.lastOpened}
+          verdict={record.verdict}
+          note={record.note}
+          failed={saveFailedHere(failedId, item.id)}
+          onToggle={toggle}
+          onOpen={open}
+          onVerdict={setVerdict}
+          onNote={setNote}
+        />
+      );
+    },
+    [state, failedId, toggle, open, setVerdict, setNote],
+  );
   return (
     <PageLayout title="Trials" subtitle="Features to try" onBack={onBack}>
-      <TabPanel>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          <AppText tone="muted">{TRIALS_INTRO}</AppText>
-          <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
-          {!signedIn ? (
+      {/* A list, so 35 cards with their chips and note fields are not all mounted at once. */}
+      <FlatList
+        ref={listRef as never}
+        style={{ flex: 1 }}
+        data={ready ? TRIALS : []}
+        extraData={state}
+        keyExtractor={keyOf}
+        renderItem={renderCard as never}
+        initialNumToRender={5}
+        maxToRenderPerBatch={5}
+        windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        ItemSeparatorComponent={() => <View style={{ height: theme.spacing.lg }} />}
+        contentContainerStyle={{
+          paddingHorizontal: theme.spacing.lg,
+          paddingVertical: theme.spacing.md,
+          paddingBottom: theme.spacing.xl,
+          gap: theme.spacing.lg,
+        }}
+        ListHeaderComponent={
+          <Stack gap="lg">
+            <AppText tone="muted">{TRIALS_INTRO}</AppText>
+            <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
+          </Stack>
+        }
+        ListEmptyComponent={
+          !signedIn ? (
             <StateCard
               title="Connect your account"
               message="Sign in to try features. Your choices are kept on this phone for your account."
               action="Sign in"
               onAction={openAccount}
             />
-          ) : !state ? (
+          ) : (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
-          ) : (
-            <>
-              {TRIALS.map((trial) => {
-                const record = state[trial.id];
-                return (
-                  <TrialCard
-                    key={trial.id}
-                    id={trial.id}
-                    name={trial.name}
-                    sentence={trial.sentence}
-                    on={record.on}
-                    lastOpened={record.lastOpened}
-                    verdict={record.verdict}
-                    note={record.note}
-                    failed={saveFailedHere(failedId, trial.id)}
-                    onToggle={toggle}
-                    onOpen={open}
-                    onVerdict={setVerdict}
-                    onNote={setNote}
-                  />
-                );
-              })}
-            </>
-          )}
-        </Stack>
-      </TabPanel>
+          )
+        }
+      />
       <TrialSwitchOffConfirm
         name={askOff ? (trialById(askOff)?.name ?? null) : null}
         onCancel={() => setAskOff(null)}
@@ -92,3 +121,5 @@ export function TrialsScreen({
     </PageLayout>
   );
 }
+
+const keyOf = (item: { id: string }) => item.id;
