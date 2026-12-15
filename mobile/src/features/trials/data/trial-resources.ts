@@ -45,7 +45,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'plate-loader': () => [],
   // The sleep nights are read by Your month and Health as well.
   'sleep-regularity': () => [],
-  // The seven days of food logs and the meal list, as this trial's own saved views (Nutrition keeps its own copy elsewhere).
+  // The trial now reads the nutrition store the phone holds; these are the saved copies an earlier version made, cleared when it is switched off.
   'protein-by-meal': () => [
     { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true },
     { path: coreSpecs.mealTypes.path },
