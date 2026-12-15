@@ -40,3 +40,12 @@ test('the Health screen no longer mounts a panel on approach', () => {
   // The settle still mounts it: the carousel's onSelect and the tab effect.
   assert.match(src, /onSelect=\{\(id\) => \{[^}]*setVisited/s);
 });
+
+test('a panel not yet built shows the first-paint cards while it slides in, not a blank page', () => {
+  const src = readFileSync(new URL('../src/features/health/screens/HealthScreen.tsx', import.meta.url), 'utf8');
+  assert.match(src, /!visited\.has\(panel\.id\) \? \(\s*<HealthViewPlaceholder view=\{panel\.id\} \/>/);
+  const ready = readFileSync(new URL('../src/features/health/components/HealthViewReady.tsx', import.meta.url), 'utf8');
+  // One set of cards for both: the first paint returns the same component.
+  assert.match(ready, /return <HealthViewPlaceholder view=\{view\} \/>;/);
+  assert.match(ready, /export function HealthViewPlaceholder/);
+});

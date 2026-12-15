@@ -20,7 +20,7 @@ import { BodyPanel } from '../components/BodyPanel';
 import { TrainingPanel } from '../components/TrainingPanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import type { HealthDetail } from './HealthDetailScreen';
-import { HealthViewReady } from '../components/HealthViewReady';
+import { HealthViewPlaceholder, HealthViewReady } from '../components/HealthViewReady';
 import { preloadHealthView, pullHealth } from '../data/pull-refresh';
 import { HealthSyncNotice } from '../components/HealthSyncNotice';
 import { SleepNight } from '../components/SleepNight';
@@ -154,7 +154,9 @@ function HealthScreenImpl({
           label={(panel) => panel.label}
           renderItem={(panel) => (
             <TabPanel refreshing={health.refreshing} onRefresh={refresh}>
-              {visited.has(panel.id) && (
+              {!visited.has(panel.id) ? (
+                <HealthViewPlaceholder view={panel.id} />
+              ) : (
                 <HealthViewReady view={panel.id}>
                   {panel.id === 'body' ? (
                     <BodyPanel openDetail={openDetail} openPlanProgress={openPlanProgress} openDevices={openDevices} />

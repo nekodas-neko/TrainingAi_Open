@@ -36,7 +36,6 @@ export function HealthViewReady({
   const sleepRead = useHealthSelector((state) => state.sleep !== null);
   const hasSleepRecords = sleepRead || apple.ready;
   const resources = useWorkoutResources();
-  const { theme } = useTheme();
   const [opened, setOpened] = useState(false);
   // `requests` is usually a new array each render; the specs rebuild only when its contents change.
   const requestsKey = JSON.stringify(requests?.map((spec) => [spec.path, spec.query, spec.partition]));
@@ -95,6 +94,15 @@ export function HealthViewReady({
   if (opened || open) {
     return children;
   }
+  return <HealthViewPlaceholder view={view} />;
+}
+
+/**
+ * The first-paint cards. Also shown in a panel the person is swiping towards before it has been
+ * built (#4790): the panel itself mounts when the swipe settles, as before it showed these cards.
+ */
+export function HealthViewPlaceholder({ view }: { view: HealthView }) {
+  const { theme } = useTheme();
   return (
     <Stack
       gap="lg"
