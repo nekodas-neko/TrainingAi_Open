@@ -174,3 +174,29 @@ test('there is no timer in the write path', async () => {
   const enqueue = source.slice(source.indexOf('private enqueue('), source.indexOf('retrySave'));
   assert.doesNotMatch(enqueue, /setTimeout|setInterval/);
 });
+
+test('while Log Set saves, an edit aimed at the set being logged is refused and the set keeps its tap-time values', async () => {
+  const t = await started();
+  await t.store.updateSet(t.id, exerciseId, t.first(), 'weight', '60');
+  t.control.hold = true;
+  const logging = t.store.recordSet(t.id, exerciseId, t.first());
+  await tick();
+  assert.equal(t.store.getSnapshot().busy, true);
+  const stale = t.store.updateSet(t.id, exerciseId, t.first(), 'weight', '99');
+  const open = t.store.updateSet(t.id, exerciseId, t.sets()[1].id, 'weight', '35');
+  await tick();
+  assert.equal(t.sets()[0].weight, '60', 'the logged set is not rewritten in memory');
+  assert.equal(t.sets()[1].weight, '35', 'the next set still takes edits');
+  t.control.hold = false;
+  await t.release();
+  await t.release();
+  assert.equal(await logging, true);
+  assert.equal(await stale, false);
+  assert.equal(await open, true);
+  assert.equal(t.storedSets()[0].weight, '60', 'nor on disk');
+  assert.notEqual(t.storedSets()[0].completedAt, null);
+  assert.equal(t.storedSets()[1].weight, '35');
+  // Once the save lands, correcting a recorded set works as before.
+  assert.equal(await t.store.updateSet(t.id, exerciseId, t.first(), 'weight', '62.5'), true);
+  assert.equal(t.storedSets()[0].weight, '62.5');
+});
