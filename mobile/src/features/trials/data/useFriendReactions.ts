@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { registerAccountCache } from '../../../core/account-caches';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
@@ -51,8 +52,8 @@ export function useReactionsSeen() {
   return { seenAt, markSeen };
 }
 
-/** For tests: forget the held cursors. */
-export const clearHeldReactionsSeen = () => held.clear();
+/** Forgets the held cursors; also cleared with the account's scope (#4803). */
+export const clearHeldReactionsSeen = registerAccountCache(() => held.clear());
 
 /** The number on the Friends entry. Off, or while the cursor is unread, it asks for nothing and counts none. */
 export function useUnseenReactions(gate: TrialGate): number {

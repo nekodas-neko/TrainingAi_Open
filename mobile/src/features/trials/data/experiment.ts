@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { registerAccountCache } from '../../../core/account-caches.ts';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { EXPERIMENT_DAYS, experimentResult } from '@trainingai/shared/health/behaviour-insights';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -61,7 +62,7 @@ export const heldExperiment = (accountKey: string | null): Experiment | null | u
 export const holdExperiment = (accountKey: string | null, value: Experiment | null) => {
   if (accountKey) held.set(accountKey, value);
 };
-export const clearHeldExperiments = () => held.clear();
+export const clearHeldExperiments = registerAccountCache(() => held.clear());
 
 export type ExperimentAction = 'end' | 'clear' | 'restart';
 

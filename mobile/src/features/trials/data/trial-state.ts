@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { TRIAL_IDS, type TrialId } from '../registry.ts';
 
@@ -143,8 +144,8 @@ export function subscribeTrialState(accountKey: string | null, listener: (state:
   return () => void listeners.delete(wrapped);
 }
 
-/** For tests: forget everything held. */
-export const clearHeldTrialState = () => held.clear();
+/** Forgets everything held; also cleared with the account's scope (#4803). */
+export const clearHeldTrialState = registerAccountCache(() => held.clear());
 
 export type TrialGate = 'loading' | 'on' | 'off';
 

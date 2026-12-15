@@ -1,4 +1,5 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { registerAccountCache } from '../../../core/account-caches.ts';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import {
   STRENGTH_STANDARDS,
@@ -95,7 +96,7 @@ export const heldSexAnswer = (accountKey: string | null): StandardsSex | null | 
 export const holdSexAnswer = (accountKey: string | null, sex: StandardsSex | null) => {
   if (accountKey) heldAnswers.set(accountKey, sex);
 };
-export const clearHeldSexAnswers = () => heldAnswers.clear();
+export const clearHeldSexAnswers = registerAccountCache(() => heldAnswers.clear());
 
 export async function saveSexAnswer(storage: ScopedStorage, sex: StandardsSex) {
   await storage.set(STRENGTH_SEX_KEY, sex);
