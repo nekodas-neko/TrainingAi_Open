@@ -81,7 +81,7 @@ const hdr = (sub = 'Features to try') => `<div class="hdr"><span class="back">â€
 const intro = `<div class="body14 muted">These are features to try. They do not change your plan, your scores or anything you have logged.</div><div class="cap muted" style="margin-top:-8px">Notes and choices here are kept on this phone only.</div>`;
 const card = (k, o = {}) => {
   const [name, sentence] = T[k];
-  const on = ON.has(k);
+  const on = o.on ?? ON.has(k);
   return `<div class="card"><h3>${name}</h3><div class="body14 muted">${sentence}</div>
   <div class="srow"><span>Try ${name}</span><span class="sw ${on ? 'on' : ''}"></span></div>
   <div class="cap muted">${on ? 'Last opened 9 Dec' : 'Not opened yet'}</div>
@@ -119,7 +119,7 @@ const cardFrame = (o) => `<div class="frame short" style="padding-bottom:16px">$
 const html2 = `<!doctype html><meta charset="utf-8"><title>Keep and Drop options</title><style>${CSS}</style><div class="sheet">
 ${col('k1', '1. As today', 'No caption. Keep and Drop are chips and do nothing else.', cardFrame({ sel: 'drop' }))}
 ${col('k2', '2. A caption', 'A line under the chips says what Keep and Drop are for.', cardFrame({ sel: 'drop', caption: 'Keep or Drop is your note for the review; it does not switch anything.' }))}
-${col('k3', '3. Drop offers to switch it off', 'After Drop, a one-line prompt asks whether to switch the Trial off.', cardFrame({ sel: 'drop', prompt: true }))}
+${col('k3', '3. Drop offers to switch it off', 'Shown on a Trial that is on: after Drop, a one-line prompt asks whether to switch it off.', cardFrame({ sel: 'drop', prompt: true, on: true }))}
 </div>`;
 
 fs.writeFileSync(path.join(OUT, 'layout-options.html'), html1);
