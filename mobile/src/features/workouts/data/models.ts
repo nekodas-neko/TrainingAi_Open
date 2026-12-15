@@ -211,7 +211,9 @@ export const recordsSpec = {
   path: '/api/personal-records',
   schema: z.object({
     records: z.array(
-      z.object({ exerciseName: text, estimated1rm: finite, achievedAt: text }),
+      // `exerciseId` is optional so an answer from a server older than this field still parses; it is
+      // the identity of the exercise, and the name is only its label.
+      z.object({ exerciseId: text.nullish(), exerciseName: text, estimated1rm: finite, achievedAt: text }),
     ),
   }),
   ttl: TTL_LONG * 1000,

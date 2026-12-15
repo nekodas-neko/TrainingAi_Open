@@ -8,7 +8,7 @@ import { recordsSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { TrialOff } from '../components/TrialOff';
-import { RECORD_DAYS, beforeRecords, hrvNightsSpec, rowLabel, rowLines } from '../data/before-records';
+import { RECORD_DAYS, beforeRecords, hrvNightsSpec, rowKey, rowLabel, rowLines } from '../data/before-records';
 import { countedReadSpec, liftingReadSpec } from '../data/shared-reads';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
@@ -92,7 +92,7 @@ export function BeforeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
               {rows.map((row) => {
                 const best = oneRmTextIn(row.oneRmKg, 'weighted', unitOfLift(row.exerciseName)) ?? '';
                 return (
-                  <Card key={`${row.exerciseName}:${row.day}`} accessible accessibilityLabel={rowLabel(row, best)}>
+                  <Card key={rowKey(row)} accessible accessibilityLabel={rowLabel(row, best)}>
                     <AppText variant="heading">{row.exerciseName}</AppText>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
                       {best} est. 1RM · {formatDateDisplay(row.day, 'short')} · 1 record

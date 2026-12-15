@@ -34,14 +34,19 @@ export const LOAD_STEP: Record<PlateUnit, number> = { kg: 2.5, lb: 5 };
  * `estimated1rm` is a 100-relative index, not a weight, so it is never offered as a one-rep max; a record
  * whose exercise is not in the library (type unknown) is left out too.
  */
-export function weightedRecords<T extends { exerciseName: string; estimated1rm: number }>(
+export function weightedRecords<T extends { exerciseId?: string | null; exerciseName: string; estimated1rm: number }>(
   records: readonly T[],
-  library: readonly { name: string; exerciseType: string }[],
+  library: readonly { id?: string; name: string; exerciseType: string }[],
   limit: number,
 ): T[] {
-  const weighted = new Set(library.filter((e) => e.exerciseType === 'weighted').map((e) => e.name));
+  const weighted = library.filter((e) => e.exerciseType === 'weighted');
+  const weightedNames = new Set(weighted.map((e) => e.name));
+  const weightedIds = new Set(weighted.flatMap((e) => (e.id ? [e.id] : [])));
+  // A record names its exercise by id when the server sent one (two library entries can share a name,
+  // and a renamed exercise keeps its records); the name is the fallback for an answer without ids.
+  const isWeighted = (record: T) => (record.exerciseId ? weightedIds.has(record.exerciseId) : weightedNames.has(record.exerciseName));
   return records
-    .filter((record) => record.estimated1rm > 0 && weighted.has(record.exerciseName))
+    .filter((record) => record.estimated1rm > 0 && isWeighted(record))
     .sort((a, b) => b.estimated1rm - a.estimated1rm)
     .slice(0, limit);
 }

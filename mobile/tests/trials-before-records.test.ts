@@ -137,3 +137,16 @@ test('the Trial is in the hub, off, keeps no saved copy of its own, and offers n
   assert.doesNotMatch(screen, /you should|try to|recommend|aim for|better|worse/i);
   assert.match(screen, /accessible accessibilityLabel=\{rowLabel/);
 });
+
+test('two records with one name but different exercise ids are two rows with two keys', async () => {
+  const { rowKey, beforeRecords } = await import('../src/features/trials/data/before-records.ts');
+  const rows = beforeRecords(
+    [{ ...record(-1, 'Press', 60), exerciseId: 'ex-a' }, { ...record(-1, 'Press', 70), exerciseId: 'ex-b' }],
+    TODAY,
+    TZ,
+    { nights: null, counted: null, vitals: null, lifts: null },
+  );
+  assert.equal(rows.length, 2);
+  assert.notEqual(rowKey(rows[0]!), rowKey(rows[1]!));
+  assert.deepEqual(rows.map((r) => r.exerciseId).sort(), ['ex-a', 'ex-b']);
+});
