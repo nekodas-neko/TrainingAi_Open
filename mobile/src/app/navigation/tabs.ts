@@ -64,6 +64,7 @@ export type MoreDetail =
   | 'more-trial-best-time'
   | 'more-trial-last-meal'
   | 'more-trial-late-sessions'
+  | 'more-trial-before-records'
   | 'more-trial-best-efforts'
   | 'more-trial-recomp-lens'
   | 'more-trial-together-days'

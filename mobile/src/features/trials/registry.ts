@@ -317,6 +317,12 @@ export const TRIALS = [
     sentence: 'Evening sessions against the night that followed: time to sleep, sleep hours, heart rate and HRV.',
     screen: 'more-trial-late-sessions',
   },
+  {
+    id: 'before-records',
+    name: 'Before your records',
+    sentence: 'Each record from the last 90 days with the sleep, HRV and protein before it, and days of rest.',
+    screen: 'more-trial-before-records',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
