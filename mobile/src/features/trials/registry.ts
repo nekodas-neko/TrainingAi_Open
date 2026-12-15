@@ -246,6 +246,13 @@ export const TRIALS = [
       'For the last 30 days, how many days have each thing the other Trials lean on (food logging marked complete, a weigh-in, a measured night’s sleep, an evening check-in, heart rate on lifting sessions), and whether they have the days those Trials need.',
     screen: 'more-trial-data-coverage',
   },
+  {
+    id: 'eating-window',
+    name: 'Eating window',
+    sentence:
+      'For the last 30 days you marked complete, the time of your first and last food and the gap between them, with the medians on lifting days and other days.',
+    screen: 'more-trial-eating-window',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

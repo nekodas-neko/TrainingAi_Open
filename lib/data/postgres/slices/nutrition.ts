@@ -659,6 +659,38 @@ export async function latestMealInWindows(db: Db, userId: string, windows: { fro
 }
 
 /**
+ * #4767. For each diary day in `from`..`to`, the first and last time food was eaten, the live meals counted
+ * and how many of them were backfilled, for the eating-window trial. The day is the log's own `date`, which for
+ * a resolved row is also the local day of its eaten time (`resolveEatenAt`), so a snack after midnight is in the
+ * day it was eaten on, never the evening before. A meal is called backfilled when its eaten time falls on a
+ * different local day than its `date`, or the row was last written on a later local day than its `date`: an
+ * entered-later time may be the middle of a meal window, not a real clock time. An edit made on a later day is
+ * counted the same way, which leaves a day out rather than trusting a time that may be an estimate. Live rows of
+ * this user only; one grouped query.
+ */
+export async function eatingWindowDays(
+  db: Db, userId: string, from: string, to: string, tz: string,
+): Promise<{ date: string; firstAt: Date; lastAt: Date; meals: number; backfilled: number }[]> {
+  const res = await db.execute(sql`
+    SELECT f.date AS date, min(f.logged_at) AS first_at, max(f.logged_at) AS last_at, count(*)::int AS meals,
+           count(*) FILTER (
+             WHERE to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
+                OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date
+           )::int AS backfilled
+    FROM food_logs f
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY f.date
+    ORDER BY f.date`)
+  return (res.rows as { date: string; first_at: Date | string; last_at: Date | string; meals: number; backfilled: number }[]).map(r => ({
+    date: r.date,
+    firstAt: new Date(r.first_at),
+    lastAt: new Date(r.last_at),
+    meals: Number(r.meals),
+    backfilled: Number(r.backfilled),
+  }))
+}
+
+/**
  * Resolve when the food was eaten, for a log the caller is about to write (Q-413).
  *
  * **This is the single place both server write paths pass through** — the web route and the offline

@@ -107,6 +107,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
     { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
     { path: raceRunsSpec.path, query: raceRunsSpec.query },
   ],
+  // The 56 counted days are shared with Weekday versus weekend and the other trials that read them; the stored meal times and the
+  // lifting days are held in memory only, so the counted days go with the last trial that reads them.
+  'eating-window': () => [{ path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' }],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 
