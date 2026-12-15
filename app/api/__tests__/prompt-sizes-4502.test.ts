@@ -146,7 +146,8 @@ const CEILING: Record<string, number> = {
   'top-up': 1_050,
   'program builder': 4_875,
   'builder chat': 3_100,
-  'new exercise': 1_825,
+  // #4757: 2,115 now; the data note and the fence added ~290.
+  'new exercise': 2_200,
   'workout plan (system prompt + user prompt from neutral signals)': 6_525,
 }
 
