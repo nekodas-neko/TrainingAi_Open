@@ -82,6 +82,14 @@ export const SOFT_DELETED: Record<string, string> = {
   friend_reactions: 'deleted_at',
 }
 
+/**
+ * #4312. A saved meal `sm` the export still holds: a live one, or a deleted one (tombstoned) that a
+ * live food log still names in `saved_meal_id`, so the export never carries an id it does not
+ * contain. Its ingredients and meal-type tags go with it. Over the alias `sm`, with `$1` the user.
+ */
+export const SAVED_MEAL_EXPORTED =
+  "(sm.deleted_at IS NULL OR EXISTS (SELECT 1 FROM public.food_logs fl WHERE fl.saved_meal_id = sm.id AND fl.user_id = $1 AND fl.deleted_at IS NULL))"
+
 export const EXPORTED: Record<string, ExportScope> = {
   health_connect_records: { kind: 'user_id' },
   // ── The user's own row. `users.password_hash` and friends are stripped by WITHHELD_COLUMNS.
@@ -188,10 +196,10 @@ export const EXPORTED: Record<string, ExportScope> = {
   schedule_days: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.schedules s JOIN public.programs p ON p.id = s.program_id WHERE s.id = t.schedule_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   style_sets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.progression_styles ps WHERE ps.id = t.style_id AND ps.user_id = $1)' },
   program_volume_targets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
-  saved_meal_items: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1 AND sm.deleted_at IS NULL)' },
+  saved_meal_items: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1 AND ' + SAVED_MEAL_EXPORTED + ')' },
   // BF-11e. Scoped through the meal, matching `saved_meal_items` — both FKs lead to a user, and
   // taking the same path keeps one rule for the two tables hanging off `saved_meals`.
-  saved_meal_meal_types: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1 AND sm.deleted_at IS NULL)' },
+  saved_meal_meal_types: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1 AND ' + SAVED_MEAL_EXPORTED + ')' },
   meal_plan_variants: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.meal_plans mp WHERE mp.id = t.meal_plan_id AND mp.user_id = $1)' },
   meal_plan_meals: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.meal_plan_variants v JOIN public.meal_plans mp ON mp.id = v.meal_plan_id WHERE v.id = t.variant_id AND mp.user_id = $1)' },
   // Both arms, for the reason the generator documents at length: `program_id` is nullable and the

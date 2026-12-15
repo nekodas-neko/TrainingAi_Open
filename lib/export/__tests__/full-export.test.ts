@@ -215,6 +215,39 @@ describe.skipIf(!canRun)('full export (Q-288)', () => {
     }
   })
 
+  it('exports a deleted saved meal only while a live food log names it, with its ingredients and food (#4312)', async () => {
+    try {
+      const { rows: [mt] } = await pool.query(`INSERT INTO meal_types (user_id, name) VALUES ($1, 'Lunch') RETURNING id`, [A])
+      const food = await mkRetiredFood(A, 'export-4312-food')
+      const mk = async (name: string) => {
+        const { rows: [m] } = await pool.query(`INSERT INTO saved_meals (user_id, name, deleted_at) VALUES ($1, $2, now()) RETURNING id`, [A, name])
+        await pool.query(`INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier) VALUES ($1, $2, 1)`, [m.id, food])
+        return m.id as string
+      }
+      const kept = await mk('export-4312-kept')
+      const gone = await mk('export-4312-gone')
+      await pool.query(
+        `INSERT INTO food_logs (user_id, date, meal_type_id, food_item_id, quantity_multiplier, saved_meal_id)
+         VALUES ($1, '2026-10-01', $2, $3, 1, $4)`, [A, mt.id, food, kept])
+      const lines = await collect(A)
+      const ids = (domain: string, key = 'id') => lines.filter(l => l.domain === domain).map(l => (l.row as Record<string, string>)[key])
+      expect(ids('saved_meals')).toContain(kept)
+      expect(ids('saved_meals')).not.toContain(gone)
+      expect(ids('saved_meal_items', 'saved_meal_id')).toContain(kept)
+      expect(ids('saved_meal_items', 'saved_meal_id')).not.toContain(gone)
+      expect(ids('food_items')).toContain(food)
+      // Every saved meal a food log in the export names is in the export too.
+      for (const id of ids('food_logs', 'saved_meal_id').filter(Boolean)) expect(ids('saved_meals')).toContain(id)
+      // Once the log is deleted nothing names it, and it goes.
+      await pool.query(`UPDATE food_logs SET deleted_at = now() WHERE user_id = $1`, [A])
+      expect((await collect(A)).filter(l => l.domain === 'saved_meals').map(l => (l.row as { id: string }).id)).not.toContain(kept)
+    } finally {
+      await pool.query(`DELETE FROM food_logs WHERE user_id = $1`, [A])
+      await pool.query(`DELETE FROM meal_types WHERE user_id = $1`, [A])
+      await cleanFoodAndMeals()
+    }
+  })
+
   it("does not export A's retired food because B's saved meal names it (#3484)", async () => {
     try {
       const food = await mkRetiredFood(A, 'export-retired-named-by-b')
