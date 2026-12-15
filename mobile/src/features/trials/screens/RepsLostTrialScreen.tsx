@@ -128,7 +128,7 @@ function LiftSessions({ lift, gate, today, refreshToken }: { lift: LiftBest; gat
       {sessions.map((session) => {
         const row = sessionRow(session, loadLabel(session.topKg, unit));
         return (
-          <Stack key={session.day + session.topKg} direction="row" justify="space-between" accessible accessibilityLabel={row.spoken}>
+          <Stack key={session.key} direction="row" justify="space-between" accessible accessibilityLabel={row.spoken}>
             <AppText variant="label">{formatDateDisplay(session.day, 'short')}</AppText>
             <AppText variant="caption" style={{ fontVariant: ['tabular-nums'], flexShrink: 1, textAlign: 'right' }}>
               {row.text}

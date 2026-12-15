@@ -28,6 +28,11 @@ export const MIN_COMPARED_SESSIONS = 3;
 export const GROUP_STEP_KG = weightStepFor(['barbell']);
 
 export type RepsLostSession = {
+  /**
+   * A key no other session of the list shares. The history read carries no session id, so it is the day, the top
+   * weight and, when two sessions match on both, their order in the read (#4784).
+   */
+  key: string;
   /** The local day, `yyyy-MM-dd`. */
   day: string;
   /** The session's heaviest weight in kilograms. */
@@ -63,10 +68,16 @@ export function repsLostSessions(entries: readonly HistoryEntry[], today: string
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today) continue;
     const sets = workingSets(entry);
     if (!sets) continue;
-    out.push({ day, topKg: sets.topKg, reps: sets.reps, lost: sets.reps.length >= 2 ? sets.reps[0] - sets.reps[sets.reps.length - 1] : null });
+    out.push({ key: '', day, topKg: sets.topKg, reps: sets.reps, lost: sets.reps.length >= 2 ? sets.reps[0] - sets.reps[sets.reps.length - 1] : null });
   }
   out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-  return out.slice(0, SESSIONS_READ);
+  const seen = new Map<string, number>();
+  return out.slice(0, SESSIONS_READ).map((session) => {
+    const base = `${session.day}:${session.topKg}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return { ...session, key: `${base}:${n}` };
+  });
 }
 
 export type RepsLostSummary = {
