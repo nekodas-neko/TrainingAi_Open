@@ -3,10 +3,12 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { rateLimit } from "@/lib/rate-limit";
+import { logError } from "@/lib/observability/log-error";
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from "@trainingai/shared/date-utils";
 import { toCurrentReadinessScale } from "@trainingai/shared/health/readiness-scale";
 import { readinessModelVersionOf } from "@trainingai/shared/health/readiness-decision-thresholds";
 import { INSIGHT_WINDOW_DAYS } from "@trainingai/shared/health/behaviour-insights";
+import { coverageWindow, type InputCoverageCounts } from "@trainingai/shared/health/input-coverage";
 
 const Query = z.object({
   days: z.coerce.number().int().min(1).max(INSIGHT_WINDOW_DAYS).default(INSIGHT_WINDOW_DAYS),
@@ -27,7 +29,14 @@ export interface BehaviourDay {
 export interface BehaviourDaysResponse {
   /** One row per local day, oldest first, the last being today. */
   days: BehaviourDay[];
+  /** #4766: counts of local days with each input over the 30 days ending yesterday, for Data coverage. Never a
+   *  value. Null when those counts could not be read: the days above still answer, as they did before. */
+  coverage: InputCoverageCounts | null;
 }
+
+// Every answer, errors included, is the user's own and is never stored by a shared cache.
+const NO_STORE = { "Cache-Control": "private, no-store" };
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status, headers: NO_STORE });
 
 /**
  * #4616 — the last N local days of what the Behaviour insights and Self-experiment trials compare that
@@ -36,14 +45,23 @@ export interface BehaviourDaysResponse {
  * from the user's today, so no instant and no `now − N×86400000` decides a boundary.
  */
 export async function GET(request: Request) {
+  try {
+    return await read(request);
+  } catch (err) {
+    logError("[behaviour-days] failed:", err);
+    return fail("Could not read your days", 500);
+  }
+}
+
+async function read(request: Request) {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!userId) return fail("Unauthorized", 401);
   if (!rateLimit(`${userId}:behaviour-days`, 20, 60_000)) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    return fail("Too many requests", 429);
   }
   const parsed = Query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid days" }, { status: 400 });
+  if (!parsed.success) return fail("Invalid days", 400);
 
   const tz = session.user?.timezone ?? DEFAULT_TZ;
   const today = todayInTz(tz);
@@ -52,10 +70,29 @@ export async function GET(request: Request) {
   const repo = await getRepository();
   // #4648: one range read of live doses, whatever state each supplement is in now, so a deleted
   // supplement's past doses still count and no supplement is silently dropped. Bounded by the range.
-  const [checkins, derived, dosesTaken] = await Promise.all([
+  // #4766: the three counts Data coverage shows, over its own 30 days ending yesterday (`coverageWindow`).
+  const span = coverageWindow(today);
+  // A failed coverage read never costs the Behaviour Trials their days: it answers null and is logged.
+  const coverageRead = Promise.all([
+    repo.listDayCheckins(userId, span.from, span.to, "morning"),
+    repo.countRatedSetAndFeltDays(userId, span.from, span.to, tz),
+  ]).then(
+    ([morning, sets]): InputCoverageCounts => ({
+      ...span,
+      morningCheckinDays: new Set(morning.map((c) => c.logDate)).size,
+      ratedSetDays: sets.ratedSetDays,
+      feltDays: sets.feltDays,
+    }),
+    (error: unknown) => {
+      logError("[behaviour-days] coverage counts", error);
+      return null;
+    },
+  );
+  const [checkins, derived, dosesTaken, coverage] = await Promise.all([
     repo.listDayCheckins(userId, from, today, "evening"),
     repo.getOuraDailyDerived(userId, from, today),
     repo.listSupplementDaysTakenInRange(userId, from, today),
+    coverageRead,
   ]);
 
   const checkinByDate = new Map(checkins.map((c) => [c.logDate, c]));
@@ -86,5 +123,5 @@ export async function GET(request: Request) {
       sleepScore: score?.sleepScore ?? null,
     });
   }
-  return NextResponse.json({ days } satisfies BehaviourDaysResponse, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ days, coverage } satisfies BehaviourDaysResponse, { headers: NO_STORE });
 }

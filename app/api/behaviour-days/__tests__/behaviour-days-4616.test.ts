@@ -9,12 +9,13 @@ type Row = Record<string, unknown>
 const listDayCheckins = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const getOuraDailyDerived = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const listSupplementDaysTakenInRange = vi.fn(async (..._a: unknown[]) => [] as Row[])
+const countRatedSetAndFeltDays = vi.fn(async (..._a: unknown[]) => ({ ratedSetDays: 0, feltDays: 0 }))
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: 'Pacific/Auckland' }
 let limited = false
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => !limited }))
 vi.mock('@/lib/data', () => {
-  const repo = async () => ({ listDayCheckins, getOuraDailyDerived, listSupplementDaysTakenInRange })
+  const repo = async () => ({ listDayCheckins, getOuraDailyDerived, listSupplementDaysTakenInRange, countRatedSetAndFeltDays })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
 

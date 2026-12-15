@@ -138,6 +138,12 @@ const CARRIERS: Record<string, Carrier> = {
       "getLatestExerciseEfforts?(userId: string, workoutSessionIds: string[], exerciseNames: string[]): Promise<Map<string, import('@trainingai/shared/ai-periodization/autoregulation').LatestEffortAnswer>>",
     ],
   },
+  'lib/data/postgres/slices/input-coverage.ts': {
+    why: 'counts the local days with a tapped answer for Data coverage (#4766, owner-scoped, deleted rows left out); a count, never the answer, and nothing reads it back',
+    lines: [
+      ".where(and(inRange, eq(s.exerciseLogs.effortSource, 'tapped'), sql`${s.exerciseLogs.effortVsPlan} IS NOT NULL`))",
+    ],
+  },
   'lib/data/postgres/slices/session-read.ts': {
     why: 'selects it, the lift\'s and each set\'s (#4159), for the session read (#3893), read only',
     lines: [
