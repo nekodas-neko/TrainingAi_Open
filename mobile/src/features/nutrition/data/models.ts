@@ -359,6 +359,19 @@ export function isFoodSearch(spec: { path: string; query?: Record<string, string
     (spec.path === '/api/nutrition/food-items' && Object.keys(spec.query ?? {}).length > 0)
   );
 }
+/**
+ * #4791. What a logged food also leaves alone: the saved meal plans, the meal types, the targets
+ * and the dietary restrictions are not changed by adding, editing or removing a food log. They
+ * lived under the `/api/nutrition` prefix and were read again for every one.
+ */
+export function isUnrelatedToLogs(spec: { path: string; query?: Record<string, string> }) {
+  return [
+    '/api/nutrition/meal-plans',
+    '/api/nutrition/meal-types',
+    '/api/nutrition/targets',
+    '/api/nutrition/dietary-restrictions',
+  ].some((path) => spec.path === path || spec.path.startsWith(path + '/'));
+}
 export function totals(
   rows: readonly Pick<Food, 'calories' | 'proteinG' | 'carbsG' | 'fatG'>[],
 ) {

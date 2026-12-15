@@ -685,7 +685,7 @@ export class NutritionStore {
     private uuid: () => string,
     // Told when the server holds a change (or one was dropped). `library` marks a change to the
     // food library itself, which food searches must see; a logged food leaves them alone.
-    private changed: (change?: { library?: boolean }) => void = () => {},
+    private changed: (change?: { library?: boolean; logsOnly?: boolean }) => void = () => {},
     private now = Date.now,
   ) {
     this.persistence = new NutritionPersistence(storage, () => this.oldestKept());
@@ -1883,7 +1883,10 @@ export class NutritionStore {
           ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
         };
       });
-      this.changed({ library: confirmed.some((op) => op.domain === 'food_items') });
+      this.changed({
+        library: confirmed.some((op) => op.domain === 'food_items'),
+        logsOnly: confirmed.every((op) => op.domain === 'food_logs'),
+      });
     }
     for (const { op, error } of unconfirmed) {
       if (!(await this.refuse('operations', op, error))) {
@@ -2060,7 +2063,7 @@ export class NutritionStore {
         ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
       };
     });
-    this.changed({ library: op.domain === 'food_items' });
+    this.changed({ library: op.domain === 'food_items', logsOnly: op.domain === 'food_logs' });
   }
   // One queued request, then its read-back. 'deferred' leaves it for a later sync this flush.
   private async request(
@@ -2209,7 +2212,8 @@ export class NutritionStore {
           : {}),
       };
     });
-    this.changed();
+    // A meal's skip mark (the un-skip a logged food queues) is a day-level answer, like a log.
+    this.changed({ logsOnly: op.kind === 'meal-status' });
     return 'done';
   }
   // #4341: the view is rebuilt from scratch (every food flattened, each queued change parsed), and
