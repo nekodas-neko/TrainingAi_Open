@@ -691,6 +691,37 @@ export async function eatingWindowDays(
 }
 
 /**
+ * #4782. For `from`..`to`, one row per food item the user logged: its identity fields, its fibre, the summed
+ * quantity multiplier and the count of its live logs, and the number of days with a live log. Live logs of this
+ * user only, in one grouped query; the caller merges look-alike items (`foodSources`) and nothing per log leaves.
+ */
+export async function foodItemTotals(
+  db: Db, userId: string, from: string, to: string,
+): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }> {
+  const res = await db.execute(sql`
+    SELECT i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g, i.fiber_g,
+           sum(f.quantity_multiplier) AS quantity, count(*)::int AS logs
+    FROM food_logs f
+    JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY i.id`)
+  const dayRes = await db.execute(sql`
+    SELECT count(DISTINCT f.date)::int AS days
+    FROM food_logs f
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}`)
+  type Row = { name: string; brand: string | null; serving_size_g: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number | null; quantity: number | string; logs: number }
+  return {
+    days: Number((dayRes.rows[0] as { days: number } | undefined)?.days ?? 0),
+    items: (res.rows as Row[]).map(r => ({
+      name: r.name, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+      proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+      fiberG: r.fiber_g === null ? null : Number(r.fiber_g),
+      quantity: Number(r.quantity), logs: Number(r.logs),
+    })),
+  }
+}
+
+/**
  * Resolve when the food was eaten, for a log the caller is about to write (Q-413).
  *
  * **This is the single place both server write paths pass through** — the web route and the offline

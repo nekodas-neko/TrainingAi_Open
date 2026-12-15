@@ -245,6 +245,24 @@ export const TRIALS = [
     sentence: 'First-half against second-half pace across your last 20 runs, with elevation gain.',
     screen: 'more-trial-run-pacing',
   },
+  {
+    id: 'reps-lost',
+    name: 'Reps lost across sets',
+    sentence: 'How many reps you lose from the first to the last set at your top weight, for one main lift.',
+    screen: 'more-trial-reps-lost',
+  },
+  {
+    id: 'big-three-dots',
+    name: 'Big-three total and DOTS',
+    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS points over a year.',
+    screen: 'more-trial-big-three-dots',
+  },
+  {
+    id: 'food-sources',
+    name: 'Where your protein comes from',
+    sentence: 'The ten foods that gave the most protein, and then fibre, over 30 days, with their shares.',
+    screen: 'more-trial-food-sources',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
