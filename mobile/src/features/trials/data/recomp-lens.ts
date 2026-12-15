@@ -96,4 +96,4 @@ export function recomp(rows: readonly Row[], today: string): Window[] {
 
 export const RECOMP_EMPTY = 'No weight, waist or scale readings in the last 12 weeks, so there is nothing to compare yet.';
 export const RECOMP_NOTE =
-  'The change is the first reading in the window to the last. Fat-free mass and skeletal muscle are the figures your scale stored, so they appear only when you have weighed in on it. A figure with fewer than two readings in a window is not shown. This compares readings; it does not say what caused them.';
+  'The change is the first reading in the window to the last. Fat-free mass and skeletal muscle are the figures your scale stored, so they appear only when you have weighed in on it. A figure with fewer than two readings in a window says "not enough readings" instead of a change. This compares readings; it does not say what caused them.';
