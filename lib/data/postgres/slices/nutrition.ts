@@ -857,8 +857,8 @@ export async function foodLogRefsValid(
   // present-and-not-yours is a rejection, not a silent null.
   if (savedMealId != null) {
     const [sm] = await db.select({ id: s.savedMeals.id }).from(s.savedMeals)
-      // No `deletedAt` filter: `saved_meals` has no such column — a saved meal is hard-deleted, which
-      // is exactly why the FK is ON DELETE SET NULL rather than RESTRICT.
+      // No `deletedAt` filter on purpose (#4312): a log queued on a phone that has not synced the
+      // delete still names a tombstoned meal, and is valid — the log keeps its link to it.
       .where(and(eq(s.savedMeals.id, savedMealId), eq(s.savedMeals.userId, userId))).limit(1)
     if (!sm) return false
   }
