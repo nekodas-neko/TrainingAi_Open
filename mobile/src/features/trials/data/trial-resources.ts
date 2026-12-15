@@ -122,6 +122,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'run-pacing': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
   'route-repeats': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The year of body rows is shared; the lifting sessions are held in memory only.
+  'weigh-in-rhythm': yearRows,
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

@@ -269,6 +269,12 @@ export const TRIALS = [
     sentence: 'Runs you repeat over the same route, grouped, with each run’s pace and average heart rate.',
     screen: 'more-trial-route-repeats',
   },
+  {
+    id: 'weigh-in-rhythm',
+    name: 'Weigh-in rhythm',
+    sentence: 'Each weigh-in against your week, by weekday and after lifting days, plus the day-to-day swing.',
+    screen: 'more-trial-weigh-in-rhythm',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
