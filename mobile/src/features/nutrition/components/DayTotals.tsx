@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import type { BodyBatteryLabel } from "@trainingai/shared/health/body-battery-band";
 import { useTheme } from "../../../shared/theme/ThemeProvider";
@@ -16,7 +17,7 @@ import { useRecordedIntake } from "../data/useRecordedIntake";
  * counted as estimated, #2949), so the sheet agrees with the energy ring. The budget is the energy
  * balance's own (never the typed goal), and with none the card says kcal only.
  */
-export function DayTotals({
+function DayTotalsImpl({
   date,
   battery,
 }: {
@@ -118,3 +119,5 @@ export function DayTotals({
     </Stack>
   );
 }
+
+export const DayTotals = memo(DayTotalsImpl);

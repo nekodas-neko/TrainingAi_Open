@@ -1,7 +1,7 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { useRecordedIntake } from '../data/useRecordedIntake';
 import { balanceZone, barProgress } from '@trainingai/shared/nutrition/calorie-balance';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bandColor } from '../../../shared/theme/tokens';
 import {
@@ -27,7 +27,7 @@ import { balanceProvenance, budgetLine, earnedChipText } from '../data/budget-li
 import { useFoodLogPending, useNutritionBase, useNutritionView } from '../data/NutritionProvider';
 import { macroShares } from '@trainingai/shared/nutrition/macro-energy';
 import { nutritionEnergyModel, remainingText } from '../data/energy-model';
-export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: () => void }) {
+function NutritionEnergyCardImpl({ date, onGoals }: { date: string; onGoals: () => void }) {
   const view = useNutritionView(date);
   const { today } = useNutritionBase();
   const pending = useFoodLogPending(date);
@@ -261,3 +261,5 @@ function CalorieProgress({ intake, budget }: { intake: number | null; budget: nu
     />
   );
 }
+
+export const NutritionEnergyCard = memo(NutritionEnergyCardImpl);

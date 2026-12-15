@@ -50,6 +50,6 @@ test('one logged food: every change reaches the phone first, and no publish is a
   assert.equal(sameAsLast, 0, 'no publish left the state as it was');
   // Measured on main for this fixture: 14 publishes (10 once meal statuses are loaded); 13 with the no-op skipped.
   console.log(`publishes for one logged food: ${publishes}`);
-  assert.ok(publishes <= 13, `${publishes} publishes`);
+  assert.equal(publishes, 13, `${publishes} publishes`);
   t.store.cancel();
 });

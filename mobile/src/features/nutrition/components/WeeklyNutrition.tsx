@@ -1,7 +1,7 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppText,
@@ -23,7 +23,7 @@ import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { loggedAverage, weekWithToday } from '../data/weekly-today';
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : Math.round(value * 100) + '%';
-export function WeeklyNutrition({
+function WeeklyNutritionImpl({
   onDay,
   calorieTarget,
 }: {
@@ -168,3 +168,5 @@ export function WeeklyNutrition({
     </>
   );
 }
+
+export const WeeklyNutrition = memo(WeeklyNutritionImpl);

@@ -1,6 +1,6 @@
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { calibrationProgress, markedDayNote } from '@trainingai/shared/nutrition/calibration-progress';
-import { useRef, useState } from 'react';
+import { useRef, useState, memo } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { AppButton, AppText, Card, Icon, Skeleton, Stack } from '../../../shared/ui';
@@ -20,7 +20,7 @@ function markedAt(checkin: unknown): string | null | undefined {
   return typeof value === 'string' ? value : value == null ? null : undefined;
 }
 
-export function FoodLoggingComplete({
+function FoodLoggingCompleteImpl({
   date,
   isToday,
   daysLogged,
@@ -140,3 +140,5 @@ export function FoodLoggingComplete({
     </Card>
   );
 }
+
+export const FoodLoggingComplete = memo(FoodLoggingCompleteImpl);

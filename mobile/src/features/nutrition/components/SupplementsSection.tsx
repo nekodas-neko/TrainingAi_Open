@@ -1,7 +1,7 @@
 import { definitionDose, hasFreeTextBesideAmount } from '@trainingai/shared/nutrition/definition-dose';
 import { supplementSubtitle } from '@trainingai/shared/nutrition/supplement-subtitle';
 import { randomUUID } from 'expo-crypto';
-import { useRef, useState } from 'react';
+import { useRef, useState, memo } from 'react';
 import { Switch, View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { z } from 'zod';
@@ -65,7 +65,7 @@ const blank = {
   reminderEnabled: false,
   reminderTime: '08:00',
 };
-export function SupplementsSection({ date }: { date: string }) {
+function SupplementsSectionImpl({ date }: { date: string }) {
   const view = useNutritionView(date);
   const { store } = useNutritionBase();
   const syncing = useNutritionSelector((state) => state.syncing);
@@ -601,3 +601,5 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
     </Sheet>
   );
 }
+
+export const SupplementsSection = memo(SupplementsSectionImpl);
