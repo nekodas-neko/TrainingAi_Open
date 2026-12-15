@@ -91,6 +91,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'last-meal': () => [],
   // The lifting sessions are held in memory only; the 56-night read is the one Weekday versus weekend and the other night Trials read, so it goes with the last of them.
   // The records list is the app's own; the lifting sessions and the 91 days of HRV nights are held in memory only. The 56 counted days and the 56 nights are shared with Weekday versus weekend and the other trials that read them, so each goes with the last of them.
+  // The sessions with their food totals are held in memory only; the 56 counted days are shared with Weekday versus weekend and the other trials that read them, so they go with the last of them.
+  'meals-around-training': () => [countedDaysView()],
   'before-records': () => [countedDaysView(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
   'late-sessions': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
   // The 90 days of runs are the saved view Race times reads under the same key: it goes with the last of the two.
