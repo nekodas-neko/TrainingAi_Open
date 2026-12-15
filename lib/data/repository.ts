@@ -1516,6 +1516,8 @@ export interface WorkoutRepository {
   listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string): Promise<import('@trainingai/shared/types/supplement').SupplementLogReadbackRow[]>
   /** #4648: each supplement-day with a live dose in [from, to], whatever state the supplement is in now. */
   listSupplementDaysTakenInRange(userId: string, from: string, to: string): Promise<Array<{ supplementId: string; logDate: string }>>
+  /** #4766: local days in [from, to] with a rated set / a tapped answer, as counts. Owner-scoped, deleted rows left out. */
+  countRatedSetAndFeltDays(userId: string, from: string, to: string, tz: string): Promise<{ ratedSetDays: number; feltDays: number }>
   /** RV-45: false when nothing matched. */
   unlogSupplement(supplementId: string, userId: string, date: string): Promise<boolean>
   /** TN-46: administered doses of VIAL-DOSED supplements in [from, to]. The dose is the log's own
