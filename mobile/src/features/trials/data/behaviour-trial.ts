@@ -68,6 +68,17 @@ export const behaviourDaysSpec = {
         })
         .passthrough(),
     ),
+    /** #4766: counts of local days, for Data coverage. A server that does not send it, or sends it malformed, gives null. */
+    coverage: z
+      .object({
+        from: z.string(),
+        to: z.string(),
+        morningCheckinDays: z.number().int().min(0),
+        ratedSetDays: z.number().int().min(0),
+        feltDays: z.number().int().min(0),
+      })
+      .nullish()
+      .catch(null),
   }),
 };
 export type BehaviourDayRow = z.infer<typeof behaviourDaysSpec.schema>['days'][number];
