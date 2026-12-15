@@ -36,7 +36,7 @@ const weights = (offsets: number[], start: number, perDay: number) =>
 
 test('the trial is registered, reads two views, and forgets both when turned off', () => {
   assert.equal(trialById('weekly-reality-check')?.screen, 'more-trial-weekly-reality-check');
-  assert.deepEqual(countedDaysSpec(TODAY).query, { days: '14' });
+  assert.deepEqual(countedDaysSpec(TODAY).query, { days: '56' }, 'the shared read; the trial uses the last 14 days of it');
   assert.equal(countedDaysSpec(TODAY).partition, TODAY, 'one saved copy per local day');
   const paths = TRIAL_VIEWS['weekly-reality-check']().map((view) => view.path);
   assert.deepEqual(paths, ['/api/body-metadata', '/api/nutrition/counted-days']);

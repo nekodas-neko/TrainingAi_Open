@@ -11,7 +11,8 @@ import { FLOOR_NOTE, HOW_DIFFERENT, dayLines, trainingDays, trainingLiftsSpec } 
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { WEEK_NIGHTS_QUERY, weekCountedDaysSpec } from '../data/weekday-weekend';
+import { liftsWithin } from '../data/shared-reads';
+import { WEEK_NIGHTS_QUERY, WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
 
 /**
@@ -32,7 +33,7 @@ export function TrainingDaysTrialScreen({ onBack }: { onBack: () => void }) {
   const rows = body.data?.measuredOverview;
   const result =
     lifts.data && runs.data && counted.data && rows && sleep.data
-      ? trainingDays(today, lifts.data.sessions, runs.data.activityLogs, counted.data, rows, sleep.data)
+      ? trainingDays(today, liftsWithin(lifts.data.sessions, today, WINDOW_DAYS), runs.data.activityLogs, counted.data, rows, sleep.data)
       : null;
   const reads = [lifts, runs, counted, body, sleep];
   const busy = reads.some((r) => r.loading);

@@ -42,6 +42,12 @@ test('the one trial hook reads through the gate, and every trial screen uses it'
   assert.ok(screens.length >= 3, 'the trial screens are found');
   for (const name of screens) {
     const source = read(`screens/${name}`);
+    // Protein by meal reads the nutrition store the phone holds (#4792): no request, so no gate on a read.
+    if (name === 'ProteinByMealTrialScreen.tsx') {
+      assert.match(source, /useProteinReads\(/);
+      assert.doesNotMatch(source, /useTrialResource|useWorkoutResource\b/);
+      continue;
+    }
     assert.match(source, /useTrialResource\(/, `${name} reads through useTrialResource`);
     assert.doesNotMatch(source, /useWorkoutResource\b|usePassiveResource|trialMayRead/, `${name} has no read of its own`);
   }
@@ -134,6 +140,7 @@ test('a view two trials share stays while either is on, and goes with the last o
 
 test('every trial screen passes its own gate, and every trial is remounted for a new account (#4617 review)', () => {
   for (const name of screens) {
+    if (name === 'ProteinByMealTrialScreen.tsx') continue; // reads the phone's own store, no request to gate
     const source = read(`screens/${name}`);
     const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
@@ -168,12 +175,12 @@ test('the tape trial says how far back it reads', () => {
   assert.doesNotMatch(source, /12 months/);
 });
 
-test('the plate loader, sleep regularity and protein trials read through the gate, and turning protein off forgets its saved reads', async (t) => {
+test('the plate loader, sleep regularity and protein trials read through the gate, and turning protein off forgets the saved reads an earlier version left', async (t) => {
   for (const name of ['PlateLoaderTrialScreen.tsx', 'SleepRegularityTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
     assert.ok(screens.includes(name), `${name} is a trial screen the checks above cover`);
   }
-  // The protein screen's seven day reads each pass the gate.
-  assert.equal([...read('screens/ProteinByMealTrialScreen.tsx').matchAll(/useTrialResource\(foodLogsSpec/g)].length, 7);
+  // The protein screen reads the phone's nutrition store, not seven requests (#4792).
+  assert.equal([...read('screens/ProteinByMealTrialScreen.tsx').matchAll(/foodLogsSpec/g)].length, 0);
   assert.deepEqual(TRIAL_VIEWS['plate-loader'](), []);
   assert.deepEqual(TRIAL_VIEWS['sleep-regularity'](), []);
   const db = sqliteFixture();

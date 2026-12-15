@@ -3,7 +3,7 @@ import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { minutesFromNoon } from '@trainingai/shared/health/sleep-consistency';
 import { mean } from '@trainingai/shared/stats';
-import { z } from 'zod';
+import { countedReadSpec, type CountedRow } from './shared-reads';
 import { durationText } from './sleep-debt';
 
 /**
@@ -22,25 +22,9 @@ export const MIN_DAYS = 4;
 /** The 56 days ending yesterday, today left out (it is still being lived). */
 export const windowRange = (today: string) => ({ from: shiftDateStr(today, -WINDOW_DAYS), to: shiftDateStr(today, -1) });
 
-/** `/api/nutrition/counted-days` over the whole window (the route answers up to 56 days, #4734). */
-export const weekCountedDaysSpec = (today: string) => ({
-  path: '/api/nutrition/counted-days',
-  query: { days: String(WINDOW_DAYS) },
-  partition: today,
-  ttl: 300_000,
-  schema: z.array(
-    z
-      .object({
-        date: z.string(),
-        isToday: z.boolean(),
-        calories: z.number().finite().nullable(),
-        proteinG: z.number().finite().nullable(),
-        foodLoggingComplete: z.boolean(),
-      })
-      .passthrough(),
-  ),
-});
-export type WeekCountedDay = z.infer<ReturnType<typeof weekCountedDaysSpec>['schema']>[number];
+/** The shared counted-days read (56 days, the route's limit), which every counted-days Trial slices its own window from. */
+export const weekCountedDaysSpec = countedReadSpec;
+export type WeekCountedDay = CountedRow;
 
 /** The nights read 56 days back (the route's default is 30). Kept under a key of its own, which the trial forgets when it is off. */
 export const WEEK_NIGHTS_QUERY = { days: String(WINDOW_DAYS) } as const;

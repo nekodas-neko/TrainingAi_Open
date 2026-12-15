@@ -8,7 +8,7 @@ import { nutritionTargetsSpec } from './streaks-trial';
 import { raceRunsSpec } from './race-trial';
 import { bestEffortRunsSpec } from './best-efforts';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
-import { countedDaysSpec } from './reality-check';
+import { countedDaysView } from './shared-reads';
 import { reactionsSpec, unseenSpec } from './friend-reactions';
 import { challengeViews } from './friend-challenges';
 
@@ -45,7 +45,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'plate-loader': () => [],
   // The sleep nights are read by Your month and Health as well.
   'sleep-regularity': () => [],
-  // The seven days of food logs and the meal list, as this trial's own saved views (Nutrition keeps its own copy elsewhere).
+  // The trial now reads the nutrition store the phone holds; these are the saved copies an earlier version made, cleared when it is switched off.
   'protein-by-meal': () => [
     { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true },
     { path: coreSpecs.mealTypes.path },
@@ -54,8 +54,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
   // Ninety days of activity logs, under a key of its own: the app's 30-day copy is Health's and stays.
   'race-times': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The 14 counted days are this trial's alone (one saved copy per local day); the year of body rows is shared.
-  'weekly-reality-check': () => [...yearRows(), { path: countedDaysSpec('1970-01-01').path, query: countedDaysSpec('1970-01-01').query }],
+  // The counted days (the one 56-day read, one saved copy per local day) and the year of body rows are shared with the trials that read them.
+  'weekly-reality-check': () => [...yearRows(), countedDaysView()],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
@@ -77,7 +77,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 56-day counted days and the 56-night read are this trial's alone (their own queries); the year of body rows is shared.
   'weekday-weekend': () => [
     ...yearRows(),
-    { path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' },
+    countedDaysView(),
     { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
   ],
   // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
@@ -104,18 +104,18 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'data-coverage': () => [
     ...yearRows(),
     behaviourDaysView(),
-    { path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' },
+    countedDaysView(),
     { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
   ],
   'training-days': () => [
     ...yearRows(),
-    { path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' },
+    countedDaysView(),
     { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
     { path: raceRunsSpec.path, query: raceRunsSpec.query },
   ],
   // The 56 counted days are shared with Weekday versus weekend and the other trials that read them; the stored meal times and the
   // lifting days are held in memory only, so the counted days go with the last trial that reads them.
-  'eating-window': () => [{ path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' }],
+  'eating-window': () => [countedDaysView()],
   // The rolled-up sessions are held in memory only, so a trial turned off has no saved copy to forget.
   'session-time': () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.

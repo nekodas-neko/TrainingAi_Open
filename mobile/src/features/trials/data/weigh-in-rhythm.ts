@@ -26,8 +26,8 @@ export const MIN_WEEK_WEIGHINS = 3;
 /** Enough days of lifting sessions to cover the window and the day before its first day. */
 export const RHYTHM_LIFT_DAYS = 70;
 
-/** The lifting sessions, held in memory only (the route's read, asked for the window's length). */
-export const rhythmLiftsSpec = { ...liftingSessionsSpec, query: { days: String(RHYTHM_LIFT_DAYS) } };
+/** The lifting sessions: the shared read (180 days, held in memory only); the trial cuts its own window from it. */
+export const rhythmLiftsSpec = liftingSessionsSpec;
 
 export const WEEKDAYS = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'] as const;
 export type Weekday = (typeof WEEKDAYS)[number];

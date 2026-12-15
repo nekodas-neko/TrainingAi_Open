@@ -110,7 +110,7 @@ export function FriendsMilestonesTrialScreen({ onBack }: { onBack: () => void })
                 ))}
               </Card>
               <AppText variant="caption" tone="muted">
-                The nearest of lifetime workouts or lifetime weight lifted, whichever is closer to its next round number, with the person closest first. These are the totals your friends already see on their leaderboard. A milestone shows as passed from the first time this phone sees the new total.
+                Each person shows whichever of lifetime workouts or lifetime weight lifted is closer to its next round number. The list is ranked by how much of the stretch to that number is still left, so the person closest to theirs is first. These are the totals your friends already see on their leaderboard. A milestone shows as passed from the first time this phone sees the new total.
               </AppText>
             </>
           )}

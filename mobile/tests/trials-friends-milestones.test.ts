@@ -66,7 +66,7 @@ test('the words: "4 workouts to 250", "1.2 t to 500 t", one workout, and the big
   assert.equal(awayText(progressFor('sessions', 249)), '1 workout to 250');
   assert.equal(awayText(progressFor('volume', 498_800)), '1.2 t to 500 t');
   assert.equal(awayText(progressFor('volume', 499_900)), '100 kg to 500 t');
-  assert.equal(awayText(progressFor('volume', 1_000_000)), '500.0 t to 1,500 t');
+  assert.equal(awayText(progressFor('volume', 1_000_000)), '500 t to 1,500 t');
 });
 
 test('a full list is sorted by who is closest, you are named "You", and each row speaks both figures', () => {
@@ -82,7 +82,7 @@ test('a full list is sorted by who is closest, you are named "You", and each row
   assert.equal(rows[2].name, 'You');
   assert.equal(
     milestoneSpoken(rows[1]),
-    'Sam Test. Lifetime workouts: 4 workouts to 250. Lifetime weight lifted: 90.0 t to 100 t.',
+    'Sam Test. Lifetime workouts: 4 workouts to 250. Lifetime weight lifted: 90 t to 100 t.',
   );
 });
 
@@ -177,4 +177,16 @@ test('totals last seen more than a week ago record no pass: it cannot be dated (
   const six = { totals: { a: { sessions: 240, kg: 0 } }, passed: [], day: '2026-12-06' };
   assert.equal(advanceSeen(six, [entry('a', 'Sam Test', 250, 0)], '2026-12-12').passed.length, 1, 'six days still counts');
   assert.deepEqual(advanceSeen({ totals: { a: { sessions: 240, kg: 0 } }, passed: [] }, [entry('a', 'Sam Test', 250, 0)], '2026-12-12').passed, [], 'no day kept: no pass');
+});
+
+test('a whole gap drops its decimal, a part gap keeps it (#4799)', () => {
+  assert.equal(awayText(progressFor('volume', 0)), '100 t to 100 t');
+  assert.equal(awayText(progressFor('volume', 100_000)), '150 t to 250 t');
+  assert.equal(awayText(progressFor('volume', 100_050)), '149.9 t to 250 t');
+  assert.equal(awayText(progressFor('volume', 498_800)), '1.2 t to 500 t');
+});
+
+test('the caption says the list is ranked by how much of the stretch is left (#4799)', () => {
+  const source = readFileSync(new URL('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(source, /ranked by how much of the stretch to that number is still left/);
 });

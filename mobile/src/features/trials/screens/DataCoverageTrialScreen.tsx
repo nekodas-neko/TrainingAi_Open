@@ -10,7 +10,8 @@ import { trainingLiftsSpec } from '../data/training-days';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { WEEK_NIGHTS_QUERY, weekCountedDaysSpec } from '../data/weekday-weekend';
+import { liftsWithin } from '../data/shared-reads';
+import { WEEK_NIGHTS_QUERY, WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
 
 /**
@@ -32,7 +33,7 @@ export function DataCoverageTrialScreen({ onBack }: { onBack: () => void }) {
   // Every count needs its read: one that failed is a failed screen, never a count of fewer sources.
   const result =
     counted.data && rows && sleep.data && checkins.data && lifts.data
-      ? coverage(today, { counted: counted.data, body: rows, nights: sleep.data, checkins: checkins.data.days, lifts: lifts.data.sessions, server: checkins.data.coverage })
+      ? coverage(today, { counted: counted.data, body: rows, nights: sleep.data, checkins: checkins.data.days, lifts: liftsWithin(lifts.data.sessions, today, WINDOW_DAYS), server: checkins.data.coverage })
       : null;
   const busy = reads.some((r) => r.loading);
   const refreshing = reads.some((r) => r.refreshing);

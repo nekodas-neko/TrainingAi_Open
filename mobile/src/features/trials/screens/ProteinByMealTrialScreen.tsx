@@ -14,7 +14,6 @@ import {
   TextField,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   PROTEIN_THRESHOLD_MAX,
@@ -29,11 +28,11 @@ import {
 import { trialView } from '../data/trial-state';
 import { useProteinThreshold } from '../data/useProteinThreshold';
 import { useTrialGate } from '../data/useTrials';
-import { useTrialResource } from '../data/useTrialResource';
+import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
 
 /**
- * Trial: protein per meal, today and over the last seven days, from the food logs the app already reads,
+ * Trial: protein per meal, today and over the last seven days, from the food logs the phone already holds,
  * with a threshold the person sets and how many meals reached it. There is no default threshold, and
  * nothing here advises on one.
  */
@@ -45,44 +44,17 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
   const threshold = useProteinThreshold();
   const [draft, setDraft] = useState('');
   const dates = weekDates(today);
-  const meals = useTrialResource(coreSpecs.mealTypes, gate);
-  // One read per day of the week; a fixed seven, so the hooks never change in number.
-  const d0 = useTrialResource(foodLogsSpec(dates[0]), gate);
-  const d1 = useTrialResource(foodLogsSpec(dates[1]), gate);
-  const d2 = useTrialResource(foodLogsSpec(dates[2]), gate);
-  const d3 = useTrialResource(foodLogsSpec(dates[3]), gate);
-  const d4 = useTrialResource(foodLogsSpec(dates[4]), gate);
-  const d5 = useTrialResource(foodLogsSpec(dates[5]), gate);
-  const d6 = useTrialResource(foodLogsSpec(dates[6]), gate);
-  const reads = [d0, d1, d2, d3, d4, d5, d6];
-  const view = meals.data
-    ? proteinView(
-        meals.data,
-        reads.map((read, i) => ({ date: dates[i], logs: read.data ?? null })),
-        today,
-        threshold.grams,
-      )
-    : null;
-  const busy = meals.loading || reads.some((read) => read.loading);
-  const todayRead = d6;
+  // The meal types and the seven days come from the nutrition store the phone already holds: no request.
+  const { mealTypes, days, refresh, loading } = useProteinReads(dates, gate);
+  const view = mealTypes ? proteinView(mealTypes, days, today, threshold.grams) : null;
+  const todayLogs = days[days.length - 1].logs;
   const shown = trialView({
     gate,
     // The meal list and at least one day are enough to show; a day that failed is named on its card.
-    hasData: !!view && reads.some((read) => !!read.data),
-    loading: busy,
+    hasData: !!view && days.some((day) => !!day.logs),
+    loading,
     empty: !!view && view.missingDays === 0 && view.today.length === 0 && view.week.length === 0,
   });
-  const refresh = () => {
-    meals.refresh();
-    reads.forEach((read) => read.refresh());
-  };
-  // Retries only what did not load: the meal list, and the days with no copy.
-  const retryMissing = () => {
-    if (!meals.data) meals.refresh();
-    reads.forEach((read) => {
-      if (!read.data) read.refresh();
-    });
-  };
   const bars = (rows: SlotRow[]) =>
     rows.map((row) => ({
       label: row.name,
@@ -117,14 +89,14 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
         gate === 'on' ? (
           <StatusIndicator
             label="Protein by meal"
-            busy={busy}
-            error={view ? (meals.error ?? reads.find((read) => read.error)?.error ?? null) : null}
+            busy={false}
+            error={null}
             onRetry={refresh}
           />
         ) : undefined
       }
     >
-      <TabPanel refreshing={meals.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
+      <TabPanel refreshing={false} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -138,7 +110,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
               title="Couldn’t load your meals"
               message="Check your connection and try again."
               action="Retry"
-              loading={meals.refreshing}
+              loading={false}
               onAction={refresh}
             />
           ) : (
@@ -174,10 +146,10 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                 <>
                   <Card>
                     <AppText variant="heading">Today</AppText>
-                    {!todayRead.data ? (
+                    {!todayLogs ? (
                       <>
-                        <AppText tone="muted">{busy ? 'Reading today…' : 'Today could not be read.'}</AppText>
-                        {!busy && <AppButton title="Retry" variant="surface" onPress={() => todayRead.refresh()} />}
+                        <AppText tone="muted">Today could not be read.</AppText>
+                        <AppButton title="Retry" variant="surface" onPress={refresh} />
                       </>
                     ) : view.today.length === 0 ? (
                       <AppText tone="muted">Nothing logged today yet.</AppText>
@@ -215,12 +187,12 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                     {reachedText(view.weekReached, threshold.grams) && (
                       <AppText variant="label">{reachedText(view.weekReached, threshold.grams)} this week</AppText>
                     )}
-                    {view.missingDays > 0 && !busy && (
+                    {view.missingDays > 0 && (
                       <>
                         <AppText variant="caption" tone="muted">
                           {view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.
                         </AppText>
-                        <AppButton title="Retry" variant="surface" onPress={retryMissing} />
+                        <AppButton title="Retry" variant="surface" onPress={refresh} />
                       </>
                     )}
                   </Card>

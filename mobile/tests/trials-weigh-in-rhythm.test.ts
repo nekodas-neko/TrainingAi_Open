@@ -120,7 +120,7 @@ test('the sign is in the words, and zero reads as no difference', () => {
 
 test('it reads the year of body rows and the lifting sessions, the second held in memory only', () => {
   assert.equal(rhythmLiftsSpec.path, '/api/trials/lifting-sessions');
-  assert.equal(rhythmLiftsSpec.query.days, '70');
+  assert.equal(rhythmLiftsSpec.query.days, '180', 'the shared read; the trial cuts 70 days from it');
   assert.equal(rhythmLiftsSpec.cache(), false);
 });
 
