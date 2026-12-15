@@ -143,6 +143,8 @@ export type FailedItem = {
   unreadable?: boolean;
   // A kept recording left open too long to resume (#4745): Sync health also offers Save.
   saveable?: boolean;
+  // That recording was saved and only its leftover copy is listed (#4745): Discard words it so.
+  copyOfSaved?: boolean;
 };
 export function failedItem(
   list: string,

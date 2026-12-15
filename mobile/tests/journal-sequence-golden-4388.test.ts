@@ -41,8 +41,13 @@ test('a recorded sequence stores, uploads and queues the same bytes as before', 
   await store.resume(id);
   assert.equal(await store.finish(id), true);
   await store.sync();
+  // #4745: the journal now saves an empty `removed` list. It is the only difference, so it is
+  // checked and taken out, and the digest stays the one recorded from `main`.
+  const saved = JSON.parse(values.get('workout-journal.v1')!);
+  assert.deepEqual(saved.removed, []);
+  delete saved.removed;
   const record = JSON.stringify({
-    stored: values.get('workout-journal.v1'),
+    stored: JSON.stringify(saved),
     posts: f.requests,
   });
   const digest = createHash('sha256').update(record).digest('hex');

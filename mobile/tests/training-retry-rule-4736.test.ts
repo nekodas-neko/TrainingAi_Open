@@ -320,3 +320,29 @@ test('Retry of an older active program save never makes it active over a newer c
   assert.equal(f.programs.get(serverA)?.isActive, false, 'A is not active again');
   assert.equal(f.programs.get(serverB)?.isActive, true, 'B is still the active program');
 });
+
+test('a refresh shows a set-aside active save as inactive while the server has an active program; Retry still makes it active (#4745)', async () => {
+  const f = rig();
+  await f.store.initialize();
+  const sessions = [
+    { id: id(50), name: 'Upper', position: 0, exercises: [{ id: id(51), exerciseName: 'Bench press', position: 0 }] },
+  ];
+  const a = await f.store.saveProgram({ name: 'Refused plan A', isActive: true, phaseMode: 'manual', sessions });
+  await setAside(f.store, f.state);
+  const older = f.store.failed()[0].id;
+  // Another device made a different program active; no newer save was made here.
+  const localA = f.store.getSnapshot().programs!.find((program) => program.id === a)!;
+  const other = { ...localA, id: id(70), name: 'Plan C', isActive: true };
+  f.programs.set(id(70), other);
+  await f.store.mergeRemote(
+    programSpec.path,
+    { programs: [other] },
+    f.store.revision(programSpec.path),
+  );
+  const active = () => f.store.getSnapshot().programs?.filter((program) => program.isActive) ?? [];
+  assert.deepEqual(active().map((program) => program.id), [id(70)], 'only the server\'s program shows Active');
+  f.state.allowRefused = true;
+  await f.store.retryRejected(older);
+  await f.store.sync();
+  assert.equal(f.programs.get(f.store.resolveProgramId(a))?.isActive, true, 'Retry makes A active as asked');
+});

@@ -170,6 +170,7 @@ const setAsideWorkoutSchema = z.object({
   record: z.unknown().optional(),
 });
 export type SetAsideWorkout = z.infer<typeof setAsideWorkoutSchema>;
+const removedWorkoutSchema = z.object({ id: z.string(), at: z.number() });
 const journalSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -177,6 +178,9 @@ const journalSchema = z.object({
   workouts: z.array(workoutSchema),
   preferences: workoutPreferencesSchema.default(defaultWorkoutPreferences),
   setAside: z.array(setAsideWorkoutSchema).default([]),
+  // #4745: ids of workouts the person discarded (then pruned) or deleted from history, so a kept
+  // copy restored later does not bring one back. Additive: a journal saved without it opens empty.
+  removed: z.array(removedWorkoutSchema).default([]),
   // #4736: Sync health notices about uploads (an older write replaced, a newer server copy kept),
   // never a value; kept until seen. Not `syncError`: nothing failed. Absent until there is one, so a
   // journal with nothing to say is saved byte for byte as before.
@@ -193,6 +197,19 @@ const savedJournalSchema = journalSchema.extend({ workouts: z.array(z.unknown())
  */
 export const UPLOADED_WORKOUT_RETENTION_MS = 14 * 86_400_000;
 export const DISCARDED_WORKOUT_RETENTION_MS = 86_400_000;
+/** #4745. How long the id of a removed workout is remembered; a kept copy older than this is not one the person would still be waiting on. */
+export const REMOVED_WORKOUT_RETENTION_MS = 60 * 86_400_000;
+
+/** The removed list with `ids` added at `now`; entries past their retention are dropped on the way. */
+export function withRemoved(
+  removed: WorkoutJournal['removed'],
+  ids: string[],
+  now: number,
+): WorkoutJournal['removed'] {
+  const fresh = removed.filter((entry) => now - entry.at < REMOVED_WORKOUT_RETENTION_MS);
+  const known = new Set(fresh.map((entry) => entry.id));
+  return [...fresh, ...ids.filter((id) => !known.has(id)).map((id) => ({ id, at: now }))];
+}
 export type WorkoutRecord = z.infer<typeof workoutSchema>;
 export type WorkoutExercise = z.infer<typeof exerciseSchema>;
 export type WorkoutSet = z.infer<typeof setSchema>;
@@ -216,6 +233,7 @@ export function emptyJournal(identity: CatalogIdentity): WorkoutJournal {
     workouts: [],
     preferences: defaultWorkoutPreferences(),
     setAside: [],
+    removed: [],
   };
 }
 
@@ -250,12 +268,16 @@ export function openJournal(
   const readAll: WorkoutRecord[] = [];
   const setAside = [...saved.setAside];
   let rewrite = false;
+  const pruned: string[] = [];
   for (const value of saved.workouts) {
     const read = readSavedWorkout(value, identities, workouts.some((w) => w.status === 'active'));
     if (read.ok) {
       readAll.push(read.workout);
       if (!retained(read.workout, now)) {
         rewrite = true;
+        if (read.workout.status === 'discarded') {
+          pruned.push(read.workout.id);
+        }
         continue;
       }
       workouts.push(read.workout);
@@ -272,8 +294,18 @@ export function openJournal(
   if (Object.keys(unitsByName).length !== Object.keys(saved.preferences.unitsByName).length) {
     rewrite = true;
   }
+  const removed = withRemoved(saved.removed, pruned, now);
+  if (removed.length !== saved.removed.length) {
+    rewrite = true;
+  }
   return {
-    journal: { ...saved, preferences: { ...saved.preferences, unitsByName }, workouts, setAside },
+    journal: {
+      ...saved,
+      preferences: { ...saved.preferences, unitsByName },
+      workouts,
+      setAside,
+      removed,
+    },
     rewrite,
   };
 }
@@ -290,9 +322,12 @@ export function mergeKeptJournal(
   kept: WorkoutJournal,
   now: number,
 ): WorkoutJournal {
+  const removed = withRemoved(live.removed, kept.removed.map((entry) => entry.id), now);
   const held = new Set([
     ...live.workouts.map((workout) => workout.id),
     ...live.setAside.map((item) => item.id),
+    // A workout the person discarded or deleted since is not brought back (#4745).
+    ...removed.map((entry) => entry.id),
   ]);
   const identities = new Set(live.workouts.flatMap((workout) => [workout.id, ...workoutIdentities(workout)]));
   let activeSeen = live.workouts.some((workout) => workout.status === 'active');
@@ -328,6 +363,7 @@ export function mergeKeptJournal(
     },
     workouts,
     setAside,
+    removed,
   };
 }
 

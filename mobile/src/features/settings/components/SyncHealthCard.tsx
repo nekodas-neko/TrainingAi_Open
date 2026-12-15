@@ -9,6 +9,8 @@ import {
   itemTitle,
   retryNotice,
   type FailedItem,
+  SAVED_COPY_DISCARD_MESSAGE,
+  SAVED_COPY_DISCARD_TITLE,
   STALE_RECORDING_DISCARD_MESSAGE,
   STALE_RECORDING_DISCARD_TITLE,
 } from '../../activities/data/sync-health';
@@ -256,9 +258,17 @@ export function SyncHealthCard() {
       {discarding && (
         <ConfirmationCard
           danger
-          title={typeof discarding.saveable === 'boolean' ? STALE_RECORDING_DISCARD_TITLE : 'Discard this change?'}
+          title={
+            discarding.copyOfSaved
+              ? SAVED_COPY_DISCARD_TITLE
+              : typeof discarding.saveable === 'boolean'
+                ? STALE_RECORDING_DISCARD_TITLE
+                : 'Discard this change?'
+          }
           message={
-            typeof discarding.saveable === 'boolean'
+            discarding.copyOfSaved
+              ? SAVED_COPY_DISCARD_MESSAGE
+              : typeof discarding.saveable === 'boolean'
               ? STALE_RECORDING_DISCARD_MESSAGE
               : 'It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is.'
           }

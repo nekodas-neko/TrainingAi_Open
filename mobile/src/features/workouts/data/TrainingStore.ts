@@ -43,6 +43,9 @@ export const commandSchema = z.discriminatedUnion('kind', [
     clone: PhaseSetCloneBody.optional(),
     cloneBefore: z.array(z.string()).optional(),
     cloneId: z.uuid().optional(),
+    // #4745: a refresh showed this set-aside save's program as not active because the server has
+    // another active one. Retry then sends the save as asked (active) rather than as shown.
+    activeHidden: z.boolean().optional(),
   }),
   z.object({ ...identity, kind: z.literal('program_delete') }),
   // #4145: Undo of a program delete. The server keeps a deleted program (`deleted_at`) and this clears it.
@@ -340,6 +343,42 @@ export class TrainingStore {
           };
         }
       }
+      if (domain === 'programs' && (rows as SavedProgram[]).some((row) => row.isActive)) {
+        // A row that only a set-aside save marks as active is shown inactive while the server has
+        // an active program: two Active rows would stay until Retry or Discard. Retry still sends
+        // the save as asked (#4745).
+        const serverActive = new Set(
+          (rows as SavedProgram[]).filter((row) => row.isActive).map((row) => row.id),
+        );
+        const hide = new Set<string>();
+        for (const operation of pending) {
+          if (operation.kind === 'program_save' && operation.program.isActive && deadLettered(operation)) {
+            const id = frame.programIds[operation.targetId] ?? operation.targetId;
+            if (
+              !serverActive.has(id) &&
+              (combined as SavedProgram[]).some((program) => program.id === id && program.isActive)
+            ) {
+              hide.add(id);
+            }
+          }
+        }
+        if (hide.size) {
+          return {
+            ...frame,
+            programs: (combined as SavedProgram[]).map((program) =>
+              hide.has(program.id) && program.isActive ? { ...program, isActive: false } : program,
+            ),
+            operations: frame.operations.map((operation) =>
+              operation.kind === 'program_save' &&
+              operation.program.isActive &&
+              deadLettered(operation) &&
+              hide.has(frame.programIds[operation.targetId] ?? operation.targetId)
+                ? { ...operation, activeHidden: true }
+                : operation,
+            ),
+          };
+        }
+      }
       return { ...frame, [domain]: combined };
     });
   }
@@ -443,7 +482,16 @@ export class TrainingStore {
             .map((program) => (record.isActive ? { ...program, isActive: false } : program)),
           record,
         ],
-        operations: this.append(frame.operations, change),
+        operations: this.append(
+          record.isActive
+            ? frame.operations.map((operation) =>
+                operation.kind === 'program_save' && operation.activeHidden
+                  ? { ...operation, activeHidden: undefined }
+                  : operation,
+              )
+            : frame.operations,
+          change,
+        ),
       };
     });
     this.versions.programs++;
@@ -1030,6 +1078,7 @@ export class TrainingStore {
               rejected: undefined,
               ...(operation.kind === 'program_save' &&
               operation.program.isActive &&
+              !operation.activeHidden &&
               nowActive(operation) === false
                 ? { program: { ...operation.program, isActive: false } }
                 : {}),

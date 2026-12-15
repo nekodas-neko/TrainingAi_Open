@@ -659,6 +659,16 @@ test('activities: a recording saved whose copy will not go is reported saved, an
   const kept = store.getSnapshot().kept[0].id;
   const first = await store.saveKeptRecording(kept);
   assert.equal(first.copyLeft, true, 'saved, copy still listed');
+  // #4745: the listed copy is worded as a leftover, not as an unsaved recording, and offers no Save.
+  const { staleRecordingItems, SAVED_COPY_DISCARD_TITLE, SAVED_COPY_DISCARD_MESSAGE } = await import(
+    '../src/features/activities/data/sync-health.ts'
+  );
+  const [leftover] = staleRecordingItems(store.getSnapshot().kept);
+  assert.equal(leftover.copyOfSaved, true);
+  assert.equal(leftover.saveable, false);
+  assert.match(leftover.error, /recording is saved/);
+  assert.equal(SAVED_COPY_DISCARD_TITLE, 'Discard this leftover copy?');
+  assert.doesNotMatch(SAVED_COPY_DISCARD_MESSAGE, /never saved/);
   const row = store.getSnapshot().rows.at(-1)!.payload;
   assert.equal(row.durationMin, 20);
   assert.equal(store.getSnapshot().kept.length, 1);
