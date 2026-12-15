@@ -130,6 +130,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'lift-targets': () => [],
   // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.
   'warm-up-ladder': () => [],
+  // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
+  'cheer-queue': () => [{ path: reactionsSpec.path }],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

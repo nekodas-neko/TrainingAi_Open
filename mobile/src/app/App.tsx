@@ -96,6 +96,7 @@ import { FoodSourcesTrialScreen } from '../features/trials/screens/FoodSourcesTr
 import { RouteRepeatsTrialScreen } from '../features/trials/screens/RouteRepeatsTrialScreen';
 import { LiftTargetsTrialScreen } from '../features/trials/screens/LiftTargetsTrialScreen';
 import { WarmUpLadderTrialScreen } from '../features/trials/screens/WarmUpLadderTrialScreen';
+import { CheerQueueTrialScreen } from '../features/trials/screens/CheerQueueTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
@@ -465,6 +466,8 @@ function AppShell() {
         return <LiftTargetsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-warm-up-ladder':
         return <WarmUpLadderTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-cheer-queue':
+        return <CheerQueueTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':
         return <RunMileageTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-weigh-in-rhythm':

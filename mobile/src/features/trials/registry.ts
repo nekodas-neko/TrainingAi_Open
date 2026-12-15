@@ -293,6 +293,12 @@ export const TRIALS = [
     sentence: 'Warm-up sets for a working weight, rounded to your bar and plates, in a ladder you can change.',
     screen: 'more-trial-warm-up-ladder',
   },
+  {
+    id: 'cheer-queue',
+    name: 'Cheer queue',
+    sentence: 'Friends’ records and finished workouts from the past week that you haven’t cheered yet.',
+    screen: 'more-trial-cheer-queue',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

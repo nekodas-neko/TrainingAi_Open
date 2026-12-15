@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { z } from 'zod';
+import type { feedSpec, friendsSpec } from '../../social/data/models';
+import type { TrialGate } from './trial-state';
+import type { reactionsSpec } from './friend-reactions';
+import type { useTrialResource } from './useTrialResource';
+import { useAccountContext } from '../../account/AccountProvider';
+import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { CheerAll, cheerAllSummary, cheerQueue, type QueueItem } from './cheer-queue';
+import { FriendReactionActions, reactionRefusalText } from './friend-reactions';
+
+/**
+ * The Cheer queue's list and its one write path. The screen reads the feed, your given cheers and the
+ * friends list through the trial's gate (`useTrialResource`) and hands them here; the write is
+ * `FriendReactionActions.add`, the same call the Friends activity uses. Off, it reads nothing, shows
+ * nothing and keeps nothing: what it holds is state of this screen only.
+ */
+type Read<T> = ReturnType<typeof useTrialResource<T>>;
+export type CheerQueueReads = {
+  feed: Read<z.infer<typeof feedSpec.schema>>;
+  list: Read<z.infer<typeof reactionsSpec.schema>>;
+  friends: Read<z.infer<typeof friendsSpec.schema>>;
+};
+
+export function useCheerQueue(gate: TrialGate, today: string, timezone: string | null | undefined, reads: CheerQueueReads) {
+  const { feed, list, friends } = reads;
+  const resources = useWorkoutResources();
+  const selfId = useAccountContext().dataReader?.userId ?? null;
+  const actions = useMemo(() => (resources ? new FriendReactionActions(resources) : null), [resources]);
+  const friendIds = useMemo(
+    () =>
+      friends.data
+        ? new Set(friends.data.friendships.filter((f) => f.status === 'accepted').map((f) => f.otherUser.id))
+        : null,
+    [friends.data],
+  );
+  const items = useMemo(
+    () =>
+      feed.data && list.data
+        ? cheerQueue(feed.data.events, list.data.reactions, today, timezone, {
+            friendIds,
+            selfId,
+            // The feed names each friend once in `users`; an event's own name is the fallback.
+            names: Object.fromEntries(Object.entries(feed.data.users).map(([id, u]) => [id, u.displayName])),
+          })
+        : null,
+    [feed.data, list.data, today, timezone, friendIds, selfId],
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ eventId: string; text: string } | null>(null);
+  const [batch, setBatch] = useState<{ running: boolean; summary: string | null }>({ running: false, summary: null });
+  const all = useRef<CheerAll | null>(null);
+  useEffect(() => {
+    all.current = actions ? new CheerAll((kind, id) => actions.add(kind, id)) : null;
+  }, [actions]);
+  // Off, nothing about it stays on screen.
+  useEffect(() => {
+    if (gate !== 'on') {
+      setProblem(null);
+      setBatch({ running: false, summary: null });
+    }
+  }, [gate]);
+  const cheer = useCallback(
+    async (item: QueueItem) => {
+      if (!actions || batch.running) return;
+      setProblem(null);
+      setBusyId(item.eventId);
+      try {
+        await actions.add(item.eventKind, item.eventId);
+      } catch (error) {
+        setProblem({ eventId: item.eventId, text: reactionRefusalText(error, 'add') });
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [actions, batch.running],
+  );
+  const cheerAll = useCallback(async () => {
+    const run = all.current;
+    if (!run || !items || run.busy) return;
+    setProblem(null);
+    setBatch({ running: true, summary: null });
+    const result = await run.run(items);
+    setBatch({ running: false, summary: result ? cheerAllSummary(result) : null });
+  }, [items]);
+  const refresh = useCallback(() => {
+    feed.refresh();
+    list.refresh();
+    friends.refresh();
+  }, [feed, list, friends]);
+  return { items, busyId, problem, batch, cheer, cheerAll, refresh };
+}
