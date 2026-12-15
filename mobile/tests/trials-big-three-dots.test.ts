@@ -9,6 +9,8 @@ import {
   bigThreeSeries,
   bodyweightAtOrBefore,
   estimatesByLift,
+  maxLabel,
+  maxText,
   pointLabel,
   pointsCountLine,
 } from '../src/features/trials/data/big-three.ts';
@@ -106,4 +108,26 @@ test('it is registered, off by default, forgets only the shared year of rows, sa
       assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /big-three|dotsPoints/, `${dir}/${file}`);
     }
   }
+});
+
+test('each max carries the day it was set, shown beside it and read to TalkBack (#4784)', () => {
+  const p = bigThreeSeries(estimatesByLift(records, {}, null), weights, 'male', TODAY).at(-1)!;
+  assert.deepEqual(p.bestDays, { squat: '2026-12-01', 'bench-press': '2026-11-20', deadlift: '2026-06-01' });
+  assert.equal(maxText(p.bests.squat, p.bestDays.squat, p.day), '150 kg est., 1 Dec');
+  assert.equal(maxText(p.bests.deadlift, p.bestDays.deadlift, p.day), '180 kg est., 1 June');
+  // A best from another year carries its year, so an old max does not read as this year's.
+  assert.equal(maxText(180, '2025-06-01', '2026-12-10'), '180 kg est., 1 June 2025');
+  assert.equal(maxLabel('Deadlift', 180, '2025-06-01', '2026-12-10'), 'Deadlift, best estimated one-rep max 180 kg, set on 1 June 2025');
+  assert.equal(maxLabel('Squat', 150, '2026-12-01', '2026-12-10'), 'Squat, best estimated one-rep max 150 kg, set on 1 Dec');
+  // A session in the history that beats the record's date moves the day with the max.
+  const later = estimatesByLift(records, { squat: [{ date: '2026/12/09 12:00', estimated1rm: 155, isDeload: false }] }, null);
+  assert.equal(bigThreeSeries(later, weights, 'male', TODAY).at(-1)!.bestDays.squat, '2026-12-09');
+  const screen = src('features/trials/screens/BigThreeDotsTrialScreen.tsx');
+  assert.match(screen, /maxText\(latest\.bests\[lift\], latest\.bestDays\[lift\], latest\.day\)/);
+  assert.match(screen, /maxLabel\(STRENGTH_STANDARDS\[lift\]\.label, latest\.bests\[lift\], latest\.bestDays\[lift\], latest\.day\)/);
+});
+
+test('the basis line says what is searched: the last 20 sessions and the record (#4784)', () => {
+  assert.match(src('features/trials/data/big-three.ts'), /found in the lift’s last 20 sessions and its record/);
+  assert.match(src('features/trials/data/big-three.ts'), /an older best that is neither in the last 20 sessions nor the record is not seen/);
 });

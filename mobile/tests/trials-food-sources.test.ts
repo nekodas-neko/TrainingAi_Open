@@ -25,14 +25,14 @@ test('a full history: ten foods each read with rank, grams, share and log count'
   assert.equal(rows[0].text, '100 g · 20%');
   assert.equal(rows[0].spoken, '1, Food 1: 100 g of protein, 20% of the total, from 4 logs');
   assert.equal(foodRows('fibre', [row('Lentils', 8.4, 100, 1, 'Acme')])[0].spoken, '1, Lentils (Acme): 8.4 g of fibre, 100% of the total, from 1 log');
-  assert.equal(totalLine('protein', 1240, 25), '1,240 g of protein over 25 days with food logged. Shares are of that whole total.');
+  assert.equal(totalLine('protein', 1240, 25), '1,240 g of protein over 25 complete days. Shares are of that whole total.');
 });
 
 test('a short history: one day, a tiny share reads under 1%, and a single log is singular', () => {
   const rows = foodRows('protein', [row('Egg', 6, 0.4, 1)]);
   assert.match(rows[0].text, /6 g · <1%/);
   assert.match(rows[0].spoken, /from 1 log$/);
-  assert.equal(totalLine('protein', 6, 1), '6 g of protein over 1 day with food logged. Shares are of that whole total.');
+  assert.equal(totalLine('protein', 6, 1), '6 g of protein over 1 complete day. Shares are of that whole total.');
 });
 
 test('an empty history has nothing to show, and says how many logs had no fibre value', () => {
@@ -57,4 +57,10 @@ test('it is registered, off by default, owns no saved view, reads through its ga
   assert.deepEqual(TRIAL_VIEWS['food-sources'](), []);
   assert.match(src('features/trials/screens/FoodSourcesTrialScreen.tsx'), /useTrialGate\('food-sources'/);
   assert.match(src('app/App.tsx'), /more-trial-food-sources/);
+});
+
+test('the screen and basis say only complete days count (#4784)', () => {
+  assert.match(src('features/trials/data/food-sources.ts'), /Only days marked complete count, by the rule the counted days use/);
+  assert.doesNotMatch(src('features/trials/data/food-sources.ts'), /Counted from what you logged/);
+  assert.match(src('features/trials/screens/FoodSourcesTrialScreen.tsx'), /No complete day with protein or fibre yet/);
 });

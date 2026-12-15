@@ -60,4 +60,17 @@ describe.skipIf(!canRun)('foodItemTotals (#4782)', () => {
     expect(byName['Test eggs']).toMatchObject({ quantity: 2, logs: 1, proteinG: 12, fiberG: null })
     expect(await repo.foodItemTotals(randomUUID(), '2026-11-01', '2026-11-30')).toEqual({ days: 0, items: [] })
   })
+
+  it('counts only the days it is given, when it is given any (#4784)', async () => {
+    const one = await repo.foodItemTotals(USER, '2026-11-01', '2026-11-30', ['2026-11-11'])
+    expect(one.days).toBe(1)
+    const byName = Object.fromEntries(one.items.map((i) => [i.name, i]))
+    expect(byName['Test oats']).toMatchObject({ quantity: 1.5, logs: 1 })
+    expect(byName['Test eggs']).toMatchObject({ quantity: 2, logs: 1 })
+    // A listed day outside the window, or with no log, adds nothing; an empty list counts nothing.
+    expect((await repo.foodItemTotals(USER, '2026-11-01', '2026-11-30', ['2026-11-10', '2026-10-01', '2026-11-20'])).days).toBe(1)
+    expect(await repo.foodItemTotals(USER, '2026-11-01', '2026-11-30', [])).toEqual({ days: 0, items: [] })
+    // Another account's day list never reaches its logs.
+    expect(await repo.foodItemTotals(randomUUID(), '2026-11-01', '2026-11-30', ['2026-11-10'])).toEqual({ days: 0, items: [] })
+  })
 })

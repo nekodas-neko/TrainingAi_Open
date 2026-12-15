@@ -53,9 +53,9 @@ export function foodRows(nutrient: Nutrient, rows: readonly SourceRow[]): FoodRo
   }));
 }
 
-/** "1,240 g of protein over 25 days with food logged. Shares are of that whole total." The day count is the label's count. */
+/** "1,240 g of protein over 25 complete days. Shares are of that whole total." The day count is the label's count. */
 export function totalLine(nutrient: Nutrient, totalG: number, days: number): string {
-  return `${grams(totalG)} of ${nutrient} over ${plural(days, 'day', 'days')} with food logged. Shares are of that whole total.`;
+  return `${grams(totalG)} of ${nutrient} over ${plural(days, 'complete day', 'complete days')}. Shares are of that whole total.`;
 }
 
 export function hasAny(answer: FoodSourcesAnswer): boolean {
@@ -67,4 +67,4 @@ export function fibreGapLine(answer: FoodSourcesAnswer): string | null {
   return n > 0 ? `${plural(n, 'log', 'logs')} had no fibre value stored, so ${n === 1 ? 'it adds' : 'they add'} nothing to fibre.` : null;
 }
 
-export const FOOD_SOURCES_BASIS = `The last ${SOURCE_DAYS} days up to yesterday. Foods that are the same food are added together, grams follow the amount you logged, and deleted logs are left out. Counted from what you logged, so a day you did not log is not in it. Nothing in the app reads it.`;
+export const FOOD_SOURCES_BASIS = `The last ${SOURCE_DAYS} days up to yesterday. Foods that are the same food are added together, grams follow the amount you logged, and deleted logs are left out. Only days marked complete count, by the rule the counted days use, so a day you logged in part or not at all is not in it. Nothing in the app reads it.`;

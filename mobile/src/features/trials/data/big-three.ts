@@ -86,6 +86,8 @@ export function bodyweightAtOrBefore(rows: readonly WeightRow[], day: string): n
 export type BigThreePoint = {
   day: string;
   bests: Record<StrengthLift, number>;
+  /** The day each max was set (the day of the session or record it comes from). */
+  bestDays: Record<StrengthLift, string>;
   totalKg: number;
   bodyweightKg: number;
   dots: number;
@@ -105,17 +107,29 @@ export function bigThreeSeries(
     const bodyweightKg = bodyweightAtOrBefore(weights, day);
     if (found.some((f) => !f) || bodyweightKg === null) continue;
     const bests = Object.fromEntries(BIG_THREE.map((lift, index) => [lift, found[index]!.oneRmKg])) as Record<StrengthLift, number>;
+    const bestDays = Object.fromEntries(BIG_THREE.map((lift, index) => [lift, found[index]!.day])) as Record<StrengthLift, string>;
     const totalKg = BIG_THREE.reduce((sum, lift) => sum + bests[lift], 0);
     const dots = dotsPoints(sex, bodyweightKg, totalKg);
-    if (dots !== null) out.push({ day, bests, totalKg, bodyweightKg, dots });
+    if (dots !== null) out.push({ day, bests, bestDays, totalKg, bodyweightKg, dots });
   }
   return out;
 }
 
+/** The day a max was set: "12 Mar", with its year when that is not the card's year ("12 Mar 2025"). */
+const setOn = (day: string, asOf: string) =>
+  day.slice(0, 4) === asOf.slice(0, 4) ? formatDateDisplay(day, 'short') : `${formatDateDisplay(day, 'short')} ${day.slice(0, 4)}`;
+
+/** A max with the day it was set, as it shows: "150 kg est., 12 Mar". */
+export const maxText = (kg: number, day: string, asOf: string) => `${formatKg(kg, { trim: true })} est., ${setOn(day, asOf)}`;
+
+/** The same, as TalkBack reads it. */
+export const maxLabel = (liftLabel: string, kg: number, day: string, asOf: string) =>
+  `${liftLabel}, best estimated one-rep max ${formatKg(kg, { trim: true })}, set on ${setOn(day, asOf)}`;
+
 export const dotsText = (dots: number) => formatCount(dots, { decimals: 1 });
 
 export const BIG_THREE_BASIS =
-  'The maxes are estimated from your logged sets, not tested lifts. Each is the best estimate to that day for a lift named exactly Squat, Bench press or Deadlift. DOTS scales the total by body weight; the published men’s and women’s constants are used, and nothing in the app reads the figure. Points are 30 days apart; one is left out when a lift or a weigh-in in the 90 days before it is missing. Never shown to friends.';
+  'The maxes are estimated from your logged sets, not tested lifts. Each is the best estimate to that day, found in the lift’s last 20 sessions and its record, for a lift named exactly Squat, Bench press or Deadlift; its date is shown beside it, and an older best that is neither in the last 20 sessions nor the record is not seen. DOTS scales the total by body weight; the published men’s and women’s constants are used, and nothing in the app reads the figure. Points are 30 days apart; one is left out when a lift or a weigh-in in the 90 days before it is missing. Never shown to friends.';
 
 /** One point read whole for TalkBack: "5 Dec: total 400 kg, body weight 80 kg, 330.5 DOTS points". */
 export function pointLabel(p: BigThreePoint, today: string): string {

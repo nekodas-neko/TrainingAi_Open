@@ -4,6 +4,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { foodSources } from '@trainingai/shared/nutrition/food-sources'
+import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
 import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
 
@@ -14,7 +15,8 @@ const query = z.object({ days: z.coerce.number().int().min(7).max(MAX_DAYS).defa
 /**
  * The read behind the where-your-protein-comes-from trial (#4782): the top foods by grams of protein and of fibre
  * over the last `days` local days ending yesterday (today is still being logged, as in `/api/nutrition/counted-days`),
- * each with its share of the total, and how many of those days have food logged.
+ * each with its share of the total, and how many of those days were counted. Only days marked complete count (`foodLoggingCoverage`, the rule
+ * `/api/nutrition/counted-days` uses), so a day logged in part is not in it.
  *
  * Foods merge by `foodItemIdentityKey` and grams are per-serving grams times the summed `quantity_multiplier`
  * (`foodSources`). Deleted logs are left out in the query. Only totals per food leave the server (name, brand, grams,
@@ -36,7 +38,13 @@ export async function GET(req: Request) {
     const yesterday = shiftDateStr(todayInTz(tz), -1)
     const from = shiftDateStr(yesterday, -(days - 1))
     const repo = await getRepository()
-    const totals = await repo.foodItemTotals(userId, from, yesterday)
+    // Only days marked complete count, by the rule counted days use: the evening check-in mark or meal-level completeness.
+    const checkins = await repo.listDayCheckins(userId, from, yesterday, 'evening')
+    const { complete } = await foodLoggingCoverage(
+      repo, userId, from, yesterday,
+      checkins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
+    )
+    const totals = await repo.foodItemTotals(userId, from, yesterday, [...complete].filter(d => d >= from && d <= yesterday))
     const result = foodSources(totals.items, totals.days)
     return NextResponse.json({ from, to: yesterday, ...result }, { headers: NO_STORE })
   } catch (e: unknown) {

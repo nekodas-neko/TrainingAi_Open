@@ -66,7 +66,7 @@ test('deload and future sessions are left out, and only the latest 12 are read, 
 
 test('median and range appear from three sessions with two or more sets, never fewer', () => {
   const mk = (...lost: (number | null)[]) =>
-    summarise(lost.map((l, i) => ({ day: `2026-11-${10 + i}`, topKg: 100, reps: l === null ? [5] : [5 + l, 5], lost: l })));
+    summarise(lost.map((l, i) => ({ key: `k${i}`, day: `2026-11-${10 + i}`, topKg: 100, reps: l === null ? [5] : [5 + l, 5], lost: l })));
   const few = mk(2, 3, null);
   assert.equal(few.compared, 2);
   assert.equal(few.median, null);
@@ -90,4 +90,19 @@ test('it is registered, off by default, owns no saved view, and its sentence is 
 
 test('the screen says it is a proxy, not a measurement', () => {
   assert.match(src('features/trials/data/reps-lost.ts'), /rough proxy for fatigue within a session, not a measurement/);
+});
+
+test('two sessions on one day at the same top weight have different row keys (#4784)', () => {
+  const rows = repsLostSessions(
+    [
+      entry('2026/12/10 08:00', [100, 100], [5, 4]),
+      entry('2026/12/10 17:00', [100, 100], [5, 3]),
+      entry('2026/12/09 08:00', [100, 100], [5, 4]),
+    ],
+    TODAY,
+  );
+  assert.equal(rows.length, 3);
+  assert.equal(new Set(rows.map((r) => r.key)).size, 3, rows.map((r) => r.key).join(' | '));
+  assert.match(src('features/trials/screens/RepsLostTrialScreen.tsx'), /key=\{session\.key\}/);
+  assert.doesNotMatch(src('features/trials/screens/RepsLostTrialScreen.tsx'), /key=\{session\.day/);
 });

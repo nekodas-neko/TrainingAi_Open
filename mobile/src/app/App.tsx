@@ -93,6 +93,8 @@ import { TrainingDaysTrialScreen } from '../features/trials/screens/TrainingDays
 import { RepsLostTrialScreen } from '../features/trials/screens/RepsLostTrialScreen';
 import { BigThreeDotsTrialScreen } from '../features/trials/screens/BigThreeDotsTrialScreen';
 import { FoodSourcesTrialScreen } from '../features/trials/screens/FoodSourcesTrialScreen';
+import { RouteRepeatsTrialScreen } from '../features/trials/screens/RouteRepeatsTrialScreen';
+import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
 import { EatingWindowTrialScreen } from '../features/trials/screens/EatingWindowTrialScreen';
@@ -454,6 +456,10 @@ function AppShell() {
         return <BigThreeDotsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-food-sources':
         return <FoodSourcesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-route-repeats':
+        return <RouteRepeatsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-weigh-in-rhythm':
+        return <WeighInRhythmTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-reps-lost':
         return <RepsLostTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-volume-records':

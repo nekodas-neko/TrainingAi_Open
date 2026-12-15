@@ -55,8 +55,8 @@ export function FoodSourcesTrialScreen({ onBack }: { onBack: () => void }) {
             />
           ) : shown === 'empty' || !answer || !block ? (
             <StateCard
-              title="No food with protein or fibre logged yet"
-              message="Log what you eat for a few days and the foods that gave the most show here."
+              title="No complete day with protein or fibre yet"
+              message="Mark a day’s food as complete and the foods that gave the most show here."
             />
           ) : (
             <>
