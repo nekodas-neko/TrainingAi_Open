@@ -137,3 +137,26 @@ export const dependsOnDeviceSync = (path: string) =>
 export function pullHealth(resources: WorkoutResources | null) {
   return resources?.refreshScreen((spec) => dependsOnDeviceSync(spec.path));
 }
+
+/**
+ * Starts the reads a panel's first paint waits on, once per panel and day, while the pager is still
+ * moving toward it. The panel itself mounts when the swipe settles, so its skeleton gate finds the
+ * reads already in flight or done and the swipe is not spent building about forty cards (#4790).
+ * `load` joins a read already in flight and skips a fresh one, so asking early costs no request the
+ * panel would not have made.
+ */
+export function preloadHealthView(
+  resources: Pick<WorkoutResources, 'load'> | null,
+  view: HealthView,
+  today: string,
+  asked: Set<string>,
+) {
+  const key = `${view}:${today}`;
+  if (!resources || asked.has(key)) {
+    return;
+  }
+  asked.add(key);
+  for (const spec of healthViewSpecs(view, today)) {
+    void resources.load(spec);
+  }
+}
