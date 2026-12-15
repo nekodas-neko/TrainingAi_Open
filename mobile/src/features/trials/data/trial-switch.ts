@@ -10,6 +10,7 @@ export const SWITCH_OFF_NOTE = 'Turning this off clears what it saved on this ph
 const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'lift-targets': 'Turning this off keeps the targets you set on this phone.',
   'warm-up-ladder': 'Turning this off keeps your warm-up ladder on this phone.',
+  'friends-milestones': 'Turning this off keeps the totals it last saw on this phone.',
 };
 
 /** The line under a Trial's switch: the standard note, or the one that says typed values stay. */
