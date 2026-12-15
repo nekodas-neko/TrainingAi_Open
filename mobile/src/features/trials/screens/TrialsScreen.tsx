@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -12,10 +13,12 @@ import {
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { TRIALS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, type TrialScreen } from '../registry';
+import { TRIALS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
 import { SAVE_FAILED_NOTE, lastOpenedLine, saveFailedHere } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { TrialNote } from '../components/TrialNote';
+import { TrialSwitchOffConfirm } from '../components/TrialSwitchOffConfirm';
+import { SWITCH_OFF_NOTE, switchAction } from '../data/trial-switch';
 
 /** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
 export function TrialsScreen({
@@ -29,6 +32,12 @@ export function TrialsScreen({
 }) {
   const { theme } = useTheme();
   const { state, signedIn, failedId, change } = useTrials();
+  // A switch-off that would delete typed data waits here for the sheet's answer.
+  const [askOff, setAskOff] = useState<TrialId | null>(null);
+  const toggle = (id: TrialId, on: boolean) => {
+    if (switchAction(id, on) === 'confirm') setAskOff(id);
+    else change(id, { on });
+  };
   return (
     <PageLayout title="Trials" subtitle="Features to try" onBack={onBack}>
       <TabPanel>
@@ -57,8 +66,9 @@ export function TrialsScreen({
                     <SwitchRow
                       label={`Try ${trial.name}`}
                       value={record.on}
-                      onValueChange={(on) => change(trial.id, { on })}
+                      onValueChange={(on) => toggle(trial.id, on)}
                     />
+                    <AppText variant="caption" tone="muted">{SWITCH_OFF_NOTE}</AppText>
                     <AppText variant="caption" tone="muted">
                       {lastOpenedLine(record.lastOpened, (date) => formatDateDisplay(date, 'short'))}
                     </AppText>
@@ -97,6 +107,14 @@ export function TrialsScreen({
           )}
         </Stack>
       </TabPanel>
+      <TrialSwitchOffConfirm
+        name={askOff ? (trialById(askOff)?.name ?? null) : null}
+        onCancel={() => setAskOff(null)}
+        onConfirm={() => {
+          if (askOff) change(askOff, { on: false });
+          setAskOff(null);
+        }}
+      />
     </PageLayout>
   );
 }
