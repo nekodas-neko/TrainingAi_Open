@@ -8,8 +8,6 @@ const pt = (x: number, y: number) => ({ lat: -27.47 + y / M_PER_DEG, lng: 153.02
 const route = (...xy: [number, number][]) => encodeRoute(xy.map(([x, y]) => pt(x, y)))
 const run = (key: string, date: string, km: number | null, polyline: string | null): RouteRunInput => ({ key, date, distanceKm: km, routePolyline: polyline })
 
-const OUT_AND_BACK = (dx = 0, dy = 0, ex = 0, ey = 0) => route([dx, dy], [2000, 500], [4000, 0], [ex, ey + 5000])
-
 describe('groupRouteRepeats', () => {
   it('groups two runs whose ends drift by GPS error inside the tolerance', () => {
     const r = groupRouteRepeats([
