@@ -1,4 +1,5 @@
 import { normalizeDateParamIso, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
+import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatKg } from '@trainingai/shared/format/units';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
@@ -126,7 +127,7 @@ function linesOf<K extends string>(title: string, groups: readonly GroupResult<K
 }
 
 export const weekdayLines = (r: WeighInRhythm) => linesOf('By weekday', r.byWeekday, (g) => g);
-export const dayBeforeLines = (r: WeighInRhythm) => linesOf('By the day before', r.byDayBefore, (g) => g.charAt(0).toUpperCase() + g.slice(1));
+export const dayBeforeLines = (r: WeighInRhythm) => linesOf('By the day before', r.byDayBefore, capitalize);
 
 /** The typical swing with its count, as it shows and as TalkBack reads it. */
 export function swingLines(s: Swing): RhythmLines {
