@@ -1,35 +1,88 @@
-import { useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { AppText, Badge, Card, ListRow, Stack, TextField, Thumbnail } from '../../../shared/ui';
 import { portionKcalLine } from '../data/display';
 import type { SavedMeal } from '../data/models';
 import { filterMeals, mealCountLine, mealTags, MEAL_LIST_FOOTNOTE } from '../data/saved-meal-list';
-import { useNutrition } from '../data/NutritionProvider';
+import { useNutritionView } from '../data/NutritionProvider';
+
+const MealRow = memo(function MealRow({
+  meal,
+  mealTypes,
+  first,
+  onOpen,
+}: {
+  meal: SavedMeal;
+  mealTypes: ReturnType<typeof useNutritionView>['mealTypes'];
+  first: boolean;
+  onOpen: (meal: SavedMeal) => void;
+}) {
+  const { theme } = useTheme();
+  const { shown, extra } = mealTags(mealTypes, meal.mealTypeIds);
+  return (
+    <View
+      style={{
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.border,
+      }}
+    >
+      <ListRow
+        leading={<Thumbnail uri={meal.imageDataUri} label={meal.name} />}
+        density="compact"
+        title={meal.name}
+        subtitle={portionKcalLine(meal.servings, meal.totals.calories)}
+        onPress={() => onOpen(meal)}
+      />
+      {shown.length > 0 && (
+        <Stack
+          direction="row"
+          wrap
+          gap="xs"
+          style={{
+            paddingHorizontal: theme.spacing.lg,
+            paddingBottom: theme.spacing.sm,
+          }}
+        >
+          {shown.map((mt) => (
+            <Badge key={mt.id} label={mt.name} />
+          ))}
+          {extra > 0 && <Badge label={`+${extra}`} />}
+        </Stack>
+      )}
+    </View>
+  );
+});
 
 /**
  * The current app's My Foods list: a filter box, the item count, one grouped card with each
  * meal's meal-time tags, and the per-portion footnote. Shared by the Log Food sheet's My Foods tab
- * and the My Foods sheet.
+ * and the My Foods sheet. The filter text is state here, so typing renders this list and not the
+ * sheet around it; `held` is where the caller keeps the text for a sheet that can be dropped with
+ * its screen (#4099), written without a render.
  */
 export function SavedMealList({
   date,
   onOpen,
-  query: held,
-  onQueryChange,
+  held,
 }: {
   date: string;
   onOpen: (meal: SavedMeal) => void;
-  /** Kept by the caller when the list sits in a sheet that can be dropped with its screen (#4099). */
-  query?: string;
-  onQueryChange?: (query: string) => void;
+  held?: { current: string };
 }) {
-  const n = useNutrition(date);
-  const { theme } = useTheme();
-  const [own, setOwn] = useState('');
-  const query = held ?? own;
-  const setQuery = onQueryChange ?? setOwn;
-  const all = n.view.meals;
+  const view = useNutritionView(date);
+  const [query, setText] = useState(held?.current ?? '');
+  const setQuery = useCallback(
+    (text: string) => {
+      if (held) held.current = text;
+      setText(text);
+    },
+    [held],
+  );
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+  const open = useCallback((meal: SavedMeal) => latest.current(meal), []);
+  const all = view.meals;
   const meals = filterMeals(all, query);
   if (!all.length) return null;
   return (
@@ -51,42 +104,15 @@ export function SavedMealList({
       )}
       {meals.length > 0 && (
         <Card padded={false}>
-          {meals.map((meal, index) => {
-            const { shown, extra } = mealTags(n.view.mealTypes, meal.mealTypeIds);
-            return (
-              <View
-                key={meal.id}
-                style={{
-                  borderTopWidth: index === 0 ? 0 : 1,
-                  borderTopColor: theme.colors.border,
-                }}
-              >
-                <ListRow
-                  leading={<Thumbnail uri={meal.imageDataUri} label={meal.name} />}
-                  density="compact"
-                  title={meal.name}
-                  subtitle={portionKcalLine(meal.servings, meal.totals.calories)}
-                  onPress={() => onOpen(meal)}
-                />
-                {shown.length > 0 && (
-                  <Stack
-                    direction="row"
-                    wrap
-                    gap="xs"
-                    style={{
-                      paddingHorizontal: theme.spacing.lg,
-                      paddingBottom: theme.spacing.sm,
-                    }}
-                  >
-                    {shown.map((mt) => (
-                      <Badge key={mt.id} label={mt.name} />
-                    ))}
-                    {extra > 0 && <Badge label={`+${extra}`} />}
-                  </Stack>
-                )}
-              </View>
-            );
-          })}
+          {meals.map((meal, index) => (
+            <MealRow
+              key={meal.id}
+              meal={meal}
+              mealTypes={view.mealTypes}
+              first={index === 0}
+              onOpen={open}
+            />
+          ))}
         </Card>
       )}
       <AppText variant="caption" tone="muted">

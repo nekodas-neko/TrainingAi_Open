@@ -12,7 +12,7 @@ import {
 } from '@trainingai/shared/date-utils';
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
-import { useEffect, useMemo, useRef, useState, memo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
 import { reloadDayOnResume } from '../data/reconnect';
 import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -60,7 +60,11 @@ import { SupplementsSection } from '../components/SupplementsSection';
 import { WeeklyNutrition } from '../components/WeeklyNutrition';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { nutritionDayReady } from '../data/day-gate';
-import { useNutrition } from '../data/NutritionProvider';
+import {
+  useNutritionBase,
+  useNutritionSelector,
+  useNutritionView,
+} from '../data/NutritionProvider';
 import { pressLock } from '../data/press-guards';
 import {
   type FoodLog,
@@ -87,10 +91,41 @@ function NutritionScreenImpl({
   /** A reminder's action on an estimated meal (#2123); shown on its own day. */
   estimateRequest?: (EstimateRequest & { date: string }) | null;
 }) {
-  const n0 = useNutrition();
+  const n0 = useNutritionBase();
   const [date, setDate] = useState(n0.today);
-  const n = useNutrition(date);
-  const { refresh: refreshNutrition } = n;
+  // Slices, not the whole store: a status publish that changes none of these does not render the
+  // screen, so it does not walk its children (#4791).
+  const view = useNutritionView(date);
+  const loaded = useNutritionSelector((s) => s.loaded);
+  const errors = useNutritionSelector((s) => s.errors);
+  const ready = useNutritionSelector((s) => s.ready);
+  const error = useNutritionSelector((s) => s.error);
+  const denied = useNutritionSelector((s) => s.denied);
+  const n = useMemo(
+    () => ({
+      store: n0.store,
+      today: n0.today,
+      timezone: n0.timezone,
+      connected: !!n0.store,
+      view,
+      loaded,
+      errors,
+      ready,
+      error,
+      denied,
+      refresh: async (manual = false) => {
+        await n0.store?.refreshAll(date, manual);
+      },
+    }),
+    [n0.store, n0.today, n0.timezone, view, loaded, errors, ready, error, denied, date],
+  );
+  const refreshNutrition = useCallback(
+    async () => {
+      await n0.store?.refreshAll(date, false);
+    },
+    [n0.store, date],
+  );
+  const openGoals = useCallback(() => setModal('goals'), []);
   const health = useHealthData();
   const { theme } = useTheme();
   const [planSeed, setPlanSeed] = useState<MealPlan | null>(null);
@@ -344,7 +379,7 @@ function NutritionScreenImpl({
                 </Stack>
               }
             >
-              <NutritionEnergyCard date={date} onGoals={() => setModal('goals')} />
+              <NutritionEnergyCard date={date} onGoals={openGoals} />
               {date === n.today && (
                 <>
                   <Grid columns={2}>
