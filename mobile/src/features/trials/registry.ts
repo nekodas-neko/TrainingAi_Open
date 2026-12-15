@@ -245,6 +245,12 @@ export const TRIALS = [
     sentence: 'First-half against second-half pace across your last 20 runs, with elevation gain.',
     screen: 'more-trial-run-pacing',
   },
+  {
+    id: 'reps-lost',
+    name: 'Reps lost across sets',
+    sentence: 'How many reps you lose from the first to the last set at your top weight, for one main lift.',
+    screen: 'more-trial-reps-lost',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

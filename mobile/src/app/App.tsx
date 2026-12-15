@@ -90,6 +90,7 @@ import { LastMealTrialScreen } from '../features/trials/screens/LastMealTrialScr
 import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
 import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
 import { TrainingDaysTrialScreen } from '../features/trials/screens/TrainingDaysTrialScreen';
+import { RepsLostTrialScreen } from '../features/trials/screens/RepsLostTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
 import { EatingWindowTrialScreen } from '../features/trials/screens/EatingWindowTrialScreen';
@@ -447,6 +448,8 @@ function AppShell() {
         return <RecompLensTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-training-days':
         return <TrainingDaysTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-reps-lost':
+        return <RepsLostTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-volume-records':
         return <VolumeRecordsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-data-coverage':
