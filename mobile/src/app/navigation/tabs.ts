@@ -81,4 +81,5 @@ export type MoreDetail =
   | 'more-trial-lift-targets'
   | 'more-trial-warm-up-ladder'
   | 'more-trial-cheer-queue'
-  | 'more-trial-friends-milestones';
+  | 'more-trial-friends-milestones'
+  | 'more-trial-program-follow';
