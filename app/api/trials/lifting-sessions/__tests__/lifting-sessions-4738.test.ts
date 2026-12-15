@@ -103,9 +103,17 @@ describe('GET /api/trials/lifting-sessions', () => {
     expect(last.avgSetHr).toBe(115)
     expect(last.strengthPct).toBeCloseTo(12.5, 1)
     expect(last.startedAt).toBe('2026-11-06T02:00:00.000Z')
+    expect(last.endedAt).toBe('2026-11-06T02:00:00.000Z')
     const first = body.sessions.find((s: { date: string }) => s.date === '2026-11-02')
     expect(first.readiness).toBeNull()
     expect(first.avgSetHr).toBeNull()
+  })
+
+  it('gives each session its completion time as endedAt, apart from its start (#4804)', async () => {
+    sessionsBy['acct-a'] = [{ ...sess('e1', '2026-11-04', [100]), completedAt: new Date('2026-11-04T03:15:00Z') }]
+    const body = await (await GET(req())).json()
+    expect(body.sessions[0].startedAt).toBe('2026-11-04T02:00:00.000Z')
+    expect(body.sessions[0].endedAt).toBe('2026-11-04T03:15:00.000Z')
   })
 
   it('leaves out an unfinished session and one with no exercises, and never uses another account’s readiness', async () => {

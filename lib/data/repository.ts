@@ -1220,6 +1220,7 @@ export interface WorkoutRepository {
   /** #4738. Per window, the latest live food log eaten inside it (by `logged_at`), or null. Max 62 windows. */
   latestMealInWindows(userId: string, windows: { from: Date; to: Date }[]): Promise<(Date | null)[]>
   /** #4767. Per diary day, the first and last eaten time, the live meals and how many were backfilled (eaten time or write on another local day than the diary day). */
+  foodAroundSessions(userId: string, spans: { startedAt: Date; endedAt: Date }[], tz: string, lookMs: number, proteinMs: number): Promise<{ minutesSinceFood: number | null; minutesToFood: number | null; proteinAfterG: number; foodsAfter: number; backfilled: number }[]>
   eatingWindowDays(userId: string, from: string, to: string, tz: string): Promise<{ date: string; firstAt: Date; lastAt: Date; meals: number; backfilled: number }[]>
   /** #4782. Per food item logged in the window: identity fields, fibre, summed quantity multiplier and live log count; plus the days with a live log. */
   foodItemTotals(userId: string, from: string, to: string, onlyDates?: readonly string[]): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }>

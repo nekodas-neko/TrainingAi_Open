@@ -21,6 +21,8 @@ export const liftingReadSpec = {
     sessions: z.array(
       z.object({
         startedAt: z.string(),
+        /** When the session was finished (#4804); an older server sends none. */
+        endedAt: z.string().nullish(),
         date: z.string(),
         readiness: z.number().finite().nullable(),
         strengthPct: z.number().finite().nullable(),

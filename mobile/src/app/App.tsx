@@ -87,6 +87,9 @@ import { DeloadLookbackTrialScreen } from '../features/trials/screens/DeloadLook
 import { ReadinessLiftsTrialScreen } from '../features/trials/screens/ReadinessLiftsTrialScreen';
 import { BestTimeTrialScreen } from '../features/trials/screens/BestTimeTrialScreen';
 import { LastMealTrialScreen } from '../features/trials/screens/LastMealTrialScreen';
+import { BeforeRecordsTrialScreen } from '../features/trials/screens/BeforeRecordsTrialScreen';
+import { MealsAroundTrainingTrialScreen } from '../features/trials/screens/MealsAroundTrainingTrialScreen';
+import { LateSessionsTrialScreen } from '../features/trials/screens/LateSessionsTrialScreen';
 import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
 import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
 import { TrainingDaysTrialScreen } from '../features/trials/screens/TrainingDaysTrialScreen';
@@ -452,6 +455,12 @@ function AppShell() {
         return <BestTimeTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-last-meal':
         return <LastMealTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-late-sessions':
+        return <LateSessionsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-before-records':
+        return <BeforeRecordsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-meals-around-training':
+        return <MealsAroundTrainingTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-best-efforts':
         return <BestEffortsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-recomp-lens':

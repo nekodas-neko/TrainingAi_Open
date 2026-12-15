@@ -22,7 +22,7 @@ const SET_HR_LIMIT = 20_000
  * scale, null when the day has none), its mean percent against the person's own one-rep-max baseline
  * (`sessionMean1RmPct` over `buildExercise1rmBaseline` of the same window, as Trends reads it) and the mean of
  * its sets' average heart rate where `set_hr_stats` has any. Grouping and the floor are the phone's. Read-only;
- * the owner is the session's user, never a parameter; `days` is capped at 400.
+ * the owner is the session's user, never a parameter; `days` is capped at 400. `endedAt` is the completion time (#4804).
  */
 export async function GET(req: Request) {
   let userId: string | undefined
@@ -63,6 +63,8 @@ export async function GET(req: Request) {
         const hr = mean(hrBySession.get(ws.id) ?? [])
         return {
           startedAt: ws.startedAt.toISOString(),
+          // When the session was finished (#4804): the late-sessions Trial needs the end, not the start.
+          endedAt: ws.completedAt ? ws.completedAt.toISOString() : null,
           date,
           readiness: readiness.get(date) ?? null,
           strengthPct: pct === null ? null : roundTo(pct, 1),

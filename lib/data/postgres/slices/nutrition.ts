@@ -691,6 +691,59 @@ export async function eatingWindowDays(
 }
 
 /**
+ * #4804. For each session span, the food eaten around it, rolled up in the database so no food row leaves it:
+ * minutes from the last food at or before the start (within `lookMs`), minutes from the end to the first food at
+ * or after it (within `lookMs`), the protein of the food eaten in the `proteinMs` after the end, and how many
+ * foods in the whole stretch were backfilled. A food eaten during the session is neither before nor after.
+ * The time is `logged_at`, the eaten time `resolveEatenAt` set when the log was written; a log is backfilled by
+ * the rule `eatingWindowDays` uses (its eaten time or last write on another local day than its diary day), so the
+ * phone can leave such a session out and count it. Live logs of this user only; one query; capped at 62 spans.
+ */
+export async function foodAroundSessions(
+  db: Db, userId: string, spans: { startedAt: Date; endedAt: Date }[], tz: string,
+  lookMs: number, proteinMs: number,
+): Promise<{ minutesSinceFood: number | null; minutesToFood: number | null; proteinAfterG: number; foodsAfter: number; backfilled: number }[]> {
+  if (spans.length === 0) return []
+  if (spans.length > 62) throw new Error('foodAroundSessions: too many spans')
+  const values = sql.join(
+    spans.map((w, i) => sql`(${i}::int, ${w.startedAt.toISOString()}::timestamptz, ${w.endedAt.toISOString()}::timestamptz)`),
+    sql`, `,
+  )
+  const look = `${Math.round(lookMs / 1000)} seconds`
+  const protein = `${Math.round(proteinMs / 1000)} seconds`
+  const res = await db.execute(sql`
+    SELECT w.idx AS idx,
+           round(extract(epoch FROM (w.win_start - max(f.logged_at) FILTER (WHERE f.logged_at <= w.win_start))) / 60)::int AS since_min,
+           round(extract(epoch FROM (min(f.logged_at) FILTER (WHERE f.logged_at >= w.win_end) - w.win_end)) / 60)::int AS to_min,
+           coalesce(sum(i.protein_g * f.quantity_multiplier) FILTER (
+             WHERE f.logged_at >= w.win_end AND f.logged_at < w.win_end + ${protein}::interval), 0) AS protein_g,
+           (count(*) FILTER (WHERE f.logged_at >= w.win_end AND f.logged_at < w.win_end + ${protein}::interval))::int AS foods_after,
+           (count(*) FILTER (
+             WHERE to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
+                OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date))::int AS backfilled
+    FROM (VALUES ${values}) AS w(idx, win_start, win_end)
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.win_start - ${look}::interval AND f.logged_at <= w.win_end + ${look}::interval
+    LEFT JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    GROUP BY w.idx, w.win_start, w.win_end
+    ORDER BY w.idx`)
+  type Row = { idx: number; since_min: number | null; to_min: number | null; protein_g: number | string | null; foods_after: number; backfilled: number }
+  const out = spans.map(() => ({ minutesSinceFood: null as number | null, minutesToFood: null as number | null, proteinAfterG: 0, foodsAfter: 0, backfilled: 0 }))
+  for (const r of res.rows as Row[]) {
+    const i = Number(r.idx)
+    out[i] = {
+      minutesSinceFood: r.since_min == null ? null : Number(r.since_min),
+      minutesToFood: r.to_min == null ? null : Number(r.to_min),
+      proteinAfterG: Number(r.protein_g ?? 0),
+      foodsAfter: Number(r.foods_after),
+      backfilled: Number(r.backfilled),
+    }
+  }
+  return out
+}
+
+/**
  * #4782. For `from`..`to`, one row per food item the user logged: its identity fields, its fibre, the summed
  * quantity multiplier and the count of its live logs, and the number of days with a live log. Live logs of this
  * user only, in one grouped query; the caller merges look-alike items (`foodSources`) and nothing per log leaves.
