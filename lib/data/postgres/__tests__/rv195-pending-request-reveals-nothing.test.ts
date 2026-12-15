@@ -36,7 +36,7 @@ describe.skipIf(!canRun)('a pending friend request reveals nothing to its sender
   it('masks the target for the sender, shows the sender to the target, and unmasks on accept', async () => {
     const sent = await repo.sendFriendRequest(SENDER, 'RV195-Target@Example.com')
     expect(sent.otherUser).toEqual({
-      id: TARGET, displayName: 'RV195-Target@Example.com', name: null, avatar: null, friendCode: null, equippedTitle: null,
+      id: sent.id, displayName: 'RV195-Target@Example.com', name: null, avatar: null, friendCode: null, equippedTitle: null,
     })
 
     const senderView = (await repo.listFriendships(SENDER)).find(f => f.id === sent.id)!

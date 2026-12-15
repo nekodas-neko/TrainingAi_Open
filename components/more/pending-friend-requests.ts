@@ -8,8 +8,9 @@ import type { Friendship } from '@trainingai/shared/types/friends'
  * it was sent to, so it read *"Unknown"* beside two buttons that could not work.
  *
  * Direction comes from the row itself rather than from the viewer's id: `maskedForRequester` blanks
- * the target's name, avatar and friend code for an outgoing request but keeps `otherUser.id`, so
- * whichever end `otherUser` sits on says which way the request points. The alternative — comparing
+ * the target's name, avatar and friend code for an outgoing request, and since #4803 puts the
+ * friendship's own id in both `otherUser.id` and `addresseeId` instead of the other account's id, so
+ * whichever end `otherUser` sits on still says which way the request points. The alternative — comparing
  * `requesterId` against the session's user id — needs an id this component is not given, and has a
  * loading state in which every row would be miscategorised.
  */
