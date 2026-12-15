@@ -260,6 +260,13 @@ export const TRIALS = [
       'For your last 20 lifting sessions, the minutes under load, resting between sets, between exercises and everything else, with medians, and each lift’s median rest beside the rest you planned.',
     screen: 'more-trial-session-time',
   },
+  {
+    id: 'run-pacing',
+    name: 'Run pacing',
+    sentence:
+      'For your last 20 runs of 3 km or more, the pace of the first half and the second half, the difference, how many were faster in the second half, and each run’s elevation gain beside it.',
+    screen: 'more-trial-run-pacing',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

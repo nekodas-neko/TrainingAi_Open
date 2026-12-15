@@ -112,6 +112,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'eating-window': () => [{ path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' }],
   // The rolled-up sessions are held in memory only, so a trial turned off has no saved copy to forget.
   'session-time': () => [],
+  // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
+  'run-pacing': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

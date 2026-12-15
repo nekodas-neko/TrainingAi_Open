@@ -70,4 +70,5 @@ export type MoreDetail =
   | 'more-trial-volume-records'
   | 'more-trial-data-coverage'
   | 'more-trial-eating-window'
-  | 'more-trial-session-time';
+  | 'more-trial-session-time'
+  | 'more-trial-run-pacing';

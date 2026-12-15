@@ -93,6 +93,7 @@ import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecor
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
 import { EatingWindowTrialScreen } from '../features/trials/screens/EatingWindowTrialScreen';
 import { SessionTimeTrialScreen } from '../features/trials/screens/SessionTimeTrialScreen';
+import { RunPacingTrialScreen } from '../features/trials/screens/RunPacingTrialScreen';
 import { TogetherDaysTrialScreen } from '../features/trials/screens/TogetherDaysTrialScreen';
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
@@ -446,6 +447,8 @@ function AppShell() {
         return <EatingWindowTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-session-time':
         return <SessionTimeTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-run-pacing':
+        return <RunPacingTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-together-days':
         return (
           <TogetherDaysTrialScreen
