@@ -196,6 +196,14 @@ export function useNutritionView(date?: string) {
   const get = () => store?.view(day) ?? emptyView;
   return useSyncExternalStore(store?.subscribe ?? noop, get, () => emptyView);
 }
+/** The food-search region, without the store snapshot (a publish does not render the reader). */
+export function useNutritionRegion() {
+  const context = useContext(Context);
+  if (!context) {
+    throw new Error('Nutrition provider missing.');
+  }
+  return context.region;
+}
 export function useNutrition(date?: string) {
   const context = useContext(Context);
   if (!context) {
