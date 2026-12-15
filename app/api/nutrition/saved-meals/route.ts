@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal'
+import { isSavedMealDeletedError } from '@trainingai/shared/errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
@@ -41,7 +42,13 @@ export async function POST(req: Request) {
   // 400 with a message, not a bare 500. It also matters offline: the outbox treats 5xx as "retry"
   // and 4xx as "quarantine", and a mutation that can never succeed must not be retried forever.
   return withRouteErrors(async () => {
-    const meal = await repo.createSavedMeal(userId, name, items, id, servings, imageDataUri, mealTypeIds)
-    return NextResponse.json(meal, { status: 201 })
+    try {
+      const meal = await repo.createSavedMeal(userId, name, items, id, servings, imageDataUri, mealTypeIds)
+      return NextResponse.json(meal, { status: 201 })
+    } catch (err) {
+      // #4312: a replayed create for a meal deleted since is accepted and changes nothing.
+      if (isSavedMealDeletedError(err)) return NextResponse.json({ id, deleted: true })
+      throw err
+    }
   })
 }

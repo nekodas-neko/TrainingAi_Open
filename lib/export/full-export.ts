@@ -19,11 +19,11 @@ const CHUNK = 5_000
  * A tombstoned row that is still exported when a row that is exported points at it. The look-alike
  * merge (#2417) retires a food and leaves a straggler log or saved-meal ingredient on it until the
  * next merge run, and that row would otherwise export without the food it names. The predicate is
- * over `t`, the retired row. `saved_meals` has no soft delete, so any ingredient of the user's meal is live.
+ * over `t`, the retired row. An ingredient of a saved meal the user has deleted (#4312) is not live.
  */
 const KEPT_WHILE_REFERENCED: Record<string, string> = {
   food_items: `(EXISTS (SELECT 1 FROM public.food_logs fl WHERE fl.food_item_id = t.id AND fl.user_id = $1 AND fl.deleted_at IS NULL)`
-    + ` OR EXISTS (SELECT 1 FROM public.saved_meal_items smi JOIN public.saved_meals sm ON sm.id = smi.saved_meal_id WHERE smi.food_item_id = t.id AND sm.user_id = $1))`,
+    + ` OR EXISTS (SELECT 1 FROM public.saved_meal_items smi JOIN public.saved_meals sm ON sm.id = smi.saved_meal_id WHERE smi.food_item_id = t.id AND sm.user_id = $1 AND sm.deleted_at IS NULL))`,
 }
 
 function whereFor(scope: ExportScope, table: string): { predicate: string } {

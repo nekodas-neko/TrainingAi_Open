@@ -1240,6 +1240,7 @@ export interface WorkoutRepository {
   deleteFoodLog(id: string, userId: string): Promise<boolean>
 
   listSavedMeals(userId: string): Promise<SavedMeal[]>
+  /** Throws `SavedMealDeletedError` for an id the user has deleted (#4312). */
   /** `imageDataUri`: omit to leave a stored thumbnail alone, `null` to remove it. Capped (Q-396). */
   /** `mealTypeIds` undefined = leave stored tags alone; `[]` = clear them (BF-11e). */
   createSavedMeal(userId: string, name: string, items: { foodItemId: string; quantityMultiplier: number }[], id?: string, servings?: number, imageDataUri?: string | null, mealTypeIds?: string[]): Promise<SavedMeal>

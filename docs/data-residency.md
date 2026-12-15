@@ -245,7 +245,7 @@ the code. Do not edit between the markers; CI compares this block with a fresh r
 | `running_plans` | SERVER-ONLY | — | — | exported | cascade | running plan (server-built; only prescribed_runs mirrored); writer: adapter.ts |
 | `saved_meal_items` | HYDRATED MIRROR + OUTBOX | `saved_meal_items` | — | exported | cascade | local table, outbox domain 'saved_meals', NOT in getSyncDelta (hydrated from API) |
 | `saved_meal_meal_types` | HYDRATED MIRROR + OUTBOX | `saved_meal_meal_types` | — | exported | cascade | local table, outbox domain 'saved_meals', NOT in getSyncDelta (hydrated from API) |
-| `saved_meals` | HYDRATED MIRROR + OUTBOX | `saved_meals` | — | exported | cascade | local table, outbox domain 'saved_meals', NOT in getSyncDelta (hydrated from API) |
+| `saved_meals` | HYDRATED MIRROR + OUTBOX | `saved_meals` | yes | exported | cascade | local table, outbox domain 'saved_meals', NOT in getSyncDelta (hydrated from API) |
 | `scale_raw_samples` | SERVER-ONLY | — | — | exported | cascade | sensor ingest -> server (scale); writer: adapter.ts |
 | `schedule_days` | SERVER-FIRST MIRROR | `schedule_days` | — | exported | cascade | server writes (API); delta pull fills a read-only local mirror; no outbox domain |
 | `schedules` | SERVER-FIRST MIRROR | `schedules` | — | exported | cascade | server writes (API); delta pull fills a read-only local mirror; no outbox domain |

@@ -4,6 +4,7 @@ import { getRepository } from '@/lib/data'
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal'
 import { invalidBodyResponse, invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { isSavedMealDeletedError } from '@trainingai/shared/errors'
 import { rateLimit } from '@/lib/rate-limit'
 
 // Same shape as the create route.
@@ -35,8 +36,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   // Same reasoning as the POST route: a refused write answers 400 with a message, not 500 — which
   // also keeps the offline outbox quarantining it instead of retrying it forever.
   return withRouteErrors(async () => {
-    const updated = await repo.updateSavedMeal(id, userId, name, items, servings, imageDataUri, mealTypeIds)
-    return NextResponse.json(updated)
+    try {
+      const updated = await repo.updateSavedMeal(id, userId, name, items, servings, imageDataUri, mealTypeIds)
+      return NextResponse.json(updated)
+    } catch (err) {
+      // #4312: a replayed edit for a meal deleted since is accepted and changes nothing.
+      if (isSavedMealDeletedError(err)) return NextResponse.json({ id, deleted: true })
+      throw err
+    }
   })
 }
 
