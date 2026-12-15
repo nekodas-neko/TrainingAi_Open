@@ -56,7 +56,12 @@ function TrialCardView({
   return (
     <Card>
       {/* One stop for the name, state, sentence and last opened; the pieces inside are not read again. */}
-      <View accessible accessibilityLabel={trialGroupLabel(name, on, sentence, opened)} style={{ gap: theme.spacing.md }}>
+      <View
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={trialGroupLabel(name, on, sentence, opened)}
+        style={{ gap: theme.spacing.md }}
+      >
         <Stack direction="row" align="center" justify="space-between">
           <AppText variant="heading" style={{ flex: 1 }}>
             {name}

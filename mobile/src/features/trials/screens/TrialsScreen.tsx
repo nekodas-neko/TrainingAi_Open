@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -21,6 +21,14 @@ export function TrialsScreen({
   openAccount: () => void;
 }) {
   const { theme } = useTheme();
+  // One gap between cards: the separator only. A `gap` on the list's container would also open around
+  // its off-screen spacer views, so the cards would sit twice as far apart and the scroll height would shift.
+  const Separator = useMemo(() => {
+    const height = theme.spacing.lg;
+    return function TrialSeparator() {
+      return <View style={{ height }} />;
+    };
+  }, [theme.spacing.lg]);
   const { state, signedIn, failedId, change } = useTrials();
   // A switch-off that would delete typed data waits here for the sheet's answer.
   const [askOff, setAskOff] = useState<TrialId | null>(null);
@@ -82,12 +90,12 @@ export function TrialsScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        ItemSeparatorComponent={() => <View style={{ height: theme.spacing.lg }} />}
+        ItemSeparatorComponent={Separator}
+        ListHeaderComponentStyle={{ marginBottom: theme.spacing.lg }}
         contentContainerStyle={{
           paddingHorizontal: theme.spacing.lg,
           paddingVertical: theme.spacing.md,
           paddingBottom: theme.spacing.xl,
-          gap: theme.spacing.lg,
         }}
         ListHeaderComponent={
           <Stack gap="lg">
