@@ -35,3 +35,5 @@ export { targetCountdown };
 export { formatDuration };
 export const usePipSourceRect = () => ({ ref: { current: null }, onLayout: () => {} });
 export const useWorkoutJournal = () => ({ busy: false, controller: null });
+export const useJournalSelector = (select: (s: object, c: null) => unknown) =>
+  select({ busy: false, message: null, saveStatus: "saved" }, null);

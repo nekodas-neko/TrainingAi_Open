@@ -10,7 +10,8 @@ import {
   librarySpec,
   type LibraryExercise,
 } from '../data/models';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import { selectController } from '../logging/journal-selectors';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { ResourceStatus } from './ResourceStatus';
@@ -27,7 +28,7 @@ export function InjuryControls({
   onSkip: () => void;
 }) {
   const injuries = useWorkoutResource(injurySpec);
-  const journal = useWorkoutJournal();
+  const controller = useJournalSelector(selectController);
   const action = useWorkoutAction();
   const [open, setOpen] = useState(false);
   // The library is only needed to list swaps, so it loads once the swap sheet opens.
@@ -74,7 +75,7 @@ export function InjuryControls({
           lastDate = latest.date.split(' ')[0].replace(/\//g, '-');
         }
       }
-      const saved = await journal.controller?.swapExercise(workout.id, exercise.id, {
+      const saved = await controller?.swapExercise(workout.id, exercise.id, {
         name: alternative.name,
         muscles: alternative.muscles.map((muscle) => muscle.muscle),
         mainMuscles: alternative.muscles

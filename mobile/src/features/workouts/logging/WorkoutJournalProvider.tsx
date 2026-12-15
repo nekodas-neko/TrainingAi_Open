@@ -118,9 +118,12 @@ export function WorkoutJournalStateProvider({
       controller.cancel();
     };
   }, [controller]);
+  // One object per journal change: this provider re-renders on every workout-context publish, and a
+  // fresh value each time re-rendered every reader of the whole context.
+  const value = useMemo(() => ({ ...state, controller }), [state, controller]);
   return (
     <ControllerContext.Provider value={controller}>
-      <Context.Provider value={{ ...state, controller }}>{children}</Context.Provider>
+      <Context.Provider value={value}>{children}</Context.Provider>
     </ControllerContext.Provider>
   );
 }

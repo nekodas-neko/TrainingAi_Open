@@ -148,6 +148,15 @@ function HomeScreenImpl(navigation: HomeNavigation) {
   // The same function every render, so the section components that take it can skip a render.
   const { openNutrition } = navigation;
   const openNutritionToday = useCallback(() => openNutrition(), [openNutrition]);
+  const startEditing = useCallback(() => setEditing(true), []);
+  const openMorning = useCallback(() => setModal('morning'), []);
+  const recommendedSession = workout.catalog?.program?.sessions.find(
+    (session) => session.id === workout.catalog?.recommendation.sessionId,
+  );
+  const openRecommendedReadiness = useCallback(
+    () => openReadiness(recommendedSession),
+    [openReadiness, recommendedSession],
+  );
   const program = programs.data?.programs.find((p) => p.id === workout.catalog?.program?.id);
   const schedule = program?.schedule ?? null;
   const target = program ? getScheduledSessionsPerWeek(program as Program) : null;
@@ -308,7 +317,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
                   key={key}
                   id={key}
                   editing={editing}
-                  onEdit={() => setEditing(true)}
+                  onEdit={startEditing}
                   dragHandle={handle}
                 >
                   {key === 'recommendation' ? (
@@ -354,18 +363,11 @@ function HomeScreenImpl(navigation: HomeNavigation) {
                       key={key}
                       id={key.replace(/^card_/, '')}
                       openBody={navigation.openHealthBody}
-                      openNutrition={() => navigation.openNutrition()}
+                      openNutrition={openNutritionToday}
                       openDetail={navigation.openHealthDetail}
-                      openReadiness={() =>
-                        openReadiness(
-                          workout.catalog?.program?.sessions.find(
-                            (session) =>
-                              session.id === workout.catalog?.recommendation.sessionId,
-                          ),
-                        )
-                      }
+                      openReadiness={openRecommendedReadiness}
                       openTraining={navigation.openStats}
-                      openMorning={() => setModal('morning')}
+                      openMorning={openMorning}
                       openCollection={navigation.openCollection}
                     />
                   )}

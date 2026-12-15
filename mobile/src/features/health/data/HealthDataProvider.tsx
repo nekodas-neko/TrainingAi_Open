@@ -142,6 +142,34 @@ export function useHealthSelector<T>(
     select(emptyHealthState, clock),
   );
 }
+/**
+ * The merged sleep nights `useHealthData().sleep` returns (the store's rows with the waiting
+ * entries laid over them, and the Apple Health nights merged in), re-built only when one of those
+ * inputs changes. For a reader that takes the nights and nothing else of the store (#4777).
+ */
+export function useHealthSleep() {
+  const apple = useAppleSleep();
+  const denied = useHealthSelector((state) => state.denied);
+  const sleep = useHealthSelector((state) => state.sleep);
+  const operations = useHealthSelector((state) => state.operations);
+  const nights = apple.nights;
+  return useMemo(
+    () =>
+      denied ? [] : mergeAppleSleep(overlaySleep(sleep ?? [], operations), nights),
+    [denied, sleep, operations, nights],
+  );
+}
+/** `useHealthData().body`, re-built only when the cached body, the waiting entries or the day change. */
+export function useHealthBody() {
+  const denied = useHealthSelector((state) => state.denied);
+  const body = useHealthSelector((state) => state.body);
+  const operations = useHealthSelector((state) => state.operations);
+  const { today } = useClockContext();
+  return useMemo(
+    () => (denied ? null : overlayBody(body, operations, today)),
+    [denied, body, operations, today],
+  );
+}
 export function useHealthData() {
   const apple = useAppleSleep();
   const { store, timezone, today } = useClockContext();

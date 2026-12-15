@@ -164,6 +164,38 @@ export function useNutritionSelector<T>(select: (state: NutritionState, store: N
 export function useMealTypes() {
   return useNutritionSelector(sortedMealTypesOf);
 }
+const emptyView = {
+  planLinks: {} as Record<string, string>,
+  mealTypes: [],
+  mealStatuses: {} as Record<
+    string,
+    import('@trainingai/shared/nutrition/meal-logging-status').MealLoggingStatus
+  >,
+  loggingComplete: false,
+  foods: [],
+  retiredFoodIds: [] as string[],
+  meals: [],
+  supplements: [],
+  targets: {},
+  logs: [],
+  checkin: null,
+  answers: [],
+  totals: null,
+};
+/**
+ * `useNutrition(date).view` alone: the store's memoised view of one day, so the caller re-renders
+ * only when that day's view is rebuilt, not on every nutrition publish (#4777).
+ */
+export function useNutritionView(date?: string) {
+  const context = useContext(Context);
+  if (!context) {
+    throw new Error('Nutrition provider missing.');
+  }
+  const { store } = context;
+  const day = date ?? context.today;
+  const get = () => store?.view(day) ?? emptyView;
+  return useSyncExternalStore(store?.subscribe ?? noop, get, () => emptyView);
+}
 export function useNutrition(date?: string) {
   const context = useContext(Context);
   if (!context) {
@@ -188,24 +220,7 @@ export function useNutrition(date?: string) {
     waiting: waitingChanges(state),
     date: day,
     connected: !!context.store,
-    view: context.store?.view(day) ?? {
-      planLinks: {} as Record<string, string>,
-      mealTypes: [],
-      mealStatuses: {} as Record<
-        string,
-        import('@trainingai/shared/nutrition/meal-logging-status').MealLoggingStatus
-      >,
-      loggingComplete: false,
-      foods: [],
-      retiredFoodIds: [] as string[],
-      meals: [],
-      supplements: [],
-      targets: {},
-      logs: [],
-      checkin: null,
-      answers: [],
-      totals: null,
-    },
+    view: context.store?.view(day) ?? emptyView,
     refresh,
   };
 }

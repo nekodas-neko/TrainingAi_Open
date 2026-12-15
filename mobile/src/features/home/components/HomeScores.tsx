@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 import { ScoreChip, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSleep } from '../../health/data/HealthDataProvider';
 import { readinessSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
@@ -21,10 +21,11 @@ export function HomeScores({
   grid?: boolean;
 }) {
   const { theme } = useTheme();
-  const health = useHealthData();
+  const { today } = useHealthClock();
+  const healthSleep = useHealthSleep();
   const home = useHome();
-  const { data } = useWorkoutResource(readinessSpec(health.today));
-  const [sleep, heart, activity] = homePillars(data, health.sleep, health.today);
+  const { data } = useWorkoutResource(readinessSpec(today));
+  const [sleep, heart, activity] = homePillars(data, healthSleep, today);
   const style = home.preferences.scoreRingStyle;
   const pillars = [
     { chip: sleep, icon: 'moon', tone: 'sleep', color: theme.scores.sleep, detail: 'sleep' },

@@ -21,6 +21,8 @@ export const feedback = () => {};
 export const applyHeardSet = () => {};
 export const useVoiceEngine = () => null;
 export const useWorkoutJournal = () => ({ busy: false, controller: null });
+export const useJournalSelector = (select: (s: object, c: null) => unknown) =>
+  select({ busy: false }, null);
 // Any theme value: a nested lookup, or 8 where the card does arithmetic with it.
 const anyValue: Record<string | symbol, unknown> = new Proxy(
   {},

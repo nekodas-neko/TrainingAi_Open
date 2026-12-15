@@ -12,7 +12,8 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import { selectBusy, selectController } from '../logging/journal-selectors';
 import { isAmrap, isUnloadedSet, weightStep } from '../logging/targets';
 import { displayLoad, loadLabel, storedLoad } from '../logging/preferences';
 import { setLoggedAnnouncement, setNotLoggedAnnouncement } from '../logging/set-announcements';
@@ -36,7 +37,8 @@ export function SetEntry({
   /** Off for a set already recorded: a heard phrase would rewrite saved data with no undo. */
   voice?: boolean;
 }) {
-  const journal = useWorkoutJournal();
+  const busy = useJournalSelector(selectBusy);
+  const controller = useJournalSelector(selectController);
   const { theme, textScale } = useTheme();
   const voiceEngine = useVoiceEngine(voice);
   const [controlsLayout, setControlsLayout] = useState({ width: 0, height: 0 });
@@ -73,7 +75,6 @@ export function SetEntry({
 
   const unit = exercise.weightUnit;
   const amrap = isAmrap(workout, exercise, index);
-  const controller = journal.controller;
   const updateWeight = useCallback(
     (value: string) =>
       controller?.updateSet(
@@ -84,6 +85,10 @@ export function SetEntry({
         storedLoad(value, unit),
       ),
     [controller, workout.id, exercise.id, set.id, unit],
+  );
+  const updateReps = useCallback(
+    (value: string) => controller?.updateSet(workout.id, exercise.id, set.id, 'reps', value),
+    [controller, workout.id, exercise.id, set.id],
   );
   const step = unit === 'lb' ? 2.5 : weightStep(exercise.equipment);
   const applyVoice = useCallback(
@@ -106,8 +111,8 @@ export function SetEntry({
       ]}
       value={unit}
       onChange={(value) => {
-        if (!journal.busy) {
-          void journal.controller?.setWeightUnit(workout.id, exercise.id, value);
+        if (!busy) {
+          void controller?.setWeightUnit(workout.id, exercise.id, value);
         }
       }}
     />
@@ -121,7 +126,7 @@ export function SetEntry({
       step={step}
       min={unit === 'lb' ? (min < 0 ? -220 : 0) : min}
       max={unit === 'lb' ? 1102 : 500}
-      disabled={journal.busy}
+      disabled={busy}
       rowHeight={rowHeight}
       gesturePaddingStart={bodyweight ? 0 : theme.spacing.md}
       gesturePaddingEnd={bodyweight ? 0 : theme.spacing.xs}
@@ -152,12 +157,10 @@ export function SetEntry({
           <View style={columnStyle}>
             <RepCounter
               value={set.reps}
-              onChange={(value) =>
-                controller?.updateSet(workout.id, exercise.id, set.id, 'reps', value)
-              }
+              onChange={updateReps}
               label={`Reps for ${exercise.name}, set ${index + 1}${amrap ? ', AMRAP' : ''}`}
               caption={amrap ? 'Reps (AMRAP)' : 'Reps'}
-              disabled={journal.busy}
+              disabled={busy}
               rowHeight={rowHeight}
             />
           </View>
@@ -181,7 +184,7 @@ export function SetEntry({
         <VoiceLogButton
           engine={voiceEngine}
           onResult={applyVoice}
-          disabled={journal.busy}
+          disabled={busy}
           unloaded={isUnloadedSet(exercise, set)}
         />
       )}
@@ -199,17 +202,18 @@ export function SetActions({
   set: WorkoutSet;
   index: number;
 }) {
-  const journal = useWorkoutJournal();
+  const busy = useJournalSelector(selectBusy);
+  const controller = useJournalSelector(selectController);
   const running = workout.runningSet?.setId === set.id;
   return (
     <AppButton
       title={running ? `Log Set ${index + 1}` : `Start Set ${index + 1}`}
-      disabled={journal.busy || (!!workout.runningSet && !running)}
+      disabled={busy || (!!workout.runningSet && !running)}
       onPress={() => {
         void (
           running
-            ? journal.controller?.recordSet(workout.id, exercise.id, set.id)
-            : journal.controller?.startSet(workout.id, exercise.id, set.id)
+            ? controller?.recordSet(workout.id, exercise.id, set.id)
+            : controller?.startSet(workout.id, exercise.id, set.id)
         )?.then((saved) => {
           if (!running) return;
           if (saved) {

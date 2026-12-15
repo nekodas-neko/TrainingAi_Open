@@ -27,5 +27,5 @@ test('#4559: the Body Weight card, the log-food line and the activity Calories t
   assert.match(await source('health/components/BodyWeightCards.tsx'), /valueText=\{weight === null \? undefined : formatFixed\(weight, 1\)\}/);
   assert.match(await source('nutrition/components/FoodLogger.tsx'), /\{formatCount\(after\)\} \/ \{formatKcal\(/);
   assert.match(await source('activities/data/activity-cards.ts'), /label: 'Calories', value: formatCount\(summary\.kcal\)/);
-  assert.match(await source('home/components/HomeWidgets.tsx'), /Number\.isFinite\(health\.body\?\.latestWeightKg\) \? formatKg\(/);
+  assert.match(await source('home/components/HomeWidgets.tsx'), /Number\.isFinite\(healthBody\?\.latestWeightKg\) \? formatKg\(/);
 });
