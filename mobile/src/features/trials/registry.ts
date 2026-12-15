@@ -299,6 +299,12 @@ export const TRIALS = [
     sentence: 'Friends’ records and finished workouts from the past week that you haven’t cheered yet.',
     screen: 'more-trial-cheer-queue',
   },
+  {
+    id: 'friends-milestones',
+    name: 'Friends’ milestones',
+    sentence: 'The next round number of workouts or weight lifted for you and each friend, and how far off.',
+    screen: 'more-trial-friends-milestones',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
