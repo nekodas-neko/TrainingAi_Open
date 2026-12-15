@@ -9,6 +9,8 @@ import {
   itemTitle,
   retryNotice,
   type FailedItem,
+  STALE_RECORDING_DISCARD_MESSAGE,
+  STALE_RECORDING_DISCARD_TITLE,
 } from '../../activities/data/sync-health';
 import type { SetAsideQueue } from '../../../core/sync/set-aside';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
@@ -54,6 +56,7 @@ function useSetAsideQueues(): SetAsideQueue[] {
           : item.unreadable
             ? activityStore.discardUnreadable(item.id)
             : Promise.resolve(),
+      save: (item) => activityStore.saveKeptRecording(item.id),
       state: (item) =>
         item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
     });
@@ -152,6 +155,26 @@ export function SyncHealthCard() {
       setBusy(false);
     }
   }
+  async function save(item: FailedItem) {
+    const queue = queueOf(item);
+    if (!queue?.save) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const saved = await queue.save(item);
+      setNotice(
+        saved?.copyLeft
+          ? 'Recording saved. A copy is still listed here: discard it.'
+          : 'Recording saved',
+      );
+    } catch {
+      setNotice('Could not save that recording');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function discard(item: FailedItem) {
     setDiscarding(null);
     const queue = queueOf(item);
@@ -181,6 +204,13 @@ export function SyncHealthCard() {
                   {itemDetail(item)}
                 </AppText>
                 <Stack direction="row">
+                  {item.saveable && (
+                    <AppButton
+                      title="Save to that day"
+                      disabled={busy}
+                      onPress={() => void save(item)}
+                    />
+                  )}
                   {!item.unreadable && (
                     <AppButton
                       title="Retry"
@@ -226,8 +256,12 @@ export function SyncHealthCard() {
       {discarding && (
         <ConfirmationCard
           danger
-          title="Discard this change?"
-          message="It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is."
+          title={typeof discarding.saveable === 'boolean' ? STALE_RECORDING_DISCARD_TITLE : 'Discard this change?'}
+          message={
+            typeof discarding.saveable === 'boolean'
+              ? STALE_RECORDING_DISCARD_MESSAGE
+              : 'It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is.'
+          }
           confirmLabel="Discard"
           cancelLabel="Keep it"
           onConfirm={() => void discard(discarding)}

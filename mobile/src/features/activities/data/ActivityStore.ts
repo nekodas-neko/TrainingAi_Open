@@ -21,7 +21,8 @@ import {
   type KeptRecord,
 } from '../../../core/sync/kept-record.ts';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
-import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
+import { STALE_WORKOUT_MS } from '../../workouts/logging/workout.ts';
+import { DEFAULT_TZ, msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import {
@@ -169,10 +170,68 @@ function replaceRow<T extends { rejected?: Rejection }>(
     setAside: dropped ? addNotice(notices, replacedNotice(what)) : notices,
   };
 }
+/** A kept recording, and when it is one that was left open too long to resume (#4745). */
+export type KeptRecording = KeptRecord & {
+  stale?: { title: string; date: string; savable: boolean };
+};
+// A recording that has gone unattended this long is not resumed: the same four hours the workout
+// journal uses for an unfinished workout (`STALE_WORKOUT_MS`, #3664).
+export const STALE_RECORDING_MS = STALE_WORKOUT_MS;
+// The last time a recording was doing anything: its end if it is finished, else the later of its
+// start, its last finished pause and its last GPS point, and the moment a pause began. A recording
+// that never began has no clock to go stale.
+// `tallyAtMs` is the time of the last cadence or pace reading kept with the recording: a treadmill or
+// timed indoor session has no route, and that tally is the only clock it keeps while it runs.
+export function recordingLastActivityMs(
+  session: ActivitySession,
+  route: RoutePoint[],
+  tallyAtMs: number | null = null,
+): number | null {
+  if (session.startMs === null) {
+    return null;
+  }
+  if (session.mode === 'done' && session.endMs !== null) {
+    return session.endMs;
+  }
+  return Math.max(
+    session.startMs,
+    session.pauseStartMs ?? 0,
+    ...(session.pausedRanges ?? []).map((range) => range.endMs),
+    ...route.map((point) => point.t),
+    tallyAtMs ?? 0,
+  );
+}
+export function recordingIsStale(
+  session: ActivitySession,
+  route: RoutePoint[],
+  now: number,
+  tallyAtMs: number | null = null,
+) {
+  const last = recordingLastActivityMs(session, route, tallyAtMs);
+  return last !== null && now - last > STALE_RECORDING_MS;
+}
+// A recording that was left open, finished at its last moment of activity: what Save keeps.
+function finishedAsItWas(session: ActivitySession, last: number): ActivitySession {
+  const paused = session.pauseStartMs === null ? 0 : Math.max(0, last - session.pauseStartMs);
+  return {
+    ...session,
+    mode: 'done',
+    endMs: last,
+    pausedMs: session.pausedMs + paused,
+    pausedRanges: closePause(session, last),
+    pauseStartMs: null,
+  };
+}
+const MIN_SAVED_MS = 60_000;
+// A route with the kept points first and the live ones after them, where the kept points end.
+export function keptFirst(kept: RoutePoint[], live: RoutePoint[]): RoutePoint[] {
+  const last = kept.at(-1)?.t ?? -Infinity;
+  return [...kept, ...live.filter((point) => point.t > last)];
+}
 type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside'>;
 export type ActivityState = Data & {
   /** Saved recordings this version could not read, copied aside whole (#4725). Not saved in the record. */
-  kept: KeptRecord[];
+  kept: KeptRecording[];
   route: RoutePoint[];
   ready: boolean;
   syncing: boolean;
@@ -476,7 +535,7 @@ export class ActivityStore {
         try {
           const kept = await this.restoreRecordings();
           if (generation === this.generation) {
-            this.publish({ kept });
+            this.publish({ kept: this.annotated(kept) });
           }
         } catch {
           // Reported with a fixed message: nothing of the record, only that the step failed.
@@ -495,32 +554,79 @@ export class ActivityStore {
       }
     }
   }
+  // Kept recordings that were left open too long to resume, by copy (#4745).
+  private staleKept = new Map<string, NonNullable<KeptRecording['stale']>>();
+  private annotated(kept: KeptRecord[]): KeptRecording[] {
+    return kept.map((record) => {
+      const stale = this.staleKept.get(record.id);
+      return stale ? { ...record, stale } : record;
+    });
+  }
+  // The kept copy's recording, if it reads, belongs to this account, and its route (the copy saved
+  // under the same stamp) is for that recording.
+  private async readKept(record: KeptRecord) {
+    const raw = await this.storage.get(record.id);
+    if (raw === null) {
+      return null;
+    }
+    const parsed = savedSchema.pick({ session: true }).safeParse(JSON.parse(raw));
+    const owner = JSON.parse(raw) as { origin?: unknown; userId?: unknown };
+    if (
+      !parsed.success ||
+      !parsed.data.session ||
+      owner.origin !== this.connection.origin ||
+      owner.userId !== this.connection.userId
+    ) {
+      return null;
+    }
+    const session = parsed.data.session;
+    const copies: [string, string | null][] = [];
+    for (const companion of [routeKey, paceKey]) {
+      copies.push([companion, await this.storage.get(keptKey(companion, record.at))]);
+    }
+    const routeCopy = copies.find(([name]) => name === routeKey)?.[1] ?? null;
+    const route = routeCopy ? routeSchema.safeParse(JSON.parse(routeCopy)) : null;
+    const points = route?.success && route.data.startMs === session.startMs ? route.data.points : [];
+    // The pace tally's last reading, seconds since the start (`walk-pace.ts` snapshot).
+    const paceCopy = copies.find(([name]) => name === paceKey)?.[1] ?? null;
+    let tallyAtMs: number | null = null;
+    try {
+      const pace = paceCopy ? paceSchema.safeParse(JSON.parse(paceCopy)) : null;
+      if (pace?.success && pace.data.startMs === session.startMs && pace.data.readings.length) {
+        tallyAtMs = session.startMs! + Math.max(...pace.data.readings.map(([sec]) => sec)) * 1000;
+      }
+    } catch {
+      // An unreadable tally is no clock; the recording is judged on what else it has.
+    }
+    return { session, copies, points, tallyAtMs };
+  }
   // Tries each kept recording again. One that now parses, with no other recording in progress, is
   // written back with its route and pace tally, and its copy goes only after that write is confirmed.
+  // One left open for over four hours (`STALE_RECORDING_MS`) is not resumed: it would show weeks of
+  // elapsed time. It stays kept, and Sync health offers to save it as it was or discard it (#4745).
   private async restoreRecordings(): Promise<KeptRecord[]> {
     const companions = [routeKey, paceKey];
+    this.staleKept.clear();
     return restoreKept(
       this.storage,
       key,
-      async (raw, record) => {
+      async (_raw, record) => {
         if (this.current.session) {
           return false;
         }
-        const parsed = savedSchema.pick({ session: true }).safeParse(JSON.parse(raw));
-        const owner = JSON.parse(raw) as { origin?: unknown; userId?: unknown };
-        if (
-          !parsed.success ||
-          !parsed.data.session ||
-          owner.origin !== this.connection.origin ||
-          owner.userId !== this.connection.userId
-        ) {
+        const read = await this.readKept(record);
+        if (!read) {
           return false;
         }
-        const session = parsed.data.session;
-        // Read the companion copies before deciding; a recording started in the meantime must win.
-        const copies: [string, string | null][] = [];
-        for (const companion of companions) {
-          copies.push([companion, await this.storage.get(keptKey(companion, record.at))]);
+        const { session, copies, points, tallyAtMs } = read;
+        if (recordingIsStale(session, points, this.now(), tallyAtMs)) {
+          const last = recordingLastActivityMs(session, points, tallyAtMs)!;
+          this.staleKept.set(record.id, {
+            title: session.title,
+            date: toAestDay(new Date(session.startMs!), this.connection.timezone ?? DEFAULT_TZ),
+            savable: elapsedMs(finishedAsItWas(session, last), last) >= MIN_SAVED_MS,
+          });
+          return false;
         }
         // Decided inside the write, where no other write can interleave: a recording that is
         // there by then stays as it is, and the copy is kept.
@@ -535,18 +641,95 @@ export class ActivityStore {
         if (!applied) {
           return false;
         }
-        for (const [companion, copy] of copies) {
-          if (copy !== null && (await this.storage.get(companion)) === null) {
-            await this.storage.set(companion, copy);
-          }
+        // The route and pace copies go back with the recording, or the recording does not go back
+        // at all: if one cannot be written the recording is taken off again and every copy stays
+        // kept, rather than a live recording whose copy Sync health lists as unreadable (#4745).
+        try {
+          await this.putBackCompanions(session, copies);
+        } catch (failure) {
+          await this.write((data) =>
+            data.session?.id === session.id ? { ...data, session: null } : data,
+          ).catch(() => undefined);
+          throw failure;
         }
-        const route = await this.loadRoute(session.startMs ?? null);
+        const stored = await this.loadRoute(session.startMs ?? null);
         this.savedPace = await this.loadPace(session.startMs ?? null);
-        this.publish({ route });
+        // A fix that arrived while this ran is in memory, maybe not yet saved: it stays, after
+        // the kept points.
+        this.publish({ route: keptFirst(stored, this.current.route) });
         return true;
       },
       companions,
     );
+  }
+  // Puts a kept recording's route and pace tally back. A live copy of the same recording (a fix
+  // landed and was saved since the recording came back) is not skipped and not replaced: the kept
+  // points go first and the live ones follow. A live copy of another recording is left alone.
+  private async putBackCompanions(session: ActivitySession, copies: [string, string | null][]) {
+    for (const [companion, copy] of copies) {
+      if (copy === null) {
+        continue;
+      }
+      const live = await this.storage.get(companion);
+      if (live === null) {
+        await this.storage.set(companion, copy);
+      } else if (companion === routeKey) {
+        const kept = routeSchema.safeParse(JSON.parse(copy));
+        const now = routeSchema.safeParse(JSON.parse(live));
+        if (
+          kept.success &&
+          now.success &&
+          kept.data.startMs === session.startMs &&
+          now.data.startMs === session.startMs
+        ) {
+          await this.storage.set(
+            companion,
+            JSON.stringify({ ...now.data, points: keptFirst(kept.data.points, now.data.points) }),
+          );
+        }
+      }
+    }
+  }
+  /**
+   * Sync health's "Save to that day" for a kept recording that was left open too long (#4745): it
+   * is saved as it stood at its last moment of activity, with its route, and its copy goes only
+   * after that save is written. A recording in progress now is left as it is.
+   */
+  async saveKeptRecording(id: string) {
+    const record = this.current.kept.find((entry) => entry.id === id && entry.stale);
+    if (!record?.stale?.savable) {
+      throw new Error('That recording cannot be saved.');
+    }
+    const read = await this.readKept(record);
+    if (!read) {
+      throw new Error('That recording cannot be saved.');
+    }
+    const last = recordingLastActivityMs(read.session, read.points, read.tallyAtMs)!;
+    const payload = sessionPayload(
+      finishedAsItWas(read.session, last),
+      this.connection.timezone ?? DEFAULT_TZ,
+      read.points,
+    );
+    // The row is written once. If a first Save wrote it but the copy would not go, a second Save
+    // only tries the removal again: it must not replace the row with one rebuilt without the route,
+    // whose copy the first removal may already have taken.
+    await this.write((data) =>
+      data.rows.some((row) => row.payload.id === payload.id)
+        ? data
+        : { ...data, rows: [...data.rows, { payload, pending: true }] },
+    );
+    this.invalidate();
+    void this.sync();
+    // The recording is saved from here on. A copy that will not go is reported as still listed,
+    // never as a failed save; Discard clears it.
+    try {
+      await removeKept(this.storage, key, record, [routeKey, paceKey]);
+      this.staleKept.delete(record.id);
+      this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
+      return { copyLeft: false };
+    } catch {
+      return { copyLeft: true };
+    }
   }
   // A route from another recording, or another account, is never attached to this one. Leftovers
   // are what a kill between saving an activity and clearing its route leaves behind.
@@ -1328,7 +1511,8 @@ export class ActivityStore {
     const record = this.current.kept.find((entry) => entry.id === id);
     if (record) {
       await removeKept(this.storage, key, record, [routeKey, paceKey]);
-      this.publish({ kept: await listKept(this.storage, key) });
+      this.staleKept.delete(record.id);
+      this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
       return;
     }
     await this.write((data) => ({

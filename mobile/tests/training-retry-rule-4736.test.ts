@@ -27,7 +27,7 @@ function memory() {
 type Pushed = { id: string; payload: Record<string, unknown> };
 // A server with one injury row and one program list. `refuse` names pushes it answers with an error.
 function rig(refuse: (mutation: Pushed) => boolean = () => false) {
-  const state = { online: false, injury: null as null | { resolved: boolean; notes: unknown }, sent: [] as string[] };
+  const state = { online: false, allowRefused: false, injury: null as null | { resolved: boolean; notes: unknown }, sent: [] as string[] };
   const programs = new Map<string, Record<string, unknown>>();
   const connection = {
     origin: 'https://example.com',
@@ -66,8 +66,10 @@ function rig(refuse: (mutation: Pushed) => boolean = () => false) {
         return { processed: 1, errors: [] };
       }
       const program = (body as { program: Record<string, unknown> }).program;
-      if (String(program.name).startsWith('Refused')) throw new ApiError(422, undefined, undefined, path, true);
-      const value = { ...program, id: program.id ?? id(900), userId: 'one' };
+      if (!state.allowRefused && String(program.name).startsWith('Refused')) throw new ApiError(422, undefined, undefined, path, true);
+      const value: Record<string, unknown> = { ...program, id: program.id ?? id(900 + programs.size), userId: 'one' };
+      // Server rule (saveProgram, lib/data/postgres/slices/programs.ts): an active save switches every other program off.
+      if (value.isActive) for (const [key, other] of programs) programs.set(key, { ...other, isActive: false });
       programs.set(String(value.id), value);
       state.sent.push(`program:${String(program.name)}`);
       return { ok: true, program: value };
@@ -251,4 +253,70 @@ test('an older resolve set aside is dropped when a newer save reopens the injury
   await f.store.retryRejected(olderResolve);
   assert.equal(f.state.sent.length, before, 'Retry has nothing left to send');
   assert.deepEqual(f.state.injury, { resolved: false, notes: 'newer' }, 'the newer save stands');
+});
+
+test('Retry of an older active program save never makes it active over a newer choice (#4748)', async () => {
+  const f = rig();
+  await f.store.initialize();
+  const sessions = [
+    { id: id(50), name: 'Upper', position: 0, exercises: [{ id: id(51), exerciseName: 'Bench press', position: 0 }] },
+  ];
+  const a = await f.store.saveProgram({ name: 'Refused plan A', isActive: true, phaseMode: 'manual', sessions });
+  await setAside(f.store, f.state);
+  const older = f.store.failed()[0].id;
+  const b = await f.store.saveProgram({
+    name: 'Plan B',
+    isActive: true,
+    phaseMode: 'manual',
+    sessions: [{ id: id(52), name: 'Lower', position: 0, exercises: [{ id: id(53), exerciseName: 'Squat', position: 0 }] }],
+  });
+  await f.store.sync();
+  const serverB = f.store.resolveProgramId(b);
+  assert.equal(f.programs.get(serverB)?.isActive, true, 'B is the active program on the server');
+  f.state.allowRefused = true;
+  await f.store.retryRejected(older);
+  await f.store.sync();
+  const serverA = f.store.resolveProgramId(a);
+  assert.equal(f.programs.get(serverA)?.name, 'Refused plan A', "A's other edits reach the server");
+  assert.equal(f.programs.get(serverA)?.isActive, false, 'A is not active again');
+  assert.equal(f.programs.get(serverB)?.isActive, true, 'B is still the active program');
+});
+
+test('Retry of an older active program save never makes it active over a newer choice after a programs refresh (#4748)', async () => {
+  const f = rig();
+  await f.store.initialize();
+  const sessions = [
+    { id: id(50), name: 'Upper', position: 0, exercises: [{ id: id(51), exerciseName: 'Bench press', position: 0 }] },
+  ];
+  const a = await f.store.saveProgram({ name: 'Refused plan A', isActive: true, phaseMode: 'manual', sessions });
+  await setAside(f.store, f.state);
+  const older = f.store.failed()[0].id;
+  const b = await f.store.saveProgram({
+    name: 'Plan B',
+    isActive: true,
+    phaseMode: 'manual',
+    sessions: [{ id: id(52), name: 'Lower', position: 0, exercises: [{ id: id(53), exerciseName: 'Squat', position: 0 }] }],
+  });
+  await f.store.sync();
+  const serverB = f.store.resolveProgramId(b);
+  assert.equal(f.programs.get(serverB)?.isActive, true, 'B is the active program on the server');
+  // A programs read between B's accepted save and Retry: A's set-aside save must not decide which
+  // program is active, or Retry would see A as active and switch B off.
+  await f.store.mergeRemote(
+    programSpec.path,
+    { programs: [...f.programs.values()] },
+    f.store.revision(programSpec.path),
+  );
+  assert.equal(
+    f.store.getSnapshot().programs?.find((program) => program.id === serverB)?.isActive,
+    true,
+    'the refresh keeps B active',
+  );
+  f.state.allowRefused = true;
+  await f.store.retryRejected(older);
+  await f.store.sync();
+  const serverA = f.store.resolveProgramId(a);
+  assert.equal(f.programs.get(serverA)?.name, 'Refused plan A', "A's other edits reach the server");
+  assert.equal(f.programs.get(serverA)?.isActive, false, 'A is not active again');
+  assert.equal(f.programs.get(serverB)?.isActive, true, 'B is still the active program');
 });
