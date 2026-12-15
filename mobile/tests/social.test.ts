@@ -76,10 +76,13 @@ function fixture() {
       }
       return {};
     },
+    // #4756: the same answer for a real and a made-up address; only a real one adds a row.
     post: async (_, body) => {
       calls.push(body);
-      rows = [outgoing];
-      return { friendship: outgoing };
+      if ((body as { emailOrCode: string }).emailOrCode !== 'NOBODY1') {
+        rows = [outgoing];
+      }
+      return { message: 'If that account exists, the request was sent or is already there' };
     },
     patch: async (_, body) => {
       calls.push(body);
@@ -125,6 +128,24 @@ test('friend request preserves the server masked target', async () => {
   const row = f.resources.state(friendsSpec).data!.friendships[0];
   assert.equal(row.otherUser.displayName, null);
   assert.equal(row.otherUser.friendCode, null);
+});
+test('a send shows the sent request by re-reading the list, and a made-up address adds none (#4756)', async () => {
+  const real = fixture();
+  await real.resources.load(friendsSpec);
+  const realAnswer = await real.service.change('add', 'ALEX12');
+  assert.deepEqual(
+    real.resources.state(friendsSpec).data!.friendships.map((row) => row.id),
+    [outgoing.id],
+  );
+  const made = fixture();
+  await made.resources.load(friendsSpec);
+  const madeAnswer = await made.service.change('add', 'NOBODY1');
+  assert.deepEqual(
+    made.resources.state(friendsSpec).data!.friendships.map((row) => row.id),
+    [incoming.id],
+  );
+  assert.equal(realAnswer, madeAnswer);
+  assert.match(realAnswer ?? '', /If that account exists/);
 });
 test('successful removal clears profile and foreign feed even when refresh fails', async () => {
   const f = fixture(),
