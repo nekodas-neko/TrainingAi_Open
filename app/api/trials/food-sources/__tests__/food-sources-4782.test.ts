@@ -12,12 +12,17 @@ let allowed = true
 let authThrows = false
 let limitThrows = false
 let repoThrows = false
+// What the counted-days rule reads: evening check-in marks (dates) and meal-level completeness rows.
+let checkinDates: string[] = []
+let mealDays: { date: string; complete: boolean; explicit: boolean; zeroIntake: boolean }[] = []
 
 vi.mock('@/auth', () => ({ auth: async () => { if (authThrows) throw new Error('auth store down'); return sessionUser ? { user: sessionUser } : null } }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => { if (limitThrows) throw new Error('limiter down'); return allowed } }))
 vi.mock('@/lib/observability', () => ({ reportServerError: () => {} }))
 vi.mock('@/lib/data', () => {
   const repo = async () => ({
+    listDayCheckins: async () => checkinDates.map((logDate) => ({ logDate, foodLoggingCompletedAt: '2026-11-01T00:00:00Z' })),
+    listMealLoggingCompleteness: async () => mealDays,
     foodItemTotals: async (...args: unknown[]) => {
       if (repoThrows) throw new Error('db down')
       seen.args = args
@@ -41,6 +46,8 @@ describe('GET /api/trials/food-sources', () => {
     authThrows = false
     limitThrows = false
     repoThrows = false
+    checkinDates = []
+    mealDays = []
     for (const k of Object.keys(totalsBy)) delete totalsBy[k]
   })
   afterEach(() => { vi.useRealTimers() })
@@ -73,9 +80,10 @@ describe('GET /api/trials/food-sources', () => {
   it('bounds days to 7 to 30 and reads the days ending yesterday in the person’s zone', async () => {
     for (const bad of ['6', '31', '7.5', '-1', '0']) expect((await GET(req(`?days=${bad}`))).status).toBe(400)
     expect((await GET(req('?days=7'))).status).toBe(200)
+    checkinDates = ['2026-11-18']
     await GET(req())
     // 02:00Z is 12:00 local on 2026-11-20, so yesterday is the 19th and 30 days end there.
-    expect(seen.args).toEqual(['acct-a', '2026-10-21', '2026-11-19'])
+    expect(seen.args).toEqual(['acct-a', '2026-10-21', '2026-11-19', ['2026-11-18']])
   })
 
   it('answers only totals per food: names, grams, shares and counts, with no log, time, meal or id', async () => {
@@ -91,6 +99,28 @@ describe('GET /api/trials/food-sources', () => {
       ] },
       fibre: { totalG: 12, top: [{ name: 'Oats', brand: null, grams: 12, sharePct: 100, logs: 2 }], logsWithoutFibre: 1 },
     })
+  })
+
+  it('counts only days marked complete, by the counted-days rule (#4784)', async () => {
+    // Complete by an evening check-in (the 18th, the 17th), by meal-level completeness (the 16th), and a day the
+    // check-in marked but a meal-level answer says is not (the 17th, explicit): the rule drops it. Today and a day
+    // outside the window never reach the query.
+    checkinDates = ['2026-11-18', '2026-11-17', '2026-11-20', '2026-09-01']
+    mealDays = [
+      { date: '2026-11-16', complete: true, explicit: true, zeroIntake: false },
+      { date: '2026-11-17', complete: false, explicit: true, zeroIntake: false },
+    ]
+    await GET(req())
+    const dates = [...(seen.args![3] as string[])].sort()
+    expect(dates).toEqual(['2026-11-16', '2026-11-18'])
+  })
+
+  it('with no complete day it asks for none and answers an empty result', async () => {
+    totalsBy['acct-a'] = { days: 0, items: [] }
+    const body = await (await GET(req())).json()
+    expect(seen.args![3]).toEqual([])
+    expect(body.days).toBe(0)
+    expect(body.protein.top).toEqual([])
   })
 
   it('asks only for the session’s own account, whatever the URL says', async () => {

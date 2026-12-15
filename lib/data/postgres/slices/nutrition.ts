@@ -696,19 +696,22 @@ export async function eatingWindowDays(
  * user only, in one grouped query; the caller merges look-alike items (`foodSources`) and nothing per log leaves.
  */
 export async function foodItemTotals(
-  db: Db, userId: string, from: string, to: string,
+  db: Db, userId: string, from: string, to: string, onlyDates?: readonly string[],
 ): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }> {
+  // With `onlyDates` the answer counts those local days alone (the caller passes the days marked complete); none means nothing to count.
+  if (onlyDates && onlyDates.length === 0) return { days: 0, items: [] }
+  const onDays = onlyDates ? sql`AND f.date IN (${sql.join(onlyDates.map(d => sql`${d}`), sql`, `)})` : sql``
   const res = await db.execute(sql`
     SELECT i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g, i.fiber_g,
            sum(f.quantity_multiplier) AS quantity, count(*)::int AS logs
     FROM food_logs f
     JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
-    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to} ${onDays}
     GROUP BY i.id`)
   const dayRes = await db.execute(sql`
     SELECT count(DISTINCT f.date)::int AS days
     FROM food_logs f
-    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}`)
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to} ${onDays}`)
   type Row = { name: string; brand: string | null; serving_size_g: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number | null; quantity: number | string; logs: number }
   return {
     days: Number((dayRes.rows[0] as { days: number } | undefined)?.days ?? 0),
