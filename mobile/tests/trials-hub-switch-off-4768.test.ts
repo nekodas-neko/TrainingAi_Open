@@ -70,3 +70,14 @@ test('the Open button sits in a row that is there while off, so switching on mov
   const screen = readFileSync(new URL('../src/features/trials/components/TrialCard.tsx', import.meta.url), 'utf8');
   assert.match(screen, /<View style=\{\{ minHeight: theme\.sizes\.button \}\}>\s*\{on &&/);
 });
+
+// #4768 item 4: TalkBack. One stop for the card's words, the switch speaks for itself, Open is announced.
+import { openAppearsAnnouncement, trialGroupLabel } from '../src/features/trials/data/trial-switch.ts';
+
+test('the card’s words are one TalkBack stop: name, state, sentence, last opened', () => {
+  assert.equal(
+    trialGroupLabel('Sleep debt', true, 'A made-up sentence.', 'Not opened yet'),
+    'Sleep debt, on. A made-up sentence. Not opened yet',
+  );
+  assert.equal(openAppearsAnnouncement('Sleep debt'), 'Open Sleep debt is now available');
+});

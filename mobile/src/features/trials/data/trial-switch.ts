@@ -28,3 +28,10 @@ export const onOffText = (on: boolean) => (on ? 'On' : 'Off');
 
 /** What TalkBack reads for a card's heading: the name, then whether it is on. */
 export const trialHeadingLabel = (name: string, on: boolean) => `${name}, ${onOffText(on).toLowerCase()}`;
+
+/** What TalkBack reads for a whole card's text in one stop: name and state, what it does, when it was opened. */
+export const trialGroupLabel = (name: string, on: boolean, sentence: string, lastOpened: string) =>
+  `${trialHeadingLabel(name, on)}. ${sentence} ${lastOpened}`;
+
+/** Said when switching a Trial on makes its Open button appear, so it is not found by swiping past it. */
+export const openAppearsAnnouncement = (name: string) => `Open ${name} is now available`;

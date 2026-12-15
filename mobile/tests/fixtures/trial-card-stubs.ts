@@ -16,5 +16,5 @@ export const AppText = ({ children, variant }: Props) => {
   if (variant === 'heading') renders[String(children)] = (renders[String(children)] ?? 0) + 1;
   return h('span', null, children);
 };
-export const useTheme = () => ({ theme: { sizes: { button: 48 } } });
+export const useTheme = () => ({ theme: { sizes: { button: 48 }, spacing: { md: 12 } } });
 export const TrialNote = () => null;
