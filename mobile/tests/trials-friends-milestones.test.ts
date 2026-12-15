@@ -107,7 +107,7 @@ test('what was seen: the first look records no pass, a crossing records one, and
 });
 
 test('a jump over two steps records the highest, a drop records none, weight counts in tonnes, and a new friend has no past', () => {
-  const before = { totals: { a: { sessions: 90, kg: 99_000 }, b: { sessions: 300, kg: 0 } }, passed: [] };
+  const before = { totals: { a: { sessions: 90, kg: 99_000 }, b: { sessions: 300, kg: 0 } }, passed: [], day: '2026-12-10' };
   const after = advanceSeen(
     before,
     [entry('a', 'Sam Test', 260, 101_000), entry('b', 'Lee Test', 250, 0), entry('new', 'Nia Test', 500, 0)],
@@ -165,4 +165,16 @@ test('it is a Trial in the hub that reads one view, and its saved totals stay wh
   for (const file of ['data/milestones.ts', 'screens/FriendsMilestonesTrialScreen.tsx']) {
     assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(/, `${file} sends nothing`);
   }
+});
+
+test('totals last seen more than a week ago record no pass: it cannot be dated (#4798)', () => {
+  const old = { totals: { a: { sessions: 240, kg: 0 } }, passed: [], day: '2026-09-10' };
+  const now = advanceSeen(old, [entry('a', 'Sam Test', 270, 0)], '2026-12-12');
+  assert.deepEqual(now.passed, [], 'three months later, 250 is not "passed today"');
+  assert.equal(now.day, '2026-12-12');
+  const week = { totals: { a: { sessions: 240, kg: 0 } }, passed: [], day: '2026-12-05' };
+  assert.deepEqual(advanceSeen(week, [entry('a', 'Sam Test', 250, 0)], '2026-12-12').passed, [], 'seven days is too long');
+  const six = { totals: { a: { sessions: 240, kg: 0 } }, passed: [], day: '2026-12-06' };
+  assert.equal(advanceSeen(six, [entry('a', 'Sam Test', 250, 0)], '2026-12-12').passed.length, 1, 'six days still counts');
+  assert.deepEqual(advanceSeen({ totals: { a: { sessions: 240, kg: 0 } }, passed: [] }, [entry('a', 'Sam Test', 250, 0)], '2026-12-12').passed, [], 'no day kept: no pass');
 });

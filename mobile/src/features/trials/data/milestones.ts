@@ -121,6 +121,8 @@ export type Passed = z.infer<typeof passedSchema>;
 const seenSchema = z.object({
   totals: z.record(z.string(), z.object({ sessions: z.number().nonnegative(), kg: z.number().nonnegative() })),
   passed: z.array(passedSchema),
+  /** The day the totals were last seen; a pass is recorded only when that was within the last 7 days. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 export type Seen = z.infer<typeof seenSchema>;
 export const emptySeen = (): Seen => ({ totals: {}, passed: [] });
@@ -158,10 +160,13 @@ export function advanceSeen(previous: Seen, entries: readonly BoardEntry[], toda
     return age >= 0 && age < PASSED_DAYS;
   });
   const totals: Seen['totals'] = {};
+  // Totals seen more than a week ago cannot date a pass: it may have happened any time since (#4798).
+  const gap = previous.day === undefined ? -1 : daysBetweenDateStrs(previous.day, today);
+  const recent = gap >= 0 && gap < PASSED_DAYS;
   for (const entry of entries) {
     totals[entry.userId] = { sessions: entry.allTimeSessions, kg: entry.allTimeVolumeKg };
     const before = previous.totals[entry.userId];
-    if (!before) continue;
+    if (!before || !recent) continue;
     for (const [measure, was, now] of [
       ['sessions', before.sessions, entry.allTimeSessions],
       ['volume', before.kg, entry.allTimeVolumeKg],
@@ -172,7 +177,7 @@ export function advanceSeen(previous: Seen, entries: readonly BoardEntry[], toda
       }
     }
   }
-  return { totals, passed };
+  return { totals, passed, day: today };
 }
 
 export const sameSeen = (a: Seen, b: Seen) => JSON.stringify(a) === JSON.stringify(b);

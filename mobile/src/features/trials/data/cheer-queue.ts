@@ -91,12 +91,19 @@ export type CheerAllResult = {
   of: number;
   /** The plain words for the refusal that stopped it, or null when every one went. */
   problem: string | null;
+  /** The batch was stopped because the screen was left or the Trial switched off. */
+  stopped?: boolean;
 };
 
 /** "Sent 3 of 8 cheers. …" / "Sent 8 cheers." */
 export function cheerAllSummary(result: CheerAllResult): string {
   if (!result.problem) return `Sent ${plural(result.sent, 'cheer', 'cheers')}.`;
-  return `Sent ${result.sent} of ${plural(result.of, 'cheer', 'cheers')}. ${result.problem}`;
+  // The refusal text speaks for the one cheer that failed; after some went, "Nothing was changed" is not
+  // true of the batch, so it says what was not sent instead (#4798).
+  const why = result.sent > 0 ? result.problem.replace(/\s*Nothing was changed\./g, '').trim() : result.problem;
+  const rest = result.of - result.sent;
+  const tail = result.sent > 0 && rest > 0 ? ` The other ${plural(rest, 'cheer was', 'cheers were')} not sent.` : '';
+  return `Sent ${result.sent} of ${plural(result.of, 'cheer', 'cheers')}. ${why}${tail}`;
 }
 
 /**
@@ -106,6 +113,7 @@ export function cheerAllSummary(result: CheerAllResult): string {
  */
 export class CheerAll {
   private running = false;
+  private cancelled = false;
   private readonly done = new Set<string>();
   constructor(private add: (kind: ReactionEventKind, id: string) => Promise<void>) {}
 
@@ -113,13 +121,20 @@ export class CheerAll {
     return this.running;
   }
 
+  /** Stops a running batch before its next cheer: the screen was left or the Trial switched off (#4798). */
+  cancel() {
+    this.cancelled = true;
+  }
+
   async run(items: readonly QueueItem[], onSent?: (item: QueueItem) => void): Promise<CheerAllResult | null> {
     if (this.running) return null;
     this.running = true;
+    this.cancelled = false;
     const todo = items.filter((item) => !this.done.has(`${item.eventKind}:${item.eventId}`));
     let sent = 0;
     try {
       for (const item of todo) {
+        if (this.cancelled) return { sent, of: todo.length, problem: null, stopped: true };
         try {
           await this.add(item.eventKind, item.eventId);
         } catch (error) {

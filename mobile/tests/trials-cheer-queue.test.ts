@@ -97,7 +97,12 @@ test('the confirm names the count and the summary says how many went', () => {
   assert.match(cheerAllQuestion(8), /^Send 8 cheers\?/);
   assert.equal(cheerAllSummary({ sent: 8, of: 8, problem: null }), 'Sent 8 cheers.');
   assert.equal(cheerAllSummary({ sent: 1, of: 1, problem: null }), 'Sent 1 cheer.');
-  assert.match(cheerAllSummary({ sent: 3, of: 8, problem: 'Nothing was changed.' }), /^Sent 3 of 8 cheers\. Nothing was changed\.$/);
+  assert.equal(
+    cheerAllSummary({ sent: 3, of: 8, problem: 'Too many tries in a short time. Wait a minute, then try again. Nothing was changed.' }),
+    'Sent 3 of 8 cheers. Too many tries in a short time. Wait a minute, then try again. The other 5 cheers were not sent.',
+    'after some went, the batch does not claim nothing changed (#4798)',
+  );
+  assert.equal(cheerAllSummary({ sent: 0, of: 8, problem: 'Couldn’t send that. Nothing was changed.' }), 'Sent 0 of 8 cheers. Couldn’t send that. Nothing was changed.');
 });
 
 const items = () => queue([event(1), event(2, { occurredAt: at(2) }), event(3, { occurredAt: at(3) })]);
@@ -191,4 +196,33 @@ test('there is no second write path: every cheer goes through FriendReactionActi
   assert.match(read('screens/CheerQueueTrialScreen.tsx'), /useTrialResource\(feedSpec, gate\)/, 'the feed is read through the gate');
   assert.match(read('screens/CheerQueueTrialScreen.tsx'), /useTrialResource\(reactionsSpec, gate\)/);
   assert.match(read('screens/CheerQueueTrialScreen.tsx'), /useTrialGate\('cheer-queue'/);
+});
+
+test('cancel stops a running batch before its next cheer (#4798)', async () => {
+  const sent: string[] = [];
+  let release: () => void = () => {};
+  const all = new CheerAll(async (_kind, eventId) => {
+    sent.push(eventId);
+    if (eventId === 'e1') await new Promise<void>((resolve) => (release = resolve));
+  });
+  const items = ['e1', 'e2', 'e3'].map((eventId) => ({ eventKind: 'record', eventId }) as never);
+  const running = all.run(items);
+  await new Promise((resolve) => setImmediate(resolve));
+  all.cancel();
+  release();
+  const result = await running;
+  assert.deepEqual(sent, ['e1'], 'nothing after the cancel');
+  assert.equal(result?.stopped, true);
+  assert.equal(result?.sent, 1);
+  // A new run after a cancel goes on with what is left.
+  const again = await all.run(items);
+  assert.deepEqual(sent, ['e1', 'e2', 'e3']);
+  assert.equal(again?.sent, 2);
+});
+
+test('the hook cancels on leaving the screen and on switch-off, and sets nothing after (#4798)', () => {
+  const src = readFileSync(new URL('../src/features/trials/data/useCheerQueue.ts', import.meta.url), 'utf8');
+  assert.match(src, /return \(\) => \{\s*mounted\.current = false;\s*run\?\.cancel\(\);/);
+  assert.match(src, /if \(gate !== 'on'\) \{\s*all\.current\?\.cancel\(\);/);
+  assert.match(src, /if \(!mounted\.current\) return;/);
 });

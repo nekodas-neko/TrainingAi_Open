@@ -50,12 +50,21 @@ export function useCheerQueue(gate: TrialGate, today: string, timezone: string |
   const [problem, setProblem] = useState<{ eventId: string; text: string } | null>(null);
   const [batch, setBatch] = useState<{ running: boolean; summary: string | null }>({ running: false, summary: null });
   const all = useRef<CheerAll | null>(null);
+  const mounted = useRef(true);
   useEffect(() => {
-    all.current = actions ? new CheerAll((kind, id) => actions.add(kind, id)) : null;
+    const run = actions ? new CheerAll((kind, id) => actions.add(kind, id)) : null;
+    all.current = run;
+    mounted.current = true;
+    // Leaving the screen stops a running batch before its next cheer, and nothing is set after (#4798).
+    return () => {
+      mounted.current = false;
+      run?.cancel();
+    };
   }, [actions]);
-  // Off, nothing about it stays on screen.
+  // Off, nothing about it stays on screen, and a running batch stops.
   useEffect(() => {
     if (gate !== 'on') {
+      all.current?.cancel();
       setProblem(null);
       setBatch({ running: false, summary: null });
     }
@@ -81,7 +90,8 @@ export function useCheerQueue(gate: TrialGate, today: string, timezone: string |
     setProblem(null);
     setBatch({ running: true, summary: null });
     const result = await run.run(items);
-    setBatch({ running: false, summary: result ? cheerAllSummary(result) : null });
+    if (!mounted.current) return;
+    setBatch({ running: false, summary: result && !result.stopped ? cheerAllSummary(result) : null });
   }, [items]);
   const refresh = useCallback(() => {
     feed.refresh();
