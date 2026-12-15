@@ -37,7 +37,7 @@ type Field = 'restingHeartRate' | 'hrvMs' | 'spo2Pct';
  * Resting HR, HRV and SpO2 tiles, the "Vs your recent days" range bars under them and the link to
  * the heart-rate details, as the current app's card.
  */
-export function HeartTiles({
+function HeartTilesImpl({
   rows,
   onOpen,
   onDetails,
@@ -380,3 +380,4 @@ function TrainingLoadCardImpl() {
 }
 export const HrvBaselineCard = memo(HrvBaselineCardImpl);
 export const TrainingLoadCard = memo(TrainingLoadCardImpl);
+export const HeartTiles = memo(HeartTilesImpl);

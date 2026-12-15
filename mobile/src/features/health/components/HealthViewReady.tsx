@@ -10,7 +10,8 @@ import { Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import type { ResourceSpec } from '../../workouts/data/WorkoutResources';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthBody, useHealthClock, useHealthSelector } from '../data/HealthDataProvider';
+import { useAppleSleep } from '../HealthProvider';
 import { healthViewSpecs, type HealthView } from '../data/pull-refresh';
 
 const noSubscribe = () => () => {};
@@ -22,7 +23,18 @@ export function HealthViewReady({
   view: HealthView;
   requests?: readonly ResourceSpec<unknown>[];
 }>) {
-  const health = useHealthData();
+  // Only the fields the gate reads, so a sync or refresh publish does not render it (#4790).
+  const { today, store } = useHealthClock();
+  const body = useHealthBody();
+  const apple = useAppleSleep();
+  const connected = !!store;
+  const denied = useHealthSelector((state) => state.denied);
+  const error = useHealthSelector((state) => state.error);
+  const ready = useHealthSelector((state) => state.ready);
+  const bodyError = useHealthSelector((state) => state.bodyError);
+  const sleepError = useHealthSelector((state) => state.sleepError);
+  const sleepRead = useHealthSelector((state) => state.sleep !== null);
+  const hasSleepRecords = sleepRead || apple.ready;
   const resources = useWorkoutResources();
   const { theme } = useTheme();
   const [opened, setOpened] = useState(false);
@@ -37,10 +49,10 @@ export function HealthViewReady({
     if (requested) {
       return requested;
     }
-    return healthViewSpecs(view, health.today);
+    return healthViewSpecs(view, today);
   }, [
     view,
-    health.today,
+    today,
     requested,
   ]);
   useEffect(() => {
@@ -67,20 +79,20 @@ export function HealthViewReady({
   );
   const recordsReady =
     !['body', 'progress', 'sleep'].includes(view) ||
-    !health.connected ||
-    health.denied ||
-    !!health.error ||
-    (health.ready
-      ? (view === 'sleep' || health.body !== null || !!health.bodyError) &&
-        (view === 'progress' || health.hasSleepRecords || !!health.sleepError)
-      : !!health.error);
-  const ready = settled && recordsReady;
+    !connected ||
+    denied ||
+    !!error ||
+    (ready
+      ? (view === 'sleep' || body !== null || !!bodyError) &&
+        (view === 'progress' || hasSleepRecords || !!sleepError)
+      : !!error);
+  const open = settled && recordsReady;
   useEffect(() => {
-    if (ready) {
+    if (open) {
       setOpened(true);
     }
-  }, [ready]);
-  if (opened || ready) {
+  }, [open]);
+  if (opened || open) {
     return children;
   }
   return (

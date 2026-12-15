@@ -4,7 +4,7 @@ import { currentSleepScore, pickSleepCardNight } from '@trainingai/shared/health
 import { sleepCoverageNote } from '@trainingai/shared/health/sleep-coverage-note';
 import { AppButton, AppText, Badge, Stack } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock, useHealthSelector, useHealthSleep } from '../data/HealthDataProvider';
 import { readinessSpec } from '../data/models';
 import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
 import { sleepChips, sleepTimeRange } from '../data/body-view';
@@ -19,16 +19,18 @@ import { bodyCardColors } from '../../../shared/theme/tokens';
  */
 function BodySleepCardImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
   const cueColor = useCueColor();
-  const health = useHealthData();
-  const readiness = useWorkoutResource(readinessSpec(health.today));
+  const sleep = useHealthSleep();
+  const { today, timezone } = useHealthClock();
+  const sleepError = useHealthSelector((state) => state.sleepError);
+  const readiness = useWorkoutResource(readinessSpec(today));
   // Same rule and caption as the current app's card (issue 2906): the canonical latest night when
   // dated today or yesterday, with its date named.
-  const { night: lastNight, label: nightLabel } = pickSleepCardNight(health.sleep, health.today, health.timezone);
+  const { night: lastNight, label: nightLabel } = pickSleepCardNight(sleep, today, timezone);
   // Our computed score, the number Home shows, and nothing else: a night's stored `sleepScore` could
   // only be Oura's (#3011). #3667: and only when the night it scored may be shown as last night.
-  const score = currentSleepScore(readiness.data, health.today);
+  const score = currentSleepScore(readiness.data, today);
   const note = score !== null ? sleepCoverageNote(readiness.data?.sleepScoreCoverage) : null;
-  const range = sleepTimeRange(lastNight ?? undefined, health.timezone);
+  const range = sleepTimeRange(lastNight ?? undefined, timezone);
   const chips = lastNight ? sleepChips(lastNight) : null;
   return (
     <HealthMetricCard
@@ -80,9 +82,9 @@ function BodySleepCardImpl({ openDetail }: { openDetail: (detail: HealthDetail) 
           </Stack>
         </>
       )}
-      {health.sleepError && (
+      {sleepError && (
         <AppText tone="muted" variant="caption">
-          {health.sleepError}
+          {sleepError}
         </AppText>
       )}
       <AppButton title="Sleep details →" variant="ghost" onPress={() => openDetail('sleep')} />
