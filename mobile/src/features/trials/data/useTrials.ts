@@ -10,6 +10,7 @@ import {
   heldTrialState,
   holdTrialState,
   readTrialState,
+  subscribeTrialState,
   trialGate,
   trialsAccountKey,
   createWriteTracker,
@@ -55,18 +56,27 @@ export function useTrials() {
       live = false;
     };
   }, [scoped, accountKey]);
+  // Another screen of this account wrote a newer state (a Trial recording that it was opened): show it.
+  useEffect(
+    () =>
+      subscribeTrialState(accountKey, (next) =>
+        setRead((value) => (value && value.key === accountKey && value.state === next ? value : { key: accountKey, state: next })),
+      ),
+    [accountKey],
+  );
   const change = useCallback(
     (id: TrialId, patch: Partial<TrialRecord>) => {
       if (!scoped) return;
       setFailed(null);
       // Shown at once; the saved state replaces it when the write lands.
-      setRead((value) => {
-        const base = value && value.key === accountKey ? value.state : heldTrialState(accountKey);
-        if (!base) return value;
+      // The held copy is the newest this run has seen for the account, across every open screen. Holding it
+      // tells the others; the update below only shows it here.
+      const base = heldTrialState(accountKey);
+      if (base) {
         const next = { ...base, [id]: { ...base[id], ...patch } };
         holdTrialState(accountKey, next);
-        return { key: accountKey, state: next };
-      });
+        setRead({ key: accountKey, state: next });
+      }
       // Turned off, a trial leaves none of its data on the phone, except what a trial still on reads too.
       if (patch.on === false) {
         const held = heldTrialState(accountKey);
