@@ -427,6 +427,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['foodLogRefsValid', r => r.foodLogRefsValid(USER_A, bId('meal_types'), bId('food_items'), bId('saved_meals'))],
     ['listLatestMealTimes', r => r.listLatestMealTimes(USER_A, FROM, TO)],
     ['latestMealInWindows', r => r.latestMealInWindows(USER_A, [{ from: new Date(`${FROM}T00:00:00Z`), to: new Date(`${TO}T23:59:59Z`) }]), v => { expect(v).toEqual([null]) }],
+    ['eatingWindowDays', r => r.eatingWindowDays(USER_A, FROM, TO, 'Australia/Brisbane'), v => { expect(v).toEqual([]) }],
     ['getRequiredMealTypeLogDays', r => r.getRequiredMealTypeLogDays(USER_A, FROM, TO)],
     // periodization and programs
     ['getSessionPeriodization', r => r.getSessionPeriodization(USER_A, bId('program_sessions'))],
