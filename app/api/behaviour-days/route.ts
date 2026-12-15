@@ -29,8 +29,9 @@ export interface BehaviourDay {
 export interface BehaviourDaysResponse {
   /** One row per local day, oldest first, the last being today. */
   days: BehaviourDay[];
-  /** #4766: counts of local days with each input over the 30 days ending yesterday, for Data coverage. Never a value. */
-  coverage: InputCoverageCounts;
+  /** #4766: counts of local days with each input over the 30 days ending yesterday, for Data coverage. Never a
+   *  value. Null when those counts could not be read: the days above still answer, as they did before. */
+  coverage: InputCoverageCounts | null;
 }
 
 // Every answer, errors included, is the user's own and is never stored by a shared cache.
@@ -71,19 +72,28 @@ async function read(request: Request) {
   // supplement's past doses still count and no supplement is silently dropped. Bounded by the range.
   // #4766: the three counts Data coverage shows, over its own 30 days ending yesterday (`coverageWindow`).
   const span = coverageWindow(today);
-  const [checkins, derived, dosesTaken, morning, sets] = await Promise.all([
+  // A failed coverage read never costs the Behaviour Trials their days: it answers null and is logged.
+  const coverageRead = Promise.all([
+    repo.listDayCheckins(userId, span.from, span.to, "morning"),
+    repo.countRatedSetAndFeltDays(userId, span.from, span.to, tz),
+  ]).then(
+    ([morning, sets]): InputCoverageCounts => ({
+      ...span,
+      morningCheckinDays: new Set(morning.map((c) => c.logDate)).size,
+      ratedSetDays: sets.ratedSetDays,
+      feltDays: sets.feltDays,
+    }),
+    (error: unknown) => {
+      logError("[behaviour-days] coverage counts", error);
+      return null;
+    },
+  );
+  const [checkins, derived, dosesTaken, coverage] = await Promise.all([
     repo.listDayCheckins(userId, from, today, "evening"),
     repo.getOuraDailyDerived(userId, from, today),
     repo.listSupplementDaysTakenInRange(userId, from, today),
-    repo.listDayCheckins(userId, span.from, span.to, "morning"),
-    repo.countRatedSetAndFeltDays(userId, span.from, span.to, tz),
+    coverageRead,
   ]);
-  const coverage: InputCoverageCounts = {
-    ...span,
-    morningCheckinDays: new Set(morning.map((c) => c.logDate)).size,
-    ratedSetDays: sets.ratedSetDays,
-    feltDays: sets.feltDays,
-  };
 
   const checkinByDate = new Map(checkins.map((c) => [c.logDate, c]));
   const derivedByDate = new Map(derived.map((r) => [r.day, r]));

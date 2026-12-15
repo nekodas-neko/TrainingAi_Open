@@ -50,6 +50,18 @@ describe('GET /api/behaviour-days coverage counts (#4766)', () => {
     expect(JSON.stringify(body.coverage)).not.toContain('private words')
   })
 
+  it('a failed coverage count leaves the days answering, with coverage null', async () => {
+    listDayCheckins.mockImplementation(async (...a: unknown[]) => (a[3] === 'evening' ? [{ logDate: '2026-10-08' }] : []))
+    countRatedSetAndFeltDays.mockRejectedValue(new Error('connection terminated'))
+    const res = await get()
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    const body = await res.json()
+    expect(body.coverage).toBeNull()
+    expect(Array.isArray(body.days)).toBe(true)
+    expect(body.days.length).toBeGreaterThan(0)
+  })
+
   it('reads the owner from the session, never from a parameter', async () => {
     await get('?userId=someone-else&coverageDays=900')
     expect(countRatedSetAndFeltDays.mock.calls[0][0]).toBe('u-1')
@@ -67,7 +79,7 @@ describe('GET /api/behaviour-days coverage counts (#4766)', () => {
     sessionUser = null
     expect(noStore(await get())).toBe('private, no-store')
     sessionUser = { id: 'u-1' }
-    countRatedSetAndFeltDays.mockRejectedValueOnce(new Error('db down'))
+    getOuraDailyDerived.mockRejectedValueOnce(new Error('db down'))
     const res = await get()
     expect(res.status).toBe(500)
     expect(noStore(res)).toBe('private, no-store')
