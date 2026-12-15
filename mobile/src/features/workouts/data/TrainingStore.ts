@@ -321,8 +321,13 @@ export class TrainingStore {
         }
       }
       if (domain === 'programs') {
+        // Only changes still on their way: one that was set aside is not sent, so it cannot say
+        // which program is active, and a newer accepted save has already settled it (#4748).
         const active = pending.findLast(
-          (operation) => operation.kind === 'program_save' && operation.program.isActive,
+          (operation) =>
+            operation.kind === 'program_save' &&
+            operation.program.isActive &&
+            !deadLettered(operation),
         );
         if (active) {
           const activeId = frame.programIds[active.targetId] ?? active.targetId;
