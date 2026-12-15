@@ -30,7 +30,12 @@ import {
 } from '../../../shared/ui';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
-import { useHealthClock, useHealthData } from '../../health/data/HealthDataProvider';
+import {
+  useHealthBody,
+  useHealthClock,
+  useHealthSelector,
+  useHealthSleep,
+} from '../../health/data/HealthDataProvider';
 import { sleepWokeEnd } from '../../health/data/body-view';
 import { useOuraHandoff, type OuraHandoffStatus } from '../../health/OuraHandoffProvider';
 import { hasLastNight } from '../../health/data/oura-handoff';
@@ -44,7 +49,7 @@ import {
   recoverySpec,
 } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useNutrition } from '../../nutrition/data/NutritionProvider';
+import { useNutritionView } from '../../nutrition/data/NutritionProvider';
 import { useHome } from '../data/HomeProvider';
 import { ReadinessPromptCard } from './ReadinessPromptCard';
 import { SleepRatingRow } from './SleepRatingRow';
@@ -79,15 +84,16 @@ function HomeMetricTilesImpl({
   openNutrition: () => void;
   log: (field: 'weightKg' | 'steps' | 'waterMl') => void;
 }) {
-  const health = useHealthData();
+  const { today: healthToday } = useHealthClock();
+  const healthBody = useHealthBody();
   const home = useHome();
-  const n = useNutrition();
+  const nutritionView = useNutritionView();
   const { theme } = useTheme();
-  const today = health.body?.today?.date === health.today ? health.body.today : null;
-  const energy = useWorkoutResource(energySpec(health.today));
-  const resolved = useRecordedIntake(health.today, energy.data?.balance);
-  const nutrition = n.view.totals;
-  const logged = n.view.logs.length > 0;
+  const today = healthBody?.today?.date === healthToday ? healthBody.today : null;
+  const energy = useWorkoutResource(energySpec(healthToday));
+  const resolved = useRecordedIntake(healthToday, energy.data?.balance);
+  const nutrition = nutritionView.totals;
+  const logged = nutritionView.logs.length > 0;
   const values: Record<
     string,
     {
@@ -99,7 +105,7 @@ function HomeMetricTilesImpl({
     }
   > = {
     weightKg: {
-      value: health.body?.latestWeightKg ?? null,
+      value: healthBody?.latestWeightKg ?? null,
       unit: 'kg',
       icon: 'scale',
       field: 'weightKg',
@@ -264,11 +270,14 @@ function HomeWidgetBody({
   energy,
 }: WidgetProps & Extra) {
   const { theme } = useTheme();
-  const health = useHealthData();
+  const { today: healthToday, timezone: healthZone } = useHealthClock();
+  const healthBody = useHealthBody();
+  const healthSleep = useHealthSleep();
+  const healthCheckins = useHealthSelector((state) => state.checkins);
   const handoff = useOuraHandoff();
   const home = useHome();
-  const n = useNutrition();
-  const today = health.body?.today?.date === health.today ? health.body.today : null;
+  const nutritionView = useNutritionView();
+  const today = healthBody?.today?.date === healthToday ? healthBody.today : null;
   const accent =
     nativeColor(home.preferences.cardColors?.[id]) ??
     theme.homeCards[id as keyof typeof theme.homeCards];
@@ -277,11 +286,11 @@ function HomeWidgetBody({
       {label}
     </AppText>
   );
-  const resolvedIntake = useRecordedIntake(health.today, energy?.data?.balance);
+  const resolvedIntake = useRecordedIntake(healthToday, energy?.data?.balance);
   if (id === 'nutritionDonut') {
     // The Nutrition card's arithmetic; this card has always taken the budget alone as its goal.
     const { total, goal, remaining } = budgetEnergyModel({
-      totals: n.view.totals,
+      totals: nutritionView.totals,
       recordedIntake: resolvedIntake.intake,
       budgetKcal: energy?.data?.balance?.budgetKcal,
     });
@@ -350,7 +359,7 @@ function HomeWidgetBody({
                       <AppText variant="micro" style={{ color, fontWeight: '700' }}>
                         {metricValue(
                           recordedMacro(
-                            n.view.logs.length > 0,
+                            nutritionView.logs.length > 0,
                             total?.[key],
                             today?.[
                               ({ proteinG: 'protein', carbsG: 'carb', fatG: 'fat' } as const)[key]
@@ -374,7 +383,7 @@ function HomeWidgetBody({
     const balance = energy?.data?.balance;
     const intake = resolvedIntake.intake;
     const { remaining } = budgetEnergyModel({
-      totals: n.view.totals,
+      totals: nutritionView.totals,
       recordedIntake: intake,
       budgetKcal: balance?.budgetKcal,
     });
@@ -417,10 +426,10 @@ function HomeWidgetBody({
   }
   if (id === 'weightSparkline') {
     const days = home.preferences.weightLookback === 30 ? 30 : 7;
-    const from = shiftDateStr(health.today, -(days - 1));
+    const from = shiftDateStr(healthToday, -(days - 1));
     const points = (
-      health.body?.weightTrend ??
-      health.body?.recent.flatMap((row) =>
+      healthBody?.weightTrend ??
+      healthBody?.recent.flatMap((row) =>
         row.weightKg == null ? [] : [{ date: row.date, weightKg: row.weightKg }],
       ) ??
       []
@@ -438,7 +447,7 @@ function HomeWidgetBody({
           <Stack direction="row" align="center">
             <Stack style={{ flex: 1 }} gap="xs">
               {title('Body Weight')}
-              <AppText variant="hero">{Number.isFinite(health.body?.latestWeightKg) ? formatKg(health.body!.latestWeightKg!) : '—'}</AppText>
+              <AppText variant="hero">{Number.isFinite(healthBody?.latestWeightKg) ? formatKg(healthBody!.latestWeightKg!) : '—'}</AppText>
               <AppText variant="micro" tone="muted">
                 Last {days} days
               </AppText>
@@ -457,8 +466,8 @@ function HomeWidgetBody({
     );
   }
   if (id === 'sleepWidget') {
-    const night = health.sleep.find(
-      (row) => row.date === health.today || row.date === shiftDateStr(health.today, -1),
+    const night = healthSleep.find(
+      (row) => row.date === healthToday || row.date === shiftDateStr(healthToday, -1),
     );
     // The current app starts at 8 h until a goal is saved, so the goal text and bar are always there.
     const savedGoal = goals?.data?.sleepGoalHours;
@@ -466,7 +475,7 @@ function HomeWidgetBody({
     const stages = night ? sleepStageLegend(night, theme.sleepStages) : [];
     const known = stages.reduce((sum, row) => sum + (row.hours ?? 0), 0);
     const waiting =
-      handoff.status !== 'idle' && !hasLastNight(health.sleep, health.today)
+      handoff.status !== 'idle' && !hasLastNight(healthSleep, healthToday)
         ? (handoff.status as Exclude<OuraHandoffStatus, 'idle'>)
         : null;
     return (
@@ -491,8 +500,8 @@ function HomeWidgetBody({
                 </AppText>
                 {night?.sleepStart && night.sleepEnd && (
                   <AppText variant="caption" tone="muted">
-                    {formatTimeOfDay(night.sleepStart, health.timezone)} →{' '}
-                    {formatTimeOfDay(sleepWokeEnd(night) ?? night.sleepEnd, health.timezone)}
+                    {formatTimeOfDay(night.sleepStart, healthZone)} →{' '}
+                    {formatTimeOfDay(sleepWokeEnd(night) ?? night.sleepEnd, healthZone)}
                   </AppText>
                 )}
                 <OuraStaleNote />
@@ -591,9 +600,9 @@ function HomeWidgetBody({
   }
   if (id === 'stepsWidget') {
     const weekly = goals?.data?.stepsGoalType === 'weekly';
-    const value = weekly ? health.body?.weekToDate?.steps : today?.steps;
+    const value = weekly ? healthBody?.weekToDate?.steps : today?.steps;
     const goal = goals?.data?.stepsGoal == null ? null : goals.data.stepsGoal * (weekly ? 7 : 1);
-    const rows = (health.body?.recent ?? []).slice(0, 7).reverse();
+    const rows = (healthBody?.recent ?? []).slice(0, 7).reverse();
     const max = Math.max(1, ...rows.map((row) => row.steps ?? 0));
     return (
       <TouchSurface onPress={openBody} accessibilityRole="button" accessibilityLabel="View steps">
@@ -649,7 +658,7 @@ function HomeWidgetBody({
     );
   }
   if (id === 'moodWidget') {
-    const feel = answeredSleepFeelDisplay(health.checkins[health.today]);
+    const feel = answeredSleepFeelDisplay(healthCheckins[healthToday]);
     const logged = (
       <TouchSurface
         onPress={openReadiness}
@@ -795,11 +804,12 @@ function HomeWidgetBody({
   return null;
 }
 function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
-  const health = useHealthData();
+  const { today: healthToday, store: healthStore } = useHealthClock();
+  const healthSleep = useHealthSleep();
   const { theme } = useTheme();
-  const state = useWorkoutResource(verdictSpec(health.today));
+  const state = useWorkoutResource(verdictSpec(healthToday));
   const verdict = state.data?.verdict;
-  if (hidesSleepVerdict(health.sleep, health.today) || !verdict) {
+  if (hidesSleepVerdict(healthSleep, healthToday) || !verdict) {
     return null;
   }
   const { line, prominent } = verdictCopy(verdict);
@@ -815,7 +825,7 @@ function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
         onPress={() => {
           // Record the disagreement first and never let a failed record stop the sheet opening;
           // the correction that matters is the value the check-in saves.
-          void health.store?.respondToVerdict(health.today, 'corrected').catch(() => {});
+          void healthStore?.respondToVerdict(healthToday, 'corrected').catch(() => {});
           onCorrect();
         }}
         style={{
