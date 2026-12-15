@@ -324,6 +324,12 @@ export const TRIALS = [
     screen: 'more-trial-before-records',
   },
   {
+    id: 'weekly-targets',
+    name: 'Weekly targets',
+    sentence: 'Set a target for lifting sessions, run kilometres and complete food-logging days, and see the week.',
+    screen: 'more-trial-weekly-targets',
+  },
+  {
     id: 'meals-around-training',
     name: 'Meals around training',
     sentence: 'Median minutes from your last food to a session and from it to your next food, over 30 days.',
