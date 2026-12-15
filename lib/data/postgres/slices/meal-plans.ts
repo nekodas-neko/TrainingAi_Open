@@ -138,7 +138,9 @@ async function assertOwnedMealRefs(
 
   if (mealTypeIds.length > 0) {
     // Soft-deleted types are excluded, matching writeSavedMeal — a deleted type is not one the user
-    // can still choose. `saved_meals` has no `deleted_at`, so its check below has no such clause.
+    // can still choose. `saved_meals` tombstones (#4312) are deliberately NOT excluded below: a plan
+    // queued on a phone that has not synced a delete still lands, rather than 400ing and jamming
+    // that phone's outbox.
     const owned = await db.select({ id: s.mealTypes.id }).from(s.mealTypes)
       .where(and(
         eq(s.mealTypes.userId, userId), inArray(s.mealTypes.id, mealTypeIds),

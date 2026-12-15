@@ -975,6 +975,9 @@ export const savedMeals = pgTable('saved_meals', {
   // seeded and the meal's tag set, including a deliberately EMPTY one, is entirely the user's.
   mealTypesSeeded: boolean('meal_types_seeded').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // #4312. Tombstone: a delete sets this, never removes the row, so a queued create or edit from a
+  // phone that has not synced cannot bring the meal back. Every reader filters `IS NULL`.
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
 })
 
 // BF-11e — which meal types a saved meal is eligible for, so a plan does not put pancakes at dinner.

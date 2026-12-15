@@ -1,5 +1,5 @@
 import { eq, and, inArray, gt, gte, lte, asc, desc, sql, isNull, or } from 'drizzle-orm'
-import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, SavedMealDeletedError } from '@trainingai/shared/errors'
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at'
 import { findDuplicateFoodItem, identityCalories, text as foldText } from '@trainingai/shared/nutrition/food-item-identity'
 import { lookAlikeFactor, lookAlikeKey } from '@trainingai/shared/nutrition/food-merge'
@@ -860,8 +860,8 @@ export async function foodLogRefsValid(
   // present-and-not-yours is a rejection, not a silent null.
   if (savedMealId != null) {
     const [sm] = await db.select({ id: s.savedMeals.id }).from(s.savedMeals)
-      // No `deletedAt` filter: `saved_meals` has no such column — a saved meal is hard-deleted, which
-      // is exactly why the FK is ON DELETE SET NULL rather than RESTRICT.
+      // No `deletedAt` filter on purpose (#4312): a log queued on a phone that has not synced the
+      // delete still names a tombstoned meal, and is valid — the log keeps its link to it.
       .where(and(eq(s.savedMeals.id, savedMealId), eq(s.savedMeals.userId, userId))).limit(1)
     if (!sm) return false
   }
@@ -1004,7 +1004,7 @@ async function recentFoodItems(db: Db, userId: string, limit: number, mealTypeId
  */
 export async function listSavedMeals(db: Db, userId: string): Promise<SavedMeal[]> {
   const rows = await db.select().from(s.savedMeals)
-    .where(eq(s.savedMeals.userId, userId))
+    .where(and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
     .orderBy(desc(s.savedMeals.createdAt))
 
   if (rows.length === 0) return []
@@ -1100,6 +1100,10 @@ export async function listSavedMeals(db: Db, userId: string): Promise<SavedMeal[
 // offline create that replays — or a create+edit that replays out of order — lands
 // in place instead of duplicating or throwing. The meal id is client-minted (offline)
 // or generated here (online without one), and the junction rows are replaced wholesale.
+//
+// #4312. A tombstoned id throws `SavedMealDeletedError`, which the callers turn into a successful
+// no-op: a queued create or edit from a phone that has not synced the delete must not jam that
+// phone's outbox and must not bring the meal back.
 async function writeSavedMeal(db: Db, userId: string, id: string, name: string, items: { foodItemId: string; quantityMultiplier: number }[], servings: number, imageDataUri?: string | null, mealTypeIds?: string[]): Promise<SavedMeal> {
   await db.transaction(async tx => {
     const [meal] = await tx.insert(s.savedMeals)
@@ -1110,11 +1114,17 @@ async function writeSavedMeal(db: Db, userId: string, id: string, name: string, 
       .onConflictDoUpdate({
         target: s.savedMeals.id,
         set: { name, servings, ...(imageDataUri !== undefined ? { imageDataUri } : {}) },
-        setWhere: eq(s.savedMeals.userId, userId),   // never touch another user's row
+        // Never touch another user's row, and never revive a tombstoned one.
+        setWhere: and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)),
       })
       .returning({ id: s.savedMeals.id })
-    // A conflict on an id owned by another user updates 0 rows → refuse.
-    if (!meal) throw new NotFoundError('Saved meal')
+    if (!meal) {
+      // 0 rows: either this user's own tombstone (skip quietly) or another user's id (refuse).
+      const [own] = await tx.select({ deletedAt: s.savedMeals.deletedAt }).from(s.savedMeals)
+        .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SavedMealDeletedError()
+      throw new NotFoundError('Saved meal')
+    }
 
     // Ownership-verify every referenced food item belongs to this user before
     // re-inserting — a saved meal must not embed another user's food_items rows.
@@ -1166,11 +1176,31 @@ export async function updateSavedMeal(db: Db, id: string, userId: string, name: 
 }
 
 // RV-45. See deleteFoodLog.
+// #4312: a tombstone, not a hard delete (see writeSavedMeal). The row, its items and its meal-type
+// tags stay, so `food_logs.saved_meal_id` keeps pointing at it; plan meals are unlinked below.
 export async function deleteSavedMeal(db: Db, id: string, userId: string): Promise<boolean> {
-  const rows = await db.delete(s.savedMeals)
-    .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId)))
-    .returning({ id: s.savedMeals.id })
-  return rows.length > 0
+  return db.transaction(async tx => {
+    const rows = await tx.update(s.savedMeals)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
+      .returning({ id: s.savedMeals.id })
+    if (rows.length === 0) return false
+    // `ON DELETE SET NULL` used to clear a plan meal's link when the meal was hard-deleted, so a plan
+    // meal never claimed a meal the person no longer has. A tombstone fires no FK action, so clear it
+    // here, in the same transaction and only on this user's plans. `food_logs.saved_meal_id` stays.
+    await tx.update(s.mealPlanMeals)
+      .set({ savedMealId: null })
+      .where(and(
+        eq(s.mealPlanMeals.savedMealId, id),
+        inArray(
+          s.mealPlanMeals.variantId,
+          tx.select({ id: s.mealPlanVariants.id }).from(s.mealPlanVariants)
+            .innerJoin(s.mealPlans, eq(s.mealPlans.id, s.mealPlanVariants.mealPlanId))
+            .where(eq(s.mealPlans.userId, userId)),
+        ),
+      ))
+    return true
+  })
 }
 
 // ── Nutrition Targets ──────────────────────────────────────────────────────────

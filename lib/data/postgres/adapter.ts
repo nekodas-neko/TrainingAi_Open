@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
@@ -6964,7 +6964,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             const mealTypeIds = Array.isArray(rawTags)
               ? rawTags.filter((t): t is string => typeof t === 'string')
               : undefined
-            await this.createSavedMeal(userId, name, items, p.id, servings, imageDataUri, mealTypeIds)
+            try {
+              await this.createSavedMeal(userId, name, items, p.id, servings, imageDataUri, mealTypeIds)
+            } catch (err) {
+              // #4312: the meal was deleted since this write was queued. The delete wins; the
+              // mutation counts as processed so it leaves the phone's outbox instead of jamming it.
+              // The warning tells the phone the write was skipped, so it does not wait for a
+              // read-back that can never show the meal (it would retry and dead-letter the change).
+              if (!isSavedMealDeletedError(err)) throw err
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SAVED_MEAL_DELETED_WARNING })
+            }
           }
           processed++
         } else if (mut.domain === 'activity_logs') {

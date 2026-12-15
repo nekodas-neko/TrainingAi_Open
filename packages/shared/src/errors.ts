@@ -40,6 +40,30 @@ export function isNotFoundError(err: unknown): err is NotFoundError {
   )
 }
 
+const SAVED_MEAL_DELETED_MARKER = 'trainingai/saved-meal-deleted'
+
+/** #4312. A write named a saved meal this user has deleted. Not a fault: the delete wins, the write
+ *  is accepted as a no-op, and the caller answers success so an unsynced phone's outbox moves on.
+ *  Marker-checked for the same cross-bundle reason as `NotFoundError`. */
+export class SavedMealDeletedError extends Error {
+  readonly __kind = SAVED_MEAL_DELETED_MARKER
+  constructor() {
+    super('Saved meal was deleted')
+    this.name = 'SavedMealDeletedError'
+  }
+}
+
+/** The `warnings` entry `/api/sync/push` returns for a saved-meal write it skipped because that meal
+ *  is deleted. The phone treats the change as settled instead of waiting for a read-back. */
+export const SAVED_MEAL_DELETED_WARNING = 'skipped: the saved meal was deleted'
+
+export function isSavedMealDeletedError(err: unknown): err is SavedMealDeletedError {
+  return (
+    err instanceof SavedMealDeletedError ||
+    (typeof err === 'object' && err !== null && (err as { __kind?: unknown }).__kind === SAVED_MEAL_DELETED_MARKER)
+  )
+}
+
 /**
  * There is deliberately **no separate `NotOwnedError` with its own status**, though the backlog
  * entry named one.

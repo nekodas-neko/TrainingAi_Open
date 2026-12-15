@@ -55,6 +55,8 @@ describe.skipIf(!canRun)('saved meal meal-type tags (BF-11e)', () => {
 
   afterAll(async () => {
     if (!canRun) return
+    // #4312: a delete leaves a tombstone row, and its items would block the food_items cascade.
+    await pool.query(`DELETE FROM saved_meals WHERE user_id = ANY($1)`, [[USER, OTHER]])
     await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[USER, OTHER]])
   })
 
@@ -126,11 +128,10 @@ describe.skipIf(!canRun)('saved meal meal-type tags (BF-11e)', () => {
     ).rejects.toThrow(/Unknown meal type/)
   })
 
-  it('drops the tags with the meal', async () => {
+  // #4312: a delete is a tombstone, so the tags stay with the row (it is filtered on read).
+  it('hides a deleted meal and its tags from the list', async () => {
     const meal = await repo.createSavedMeal(USER, 'Doomed', items(), undefined, 1, undefined, [breakfast])
     await repo.deleteSavedMeal(meal.id, USER)
-    const { rows } = await pool.query(
-      `SELECT 1 FROM saved_meal_meal_types WHERE saved_meal_id = $1`, [meal.id])
-    expect(rows).toEqual([])
+    expect((await repo.listSavedMeals(USER)).find(m => m.id === meal.id)).toBeUndefined()
   })
 })

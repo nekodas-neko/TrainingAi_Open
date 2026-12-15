@@ -31,6 +31,7 @@ import {
   confirmedCreate,
   UnconfirmedCreate,
 } from '../src/features/nutrition/data/confirmed-create.ts';
+import { SAVED_MEAL_DELETED_WARNING } from '@trainingai/shared/errors';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
 const date = '2026-10-11';
@@ -1761,4 +1762,34 @@ test('a planned meal answer is queued only when its payload date matches its cha
   assert.doesNotThrow(() => assertSameAnswerDate({ domain: 'food_logs', date, payload: { logDate: 'x' } }));
   await store.enqueue([{ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: date, deleted: true } }]);
   assert.equal(store.getSnapshot().operations.length, 1);
+});
+
+// #4312: the server skips a saved-meal create or edit for a meal deleted since, and says so. The
+// change is settled: it leaves the queue and the list overlay, and is not retried or dead-lettered.
+test('a saved-meal edit the server skipped for a deleted meal leaves the list and the queue (#4312)', async () => {
+  const f = fixture();
+  const originalPost = f.connection.post;
+  f.connection.get = ((get) => async (path: string, query?: Record<string, string>) =>
+    path.endsWith('saved-meals') ? [] : get(path, query))(f.connection.get);
+  f.connection.post = async (path, body) => {
+    const op = (body as { mutations: { id: string; date: string; domain: string }[] }).mutations[0];
+    if (op.domain === 'saved_meals') {
+      return {
+        processed: 1,
+        errors: [],
+        warnings: [{ id: op.id, domain: op.domain, date: op.date, warning: SAVED_MEAL_DELETED_WARNING }],
+      };
+    }
+    return originalPost(path, body);
+  };
+  const store = await ready(f);
+  await store.saveMeals(
+    [{ payload: { name: 'Rice meal', servings: 1, items: [{ foodItemId: food.id, quantityMultiplier: 1 }] }, foods: [] }],
+    date,
+  );
+  assert.equal(store.view(date).meals.length, 1, 'shown while queued');
+  await syncTimes(store, 4, f);
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.operations.length, 0, 'nothing left queued or dead-lettered');
+  assert.equal(store.view(date).meals.length, 0, 'the deleted meal is not back in the library');
 });

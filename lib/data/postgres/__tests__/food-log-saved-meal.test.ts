@@ -124,9 +124,9 @@ describe.skipIf(!canRun)('food_logs.saved_meal_id / meal_group_id (BF-39)', () =
     })
   })
 
-  // ON DELETE SET NULL, and it is load-bearing: `deleteSavedMeal` is a HARD delete, so the default
-  // NO ACTION would make a saved meal permanently undeletable the moment it had been eaten once.
-  it('lets a saved meal still be deleted after it has been logged, and keeps the log', async () => {
+  // #4312: a delete is a tombstone now, so the log keeps its `saved_meal_id` (the row is still
+  // there). The FK's ON DELETE SET NULL still guards any future hard delete.
+  it('lets a saved meal still be deleted after it has been logged, and keeps the log and its link', async () => {
     const mealGroupId = randomUUID()
     await log({ savedMealId, mealGroupId })
 
@@ -134,7 +134,7 @@ describe.skipIf(!canRun)('food_logs.saved_meal_id / meal_group_id (BF-39)', () =
 
     const rows = await repo.listFoodLogs(USER, '2026-08-30')
     expect(rows).toHaveLength(1)
-    expect(rows[0].savedMealId).toBeNull()
+    expect(rows[0].savedMealId).toBe(savedMealId)
     // The group survives the meal, so a diary can still draw the ingredients as one entry.
     expect(rows[0].mealGroupId).toBe(mealGroupId)
   })
