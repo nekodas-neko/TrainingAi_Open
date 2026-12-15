@@ -22,6 +22,7 @@ export type Seed = {
 
 export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K, Seed>, lift = 'Lost Read Bench 4581') {
   const names = Object.keys(seeds) as K[]
+  const inFlight: Promise<unknown>[] = []
   const U = Object.fromEntries(names.map((n, i) => [n, `00000000-0000-4000-8000-${prefix}${String(i + 1).padStart(2, '0')}`])) as Record<K, string>
   const ALL = Object.values(U) as string[]
   const w = {
@@ -61,6 +62,22 @@ export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K,
     w.pool = getPool()
     const { getRepository } = await import('@/lib/data')
     w.repo = await getRepository()
+    // #4696: every repository call that returns a promise is kept, so `settle` can wait for the writes the finish and
+    // the set start without the answer waiting on them (the baseline step, the counter). A fixed sleep guessed how long
+    // they take, and under a loaded machine the check ran first.
+    const proto = Object.getPrototypeOf(w.repo) as object
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      const original = (w.repo as unknown as Record<string, unknown>)[name]
+      if (name === 'constructor' || typeof original !== 'function') continue
+      Object.defineProperty(w.repo, name, {
+        configurable: true, writable: true,
+        value: (...args: unknown[]) => {
+          const result = (original as (...a: unknown[]) => unknown).apply(w.repo, args)
+          if (result instanceof Promise) inFlight.push(result)
+          return result
+        },
+      })
+    }
     w.core = await import('@trainingai/shared/workout/log-exercise-core')
     w.done = await import('@trainingai/shared/workout/complete-workout-core')
   })
@@ -99,7 +116,15 @@ export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K,
   const log = (who: K, p: object) => w.core.logExerciseWithRepo(w.repo, U[who], p as never, TZ)
   const finish = (who: K, workoutSessionId: string) =>
     w.done.completeWorkoutWithRepo(w.repo, U[who], { workoutSessionId, completedAtMs: now() } as never)
-  const settle = () => new Promise(r => setTimeout(r, 400)) // the baseline step and the counter run after the answer
+  // The baseline step and the counter run after the answer: wait for every repository call started so far, and for
+  // the ones those start in turn, until a turn of the event loop passes with nothing new.
+  const settle = async () => {
+    for (let round = 0; round < 50; round++) {
+      await new Promise(r => setTimeout(r, 0))
+      if (inFlight.length === 0) return
+      await Promise.allSettled(inFlight.splice(0))
+    }
+  }
 
   // Every row the account owns, in every table that carries `user_id`, plus the exercise and set rows (which
   // hang off the workout session). The whole account, so "nothing stored" is not a list chosen by the test.
