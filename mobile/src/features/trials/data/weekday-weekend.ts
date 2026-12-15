@@ -92,7 +92,7 @@ export function perDay<T extends { date: string }>(rows: readonly T[], today: st
 }
 
 /** The nights the sleep averages count: not provisional, not partial. */
-export const usableNightsOf = (nights: readonly WeekNight[]) => nights.filter((n) => !n.provisional && !isPartialNight(n));
+export const usableNightsOf = <T extends WeekNight>(nights: readonly T[]): T[] => nights.filter((n) => !n.provisional && !isPartialNight(n));
 
 export type WeekdayWeekend = { from: string; to: string; metrics: Metric[]; sentence: string };
 
