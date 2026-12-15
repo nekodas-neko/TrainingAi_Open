@@ -28,6 +28,7 @@ import { RetainedView } from '../shared/ui/RetainedView';
 import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
+import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
@@ -89,6 +90,9 @@ import { LastMealTrialScreen } from '../features/trials/screens/LastMealTrialScr
 import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
 import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
 import { TrainingDaysTrialScreen } from '../features/trials/screens/TrainingDaysTrialScreen';
+import { RepsLostTrialScreen } from '../features/trials/screens/RepsLostTrialScreen';
+import { BigThreeDotsTrialScreen } from '../features/trials/screens/BigThreeDotsTrialScreen';
+import { FoodSourcesTrialScreen } from '../features/trials/screens/FoodSourcesTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
 import { EatingWindowTrialScreen } from '../features/trials/screens/EatingWindowTrialScreen';
@@ -446,6 +450,12 @@ function AppShell() {
         return <RecompLensTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-training-days':
         return <TrainingDaysTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-big-three-dots':
+        return <BigThreeDotsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-food-sources':
+        return <FoodSourcesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-reps-lost':
+        return <RepsLostTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-volume-records':
         return <VolumeRecordsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-data-coverage':
@@ -734,7 +744,8 @@ function AppShell() {
         entry.screen === 'coach' ? null : (
           <RetainedView key={`${entry.key}:${accountKey}`} active={entry === current}>
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
-              {screenFor(entry)}
+              {/* The hub is returned to if it is already on the stack, not opened twice. */}
+              <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>{screenFor(entry)}</OpenTrialsProvider>
             </OpenAccountProvider>
           </RetainedView>
         ),

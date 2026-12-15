@@ -14,13 +14,13 @@ test('the three trials are in the hub, off until switched on, each with a senten
     const trial = trialById(id)!;
     assert.ok(trial, id);
     assert.match(trial.screen, /^more-trial-/);
-    assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60);
+    assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 40);
     assert.equal(defaultTrialState()[id].on, false);
   }
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length, 'no two trials open the same screen');
   assert.match(trialById('weekday-weekend')!.sentence, /8 weeks/);
-  assert.match(trialById('supplement-adherence')!.sentence, /taken, missed or not scheduled/);
-  assert.match(trialById('deload-lookback')!.sentence, /2 weeks before and the 2 weeks after/);
+  assert.match(trialById('supplement-adherence')!.sentence, /taken, missed and unscheduled/);
+  assert.match(trialById('deload-lookback')!.sentence, /2 weeks either side/);
 });
 
 test('turning the weekday trial off forgets its own 56-day reads and nothing of the 14-day weekly check or the 30-night sleep read', async () => {

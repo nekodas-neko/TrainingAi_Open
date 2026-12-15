@@ -66,6 +66,12 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
   'rep-range-records': () => [],
   'record-age': () => [],
+  // Same two reads as Rep-range records (the records list, each lift's history), both views the exercise sheet reads too.
+  'reps-lost': () => [],
+  // The year of body rows (weigh-ins) is shared; the records, each lift's history and the profile are the app's own.
+  'big-three-dots': yearRows,
+  // The 30-day food totals are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
+  'food-sources': () => [],
   // The sleep nights are the app's own; the typed need and the pauses stay on the phone under the trial's own key.
   'sleep-debt': () => [],
   // The 56-day counted days and the 56-night read are this trial's alone (their own queries); the year of body rows is shared.

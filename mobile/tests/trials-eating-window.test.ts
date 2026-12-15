@@ -184,7 +184,7 @@ test('it is in the hub, off until switched on, and turning it off forgets only t
   const trial = trialById('eating-window')!;
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-eating-window');
-  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60);
+  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 40);
   assert.equal(defaultTrialState()['eating-window'].on, false);
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
   const forgotten: { path: string }[][] = [];

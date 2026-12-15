@@ -137,7 +137,7 @@ test('the last opened line says when, or that it has not been', () => {
 
 test('the three trials that live elsewhere say where, so "Open" does not promise the feature (#4713)', () => {
   for (const id of ['collection-compare', 'lift-compare', 'friends-reactions'] as const) {
-    assert.match(trialById(id)!.sentence, /^Opens (a|the) list/, id);
+    assert.match(trialById(id)!.sentence, /friend’s profile|in Friends/, id);
   }
 });
 

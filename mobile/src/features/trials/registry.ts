@@ -20,57 +20,55 @@ export const TRIALS = [
   {
     id: 'movement-balance',
     name: 'Movement balance',
-    sentence: 'Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.',
+    sentence: 'Your last four weeks of hard sets split into push, pull and legs, and upper and lower body.',
     screen: 'more-trial-movement',
   },
   {
     id: 'friends-pr-wall',
     name: 'Friends’ PR wall',
-    sentence: 'The latest personal records from your friends, which you can narrow to one exercise.',
+    sentence: 'Your friends’ latest personal records, which you can narrow down to a single exercise.',
     screen: 'more-trial-pr-wall',
   },
   {
     id: 'tape-measurements',
     name: 'Tape measurements',
-    sentence: 'A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.',
+    sentence: 'A chart for each tape measurement you have saved, from waist to neck.',
     screen: 'more-trial-tape',
   },
   {
     id: 'behaviour-insights',
     name: 'Behaviour insights',
-    sentence:
-      'Days with more steps, water or protein than your own usual, set against the next morning’s resting heart rate and HRV over the last 90 days.',
+    sentence: 'Whether more steps, water or protein than usual shows in next-morning resting heart rate and HRV.',
     screen: 'more-trial-behaviour',
   },
   {
     id: 'self-experiments',
     name: 'Self-experiments',
-    sentence: 'Try one change for 14 days and see the 14 days before it beside the 14 days during.',
+    sentence: 'Change one thing for 14 days and set it beside the 14 days before.',
     screen: 'more-trial-experiment',
   },
   {
     id: 'strength-levels',
     name: 'Strength levels',
-    sentence: 'Where each of your main lifts sits, from Beginner to Elite, against your body weight, and the way to the next level.',
+    sentence: 'Each main lift ranked from Beginner to Elite for your body weight, with the next step.',
     screen: 'more-trial-strength',
   },
   {
     id: 'your-month',
     name: 'Your month',
-    sentence: 'This month so far, or last month, in a few figures you can share as text.',
+    sentence: 'This month or last month in a few figures you can share as text.',
     screen: 'more-trial-month',
   },
   {
     id: 'training-others',
     name: 'Training others',
-    sentence:
-      'Ask a friend to be your trainee, build them a program from one of yours, or see the programs a trainer has sent you.',
+    sentence: 'Invite a trainee, build them a program from one of yours, or open what a trainer sent you.',
     screen: 'more-trial-trainer',
   },
   {
     id: 'friends-week',
     name: 'Friends’ week',
-    sentence: 'This week among your friends: who trained most, who set records, the longest streaks and where you stand.',
+    sentence: 'Who trained most this week, who set records, the longest streaks and where you stand.',
     screen: 'more-trial-friends-week',
   },
   {
@@ -82,190 +80,188 @@ export const TRIALS = [
   {
     id: 'collection-compare',
     name: 'Collection side by side',
-    sentence: 'Opens a list of friends; the comparison is on each friend’s profile: the achievements and trophies you both have and the ones only one of you has.',
+    sentence: 'On a friend’s profile: the achievements and trophies you share and the ones only one of you has.',
     screen: 'more-trial-collection',
   },
   {
     id: 'lift-compare',
     name: 'Lift compare',
-    sentence: 'Opens a list of friends; the comparison is on each friend’s profile: the exercises you both log with each of your best estimated one-rep maxes side by side.',
+    sentence: 'See on a friend’s profile your best estimated one-rep maxes side by side on shared lifts.',
     screen: 'more-trial-lifts',
   },
   {
     id: 'plate-loader',
     name: 'Plate loader',
-    sentence: 'The plates on each side for a target weight, and a table of percent of a one-rep max for 3 to 10 reps, in kilograms or pounds.',
+    sentence: 'Plates per side for a target weight, and a percent-of-one-rep-max table, in kg or lb.',
     screen: 'more-trial-plates',
   },
   {
     id: 'sleep-regularity',
     name: 'Sleep regularity',
-    sentence: 'How much your bedtime and wake time vary over the last 14 nights, in one plain figure each.',
+    sentence: 'How much your bedtime and wake time vary over the last 14 nights.',
     screen: 'more-trial-sleep-regularity',
   },
   {
     id: 'protein-by-meal',
     name: 'Protein by meal',
-    sentence: 'Today’s and this week’s protein in each meal as bars, and how many meals reached an amount you set.',
+    sentence: 'Protein in each meal today and this week, and how many meals reached your amount.',
     screen: 'more-trial-protein',
   },
   {
     id: 'friends-reactions',
     name: 'Friends’ reactions',
-    sentence:
-      'Opens the list of who cheered yours; the cheer button itself is in Friends, then Activity, on a friend’s record or finished workout. A count of new ones shows on Friends.',
+    sentence: 'Who cheered your records and workouts. You cheer from a friend’s item in Friends.',
     screen: 'more-trial-reactions',
   },
   {
     id: 'friends-challenges',
     name: 'Friends’ challenges',
-    sentence:
-      'A 7-day challenge with one or a few friends on workout sessions or lifting volume: they accept, a scoreboard runs, and a result card with a rematch follows.',
+    sentence: 'A 7-day challenge with friends on sessions or lifting volume, with a scoreboard and a rematch.',
     screen: 'more-trial-challenges',
   },
   {
     id: 'streaks',
     name: 'Streaks beyond lifting',
-    sentence: 'Streaks for hitting your protein target, sleeping 7 hours or more and hitting your steps goal, with missed days allowed.',
+    sentence: 'Streaks for your protein target, 7 hours of sleep and your steps goal, with missed days allowed.',
     screen: 'more-trial-streaks',
   },
   {
     id: 'race-times',
     name: 'Race times and paces',
-    sentence: 'Predicted 5 km, 10 km and half-marathon times from your best recent run, and the pace for each training zone.',
+    sentence: 'Predicted 5 km, 10 km and half-marathon times from a recent best run, and zone paces.',
     screen: 'more-trial-race-times',
   },
   {
     id: 'weekly-reality-check',
     name: 'Weekly reality check',
-    sentence:
-      'The last complete week beside the one before: your weight trend, your average logged intake and the days logging was marked complete.',
+    sentence: 'Last week beside the week before: weight trend, average intake and complete logging days.',
     screen: 'more-trial-weekly-reality-check',
   },
   {
     id: 'rep-range-records',
     name: 'Rep-range records',
-    sentence:
-      'For one main lift, the heaviest weight you lifted at 1 to 12 reps with its date, and which of those you set in the last 30 days.',
+    sentence: 'Your heaviest weight at 1 to 12 reps on one main lift, with dates and what is recent.',
     screen: 'more-trial-rep-records',
   },
   {
     id: 'record-age',
     name: 'Time since each record',
-    sentence: 'Your main lifts sorted by how many days it has been since their best estimated one-rep max, with the best and its date.',
+    sentence: 'Your main lifts ordered by days since their best estimated one-rep max.',
     screen: 'more-trial-record-age',
   },
   {
     id: 'sleep-debt',
     name: 'Sleep debt',
-    sentence:
-      'You type how much sleep you aim for; the last 7 and 14 nights then show as one running gap to that target, with a pause for illness or travel.',
+    sentence: 'Set a sleep target to see the last 7 and 14 nights as one running gap, paused for illness or travel.',
     screen: 'more-trial-sleep-debt',
   },
   {
     id: 'weekday-weekend',
     name: 'Weekday versus weekend',
-    sentence:
-      'The last 8 weeks split into Monday to Friday and Saturday to Sunday, comparing your average logged calories and protein (days marked complete), steps, sleep time and bedtime.',
+    sentence: 'Weekdays against weekends over 8 weeks: calories, protein, steps, sleep and bedtime.',
     screen: 'more-trial-weekday-weekend',
   },
   {
     id: 'supplement-adherence',
     name: 'Supplement adherence',
-    sentence:
-      'A 30-day grid for each supplement you use that shows each day as taken, missed or not scheduled, with a count such as taken 26 of 30 days.',
+    sentence: 'A 30-day grid for each supplement showing taken, missed and unscheduled days, with a count.',
     screen: 'more-trial-supplement-adherence',
   },
   {
     id: 'deload-lookback',
     name: 'Deload look-back',
-    sentence:
-      'Your past deload weeks, planned and early, each with the best estimated one-rep max of your main lifts and your resting heart rate and HRV in the 2 weeks before and the 2 weeks after.',
+    sentence: 'Past deload weeks, with strength, resting heart rate and HRV in the 2 weeks either side.',
     screen: 'more-trial-deload-lookback',
   },
   {
     id: 'readiness-lifts',
     name: 'Readiness and lifts',
-    sentence:
-      'Your lifting days of the last 180 days grouped by that morning’s readiness band, with how strong your lifts were against your own usual and your average set heart rate in each.',
+    sentence: 'Lifting days grouped by that morning’s readiness, with lift strength and set heart rate in each.',
     screen: 'more-trial-readiness-lifts',
   },
   {
     id: 'best-time',
     name: 'Best time to train',
-    sentence:
-      'Your completed sessions of the last 180 days grouped by the time of day you started and by weekday, with how strong your lifts were against your own usual and your average set heart rate in each.',
+    sentence: 'Sessions grouped by start time and by weekday, with lift strength and set heart rate in each.',
     screen: 'more-trial-best-time',
   },
   {
     id: 'last-meal',
     name: 'Last meal to bedtime',
-    sentence:
-      'The last 30 nights grouped by the gap between your last food and falling asleep (under 2 hours, 2 to 4 hours, over 4 hours), with the time to fall asleep, your lowest heart rate and HRV in each.',
+    sentence: 'Nights grouped by the gap from last food to sleep, with time to fall asleep, heart rate and HRV.',
     screen: 'more-trial-last-meal',
   },
   {
     id: 'best-efforts',
     name: 'Best efforts',
-    sentence:
-      'Your fastest 1 km and 5 km inside a run over the last 90 days, as the bests you set along the way, each with its date and run, and a note when one is new this month.',
+    sentence: 'Your fastest 1 km and 5 km inside a run over the last 90 days, each with its date and run.',
     screen: 'more-trial-best-efforts',
   },
   {
     id: 'recomp-lens',
     name: 'Recomp lens',
-    sentence:
-      'The change in your weight, waist and, when you weigh in on a scale, fat-free mass and skeletal muscle over the last 8 and 12 weeks, side by side.',
+    sentence: 'Weight, waist and, on a scale, lean mass and muscle over 8 and 12 weeks, side by side.',
     screen: 'more-trial-recomp-lens',
   },
   {
     id: 'together-days',
     name: 'Together days',
-    sentence:
-      'Opens a list of friends; on each friend’s profile it shows the days in the last 8 weeks you both trained, and how many times that was.',
+    sentence: 'Open a friend’s profile for the days in the last 8 weeks you both trained, and how many.',
     screen: 'more-trial-together-days',
   },
   {
     id: 'training-days',
     name: 'Training days versus rest days',
-    sentence:
-      'Your last 8 weeks split into days you lifted or logged a run and days you did neither, with your logged calories and protein, steps, sleep that night and next-morning HRV and resting heart rate in each.',
+    sentence: 'Lifting and run days against rest days over 8 weeks: food, steps, sleep and recovery.',
     screen: 'more-trial-training-days',
   },
   {
     id: 'volume-records',
     name: 'Volume records',
-    sentence:
-      'For each main lift, your best single set, your best session by total volume and the most reps in one set, each with its date and the last 30 days marked.',
+    sentence: 'For each main lift, your best set, best session by volume and most reps, with dates.',
     screen: 'more-trial-volume-records',
   },
   {
     id: 'data-coverage',
     name: 'Data coverage',
-    sentence:
-      'For the last 30 days, how many days have each thing the other Trials lean on (food logging marked complete, a weigh-in, a measured night’s sleep, an evening check-in, heart rate on lifting sessions), and whether they have the days those Trials need.',
+    sentence: 'How many of the last 30 days have the data the other Trials need, and which fall short.',
     screen: 'more-trial-data-coverage',
   },
   {
     id: 'eating-window',
     name: 'Eating window',
-    sentence:
-      'For the last 30 days you marked complete, the time of your first and last food and the gap between them, with the medians on lifting days and other days.',
+    sentence: 'Your first and last food of the day over 30 days, with the gap and medians by day type.',
     screen: 'more-trial-eating-window',
   },
   {
     id: 'session-time',
     name: 'Where the session time goes',
-    sentence:
-      'For your last 20 lifting sessions, the minutes under load, resting between sets, between exercises and everything else, with medians, and each lift’s median rest beside the rest you planned.',
+    sentence: 'Where your last 20 lifting sessions go: under load, resting, and moving between lifts.',
     screen: 'more-trial-session-time',
   },
   {
     id: 'run-pacing',
     name: 'Run pacing',
-    sentence:
-      'For your last 20 runs of 3 km or more, the pace of the first half and the second half, the difference, how many were faster in the second half, and each run’s elevation gain beside it.',
+    sentence: 'First-half against second-half pace across your last 20 runs, with elevation gain.',
     screen: 'more-trial-run-pacing',
+  },
+  {
+    id: 'reps-lost',
+    name: 'Reps lost across sets',
+    sentence: 'How many reps you lose from the first to the last set at your top weight, for one main lift.',
+    screen: 'more-trial-reps-lost',
+  },
+  {
+    id: 'big-three-dots',
+    name: 'Big-three total and DOTS',
+    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS points over a year.',
+    screen: 'more-trial-big-three-dots',
+  },
+  {
+    id: 'food-sources',
+    name: 'Where your protein comes from',
+    sentence: 'The ten foods that gave the most protein, and then fibre, over 30 days, with their shares.',
+    screen: 'more-trial-food-sources',
   },
 ] as const satisfies readonly TrialDef[];
 
@@ -276,6 +272,10 @@ export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 export function trialById(id: string): (typeof TRIALS)[number] | null {
   return TRIALS.find((trial) => trial.id === id) ?? null;
 }
+
+/** Under the intro: the two terms the cards use that not everyone knows (#4768). */
+export const TRIALS_GLOSS =
+  'Estimated one-rep max: the heaviest single lift your sets suggest. HRV: how much the time between heartbeats varies; higher usually means more recovered.';
 
 /** The line at the top of the hub. */
 export const TRIALS_INTRO =
