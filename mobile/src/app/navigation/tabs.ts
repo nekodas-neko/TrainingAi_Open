@@ -73,4 +73,5 @@ export type MoreDetail =
   | 'more-trial-session-time'
   | 'more-trial-run-pacing'
   | 'more-trial-reps-lost'
-  | 'more-trial-big-three-dots';
+  | 'more-trial-big-three-dots'
+  | 'more-trial-food-sources';

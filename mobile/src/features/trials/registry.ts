@@ -257,6 +257,12 @@ export const TRIALS = [
     sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS points over a year.',
     screen: 'more-trial-big-three-dots',
   },
+  {
+    id: 'food-sources',
+    name: 'Where your protein comes from',
+    sentence: 'The ten foods that gave the most protein, and then fibre, over 30 days, with their shares.',
+    screen: 'more-trial-food-sources',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

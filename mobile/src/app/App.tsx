@@ -92,6 +92,7 @@ import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTria
 import { TrainingDaysTrialScreen } from '../features/trials/screens/TrainingDaysTrialScreen';
 import { RepsLostTrialScreen } from '../features/trials/screens/RepsLostTrialScreen';
 import { BigThreeDotsTrialScreen } from '../features/trials/screens/BigThreeDotsTrialScreen';
+import { FoodSourcesTrialScreen } from '../features/trials/screens/FoodSourcesTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
 import { EatingWindowTrialScreen } from '../features/trials/screens/EatingWindowTrialScreen';
@@ -451,6 +452,8 @@ function AppShell() {
         return <TrainingDaysTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-big-three-dots':
         return <BigThreeDotsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-food-sources':
+        return <FoodSourcesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-reps-lost':
         return <RepsLostTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-volume-records':
