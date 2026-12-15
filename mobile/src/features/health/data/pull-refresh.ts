@@ -3,14 +3,19 @@ import {
   type ResourceSpec,
   type WorkoutResources,
 } from '../../workouts/data/WorkoutResources';
-import { calendarSpec, injurySpec, strengthSpec, weeklySpec } from '../../workouts/data/models';
+import {
+  calendarSpec,
+  daySessionsSpec,
+  injurySpec,
+  strengthSpec,
+  weeklySpec,
+} from '../../workouts/data/models';
 import {
   correlationSpec,
   activityHistorySpec,
   doseVitalsSpec,
   energySpec,
   goalsSpec,
-  healthDaySpec,
   hrProfileSpec,
   hrSpec,
   loadSpec,
@@ -86,7 +91,8 @@ export function healthViewSpecs(view: HealthView, today: string): readonly Resou
         hrProfileSpec,
         hrSpec(today),
         stressSpec(today),
-        healthDaySpec(today),
+        // The day's workout bands the card draws; the day payload was read here and never drawn (#4790).
+        daySessionsSpec(today),
       ];
     case 'readiness':
       return [readinessSpec(today), trendsSpec(today), doseVitalsSpec];
