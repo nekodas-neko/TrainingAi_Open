@@ -13,6 +13,11 @@ import {
   type Alert,
 } from '../../features/platform/data/models';
 import { removeOldAppChannels } from './old-app-channels';
+import {
+  HEALTH_ALERT_CHANNEL_ID,
+  OLD_HEALTH_ALERT_CHANNEL_ID,
+  healthAlertChannel,
+} from './health-alert-channel';
 import { reportError } from '../../core/reporting/index';
 function alertsAvailable() {
   return !!requireOptionalNativeModule('ExpoNotificationScheduler');
@@ -251,13 +256,16 @@ export async function deviceAlert(title: string, body: string) {
 export async function healthAlert(type: string, title: string, body: string, scope?: string) {
   if (!(await alertPermission(false))) return false;
   const notifications = await sdk();
-  if (Platform.OS === 'android')
-    await notifications.setNotificationChannelAsync('health-alerts', {
-      name: 'Health alerts',
-      importance: notifications.AndroidImportance.HIGH,
-      sound: 'default',
-      vibrationPattern: [0, 250, 150, 250],
-    });
+  if (Platform.OS === 'android') {
+    // Private on the lock screen (#4803). The first channel kept the default and Android will not
+    // change that on an existing channel, so it is replaced; a failed delete changes nothing.
+    const channel = healthAlertChannel(
+      notifications.AndroidImportance,
+      notifications.AndroidNotificationVisibility,
+    );
+    await notifications.setNotificationChannelAsync(channel.id, channel.config);
+    void notifications.deleteNotificationChannelAsync(OLD_HEALTH_ALERT_CHANNEL_ID).catch(() => {});
+  }
   await notifications.scheduleNotificationAsync({
     content: {
       title,
@@ -268,7 +276,7 @@ export async function healthAlert(type: string, title: string, body: string, sco
       // and `scope` lets it open only for the account that was signed in when it was posted.
       data: { healthAlert: type, scope, target: HEALTH_ALERT_TARGET },
     },
-    trigger: Platform.OS === 'android' ? { channelId: 'health-alerts' } : null,
+    trigger: Platform.OS === 'android' ? { channelId: HEALTH_ALERT_CHANNEL_ID } : null,
   });
   return true;
 }
