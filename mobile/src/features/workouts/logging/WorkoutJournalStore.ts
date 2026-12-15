@@ -663,8 +663,11 @@ export class WorkoutJournalStore {
       ),
     );
 
+  // #4778. A field edit is not refused while an action is saving: it shows at once and joins the
+  // one pending write, which reads the newest data when it starts (trailing coalescing, no timer).
+  // The action's own write still lands first, in order, and covers the edit if it ran later.
   private async edit(update: (data: WorkoutJournal) => WorkoutJournal): Promise<boolean> {
-    if (!this.current.ready || this.current.busy) {
+    if (!this.current.ready) {
       return false;
     }
     const generation = this.generation;

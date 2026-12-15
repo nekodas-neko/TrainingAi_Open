@@ -126,7 +126,6 @@ export function SetEntry({
       step={step}
       min={unit === 'lb' ? (min < 0 ? -220 : 0) : min}
       max={unit === 'lb' ? 1102 : 500}
-      disabled={busy}
       rowHeight={rowHeight}
       gesturePaddingStart={bodyweight ? 0 : theme.spacing.md}
       gesturePaddingEnd={bodyweight ? 0 : theme.spacing.xs}
@@ -160,7 +159,6 @@ export function SetEntry({
               onChange={updateReps}
               label={`Reps for ${exercise.name}, set ${index + 1}${amrap ? ', AMRAP' : ''}`}
               caption={amrap ? 'Reps (AMRAP)' : 'Reps'}
-              disabled={busy}
               rowHeight={rowHeight}
             />
           </View>
