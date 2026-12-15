@@ -1939,7 +1939,7 @@ export class NutritionStore {
         }
       }
       const result = z
-        .object({ processed: z.number(), errors: z.array(z.unknown()) })
+        .object({ processed: z.number(), errors: z.array(z.unknown()), warnings: z.unknown().optional() })
         .parse(
           await this.connection.post('/api/sync/push', {
             mutations: [
@@ -1955,6 +1955,16 @@ export class NutritionStore {
         throw new ChangeRefused(verdict.error);
       }
       if (generation !== this.generation) {
+        return;
+      }
+      // #4312: the server skipped this write because the meal was deleted. It is settled: leave the
+      // queue (and so the list overlay) without a read-back, which could never show the meal.
+      if (verdict.kind === 'accepted' && verdict.deletedMeal && op.domain === 'saved_meals') {
+        await this.write((state) => ({
+          operations: state.operations.filter((x) => x.id !== op.id),
+          data: { ...state.data, meals: state.data.meals.filter((m) => m.id !== op.payload.id) },
+        }));
+        this.changed({ library: true });
         return;
       }
       await this.write((state) => ({

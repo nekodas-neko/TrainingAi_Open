@@ -1,3 +1,4 @@
+import { SAVED_MEAL_DELETED_WARNING } from '@trainingai/shared/errors';
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
 import {
   MAX_MUTATION_ATTEMPTS,
@@ -14,7 +15,7 @@ import {
  */
 export type PushVerdict =
   /** `superseded`: the server kept a newer copy of this record (its `superseded` warning named this change). */
-  | { kind: 'accepted'; superseded?: true }
+  | { kind: 'accepted'; superseded?: true; deletedMeal?: true }
   | { kind: 'hold'; error: string }
   | { kind: 'refused'; error: string; attempts: number; final: boolean };
 
@@ -28,6 +29,20 @@ export function wasSuperseded(id: string, answer: { warnings?: unknown }): boole
         typeof entry === 'object' &&
         (entry as { id?: unknown }).id === id &&
         (entry as { warning?: unknown }).warning === SUPERSEDED_WARNING,
+    )
+  );
+}
+
+/** Whether the answer's `warnings` say the server skipped this saved-meal write because that meal is deleted (#4312). */
+export function wasSkippedForDeletedMeal(id: string, answer: { warnings?: unknown }): boolean {
+  return (
+    Array.isArray(answer.warnings) &&
+    answer.warnings.some(
+      (entry) =>
+        !!entry &&
+        typeof entry === 'object' &&
+        (entry as { id?: unknown }).id === id &&
+        (entry as { warning?: unknown }).warning === SAVED_MEAL_DELETED_WARNING,
     )
   );
 }
@@ -55,6 +70,9 @@ export function readPushAnswer(
   }
   if (answer.processed !== 1 || (Array.isArray(answer.errors) && answer.errors.length)) {
     return { kind: 'hold', error: 'Upload not confirmed.' };
+  }
+  if (wasSkippedForDeletedMeal(op.id, answer)) {
+    return { kind: 'accepted', deletedMeal: true };
   }
   return wasSuperseded(op.id, answer) ? { kind: 'accepted', superseded: true } : { kind: 'accepted' };
 }

@@ -2,6 +2,7 @@
 // has not synced the delete cannot bring the meal back.
 //
 // Runs only against a real local dev Postgres, skips cleanly in CI without DATABASE_URL.
+import { SAVED_MEAL_DELETED_WARNING } from '@trainingai/shared/errors'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
 vi.mock('@/auth', () => ({
@@ -93,6 +94,9 @@ describe.skipIf(!canRun)('saved meal delete tombstone (#4312)', () => {
       { id: 'm1', domain: 'saved_meals', date: '2026-12-01', payload: { id, name: 'Porridge', items: items() } },
     ] as never)
     expect(res.errors ?? []).toEqual([])
+    // The answer says the write was skipped, so the phone settles it instead of waiting on a read-back.
+    expect(res.processed).toBe(1)
+    expect(res.warnings).toEqual([{ id: 'm1', domain: 'saved_meals', date: '2026-12-01', warning: SAVED_MEAL_DELETED_WARNING }])
     expect((await row(id)).deleted_at).not.toBeNull()
     expect((await repo.listSavedMeals(USER_A)).map(m => m.id)).not.toContain(id)
   })

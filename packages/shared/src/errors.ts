@@ -53,6 +53,10 @@ export class SavedMealDeletedError extends Error {
   }
 }
 
+/** The `warnings` entry `/api/sync/push` returns for a saved-meal write it skipped because that meal
+ *  is deleted. The phone treats the change as settled instead of waiting for a read-back. */
+export const SAVED_MEAL_DELETED_WARNING = 'skipped: the saved meal was deleted'
+
 export function isSavedMealDeletedError(err: unknown): err is SavedMealDeletedError {
   return (
     err instanceof SavedMealDeletedError ||
