@@ -110,6 +110,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 56 counted days are shared with Weekday versus weekend and the other trials that read them; the stored meal times and the
   // lifting days are held in memory only, so the counted days go with the last trial that reads them.
   'eating-window': () => [{ path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' }],
+  // The rolled-up sessions are held in memory only, so a trial turned off has no saved copy to forget.
+  'session-time': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 
