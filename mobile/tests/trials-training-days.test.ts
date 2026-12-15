@@ -118,9 +118,9 @@ test('each line and the spoken label carry the group days and every figure its o
   assert.equal(t.label, `Training days, 14 days. ${t.lines.join('. ')}.`);
 });
 
-test('the lifting read asks for 56 days under the same route and is held in memory only', () => {
+test('the lifting read is the shared 180-day read, held in memory only', () => {
   assert.equal(trainingLiftsSpec.path, '/api/trials/lifting-sessions');
-  assert.equal(trainingLiftsSpec.query.days, '56');
+  assert.equal(trainingLiftsSpec.query.days, '180');
   assert.equal(trainingLiftsSpec.cache(), false);
 });
 

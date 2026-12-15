@@ -5,7 +5,8 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from '../components/GroupCard';
 import { TrialOff } from '../components/TrialOff';
-import { RHYTHM_NOTE, dayBeforeLines, leftOutText, rhythmLiftsSpec, swingLines, weekdayLines, weighInRhythm } from '../data/weigh-in-rhythm';
+import { liftsWithin } from '../data/shared-reads';
+import { RHYTHM_LIFT_DAYS, RHYTHM_NOTE, dayBeforeLines, leftOutText, rhythmLiftsSpec, swingLines, weekdayLines, weighInRhythm } from '../data/weigh-in-rhythm';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -24,7 +25,7 @@ export function WeighInRhythmTrialScreen({ onBack }: { onBack: () => void }) {
   const lifts = useTrialResource(rhythmLiftsSpec, gate);
   // Both reads are needed: one that failed is a failed screen, never a comparison from fewer sources.
   const rows = body.data?.measuredOverview;
-  const result = rows && lifts.data ? weighInRhythm(today, rows, lifts.data.sessions) : null;
+  const result = rows && lifts.data ? weighInRhythm(today, rows, liftsWithin(lifts.data.sessions, today, RHYTHM_LIFT_DAYS)) : null;
   const reads = [body, lifts];
   const busy = reads.some((r) => r.loading);
   const refreshing = reads.some((r) => r.refreshing);

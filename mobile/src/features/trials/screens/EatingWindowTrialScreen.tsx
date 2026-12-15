@@ -10,7 +10,8 @@ import { trainingLiftsSpec } from '../data/training-days';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { weekCountedDaysSpec } from '../data/weekday-weekend';
+import { liftsWithin } from '../data/shared-reads';
+import { WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
 
 /**
  * Trial: for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
@@ -28,7 +29,7 @@ export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
   // Every figure needs its read: one that failed is a failed screen, never a window from fewer sources.
   const result =
     eaten.data && counted.data && lifts.data
-      ? eatingWindow(today, timezone, eaten.data.days, counted.data, lifts.data.sessions.map((s) => s.date))
+      ? eatingWindow(today, timezone, eaten.data.days, counted.data, liftsWithin(lifts.data.sessions, today, WINDOW_DAYS).map((s) => s.date))
       : null;
   const busy = reads.some((r) => r.loading);
   const refreshing = reads.some((r) => r.refreshing);

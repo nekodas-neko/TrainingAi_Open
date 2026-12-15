@@ -5,6 +5,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   MIN_COMPLETE_DAYS,
+  REALITY_DAYS,
   WEEK_DAYS,
   countedDaysSpec,
   intakeLine,
@@ -16,6 +17,7 @@ import {
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { countedWithin } from '../data/shared-reads';
 import { yearRowsSpec } from '../data/year-rows';
 import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
@@ -64,7 +66,7 @@ export function WeeklyRealityCheckTrialScreen({ onBack }: { onBack: () => void }
   // Both reads are needed: a figure built on one of them would be a different week.
   // A body answer without its rows is a failed read, never a year with no weigh-ins.
   const rows = body.data?.measuredOverview;
-  const check = days.data && rows ? realityCheck(today, days.data, rows) : null;
+  const check = days.data && rows ? realityCheck(today, countedWithin(days.data, today, REALITY_DAYS), rows) : null;
   const busy = days.loading || body.loading;
   const shown = trialView({ gate, hasData: !!check, loading: busy, empty: false });
   const refresh = () => {

@@ -1,10 +1,10 @@
-import { z } from 'zod';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatKcal } from '@trainingai/shared/format/number';
 import { formatKg } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import { computeWeightRateFit } from '@trainingai/shared/health/long-term-goal-progress';
 import { MIN_WEIGH_INS } from '@trainingai/shared/nutrition/adaptive-tdee';
+import { countedReadSpec, type CountedRow } from './shared-reads';
 
 /**
  * Weekly reality check (#4612): the last complete week and the one before, side by side. It adds no
@@ -20,28 +20,11 @@ export const REALITY_DAYS = WEEK_DAYS * 2;
 /** Days marked complete a week needs before its intake is used. */
 export const MIN_COMPLETE_DAYS = 4;
 
-const n = z.number().finite();
-export const countedDaysSchema = z.array(
-  z
-    .object({
-      date: z.string(),
-      isToday: z.boolean(),
-      calories: n.nullable(),
-      proteinG: n.nullable(),
-      foodLoggingComplete: z.boolean(),
-    })
-    .passthrough(),
-);
-export type CountedDay = z.infer<typeof countedDaysSchema>[number];
+export { countedSchema as countedDaysSchema } from './shared-reads';
+export type CountedDay = CountedRow;
 
-/** The 14 days ending yesterday, under a key that carries the local day so a new day is read afresh. */
-export const countedDaysSpec = (today: string) => ({
-  path: '/api/nutrition/counted-days',
-  query: { days: String(REALITY_DAYS) },
-  partition: today,
-  ttl: 300_000,
-  schema: countedDaysSchema,
-});
+/** The shared counted-days read (56 days); this trial uses the last 14 of it (`countedWithin`). Today's key is per local day. */
+export const countedDaysSpec = countedReadSpec;
 
 type BodyRow = { date: string; weightKg?: number | null };
 

@@ -33,8 +33,8 @@ export const GROUP_LABEL: Record<Day, string> = { training: 'Training days', res
 type Metric = 'calories' | 'protein' | 'steps' | 'sleep' | 'hrv' | 'rhr';
 const METRICS: readonly Metric[] = ['calories', 'protein', 'steps', 'sleep', 'hrv', 'rhr'];
 
-/** The lifting sessions of the window: the 180-day read's route, asked for 56 days and held in memory only. */
-export const trainingLiftsSpec = { ...liftingSessionsSpec, query: { days: String(WINDOW_DAYS) } };
+/** The lifting sessions: the shared read (180 days, held in memory only); the trial cuts its own window from it. */
+export const trainingLiftsSpec = liftingSessionsSpec;
 
 type RunLog = { date: string; activityType: string };
 type LiftRow = { date: string };

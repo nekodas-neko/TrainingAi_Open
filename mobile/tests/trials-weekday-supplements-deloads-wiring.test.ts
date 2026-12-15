@@ -23,12 +23,13 @@ test('the three trials are in the hub, off until switched on, each with a senten
   assert.match(trialById('deload-lookback')!.sentence, /2 weeks either side/);
 });
 
-test('turning the weekday trial off forgets its own 56-day reads and nothing of the 14-day weekly check or the 30-night sleep read', async () => {
+test('turning the weekday trial off forgets its 56-day reads (and an older 14-day copy) and nothing of the 30-night sleep read', async () => {
   const forgotten: { path: string; query?: Record<string, string>; queryMatches?: (q: Record<string, string>) => boolean }[] = [];
   await forgetTrialViews({ forgetViews: async (views: typeof forgotten) => void forgotten.push(...views) } as never, 'weekday-weekend', []);
   const counted = forgotten.find((v) => v.path === '/api/nutrition/counted-days')!;
   assert.equal(counted.queryMatches!({ days: '56' }), true);
-  assert.equal(counted.queryMatches!({ days: '14' }), false);
+  assert.equal(counted.queryMatches!({ days: '14' }), true, 'a 14-day copy an earlier version saved goes too');
+  assert.equal(counted.queryMatches!({ days: '30' }), false);
   const sleep = forgotten.find((v) => v.path === '/api/sleep-sessions')!;
   assert.equal(sleep.queryMatches!({ to: '2026-12-14', days: '56' }), true);
   assert.equal(sleep.queryMatches!({ to: '2026-12-14' }), false);

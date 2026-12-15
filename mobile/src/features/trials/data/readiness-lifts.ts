@@ -5,6 +5,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
 import { scoreBand, type ScoreBand } from '@trainingai/shared/health/score-band';
 import { mean } from '@trainingai/shared/stats';
+import { LIFTING_READ_DAYS, liftingReadSpec, type LiftingSession } from './shared-reads';
 import { aboveUsual, bpm, figureText, withheldText } from './group-text';
 
 /**
@@ -15,27 +16,11 @@ import { aboveUsual, bpm, figureText, withheldText } from './group-text';
  * rate; the grouping, the floor and the wording are here. A day with two sessions counts once, its figures the
  * mean of the two. Association only: it advises nothing and changes no score.
  */
-export const LIFTING_DAYS = 180;
+export const LIFTING_DAYS = LIFTING_READ_DAYS;
 
-export const liftingSessionsSpec = {
-  path: '/api/trials/lifting-sessions',
-  query: { days: String(LIFTING_DAYS) },
-  ttl: 300_000,
-  // The sessions are this trial's own read: held in memory, never saved on the phone.
-  cache: () => false,
-  schema: z.object({
-    sessions: z.array(
-      z.object({
-        startedAt: z.string(),
-        date: z.string(),
-        readiness: z.number().finite().nullable(),
-        strengthPct: z.number().finite().nullable(),
-        avgSetHr: z.number().finite().nullable(),
-      }),
-    ),
-  }),
-};
-export type LiftingSession = z.infer<typeof liftingSessionsSpec.schema>['sessions'][number];
+/** The one lifting-sessions read every lifting Trial shares (see `shared-reads.ts`). */
+export const liftingSessionsSpec = liftingReadSpec;
+export type { LiftingSession };
 
 /** Best readiness first, as the app's bands read. */
 export const BANDS = ['High', 'Moderate', 'Low'] as const satisfies readonly ScoreBand['label'][];
