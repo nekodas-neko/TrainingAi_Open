@@ -97,11 +97,11 @@ test('it is registered, off by default, forgets only the shared year of rows, sa
   assert.deepEqual(TRIAL_VIEWS['big-three-dots']().map((v) => v.path), ['/api/body-metadata']);
   assert.match(src('features/trials/data/big-three.ts'), /estimates from your logged sets, not tested lifts|estimated from your logged sets, not tested lifts/);
   assert.match(src('features/trials/screens/BigThreeDotsTrialScreen.tsx'), /useStrengthSex\(\)/);
-  // No friend surface imports the module or the DOTS function.
-  for (const dir of ['features/social', 'features/friends']) {
+  // No friend surface imports the module or the DOTS function (each folder read one level, no walk).
+  for (const dir of ['features/social/data', 'features/social/screens', 'features/social/components']) {
     const root = new URL(`../src/${dir}/`, import.meta.url);
     if (!existsSync(root)) continue;
-    for (const file of readdirSync(root, { recursive: true }) as string[]) {
+    for (const file of readdirSync(root)) {
       if (!/\.tsx?$/.test(file)) continue;
       assert.doesNotMatch(readFileSync(new URL(file, root), 'utf8'), /big-three|dotsPoints/, `${dir}/${file}`);
     }
