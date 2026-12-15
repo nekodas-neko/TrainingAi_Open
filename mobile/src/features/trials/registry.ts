@@ -251,6 +251,12 @@ export const TRIALS = [
     sentence: 'How many reps you lose from the first to the last set at your top weight, for one main lift.',
     screen: 'more-trial-reps-lost',
   },
+  {
+    id: 'big-three-dots',
+    name: 'Big-three total and DOTS',
+    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS points over a year.',
+    screen: 'more-trial-big-three-dots',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

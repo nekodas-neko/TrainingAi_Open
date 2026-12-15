@@ -72,4 +72,5 @@ export type MoreDetail =
   | 'more-trial-eating-window'
   | 'more-trial-session-time'
   | 'more-trial-run-pacing'
-  | 'more-trial-reps-lost';
+  | 'more-trial-reps-lost'
+  | 'more-trial-big-three-dots';
