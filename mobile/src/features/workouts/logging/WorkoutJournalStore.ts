@@ -653,8 +653,14 @@ export class WorkoutJournalStore {
     setId: string,
     field: 'weight' | 'reps',
     value: string,
-  ) =>
-    this.edit((data) =>
+  ): Promise<boolean> => {
+    // #4778: edits to a set still being entered go through while Log Set saves, but a set already
+    // logged keeps its tap-time values until that save lands, so a stale id from voice or the
+    // floating window cannot rewrite the set being recorded.
+    if (this.current.busy && this.isLoggedSet(workoutId, exerciseId, setId)) {
+      return Promise.resolve(false);
+    }
+    return this.edit((data) =>
       replaceWorkout(data, workoutId, (workout) =>
         replaceSet(workout, exerciseId, setId, (set) => ({
           ...set,
@@ -662,9 +668,22 @@ export class WorkoutJournalStore {
         })),
       ),
     );
+  };
 
+  private isLoggedSet(workoutId: string, exerciseId: string, setId: string): boolean {
+    return (
+      this.current.data.workouts
+        .find((workout) => workout.id === workoutId)
+        ?.exercises.find((exercise) => exercise.id === exerciseId)
+        ?.sets.find((set) => set.id === setId)?.completedAt != null
+    );
+  }
+
+  // #4778. A field edit is not refused while an action is saving: it shows at once and joins the
+  // one pending write, which reads the newest data when it starts (trailing coalescing, no timer).
+  // The action's own write still lands first, in order, and covers the edit if it ran later.
   private async edit(update: (data: WorkoutJournal) => WorkoutJournal): Promise<boolean> {
-    if (!this.current.ready || this.current.busy) {
+    if (!this.current.ready) {
       return false;
     }
     const generation = this.generation;

@@ -74,6 +74,9 @@ export function SetEntry({
       : { width: columnWidth, flexShrink: 0, minWidth: 0 };
 
   const unit = exercise.weightUnit;
+  // #4778: the store refuses edits to a logged set while an action saves, so its wheels hold
+  // still too rather than show a number that was never kept. Open sets stay live.
+  const locked = busy && set.completedAt !== null;
   const amrap = isAmrap(workout, exercise, index);
   const updateWeight = useCallback(
     (value: string) =>
@@ -126,7 +129,7 @@ export function SetEntry({
       step={step}
       min={unit === 'lb' ? (min < 0 ? -220 : 0) : min}
       max={unit === 'lb' ? 1102 : 500}
-      disabled={busy}
+      disabled={locked}
       rowHeight={rowHeight}
       gesturePaddingStart={bodyweight ? 0 : theme.spacing.md}
       gesturePaddingEnd={bodyweight ? 0 : theme.spacing.xs}
@@ -160,7 +163,7 @@ export function SetEntry({
               onChange={updateReps}
               label={`Reps for ${exercise.name}, set ${index + 1}${amrap ? ', AMRAP' : ''}`}
               caption={amrap ? 'Reps (AMRAP)' : 'Reps'}
-              disabled={busy}
+              disabled={locked}
               rowHeight={rowHeight}
             />
           </View>
