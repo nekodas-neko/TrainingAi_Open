@@ -68,4 +68,7 @@ export type MoreDetail =
   | 'more-trial-together-days'
   | 'more-trial-training-days'
   | 'more-trial-volume-records'
-  | 'more-trial-data-coverage';
+  | 'more-trial-data-coverage'
+  | 'more-trial-eating-window'
+  | 'more-trial-session-time'
+  | 'more-trial-run-pacing';

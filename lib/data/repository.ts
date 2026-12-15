@@ -1219,6 +1219,8 @@ export interface WorkoutRepository {
   listLatestMealTimes(userId: string, from: string, to: string): Promise<{ date: string; latestLoggedAt: Date }[]>
   /** #4738. Per window, the latest live food log eaten inside it (by `logged_at`), or null. Max 62 windows. */
   latestMealInWindows(userId: string, windows: { from: Date; to: Date }[]): Promise<(Date | null)[]>
+  /** #4767. Per diary day, the first and last eaten time, the live meals and how many were backfilled (eaten time or write on another local day than the diary day). */
+  eatingWindowDays(userId: string, from: string, to: string, tz: string): Promise<{ date: string; firstAt: Date; lastAt: Date; meals: number; backfilled: number }[]>
   // Per-day count of distinct *required* meal types logged, for the nutrition
   // adherence metric — pairs with computeAdherenceRatio in lib/nutrition/adherence.ts.
   getRequiredMealTypeLogDays(userId: string, from: string, to: string): Promise<{ requiredMealTypeCount: number; loggedByDay: { date: string; requiredMealTypesLogged: number }[] }>

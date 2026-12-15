@@ -246,6 +246,27 @@ export const TRIALS = [
       'For the last 30 days, how many days have each thing the other Trials lean on (food logging marked complete, a weigh-in, a measured night’s sleep, an evening check-in, heart rate on lifting sessions), and whether they have the days those Trials need.',
     screen: 'more-trial-data-coverage',
   },
+  {
+    id: 'eating-window',
+    name: 'Eating window',
+    sentence:
+      'For the last 30 days you marked complete, the time of your first and last food and the gap between them, with the medians on lifting days and other days.',
+    screen: 'more-trial-eating-window',
+  },
+  {
+    id: 'session-time',
+    name: 'Where the session time goes',
+    sentence:
+      'For your last 20 lifting sessions, the minutes under load, resting between sets, between exercises and everything else, with medians, and each lift’s median rest beside the rest you planned.',
+    screen: 'more-trial-session-time',
+  },
+  {
+    id: 'run-pacing',
+    name: 'Run pacing',
+    sentence:
+      'For your last 20 runs of 3 km or more, the pace of the first half and the second half, the difference, how many were faster in the second half, and each run’s elevation gain beside it.',
+    screen: 'more-trial-run-pacing',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
