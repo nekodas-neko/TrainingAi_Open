@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { emptyNutrition, type NutritionState } from '../src/features/nutrition/data/NutritionStore.ts';
+import { NutritionStore, emptyNutrition, type NutritionState } from '../src/features/nutrition/data/NutritionStore.ts';
 import { proteinView, weekDates, type DayLogs } from '../src/features/trials/data/protein-meals.ts';
-import { proteinReadsFrom } from '../src/features/trials/data/protein-store-reads.ts';
+import { askForDays, proteinReadsFrom } from '../src/features/trials/data/protein-store-reads.ts';
 
 const TODAY = '2026-12-12';
 const dates = weekDates(TODAY);
@@ -50,8 +50,60 @@ test('it works offline: a day this phone never downloaded is named missing, a do
   assert.equal(proteinReadsFrom(emptyNutrition, dates).mealTypes, null, 'no meal list held: nothing to show yet');
 });
 
-test('the screen and the hook make no request', () => {
+test('the screen and the hook use no network read of their own: a missing day comes through the nutrition store', () => {
   const root = new URL('../src/features/trials/', import.meta.url);
   const sources = ['screens/ProteinByMealTrialScreen.tsx', 'data/protein-reads.ts', 'data/protein-store-reads.ts'].map((p) => readFileSync(new URL(p, root), 'utf8'));
   for (const source of sources) assert.doesNotMatch(source, /useTrialResource|useWorkoutResource|foodLogsSpec|fetch\(|\.get\(/);
+});
+
+test('while the Trial is on, each of the seven days is asked for, so a day never opened is read; off, nothing is asked (#4800)', async () => {
+  const disk = new Map<string, string>();
+  const asked: string[] = [];
+  const server: Record<string, ReturnType<typeof log>[]> = { [dates[2]]: [log(dates[2], 'breakfast', 25)], [dates[6]]: [log(dates[6], 'lunch', 30)] };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: 'Australia/Brisbane',
+    get: async (path: string, query?: Record<string, string>) => {
+      if (path.endsWith('meal-types')) return [type('lunch', 'Lunch', 2), type('breakfast', 'Breakfast', 1)];
+      if (path.endsWith('food-logs')) {
+        asked.push(query?.date ?? '');
+        return (server[query?.date ?? ''] ?? []).map((row) => ({
+          id: row.id,
+          date: row.date,
+          mealTypeId: row.mealTypeId,
+          foodItemId: row.foodItem.id,
+          quantityMultiplier: 1,
+          loggedAt: `${row.date}T02:00:00.000Z`,
+          foodItem: { id: row.foodItem.id, name: 'Test food', servingSizeG: 100, calories: 0, proteinG: row.proteinG, carbsG: 0, fatG: 0, source: 'custom' },
+          calories: 0,
+          proteinG: row.proteinG,
+          carbsG: 0,
+          fatG: 0,
+        }));
+      }
+      return [];
+    },
+    post: async () => ({ processed: 0, errors: [] }),
+    patch: async () => ({}),
+  };
+  const store = new NutritionStore(
+    { get: async (k: string) => disk.get(k) ?? null, set: async (k: string, v: string) => void disk.set(k, v), remove: async (k: string) => void disk.delete(k) },
+    connection as never,
+    () => '10000000-0000-4000-8000-000000000001',
+  );
+  await store.initialize();
+  await store.refresh('mealTypes', dates[6]);
+  await store.refresh('logs', dates[6]);
+  // Only today is held: the other six days have never been opened.
+  assert.ok(proteinReadsFrom(store.getSnapshot(), dates).days.slice(0, 6).every((day) => day.logs === null));
+  assert.deepEqual(askForDays(store, dates, 'off'), [], 'off asks for nothing');
+  assert.deepEqual(askForDays(store, dates, 'loading'), [], 'not yet known to be on asks for nothing');
+  asked.length = 0;
+  assert.deepEqual(askForDays(store, dates, 'on'), [...dates]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  for (const date of dates.slice(0, 6)) assert.ok(asked.includes(date), `asked for ${date}`);
+  const reads = proteinReadsFrom(store.getSnapshot(), dates);
+  assert.ok(reads.days.every((day) => day.logs !== null), 'every day is held now');
+  assert.deepEqual(reads.days[2].logs, [{ mealTypeId: 'breakfast', proteinG: 25 }]);
 });

@@ -45,14 +45,14 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
   const [draft, setDraft] = useState('');
   const dates = weekDates(today);
   // The meal types and the seven days come from the nutrition store the phone already holds: no request.
-  const { mealTypes, days, refresh } = useProteinReads(dates);
+  const { mealTypes, days, refresh, loading } = useProteinReads(dates, gate);
   const view = mealTypes ? proteinView(mealTypes, days, today, threshold.grams) : null;
   const todayLogs = days[days.length - 1].logs;
   const shown = trialView({
     gate,
     // The meal list and at least one day are enough to show; a day that failed is named on its card.
     hasData: !!view && days.some((day) => !!day.logs),
-    loading: false,
+    loading,
     empty: !!view && view.missingDays === 0 && view.today.length === 0 && view.week.length === 0,
   });
   const bars = (rows: SlotRow[]) =>

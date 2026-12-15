@@ -1,3 +1,4 @@
+import type { TrialGate } from './trial-state';
 import { nutritionView, type NutritionState } from '../../nutrition/data/NutritionStore';
 import type { DayLogs, MealSlot } from './protein-meals';
 
@@ -17,4 +18,13 @@ export function proteinReadsFrom(state: NutritionState, dates: readonly string[]
     return { date, logs: held || logs.length > 0 ? logs : null };
   });
   return { mealTypes, days };
+}
+
+type DayAsker = { refresh(kind: 'logs', date: string, manual?: boolean): Promise<unknown> };
+
+/** Asks the store for each day while the Trial is on; nothing while it is off. Returns the days asked. */
+export function askForDays(store: DayAsker | null | undefined, dates: readonly string[], gate: TrialGate, manual = false): string[] {
+  if (gate !== 'on' || !store) return [];
+  for (const date of dates) void store.refresh('logs', date, manual);
+  return [...dates];
 }
