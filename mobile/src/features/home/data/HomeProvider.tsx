@@ -46,6 +46,12 @@ export function HomeStoreProvider({
   store,
   children,
 }: PropsWithChildren<{ store: HomeStore | null }>) {
+  const { today } = useHealthClock();
+  // Once per store and day, here, not in every `useHome()` caller: twenty readers asked twenty times.
+  useEffect(() => {
+    void store?.refresh('preferences', today);
+    void store?.refresh('mood', today);
+  }, [store, today]);
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
     const listener = onResume(() => {
@@ -129,15 +135,9 @@ export function useHome(): HomeView;
 export function useHome<T>(select: (home: HomeView) => T): T;
 export function useHome<T>(select?: (home: HomeView) => T) {
   const home = useHomeSelected(select ?? (wholeHome as unknown as (home: HomeView) => T));
-  const store = useContext(Context);
-  const { today } = useHealthClock();
-  useEffect(() => {
-    void store?.refresh('preferences', today);
-    void store?.refresh('mood', today);
-  }, [store, today]);
   return home;
 }
-/** Home's saved state, kept current; unlike useHome it refreshes nothing. */
+/** Home's saved state, kept current; the provider refreshes it once per store and day. */
 export function useHomeState() {
   return useHomeSelected(wholeHome);
 }
