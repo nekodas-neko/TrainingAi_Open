@@ -51,7 +51,8 @@ test('logged workouts become chart windows by the current app’s rule (#2903 it
 test('the Heart rate card reads workout instants, not the day log’s display strings (#2903 item 1)', async () => {
   const card = await source('features/health/components/HrDayCard.tsx');
   assert.match(card, /useWorkoutResource\(daySessionsSpec\(today\)\)/);
-  assert.match(card, /hrWorkoutWindows\(workouts\.data\?\.sessions \?\? \[\], wallMinute\)/);
+  assert.match(card, /const sessions = workouts\.data\?\.sessions;/);
+  assert.match(card, /hrWorkoutWindows\(sessions \?\? \[\], clock\.wallMinute\)/);
   assert.doesNotMatch(card, /workoutDurationsById/);
   const models = await source('features/workouts/data/models.ts');
   assert.match(models, /path: '\/api\/workout-sessions\/day'/);

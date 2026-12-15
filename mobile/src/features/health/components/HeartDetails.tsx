@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 import {
   assessFromTrends,
@@ -141,7 +142,7 @@ export function HeartFactors({
     />
   );
 }
-export function HeartProgress({ trends }: { trends: TrendPoint[] | undefined }) {
+function HeartProgressImpl({ trends }: { trends: TrendPoint[] | undefined }) {
   const markers =
     trends && trends.length >= 4
       ? assessFromTrends(trends).filter((m) => m.trend !== 'insufficient')
@@ -206,7 +207,7 @@ function ProgressLine({ marker }: { marker: MarkerAssessment }) {
  * y-axis, gridlines and weekday labels, how many days are missing, and the change since last
  * week. A metric with no reading in the window says why instead of showing an empty chart.
  */
-export function HeartTrendCard({
+function HeartTrendCardImpl({
   title,
   days,
   color,
@@ -281,3 +282,6 @@ export function HeartTrendCard({
     />
   );
 }
+
+export const HeartTrendCard = memo(HeartTrendCardImpl);
+export const HeartProgress = memo(HeartProgressImpl);

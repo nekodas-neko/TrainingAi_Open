@@ -71,9 +71,9 @@ test('only the Body Steps, Distance and Water tiles say the read has answered', 
     const from = panel.indexOf(`title="${title}"`);
     return panel.slice(from, panel.indexOf('/>', from));
   };
-  assert.match(tile('Steps'), /answered=\{health\.body !== null\}/);
-  assert.match(tile('Distance'), /answered=\{health\.body !== null\}/);
-  assert.match(panel.slice(panel.indexOf('<WaterCard')), /answered=\{health\.body !== null\}/);
+  assert.match(tile('Steps'), /answered=\{body !== null\}/);
+  assert.match(tile('Distance'), /answered=\{body !== null\}/);
+  assert.match(panel.slice(panel.indexOf('<WaterCard')), /answered=\{body !== null\}/);
   assert.match(read('BodyActivityCards.tsx'), /answered=\{answered\}/);
   // Home widgets and the other cards stay on the dash.
   assert.doesNotMatch(read('../../home/components/HomeWidgets.tsx'), /answered=/);

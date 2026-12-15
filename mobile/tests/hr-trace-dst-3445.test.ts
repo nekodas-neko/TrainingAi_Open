@@ -57,7 +57,7 @@ test('the Home card and the Day screen pass the skipped hour to hrTracePoints', 
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
   const card = read('../src/features/health/components/HrDayCard.tsx');
   assert.match(card, /clockSkipOnDay\(\s*midnight,\s*timezone\s*\)/);
-  assert.match(card, /hrTracePoints\(\s*buckets,\s*skip\s*\)/);
+  assert.match(card, /hrTracePoints\(\s*buckets,\s*clock\.skip\s*\)/);
   const screen = read('../src/features/health/screens/HealthDayScreen.tsx');
   assert.match(screen, /clockSkipOnDay\(\s*dateStrMidnightInTz\(date,\s*timezone\)\.getTime\(\),\s*timezone\s*\)/);
   assert.match(screen, /^\s*skip,$/m);

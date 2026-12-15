@@ -7,4 +7,6 @@ export function useState<T>(initial: T): [T, (next: T) => void] {
   const value = ('value' in held ? held.value : initial) as T;
   return [value, (next) => void (held.value = next)];
 }
+// The cards are memoised, so the stand-in passes `memo` through.
+export const { memo } = React;
 export default React;
