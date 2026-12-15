@@ -65,4 +65,7 @@ export type MoreDetail =
   | 'more-trial-last-meal'
   | 'more-trial-best-efforts'
   | 'more-trial-recomp-lens'
-  | 'more-trial-together-days';
+  | 'more-trial-together-days'
+  | 'more-trial-training-days'
+  | 'more-trial-volume-records'
+  | 'more-trial-data-coverage';

@@ -13,6 +13,8 @@ export type HistoryEntry = {
   weightKg: readonly number[];
   reps: readonly number[];
   isDeload: boolean;
+  /** The session total the server stored for this exercise (`exercise_logs.volume`), when it has one. */
+  volume?: number | null;
 };
 
 export type Rung = {
@@ -25,7 +27,7 @@ export type Rung = {
   recent: boolean;
 };
 
-const dayOf = (date: string) => date.slice(0, 10).replace(/\//g, '-');
+export const dayOf = (date: string) => date.slice(0, 10).replace(/\//g, '-');
 
 /**
  * The heaviest weight at 1, 2 ... 12 reps from a lift's logged sessions. The route lists live sets only
