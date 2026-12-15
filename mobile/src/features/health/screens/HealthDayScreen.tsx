@@ -66,8 +66,11 @@ export function HealthDayScreen({
   const { today } = useHealthClock();
   const [date, setDate] = useState(initialDate);
   const state = useWorkoutResource(healthDaySpec(date));
-  const parsed = healthDaySchema.safeParse(state.data);
-  const data = parsed.success ? parsed.data : null;
+  // Parsed when the payload changes, not on every render (#4790).
+  const data = useMemo(() => {
+    const parsed = healthDaySchema.safeParse(state.data);
+    return parsed.success ? parsed.data : null;
+  }, [state.data]);
   const days = Array.from({ length: 7 }, (_, i) => shiftDateStr(weekStartForDay(date), i));
   const swipe = useMemo(
     () =>
@@ -181,8 +184,11 @@ export function DayReadThrough({
   const { today, timezone } = useHealthClock();
   const state = useWorkoutResource(healthDaySpec(date));
   const energy = useWorkoutResource(energySpec(date));
-  const parsed = healthDaySchema.safeParse(state.data);
-  const data = parsed.success ? parsed.data : null;
+  // Parsed when the payload changes, not on every render (#4790).
+  const data = useMemo(() => {
+    const parsed = healthDaySchema.safeParse(state.data);
+    return parsed.success ? parsed.data : null;
+  }, [state.data]);
   const body = data?.bodyMeta;
   // A workout finished on this phone shows on its day before it uploads (#3880).
   const day = date.replace(/\//g, '-');

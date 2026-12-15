@@ -170,7 +170,7 @@ function EnergyBalanceCardImpl() {
 }
 
 /** Water: today's amount in L or ml, the goal line, a progress bar and a Log control. */
-export function WaterCard({
+function WaterCardImpl({
   waterMl,
   goalMl,
   answered,
@@ -427,3 +427,4 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
 export const EnergyBalanceCard = memo(EnergyBalanceCardImpl);
 export const ActivityTrendCharts = memo(ActivityTrendChartsImpl);
 export const RingCards = memo(RingCardsImpl);
+export const WaterCard = memo(WaterCardImpl);

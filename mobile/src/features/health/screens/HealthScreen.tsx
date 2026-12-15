@@ -1,5 +1,5 @@
 import { usePagerMotion } from '../../../shared/ui/usePagerMotion';
-import { useEffect, useRef, useState, memo } from 'react';
+import { useCallback, useEffect, useRef, useState, memo } from 'react';
 import { View } from 'react-native';
 import {
   AppButton,
@@ -20,8 +20,8 @@ import { BodyPanel } from '../components/BodyPanel';
 import { TrainingPanel } from '../components/TrainingPanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import type { HealthDetail } from './HealthDetailScreen';
-import { HealthViewReady } from '../components/HealthViewReady';
-import { pullHealth } from '../data/pull-refresh';
+import { HealthViewPlaceholder, HealthViewReady } from '../components/HealthViewReady';
+import { preloadHealthView, pullHealth } from '../data/pull-refresh';
 import { HealthSyncNotice } from '../components/HealthSyncNotice';
 import { SleepNight } from '../components/SleepNight';
 
@@ -84,6 +84,14 @@ function HealthScreenImpl({
   useEffect(() => {
     void health.store?.refresh();
   }, [health.store, health.today]);
+  // A neighbour panel is mounted when the swipe settles (onSelect), not on the first moving frame:
+  // building it mid-gesture dropped frames. Its reads start on approach, once per panel and day.
+  const preloaded = useRef(new Set<string>());
+  const { today } = health;
+  const approach = useCallback(
+    (id: string) => preloadHealthView(resources, id as HealthPanel, today, preloaded.current),
+    [resources, today],
+  );
   function refresh() {
     health.refresh();
     void pullHealth(resources);
@@ -133,11 +141,7 @@ function HealthScreenImpl({
           items={panels}
           lazy
           motion={motion}
-          onApproach={(id) =>
-            setVisited((old) =>
-              old.has(id as HealthPanel) ? old : new Set([...old, id as HealthPanel]),
-            )
-          }
+          onApproach={approach}
           selectedId={tab}
           onSelect={(id) => {
             setTab(id as HealthPanel);
@@ -150,7 +154,9 @@ function HealthScreenImpl({
           label={(panel) => panel.label}
           renderItem={(panel) => (
             <TabPanel refreshing={health.refreshing} onRefresh={refresh}>
-              {visited.has(panel.id) && (
+              {!visited.has(panel.id) ? (
+                <HealthViewPlaceholder view={panel.id} />
+              ) : (
                 <HealthViewReady view={panel.id}>
                   {panel.id === 'body' ? (
                     <BodyPanel openDetail={openDetail} openPlanProgress={openPlanProgress} openDevices={openDevices} />

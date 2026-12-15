@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { bodyComposition } from '@trainingai/shared/health/body-composition';
@@ -32,7 +32,7 @@ const isWeighIn = (row: BodyRow) => typeof row.skeletalMusclePct === 'number';
  * Body Composition from weight and body fat: lean mass with its change since the oldest reading,
  * fat mass, the Cunningham BMR and a lean-mass trend. Needs two days with both readings.
  */
-export function LeanMassCard({ rows }: { rows: readonly BodyRow[] }) {
+function LeanMassCardImpl({ rows }: { rows: readonly BodyRow[] }) {
   const { theme } = useTheme();
   const cueColor = useCueColor();
   // Oldest first, weight and (corrected) body fat on the same day.
@@ -103,7 +103,7 @@ export function LeanMassCard({ rows }: { rows: readonly BodyRow[] }) {
  * Body Composition (Scale), option A of #3770: weight and body fat from the last weigh-in, a body
  * fat trend, and the figures estimated from weight, height, age and sex in a closed section.
  */
-export function ScaleCompositionCard({ rows, today }: { rows: readonly BodyRow[]; today: string }) {
+function ScaleCompositionCardImpl({ rows, today }: { rows: readonly BodyRow[]; today: string }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -241,3 +241,5 @@ export function ScaleCompositionCard({ rows, today }: { rows: readonly BodyRow[]
     </Card>
   );
 }
+export const LeanMassCard = memo(LeanMassCardImpl);
+export const ScaleCompositionCard = memo(ScaleCompositionCardImpl);

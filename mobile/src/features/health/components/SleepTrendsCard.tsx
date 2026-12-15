@@ -1,5 +1,5 @@
 import { SleepStageKey } from './SleepStageKey';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   computeSleepStartConsistency,
   minutesFromNoon,
@@ -14,26 +14,30 @@ import {
   StableContent,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock, useHealthSleep } from '../data/HealthDataProvider';
 import { sleepTrendAt } from '../data/body-view';
 export function SleepTrendsCard() {
-  const health = useHealthData();
+  const sleep = useHealthSleep();
+  const { timezone } = useHealthClock();
   const { theme } = useTheme();
   const [view, setView] = useState<'phases' | 'bedtime' | 'wake'>('phases');
-  const nights = health.sleep.slice(0, 14).reverse();
-  const starts = health.sleep
-    .slice(0, 7)
-    .flatMap((night) => (night.sleepStart ? [night.sleepStart] : []));
-  const consistency = computeSleepStartConsistency(starts, health.timezone);
-  const points = nights.map((night) => {
-    const at = sleepTrendAt(night, view === 'bedtime' ? 'bedtime' : 'wake');
-    const value = at ? minutesFromNoon(at, health.timezone) : null;
-    return {
-      label: night.date,
-      value: value === null ? null : view === 'wake' ? (value + 720) % 1440 : value,
-    };
-  });
-  const valid = points.flatMap((point) => (point.value === null ? [] : [point.value]));
+  const { nights, starts, consistency, points, valid } = useMemo(() => {
+    const nights = sleep.slice(0, 14).reverse();
+    const starts = sleep
+      .slice(0, 7)
+      .flatMap((night) => (night.sleepStart ? [night.sleepStart] : []));
+    const consistency = computeSleepStartConsistency(starts, timezone);
+    const points = nights.map((night) => {
+      const at = sleepTrendAt(night, view === 'bedtime' ? 'bedtime' : 'wake');
+      const value = at ? minutesFromNoon(at, timezone) : null;
+      return {
+        label: night.date,
+        value: value === null ? null : view === 'wake' ? (value + 720) % 1440 : value,
+      };
+    });
+    const valid = points.flatMap((point) => (point.value === null ? [] : [point.value]));
+    return { nights, starts, consistency, points, valid };
+  }, [sleep, timezone, view]);
   if (!nights.length) {
     return null;
   }
