@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- a plain Node script run by hand to re-make the mockup images */
 // Builds the two HTML sheets and renders them (and each frame) to PNG.
 // Run from anywhere: node build.js   (needs the pre-installed Playwright Chromium; starts no server)
 const fs = require('fs');
@@ -127,7 +128,7 @@ fs.writeFileSync(path.join(OUT, 'keep-drop-options.html'), html2);
 
 (async () => {
   const browser = await chromium.launch();
-  const render = async (file, png, ids, prefix) => {
+  const render = async (file, png, ids) => {
     const page = await browser.newPage({ viewport: { width: 1000, height: 200 }, deviceScaleFactor: 2 });
     await page.goto('file://' + path.join(OUT, file));
     await page.screenshot({ path: path.join(OUT, png), fullPage: true });
