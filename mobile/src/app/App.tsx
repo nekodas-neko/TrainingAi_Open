@@ -94,6 +94,7 @@ import { RepsLostTrialScreen } from '../features/trials/screens/RepsLostTrialScr
 import { BigThreeDotsTrialScreen } from '../features/trials/screens/BigThreeDotsTrialScreen';
 import { FoodSourcesTrialScreen } from '../features/trials/screens/FoodSourcesTrialScreen';
 import { RouteRepeatsTrialScreen } from '../features/trials/screens/RouteRepeatsTrialScreen';
+import { LiftTargetsTrialScreen } from '../features/trials/screens/LiftTargetsTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
@@ -459,6 +460,8 @@ function AppShell() {
         return <FoodSourcesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-route-repeats':
         return <RouteRepeatsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-lift-targets':
+        return <LiftTargetsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':
         return <RunMileageTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-weigh-in-rhythm':

@@ -77,4 +77,5 @@ export type MoreDetail =
   | 'more-trial-food-sources'
   | 'more-trial-route-repeats'
   | 'more-trial-weigh-in-rhythm'
-  | 'more-trial-run-mileage';
+  | 'more-trial-run-mileage'
+  | 'more-trial-lift-targets';

@@ -281,6 +281,12 @@ export const TRIALS = [
     sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
     screen: 'more-trial-run-mileage',
   },
+  {
+    id: 'lift-targets',
+    name: 'Lift targets',
+    sentence: 'Set a one-rep max target for a main lift, or match a friend’s best, and see the gap.',
+    screen: 'more-trial-lift-targets',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
