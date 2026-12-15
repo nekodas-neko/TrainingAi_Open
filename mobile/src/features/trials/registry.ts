@@ -232,6 +232,13 @@ export const TRIALS = [
       'Your last 8 weeks split into days you lifted or logged a run and days you did neither, with your logged calories and protein, steps, sleep that night and next-morning HRV and resting heart rate in each.',
     screen: 'more-trial-training-days',
   },
+  {
+    id: 'volume-records',
+    name: 'Volume records',
+    sentence:
+      'For each main lift, your best single set, your best session by total volume and the most reps in one set, each with its date and the last 30 days marked.',
+    screen: 'more-trial-volume-records',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

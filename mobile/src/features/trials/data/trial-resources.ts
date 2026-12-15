@@ -90,6 +90,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'together-days': () => [],
   // The 56-day counted days, nights and year of body rows are shared with Weekday versus weekend; the 90 days of runs with Race times.
   // The lifting sessions are held in memory only. The view goes with the last trial that reads it.
+  // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
+  'volume-records': () => [],
   'training-days': () => [
     ...yearRows(),
     { path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' },
