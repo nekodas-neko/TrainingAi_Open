@@ -130,6 +130,7 @@ import type {
 import type { Injury } from '@trainingai/shared/types/injury'
 import type { Supplement, SupplementWithStatus, SupplementDose, SupplementVial } from '@trainingai/shared/types/supplement'
 import * as n from './slices/nutrition'
+import * as coverageSlice from './slices/input-coverage'
 import * as mp from './slices/meal-plans'
 import * as social from './slices/social'
 import * as friendReactions from './slices/friend-reactions'
@@ -5619,6 +5620,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getSupplementDayLog(userId: string, supplementId: string, date: string) { return n.getSupplementDayLog(this.db, userId, supplementId, date) }
   async listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string) { return n.listSupplementLogsInRange(this.db, userId, supplementId, from, to) }
   async listSupplementDaysTakenInRange(userId: string, from: string, to: string) { return n.listSupplementDaysTakenInRange(this.db, userId, from, to) }
+  async countRatedSetAndFeltDays(userId: string, from: string, to: string, tz: string) { return coverageSlice.countRatedSetAndFeltDays(this.db, userId, from, to, tz) }
   async listFoodLogs(userId: string, date: string) { return n.listFoodLogs(this.db, userId, date) }
   async createFoodLog(userId: string, data: Pick<FoodLog, 'date' | 'mealTypeId' | 'foodItemId' | 'quantityMultiplier'>
     & { id?: string; loggedAt?: Date; savedMealId?: string | null; mealGroupId?: string | null; mealGroupName?: string | null }) { return n.createFoodLog(this.db, userId, data) }
