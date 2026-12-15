@@ -10,9 +10,9 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const MAX_DAYS = 60
 const DEFAULT_DAYS = 30
 /** How far before the start and after the end a food still counts as "the last food" or "the next food". */
-export const FOOD_LOOK_MS = 12 * 3_600_000
+const FOOD_LOOK_MS = 12 * 3_600_000
 /** The stretch after the end whose protein is summed. */
-export const PROTEIN_AFTER_MS = 3 * 3_600_000
+const PROTEIN_AFTER_MS = 3 * 3_600_000
 /** Spans asked of the database at once (its own cap is 62). */
 const MAX_SESSIONS = 62
 const query = z.object({ days: z.coerce.number().int().min(1).max(MAX_DAYS).default(DEFAULT_DAYS) }).strict()
