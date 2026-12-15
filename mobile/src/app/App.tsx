@@ -86,6 +86,9 @@ import { DeloadLookbackTrialScreen } from '../features/trials/screens/DeloadLook
 import { ReadinessLiftsTrialScreen } from '../features/trials/screens/ReadinessLiftsTrialScreen';
 import { BestTimeTrialScreen } from '../features/trials/screens/BestTimeTrialScreen';
 import { LastMealTrialScreen } from '../features/trials/screens/LastMealTrialScreen';
+import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
+import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
+import { TogetherDaysTrialScreen } from '../features/trials/screens/TogetherDaysTrialScreen';
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
 import { StreaksTrialScreen } from '../features/trials/screens/StreaksTrialScreen';
@@ -424,6 +427,18 @@ function AppShell() {
         return <BestTimeTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-last-meal':
         return <LastMealTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-best-efforts':
+        return <BestEffortsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-recomp-lens':
+        return <RecompLensTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-together-days':
+        return (
+          <TogetherDaysTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
       case 'more-trial-sleep-regularity':
         return <SleepRegularityTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-protein':

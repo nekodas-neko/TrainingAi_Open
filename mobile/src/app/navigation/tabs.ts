@@ -62,4 +62,7 @@ export type MoreDetail =
   | 'more-trial-deload-lookback'
   | 'more-trial-readiness-lifts'
   | 'more-trial-best-time'
-  | 'more-trial-last-meal';
+  | 'more-trial-last-meal'
+  | 'more-trial-best-efforts'
+  | 'more-trial-recomp-lens'
+  | 'more-trial-together-days';

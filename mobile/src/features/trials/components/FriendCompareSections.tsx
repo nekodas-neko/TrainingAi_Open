@@ -1,14 +1,18 @@
-import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
+import { plural } from '@trainingai/shared/format/plural';
 import { shownTrophyIds } from '@trainingai/shared/achievement-display';
 import { AppText, Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { achievementsSpec } from '../../rewards/data/models';
 import { trophyPinsSpec } from '../../rewards/data/trophy';
-import { recordsSpec } from '../../workouts/data/models';
+import { recordsSpec, streakDataSpec } from '../../workouts/data/models';
+import { friendsSpec } from '../../social/data/models';
+import { friendshipWith } from '../../social/data/friend-meals';
 import { oneRmTextIn } from '../../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { COMPARE_FAILED, collectionCompare, friendLiftsSpec, liftPairs, type CollectionSide } from '../data/friend-compare';
+import { TOGETHER_WEEKS, friendDays, ownDays, together, togetherFeedSpec } from '../data/together-days';
 import { useTrialGateQuiet } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 
@@ -170,6 +174,52 @@ function LiftCompare({ userId, friendName }: { userId: string; friendName: strin
           ))}
         </Stack>
       )}
+    </Card>
+  );
+}
+
+/**
+ * Together days, on a friend's profile. Draws nothing unless the trial is on and the two of you are accepted
+ * friends in your own friends list; the friend's side is only the dates of the finished sessions the feed
+ * already returns to accepted friends, held in memory and never saved. Your side is your own trained days.
+ */
+export function TogetherDaysSection({ userId, friendName }: { userId: string; friendName: string }) {
+  return useTrialGateQuiet('together-days') === 'on' ? <TogetherDays userId={userId} friendName={friendName} /> : null;
+}
+
+function TogetherDays({ userId, friendName }: { userId: string; friendName: string }) {
+  const { theme } = useTheme();
+  const { timezone } = useWorkoutContext();
+  const friends = useTrialResource(friendsSpec, 'on');
+  const feed = useTrialResource(togetherFeedSpec, 'on');
+  const mine = useTrialResource(streakDataSpec, 'on');
+  // No longer (or never) an accepted friend: nothing is shown, even from a held copy of the feed.
+  if (friends.data && !friendshipWith(friends.data.friendships, userId)) return null;
+  if (!friends.data || !feed.data || !mine.data) {
+    return friends.error || feed.error || mine.error ? (
+      <CompareFailed />
+    ) : (
+      <Card>
+        <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+      </Card>
+    );
+  }
+  const today = todayInTz(timezone);
+  const result = together(ownDays(mine.data.trainedDays, today), friendDays(feed.data.events, userId, today, timezone), friendName);
+  return (
+    <Card accessible accessibilityLabel={result.spoken}>
+      <AppText variant="heading">Together days</AppText>
+      <AppText variant="micro" tone="muted">
+        Trial · last {TOGETHER_WEEKS} weeks, you and {friendName}
+      </AppText>
+      <AppText>{result.line}</AppText>
+      <AppText variant="caption" tone="muted">
+        You trained on {plural(result.yours, 'day', 'days')} and {friendName} on {plural(result.theirs, 'day', 'days')}.
+      </AppText>
+      {result.daysText ? <AppText variant="caption">{result.daysText}</AppText> : null}
+      <AppText variant="caption" tone="muted">
+        {result.note}
+      </AppText>
     </Card>
   );
 }
