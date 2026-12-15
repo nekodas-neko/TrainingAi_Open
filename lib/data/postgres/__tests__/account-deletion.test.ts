@@ -128,6 +128,7 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
   let a: SeededUser
   let b: SeededUser
   let result: Awaited<ReturnType<typeof deleteAccount>>
+  let tombstonedMealId: string
   const exportedBefore = new Map<string, number>()
   const createdCatalogue: Record<string, unknown>[] = []
 
@@ -203,6 +204,15 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
        ON CONFLICT DO NOTHING`,
       [email(A).toUpperCase(), email(A), email(B).toUpperCase(), email(B)])
 
+    // #4312: a deleted saved meal is a tombstone row now, with its ingredients. The fixture row above
+    // is kept live, so seed a tombstoned one beside it; the account deletion must take both.
+    const { rows: [gone] } = await pool.query<{ id: string }>(
+      `INSERT INTO saved_meals (user_id, name, deleted_at) VALUES ($1, 'Tombstoned bowl', now()) RETURNING id`, [A])
+    await pool.query(
+      `INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier) VALUES ($1, $2, 1)`,
+      [gone.id, a.rows.get('food_items')!.id])
+    tombstonedMealId = gone.id
+
     for (const t of Object.keys(EXPORTED)) exportedBefore.set(t, await exportedCount(t, A))
 
     const db = client.getDb()
@@ -234,6 +244,15 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
     expect(a.rows.get('exercise_library')!.created_by).toBe(A)
     expect(a.rows.get('saved_meal_items')).toBeDefined()
     expect(result.deleted).toBe(true)
+  })
+
+  it('a tombstoned and a live saved meal are both gone, with their ingredients (#4312)', async () => {
+    const { rows: [meals] } = await pool.query(`SELECT count(*)::int AS n FROM saved_meals WHERE user_id = $1`, [A])
+    expect(meals.n).toBe(0)
+    const { rows: [items] } = await pool.query(
+      `SELECT count(*)::int AS n FROM saved_meal_items WHERE saved_meal_id = ANY($1::uuid[])`,
+      [[tombstonedMealId, a.rows.get('saved_meals')!.id]])
+    expect(items.n).toBe(0)
   })
 
   it('every EXPORTED scope reads back empty for the deleted id, soft-deleted rows included', async () => {
