@@ -77,9 +77,9 @@ export type Metric = {
   diff: number | null;
 };
 
-const finitePositive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+export const finitePositive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
-type Point = { date: string; value: number };
+export type Point = { date: string; value: number };
 function side(points: readonly Point[], group: Group): Side {
   const values = points.filter((p) => groupOf(p.date) === group).map((p) => p.value);
   return { n: values.length, avg: mean(values) };
@@ -92,7 +92,7 @@ function metric(key: MetricKey, label: string, basis: string, points: readonly P
 }
 
 /** One value per local day inside the window, the first of a repeated date, dates read with either separator. */
-function perDay<T extends { date: string }>(rows: readonly T[], today: string, value: (row: T) => number | null): Point[] {
+export function perDay<T extends { date: string }>(rows: readonly T[], today: string, value: (row: T) => number | null): Point[] {
   const { from, to } = windowRange(today);
   const seen = new Set<string>();
   const out: Point[] = [];
@@ -107,6 +107,9 @@ function perDay<T extends { date: string }>(rows: readonly T[], today: string, v
   return out;
 }
 
+/** The nights the sleep averages count: not provisional, not partial. */
+export const usableNightsOf = (nights: readonly WeekNight[]) => nights.filter((n) => !n.provisional && !isPartialNight(n));
+
 export type WeekdayWeekend = { from: string; to: string; metrics: Metric[]; sentence: string };
 
 export function weekdayWeekend(
@@ -117,7 +120,7 @@ export function weekdayWeekend(
   nights: readonly WeekNight[],
 ): WeekdayWeekend {
   const complete = counted.filter((d) => !d.isToday && d.foodLoggingComplete);
-  const usableNights = nights.filter((n) => !n.provisional && !isPartialNight(n));
+  const usableNights = usableNightsOf(nights);
   const metrics = [
     metric('calories', 'Calories', 'days food logging was marked complete', perDay(complete, today, (d) => d.calories)),
     metric('protein', 'Protein', 'days food logging was marked complete', perDay(complete, today, (d) => d.proteinG)),

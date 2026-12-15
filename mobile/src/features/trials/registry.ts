@@ -225,6 +225,13 @@ export const TRIALS = [
       'Opens a list of friends; on each friend’s profile it shows the days in the last 8 weeks you both trained, and how many times that was.',
     screen: 'more-trial-together-days',
   },
+  {
+    id: 'training-days',
+    name: 'Training days versus rest days',
+    sentence:
+      'Your last 8 weeks split into days you lifted or logged a run and days you did neither, with your logged calories and protein, steps, sleep that night and next-morning HRV and resting heart rate in each.',
+    screen: 'more-trial-training-days',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

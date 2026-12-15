@@ -88,6 +88,14 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'recomp-lens': yearRows,
   // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
   'together-days': () => [],
+  // The 56-day counted days, nights and year of body rows are shared with Weekday versus weekend; the 90 days of runs with Race times.
+  // The lifting sessions are held in memory only. The view goes with the last trial that reads it.
+  'training-days': () => [
+    ...yearRows(),
+    { path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' },
+    { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
+    { path: raceRunsSpec.path, query: raceRunsSpec.query },
+  ],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 
