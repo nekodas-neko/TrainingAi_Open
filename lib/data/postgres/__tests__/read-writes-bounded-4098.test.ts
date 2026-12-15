@@ -87,7 +87,11 @@ describe.skipIf(!canRun)('writes a read reaches wait at most readLockWait (#4098
         `INSERT INTO exercise_library (name, equipment, muscles) VALUES ($1, ARRAY[$3], $2::jsonb) RETURNING id`,
         [name, JSON.stringify([{ muscle, role: 'main' }]), equipment])).rows[0].id)
     }
-  })
+    // #4696: not `ensureSchema`. On a migrated database it takes ~15 ms even with the whole suite running (measured:
+    // 12-16 ms, three runs beside the full root suite on 4 cores). The time is the module graph `@/lib/data` and four
+    // route files pull in, which is transform and import work: 3.5 s in those runs, and it scales with CPU
+    // contention. The default 10 s hook budget left under 3x headroom, so a busier machine skipped the whole file.
+  }, 120_000)
   afterAll(async () => {
     if (!pool) return
     await pool.query(`DELETE FROM users WHERE id = $1`, [USER])
@@ -195,9 +199,14 @@ describe.skipIf(!canRun)('writes a read reaches wait at most readLockWait (#4098
   }, 20_000)
 
   it('the session-state read: the same, and the response still says pending', async () => {
+    // #4696: the same read with nothing held, first: what it costs on this machine right now (it adopts the plan, so
+    // the plan is stored pending again after). The held read must come in within FAST_MS of it: a busy machine moves
+    // both together, while a read that waited on the lock (4 s for a write, 15 s statement timeout) still fails.
+    await storePlan(push, plan('pending'), 'pending')
+    const free = await timed(sessionRead)
     await storePlan(push, plan('pending'), 'pending')
     const held = await holding(async () => timed(sessionRead), 6000)
-    expect(held.ms).toBeLessThan(FAST_MS)
+    expect(held.ms).toBeLessThan(free.ms + FAST_MS)
     expect((await row()).prescription_status).toBe('pending')
     expect(JSON.stringify(held.out)).toContain('"prescriptionStatus":"pending"')
     await sessionRead()
