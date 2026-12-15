@@ -16,10 +16,13 @@ export const KEPT_RECORDING_DETAIL =
 export const STALE_RECORDING_DISCARD_TITLE = 'Discard this recording?';
 export const STALE_RECORDING_DISCARD_MESSAGE =
   'It was never saved, and it cannot be brought back.';
+// A copy left listed after its recording was saved (#4745): only the copy goes.
+export const SAVED_COPY_DISCARD_TITLE = 'Discard this leftover copy?';
+export const SAVED_COPY_DISCARD_MESSAGE = 'The recording itself is saved.';
 // A kept recording that was left open too long to resume (#4745), worded as the workout journal's
 // unfinished workout is (`StaleWorkoutCard`): save it to the day it started, or discard it.
 export function staleRecordingItems(
-  kept: { id: string; stale?: { title: string; date: string; savable: boolean } }[],
+  kept: { id: string; stale?: { title: string; date: string; savable: boolean; saved?: boolean } }[],
 ): FailedItem[] {
   return kept.flatMap((record) =>
     record.stale
@@ -29,12 +32,15 @@ export function staleRecordingItems(
             id: record.id,
             label: `Unfinished ${record.stale.title}`,
             date: '',
-            error: record.stale.savable
+            copyOfSaved: record.stale.saved,
+            error: record.stale.saved
+              ? 'The recording is saved. Only a leftover copy is listed here: discard it.'
+              : record.stale.savable
               ? `Started ${formatDateDisplay(record.stale.date, 'long')} and never finished. Save it to that day, or discard it.`
               : `Started ${formatDateDisplay(record.stale.date, 'long')} with too little recorded to save.`,
             attempts: 0,
             unreadable: true,
-            saveable: record.stale.savable,
+            saveable: record.stale.savable && !record.stale.saved,
           },
         ]
       : [],

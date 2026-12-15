@@ -172,7 +172,7 @@ function replaceRow<T extends { rejected?: Rejection }>(
 }
 /** A kept recording, and when it is one that was left open too long to resume (#4745). */
 export type KeptRecording = KeptRecord & {
-  stale?: { title: string; date: string; savable: boolean };
+  stale?: { title: string; date: string; savable: boolean; saved?: boolean };
 };
 // A recording that has gone unattended this long is not resumed: the same four hours the workout
 // journal uses for an unfinished workout (`STALE_WORKOUT_MS`, #3664).
@@ -728,6 +728,9 @@ export class ActivityStore {
       this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
       return { copyLeft: false };
     } catch {
+      // Only the copy is listed now: Sync health words it so, and offers no second Save.
+      this.staleKept.set(record.id, { ...record.stale, saved: true });
+      this.publish({ kept: this.annotated(this.current.kept) });
       return { copyLeft: true };
     }
   }
