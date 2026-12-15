@@ -239,6 +239,13 @@ export const TRIALS = [
       'For each main lift, your best single set, your best session by total volume and the most reps in one set, each with its date and the last 30 days marked.',
     screen: 'more-trial-volume-records',
   },
+  {
+    id: 'data-coverage',
+    name: 'Data coverage',
+    sentence:
+      'For the last 30 days, how many days have each thing the other Trials lean on (food logging marked complete, a weigh-in, a measured night’s sleep, an evening check-in, heart rate on lifting sessions), and whether they have the days those Trials need.',
+    screen: 'more-trial-data-coverage',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
