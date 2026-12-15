@@ -1,9 +1,8 @@
 import { feedback } from '../../../integrations/feedback/haptics';
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload';
-import { macroCalorieWarning, sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
+import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
-import { foodLine } from '../data/display';
 import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
@@ -28,7 +27,6 @@ import {
   Stack,
   StatusIndicator,
   TextField,
-  Thumbnail,
   SheetFooter,
 } from '../../../shared/ui';
 import { energySpec } from '../../health/data/models';
@@ -39,13 +37,12 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
-import { useNutrition, useNutritionSelector } from '../data/NutritionProvider';
+import { useNutrition } from '../data/NutritionProvider';
 import { clearDraftsInBackground, logOnceThenClose, pressLock, takeStaleDraft } from '../data/press-guards';
 import { foodValidationMessage, normaliseFood } from '../data/food-values';
 import { countedIntakeKcal, readEstimateRows } from '@trainingai/shared/nutrition/counted-intake';
 import {
   FoodItemPushSchema,
-  foodSchema,
   scanSchema,
   type Food,
   type SavedMeal,
@@ -55,10 +52,11 @@ import { numberFromTyped } from '../../../shared/decimal-input';
 import { type QtyUnit } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
 import { ingredientItems, sharedMealIngredients } from '../data/recipes';
-import { useFoodSearch } from '../data/useFoodSearch';
 import { SavedMealList } from './SavedMealList';
+import { FoodSearchPanel } from './FoodSearchPanel';
 import {
   barcodeError,
+  candidatesForDraft,
   foodScanError,
   ingredientEntries,
   photoRetryAllowed,
@@ -73,7 +71,7 @@ import { analyseFood } from '../data/analysis-guards';
 import { claimDraft, draftAccount, saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
-import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
+import { resolveBarcode } from '../data/food-library';
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
 import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
@@ -126,7 +124,6 @@ const initial: z.infer<typeof draftSchema> = {
   scanSource: null,
   scanBasis: null,
 };
-const NO_FOODS: Food[] = [];
 export function FoodLogger({
   date,
   mealTypeId,
@@ -215,22 +212,12 @@ export function FoodLogger({
   function setError(message: string | null, retryPhoto = false, settings = false) {
     setFailure(message ? { message, retryPhoto, settings } : null);
   }
-  const [query, setQuery] = useState('');
+  // The Recent / Search text, kept here so it survives a tab switch; the panel owns the state.
+  const heldQuery = useRef('');
   // The My Foods filter lives here, not in the list, so hiding this screen with the sheet open keeps it.
-  const [mealQuery, setMealQuery] = useState('');
+  const heldMealQuery = useRef('');
   const [unit, setUnit] = useState<QtyUnit>('serving');
   const [chipEpoch, setChipEpoch] = useState(0);
-  // #4430. The Recent tab reads this phone's own logs, queued ones included. The server's list is
-  // asked until the phone holds as many distinct foods as the server's cap; below that the phone's
-  // foods lead and the server's follow.
-  const phoneRecent = useNutritionSelector((_state, store) => store?.recentFoods() ?? NO_FOODS);
-  const phoneHoldsLogs = useNutritionSelector(
-    (_state, store) => store?.phoneRecentIsComplete() ?? false,
-  );
-  const recent = useWorkoutResource(
-    { path: '/api/nutrition/recent-for-meal', ttl: 300000, schema: z.array(foodSchema) },
-    d.tab === 'recent' && !phoneHoldsLogs,
-  );
   const [barcode, setBarcode] = useState('');
   const [scanner, setScanner] = useState(false);
   const candidates = d.scanCandidates;
@@ -269,7 +256,6 @@ export function FoodLogger({
   // #3651 / #3652. The phone keeps part of the library; the rest is searched on the server, and
   // a food the look-alike merge retired is never offered.
   const retired = new Set(n.view.retiredFoodIds);
-  const search = useFoodSearch(query, d.tab === 'search', n.region);
   function pick(food: Food) {
     if (!draft.ready || busy) {
       return;
@@ -353,10 +339,8 @@ export function FoodLogger({
             next = {
               ...d,
               imageDataUri: thumbnail ?? d.imageDataUri,
-              scanCandidates: scans.map((scan) => ({
-                ...scan,
-                imageDataUri: thumbnail ?? scan.imageDataUri,
-              })),
+              // One thumbnail in the draft, not one per candidate: choosing one falls back to it.
+              scanCandidates: candidatesForDraft(scans, thumbnail),
             };
             draft.setValue(next);
           } else {
@@ -769,75 +753,18 @@ export function FoodLogger({
                 <SavedMealList
                   date={date}
                   onOpen={onRecipes}
-                  query={mealQuery}
-                  onQueryChange={setMealQuery}
+                  held={heldMealQuery}
                 />
               </>
             ) : (
               <>
-                <TextField
-                  label={
-                    d.tab === 'search' ? 'Search the food database' : 'Search recent foods'
-                  }
-                  hideLabel
-                  placeholder={
-                    d.tab === 'search' ? 'Search the food database…' : 'Search recent foods'
-                  }
-                  leadingIcon="search"
-                  value={query}
-                  onChangeText={setQuery}
+                <FoodSearchPanel
+                  date={date}
+                  tab={d.tab === 'search' ? 'search' : 'recent'}
+                  held={heldQuery}
+                  onPick={pick}
+                  onReview={review}
                 />
-                {(d.tab === 'recent'
-                  ? (phoneHoldsLogs
-                      ? phoneRecent
-                      : phoneThenServerRecent(
-                          phoneRecent,
-                          recent.data ?? n.view.logs.map((log) => log.foodItem),
-                          n.view.foods,
-                          retired,
-                        )
-                    )
-                      .filter((food) => food.name.toLowerCase().includes(query.toLowerCase()))
-                      .slice(0, 50)
-                  : librarySearch(n.view.foods, search.saved, query, retired)
-                ).map((food) => (
-                    <ListRow
-                      key={food.id}
-                      leading={<Thumbnail uri={food.imageDataUri} label={food.name} />}
-                      density="compact"
-                      title={food.name}
-                      subtitle={foodLine(food.brand, food.servingSizeG, food.calories)}
-                      onPress={() => pick(food)}
-                    />
-                  ))}
-                {d.tab === 'search' && (
-                  <>
-                    <StatusIndicator
-                      label="Food search"
-                      busy={search.busy}
-                      error={search.error}
-                      onRetry={search.retry}
-                    />
-                    {search.database?.unavailable && (
-                      <AppText tone="muted">
-                        The food database is temporarily unavailable.
-                      </AppText>
-                    )}
-                    {search.database?.results.map((scan, index) => (
-                      <ListRow
-                        key={scan.barcode ?? index}
-                        title={scan.name}
-                        subtitle={foodLine(scan.brand, scan.servingSizeG, scan.calories)}
-                        warning={
-                          macroCalorieWarning(scan)
-                            ? 'Its macros and calories disagree — check before using'
-                            : undefined
-                        }
-                        onPress={() => review(scan)}
-                      />
-                    ))}
-                  </>
-                )}
               </>
             )}
           </>

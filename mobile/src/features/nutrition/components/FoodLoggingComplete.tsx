@@ -1,11 +1,15 @@
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { calibrationProgress, markedDayNote } from '@trainingai/shared/nutrition/calibration-progress';
-import { useRef, useState } from 'react';
+import { useRef, useState, memo } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { AppButton, AppText, Card, Icon, Skeleton, Stack } from '../../../shared/ui';
 import { feedback } from '../../../integrations/feedback/haptics';
-import { useNutrition } from '../data/NutritionProvider';
+import {
+  useNutritionBase,
+  useNutritionSelector,
+  useNutritionView,
+} from '../data/NutritionProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { loggingProgressHeight } from '../data/reserved-heights';
 
@@ -16,7 +20,7 @@ function markedAt(checkin: unknown): string | null | undefined {
   return typeof value === 'string' ? value : value == null ? null : undefined;
 }
 
-export function FoodLoggingComplete({
+function FoodLoggingCompleteImpl({
   date,
   isToday,
   daysLogged,
@@ -32,18 +36,21 @@ export function FoodLoggingComplete({
   /** The energy read that supplies the calibration line is still in flight. */
   progressPending?: boolean;
 }) {
-  const n = useNutrition(date);
+  const view = useNutritionView(date);
+  const { store, timezone } = useNutritionBase();
   const { theme } = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Until the day's check-in arrives, an already-marked day would flash the button, and a tap
   // would re-stamp the mark time.
-  const loaded = n.loaded.includes('checkin:' + date) || !!n.errors['checkin:' + date];
-  const completedAt = markedAt(n.view.checkin);
+  const loaded = useNutritionSelector(
+    (state) => state.loaded.includes('checkin:' + date) || !!state.errors['checkin:' + date],
+  );
+  const completedAt = markedAt(view.checkin);
   const complete = completedAt != null;
   const time =
     completedAt && completedAt !== 'pending' && Number.isFinite(Date.parse(completedAt))
-      ? formatTimeOfDay(completedAt, n.timezone)
+      ? formatTimeOfDay(completedAt, timezone)
       : null;
   const progress = calibrationProgress(daysLogged, calibrated, undefined, gapMessage);
   // #4431: a ref, because two taps in one frame both see `busy` as false.
@@ -53,7 +60,7 @@ export function FoodLoggingComplete({
     setting.current = true;
     setBusy(true);
     try {
-      await n.store?.queueHttp('complete', date, { date, complete: next });
+      await store?.queueHttp('complete', date, { date, complete: next });
       feedback('success');
       setError(null);
     } catch (failure) {
@@ -133,3 +140,5 @@ export function FoodLoggingComplete({
     </Card>
   );
 }
+
+export const FoodLoggingComplete = memo(FoodLoggingCompleteImpl);

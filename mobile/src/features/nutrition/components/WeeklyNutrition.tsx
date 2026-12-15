@@ -1,7 +1,7 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppText,
@@ -16,14 +16,14 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { energySpec } from '../../health/data/models';
 import { adherenceSpec, weeklySpec } from '../data/models';
-import { useNutrition } from '../data/NutritionProvider';
+import { useFoodLogPending, useNutritionBase, useNutritionView } from '../data/NutritionProvider';
 import { useRecordedIntake } from '../data/useRecordedIntake';
 import { WEEKLY_CHART_HEIGHT, adherenceBlockHeight } from '../data/reserved-heights';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { loggedAverage, weekWithToday } from '../data/weekly-today';
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : Math.round(value * 100) + '%';
-export function WeeklyNutrition({
+function WeeklyNutritionImpl({
   onDay,
   calorieTarget,
 }: {
@@ -34,20 +34,20 @@ export function WeeklyNutrition({
   const { theme } = useTheme();
   const state = useWorkoutResource(weeklySpec);
   // Today's bar reads the phone's own figure, the one the energy card shows; see weekly-today.ts.
-  const n = useNutrition();
-  const energy = useWorkoutResource(energySpec(n.today));
+  const { today } = useNutritionBase();
+  const view = useNutritionView();
+  const pending = useFoodLogPending(today);
+  const energy = useWorkoutResource(energySpec(today));
   const intake = useRecordedIntake(
-    n.today,
-    energy.data?.date === n.today ? energy.data.balance : null,
+    today,
+    energy.data?.date === today ? energy.data.balance : null,
   ).intake;
   const days = state.data
     ? weekWithToday(state.data, {
-        date: n.today,
+        date: today,
         intake,
-        totals: n.view.totals,
-        recorded:
-          n.view.logs.length > 0 ||
-          n.operations.some((op) => op.date === n.today && op.domain === 'food_logs'),
+        totals: view.totals,
+        recorded: view.logs.length > 0 || pending,
       })
     : undefined;
   const adherence = useWorkoutResource(adherenceSpec);
@@ -168,3 +168,5 @@ export function WeeklyNutrition({
     </>
   );
 }
+
+export const WeeklyNutrition = memo(WeeklyNutritionImpl);

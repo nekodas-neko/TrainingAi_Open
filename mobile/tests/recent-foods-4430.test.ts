@@ -176,7 +176,7 @@ test('a row shows the current library copy of the food, not the one the day was 
 
 test('the Recent tab reads the phone first and asks the server only when the phone holds no logs', async () => {
   const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../src/features/nutrition/components/FoodLogger.tsx', import.meta.url), 'utf8');
-  assert.match(src, /d\.tab === 'recent' && !phoneHoldsLogs/);
+  const src = readFileSync(new URL('../src/features/nutrition/components/FoodSearchPanel.tsx', import.meta.url), 'utf8');
+  assert.match(src, /tab === 'recent' && !phoneHoldsLogs/);
   assert.match(src, /phoneHoldsLogs\s*\n?\s*\? phoneRecent/);
 });
