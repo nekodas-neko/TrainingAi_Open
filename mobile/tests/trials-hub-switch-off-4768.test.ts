@@ -67,6 +67,6 @@ test('a card says On or Off in words, and TalkBack hears it with the name', () =
 });
 
 test('the Open button sits in a row that is there while off, so switching on moves nothing', () => {
-  const screen = readFileSync(new URL('../src/features/trials/screens/TrialsScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /<View style=\{\{ minHeight: theme\.sizes\.button \}\}>\s*\{record\.on && \(/);
+  const screen = readFileSync(new URL('../src/features/trials/components/TrialCard.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /<View style=\{\{ minHeight: theme\.sizes\.button \}\}>\s*\{on &&/);
 });

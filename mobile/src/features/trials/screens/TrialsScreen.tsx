@@ -1,25 +1,12 @@
-import { useState } from 'react';
-import { View } from 'react-native';
-import { formatDateDisplay } from '@trainingai/shared/date-utils';
-import {
-  AppButton,
-  AppText,
-  Card,
-  ChipPicker,
-  PageLayout,
-  Skeleton,
-  Stack,
-  StateCard,
-  SwitchRow,
-  TabPanel,
-} from '../../../shared/ui';
+import { useCallback, useRef, useState } from 'react';
+import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { TRIALS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
-import { SAVE_FAILED_NOTE, lastOpenedLine, saveFailedHere } from '../data/trial-state';
+import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
-import { TrialNote } from '../components/TrialNote';
+import { TrialCard } from '../components/TrialCard';
 import { TrialSwitchOffConfirm } from '../components/TrialSwitchOffConfirm';
-import { SWITCH_OFF_NOTE, onOffText, switchAction, trialHeadingLabel } from '../data/trial-switch';
+import { switchAction } from '../data/trial-switch';
 
 /** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
 export function TrialsScreen({
@@ -35,10 +22,22 @@ export function TrialsScreen({
   const { state, signedIn, failedId, change } = useTrials();
   // A switch-off that would delete typed data waits here for the sheet's answer.
   const [askOff, setAskOff] = useState<TrialId | null>(null);
-  const toggle = (id: TrialId, on: boolean) => {
-    if (switchAction(id, on) === 'confirm') setAskOff(id);
-    else change(id, { on });
-  };
+  const toggle = useCallback(
+    (id: TrialId, on: boolean) => {
+      if (switchAction(id, on) === 'confirm') setAskOff(id);
+      else change(id, { on });
+    },
+    [change],
+  );
+  // The caller's `openTrial` may be a new function each render; the card gets one that never changes.
+  const latestOpen = useRef(openTrial);
+  latestOpen.current = openTrial;
+  const open = useCallback((id: TrialId) => {
+    const trial = trialById(id);
+    if (trial) latestOpen.current(trial.screen);
+  }, []);
+  const setVerdict = useCallback((id: TrialId, verdict: Verdict | null) => change(id, { verdict }), [change]);
+  const setNote = useCallback((id: TrialId, note: string) => change(id, { note }), [change]);
   return (
     <PageLayout title="Trials" subtitle="Features to try" onBack={onBack}>
       <TabPanel>
@@ -61,61 +60,21 @@ export function TrialsScreen({
               {TRIALS.map((trial) => {
                 const record = state[trial.id];
                 return (
-                  <Card key={trial.id}>
-                    <Stack direction="row" align="center" justify="space-between">
-                      <AppText
-                        variant="heading"
-                        accessibilityLabel={trialHeadingLabel(trial.name, record.on)}
-                        style={{ flex: 1 }}
-                      >
-                        {trial.name}
-                      </AppText>
-                      <AppText variant="caption" tone={record.on ? 'text' : 'muted'} importantForAccessibility="no-hide-descendants">
-                        {onOffText(record.on)}
-                      </AppText>
-                    </Stack>
-                    <AppText tone="muted">{trial.sentence}</AppText>
-                    <SwitchRow
-                      label={`Try ${trial.name}`}
-                      value={record.on}
-                      onValueChange={(on) => toggle(trial.id, on)}
-                    />
-                    <AppText variant="caption" tone="muted">{SWITCH_OFF_NOTE}</AppText>
-                    <AppText variant="caption" tone="muted">
-                      {lastOpenedLine(record.lastOpened, (date) => formatDateDisplay(date, 'short'))}
-                    </AppText>
-                    {/* The row is kept while off, so switching on does not push what is below it down. */}
-                    <View style={{ minHeight: theme.sizes.button }}>
-                      {record.on && (
-                        <AppButton
-                          title={`Open ${trial.name}`}
-                          variant="surface"
-                          onPress={() => openTrial(trial.screen)}
-                        />
-                      )}
-                    </View>
-                    <ChipPicker
-                      label={`Verdict on ${trial.name}`}
-                      value={record.verdict}
-                      options={[
-                        { label: 'Keep', value: 'keep', accessibilityLabel: `Keep ${trial.name}` },
-                        { label: 'Drop', value: 'drop', accessibilityLabel: `Drop ${trial.name}` },
-                      ]}
-                      onChange={(verdict) => change(trial.id, { verdict })}
-                      horizontal
-                      clearable
-                    />
-                    <TrialNote
-                      name={trial.name}
-                      saved={record.note}
-                      onSave={(note) => change(trial.id, { note })}
-                    />
-                    {saveFailedHere(failedId, trial.id) && (
-                      <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                        {SAVE_FAILED_NOTE}
-                      </AppText>
-                    )}
-                  </Card>
+                  <TrialCard
+                    key={trial.id}
+                    id={trial.id}
+                    name={trial.name}
+                    sentence={trial.sentence}
+                    on={record.on}
+                    lastOpened={record.lastOpened}
+                    verdict={record.verdict}
+                    note={record.note}
+                    failed={saveFailedHere(failedId, trial.id)}
+                    onToggle={toggle}
+                    onOpen={open}
+                    onVerdict={setVerdict}
+                    onNote={setNote}
+                  />
                 );
               })}
             </>
