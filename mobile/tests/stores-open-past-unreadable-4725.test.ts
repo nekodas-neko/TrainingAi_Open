@@ -614,6 +614,63 @@ test('activities: a stale kept recording with nothing recorded can only be disca
   assert.equal(store.getSnapshot().rows.length, 0);
 });
 
+test('activities: a stale kept indoor recording with no route is saved at its last tally, not offered only Discard (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const begun = activityNow() - WEEKS;
+  await keptRecording(storage, begun, null);
+  // A treadmill has no fixes; its cadence tally ran for 45 minutes.
+  storage.values.set(
+    'activities.pace.v1:unreadable:5',
+    JSON.stringify({
+      version: 1,
+      origin,
+      userId: 'one',
+      startMs: begun,
+      tallies: {},
+      readings: [
+        [60, 150],
+        [45 * 60, 152],
+      ],
+    }),
+  );
+  const store = new ActivityStore(storage, activityConnection, () => id(714), () => {}, activityNow);
+  await store.initialize();
+  assert.equal(store.getSnapshot().kept[0].stale?.savable, true);
+  await store.saveKeptRecording(store.getSnapshot().kept[0].id);
+  assert.equal(store.getSnapshot().rows.at(-1)!.payload.durationMin, 45);
+});
+
+test('activities: a recording saved whose copy will not go is reported saved, and a second Save does not replace it (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const begun = activityNow() - WEEKS;
+  await keptRecording(storage, begun, begun + 20 * 60_000);
+  let failing = true;
+  const flaky = {
+    ...storage,
+    remove: async (name: string) => {
+      if (failing && name === 'activities.v1:unreadable:5') throw new Error('disk');
+      return storage.remove(name);
+    },
+  };
+  const store = new ActivityStore(flaky, activityConnection, () => id(715), () => {}, activityNow);
+  await store.initialize();
+  const kept = store.getSnapshot().kept[0].id;
+  const first = await store.saveKeptRecording(kept);
+  assert.equal(first.copyLeft, true, 'saved, copy still listed');
+  const row = store.getSnapshot().rows.at(-1)!.payload;
+  assert.equal(row.durationMin, 20);
+  assert.equal(store.getSnapshot().kept.length, 1);
+  failing = false;
+  const rowsBefore = store.getSnapshot().rows.length;
+  const second = await store.saveKeptRecording(kept);
+  assert.equal(second.copyLeft, false);
+  assert.equal(store.getSnapshot().rows.length, rowsBefore, 'no second row');
+  assert.deepEqual(store.getSnapshot().rows.at(-1)!.payload, row, 'the saved row is as the first Save wrote it');
+  assert.equal(store.getSnapshot().kept.length, 0);
+});
+
 test('activities: a kept recording still going on (last fix minutes ago) is resumed as before (#4745)', async () => {
   const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
   const storage = memory();

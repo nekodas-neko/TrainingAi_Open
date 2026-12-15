@@ -13,6 +13,9 @@ import {
 export const KEPT_RECORDING_LABEL = 'A recording could not be opened by this version';
 export const KEPT_RECORDING_DETAIL =
   'It is kept on this phone, and a newer version brings it back. Discard removes it.';
+export const STALE_RECORDING_DISCARD_TITLE = 'Discard this recording?';
+export const STALE_RECORDING_DISCARD_MESSAGE =
+  'It was never saved, and it cannot be brought back.';
 // A kept recording that was left open too long to resume (#4745), worded as the workout journal's
 // unfinished workout is (`StaleWorkoutCard`): save it to the day it started, or discard it.
 export function staleRecordingItems(

@@ -168,6 +168,6 @@ export type SetAsideQueue = {
   retry(item: FailedItem): Promise<void>;
   discard(item: FailedItem): Promise<void>;
   // Only a queue that offers a Save (a kept recording left open too long, #4745).
-  save?(item: FailedItem): Promise<void>;
+  save?(item: FailedItem): Promise<{ copyLeft: boolean } | void>;
   state(item: FailedItem): RetryState;
 };

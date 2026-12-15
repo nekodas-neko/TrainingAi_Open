@@ -180,7 +180,13 @@ export const STALE_RECORDING_MS = STALE_WORKOUT_MS;
 // The last time a recording was doing anything: its end if it is finished, else the later of its
 // start, its last finished pause and its last GPS point, and the moment a pause began. A recording
 // that never began has no clock to go stale.
-export function recordingLastActivityMs(session: ActivitySession, route: RoutePoint[]): number | null {
+// `tallyAtMs` is the time of the last cadence or pace reading kept with the recording: a treadmill or
+// timed indoor session has no route, and that tally is the only clock it keeps while it runs.
+export function recordingLastActivityMs(
+  session: ActivitySession,
+  route: RoutePoint[],
+  tallyAtMs: number | null = null,
+): number | null {
   if (session.startMs === null) {
     return null;
   }
@@ -192,10 +198,16 @@ export function recordingLastActivityMs(session: ActivitySession, route: RoutePo
     session.pauseStartMs ?? 0,
     ...(session.pausedRanges ?? []).map((range) => range.endMs),
     ...route.map((point) => point.t),
+    tallyAtMs ?? 0,
   );
 }
-export function recordingIsStale(session: ActivitySession, route: RoutePoint[], now: number) {
-  const last = recordingLastActivityMs(session, route);
+export function recordingIsStale(
+  session: ActivitySession,
+  route: RoutePoint[],
+  now: number,
+  tallyAtMs: number | null = null,
+) {
+  const last = recordingLastActivityMs(session, route, tallyAtMs);
   return last !== null && now - last > STALE_RECORDING_MS;
 }
 // A recording that was left open, finished at its last moment of activity: what Save keeps.
@@ -575,7 +587,18 @@ export class ActivityStore {
     const routeCopy = copies.find(([name]) => name === routeKey)?.[1] ?? null;
     const route = routeCopy ? routeSchema.safeParse(JSON.parse(routeCopy)) : null;
     const points = route?.success && route.data.startMs === session.startMs ? route.data.points : [];
-    return { session, copies, points };
+    // The pace tally's last reading, seconds since the start (`walk-pace.ts` snapshot).
+    const paceCopy = copies.find(([name]) => name === paceKey)?.[1] ?? null;
+    let tallyAtMs: number | null = null;
+    try {
+      const pace = paceCopy ? paceSchema.safeParse(JSON.parse(paceCopy)) : null;
+      if (pace?.success && pace.data.startMs === session.startMs && pace.data.readings.length) {
+        tallyAtMs = session.startMs! + Math.max(...pace.data.readings.map(([sec]) => sec)) * 1000;
+      }
+    } catch {
+      // An unreadable tally is no clock; the recording is judged on what else it has.
+    }
+    return { session, copies, points, tallyAtMs };
   }
   // Tries each kept recording again. One that now parses, with no other recording in progress, is
   // written back with its route and pace tally, and its copy goes only after that write is confirmed.
@@ -595,9 +618,9 @@ export class ActivityStore {
         if (!read) {
           return false;
         }
-        const { session, copies, points } = read;
-        if (recordingIsStale(session, points, this.now())) {
-          const last = recordingLastActivityMs(session, points)!;
+        const { session, copies, points, tallyAtMs } = read;
+        if (recordingIsStale(session, points, this.now(), tallyAtMs)) {
+          const last = recordingLastActivityMs(session, points, tallyAtMs)!;
           this.staleKept.set(record.id, {
             title: session.title,
             date: toAestDay(new Date(session.startMs!), this.connection.timezone ?? DEFAULT_TZ),
@@ -681,21 +704,32 @@ export class ActivityStore {
     if (!read) {
       throw new Error('That recording cannot be saved.');
     }
-    const last = recordingLastActivityMs(read.session, read.points)!;
+    const last = recordingLastActivityMs(read.session, read.points, read.tallyAtMs)!;
     const payload = sessionPayload(
       finishedAsItWas(read.session, last),
       this.connection.timezone ?? DEFAULT_TZ,
       read.points,
     );
-    await this.write((data) => {
-      const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
-      return { ...data, rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
-    });
-    await removeKept(this.storage, key, record, [routeKey, paceKey]);
-    this.staleKept.delete(record.id);
-    this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
+    // The row is written once. If a first Save wrote it but the copy would not go, a second Save
+    // only tries the removal again: it must not replace the row with one rebuilt without the route,
+    // whose copy the first removal may already have taken.
+    await this.write((data) =>
+      data.rows.some((row) => row.payload.id === payload.id)
+        ? data
+        : { ...data, rows: [...data.rows, { payload, pending: true }] },
+    );
     this.invalidate();
     void this.sync();
+    // The recording is saved from here on. A copy that will not go is reported as still listed,
+    // never as a failed save; Discard clears it.
+    try {
+      await removeKept(this.storage, key, record, [routeKey, paceKey]);
+      this.staleKept.delete(record.id);
+      this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
+      return { copyLeft: false };
+    } catch {
+      return { copyLeft: true };
+    }
   }
   // A route from another recording, or another account, is never attached to this one. Leftovers
   // are what a kill between saving an activity and clearing its route leaves behind.

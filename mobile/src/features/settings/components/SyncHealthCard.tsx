@@ -9,6 +9,8 @@ import {
   itemTitle,
   retryNotice,
   type FailedItem,
+  STALE_RECORDING_DISCARD_MESSAGE,
+  STALE_RECORDING_DISCARD_TITLE,
 } from '../../activities/data/sync-health';
 import type { SetAsideQueue } from '../../../core/sync/set-aside';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
@@ -161,8 +163,12 @@ export function SyncHealthCard() {
     setBusy(true);
     setNotice(null);
     try {
-      await queue.save(item);
-      setNotice('Recording saved');
+      const saved = await queue.save(item);
+      setNotice(
+        saved?.copyLeft
+          ? 'Recording saved. A copy is still listed here: discard it.'
+          : 'Recording saved',
+      );
     } catch {
       setNotice('Could not save that recording');
     } finally {
@@ -250,8 +256,12 @@ export function SyncHealthCard() {
       {discarding && (
         <ConfirmationCard
           danger
-          title="Discard this change?"
-          message="It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is."
+          title={typeof discarding.saveable === 'boolean' ? STALE_RECORDING_DISCARD_TITLE : 'Discard this change?'}
+          message={
+            typeof discarding.saveable === 'boolean'
+              ? STALE_RECORDING_DISCARD_MESSAGE
+              : 'It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is.'
+          }
           confirmLabel="Discard"
           cancelLabel="Keep it"
           onConfirm={() => void discard(discarding)}
