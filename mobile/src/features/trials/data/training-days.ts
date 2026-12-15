@@ -7,7 +7,6 @@ import { bpm, figureText, ms, withheldText } from './group-text';
 import { liftingSessionsSpec } from './readiness-lifts';
 import { durationText } from './sleep-debt';
 import {
-  WINDOW_DAYS,
   finitePositive,
   perDay,
   usableNightsOf,
