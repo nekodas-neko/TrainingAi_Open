@@ -138,7 +138,8 @@ const MEASURED: Record<string, () => Promise<Sizes>> = {
 const CEILING: Record<string, number> = {
   'scan, photo': 2_450,
   'scan, web page': 2_650,
-  'scan, typed text': 2_450,
+  // #4757: 2,760 now; the data note and the fenced text added ~310.
+  'scan, typed text': 2_775,
   'meal plan': 2_300,
   'one meal': 2_075,
   'one meal, rewrite': 2_425,
