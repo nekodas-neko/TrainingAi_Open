@@ -223,8 +223,9 @@ export class AccountSession {
     if (!deps) return 'ok';
     const result = await reconcileDevice(deps, this.origin, userId, await this.api.dataEpoch());
     this.device = result.record;
-    // A switch to another account, or a wipe, leaves nothing held from the one before.
-    clearAccountCaches();
+    // A switch to another account, or a wipe, leaves nothing held from the one before. A plain resume
+    // ('ok': same owner, same epoch) keeps them, so a Trial screen still paints at once (#4805).
+    if (result.outcome === 'wiped') clearAccountCaches();
     return result.outcome;
   }
   /**

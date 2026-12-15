@@ -17,6 +17,7 @@ import {
   HEALTH_ALERT_CHANNEL_ID,
   OLD_HEALTH_ALERT_CHANNEL_ID,
   healthAlertChannel,
+  withOldSettings,
 } from './health-alert-channel';
 import { reportError } from '../../core/reporting/index';
 function alertsAvailable() {
@@ -263,8 +264,13 @@ export async function healthAlert(type: string, title: string, body: string, sco
       notifications.AndroidImportance,
       notifications.AndroidNotificationVisibility,
     );
-    await notifications.setNotificationChannelAsync(channel.id, channel.config);
-    void notifications.deleteNotificationChannelAsync(OLD_HEALTH_ALERT_CHANNEL_ID).catch(() => {});
+    // The person's own importance and sound on the first channel carry over (#4805); it is deleted
+    // only while it still exists, so later alerts skip the delete.
+    const first = await notifications.getNotificationChannelAsync(OLD_HEALTH_ALERT_CHANNEL_ID).catch(() => null);
+    await notifications.setNotificationChannelAsync(channel.id, withOldSettings(channel.config, first));
+    if (first) {
+      void notifications.deleteNotificationChannelAsync(OLD_HEALTH_ALERT_CHANNEL_ID).catch(() => {});
+    }
   }
   await notifications.scheduleNotificationAsync({
     content: {

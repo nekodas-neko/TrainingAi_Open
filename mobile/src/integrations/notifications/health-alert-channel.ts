@@ -17,8 +17,24 @@ export function healthAlertChannel(importance: Levels, visibility: Visibility) {
       name: 'Health alerts',
       importance: importance.HIGH,
       lockscreenVisibility: visibility.PRIVATE,
-      sound: 'default',
+      sound: 'default' as string | null,
       vibrationPattern: [0, 250, 150, 250],
     },
+  };
+}
+
+type OldChannel = { importance?: number | null; sound?: string | null } | null | undefined;
+
+/**
+ * The new channel takes the person's own importance and sound from the first one when it still
+ * exists (#4805), so someone who muted or quietened health alerts does not get loud ones after the
+ * update. Only the lock-screen setting changes.
+ */
+export function withOldSettings<T extends { importance: number; sound: string | null }>(config: T, old: OldChannel): T {
+  if (!old) return config;
+  return {
+    ...config,
+    ...(typeof old.importance === 'number' ? { importance: old.importance } : {}),
+    ...(old.sound !== undefined ? { sound: old.sound } : {}),
   };
 }

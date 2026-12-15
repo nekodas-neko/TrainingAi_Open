@@ -104,8 +104,8 @@ SELECT 1  ->  172ms
 SELECT 1  ->  1223ms
 ```
 
-The audit endpoint's pool connects to `<proxy-host>:<port>` (the production database's public proxy; the real host and port are in the Railway dashboard, not here) (confirmed by the endpoint's own
-`GET` schema-discovery response). `SELECT 1` cannot take 172 ms of *query* time — that is
+The audit endpoint's pool connects to `<proxy-host>:<port>` (the production database's public proxy, whose real host and port are in the Railway dashboard, not here), as confirmed by the endpoint's own
+`GET` schema-discovery response. `SELECT 1` cannot take 172 ms of *query* time — that is
 connection/routing overhead on the public proxy path.
 
 ---
