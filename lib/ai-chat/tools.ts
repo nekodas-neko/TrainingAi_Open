@@ -31,7 +31,12 @@ import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations 
  */
 export function morningForCoach(row: DayCheckin) {
   const { wakeMood: _w, motivation: _m, restingSoreness: _r, perceivedRecoveryTouched: _pt, sleepQualityFeelTouched: _st, ...rest } = row
-  return { ...rest, ...answeredMorningScales(row) }
+  return { ...cleanJournal(rest), ...answeredMorningScales(row) }
+}
+
+/** The person's own journal text, one cleaned line, before it reaches the model (#4757). */
+function cleanJournal<T extends { journal?: string | null }>(row: T): T {
+  return typeof row.journal === 'string' ? { ...row, journal: promptSafeLine(row.journal) } : row
 }
 
 /**
@@ -372,7 +377,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
             fatG: Math.round(v.targetFatG),
             meals: v.meals.map(m => ({
               name: promptSafeLine(m.name),
-              notes: m.notes,
+              notes: m.notes == null ? m.notes : promptSafeLine(m.notes),
               calories: m.targetCalories,
               proteinG: Math.round(m.targetProteinG),
               carbsG: Math.round(m.targetCarbsG),
@@ -397,7 +402,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           repo.getDayCheckin(userId, d, 'morning'),
           repo.getDayCheckin(userId, d, 'evening'),
         ])
-        return { date: d, morning: morning ? morningForCoach(morning) : null, evening }
+        return { date: d, morning: morning ? morningForCoach(morning) : null, evening: evening ? cleanJournal(evening) : null }
       },
     }),
 

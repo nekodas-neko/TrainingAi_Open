@@ -14,6 +14,7 @@ import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-n
 import { equipmentLedByName } from '@trainingai/shared/workout/equipment'
 import { isAdminUser } from '@/lib/admin'
 import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
+import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { ExerciseGenSchema } from '@trainingai/shared/workout/model-output-schemas'
 
 // One exercise name, capped at 120 characters by the schema below.
@@ -35,7 +36,9 @@ const SYSTEM_PROMPT = `You are a fitness expert. Given an exercise name, return:
 - muscles: each with role "main" or "secondary"
 - equipment: the equipment matching the name's prefix must be listed first. Only add further entries if the exercise is commonly performed interchangeably with near-identical form on that equipment (e.g. dumbbell/kettlebell goblet squats).
 
-${PROSE_FIELD_GUARDS}`
+${PROSE_FIELD_GUARDS}
+
+${USER_TEXT_NOTE}`
 
 export async function POST(req: NextRequest) {
   const session = await auth()
@@ -88,7 +91,7 @@ export async function POST(req: NextRequest) {
         ...settings,
         schema: ExerciseGenSchema,
         system: SYSTEM_PROMPT,
-        prompt: `Exercise name: "${body.data.name}"`,
+        prompt: `Exercise name: ${userTextBlock([body.data.name])}`,
         abortSignal: signal,
       }),
     )

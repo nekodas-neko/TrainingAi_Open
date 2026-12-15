@@ -4,7 +4,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { getRepository } from '@/lib/data'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine, sanitiseUserText } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
@@ -98,8 +98,35 @@ export async function POST(req: Request) {
   const styleMenu = userStyles.map(s => `  - "${s.name}"`).join('\n')
 
   const historyText = chatHistory
-    .map((m: ChatMessage) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+    .map((m: ChatMessage) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${sanitiseUserText(m.content)}`)
     .join('\n')
+
+  // #4757: the program comes from the client, so its free text is cleaned to one line before it is
+  // printed. Only the copy in the prompt is cleaned; the program the route answers with is not touched.
+  const promptProgram: GeneratedProgram = {
+    ...program,
+    name: promptSafeLine(program.name),
+    phaseStructureName: promptSafeLine(program.phaseStructureName),
+    reasoning: promptSafeLine(program.reasoning),
+    sessions: program.sessions.map(sess => ({
+      ...sess,
+      name: promptSafeLine(sess.name),
+      icon: promptSafeLine(sess.icon),
+      exercises: sess.exercises.map(ex => ({
+        ...ex,
+        name: promptSafeLine(ex.name),
+        mainMuscles: ex.mainMuscles.map(promptSafeLine),
+        secondaryMuscles: ex.secondaryMuscles.map(promptSafeLine),
+        ...(ex.progressionStyleName !== undefined && { progressionStyleName: promptSafeLine(ex.progressionStyleName) }),
+      })),
+    })),
+    phases: program.phases.map(ph => ({
+      ...ph,
+      name: promptSafeLine(ph.name),
+      phaseType: promptSafeLine(ph.phaseType),
+      ...(ph.primaryStyleName !== undefined && { primaryStyleName: promptSafeLine(ph.primaryStyleName) }),
+    })),
+  }
 
   const goalLabel = goal
     ? { hypertrophy: 'Hypertrophy', 'strength+hypertrophy': 'Strength + Hypertrophy', powerbuilding: 'Powerbuilding', strength: 'Strength' }[goal]
@@ -156,7 +183,7 @@ IMPORTANT VOLUME CONSTRAINTS:
 When making changes, verify the program still distributes volume appropriately across the week. If a user asks to remove exercises, warn them if muscle volume will drop below 10 sets/week for that muscle.${injuryNote}`
 
   const userPrompt = `Current program (${program.sessions.length} sessions/week):
-${JSON.stringify(program)}
+${JSON.stringify(promptProgram)}
 
 Available exercises (name|muscles|equipment), filtered by user's equipment:
 ${availableExercises}
@@ -171,7 +198,7 @@ ${styleMenu}
 Previous conversation:
 ${historyText || '(none)'}
 
-User message: ${message}
+User message: ${sanitiseUserText(message)}
 
 When responding, mention if a change improves or worsens weekly volume balance. Each exercise in the returned program must include progressionStyleName (exact name from the list) and exerciseRole.`
 
@@ -181,6 +208,9 @@ When responding, mention if a change improves or worsens weekly volume balance. 
       (signal, settings) => generateObject({
         ...settings,
         schema: BuilderChatObjectSchema,
+        // #4757: the message is the person's request for changes, so it is cleaned to one plain line
+        // (control and invisible characters, angle brackets) but not fenced as data: the data note
+        // would tell the model to ignore the very request it is here to carry out.
         system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}`,
         prompt: userPrompt,
         abortSignal: signal,

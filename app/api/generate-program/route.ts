@@ -4,7 +4,7 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE, promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine, userTextBlock } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
@@ -44,7 +44,7 @@ const RequestSchema = z.object({
   musclesToFocus: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']),
   progressionMode: z.enum(['linear', 'phase', 'ai']).default('phase'),
-  phaseStructureName: z.string().optional(),
+  phaseStructureName: z.string().max(100).optional(),
   totalWeeks: z.number().int().min(4).max(52).default(12),
   scheduleType: z.enum(['rotation', 'weekly']).default('rotation'),
   rotationRestAfterN: z.number().int().min(1).max(7).default(3),
@@ -269,14 +269,14 @@ ${USER_TEXT_NOTE}`
     ? `PROGRESSION MODE: LINEAR. Do NOT use phases. Generate a flat program where the user adds weight each session. Set phaseStructureName to "Linear Progression" in your response. Set phaseSetId to empty string "". Total program length: ${inputs.totalWeeks} weeks.`
     : inputs.progressionMode === 'ai'
     ? `PROGRESSION MODE: AI DYNAMIC. Do NOT use phases. Generate an optimal exercise structure — load, volume, and periodization will be dynamically adjusted by AI each session. Set phaseStructureName to "AI Dynamic" in your response. Set phaseSetId to empty string "". Total program length: ${inputs.totalWeeks} weeks.`
-    : `PROGRESSION MODE: PHASE-BASED (${inputs.phaseStructureName}). Use Accumulation → Intensification → Peak phase structure. Total program length: ${inputs.totalWeeks} weeks — distribute this across phases as you see fit, but must keep the same phase order.`
+    : `PROGRESSION MODE: PHASE-BASED (${userTextBlock([inputs.phaseStructureName ?? ''])}). Use Accumulation → Intensification → Peak phase structure. Total program length: ${inputs.totalWeeks} weeks — distribute this across phases as you see fit, but must keep the same phase order.`
 
   const userPrompt = `Design a workout program with these constraints:
-- Program name: "${inputs.programName}"
-- Available equipment: ${inputs.equipment.map(e => EQUIPMENT_LABEL[e] ?? e).join(', ')}
+- Program name: ${userTextBlock([inputs.programName])}
+- Available equipment: ${userTextBlock([inputs.equipment.map(e => EQUIPMENT_LABEL[e] ?? e).join(', ')])}
 - Training days per week: ${inputs.sessionsPerWeek}
 - Session volume target: ${targetExercises}
-- Muscles to focus on: ${inputs.musclesToFocus.join(', ')}
+- Muscles to focus on: ${userTextBlock([inputs.musclesToFocus.join(', ')])}
 - Training goal: ${inputs.goal}
 - ${progressionContext}
 - Schedule: ${scheduleDescription}
@@ -328,7 +328,7 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
       (signal, settings) => generateObject({
         ...settings,
         schema: GeneratedProgramModelSchema,
-        system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}`,
+        system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}\n\n${USER_TEXT_NOTE}`,
         prompt: userPrompt,
         abortSignal: signal,
       }),
