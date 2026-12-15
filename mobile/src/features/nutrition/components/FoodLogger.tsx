@@ -56,6 +56,7 @@ import { SavedMealList } from './SavedMealList';
 import { FoodSearchPanel } from './FoodSearchPanel';
 import {
   barcodeError,
+  candidatesForDraft,
   foodScanError,
   ingredientEntries,
   photoRetryAllowed,
@@ -338,10 +339,8 @@ export function FoodLogger({
             next = {
               ...d,
               imageDataUri: thumbnail ?? d.imageDataUri,
-              scanCandidates: scans.map((scan) => ({
-                ...scan,
-                imageDataUri: thumbnail ?? scan.imageDataUri,
-              })),
+              // One thumbnail in the draft, not one per candidate: choosing one falls back to it.
+              scanCandidates: candidatesForDraft(scans, thumbnail),
             };
             draft.setValue(next);
           } else {
