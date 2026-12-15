@@ -263,6 +263,12 @@ export const TRIALS = [
     sentence: 'The ten foods that gave the most protein, and then fibre, over 30 days, with their shares.',
     screen: 'more-trial-food-sources',
   },
+  {
+    id: 'route-repeats',
+    name: 'Same-route repeats',
+    sentence: 'Runs you repeat over the same route, grouped, with each run’s pace and average heart rate.',
+    screen: 'more-trial-route-repeats',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
