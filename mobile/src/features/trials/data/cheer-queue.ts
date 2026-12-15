@@ -93,11 +93,16 @@ export type CheerAllResult = {
   problem: string | null;
   /** The batch was stopped because the screen was left or the Trial switched off. */
   stopped?: boolean;
+  /** Cheers skipped because the friend's event or friendship is gone; counted as not sent, and the batch went on. */
+  skipped?: number;
 };
 
 /** "Sent 3 of 8 cheers. …" / "Sent 8 cheers." */
 export function cheerAllSummary(result: CheerAllResult): string {
-  if (!result.problem) return `Sent ${plural(result.sent, 'cheer', 'cheers')}.`;
+  if (!result.problem) {
+    if (!result.skipped) return `Sent ${plural(result.sent, 'cheer', 'cheers')}.`;
+    return `Sent ${result.sent} of ${plural(result.of, 'cheer', 'cheers')}. ${plural(result.skipped, 'cheer was', 'cheers were')} no longer in your friend’s activity, so not sent.`;
+  }
   // The refusal text speaks for the one cheer that failed; after some went, "Nothing was changed" is not
   // true of the batch, so it says what was not sent instead (#4798).
   const why = result.sent > 0 ? result.problem.replace(/\s*Nothing was changed\./g, '').trim() : result.problem;
@@ -107,7 +112,7 @@ export function cheerAllSummary(result: CheerAllResult): string {
 }
 
 /**
- * Sends the cheers one at a time, awaiting each, and stops at the first refusal. `add` is the existing
+ * Sends the cheers one at a time, awaiting each, and stops at the first refusal, except a cheer whose event is gone (404): that one is skipped, counted as not sent, and the rest go on. `add` is the existing
  * cheer action. `already` holds the events cheered in this run, so a second call while the first is
  * running, or a repeat after it, never sends one twice. A second call while running does nothing.
  */
@@ -126,25 +131,30 @@ export class CheerAll {
     this.cancelled = true;
   }
 
-  async run(items: readonly QueueItem[], onSent?: (item: QueueItem) => void): Promise<CheerAllResult | null> {
+  async run(items: readonly QueueItem[]): Promise<CheerAllResult | null> {
     if (this.running) return null;
     this.running = true;
     this.cancelled = false;
     const todo = items.filter((item) => !this.done.has(`${item.eventKind}:${item.eventId}`));
     let sent = 0;
+    let skipped = 0;
+    const counts = () => (skipped > 0 ? { skipped } : {});
     try {
       for (const item of todo) {
-        if (this.cancelled) return { sent, of: todo.length, problem: null, stopped: true };
+        if (this.cancelled) return { sent, of: todo.length, problem: null, stopped: true, ...counts() };
         try {
           await this.add(item.eventKind, item.eventId);
         } catch (error) {
-          return { sent, of: todo.length, problem: reactionRefusalText(error, 'add') };
+          if ((error as { status?: number } | null)?.status === 404) {
+            skipped += 1;
+            continue;
+          }
+          return { sent, of: todo.length, problem: reactionRefusalText(error, 'add'), ...counts() };
         }
         this.done.add(`${item.eventKind}:${item.eventId}`);
         sent += 1;
-        onSent?.(item);
       }
-      return { sent, of: todo.length, problem: null };
+      return { sent, of: todo.length, problem: null, ...counts() };
     } finally {
       this.running = false;
     }

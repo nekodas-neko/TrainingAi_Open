@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, ConfirmationCard, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -32,6 +32,10 @@ export function CheerQueueTrialScreen({ onBack }: { onBack: () => void }) {
   };
   const [asking, setAsking] = useState(false);
   const items = queue.items ?? [];
+  // The confirm card counts the list as it is now: it closes when nothing is left to send, so it never reopens on a stale count.
+  useEffect(() => {
+    if (items.length === 0) setAsking(false);
+  }, [items.length]);
   const shown = trialView({
     gate,
     hasData: !!queue.items,

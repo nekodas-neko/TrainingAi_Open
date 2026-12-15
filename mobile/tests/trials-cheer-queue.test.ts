@@ -18,7 +18,7 @@ import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 const id = (n: number) => `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const TZ = 'Australia/Brisbane';
 const TODAY = '2026-12-15';
-const NOW = new Date('2026-12-15T02:00:00.000Z'); // midday in Brisbane
+const NOW = new Date('2026-12-15T02:00:00.000Z'); // midday in Brisbane (UTC+10)
 const at = (daysAgo: number) => new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString();
 const event = (n: number, over: Partial<QueueEvent> = {}): QueueEvent => ({
   userId: 'friend-a',
@@ -118,12 +118,10 @@ test('Cheer all sends one at a time, awaiting each, in queue order', async () =>
     log.push(`${kind}:${eventId}`);
     inFlight -= 1;
   });
-  const sent: string[] = [];
-  const result = await all.run(items(), (item) => sent.push(item.eventId));
+  const result = await all.run(items());
   assert.deepEqual(result, { sent: 3, of: 3, problem: null });
   assert.equal(peak, 1, 'never two in flight');
   assert.deepEqual(log, [id(1), id(2), id(3)].map((x) => `pr:${x}`));
-  assert.deepEqual(sent, [id(1), id(2), id(3)]);
 });
 
 test('Cheer all stops at the first refusal and says how many went', async () => {
@@ -225,4 +223,37 @@ test('the hook cancels on leaving the screen and on switch-off, and sets nothing
   assert.match(src, /return \(\) => \{\s*mounted\.current = false;\s*run\?\.cancel\(\);/);
   assert.match(src, /if \(gate !== 'on'\) \{\s*all\.current\?\.cancel\(\);/);
   assert.match(src, /if \(!mounted\.current\) return;/);
+});
+
+test('a cheer whose event is gone is skipped and counted as not sent, and the rest go on (#4799)', async () => {
+  const tried: string[] = [];
+  const all = new CheerAll(async (_kind, eventId) => {
+    tried.push(eventId);
+    if (eventId === id(2)) throw new ApiError(404, undefined, undefined, undefined, false, 'not found');
+  });
+  const result = await all.run(items());
+  assert.deepEqual(tried, [id(1), id(2), id(3)], 'the third is still tried');
+  assert.deepEqual(result, { sent: 2, of: 3, problem: null, skipped: 1 });
+  assert.equal(cheerAllSummary(result!), 'Sent 2 of 3 cheers. 1 cheer was no longer in your friend’s activity, so not sent.');
+  // The gone one is not marked sent: a repeat sends only what was never sent, never the two that went.
+  const again = await all.run(items());
+  assert.deepEqual(tried.slice(3), [id(2)]);
+  assert.equal(again?.sent, 0);
+});
+
+test('a refusal after a skipped one still stops the batch and reports both', async () => {
+  const all = new CheerAll(async (_kind, eventId) => {
+    if (eventId === id(1)) throw new ApiError(404, undefined, undefined, undefined, false, 'not found');
+    if (eventId === id(2)) throw new ApiError(429, undefined, undefined, undefined, true, 'slow down');
+  });
+  const result = await all.run(items());
+  assert.equal(result?.sent, 0);
+  assert.equal(result?.skipped, 1);
+  assert.match(result?.problem ?? '', /Too many tries/);
+});
+
+test('the confirm card closes when the list empties, and the hook has no unused callback (#4799)', () => {
+  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /if \(items\.length === 0\) setAsking\(false\)/);
+  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /cheerAllQuestion\(items\.length\)/, 'the count is the list as it is now');
+  assert.doesNotMatch(read('data/cheer-queue.ts'), /onSent/);
 });

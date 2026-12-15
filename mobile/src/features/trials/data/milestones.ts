@@ -96,7 +96,8 @@ export const targetText = (p: Progress) =>
 /** "4 workouts to 250", "1.2 t to 500 t". */
 export function awayText(p: Progress): string {
   if (p.measure === 'sessions') return `${plural(Math.ceil(p.away), 'workout', 'workouts')} to ${formatCount(p.next)}`;
-  return `${formatLifetimeVolume(p.away)} to ${formatCount(p.next)} t`;
+  // A whole gap reads "100 t", not "100.0 t".
+  return `${formatLifetimeVolume(p.away).replace(/\.0( k?t)$/, '$1')} to ${formatCount(p.next)} t`;
 }
 
 /** "Sam: 4 workouts to 250." */
