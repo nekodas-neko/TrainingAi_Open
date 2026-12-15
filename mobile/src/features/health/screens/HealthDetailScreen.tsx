@@ -1,5 +1,5 @@
 import { formatTemperatureDeviation } from '@trainingai/shared/format/temperature-deviation';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { currentReadinessScore } from '@trainingai/shared/health/sleep-card-night';
 import { scoreBand } from '@trainingai/shared/health/score-band';
 import { knownInputKeys, limitedInputsNote } from '@trainingai/shared/health/readiness-input-labels';
@@ -64,6 +64,13 @@ export function HealthDetailScreen({
   useEffect(() => {
     void health.store?.refresh();
   }, [health.store, health.today]);
+  // One array per heart trend card, rebuilt when the trends read changes and not on every publish,
+  // so the three memoised cards keep their charts (#4790).
+  const heartTrendDays = useMemo(() => {
+    const trendDays = (key: 'rhrBpm' | 'hrvMs' | 'hrr1Bpm') =>
+      trends.data?.trends.map((day) => ({ date: day.date, value: day[key] })) ?? [];
+    return { rhrBpm: trendDays('rhrBpm'), hrvMs: trendDays('hrvMs'), hrr1Bpm: trendDays('hrr1Bpm') };
+  }, [trends.data]);
   const title = {
     sleep: 'Sleep',
     readiness: 'Readiness',
@@ -354,10 +361,7 @@ export function HealthDetailScreen({
               color={card.color}
               emptyText={card.empty}
               lowerIsBetter={card.key === 'rhrBpm'}
-              days={trends.data!.trends.map((day) => ({
-                date: day.date,
-                value: day[card.key],
-              }))}
+              days={heartTrendDays[card.key]}
             />
           ))}
         {trends.data &&
