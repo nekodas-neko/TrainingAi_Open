@@ -86,6 +86,10 @@ export function SetEntry({
       ),
     [controller, workout.id, exercise.id, set.id, unit],
   );
+  const updateReps = useCallback(
+    (value: string) => controller?.updateSet(workout.id, exercise.id, set.id, 'reps', value),
+    [controller, workout.id, exercise.id, set.id],
+  );
   const step = unit === 'lb' ? 2.5 : weightStep(exercise.equipment);
   const applyVoice = useCallback(
     (heard: { weight?: number; reps?: number }) =>
@@ -153,9 +157,7 @@ export function SetEntry({
           <View style={columnStyle}>
             <RepCounter
               value={set.reps}
-              onChange={(value) =>
-                controller?.updateSet(workout.id, exercise.id, set.id, 'reps', value)
-              }
+              onChange={updateReps}
               label={`Reps for ${exercise.name}, set ${index + 1}${amrap ? ', AMRAP' : ''}`}
               caption={amrap ? 'Reps (AMRAP)' : 'Reps'}
               disabled={busy}

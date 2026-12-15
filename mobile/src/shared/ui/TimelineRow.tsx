@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Pressable, View } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { scaleAlpha } from '../theme/alpha';
@@ -17,7 +18,7 @@ export type TimelineRowMetric = {
  * One event on Home's timeline, as home-day-timeline.tsx EventRow draws it: an outlined round icon
  * on a spine, and beside it the time over a card holding the title and a row of small figures.
  */
-export function TimelineRow({
+function TimelineRowImpl({
   time,
   timeInline = false,
   title,
@@ -156,3 +157,6 @@ export function TimelineRow({
     </Pressable>
   );
 }
+
+/** Memoised: Home's timeline hands each row stable props, so a row re-renders only for its own change. */
+export const TimelineRow = memo(TimelineRowImpl);

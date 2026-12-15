@@ -212,7 +212,7 @@ function ResourceWidget<T>({
   const state = useWorkoutResource(spec);
   return render(state);
 }
-export function HomeWidget(props: WidgetProps) {
+function HomeWidgetImpl(props: WidgetProps) {
   const { today } = useHealthClock();
   if (props.id === 'collectionWidget') return <CollectionWidget {...props} />;
   if (props.id === 'sleepWidget' || props.id === 'stepsWidget')
@@ -249,6 +249,7 @@ export function HomeWidget(props: WidgetProps) {
     );
   return <HomeWidgetBody {...props} />;
 }
+export const HomeWidget = memo(HomeWidgetImpl);
 const handoffMessages: Record<Exclude<OuraHandoffStatus, 'idle'>, string> = {
   syncing: 'Syncing last night’s sleep from Oura…',
   timeout: 'Last night’s sleep hasn’t arrived from Oura yet.',

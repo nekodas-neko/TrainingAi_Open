@@ -1,6 +1,6 @@
 import { useActivitySelector } from '../../activities/data/ActivityProvider';
 import { leadingEmoji, mealTypeIconName } from '../../nutrition/components/meal-type-icon-names';
-import { Fragment, useMemo, useRef, useState, memo } from 'react';
+import { Fragment, useCallback, useMemo, useRef, useState, memo, type ComponentProps } from 'react';
 import { View } from 'react-native';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { dayTimeInstant } from '../../health/data/manual-night';
@@ -43,6 +43,21 @@ import {
   timelineTitle,
 } from '../data/timeline-presentation';
 import { TimelineEventDetails } from './TimelineEventDetails';
+type TimelineRowData = Omit<ComponentProps<typeof TimelineRow>, 'last' | 'onPress'> & {
+  event: TimelineEvent;
+};
+const TimelineEventRow = memo(function TimelineEventRow({
+  row: { event, ...props },
+  last,
+  onSelect,
+}: {
+  row: TimelineRowData;
+  last: boolean;
+  onSelect: (event: TimelineEvent) => void;
+}) {
+  const onPress = useCallback(() => onSelect(event), [onSelect, event]);
+  return <TimelineRow {...props} last={last} onPress={onPress} />;
+});
 function HomeTimelineImpl({
   openDay,
   openNutrition,
@@ -180,6 +195,62 @@ function HomeTimelineImpl({
     events = withLocalDoses(events, nutritionOps, today, timezone, todayView.supplements);
     return events;
   }, [state.data?.events, journalWorkouts, sleep, today, timezone, activityRows, nutritionOps, nutritionData, nutritionStore, todayView]);
+  // One props object per event, built once per change of the events or the theme, so a row's memo
+  // holds while another row (or the sheet) changes (#4777).
+  const rows = useMemo(() => {
+    const hues = timelineHues[theme.mode];
+    const iconColors = { success: hues.ready, sleep: hues.sleep };
+    function appearance(event: TimelineEvent): { icon: IconName; color: string } {
+      if (isSleepEvent(event))
+        return { icon: event.type === 'wakeup' ? 'sunrise' : 'moon', color: hues.sleep };
+      if (event.type === 'meal')
+        return { icon: mealTypeIconName(leadingEmoji(event.title)), color: hues.meal };
+      if (event.type === 'workout') return { icon: 'workout', color: theme.colors.brand };
+      if (event.type === 'walk') return { icon: 'legs', color: hues.walk };
+      if (event.type === 'cardio') return { icon: 'cardio', color: theme.tones.recovery.foreground };
+      if (event.type === 'dose') return { icon: 'syringe', color: hues.sleep };
+      return { icon: event.type === 'tag' ? 'info' : 'activity', color: theme.colors.muted };
+    }
+    return events.map((event): TimelineRowData => {
+      const card = timelineCardContent(event);
+      return {
+        event,
+        time: timelineTimeLabel(event, timezone),
+        timeInline: card.titleTime,
+        title: card.title,
+        metrics: card.metrics.map((metric) => ({
+          icon: metric.icon,
+          iconColor: metric.iconTone ? iconColors[metric.iconTone] : undefined,
+          text: metric.text,
+          emphasis: metric.emphasis,
+        })),
+        savedLocally: event.subtitle === 'Saved on this phone',
+        tight: card.tight,
+        ...appearance(event),
+      };
+    });
+  }, [events, timezone, theme]);
+  // The same function until the day or the supplements change, so each row's onPress holds.
+  const selectEvent = useCallback(
+    (event: TimelineEvent) => {
+      // #2185: a dose opens its supplement's vial sheet, which has the weight response.
+      const supplement =
+        event.type === 'dose'
+          ? nutritionData.supplements.find((row) => row.id === event.supplementId)
+          : undefined;
+      if (supplement) {
+        setVial(supplement);
+        return;
+      }
+      pendingNavigation.current = null;
+      setClosing(false);
+      setSelected({
+        ...event,
+        date: event.date ?? (event.day === 'today' ? today : shiftDateStr(today, -1)),
+      });
+    },
+    [nutritionData.supplements, today],
+  );
   if (!events.length && !state.loading && !state.error && !selected && !vial) {
     return null;
   }
@@ -189,19 +260,6 @@ function HomeTimelineImpl({
     else if (isSleepEvent(event)) openSleep(date);
     else openDay(date);
   }
-  const hues = timelineHues[theme.mode];
-  function appearance(event: TimelineEvent): { icon: IconName; color: string } {
-    if (isSleepEvent(event))
-      return { icon: event.type === 'wakeup' ? 'sunrise' : 'moon', color: hues.sleep };
-    if (event.type === 'meal')
-      return { icon: mealTypeIconName(leadingEmoji(event.title)), color: hues.meal };
-    if (event.type === 'workout') return { icon: 'workout', color: theme.colors.brand };
-    if (event.type === 'walk') return { icon: 'legs', color: hues.walk };
-    if (event.type === 'cardio') return { icon: 'cardio', color: theme.tones.recovery.foreground };
-    if (event.type === 'dose') return { icon: 'syringe', color: hues.sleep };
-    return { icon: event.type === 'tag' ? 'info' : 'activity', color: theme.colors.muted };
-  }
-  const iconColors = { success: hues.ready, sleep: hues.sleep };
   // The current app lists the events in one run, with a rule where yesterday's begin, and only when
   // today has events above it (home-day-timeline.tsx firstYesterdayIdx).
   const firstYesterday = events.findIndex((event) => event.day === 'yesterday');
@@ -234,64 +292,30 @@ function HomeTimelineImpl({
         </View>
       </View>
       <Stack gap="none">
-        {events.map((event, index) => {
-          const card = timelineCardContent(event);
-          return (
-            <Fragment key={event.type + ':' + event.timeMs + ':' + index}>
-              {index === firstYesterday && firstYesterday > 0 && (
-                <Stack
-                  direction="row"
-                  align="center"
-                  gap="md"
-                  style={{ marginTop: theme.spacing.sm, marginBottom: theme.spacing.md }}
-                >
-                  <AppText variant="groupTitle" style={{ fontWeight: '700', letterSpacing: 0.6 }}>
-                    Yesterday
-                  </AppText>
-                  <View
-                    style={{
-                      flex: 1,
-                      height: 1,
-                      backgroundColor: scaleAlpha(theme.colors.border, 0.6),
-                    }}
-                  />
-                </Stack>
-              )}
-              <TimelineRow
-                time={timelineTimeLabel(event, timezone)}
-                timeInline={card.titleTime}
-                title={card.title}
-                metrics={card.metrics.map((metric) => ({
-                  icon: metric.icon,
-                  iconColor: metric.iconTone ? iconColors[metric.iconTone] : undefined,
-                  text: metric.text,
-                  emphasis: metric.emphasis,
-                }))}
-                savedLocally={event.subtitle === 'Saved on this phone'}
-                {...appearance(event)}
-                last={index === events.length - 1}
-                tight={card.tight}
-                onPress={() => {
-                  // #2185: a dose opens its supplement's vial sheet, which has the weight response.
-                  const supplement =
-                    event.type === 'dose'
-                      ? nutritionData.supplements.find((row) => row.id === event.supplementId)
-                      : undefined;
-                  if (supplement) {
-                    setVial(supplement);
-                    return;
-                  }
-                  pendingNavigation.current = null;
-                  setClosing(false);
-                  setSelected({
-                    ...event,
-                    date: event.date ?? (event.day === 'today' ? today : shiftDateStr(today, -1)),
-                  });
-                }}
-              />
-            </Fragment>
-          );
-        })}
+        {rows.map((row, index) => (
+          <Fragment key={row.event.type + ':' + row.event.timeMs + ':' + index}>
+            {index === firstYesterday && firstYesterday > 0 && (
+              <Stack
+                direction="row"
+                align="center"
+                gap="md"
+                style={{ marginTop: theme.spacing.sm, marginBottom: theme.spacing.md }}
+              >
+                <AppText variant="groupTitle" style={{ fontWeight: '700', letterSpacing: 0.6 }}>
+                  Yesterday
+                </AppText>
+                <View
+                  style={{
+                    flex: 1,
+                    height: 1,
+                    backgroundColor: scaleAlpha(theme.colors.border, 0.6),
+                  }}
+                />
+              </Stack>
+            )}
+            <TimelineEventRow row={row} last={index === rows.length - 1} onSelect={selectEvent} />
+          </Fragment>
+        ))}
       </Stack>
       <Sheet
         visible={selected !== null && !closing}
