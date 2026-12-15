@@ -6,6 +6,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.546.0",
+    date: "2026-12-16",
+    changes: [
+      "TrainingAi Preview: more Trials, each off until you switch it on. Best efforts, a recomp lens that sets your weight against your measurements, together days with a friend, training days against rest days, volume records, data coverage (how many days each Trial has to work with), eating window, where your session time goes, run pacing, reps lost across sets, a big-three total with DOTS points, where your protein comes from, same-route repeats, weigh-in rhythm, weekly run mileage, lift targets, a warm-up ladder, a cheer queue for friends' records and workouts you have not cheered (Cheer all asks first and sends one at a time), friends' next milestones, and the programs a trainer sent you with whether each is active. Anything you type in a Trial, such as a target or a ladder, is kept when you switch it off. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: the Trials hub says which Trials are on and what switching one off clears, and the workout log, Home, the Health tab and food logging redraw less, so scrolling the weight wheel, typing in food search, swiping Health and opening Body feel quicker. Trials that read the same data share one read, and Protein by meal reads the food the phone already holds. A second quick tap on the wheel or counter is no longer ignored while a set saves, and a set you have just logged keeps its values while it saves. This needs the new Preview build.",
+      "Both apps: deleting a saved meal now leaves a marker instead of removing it outright, so a phone that has not synced yet cannot bring it back; a meal plan that used it no longer shows it as one of your meals. This release adds one column to the saved meals table (nothing is changed or deleted).",
+      "TrainingAi Preview: a discarded or deleted workout stays gone after a restore, Retry on an older program save no longer switches it back on, and a recording left open for hours is offered to save or discard. This needs the new Preview build.",
+      "Behind the scenes: fixes from the daily security review. A friend request answers the same whether or not the account exists, your own text is cleaned before it reaches five more model prompts, and build-time dependency advisories are cleared. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.545.0",
     date: "2026-12-15",
     changes: [
