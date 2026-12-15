@@ -4,7 +4,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { getRepository } from '@/lib/data'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE, promptSafeLine, userTextBlock } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine, sanitiseUserText } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
@@ -98,7 +98,7 @@ export async function POST(req: Request) {
   const styleMenu = userStyles.map(s => `  - "${s.name}"`).join('\n')
 
   const historyText = chatHistory
-    .map((m: ChatMessage) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${userTextBlock([m.content])}`)
+    .map((m: ChatMessage) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${sanitiseUserText(m.content)}`)
     .join('\n')
 
   // #4757: the program comes from the client, so its free text is cleaned to one line before it is
@@ -198,7 +198,7 @@ ${styleMenu}
 Previous conversation:
 ${historyText || '(none)'}
 
-User message: ${userTextBlock([message])}
+User message: ${sanitiseUserText(message)}
 
 When responding, mention if a change improves or worsens weekly volume balance. Each exercise in the returned program must include progressionStyleName (exact name from the list) and exerciseRole.`
 
@@ -208,8 +208,10 @@ When responding, mention if a change improves or worsens weekly volume balance. 
       (signal, settings) => generateObject({
         ...settings,
         schema: BuilderChatObjectSchema,
-        // The injury note carries the data note already; say it once.
-        system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}${injuryContext ? '' : `\n\n${USER_TEXT_NOTE}`}`,
+        // #4757: the message is the person's request for changes, so it is cleaned to one plain line
+        // (control and invisible characters, angle brackets) but not fenced as data: the data note
+        // would tell the model to ignore the very request it is here to carry out.
+        system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}`,
         prompt: userPrompt,
         abortSignal: signal,
       }),
