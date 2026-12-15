@@ -128,3 +128,26 @@ test('the screen says where targets live, the hub says they stay, and nothing is
   assert.equal(switchOffNoteFor('record-age'), SWITCH_OFF_NOTE);
   assert.match(screen, /accessible accessibilityLabel=\{`\$\{line\.label\}/);
 });
+
+test('a target typed in pounds equal to the best reads Reached, not "0 lb to go" (#4794)', () => {
+  const lbBests = liftBests([{ exerciseName: 'Back Squat', estimated1rm: 68.0388555, achievedAt: '2026-12-04T02:00:00.000Z' }], 'Australia/Sydney');
+  const kg = targetKgFromInput('150', 'lb')!;
+  const row = targetRows(lbBests, { squat: { kind: 'weight', kg } }, () => null).find((r) => r.lift === 'squat')!;
+  assert.equal(row.status, 'reached');
+  assert.match(progressLine(row, 'lb', TODAY).text, /Reached/);
+  // A real gap still shows: half a kilo short is not reached.
+  const short = targetRows(lbBests, { squat: { kind: 'weight', kg: kg + 0.5 } }, () => null).find((r) => r.lift === 'squat')!;
+  assert.equal(short.status, 'to-go');
+});
+
+test('while a friend’s number is being read the card says so, and a failed read never shows an old number (#4794)', () => {
+  const row = rowOf({ squat: { kind: 'friend', friendId: FRIEND, friendName: 'Sam' } }, 'squat', null);
+  assert.equal(row.status, 'unavailable');
+  assert.equal(progressLine(row, 'kg', TODAY, true).text, 'Squat: reading the friend’s number');
+  assert.equal(targetCaption(row, 'kg', true), 'Matching Sam’s squat: reading their number');
+  assert.match(progressLine(row, 'kg', TODAY).text, /could not be read/);
+  const screen = readFileSync(new URL('../src/features/trials/screens/LiftTargetsTrialScreen.tsx', import.meta.url), 'utf8');
+  // A failed read (any error, not only a 404) passes no lifts, so no stale number reaches the card.
+  assert.match(screen, /const failed = theirs\.notFound \|\| theirs\.error !== null;/);
+  assert.match(screen, /const lifts = failed \? null : \(theirs\.data\?\.lifts \?\? null\);/);
+});

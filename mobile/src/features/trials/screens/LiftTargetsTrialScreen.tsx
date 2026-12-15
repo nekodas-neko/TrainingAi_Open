@@ -40,9 +40,13 @@ type FriendLifts = { exerciseName: string; estimated1rm: number }[] | null;
  * Reads one friend's lifts, only while the Trial is on and only for a friend who is accepted (the card
  * mounts this for no one else); the answer is held in memory only. Nothing about the target is ever sent.
  */
-function WithFriendLifts({ friendId, gate, children }: { friendId: string; gate: TrialGate; children: (lifts: FriendLifts) => ReactNode }) {
+function WithFriendLifts({ friendId, gate, children }: { friendId: string; gate: TrialGate; children: (lifts: FriendLifts, reading: boolean) => ReactNode }) {
   const theirs = useTrialResource(friendLiftsSpec(friendId), gate);
-  return <>{children(theirs.notFound ? null : (theirs.data?.lifts ?? null))}</>;
+  // A number from a read that has since failed is not shown as their current best (#4794): the card says
+  // it could not be read until a read succeeds. While the first read runs, it says so.
+  const failed = theirs.notFound || theirs.error !== null;
+  const lifts = failed ? null : (theirs.data?.lifts ?? null);
+  return <>{children(lifts, !failed && !theirs.data && theirs.loading)}</>;
 }
 
 /** One lift: its figures, and the ways to set or clear its target. */
@@ -51,10 +55,10 @@ function LiftTargetCard(props: CardProps) {
   const friendId = target?.kind === 'friend' && friends.some((friend) => friend.id === target.friendId) ? target.friendId : null;
   return friendId ? (
     <WithFriendLifts friendId={friendId} gate={gate}>
-      {(lifts) => <LiftTargetBody {...props} friendId={friendId} theirs={lifts} />}
+      {(lifts, reading) => <LiftTargetBody {...props} friendId={friendId} theirs={lifts} reading={reading} />}
     </WithFriendLifts>
   ) : (
-    <LiftTargetBody {...props} friendId={null} theirs={null} />
+    <LiftTargetBody {...props} friendId={null} theirs={null} reading={false} />
   );
 }
 
@@ -81,7 +85,8 @@ function LiftTargetBody({
   onClear,
   friendId,
   theirs,
-}: CardProps & { friendId: string | null; theirs: FriendLifts }) {
+  reading,
+}: CardProps & { friendId: string | null; theirs: FriendLifts; reading: boolean }) {
   const { theme } = useTheme();
   const [draft, setDraft] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -89,8 +94,8 @@ function LiftTargetBody({
     t.friendId === friendId ? friendBestKg(l, theirs ?? undefined) : null,
   ).filter((r) => r.lift === lift);
   const typed = targetKgFromInput(draft, unit);
-  const line = progressLine(row, unit, today);
-  const caption = targetCaption(row, unit);
+  const line = progressLine(row, unit, today, reading);
+  const caption = targetCaption(row, unit, reading);
   return (
     <Card>
       <Stack gap="xs" accessible accessibilityLabel={`${line.label}${caption ? `. ${caption}` : ''}`}>

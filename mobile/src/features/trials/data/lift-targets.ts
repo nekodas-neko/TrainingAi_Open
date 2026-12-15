@@ -94,6 +94,12 @@ export type TargetRow = {
 };
 
 /**
+ * A target counts as reached within this much, below the precision the figures are shown at. A typed
+ * target is kept to the gram (#4794): 150 lb typed over a best of 150 lb would otherwise read "0 lb to go".
+ */
+const REACHED_WITHIN_KG = 0.05;
+
+/**
  * One row per main lift. `friendKg` answers a friend target with that friend's current best (null while it
  * cannot be read: not loaded, not a friend any more, or no such lift). A target is reached at or above it.
  */
@@ -112,7 +118,7 @@ export function targetRows(
         ? 'unavailable'
         : !best
           ? 'no-record'
-          : best.oneRmKg >= targetKg
+          : best.oneRmKg >= targetKg - REACHED_WITHIN_KG
             ? 'reached'
             : 'to-go';
     return {
@@ -128,17 +134,17 @@ export function targetRows(
 }
 
 /** What the target is, in words: "Target 150 kg", "Matching Sam’s squat: 160 kg". */
-export function targetCaption(row: TargetRow, unit: 'kg' | 'lb'): string | null {
+export function targetCaption(row: TargetRow, unit: 'kg' | 'lb', reading = false): string | null {
   const { target, targetKg } = row;
   if (!target) return null;
   if (target.kind === 'weight') return `Target ${loadLabel(target.kg, unit)}`;
   return targetKg === null
-    ? `Matching ${target.friendName}’s ${row.label.toLowerCase()}: their number could not be read`
+    ? `Matching ${target.friendName}’s ${row.label.toLowerCase()}: ${reading ? 'reading their number' : 'their number could not be read'}`
     : `Matching ${target.friendName}’s ${row.label.toLowerCase()}: ${loadLabel(targetKg, unit)}`;
 }
 
 /** "Squat: 142 of 150 kg, 8 kg to go, last record 12 days ago", and the same read whole for TalkBack. */
-export function progressLine(row: TargetRow, unit: 'kg' | 'lb', today: string) {
+export function progressLine(row: TargetRow, unit: 'kg' | 'lb', today: string, reading = false) {
   const { best, targetKg } = row;
   const record = best ? `last record ${agoText(Math.max(0, daysBetweenDateStrs(best.day, today)))}` : null;
   if (row.status === 'none') {
@@ -146,7 +152,9 @@ export function progressLine(row: TargetRow, unit: 'kg' | 'lb', today: string) {
     return { text, label: text };
   }
   if (row.status === 'unavailable') {
-    const text = `${row.label}: the friend’s number could not be read, so there is no gap to show`;
+    const text = reading
+      ? `${row.label}: reading the friend’s number`
+      : `${row.label}: the friend’s number could not be read, so there is no gap to show`;
     return { text, label: text };
   }
   if (row.status === 'no-record' || !best || targetKg === null) {
