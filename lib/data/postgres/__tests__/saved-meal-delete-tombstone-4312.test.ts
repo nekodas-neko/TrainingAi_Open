@@ -113,6 +113,29 @@ describe.skipIf(!canRun)('saved meal delete tombstone (#4312)', () => {
     expect(await repo.foodLogRefsValid(USER_A, mealTypeId, foodId, meal.id)).toBe(true)
   })
 
+  it('a plan meal built from the deleted meal is unlinked, as ON DELETE SET NULL did', async () => {
+    const meal = await repo.createSavedMeal(USER_A, 'Porridge', items())
+    const other = await repo.createSavedMeal(USER_A, 'Toast', items())
+    const { rows: [plan] } = await pool.query<{ id: string }>(
+      `INSERT INTO meal_plans (user_id, name, meals_per_day, target_calories, target_protein_g, target_carbs_g, target_fat_g)
+       VALUES ($1, 'Tomb plan', 2, 2000, 100, 200, 60) RETURNING id`, [USER_A])
+    const { rows: [variant] } = await pool.query<{ id: string }>(
+      `INSERT INTO meal_plan_variants (meal_plan_id, day_type, target_calories, target_protein_g, target_carbs_g, target_fat_g)
+       VALUES ($1, 'training', 2000, 100, 200, 60) RETURNING id`, [plan.id])
+    for (const [pos, savedId] of [[1, meal.id], [2, other.id]] as const) {
+      await pool.query(
+        `INSERT INTO meal_plan_meals (variant_id, saved_meal_id, position, name, target_calories, target_protein_g, target_carbs_g, target_fat_g)
+         VALUES ($1, $2, $3, 'Plan meal', 500, 30, 60, 15)`, [variant.id, savedId, pos])
+    }
+    try {
+      await repo.deleteSavedMeal(meal.id, USER_A)
+      const { rows } = await pool.query(`SELECT position, saved_meal_id FROM meal_plan_meals WHERE variant_id = $1 ORDER BY position`, [variant.id])
+      expect(rows).toEqual([{ position: 1, saved_meal_id: null }, { position: 2, saved_meal_id: other.id }])
+    } finally {
+      await pool.query(`DELETE FROM meal_plans WHERE id = $1`, [plan.id])
+    }
+  })
+
   it('another user cannot delete or revive it, and still gets a refusal on a foreign id', async () => {
     const id = '33333333-3333-4333-8333-000000004312'
     await repo.createSavedMeal(USER_A, 'Porridge', items(), id)

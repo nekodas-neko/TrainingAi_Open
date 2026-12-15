@@ -1174,13 +1174,30 @@ export async function updateSavedMeal(db: Db, id: string, userId: string, name: 
 
 // RV-45. See deleteFoodLog.
 // #4312: a tombstone, not a hard delete (see writeSavedMeal). The row, its items and its meal-type
-// tags stay, so `food_logs.saved_meal_id` and plan links keep pointing at it.
+// tags stay, so `food_logs.saved_meal_id` keeps pointing at it; plan meals are unlinked below.
 export async function deleteSavedMeal(db: Db, id: string, userId: string): Promise<boolean> {
-  const rows = await db.update(s.savedMeals)
-    .set({ deletedAt: new Date() })
-    .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
-    .returning({ id: s.savedMeals.id })
-  return rows.length > 0
+  return db.transaction(async tx => {
+    const rows = await tx.update(s.savedMeals)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
+      .returning({ id: s.savedMeals.id })
+    if (rows.length === 0) return false
+    // `ON DELETE SET NULL` used to clear a plan meal's link when the meal was hard-deleted, so a plan
+    // meal never claimed a meal the person no longer has. A tombstone fires no FK action, so clear it
+    // here, in the same transaction and only on this user's plans. `food_logs.saved_meal_id` stays.
+    await tx.update(s.mealPlanMeals)
+      .set({ savedMealId: null })
+      .where(and(
+        eq(s.mealPlanMeals.savedMealId, id),
+        inArray(
+          s.mealPlanMeals.variantId,
+          tx.select({ id: s.mealPlanVariants.id }).from(s.mealPlanVariants)
+            .innerJoin(s.mealPlans, eq(s.mealPlans.id, s.mealPlanVariants.mealPlanId))
+            .where(eq(s.mealPlans.userId, userId)),
+        ),
+      ))
+    return true
+  })
 }
 
 // ── Nutrition Targets ──────────────────────────────────────────────────────────
