@@ -54,3 +54,19 @@ test('the sheet is not drawn with nothing pending, and is a danger card once Sle
   assert.match(String(card.props.message), /sleep target you typed is deleted/);
   assert.equal(switchOffConfirm('Sleep debt').title, 'Turn off Sleep debt?');
 });
+
+// #4768 item 2: On or Off in words, in the heading's label too.
+import { onOffText, trialHeadingLabel } from '../src/features/trials/data/trial-switch.ts';
+import { readFileSync } from 'node:fs';
+
+test('a card says On or Off in words, and TalkBack hears it with the name', () => {
+  assert.equal(onOffText(true), 'On');
+  assert.equal(onOffText(false), 'Off');
+  assert.equal(trialHeadingLabel('Sleep debt', true), 'Sleep debt, on');
+  assert.equal(trialHeadingLabel('Sleep debt', false), 'Sleep debt, off');
+});
+
+test('the Open button sits in a row that is there while off, so switching on moves nothing', () => {
+  const screen = readFileSync(new URL('../src/features/trials/screens/TrialsScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /<View style=\{\{ minHeight: theme\.sizes\.button \}\}>\s*\{record\.on && \(/);
+});

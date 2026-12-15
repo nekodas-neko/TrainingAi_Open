@@ -22,3 +22,9 @@ export function switchOffConfirm(name: string) {
 export function switchAction(id: TrialId, on: boolean): 'change' | 'confirm' {
   return !on && switchOffNeedsConfirm(id) ? 'confirm' : 'change';
 }
+
+/** The state of a Trial in words, so it never rests on the switch's colour alone. */
+export const onOffText = (on: boolean) => (on ? 'On' : 'Off');
+
+/** What TalkBack reads for a card's heading: the name, then whether it is on. */
+export const trialHeadingLabel = (name: string, on: boolean) => `${name}, ${onOffText(on).toLowerCase()}`;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { View } from 'react-native';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -18,7 +19,7 @@ import { SAVE_FAILED_NOTE, lastOpenedLine, saveFailedHere } from '../data/trial-
 import { useTrials } from '../data/useTrials';
 import { TrialNote } from '../components/TrialNote';
 import { TrialSwitchOffConfirm } from '../components/TrialSwitchOffConfirm';
-import { SWITCH_OFF_NOTE, switchAction } from '../data/trial-switch';
+import { SWITCH_OFF_NOTE, onOffText, switchAction, trialHeadingLabel } from '../data/trial-switch';
 
 /** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
 export function TrialsScreen({
@@ -61,7 +62,18 @@ export function TrialsScreen({
                 const record = state[trial.id];
                 return (
                   <Card key={trial.id}>
-                    <AppText variant="heading">{trial.name}</AppText>
+                    <Stack direction="row" align="center" justify="space-between">
+                      <AppText
+                        variant="heading"
+                        accessibilityLabel={trialHeadingLabel(trial.name, record.on)}
+                        style={{ flex: 1 }}
+                      >
+                        {trial.name}
+                      </AppText>
+                      <AppText variant="caption" tone={record.on ? 'text' : 'muted'} importantForAccessibility="no-hide-descendants">
+                        {onOffText(record.on)}
+                      </AppText>
+                    </Stack>
                     <AppText tone="muted">{trial.sentence}</AppText>
                     <SwitchRow
                       label={`Try ${trial.name}`}
@@ -72,13 +84,16 @@ export function TrialsScreen({
                     <AppText variant="caption" tone="muted">
                       {lastOpenedLine(record.lastOpened, (date) => formatDateDisplay(date, 'short'))}
                     </AppText>
-                    {record.on && (
-                      <AppButton
-                        title={`Open ${trial.name}`}
-                        variant="surface"
-                        onPress={() => openTrial(trial.screen)}
-                      />
-                    )}
+                    {/* The row is kept while off, so switching on does not push what is below it down. */}
+                    <View style={{ minHeight: theme.sizes.button }}>
+                      {record.on && (
+                        <AppButton
+                          title={`Open ${trial.name}`}
+                          variant="surface"
+                          onPress={() => openTrial(trial.screen)}
+                        />
+                      )}
+                    </View>
                     <ChipPicker
                       label={`Verdict on ${trial.name}`}
                       value={record.verdict}
