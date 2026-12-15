@@ -128,6 +128,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'run-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Reads the records list and the friends list, both the app's own; a friend's lifts are held in memory only. The targets the person typed are theirs and stay.
   'lift-targets': () => [],
+  // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.
+  'warm-up-ladder': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

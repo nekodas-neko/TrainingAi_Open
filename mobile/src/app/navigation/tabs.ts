@@ -78,4 +78,5 @@ export type MoreDetail =
   | 'more-trial-route-repeats'
   | 'more-trial-weigh-in-rhythm'
   | 'more-trial-run-mileage'
-  | 'more-trial-lift-targets';
+  | 'more-trial-lift-targets'
+  | 'more-trial-warm-up-ladder';
