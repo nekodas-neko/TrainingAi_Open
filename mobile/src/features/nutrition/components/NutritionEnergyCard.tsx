@@ -24,11 +24,13 @@ import { resourceWaitingFor } from '../../workouts/data/resource-wait';
 import { energyDetailHeight } from '../data/reserved-heights';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { balanceProvenance, budgetLine, earnedChipText } from '../data/budget-line';
-import { useNutrition } from '../data/NutritionProvider';
+import { useFoodLogPending, useNutritionBase, useNutritionView } from '../data/NutritionProvider';
 import { macroShares } from '@trainingai/shared/nutrition/macro-energy';
 import { nutritionEnergyModel, remainingText } from '../data/energy-model';
 export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: () => void }) {
-  const n = useNutrition(date);
+  const view = useNutritionView(date);
+  const { today } = useNutritionBase();
+  const pending = useFoodLogPending(date);
   const [info, setInfo] = useState(false);
   const { theme } = useTheme();
   const state = useWorkoutResource(energySpec(date));
@@ -38,13 +40,12 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
   const resolved = useRecordedIntake(date, b);
   const scaled = data?.macroTargets;
   const { total, goal, remaining, targets } = nutritionEnergyModel({
-    totals: n.view.totals,
+    totals: view.totals,
     recordedIntake: resolved.intake,
     budgetKcal: b?.budgetKcal,
-    targets: n.view.targets,
+    targets: view.targets,
     scaledTargets: scaled?.scaled,
   });
-  const pending = n.operations.some((op) => op.date === date && op.domain === 'food_logs');
   const shares = total ? macroShares(total) : { protein: 0, carbs: 0, fat: 0 };
   const colors = [theme.macros.protein, theme.macros.carbs, theme.macros.fat];
   const fraction = total && goal && goal > 0 ? Math.min(1, total.calories / goal) : 0;
@@ -138,7 +139,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
         </Stack>
       </Stack>
       <AppText variant="caption" tone="muted">
-        {n.view.loggingComplete
+        {view.loggingComplete
           ? 'All meals recorded or skipped.'
           : 'Recorded intake so far · unrecorded meals are excluded.'}
       </AppText>
@@ -153,7 +154,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
               style={pending ? undefined : { color: bandColor(zone.color, theme.status), fontWeight: '600' }}
             >
               {pending ? 'Budget awaiting upload' : zone.label}
-              {date === n.today ? ' so far' : ''}
+              {date === today ? ' so far' : ''}
             </AppText>
             <IconButton
               icon="info"

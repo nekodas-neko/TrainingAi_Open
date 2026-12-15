@@ -708,6 +708,12 @@ export class NutritionStore {
   };
   getSnapshot = () => this.current;
   private publish(patch: Partial<NutritionState>) {
+    // A patch that sets every field to what it already is (an `error: null` over a null) is not
+    // a change: no new snapshot, and no reader is woken to find the same data.
+    const keys = Object.keys(patch) as (keyof NutritionState)[];
+    if (keys.every((key) => Object.is(patch[key], this.current[key]))) {
+      return;
+    }
     this.current = { ...this.current, ...patch };
     this.listeners.forEach((fn) => fn());
   }

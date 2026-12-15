@@ -6,7 +6,7 @@ import { energySpec } from "../../health/data/models";
 import { useWorkoutResource } from "../../workouts/data/WorkoutDataProvider";
 import { batteryColor, dayTotalFigures } from "../data/display";
 import { BatteryDrained } from "./BatteryDrained";
-import { useNutrition } from "../data/NutritionProvider";
+import { useNutritionView } from "../data/NutritionProvider";
 import { useRecordedIntake } from "../data/useRecordedIntake";
 
 /**
@@ -23,13 +23,13 @@ export function DayTotals({
   date: string;
   battery: { current: number; label: string; drained: number } | null;
 }) {
-  const n = useNutrition(date);
+  const view = useNutritionView(date);
   const { theme } = useTheme();
   const energy = useWorkoutResource(energySpec(date));
-  const totals = n.view.totals;
+  const totals = view.totals;
   const data = energy.data?.date === date ? energy.data : null;
   const resolved = useRecordedIntake(date, data?.balance);
-  const targets = data?.macroTargets?.scaled ?? n.view.targets;
+  const targets = data?.macroTargets?.scaled ?? view.targets;
   if (!totals) {
     return <AppText tone="muted">Food records are unavailable.</AppText>;
   }

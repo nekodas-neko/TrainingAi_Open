@@ -196,6 +196,23 @@ export function useNutritionView(date?: string) {
   const get = () => store?.view(day) ?? emptyView;
   return useSyncExternalStore(store?.subscribe ?? noop, get, () => emptyView);
 }
+/**
+ * The store handle, the local "today" and the timezone, with no subscription: a component that
+ * only calls store methods or formats a time is not rendered by a publish.
+ */
+export function useNutritionBase() {
+  const context = useContext(Context);
+  if (!context) {
+    throw new Error('Nutrition provider missing.');
+  }
+  return { store: context.store, today: context.today, timezone: context.timezone };
+}
+/** Whether a food log for `date` is still waiting to upload. Renders only when that flips. */
+export function useFoodLogPending(date: string) {
+  return useNutritionSelector((state) =>
+    state.operations.some((op) => op.date === date && op.domain === 'food_logs'),
+  );
+}
 /** The food-search region, without the store snapshot (a publish does not render the reader). */
 export function useNutritionRegion() {
   const context = useContext(Context);
