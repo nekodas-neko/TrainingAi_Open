@@ -156,11 +156,11 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
                     direction="row"
                     justify="space-between"
                     accessible
-                    accessibilityLabel={maxLabel(STRENGTH_STANDARDS[lift].label, latest.bests[lift], latest.bestDays[lift])}
+                    accessibilityLabel={maxLabel(STRENGTH_STANDARDS[lift].label, latest.bests[lift], latest.bestDays[lift], latest.day)}
                   >
                     <AppText variant="label">{STRENGTH_STANDARDS[lift].label}</AppText>
                     <AppText variant="caption" style={{ fontVariant: ['tabular-nums'] }}>
-                      {maxText(latest.bests[lift], latest.bestDays[lift])}
+                      {maxText(latest.bests[lift], latest.bestDays[lift], latest.day)}
                     </AppText>
                   </Stack>
                 ))}

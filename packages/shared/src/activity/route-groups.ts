@@ -83,8 +83,11 @@ export function groupRouteRepeats(runs: readonly RouteRunInput[]): RouteGrouping
     }
     usable.push({ key: run.key, date: run.date, ends, km, index })
   })
-  // Oldest first, so the group's anchor is its first run, whatever order the list came in.
-  usable.sort((a, b) => (a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1))
+  // Oldest first, so the group's anchor is its first run, whatever order the list came in. Runs on one
+  // date go by key, so the same history always groups the same way however the list was sorted.
+  usable.sort((a, b) =>
+    a.date !== b.date ? (a.date < b.date ? -1 : 1) : a.key !== b.key ? (a.key < b.key ? -1 : 1) : a.index - b.index,
+  )
   const clusters: (typeof usable)[] = []
   for (const run of usable) {
     const home = clusters.find((cluster) => sameRoute(cluster[0], run))
@@ -93,8 +96,12 @@ export function groupRouteRepeats(runs: readonly RouteRunInput[]): RouteGrouping
   }
   const groups = clusters
     .filter((cluster) => cluster.length >= 2)
-    .map((cluster) => ({ keys: cluster.map((r) => r.key), distanceKm: cluster[0].km }))
+    .map((cluster) => ({
+      group: { keys: cluster.map((r) => r.key), distanceKm: cluster[0].km },
+      last: cluster[cluster.length - 1].date,
+    }))
     // The biggest group first, then the one most recently run in.
-    .sort((a, b) => b.keys.length - a.keys.length)
+    .sort((a, b) => b.group.keys.length - a.group.keys.length || (a.last === b.last ? 0 : a.last > b.last ? -1 : 1))
+    .map((x) => x.group)
   return { groups, leftOut, alone: clusters.filter((c) => c.length === 1).length }
 }

@@ -115,12 +115,16 @@ export function bigThreeSeries(
   return out;
 }
 
+/** The day a max was set: "12 Mar", with its year when that is not the card's year ("12 Mar 2025"). */
+const setOn = (day: string, asOf: string) =>
+  day.slice(0, 4) === asOf.slice(0, 4) ? formatDateDisplay(day, 'short') : `${formatDateDisplay(day, 'short')} ${day.slice(0, 4)}`;
+
 /** A max with the day it was set, as it shows: "150 kg est., 12 Mar". */
-export const maxText = (kg: number, day: string) => `${formatKg(kg, { trim: true })} est., ${formatDateDisplay(day, 'short')}`;
+export const maxText = (kg: number, day: string, asOf: string) => `${formatKg(kg, { trim: true })} est., ${setOn(day, asOf)}`;
 
 /** The same, as TalkBack reads it. */
-export const maxLabel = (liftLabel: string, kg: number, day: string) =>
-  `${liftLabel}, best estimated one-rep max ${formatKg(kg, { trim: true })}, set on ${formatDateDisplay(day, 'short')}`;
+export const maxLabel = (liftLabel: string, kg: number, day: string, asOf: string) =>
+  `${liftLabel}, best estimated one-rep max ${formatKg(kg, { trim: true })}, set on ${setOn(day, asOf)}`;
 
 export const dotsText = (dots: number) => formatCount(dots, { decimals: 1 });
 

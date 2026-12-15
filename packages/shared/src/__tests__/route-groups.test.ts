@@ -87,4 +87,27 @@ describe('groupRouteRepeats', () => {
     ])
     expect(r.groups[0].keys).toEqual(['early', 'late'])
   })
+
+  it('groups runs on one date the same way whatever order the list came in', () => {
+    // b is 80 m from a and from c; a and c are 160 m apart, so the anchor decides the group.
+    const runs = [
+      run('a', '2026-11-01', 5.0, route([0, 0], [5000, 0])),
+      run('b', '2026-11-01', 5.0, route([80, 0], [5080, 0])),
+      run('c', '2026-11-01', 5.0, route([160, 0], [5160, 0])),
+    ]
+    const orders = [[0, 1, 2], [1, 0, 2], [2, 1, 0], [2, 0, 1]].map((o) => groupRouteRepeats(o.map((i) => runs[i])).groups)
+    for (const groups of orders) expect(groups).toEqual(orders[0])
+  })
+
+  it('puts the biggest group first, then the one run in most recently', () => {
+    const there = route([0, 0], [5000, 0])
+    const elsewhere = route([0, 3000], [5000, 3000])
+    const r = groupRouteRepeats([
+      run('a1', '2026-11-01', 5.0, there),
+      run('a2', '2026-11-05', 5.0, there),
+      run('b1', '2026-11-02', 5.0, elsewhere),
+      run('b2', '2026-11-20', 5.0, elsewhere),
+    ])
+    expect(r.groups.map((g) => g.keys[0])).toEqual(['b1', 'a1'])
+  })
 })
