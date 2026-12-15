@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { TRIALS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
+import { TRIALS, TRIALS_GLOSS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
 import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useListScroller } from '../components/useListScroller';
@@ -93,6 +93,7 @@ export function TrialsScreen({
           <Stack gap="lg">
             <AppText tone="muted">{TRIALS_INTRO}</AppText>
             <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
+            <AppText variant="caption" tone="muted">{TRIALS_GLOSS}</AppText>
           </Stack>
         }
         ListEmptyComponent={
