@@ -50,6 +50,7 @@ import {
   pauseWorkout,
   journalUnreadable,
   mergeKeptJournal,
+  withRemoved,
   openJournal,
   rereadSetAside,
   resumeWorkout,
@@ -1394,6 +1395,7 @@ export class WorkoutJournalStore {
       return {
         ...data,
         workouts: data.workouts.filter((workout) => workout.id !== workoutId),
+        removed: workout ? withRemoved(data.removed, [workoutId], this.now()) : data.removed,
       };
     });
 
