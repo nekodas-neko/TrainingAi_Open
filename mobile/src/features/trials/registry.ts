@@ -330,6 +330,12 @@ export const TRIALS = [
     screen: 'more-trial-weekly-targets',
   },
   {
+    id: 'day-notes',
+    name: 'Notes and tags on days',
+    sentence: 'Add a short note and tags to a day or a lifting session, and see how tagged days differ from the rest.',
+    screen: 'more-trial-day-notes',
+  },
+  {
     id: 'meals-around-training',
     name: 'Meals around training',
     sentence: 'Median minutes from your last food to a session and from it to your next food, over 30 days.',
