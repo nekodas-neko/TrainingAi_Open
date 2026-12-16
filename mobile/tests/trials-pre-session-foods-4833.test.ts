@@ -139,6 +139,7 @@ test('the Trial is in the hub, opens its own screen and owns no saved view', () 
 test('the words: a portion under 10 g keeps its decimal, a whole one does not; the notes name each count', () => {
   const line = foodLine({ name: 'Test oats', brand: null, workouts: 1, minutesBefore: 125, proteinG: 4.5, carbsG: 30 }, 1, 0);
   assert.deepEqual(line.lines, ['Eaten before 1 of 1 workout', 'About 125 min before the start', '30 g carbohydrate · 4.5 g protein']);
+  assert.equal(foodLine({ name: 'Test oats', brand: null, workouts: 2, minutesBefore: 125, proteinG: 4.5, carbsG: 30 }, 5, 0).lines[0], 'Eaten before 2 of 5 workouts');
   assert.equal(preSessionTitle('Upper B', 3), 'Before Upper B (last 3)');
   assert.deepEqual(preSessionNotes({ workouts: 5, withFood: 5, nothing: 0, unknown: 0, backfilledLogs: 0, foods: [] }), []);
 });

@@ -50,9 +50,8 @@ export type FoodLine = { key: string; name: string; lines: string[]; label: stri
 
 /** One food as it shows and as TalkBack reads it: how often, how long before, and the protein and carbohydrate eaten. */
 export function foodLine(food: PreSessionFood, total: number, index: number): FoodLine {
-  const often = `${food.workouts} of ${total}`;
   const lines = [
-    `Eaten before ${often} ${total === 1 ? 'workout' : 'workouts'}`,
+    `Eaten before ${food.workouts} of ${workoutsOf(total)}`,
     `About ${formatCount(food.minutesBefore)} min before the start`,
     `${grams(food.carbsG)} carbohydrate · ${grams(food.proteinG)} protein`,
   ];
