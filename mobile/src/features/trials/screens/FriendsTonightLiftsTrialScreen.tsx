@@ -1,0 +1,153 @@
+import { useEffect, useState } from 'react';
+import { todayInTz } from '@trainingai/shared/date-utils';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { friendsSpec } from '../../social/data/models';
+import { librarySpec, recordsSpec } from '../../workouts/data/models';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
+import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { TrialOff } from '../components/TrialOff';
+import { acceptedFriends, friendLiftsSpec } from '../data/friend-compare';
+import {
+  NO_FIGURES_LINE,
+  NO_FRIENDS_LINE,
+  NO_SESSION_LINE,
+  TONIGHT_NOTE,
+  tonightLine,
+  tonightRows,
+  tonightSessionSpec,
+  type FriendFigures,
+} from '../data/tonight-lifts';
+import { trialView, type TrialGate } from '../data/trial-state';
+import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
+
+type Friend = ReturnType<typeof acceptedFriends>[number];
+type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
+
+/**
+ * One friend's lifts read. It tells the screen when it has an answer (or has failed) so the next friend is read
+ * after it, one at a time as Lift compare does; a failed read shows its own Retry and never an empty list, and
+ * the others stay shown. The answer is held in memory only.
+ */
+function FriendReader({ friend, gate, report }: { friend: Friend; gate: TrialGate; report: (id: string, outcome: Outcome | null) => void }) {
+  const lifts = useTrialResource(friendLiftsSpec(friend.id), gate);
+  const failed = lifts.notFound || lifts.error !== null;
+  const answer = failed ? null : (lifts.data?.lifts ?? null);
+  useEffect(() => {
+    report(friend.id, failed ? 'failed' : answer ? { lifts: answer } : null);
+    // `report` is stable; the outcome is what changes.
+  }, [failed, answer, friend.id, report]);
+  if (!failed) return null;
+  return (
+    <Stack gap="xs" accessible={false}>
+      <AppText tone="danger" accessibilityRole="alert">{`Couldn’t load ${friend.name}’s lifts. Check your connection and try again.`}</AppText>
+      <AppButton title={`Retry ${friend.name}`} variant="surface" onPress={lifts.refresh} />
+    </Stack>
+  );
+}
+
+/**
+ * Trial: for the next planned session, your best estimated one-rep max and each accepted friend's on the same
+ * exercise, matched on the library id only. Read only; nothing is sent. Switching off or changing account
+ * leaves nothing of a friend's: the figures are held in this screen's memory.
+ */
+export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void }) {
+  const { theme } = useTheme();
+  const { timezone } = useWorkoutContext();
+  const today = todayInTz(timezone);
+  const gate = useTrialGate('friends-tonight-lifts', today);
+  const session = useTrialResource(tonightSessionSpec, gate);
+  const records = useTrialResource(recordsSpec, gate);
+  const library = useTrialResource(librarySpec, gate);
+  const friends = useTrialResource(friendsSpec, gate);
+  const unitOfLift = useWeightUnitsByName();
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome | null>>({});
+  const [report] = useState(() => (id: string, outcome: Outcome | null) =>
+    setOutcomes((held) => {
+      const before = held[id] ?? null;
+      const same = before === outcome || (!!before && !!outcome && before !== 'failed' && outcome !== 'failed' && before.lifts === outcome.lifts);
+      return same ? held : { ...held, [id]: outcome };
+    }),
+  );
+  const accepted = acceptedFriends(friends.data?.friendships);
+  const planned = session.data?.session?.exercises?.map((exercise) => exercise.exerciseName) ?? [];
+  const failedOwn = session.error !== null || records.error !== null || library.error !== null || friends.error !== null;
+  const haveOwn = !!session.data && !!records.data && !!library.data && !!friends.data;
+  const shown = trialView({
+    gate,
+    hasData: haveOwn,
+    loading: !haveOwn && !failedOwn,
+    empty: haveOwn && planned.length === 0,
+  });
+  // Friends are read in order: the next is mounted once the one before has an answer or has failed.
+  const firstOpen = accepted.findIndex((friend) => !outcomes[friend.id]);
+  const mounted = firstOpen === -1 ? accepted : accepted.slice(0, firstOpen + 1);
+  const figures: FriendFigures[] = accepted.flatMap((friend) => {
+    const outcome = outcomes[friend.id];
+    return outcome && outcome !== 'failed' ? [{ friendId: friend.id, name: friend.name, lifts: outcome.lifts }] : [];
+  });
+  const rows = haveOwn ? tonightRows(planned, library.data!.exercises, records.data!.records, figures) : [];
+  const refresh = () => {
+    session.refresh();
+    records.refresh();
+    library.refresh();
+    friends.refresh();
+  };
+  return (
+    <PageLayout
+      title="Friends’ numbers for tonight’s lifts"
+      subtitle="Trial · friends"
+      onBack={onBack}
+      actions={gate === 'on' ? <StatusIndicator label="Tonight’s lifts" busy={session.loading} error={haveOwn ? session.error : null} onRetry={refresh} /> : undefined}
+    >
+      <TabPanel refreshing={session.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
+        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
+          {shown === 'off' ? (
+            <TrialOff />
+          ) : shown === 'loading' ? (
+            <Card>
+              <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+            </Card>
+          ) : shown === 'failed' ? (
+            <StateCard error title="Couldn’t load tonight’s session" message="Check your connection and try again." action="Retry" loading={session.refreshing} onAction={refresh} />
+          ) : shown === 'empty' ? (
+            <StateCard title="Nothing planned" message={NO_SESSION_LINE} />
+          ) : (
+            <>
+              {mounted.map((friend) => (
+                <FriendReader key={friend.id} friend={friend} gate={gate} report={report} />
+              ))}
+              {accepted.length === 0 ? <AppText tone="muted">{NO_FRIENDS_LINE}</AppText> : null}
+              {rows.length === 0 ? (
+                <StateCard title="No figures yet" message={NO_FIGURES_LINE} />
+              ) : (
+                <Card padded={false}>
+                  {rows.map((row, index) => {
+                    const line = tonightLine(row, unitOfLift(row.exercise));
+                    return (
+                      <Stack
+                        key={row.exercise}
+                        accessible
+                        accessibilityLabel={line}
+                        style={{
+                          padding: theme.spacing.md,
+                          minHeight: theme.sizes.touchTarget,
+                          borderBottomWidth: index === rows.length - 1 ? 0 : 1,
+                          borderBottomColor: theme.colors.border,
+                        }}
+                      >
+                        <AppText style={{ fontVariant: ['tabular-nums'] }}>{line}</AppText>
+                      </Stack>
+                    );
+                  })}
+                </Card>
+              )}
+              <AppText variant="caption" tone="muted">{TONIGHT_NOTE}</AppText>
+            </>
+          )}
+        </Stack>
+      </TabPanel>
+    </PageLayout>
+  );
+}

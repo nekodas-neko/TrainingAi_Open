@@ -92,4 +92,5 @@ export type MoreDetail =
   | 'more-trial-friends-milestones'
   | 'more-trial-program-follow'
   | 'more-trial-challenge-sizer'
-  | 'more-trial-programs-sent';
+  | 'more-trial-programs-sent'
+  | 'more-trial-friends-tonight-lifts';
