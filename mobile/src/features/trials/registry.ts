@@ -371,6 +371,12 @@ export const TRIALS = [
     sentence: 'Your automatic program’s next 8 weeks of phases at your real pace, and when its deload starts.',
     screen: 'more-trial-deload-preview',
   },
+  {
+    id: 'food-gap',
+    name: 'Foods for the gap',
+    sentence: 'The protein still to go today, and the foods you log whose usual portion comes closest to it.',
+    screen: 'more-trial-food-gap',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

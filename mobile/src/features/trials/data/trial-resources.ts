@@ -156,6 +156,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'bedtime-plan': () => [],
   // The programs and phase sets are the app's own; the lifting sessions are held in memory only. Nothing is typed or saved.
   'deload-preview': () => [],
+  // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
+  'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

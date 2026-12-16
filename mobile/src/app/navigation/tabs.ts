@@ -73,6 +73,7 @@ export type MoreDetail =
   | 'more-trial-pace-planner'
   | 'more-trial-bedtime'
   | 'more-trial-deload-preview'
+  | 'more-trial-food-gap'
   | 'more-trial-best-efforts'
   | 'more-trial-recomp-lens'
   | 'more-trial-together-days'
