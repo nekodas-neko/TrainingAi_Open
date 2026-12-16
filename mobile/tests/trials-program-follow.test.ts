@@ -75,10 +75,10 @@ const activeProgram = (over: Record<string, unknown> = {}) => [{ id: 'p1', userI
 test('weeks since it was made active, each against the schedule, with a total over the weeks that are over', () => {
   const sessions = [done('2026-11-30'), done('2026-12-02'), done('2026-12-07'), done('2026-12-08'), done('2026-12-10'), done('2026-12-14')];
   const [row] = followRows([assignment(1, { assignedAt: '2026-11-28T02:00:00.000Z' })], activeProgram(), 'me', TZ, TODAY, undefined, sessions);
-  assert.equal(row.summary, '5 of 6 scheduled sessions done');
+  assert.equal(row.summary, '5 of 6 scheduled sessions done since your first session');
   assert.deepEqual(row.weeks.map((w) => w.text), ['Week of 30 Nov: 2 of 3', 'Week of 7 Dec: 3 of 3', 'Week of 14 Dec: 1 of 3 so far']);
   assert.equal(row.weeks[2].current, true);
-  assert.match(row.spoken, /5 of 6 scheduled sessions done\./);
+  assert.match(row.spoken, /5 of 6 scheduled sessions done since your first session\./);
 });
 
 test('the first week counts only the days from the day it was made active', () => {
@@ -124,9 +124,27 @@ test('the phone’s own program id is matched when it names the program differen
   assert.equal(row.weeks[0].done, 1);
 });
 
-test('a start earlier than the 120 days read is counted from the start of what was read', () => {
-  const [row] = followRows([assignment(1, { assignedAt: '2026-01-02T02:00:00.000Z', isActive: true })], activeProgram({ startedAt: null }), 'me', TZ, TODAY, undefined, []);
-  assert.equal(row.weeks[0].weekStart, '2026-08-17');
+test('a program sent before the 120 days read counts from its first session inside them', () => {
+  const sessions = [done('2026-08-01'), done('2026-09-02'), done('2026-09-04')];
+  const [row] = followRows([assignment(1, { assignedAt: '2026-01-02T02:00:00.000Z', isActive: true })], activeProgram({ startedAt: null }), 'me', TZ, TODAY, undefined, sessions);
+  // 1 Aug is outside the window read, so the first session counted is 2 Sep (week of 31 Aug).
+  assert.ok(row.summary?.startsWith('2 of '));
+  assert.equal(row.weeks.length, 6, 'the latest six weeks are listed');
+  assert.equal(row.weeks.at(-1)!.current, true);
+});
+
+test('sent weeks before the person began it: counting starts at their first session, not the send day (#4815)', () => {
+  // Sent on 2 Nov, nothing recorded about the day it was switched on, first session on 23 Nov.
+  const sessions = [done('2026-11-23'), done('2026-11-25'), done('2026-11-27'), done('2026-11-30')];
+  const [row] = followRows([assignment(1, { assignedAt: '2026-11-02T02:00:00.000Z', isActive: true })], activeProgram({ startedAt: null }), 'me', TZ, TODAY, undefined, sessions);
+  assert.equal(row.weeks[0].weekStart, '2026-11-23', 'the three weeks before it began are not counted as missed');
+  assert.match(row.summary ?? '', /^4 of \d+ scheduled sessions done since your first session$/);
+});
+
+test('an active program with no session yet says so, with no weeks (#4815)', () => {
+  const [row] = followRows([assignment(1, { assignedAt: '2026-12-01T02:00:00.000Z', isActive: true })], activeProgram({ startedAt: null }), 'me', TZ, TODAY, undefined, []);
+  assert.equal(row.summary, 'No sessions finished against it yet');
+  assert.deepEqual(row.weeks, []);
 });
 
 test('the read is your own finished sessions, held in memory only', () => {

@@ -125,6 +125,25 @@ export function followWeeks(
   return { weeks, done: totalDone, scheduled: schedule && counted.length > 0 ? totalScheduled : null };
 }
 
+/** How many week lines a program shows: the latest ones, the week in progress included. */
+export const WEEKS_SHOWN = 6;
+
+/** The first local day a session was finished against the program, on or after `floor`, or null. */
+export function firstSessionDay(
+  sessions: readonly FinishedSession[],
+  programIds: ReadonlySet<string>,
+  floor: string,
+  today: string,
+): string | null {
+  let first: string | null = null;
+  for (const s of sessions) {
+    const day = dayOf(s.date);
+    if (!day || day < floor || day > today || !programIds.has(s.programId)) continue;
+    if (first === null || day < first) first = day;
+  }
+  return first;
+}
+
 /** The rows, newest sent first. A programme is on when the server says so or the phone's own copy does. */
 export function followRows(
   assignments: readonly ReceivedAssignment[],
@@ -149,17 +168,23 @@ export function followRows(
       let summary: string | null = null;
       // A program never made active shows arrival only; so does one whose sessions have not been read.
       if (active && sessions && copy) {
-        const startedOn = dayOf(copy.startedAt);
-        let since = startedOn && startedOn > sentDay ? startedOn : sentDay;
-        if (since < windowStart) since = windowStart;
-        if (since > today) since = today;
         const ids = new Set([assignment.programId, resolve ? resolve(assignment.programId) : assignment.programId, copy.id ?? '']);
-        const counted = followWeeks(sessions, ids, copy.schedule, since, today);
-        weeks = counted.weeks;
-        summary =
-          counted.scheduled === null
-            ? null
-            : `${counted.done} of ${plural(counted.scheduled, 'scheduled session', 'scheduled sessions')} done`;
+        // Nothing records the day a program was switched on (#4815: `startedAt` is a phase setting, not an
+        // activation date), so counting starts at the first session finished against it, never before it
+        // arrived or the read's window.
+        const floor = sentDay > windowStart ? sentDay : windowStart;
+        const first = firstSessionDay(sessions, ids, floor, today);
+        if (first === null) {
+          summary = 'No sessions finished against it yet';
+        } else {
+          const counted = followWeeks(sessions, ids, copy.schedule, first, today);
+          // The total covers every week; the list shows the latest few, so a long program stays readable.
+          weeks = counted.weeks.slice(-WEEKS_SHOWN);
+          summary =
+            counted.scheduled === null
+              ? null
+              : `${counted.done} of ${plural(counted.scheduled, 'scheduled session', 'scheduled sessions')} done since your first session`;
+        }
       }
       const spoken = [`${title}.`, line, summary ? `${summary}.` : null, ...weeks.map((w) => `${w.text}.`)].filter(Boolean).join(' ');
       return { key: assignment.assignmentId, title, line, summary, weeks, spoken, active };
@@ -168,4 +193,4 @@ export function followRows(
 
 /** Said under the list, so nobody reads a missing count as zero sessions done. */
 export const FOLLOW_NOTE =
-  'Sessions are counted per week from the day a program was made active, against its own schedule; the week in progress is not in the total. A program that is not active shows arrival only. Only you see this.';
+  'Sessions are counted per week from your first session of a program, against its own schedule; the week in progress is not in the total, and the latest six weeks are listed. A session counts on the day it finished. A program that is not active shows arrival only. Only you see this.';
