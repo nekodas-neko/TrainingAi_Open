@@ -100,4 +100,5 @@ export type MoreDetail =
   | 'more-trial-program-sheet'
   | 'more-trial-whats-new'
   | 'more-trial-since-you-looked'
+  | 'more-trial-team-week-catch-up'
   | 'more-trial-friends-tonight-lifts';
