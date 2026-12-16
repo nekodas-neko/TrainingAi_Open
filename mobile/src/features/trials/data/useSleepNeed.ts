@@ -4,6 +4,7 @@ import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { emptyNeed, readNeed, saveNeed, setPaused, type SleepNeedState } from './sleep-debt';
 import { trialsAccountKey } from './trial-state';
+import { loadStored, mayWriteStored } from './stored-read';
 
 // The last state read or saved per account in this run, so a repeat visit never waits on storage.
 const held = new Map<string, SleepNeedState>();
@@ -24,34 +25,52 @@ export function useSleepNeed(today: string) {
   );
   const [read, setRead] = useState<{ key: string | null; state: SleepNeedState } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readNeed(scoped).then((state) => {
+      void loadStored(scoped, readNeed).then((result) => {
         if (!live) return;
-        if (accountKey) held.set(accountKey, state);
-        setRead({ key: accountKey, state });
+        if (!result.ok) {
+          setReadFailed(accountKey ?? '');
+          return;
+        }
+        setReadFailed(null);
+        if (accountKey) held.set(accountKey, result.value);
+        setRead({ key: accountKey, state: result.value });
       });
     }
     return () => {
       live = false;
     };
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, attempt]);
   const heldState = accountKey ? held.get(accountKey) : undefined;
   const current = read && read.key === accountKey ? read.state : (heldState ?? null);
   const change = useCallback(
     (next: SleepNeedState) => {
       if (!scoped) return;
+      // Nothing is written until a read has succeeded: an unread key may hold the need the person typed.
+      if (!mayWriteStored(read && read.key === accountKey ? read.state : accountKey ? held.get(accountKey) : null)) {
+        setRefused(true);
+        return;
+      }
+      setRefused(false);
       if (accountKey) held.set(accountKey, next);
       setRead({ key: accountKey, state: next });
       setSaveFailed(false);
       void saveNeed(scoped, next).catch(() => setSaveFailed(true));
     },
-    [scoped, accountKey],
+    [scoped, accountKey, read],
   );
   const state = current ?? emptyNeed();
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return {
     loaded: !!current,
+    failed: !current && readFailed === (accountKey ?? ''),
+    retry,
+    refused,
     state,
     saveFailed,
     setNeed: (needMinutes: number | null) => change({ ...state, needMinutes }),

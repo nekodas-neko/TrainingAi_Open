@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, SwitchRow, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -104,6 +105,8 @@ export function ChecklistTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

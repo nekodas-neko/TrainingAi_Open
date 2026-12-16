@@ -52,12 +52,9 @@ export function parseWeeklyTargets(raw: string | null): WeeklyTargets {
   return result.success ? result.data : emptyWeeklyTargets();
 }
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readWeeklyTargets(storage: ScopedStorage): Promise<WeeklyTargets> {
-  try {
-    return parseWeeklyTargets(await storage.get(WEEKLY_TARGETS_KEY));
-  } catch {
-    return emptyWeeklyTargets();
-  }
+  return parseWeeklyTargets(await storage.get(WEEKLY_TARGETS_KEY));
 }
 export const saveWeeklyTargets = (storage: ScopedStorage, value: WeeklyTargets) =>
   storage.set(WEEKLY_TARGETS_KEY, JSON.stringify(value));

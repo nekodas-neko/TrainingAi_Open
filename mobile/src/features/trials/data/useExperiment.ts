@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
+import { loadStored } from './stored-read';
 import {
   endExperiment,
   heldExperiment,
@@ -33,27 +34,41 @@ export function useExperiment() {
     },
     [accountKey],
   );
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    if (scoped) void readExperiment(scoped).then((value) => live && set(value));
+    if (scoped) {
+      void loadStored(scoped, readExperiment).then((result) => {
+        if (!live) return;
+        if (!result.ok) {
+          setReadFailed(accountKey ?? '');
+          return;
+        }
+        setReadFailed(null);
+        set(result.value);
+      });
+    }
     return () => {
       live = false;
     };
-  }, [scoped, set]);
+  }, [scoped, set, accountKey, attempt]);
   const start = useCallback(
     (value: Experiment) => {
-      if (!scoped) return;
+      // Not read yet (or unreadable): a running experiment may be stored, and starting would replace it.
+      if (!scoped || experiment === undefined) return;
       setSaveFailed(false);
       set(value);
       void startExperiment(scoped, value).catch(() => setSaveFailed(true));
     },
-    [scoped, set],
+    [scoped, set, experiment],
   );
   const end = useCallback(() => {
-    if (!scoped) return;
+    if (!scoped || experiment === undefined) return;
     setSaveFailed(false);
     set(null);
     void endExperiment(scoped).catch(() => setSaveFailed(true));
-  }, [scoped, set]);
-  return { experiment, saveFailed, start, end };
+  }, [scoped, set, experiment]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { experiment, readFailed: experiment === undefined && readFailed === (accountKey ?? ''), retry, saveFailed, start, end };
 }

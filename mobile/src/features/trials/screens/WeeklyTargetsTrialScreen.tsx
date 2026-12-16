@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, ChipPicker, PageLayout, ProgressBar, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField, TimeField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -182,6 +183,8 @@ export function WeeklyTargetsTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

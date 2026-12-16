@@ -3,6 +3,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
+import { loadStored, mayWriteStored } from './stored-read';
 import { registerAccountCache } from '../../../core/account-caches';
 
 // The last value read or saved per account and key in this run, so a repeat visit never waits on storage.
@@ -31,13 +32,22 @@ export function useTrialStored<T>(
   );
   const [state, setState] = useState<{ key: string | null; value: T } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  // The read that last failed, for this account and key. A later good read clears it; Retry asks again.
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void read(scoped).then((value) => {
+      void loadStored(scoped, read).then((result) => {
         if (!live) return;
-        if (accountKey) held.set(heldStoredKey(accountKey, storageKey), value);
-        setState({ key: accountKey, value });
+        if (!result.ok) {
+          setReadFailed(heldStoredKey(accountKey ?? '', storageKey));
+          return;
+        }
+        setReadFailed(null);
+        if (accountKey) held.set(heldStoredKey(accountKey, storageKey), result.value);
+        setState({ key: accountKey, value: result.value });
       });
     }
     return () => {
@@ -45,19 +55,28 @@ export function useTrialStored<T>(
     };
     // `read` is a module-level function of the caller: it never changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoped, accountKey, storageKey]);
+  }, [scoped, accountKey, storageKey, attempt]);
   const heldValue = accountKey ? (held.get(heldStoredKey(accountKey, storageKey)) as T | undefined) : undefined;
   const current = state && state.key === accountKey ? state.value : (heldValue ?? null);
   const change = useCallback(
     (next: T) => {
       if (!scoped) return;
+      // Nothing is written until a read has succeeded: an unread key may hold what the person typed.
+      const known = state && state.key === accountKey ? state.value : accountKey ? held.get(heldStoredKey(accountKey, storageKey)) : undefined;
+      if (!mayWriteStored(known)) {
+        setRefused(true);
+        return;
+      }
+      setRefused(false);
       if (accountKey) held.set(heldStoredKey(accountKey, storageKey), next);
       setState({ key: accountKey, value: next });
       setSaveFailed(false);
       void save(scoped, next).catch(() => setSaveFailed(true));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scoped, accountKey, storageKey],
+    [scoped, accountKey, storageKey, state],
   );
-  return { loaded: !!current, value: current ?? empty(), saveFailed, change };
+  const failed = !current && readFailed === heldStoredKey(accountKey ?? '', storageKey);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { loaded: !!current, failed, retry, refused, value: current ?? empty(), saveFailed, change };
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { kgToLbs } from '@trainingai/shared/workout/units';
 import {
@@ -138,6 +139,8 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {gate !== 'on' ? (
             gate === 'off' ? <TrialOff /> : <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : !stored.loaded ? (
             <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
           ) : (

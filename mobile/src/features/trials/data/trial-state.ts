@@ -56,11 +56,20 @@ export function parseTrialState(raw: string | null): TrialState {
   return state;
 }
 
+/**
+ * A storage failure throws (#4824): it is not "every Trial is off". A write that read the switches as all
+ * off would store that over the real ones, so `updateTrial` stops here when the read fails.
+ */
 export async function readTrialState(storage: ScopedStorage): Promise<TrialState> {
+  return parseTrialState(await storage.get(TRIALS_KEY));
+}
+
+/** `readTrialState`, with a failure as null instead of a throw. */
+export async function readTrialStateOrNull(storage: ScopedStorage): Promise<TrialState | null> {
   try {
-    return parseTrialState(await storage.get(TRIALS_KEY));
+    return await readTrialState(storage);
   } catch {
-    return defaultTrialState();
+    return null;
   }
 }
 
@@ -92,17 +101,18 @@ export function updateTrial(
 
 /**
  * Like `updateTrial`, but a write that fails hands back what is really on the phone, so a screen that
- * showed the change at once can put its shown state back instead of looking saved.
+ * showed the change at once can put its shown state back instead of looking saved. When the phone cannot
+ * be read either, `state` is null and the screen keeps the switches it last read.
  */
 export async function updateTrialOrRestore(
   storage: ScopedStorage,
   id: TrialId,
   patch: Partial<TrialRecord>,
-): Promise<{ ok: boolean; state: TrialState }> {
+): Promise<{ ok: true; state: TrialState } | { ok: false; state: TrialState | null }> {
   try {
     return { ok: true, state: await updateTrial(storage, id, patch) };
   } catch {
-    return { ok: false, state: await readTrialState(storage) };
+    return { ok: false, state: await readTrialStateOrNull(storage) };
   }
 }
 
@@ -239,7 +249,7 @@ export async function writeTrialChange(
   accountKey: string | null,
   id: TrialId,
   patch: Partial<TrialRecord>,
-  onSettled: (saved: { ok: boolean; state: TrialState }) => void,
+  onSettled: (saved: { ok: boolean; state: TrialState | null }) => void,
 ): Promise<boolean> {
   const n = tracker.begin(accountKey, id);
   const saved = await updateTrialOrRestore(storage, id, patch);

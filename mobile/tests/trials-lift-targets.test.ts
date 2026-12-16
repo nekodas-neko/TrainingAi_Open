@@ -112,7 +112,7 @@ test('targets are kept per account, and switching the Trial off keeps them while
   assert.deepEqual(TRIAL_VIEWS['lift-targets'](), []);
   assert.deepEqual(await readTargets(one), { squat: { kind: 'weight', kg: 150 } }, 'still there after the Trial is switched off');
   const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
-  assert.deepEqual([...hook.matchAll(/\.remove\(([A-Z_]+)\)/g)].map((m) => m[1]), ['SLEEP_NEED_KEY'], 'the switch removes nothing but the sleep target');
+  assert.deepEqual([...hook.matchAll(/\.remove\(([A-Z_]+)\)/g)].map((m) => m[1]), [], 'the switch removes nothing the person typed (#4824)');
   assert.ok(LIFT_TARGETS_KEY.startsWith('trials.'));
 });
 

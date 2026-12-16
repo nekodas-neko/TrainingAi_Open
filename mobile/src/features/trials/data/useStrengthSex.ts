@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { loadStored } from './stored-read';
 import type { StandardsSex } from '@trainingai/shared/health/strength-standards';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
@@ -19,19 +20,26 @@ export function useStrengthSex() {
     [storage, connection],
   );
   const [read, setRead] = useState<{ key: string | null; sex: StandardsSex | null } | null>(null);
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readSexAnswer(scoped).then((sex) => {
+      void loadStored(scoped, readSexAnswer).then((result) => {
         if (!live) return;
-        holdSexAnswer(accountKey, sex);
-        setRead({ key: accountKey, sex });
+        if (!result.ok) {
+          setReadFailed(accountKey ?? '');
+          return;
+        }
+        setReadFailed(null);
+        holdSexAnswer(accountKey, result.value);
+        setRead({ key: accountKey, sex: result.value });
       });
     }
     return () => {
       live = false;
     };
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, attempt]);
   const answer = useCallback(
     (sex: StandardsSex) => {
       if (!scoped) return;
@@ -50,5 +58,6 @@ export function useStrengthSex() {
   }, [scoped, accountKey]);
   const held = heldSexAnswer(accountKey);
   const current = read && read.key === accountKey ? read : held !== undefined ? { key: accountKey, sex: held } : null;
-  return { loaded: !!current, sex: current?.sex ?? null, answer, clear };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { loaded: !!current, failed: !current && readFailed === (accountKey ?? ''), retry, sex: current?.sex ?? null, answer, clear };
 }

@@ -130,9 +130,9 @@ test('the screen asks for the need first, keeps it on the phone, and labels each
   assert.doesNotMatch(storage, /fetch\(|\.post\(|\.put\(/, 'the need is never sent anywhere');
 });
 
-test('switching the trial off removes the typed sleep need from the phone', () => {
+test('switching the trial off keeps the typed sleep need on the phone (#4824)', () => {
   const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
-  assert.match(hook, /if \(id === 'sleep-debt'\) \{\s*clearHeldSleepNeed\(\);\s*void scoped\.remove\(SLEEP_NEED_KEY\)/);
+  assert.doesNotMatch(hook, /SLEEP_NEED_KEY|clearHeldSleepNeed/);
 });
 
 test('pausing today keeps the night that ended this morning, and a pause and resume on one day leaves out nothing', () => {

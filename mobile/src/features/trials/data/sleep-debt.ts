@@ -36,12 +36,9 @@ export function parseNeed(raw: string | null): SleepNeedState {
 
 export const SLEEP_NEED_KEY = 'trials.sleep-need.v1';
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readNeed(storage: ScopedStorage): Promise<SleepNeedState> {
-  try {
-    return parseNeed(await storage.get(SLEEP_NEED_KEY));
-  } catch {
-    return emptyNeed();
-  }
+  return parseNeed(await storage.get(SLEEP_NEED_KEY));
 }
 export const saveNeed = (storage: ScopedStorage, state: SleepNeedState) => storage.set(SLEEP_NEED_KEY, JSON.stringify(state));
 

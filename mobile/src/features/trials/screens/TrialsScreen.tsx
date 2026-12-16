@@ -29,7 +29,7 @@ export function TrialsScreen({
       return <View style={{ height }} />;
     };
   }, [theme.spacing.lg]);
-  const { state, signedIn, failedId, change } = useTrials();
+  const { state, signedIn, failedId, readFailed, retry, change } = useTrials();
   // A switch-off that would delete typed data waits here for the sheet's answer.
   const [askOff, setAskOff] = useState<TrialId | null>(null);
   const toggle = useCallback(
@@ -102,6 +102,15 @@ export function TrialsScreen({
             <AppText tone="muted">{TRIALS_INTRO}</AppText>
             <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
             <AppText variant="caption" tone="muted">{TRIALS_GLOSS}</AppText>
+            {readFailed && state ? (
+              <StateCard
+                error
+                title="Couldn’t read your Trial switches"
+                message="These are the switches as last read. Nothing saved on this phone was changed."
+                action="Retry"
+                onAction={retry}
+              />
+            ) : null}
           </Stack>
         }
         ListEmptyComponent={
@@ -111,6 +120,14 @@ export function TrialsScreen({
               message="Sign in to try features. Your choices are kept on this phone for your account."
               action="Sign in"
               onAction={openAccount}
+            />
+          ) : readFailed ? (
+            <StateCard
+              error
+              title="Couldn’t read your Trial switches"
+              message="Nothing saved on this phone was changed. Try reading it again."
+              action="Retry"
+              onAction={retry}
             />
           ) : (
             <Card>

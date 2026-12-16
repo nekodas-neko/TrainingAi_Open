@@ -111,12 +111,9 @@ export function reachedText(reached: { reached: number; meals: number } | null, 
   return `${reached.reached} of ${reached.meals} ${reached.meals === 1 ? 'meal' : 'meals'} reached ${threshold} g`;
 }
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readThreshold(storage: ScopedStorage): Promise<number | null> {
-  try {
-    return parseThreshold((await storage.get(PROTEIN_THRESHOLD_KEY)) ?? '');
-  } catch {
-    return null;
-  }
+  return parseThreshold((await storage.get(PROTEIN_THRESHOLD_KEY)) ?? '');
 }
 
 /** A threshold of null clears it. Kept on this phone only. */
