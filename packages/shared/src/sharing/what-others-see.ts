@@ -19,19 +19,46 @@ export type Label = string | readonly string[] | null
  * the word "achievements".
  */
 export const ACHIEVEMENT_PROGRESS_FIGURES = [
+  'how many sets you have logged',
+  'how many personal records you have set',
+  'how many workouts you did before 7am or after 9pm',
+  'how many calendar months you have trained',
   'food-logging and calorie-goal streaks',
+  'how many days you have logged food',
   'sleep-tracking streaks and days logged',
   'how many times you weighed in',
   'your best daily steps',
   'your squat, bench and deadlift one-rep maxes',
 ] as const
 
+/**
+ * Which figures each achievement category carries in `current` (`buildAchievementDefs` in `lib/achievements.ts`). A
+ * category's figures are either one of the whole-account labels the profile already sends (sessions, volume, streak) or
+ * one of `ACHIEVEMENT_PROGRESS_FIGURES`. `lib/__tests__/achievement-figures-shared.test.ts` fails when an achievement's
+ * category is missing here, so a new kind of achievement cannot reach a friend without the page naming it.
+ */
+export const ACHIEVEMENT_CATEGORY_FIGURES: Record<string, readonly string[]> = {
+  Workouts: ['sessions'],
+  Volume: ['volume'],
+  Sets: ['how many sets you have logged'],
+  Streaks: ['streak'],
+  Records: ['how many personal records you have set'],
+  Timing: ['how many workouts you did before 7am or after 9pm'],
+  Consistency: ['how many calendar months you have trained'],
+  Nutrition: ['food-logging and calorie-goal streaks', 'how many days you have logged food'],
+  Sleep: ['sleep-tracking streaks and days logged'],
+  'Body Metrics': ['how many times you weighed in'],
+  Steps: ['your best daily steps'],
+  'Lift Milestones': ['your squat, bench and deadlift one-rep maxes'],
+}
+
 /** A friend's whole-account figures: the leaderboard entry every accepted friend is shown for you. */
 export const LEADERBOARD_FIELDS = {
   userId: null,
   displayName: null,
   avatar: null,
-  equippedTitle: null,
+  // A title can name a nutrition or sleep milestone, so it is a figure and not only a name.
+  equippedTitle: 'the title you chose to show',
   isSelf: null,
   weeklySessions: 'sessions',
   weeklyVolumeKg: 'volume',
@@ -43,13 +70,14 @@ export const LEADERBOARD_FIELDS = {
   lastTrainedDate: 'the day you last trained',
 } as const satisfies Record<string, Label>
 
-/** An item in a friend's feed: a record, a level-up, an achievement or a season badge. */
+/** An item in a friend's feed. `loadFriendFeed` sends only records (`pr`) and finished workouts (`session`) today. */
 export const FEED_EVENT_FIELDS = {
   type: null,
   userId: null,
   displayName: null,
   avatar: null,
-  equippedTitle: null,
+  // A title can name a nutrition or sleep milestone, so it is a figure and not only a name.
+  equippedTitle: 'the title you chose to show',
   payload: 'records',
   occurredAt: 'the time of each finished workout',
   eventKind: null,
@@ -59,12 +87,13 @@ export const FEED_EVENT_FIELDS = {
 export const FEED_PAYLOAD_FIELDS = {
   exerciseName: 'records',
   weightKg: 'records',
-  achievementId: 'achievements',
-  achievementName: 'achievements',
-  xpReward: 'level',
-  level: 'level',
-  seasonLabel: 'season badges',
-  badgeLabel: 'season badges',
+  // Kinds no route sends today (`level_up`, `season_badge`): in the type, never in an answer, so not shown as a figure.
+  achievementId: null,
+  achievementName: null,
+  xpReward: null,
+  level: null,
+  seasonLabel: null,
+  badgeLabel: null,
 } as const satisfies Record<string, Label>
 
 /** A friend's profile page. `achievements` is the whole list of achievements, each with the progress figure behind it. */
@@ -74,7 +103,8 @@ export const PROFILE_FIELDS = {
   name: null,
   avatar: null,
   friendCode: 'your friend code',
-  equippedTitle: null,
+  // A title can name a nutrition or sleep milestone, so it is a figure and not only a name.
+  equippedTitle: 'the title you chose to show',
   level: 'level',
   levelLabel: 'level',
   xp: 'level',
@@ -154,10 +184,10 @@ const FIGURE_ORDER = [
   'level',
   'achievements',
   ...ACHIEVEMENT_PROGRESS_FIGURES,
+  'the title you chose to show',
   'trophies',
   'distance',
   'best lifts',
-  'season badges',
   'the day you last trained',
   'the time of each finished workout',
   'your friend code',
