@@ -427,6 +427,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['foodLogRefsValid', r => r.foodLogRefsValid(USER_A, bId('meal_types'), bId('food_items'), bId('saved_meals'))],
     ['listLatestMealTimes', r => r.listLatestMealTimes(USER_A, FROM, TO)],
     ['latestMealInWindows', r => r.latestMealInWindows(USER_A, [{ from: new Date(`${FROM}T00:00:00Z`), to: new Date(`${TO}T23:59:59Z`) }]), v => { expect(v).toEqual([null]) }],
+    ['listFinishedSessionsByProgram', r => r.listFinishedSessionsByProgram(USER_A, new Date(`${FROM}T00:00:00Z`)), v => { expect(v).toEqual([]) }],
     ['foodAroundSessions', r => r.foodAroundSessions(USER_A, [{ startedAt: new Date(`${FROM}T00:00:00Z`), endedAt: new Date(`${FROM}T01:00:00Z`) }], 'Australia/Brisbane', 43_200_000, 10_800_000), v => { expect(v).toEqual([{ minutesSinceFood: null, minutesToFood: null, proteinAfterG: 0, foodsAfter: 0, backfilled: 0 }]) }],
     ['eatingWindowDays', r => r.eatingWindowDays(USER_A, FROM, TO, 'Australia/Brisbane'), v => { expect(v).toEqual([]) }],
     ['foodItemTotals', r => r.foodItemTotals(USER_A, FROM, TO), v => { expect(v).toEqual({ days: 0, items: [] }) }],

@@ -1068,6 +1068,8 @@ export interface WorkoutRepository {
   // existing consumer-side filter.
   getDaySessionSummaries(userId: string, date: string, timezone?: string): Promise<{ sessionId?: string; sessionName: string; startedAt: Date; completedAt?: Date }[]>
   getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]>
+  /** #4796. The caller's own finished workouts since `from`, each with its program's id (owner checked on both tables; deleted rows left out; ids and times only). Newest first, at most 500. */
+  listFinishedSessionsByProgram(userId: string, from: Date): Promise<{ programId: string; programSessionId: string; completedAt: Date }[]>
   // Lightweight alternative to getWorkoutSessionsFrom for training-load aggregates —
   // sums exercise_logs.volume in SQL instead of hydrating full exercise/set_log trees.
   getSessionLoadsFrom(userId: string, from: Date, to?: Date): Promise<SessionLoad[]>
