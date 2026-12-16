@@ -6,7 +6,7 @@ import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { alertSignature, platformSchema, type Alert } from '../src/features/platform/data/models.ts';
 import { planAlerts, wantsNotifications } from '../src/features/platform/data/alert-plan.ts';
 import { AlertScheduler } from '../src/features/platform/data/AlertScheduler.ts';
-import { activeWeeklyCheck, isWeeklyCheckAlertId, planWeeklyCheck, resolveWeeklyCheck } from '../src/features/platform/data/weekly-check.ts';
+import { activeWeeklyCheck, planWeeklyCheck, resolveWeeklyCheck, weeklyCheckAlertOf } from '../src/features/platform/data/weekly-check.ts';
 import type { DailyReminderInput } from '../src/features/platform/data/daily-reminders.ts';
 import {
   WEEKLY_REMINDER_KEY,
@@ -177,15 +177,15 @@ test('an unread Trial switch or reminder is not "no reminder", so the scheduled 
   await scheduler.reconcile(plan(CHECK));
   fake.log.length = 0;
   const unread = resolveWeeklyCheck(key, { key, on: undefined }, { key, value: undefined });
-  await scheduler.reconcile(plan(unread ?? null), unread === undefined ? isWeeklyCheckAlertId : undefined);
+  await scheduler.reconcile(plan(unread ?? null), unread === undefined ? weeklyCheckAlertOf('u1') : undefined);
   assert.ok(fake.scheduled.has('u1:weekly-check:2026-12-13'), 'still scheduled');
   assert.deepEqual(fake.log.filter((line) => line.includes('weekly-check')), [], 'not cancelled and not re-planned');
   // Once the reads say "off" it is cancelled.
   const off = resolveWeeklyCheck(key, { key, on: false }, { key, value: CHECK });
-  await scheduler.reconcile(plan(off ?? null), off === undefined ? isWeeklyCheckAlertId : undefined);
+  await scheduler.reconcile(plan(off ?? null), off === undefined ? weeklyCheckAlertOf('u1') : undefined);
   assert.ok(!fake.scheduled.has('u1:weekly-check:2026-12-13'), 'cancelled once the Trial is read as off');
   const provider = readFileSync(new URL('../src/features/platform/PlatformProvider.tsx', import.meta.url), 'utf8');
-  assert.match(provider, /reconcile\(JSON\.parse\(serialized\), holdWeekly \? isWeeklyCheckAlertId : undefined\)/);
+  assert.match(provider, /holdWeekly && weeklyScope \? weeklyCheckAlertOf\(weeklyScope\) : undefined/);
 });
 
 test('the reminder stays at 18:00 local on both sides of a daylight-saving change, and a time in a skipped hour is whatever the shared helper says', () => {
@@ -221,4 +221,12 @@ test('the hub sentence for Weekly targets is about 90 characters', () => {
   const trial = TRIALS.find((t) => t.id === 'weekly-targets')!;
   assert.ok(trial.sentence.length <= 92, `${trial.sentence.length} characters`);
   assert.ok(trial.sentence.endsWith('.'));
+});
+
+test('the hold covers only the signed-in account: another account\'s weekly reminder is not kept (#4812)', () => {
+  const keep = weeklyCheckAlertOf('u2');
+  assert.equal(keep('u2:weekly-check:2026-12-13'), true);
+  assert.equal(keep('u1:weekly-check:2026-12-13'), false, 'the previous account is not held');
+  assert.equal(keep('u2:meal:2026-12-13'), false, 'no other reminder is held');
+  assert.equal(keep('u20:weekly-check:2026-12-13'), false, 'a scope that only starts the same is not held');
 });

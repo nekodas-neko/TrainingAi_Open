@@ -22,7 +22,7 @@ import { PlatformStore } from './data/PlatformStore';
 import { CalendarStore } from './data/CalendarStore';
 import { AlertScheduler } from './data/AlertScheduler';
 import { anyMealReminderOn, planAlerts } from './data/alert-plan';
-import { isWeeklyCheckAlertId } from './data/weekly-check';
+import { weeklyCheckAlertOf } from './data/weekly-check';
 import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
 import { useDailyReminders } from './useDailyReminders';
 import { useWeeklyCheck } from './useWeeklyCheck';
@@ -221,9 +221,13 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       : '[]';
   // Undefined while the Trial switch or the saved reminder is unread: the scheduled reminder stays as it is.
   const holdWeekly = weeklyCheck === undefined;
+  const weeklyScope = state?.settings.scope ?? null;
   useEffect(() => {
     let active = true;
-    void scheduler.reconcile(JSON.parse(serialized), holdWeekly ? isWeeklyCheckAlertId : undefined).then(
+    void scheduler.reconcile(
+      JSON.parse(serialized),
+      holdWeekly && weeklyScope ? weeklyCheckAlertOf(weeklyScope) : undefined,
+    ).then(
       () => {
         if (active) setAlertError(null);
       },
@@ -235,7 +239,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     return () => {
       active = false;
     };
-  }, [serialized, tick, scheduler, holdWeekly]);
+  }, [serialized, tick, scheduler, holdWeekly, weeklyScope]);
   useEffect(
     () => () => {
       void scheduler.reconcile([]).catch(() => {});

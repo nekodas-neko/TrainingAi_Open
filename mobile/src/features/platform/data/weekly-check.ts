@@ -45,5 +45,12 @@ export function resolveWeeklyCheck(
   return activeWeeklyCheck(on.on, reminder.value);
 }
 
-/** An alert the Weekly targets reminder owns, so the scheduler can be told to leave it while its inputs are unread. */
-export const isWeeklyCheckAlertId = (id: string): boolean => id.includes(':weekly-check:');
+/**
+ * The Weekly targets reminder of the signed-in account's scope, so the scheduler can be told to leave it
+ * while its inputs are unread. Scoped (#4812): after an account switch the previous account's reminder
+ * is not held while the new account's reads are pending.
+ */
+export const weeklyCheckAlertOf =
+  (scope: string) =>
+  (id: string): boolean =>
+    id.startsWith(`${scope}:weekly-check:`);
