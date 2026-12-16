@@ -23,6 +23,10 @@ export const liftingReadSpec = {
         startedAt: z.string(),
         /** When the session was finished (#4804); an older server sends none. */
         endedAt: z.string().nullish(),
+        /** The program session this workout was, by id (#4816); an older server sends none, and null once that session is gone. */
+        sessionId: z.string().nullish(),
+        /** Whole seconds the workout was paused (#4816); an older server sends none. */
+        pausedSec: z.number().finite().nullish(),
         date: z.string(),
         readiness: z.number().finite().nullable(),
         strengthPct: z.number().finite().nullable(),

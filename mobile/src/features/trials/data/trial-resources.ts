@@ -146,6 +146,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'weekly-targets': () => [countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The lifting sessions are held in memory only; the 56 nights are shared with the night Trials, so they go with the last of them. The notes and tags are the person's and stay.
   'day-notes': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  // The lifting sessions are held in memory only, so there is no saved copy to forget.
+  'session-length': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

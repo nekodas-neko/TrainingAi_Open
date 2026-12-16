@@ -341,6 +341,12 @@ export const TRIALS = [
     sentence: 'Median minutes from your last food to a session and from it to your next food, over 30 days.',
     screen: 'more-trial-meals-around-training',
   },
+  {
+    id: 'session-length',
+    name: 'How long tonight’s session runs',
+    sentence: 'How long each program session has taken, beside its time budget, and when a start time ends.',
+    screen: 'more-trial-session-length',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
