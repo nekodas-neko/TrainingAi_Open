@@ -66,11 +66,17 @@ export function useSleepNeed(today: string) {
   );
   const deleteNeed = useCallback(() => {
     if (!scoped) return;
+    // Same guard as a change: an unread need is not deleted blind, and the person is told why.
+    if (!mayWriteStored(read && read.key === accountKey ? read.state : accountKey ? held.get(accountKey) : null)) {
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
     if (accountKey) held.set(accountKey, emptyNeed());
     setRead({ key: accountKey, state: emptyNeed() });
     setSaveFailed(false);
     void removeNeed(scoped).catch(() => setSaveFailed(true));
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, read]);
   const state = current ?? emptyNeed();
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return {

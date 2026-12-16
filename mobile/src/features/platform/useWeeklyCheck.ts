@@ -22,7 +22,11 @@ export function useWeeklyCheck(): WeeklyCheck | null | undefined {
     let live = true;
     if (scoped) {
       void readTrialStateOrNull(scoped).then((state) => live && state && setOn({ key: accountKey, on: state['weekly-targets'].on }));
-      void readWeeklyReminder(scoped).then((value) => live && setReminder({ key: accountKey, value }));
+      // A failed read leaves the reminder unknown (undefined), which leaves the planned notification as it is.
+      void readWeeklyReminder(scoped).then(
+        (value) => live && setReminder({ key: accountKey, value }),
+        () => undefined,
+      );
     }
     const stopState = subscribeTrialState(accountKey, (state) => setOn({ key: accountKey, on: state['weekly-targets'].on }));
     const stopReminder = subscribeWeeklyReminder(accountKey, (value) => setReminder({ key: accountKey, value }));
