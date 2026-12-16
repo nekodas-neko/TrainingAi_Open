@@ -104,7 +104,5 @@ test('it is a Trial in the hub with its own screen, and the page starts and send
     const source = read(file);
     assert.doesNotMatch(source, /\.write\(|\.post\(|\bfetch\(|FriendChallengeActions|StartChallengeSheet/, `${file} sends nothing and does not touch the start sheet`);
   }
-  const screen = read('screens/ChallengeSizerTrialScreen.tsx');
-  assert.match(screen, /error\s+title="Couldn’t load the figures"[\s\S]*action="Retry"/, 'a failed read is the failed-read card with Retry');
-  assert.match(screen, /accessibilityLabel=\{section\.spoken\}/);
+  // How the screen behaves is tested rendered, in trials-rendered-4832.test.ts.
 });

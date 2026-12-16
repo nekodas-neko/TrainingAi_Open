@@ -1,8 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { NO_TRAINEES_LINE, SENT_NOTE, askableTrainees, sentBlock, sentProgramsSpec } from '../data/programs-sent';
+import { NO_TRAINEES_LINE, SENT_NOTE, askableTrainees, sentBlock, sentProgramsSpec, unreadableTraineesLine } from '../data/programs-sent';
 import { relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-models';
 import { personName, peopleGroups } from '../data/trainer-view';
 import { trialView, type TrialGate } from '../data/trial-state';
@@ -17,15 +18,23 @@ function TraineeBlock({
   today,
   timezone,
   last,
+  round,
 }: {
   row: TrainerRelationshipRow;
   gate: TrialGate;
   today: string;
   timezone: string | undefined;
   last: boolean;
+  /** Counts the refreshes asked of the whole page; each one re-reads this trainee's programs too (#4832). */
+  round: number;
 }) {
   const { theme } = useTheme();
   const programs = useTrialResource(sentProgramsSpec(row.traineeId ?? ''), gate);
+  const refreshPrograms = useRef(programs.refresh);
+  refreshPrograms.current = programs.refresh;
+  useEffect(() => {
+    if (round > 0) refreshPrograms.current();
+  }, [round]);
   const name = personName(row.otherUser);
   const failed = programs.error !== null || programs.notFound;
   const block = programs.data && !failed ? sentBlock(row, programs.data.programs, timezone, today) : null;
@@ -78,8 +87,19 @@ export function ProgramsSentTrialScreen({ onBack }: { onBack: () => void }) {
   const gate = useTrialGate('programs-sent', today);
   const relationships = useTrialResource(relationshipsSpec, gate);
   const userId = relationships.resources?.connection.userId ?? null;
-  const trainees = askableTrainees(peopleGroups(relationships.data, userId).trainees);
-  const shown = trialView({ gate, hasData: !!relationships.data && !!userId, loading: relationships.loading || (!userId && !relationships.error), empty: trainees.length === 0 });
+  const listed = peopleGroups(relationships.data, userId).trainees;
+  const trainees = askableTrainees(listed);
+  // Trainees were listed but none has an id the programs read can use: that is a failed read, not "no trainees".
+  const unreadable = listed.length > 0 && trainees.length === 0;
+  const left = listed.length - trainees.length;
+  const [round, setRound] = useState(0);
+  // Pull-to-refresh and Retry re-read the relationships list and every trainee's programs behind it.
+  const refreshAll = () => {
+    relationships.refresh();
+    setRound((now) => now + 1);
+  };
+  const base = trialView({ gate, hasData: !!relationships.data && !!userId, loading: relationships.loading || (!userId && !relationships.error), empty: trainees.length === 0 });
+  const shown = base === 'empty' && unreadable ? 'failed' : base;
   return (
     <PageLayout
       title="Programs I have sent"
@@ -87,11 +107,11 @@ export function ProgramsSentTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Programs I have sent" busy={relationships.loading} error={relationships.data ? relationships.error : null} onRetry={relationships.refresh} />
+          <StatusIndicator label="Programs I have sent" busy={relationships.loading} error={relationships.data ? relationships.error : null} onRetry={refreshAll} />
         ) : undefined
       }
     >
-      <TabPanel refreshing={relationships.refreshing} onRefresh={gate === 'on' ? relationships.refresh : undefined}>
+      <TabPanel refreshing={relationships.refreshing} onRefresh={gate === 'on' ? refreshAll : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -106,7 +126,7 @@ export function ProgramsSentTrialScreen({ onBack }: { onBack: () => void }) {
               message="Check your connection and try again."
               action="Retry"
               loading={relationships.refreshing}
-              onAction={relationships.refresh}
+              onAction={refreshAll}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No trainees" message={NO_TRAINEES_LINE} />
@@ -114,9 +134,14 @@ export function ProgramsSentTrialScreen({ onBack }: { onBack: () => void }) {
             <>
               <Card padded={false}>
                 {trainees.map((row, index) => (
-                  <TraineeBlock key={row.id} row={row} gate={gate} today={today} timezone={timezone ?? undefined} last={index === trainees.length - 1} />
+                  <TraineeBlock key={row.id} row={row} gate={gate} today={today} timezone={timezone ?? undefined} last={index === trainees.length - 1} round={round} />
                 ))}
               </Card>
+              {left > 0 ? (
+                <AppText variant="caption" tone="muted" accessibilityRole="alert">
+                  {unreadableTraineesLine(left)}
+                </AppText>
+              ) : null}
               <AppText variant="caption" tone="muted">
                 {SENT_NOTE}
               </AppText>
