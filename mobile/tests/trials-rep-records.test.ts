@@ -57,7 +57,7 @@ test('a rung is spoken whole, with its unit, date and recency, and an empty one 
 
 test('the screen states its empty and error states and reads through the trial gate', () => {
   const source = readFileSync(new URL('../src/features/trials/screens/RepRangeRecordsTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /notEnough\('rungs', 0, 1\)/);
+  assert.match(source, /title="Not enough data yet"/);
   assert.match(source, /Couldn’t load your lifts/);
   assert.match(source, /accessibilityLabel=\{rungLabel\(rung, weight\)\}/);
   assert.match(source, /useTrialGate\('rep-range-records'/);

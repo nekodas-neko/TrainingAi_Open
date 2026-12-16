@@ -26,7 +26,6 @@ import {
   repLadder,
   rungLabel,
 } from '../data/rep-records';
-import { notEnough } from '../data/not-enough';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -163,7 +162,7 @@ function Ladder({
         )
       ) : filledRungs(rungs).length === 0 ? (
         <StateCard
-          title={notEnough('rungs', 0, 1)}
+          title="Not enough data yet"
           message={`No logged set of ${chosen?.label.toLowerCase() ?? 'this lift'} at 1 to ${LADDER_MAX_REPS} reps so far. Deload sessions are left out.`}
         />
       ) : (
