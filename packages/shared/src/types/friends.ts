@@ -70,6 +70,11 @@ export interface FeedResponse {
   users: Record<string, FeedUser>
 }
 
+/** `GET /api/friends/leaderboard`: the whole answer, so a key added beside `entries` fails the route's typecheck. */
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[]
+}
+
 export interface LeaderboardEntry {
   userId: string
   displayName: string
