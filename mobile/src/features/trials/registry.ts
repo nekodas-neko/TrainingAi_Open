@@ -332,7 +332,7 @@ export const TRIALS = [
   {
     id: 'day-notes',
     name: 'Notes and tags on days',
-    sentence: 'Add a short note and tags to a day or a lifting session, and see how tagged days differ from the rest.',
+    sentence: 'Put a note and tags on a day or session, and see how tagged days differ from the rest.',
     screen: 'more-trial-day-notes',
   },
   {
