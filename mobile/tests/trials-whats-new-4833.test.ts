@@ -5,6 +5,7 @@ import { control, reset } from './fixtures/trials-group-d-stubs.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 import { matchExercises, newsRows, type NewsProgram } from '../src/features/trials/data/whats-new.ts';
+import { withExerciseIds } from '../src/features/trials/data/program-exercise-ids.ts';
 import type { ReceivedAssignment } from '../src/features/trials/data/trainer-models.ts';
 
 const stubs = here('./trials-group-d-stubs.ts');
@@ -92,7 +93,7 @@ test('an exercise listed twice in the received program counts once, and a delete
 test('as the phone reads programs today, no exercise carries an id: the exercise line says so and nothing is matched by name', () => {
   const sent = program('p1', 3, [{ exerciseName: 'Test row' }, { exerciseName: 'Test squat' }]);
   const mine = program('mine', 4, [{ exerciseName: 'Test row' }, { exerciseName: 'Test squat' }], { isActive: true });
-  assert.deepEqual(matchExercises(sent, mine), { kind: 'unavailable', total: 2 });
+  assert.deepEqual(matchExercises(sent, mine), { kind: 'unavailable', total: 2, missing: true });
   const [row] = newsRows([assignment(1)], [sent, mine], USER);
   assert.deepEqual(row.lines, ['3 sessions a week against 4 sessions a week in your active program.', '2 exercises in it. Which are in your active program: not on this phone yet.']);
   assert.doesNotMatch(row.spoken, /already|New to you/);
@@ -140,7 +141,7 @@ test('rendered: each received program is one labelled card, and the reads are as
   assert.equal(cards.length, 1);
   assert.equal(cards[0].getAttribute('aria-label'), 'From Sam Test, Test 3-day. 3 sessions a week against 4 sessions a week in your active program. 1 of 1 exercise is in your active program already. Nothing in it is new to you.');
   assert.match(text(), /Only you see this; nothing goes back to your trainer/);
-  assert.deepEqual([...new Set(control.asked.map((a) => a.path))].sort(), ['/api/trainer/assigned-to-me', '/api/workout-templates']);
+  assert.deepEqual([...new Set(control.asked.map((a) => a.path))].sort(), ['/api/trainer/assigned-to-me', '/api/trials/program-exercise-ids', '/api/workout-templates']);
   assert.ok(control.asked.every((a) => a.gate === 'on'));
 });
 
@@ -185,4 +186,72 @@ test('off: nothing is shown; the Trial is in the hub and forgets the received li
   assert.ok(control.asked.every((a) => a.gate === 'off'));
   assert.equal(trialById('whats-new')?.screen, 'more-trial-whats-new');
   assert.deepEqual(TRIAL_VIEWS['whats-new'](), [{ path: '/api/trainer/assigned-to-me' }]);
+});
+
+// ── #4835: the ids come from /api/trials/program-exercise-ids and are attached by position ──────────────────────────
+const IDS = '/api/trials/program-exercise-ids';
+type Placed = { exerciseName: string; position: number };
+const placed = (names: string[]): Placed[] => names.map((exerciseName, position) => ({ exerciseName, position }));
+const answer = (...sessions: (string | null)[][]) => ({ sessions: sessions.map((ids, position) => ({ position, exercises: ids.map((exerciseId, i) => ({ position: i, exerciseId })) })) });
+
+test('#4835: ids are attached by session and exercise position, never by name', () => {
+  const sent = program('p1', 3, placed(['Test press', 'Test press']));
+  const mine = program('mine', 3, placed(['Test press']), { isActive: true });
+  // Two exercises that share a name but are different library entries stay two exercises.
+  const a = withExerciseIds(sent, answer(['id-flat', 'id-incline']));
+  const b = withExerciseIds(mine, answer(['id-incline']));
+  assert.deepEqual(matchExercises(a, b), { kind: 'matched', total: 2, already: 1, fresh: ['Test press'] });
+  // The same name with a different id is not matched.
+  const c = withExerciseIds(mine, answer(['id-other']));
+  assert.deepEqual(matchExercises(withExerciseIds(sent, answer(['id-flat', 'id-incline'])), c), { kind: 'matched', total: 2, already: 0, fresh: ['Test press', 'Test press'] });
+});
+
+test('#4835: a custom exercise (null id) is known but never matched, even against another custom one', () => {
+  const sent = program('p1', 3, placed(['Test own lift', 'Test row']));
+  const mine = program('mine', 3, placed(['Test own lift', 'Test row']), { isActive: true });
+  const m = matchExercises(withExerciseIds(sent, answer([null, 'x1'])), withExerciseIds(mine, answer([null, 'x1'])));
+  assert.deepEqual(m, { kind: 'matched', total: 2, already: 1, fresh: ['Test own lift'] });
+});
+
+test('#4835: a session the phone and the server disagree on gets no ids, so the match is unavailable rather than wrong', () => {
+  const sent = program('p1', 3, placed(['Test row', 'Test squat']));
+  const mine = program('mine', 3, placed(['Test row']), { isActive: true });
+  const m = matchExercises(withExerciseIds(sent, answer(['x1'])), withExerciseIds(mine, answer(['x1'])));
+  assert.deepEqual(m, { kind: 'unavailable', total: 2, missing: true });
+  assert.equal(withExerciseIds(sent, null), sent);
+});
+
+test('#4835 rendered: the two programs are read through the route and the exercises are matched by id', async () => {
+  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
+  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', 3, placed(['Test row', 'Test squat', 'Test hip thrust'])), program('mine', 4, placed(['Test rowing', 'Test squat']), { isActive: true })] } };
+  control.reads[`${IDS}?programId=p1`] = { data: answer(['x1', 'x2', 'x3']) };
+  control.reads[`${IDS}?programId=mine`] = { data: answer(['x1', 'x2']) };
+  await render();
+  const card = doc().querySelector('[data-ui=GroupCard]')!;
+  assert.equal(card.getAttribute('aria-label'), 'From Sam Test, Test 3-day. 3 sessions a week against 4 sessions a week in your active program. 2 of 3 exercises are in your active program already. New to you: Test hip thrust.');
+  assert.doesNotMatch(text(), /not on this phone yet/i);
+  const asked = control.asked.filter((a) => a.path === IDS).map((a) => a.query?.programId);
+  assert.deepEqual([...new Set(asked)].sort(), ['mine', 'p1']);
+  assert.ok(control.asked.filter((a) => a.path === IDS).every((a) => a.gate === 'on'));
+});
+
+test('#4835 rendered: a failed ids read keeps "not on this phone yet" and Retry reads it again', async () => {
+  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
+  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', 3, placed(['Test row'])), program('mine', 4, placed(['Test row']), { isActive: true })] } };
+  control.reads[`${IDS}?programId=p1`] = { data: answer(['x1']) };
+  control.reads[`${IDS}?programId=mine`] = { data: null, loading: false, error: 'Network request failed' };
+  await render();
+  assert.match(text(), /1 exercise in it\. Which are in your active program: not on this phone yet\./);
+  assert.doesNotMatch(doc().querySelector('[data-ui=GroupCard]')!.getAttribute('aria-label')!, /already|New to you/);
+  const before = control.refreshed;
+  await dom.click('Retry');
+  assert.ok(control.refreshed >= before + 3, 'both lists and the ids reads are asked again');
+});
+
+test('#4835 rendered: nothing is read through the route while the Trial is off', async () => {
+  control.gate = 'off';
+  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
+  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', 3, placed(['Test row'])), program('mine', 4, placed(['Test row']), { isActive: true })] } };
+  await render();
+  assert.equal(control.asked.filter((a) => a.path === IDS).length, 0);
 });

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -12,7 +13,29 @@ import { assignedToMeSpec } from '../data/trainer-models';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { NEWS_NOTE, newsRows } from '../data/whats-new';
+import { programExerciseIdsSpec, type ProgramExerciseIds } from '../data/program-exercise-ids';
+import { NEWS_NOTE, idReadTargets, newsRows, type IdsByProgram } from '../data/whats-new';
+import type { TrialGate } from '../data/trial-state';
+
+type IdsReport = (id: string, answer: ProgramExerciseIds | null, refresh: (() => void) | null) => void;
+
+/**
+ * One program's exercise ids (#4835), read through the Trial's own route. It reports the answer (or none, for a
+ * failed read) up to the screen and hands over its refresh, so one Retry can read again every program that
+ * failed. It paints nothing; the ids are held in memory for this visit only.
+ */
+function IdsReader({ programId, gate, report }: { programId: string; gate: TrialGate; report: IdsReport }) {
+  const read = useTrialResource(programExerciseIdsSpec(programId), gate);
+  const failed = read.notFound || read.error !== null;
+  const answer = failed ? null : (read.data ?? null);
+  const { refresh } = read;
+  useEffect(() => {
+    report(programId, answer, refresh);
+  }, [programId, answer, refresh, report]);
+  // When this program is no longer read (the lists changed, or the screen is left) its answer and refresh go too.
+  useEffect(() => () => report(programId, null, null), [programId, report]);
+  return null;
+}
 
 /**
  * Trial: for each program a trainer sent you, set beside your active program: its sessions a week against yours, and
@@ -29,12 +52,22 @@ export function WhatsNewTrialScreen({ onBack }: { onBack: () => void }) {
   const received = useTrialResource(assignedToMeSpec, gate);
   const programs = useTrialResource(programSpec, gate);
   const ready = !!received.data && !!programs.data;
-  const rows = ready ? newsRows(received.data!.assignments, programs.data!.programs, userId, sync.store?.resolveProgramId.bind(sync.store)) : [];
+  const resolve = sync.store?.resolveProgramId.bind(sync.store);
+  const targets = ready && gate === 'on' ? idReadTargets(received.data!.assignments, programs.data!.programs, userId, resolve) : [];
+  const [ids, setIds] = useState<Record<string, ProgramExerciseIds | undefined>>({});
+  const refreshers = useRef(new Map<string, () => void>());
+  const [report] = useState<IdsReport>(() => (id: string, answer: ProgramExerciseIds | null, refresh: (() => void) | null) => {
+    if (refresh) refreshers.current.set(id, refresh);
+    else refreshers.current.delete(id);
+    setIds((held) => (held[id] === answer || (held[id] === undefined && answer === null) ? held : { ...held, [id]: answer ?? undefined }));
+  });
+  const rows = ready ? newsRows(received.data!.assignments, programs.data!.programs, userId, resolve, ids as IdsByProgram) : [];
   const busy = received.loading || programs.loading;
   const shown = trialView({ gate, hasData: ready, loading: busy && !ready, empty: ready && rows.length === 0 });
   const refresh = () => {
     received.refresh();
     programs.refresh();
+    for (const again of refreshers.current.values()) again();
   };
   return (
     <PageLayout
@@ -68,10 +101,14 @@ export function WhatsNewTrialScreen({ onBack }: { onBack: () => void }) {
             <StateCard title="Nothing sent yet" message="When a trainer sends you a program, what is new in it shows here." />
           ) : (
             <>
+              {targets.map((id) => (
+                <IdsReader key={id} programId={id} gate={gate} report={report} />
+              ))}
               {rows.map((row) => (
                 <Stack key={row.key} gap="sm">
                   <GroupCard title={row.title} count={row.onPhone ? 'Program from your trainer' : 'Not on this phone yet'} lines={row.lines} label={row.spoken} />
-                  {row.onPhone ? null : <InlineRetry message="It may still be arriving, or it may have been deleted." onRetry={refresh} />}
+                  {!row.onPhone ? <InlineRetry message="It may still be arriving, or it may have been deleted." onRetry={refresh} /> : null}
+                  {row.onPhone && row.matchMissing ? <InlineRetry message="Which exercises you already do could not be read. Check your connection and try again." onRetry={refresh} /> : null}
                 </Stack>
               ))}
               <AppText variant="caption" tone="muted">{NEWS_NOTE}</AppText>
