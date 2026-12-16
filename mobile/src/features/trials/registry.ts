@@ -362,13 +362,13 @@ export const TRIALS = [
   {
     id: 'challenge-sizer',
     name: 'Challenge sizer',
-    sentence: 'Your last four weeks of sessions and volume beside each friend’s week so far, to size a team week.',
+    sentence: 'Pick a team week’s target from real figures: your recent weeks beside each friend’s week so far.',
     screen: 'more-trial-challenge-sizer',
   },
   {
     id: 'programs-sent',
     name: 'Programs I have sent',
-    sentence: 'For each trainee, the programs you sent, when, whether each is on and days since the last.',
+    sentence: 'Trainers: each trainee’s programs you sent, when, whether each is on and days since the last.',
     screen: 'more-trial-programs-sent',
   },
 ] as const satisfies readonly TrialDef[];
