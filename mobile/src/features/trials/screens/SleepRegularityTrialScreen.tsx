@@ -1,4 +1,5 @@
 import { formatDateDisplay, formatTimeOfDay, todayInTz } from '@trainingai/shared/date-utils';
+import { spokenCard } from '../data/spoken';
 import { notEnough } from '../data/not-enough';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -29,6 +30,8 @@ export function SleepRegularityTrialScreen({ onBack }: { onBack: () => void }) {
   const gate = useTrialGate('sleep-regularity', today);
   const sleep = useTrialResource(sleepSpec(today), gate);
   const view = sleep.data ? regularity(regularityNights(sleep.data, today), timezone) : null;
+  const bedBasis = !view ? '' : view.bedSpread === null ? `${notEnough('nights', view.bedNights, REGULARITY_MIN_NIGHTS)}.` : `Based on ${view.bedNights} nights.`;
+  const wakeBasis = !view ? '' : view.wakeSpread === null ? `${notEnough('nights', view.wakeNights, REGULARITY_MIN_NIGHTS)}.` : `Based on ${view.wakeNights} nights.`;
   const shown = trialView({ gate, hasData: !!view, loading: sleep.loading, empty: !!view && view.nights.length === 0 });
   return (
     <PageLayout
@@ -70,18 +73,14 @@ export function SleepRegularityTrialScreen({ onBack }: { onBack: () => void }) {
             />
           ) : (
             <>
-              <Card>
+              <Card accessible accessibilityLabel={spokenCard(bedLine(view), bedBasis, wakeLine(view), wakeBasis)}>
                 <AppText variant="heading">{bedLine(view)}</AppText>
                 <AppText variant="caption" tone="muted">
-                  {view.bedSpread === null
-                    ? `${notEnough('nights', view.bedNights, REGULARITY_MIN_NIGHTS)}.`
-                    : `Based on ${view.bedNights} nights.`}
+                  {bedBasis}
                 </AppText>
                 <AppText variant="heading">{wakeLine(view)}</AppText>
                 <AppText variant="caption" tone="muted">
-                  {view.wakeSpread === null
-                    ? `${notEnough('nights', view.wakeNights, REGULARITY_MIN_NIGHTS)}.`
-                    : `Based on ${view.wakeNights} nights.`}
+                  {wakeBasis}
                 </AppText>
               </Card>
               <Card>

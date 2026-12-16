@@ -151,7 +151,7 @@ export function ChecklistTrialScreen({ onBack }: { onBack: () => void }) {
                   hint={`${draft.length} of ${MAX_ITEM_CHARS} characters, ${itemCountText(state.items.length)}`}
                 />
                 {error ? <AppText variant="caption" tone="danger" accessibilityRole="alert">{error}</AppText> : null}
-                <AppButton title="Add item" variant="surface" disabled={draft.trim() === ''} onPress={add} />
+                <AppButton title="Add item" accessibilityLabel="Add checklist item" variant="surface" disabled={draft.trim() === ''} onPress={add} />
               </Card>
               {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{CHECKLIST_LOCAL_NOTE}</AppText>

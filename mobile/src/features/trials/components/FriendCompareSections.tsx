@@ -32,7 +32,7 @@ const line = (label: string, names: readonly string[]) =>
 function CompareFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <Card>
-      <InlineRetry message={COMPARE_FAILED} onRetry={onRetry} />
+      <InlineRetry message={COMPARE_FAILED} onRetry={onRetry} what="the comparison" />
     </Card>
   );
 }

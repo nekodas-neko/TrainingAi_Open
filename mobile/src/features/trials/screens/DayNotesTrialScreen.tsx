@@ -82,8 +82,8 @@ function Editor({ heading, tags, initial, onSave, onClear }: { heading: string; 
           onValueChange={(on) => setPicked((now) => (on ? [...now, tag] : now.filter((t) => t !== tag)))}
         />
       ))}
-      <AppButton title="Save note and tags" variant="surface" onPress={() => onSave(note, picked)} />
-      {initial ? <AppButton title="Remove note and tags" variant="surface" onPress={onClear} /> : null}
+      <AppButton title="Save note and tags" accessibilityLabel={`Save note and tags for ${heading}`} variant="surface" onPress={() => onSave(note, picked)} />
+      {initial ? <AppButton title="Remove note and tags" accessibilityLabel={`Remove note and tags for ${heading}`} variant="surface" onPress={onClear} /> : null}
     </Card>
   );
 }

@@ -1,4 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { spokenCard } from '../data/spoken';
 import { plural } from '@trainingai/shared/format/plural';
 import { AppText, Badge, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -96,8 +97,14 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
           ) : (
             <>
               <AppText tone="muted">{STREAKS_SAYS}</AppText>
-              {result.chips.map((chip) => (
-                <Card key={chip.key}>
+              {result.chips.map((chip) => {
+                const rule = `Best: ${plural(chip.best, 'day', 'days')}. Hit on ${chip.hitDays} of the last ${chip.windowDays} days. A missed day inside the allowance still counts toward the streak. ${chip.rule}`;
+                return (
+                <Card
+                  key={chip.key}
+                  accessible
+                  accessibilityLabel={spokenCard(`${chip.label}${chip.state === 'paused' ? ', paused' : ''}`, plural(chip.current, 'day', 'days'), chip.status, rule)}
+                >
                   <Stack direction="row" align="center" justify="space-between">
                     <AppText variant="heading">{chip.label}</AppText>
                     {chip.state === 'paused' && <Badge label="Paused" />}
@@ -109,10 +116,11 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
                     {chip.status}
                   </AppText>
                   <AppText variant="caption" tone="muted">
-                    {`Best: ${plural(chip.best, 'day', 'days')}. Hit on ${chip.hitDays} of the last ${chip.windowDays} days. A missed day inside the allowance still counts toward the streak. ${chip.rule}`}
+                    {rule}
                   </AppText>
                 </Card>
-              ))}
+                );
+              })}
               {result.missing.map((entry) => (
                 <Card key={entry.key}>
                   <AppText variant="heading">{entry.label}</AppText>
@@ -121,7 +129,7 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
                   </AppText>
                 </Card>
               ))}
-              {failed.length > 0 ? <InlineRetry message="Some of what streaks need could not be read." onRetry={refresh} /> : null}
+              {failed.length > 0 ? <InlineRetry message="Some of what streaks need could not be read." onRetry={refresh} what="streaks" /> : null}
             </>
           )}
         </Stack>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SpokenRow } from '../components/SpokenRow';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { kgToLbs } from '@trainingai/shared/workout/units';
 import {
@@ -142,7 +143,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                   keyboardType="decimal-pad"
                   placeholder="Weight"
                 />
-                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} /> : null}
+                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} what="estimated one-rep maxes" /> : null}
                 {lifts.length > 0 && (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">
@@ -166,12 +167,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                 {table && (
                   <>
                     {table.rows.map((row) => (
-                      <Stack key={row.reps} direction="row" justify="space-between">
-                        <AppText variant="label">{row.reps} reps</AppText>
-                        <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                          {row.percent}% · {weightText(row.weight, unit)}
-                        </AppText>
-                      </Stack>
+                      <SpokenRow key={row.reps} label={`${row.reps} reps`} text={`${row.percent}% · ${weightText(row.weight, unit)}`} labelProps={{ variant: 'label' }} textProps={{ variant: 'caption', tone: 'muted', style: { fontVariant: ['tabular-nums'] } }} />
                     ))}
                     <AppText variant="caption" tone="muted">
                       Loads are rounded up to the next {weightText(LOAD_STEP[unit], unit)}, the smallest change a pair of plates makes, and use the same rep formula as your estimated one-rep maxes.

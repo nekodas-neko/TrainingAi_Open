@@ -172,7 +172,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
                   placeholder="Weight"
                 />
                 {working.trim() !== '' && workingValue === null ? <AppText tone="muted">Enter a weight above 0 and up to 1000.</AppText> : null}
-                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} /> : null}
+                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} what="estimated one-rep maxes" /> : null}
                 {lifts.length > 0 ? (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">

@@ -50,6 +50,7 @@ export function VolumeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
               title="Couldn’t load your lifts"
               message="Check your connection and try again."
               action="Retry"
+              actionLabel="Retry volume records"
               loading={records.refreshing}
               onAction={records.refresh}
             />
@@ -87,6 +88,7 @@ function LiftCard({ lift, gate, today }: { lift: LiftBest; gate: TrialGate; toda
         title={`Couldn’t load ${lift.label.toLowerCase()}`}
         message="Check your connection and try again."
         action="Retry"
+        actionLabel={`Retry ${lift.label.toLowerCase()} history`}
         loading={history.refreshing}
         onAction={history.refresh}
       />

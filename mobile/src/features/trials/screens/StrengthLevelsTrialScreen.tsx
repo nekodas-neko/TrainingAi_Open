@@ -1,4 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { spokenCard } from '../data/spoken';
 import { standardsSex } from '@trainingai/shared/health/strength-standards';
 import { formatKg } from '@trainingai/shared/format/units';
 import {
@@ -136,20 +137,22 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
               {rows.map((row) => {
                 const unit = unitOfLift(row.exerciseName);
                 const next = row.result.next;
+                const detail = `${oneRmTextIn(row.oneRmKg, 'weighted', unit)} estimated one-rep max · ${ratioText(row.result.ratio)}`;
+                const progress = next
+                  ? `${Math.round(next.progress * 100)}% of the way to ${next.level}, at ${oneRmTextIn(next.targetKg, 'weighted', unit)}`
+                  : 'Top level reached';
                 return (
-                  <Card key={row.lift}>
+                  <Card key={row.lift} accessible accessibilityLabel={spokenCard(`${row.label}: ${levelText(row.result)}`, detail, progress)}>
                     <Stack direction="row" justify="space-between" align="center">
                       <AppText variant="heading">{row.label}</AppText>
                       <AppText variant="label">{levelText(row.result)}</AppText>
                     </Stack>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                      {oneRmTextIn(row.oneRmKg, 'weighted', unit)} estimated one-rep max · {ratioText(row.result.ratio)}
+                      {detail}
                     </AppText>
                     <ProgressBar value={next ? next.progress : 1} />
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                      {next
-                        ? `${Math.round(next.progress * 100)}% of the way to ${next.level}, at ${oneRmTextIn(next.targetKg, 'weighted', unit)}`
-                        : 'Top level reached'}
+                      {progress}
                     </AppText>
                   </Card>
                 );

@@ -6,11 +6,11 @@ type Props = Record<string, any>;
 export * from './trials-stored-stubs.ts';
 
 export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole === 'alert' ? 'alert' : undefined }, children);
-export const Card = ({ children }: Props) => h('section', null, children);
-export const Stack = ({ children }: Props) => h('div', null, children);
+export const Card = ({ children, accessible, accessibilityLabel }: Props) => h('section', { 'data-accessible': accessible ? 'true' : undefined, 'aria-label': accessibilityLabel }, children);
+export const Stack = ({ children, accessible, accessibilityLabel }: Props) => h('div', { 'data-accessible': accessible ? 'true' : undefined, 'aria-label': accessibilityLabel }, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const TabPanel = ({ children }: Props) => h('div', null, children);
-export const AppButton = ({ title, onPress, disabled }: Props) => h('button', { disabled, onClick: () => onPress?.() }, title);
+export const AppButton = ({ title, onPress, disabled, accessibilityLabel }: Props) => h('button', { disabled, 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
 export const StatusIndicator = () => null;
 export const ChipPicker = () => null;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { spokenCard, spokenRow } from '../data/spoken';
 import { SaveFailedNote } from '../components/SaveFailedNote';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { EXPERIMENT_DAYS } from '@trainingai/shared/health/behaviour-insights';
@@ -141,33 +142,45 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
                 </Card>
               ) : (
                 <Card>
-                  <AppText variant="heading">{view.title}</AppText>
-                  <AppText variant="caption" tone="muted">
-                    Started {view.started}
-                  </AppText>
-                  {view.state === 'running' ? (
-                    <AppText variant="label">{view.progress}</AppText>
-                  ) : (
-                    <>
-                      <AppText variant="label" tone={view.enough ? undefined : 'muted'}>
-                        {view.headline}
-                      </AppText>
-                      {view.enough && (
-                        <ComparisonLines lines={view.lines} />
-                      )}
-                      <AppText variant="caption" tone="muted">
-                        {view.periods}
-                      </AppText>
-                    </>
-                  )}
+                  <Stack
+                    gap="sm"
+                    accessible
+                    accessibilityLabel={spokenCard(
+                      view.title,
+                      `Started ${view.started}`,
+                      view.state === 'running'
+                        ? view.progress
+                        : [view.headline, ...(view.enough ? view.lines.map((line) => spokenRow(line.label, line.text)) : []), view.periods].join('. '),
+                    )}
+                  >
+                    <AppText variant="heading">{view.title}</AppText>
+                    <AppText variant="caption" tone="muted">
+                      Started {view.started}
+                    </AppText>
+                    {view.state === 'running' ? (
+                      <AppText variant="label">{view.progress}</AppText>
+                    ) : (
+                      <>
+                        <AppText variant="label" tone={view.enough ? undefined : 'muted'}>
+                          {view.headline}
+                        </AppText>
+                        {view.enough && (
+                          <ComparisonLines lines={view.lines} />
+                        )}
+                        <AppText variant="caption" tone="muted">
+                          {view.periods}
+                        </AppText>
+                      </>
+                    )}
+                  </Stack>
                   <Stack direction="row" gap="md">
                     <AppButton
-                      title={view.state === 'running' ? 'End this experiment' : 'Clear'}
+                      title={view.state === 'running' ? 'End this experiment' : 'Clear experiment'}
                       variant="surface"
                       onPress={() => setAsking(view.state === 'running' ? 'end' : 'clear')}
                     />
                     <AppButton
-                      title="Restart from today"
+                      title="Restart experiment from today"
                       variant="surface"
                       onPress={() => setAsking('restart')}
                     />
