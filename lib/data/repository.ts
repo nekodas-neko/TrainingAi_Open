@@ -1070,6 +1070,8 @@ export interface WorkoutRepository {
   getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]>
   /** #4796. The caller's own finished workouts since `from`, each with its program's id (owner checked on both tables; deleted rows left out; ids and times only). Newest first, at most 500. */
   listFinishedSessionsByProgram(userId: string, from: Date): Promise<{ programId: string; programSessionId: string; completedAt: Date }[]>
+  /** #4835. Library exercise ids (null for a custom or unlinked exercise) of one of the caller's own programs, by session and exercise position; null when it is not theirs. */
+  programExerciseIds(userId: string, programId: string): Promise<{ sessions: { position: number; exercises: { position: number; exerciseId: string | null }[] }[] } | null>
   // Lightweight alternative to getWorkoutSessionsFrom for training-load aggregates —
   // sums exercise_logs.volume in SQL instead of hydrating full exercise/set_log trees.
   getSessionLoadsFrom(userId: string, from: Date, to?: Date): Promise<SessionLoad[]>

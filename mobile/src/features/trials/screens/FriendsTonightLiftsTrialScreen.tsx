@@ -8,10 +8,12 @@ import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvi
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { TrialOff } from '../components/TrialOff';
 import { acceptedFriends, friendLiftsSpec } from '../data/friend-compare';
+import { programExerciseIdsSpec, type ProgramExerciseIds } from '../data/program-exercise-ids';
 import {
   NO_FIGURES_LINE,
   NO_FRIENDS_LINE,
   NO_SESSION_LINE,
+  plannedIdsFromRead,
   TONIGHT_NOTE,
   tonightLine,
   tonightRows,
@@ -56,6 +58,22 @@ function FriendReader({ friend, gate, report }: { friend: Friend; gate: TrialGat
 }
 
 /**
+ * The exercise ids of the program tonight's session belongs to (#4835), read through the Trial's own route so the
+ * planned exercises are matched by their own id. It tells the screen when it has an answer or has failed (the names
+ * are then the fallback); it paints nothing, and the ids are held in memory for this visit only.
+ */
+function IdsReader({ programId, gate, report }: { programId: string; gate: TrialGate; report: (id: string, outcome: ProgramExerciseIds | 'failed' | null) => void }) {
+  const read = useTrialResource(programExerciseIdsSpec(programId), gate);
+  const failed = read.notFound || read.error !== null;
+  const answer = failed ? 'failed' : (read.data ?? null);
+  useEffect(() => {
+    report(programId, answer);
+  }, [programId, answer, report]);
+  useEffect(() => () => report(programId, null), [programId, report]);
+  return null;
+}
+
+/**
  * Trial: for the next planned session, your best estimated one-rep max and each accepted friend's on the same
  * exercise, matched on the library id only. Read only; nothing is sent. Switching off or changing account
  * leaves nothing of a friend's: the figures are held in this screen's memory.
@@ -78,6 +96,10 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
       return same ? held : { ...held, [id]: outcome };
     }),
   );
+  const programId = session.data?.session?.programId;
+  const [idsRead, setIdsRead] = useState<{ programId: string; outcome: ProgramExerciseIds | 'failed' } | null>(null);
+  const [reportIds] = useState(() => (id: string, outcome: ProgramExerciseIds | 'failed' | null) => setIdsRead((held) => (outcome === null ? (held?.programId === id ? null : held) : held?.programId === id && held.outcome === outcome ? held : { programId: id, outcome })));
+  const idsOutcome = programId && idsRead?.programId === programId ? idsRead.outcome : null;
   const accepted = acceptedFriends(friends.data?.friendships);
   const planned = session.data?.session?.exercises?.map((exercise) => exercise.exerciseName) ?? [];
   const failedOwn = session.error !== null || records.error !== null || library.error !== null || friends.error !== null;
@@ -85,7 +107,9 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
   const shown = trialView({
     gate,
     hasData: haveOwn,
-    loading: !haveOwn && !failedOwn,
+    // Rows wait for the program's ids when the session names its program, so a row is never painted from a name and
+    // then moved by an id. A failed ids read ends the wait and the names are used.
+    loading: (!haveOwn && !failedOwn) || (haveOwn && gate === 'on' && !!programId && idsOutcome === null),
     empty: haveOwn && planned.length === 0,
   });
   // Friends are read in order: the next is mounted once the one before has an answer or has failed.
@@ -95,7 +119,8 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
     const outcome = outcomes[friend.id];
     return outcome && outcome !== 'failed' ? [{ friendId: friend.id, name: friend.name, lifts: outcome.lifts }] : [];
   });
-  const rows = haveOwn ? tonightRows(planned, library.data!.exercises, records.data!.records, figures) : [];
+  const ids = idsOutcome && idsOutcome !== 'failed' ? plannedIdsFromRead(session.data?.session, idsOutcome) : null;
+  const rows = haveOwn ? tonightRows(planned, library.data!.exercises, records.data!.records, figures, ids) : [];
   const refresh = () => {
     session.refresh();
     records.refresh();
@@ -111,6 +136,7 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
     >
       <TabPanel refreshing={session.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
+          {gate === 'on' && programId ? <IdsReader key={programId} programId={programId} gate={gate} report={reportIds} /> : null}
           {shown === 'off' ? (
             <TrialOff />
           ) : shown === 'loading' ? (

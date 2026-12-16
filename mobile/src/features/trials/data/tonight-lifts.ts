@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
+import type { ProgramExerciseIds } from './program-exercise-ids.ts';
 import { oneRmTextIn } from '../../workouts/logging/preferences.ts';
 
 /**
@@ -27,7 +28,10 @@ export const tonightSessionSpec = {
       session: z
         .object({
           name: z.string().optional(),
-          exercises: z.array(z.object({ exerciseName: z.string() }).passthrough()).optional(),
+          // The program and positions let the exercise ids be read by id (#4835); an older server sends neither.
+          programId: z.string().optional(),
+          position: z.number().int().optional(),
+          exercises: z.array(z.object({ exerciseName: z.string(), position: z.number().int().optional() }).passthrough()).optional(),
         })
         .passthrough()
         .nullish(),
@@ -35,6 +39,28 @@ export const tonightSessionSpec = {
     .passthrough(),
 };
 export type TonightSession = z.infer<typeof tonightSessionSpec.schema>;
+
+type PlannedSession = NonNullable<TonightSession['session']>;
+
+/**
+ * The library id of each planned exercise, from the program's exercise ids read by position (#4835), in plan order;
+ * null for an exercise the answer says has none (custom, or no library row), which is then left out. The whole list
+ * is null (use the names instead) when it cannot be trusted: no answer, no program or session position on the
+ * answer for this session, an exercise with no position, or a different number of exercises on the server.
+ */
+export function plannedIdsFromRead(session: PlannedSession | null | undefined, answer: ProgramExerciseIds | null | undefined): (string | null)[] | null {
+  const planned = session?.exercises;
+  if (!answer || !planned || session?.position === undefined) return null;
+  const known = answer.sessions.find((entry) => entry.position === session.position)?.exercises;
+  if (!known || known.length !== planned.length) return null;
+  const byPosition = new Map(known.map((exercise) => [exercise.position, exercise.exerciseId]));
+  const ids: (string | null)[] = [];
+  for (const exercise of planned) {
+    if (exercise.position === undefined || !byPosition.has(exercise.position)) return null;
+    ids.push(byPosition.get(exercise.position) ?? null);
+  }
+  return ids;
+}
 
 type Library = readonly { id: string; name: string; mergedInto?: string | null; exerciseType?: string | null }[];
 type OwnRecord = { exerciseId?: string | null; estimated1rm: number };
@@ -77,27 +103,32 @@ export type TonightRow = {
 
 /**
  * One row per planned exercise in plan order, once each. A friend with no record on it is left out, and an
- * exercise nobody has a figure for is not a row.
+ * exercise nobody has a figure for is not a row. `ids` (one per planned exercise, from `plannedIdsFromRead`) are
+ * the exercises' own library ids and are used when given; only without them is an exercise resolved from its name
+ * through the library (the fallback for an older server or a failed read).
  */
 export function tonightRows(
   planned: readonly string[],
   library: Library,
   mine: readonly OwnRecord[],
   friends: readonly FriendFigures[],
+  ids?: readonly (string | null)[] | null,
 ): TonightRow[] {
   const rows: TonightRow[] = [];
   const seen = new Set<string>();
-  for (const exercise of planned) {
-    const entry = plannedLibraryEntry(exercise, library);
-    const id = entry?.id;
-    if (!entry || !id || seen.has(id)) continue;
+  const byId = ids && ids.length === planned.length ? ids : null;
+  for (const [index, exercise] of planned.entries()) {
+    // By the program's own id when the read gave one for every exercise (#4835), else by the library name.
+    const id = byId ? byId[index] : (plannedLibraryEntry(exercise, library)?.id ?? null);
+    if (!id || seen.has(id)) continue;
+    const entry = library.find((candidate) => candidate.id === id) ?? null;
     seen.add(id);
     const mineKg = bestForId(mine, id);
     const theirs = friends
       .map((friend) => ({ name: friend.name, kg: bestForId(friend.lifts, id) }))
       .filter((entry): entry is { name: string; kg: number } => entry.kg !== null);
     if (mineKg === null && theirs.length === 0) continue;
-    rows.push({ exercise: exercise.trim().replace(/\s+/g, ' '), exerciseType: entry.exerciseType ?? null, mineKg, friends: theirs });
+    rows.push({ exercise: exercise.trim().replace(/\s+/g, ' '), exerciseType: entry?.exerciseType ?? null, mineKg, friends: theirs });
   }
   return rows;
 }

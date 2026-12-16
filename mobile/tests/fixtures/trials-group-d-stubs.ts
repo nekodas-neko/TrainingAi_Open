@@ -49,7 +49,8 @@ export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalo
 export const useTrialGate = () => control.gate;
 export const useTrialResource = (spec: { path: string; query?: Record<string, string> }, gate: string) => {
   control.asked.push({ path: spec.path, query: spec.query, gate });
-  const read = control.reads[spec.path];
+  // A read with a query is found under `path?key=value` first (#4835), else under its path alone.
+  const read = control.reads[spec.query ? `${spec.path}?${new URLSearchParams(spec.query).toString()}` : spec.path] ?? control.reads[spec.path];
   return {
     data: read?.data ?? null,
     loading: read?.loading ?? !read,

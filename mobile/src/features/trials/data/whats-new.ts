@@ -3,14 +3,16 @@ import { plural } from '@trainingai/shared/format/plural';
 import { daysPerWeek, type SheetProgram } from './program-sheet';
 import type { ReceivedAssignment } from './trainer-models';
 import { receivedFrom, receivedProgram } from './trainer-view';
+import { withExerciseIds, type ProgramExerciseIds } from './program-exercise-ids';
 
 /**
  * What's new in the program I was sent (#4833), trainee side only. For each program a trainer sent you, beside your
  * active program: the sessions a week of each, and which of its exercises are already in your active program and
  * which are new. Exercises are matched by the exercise's id, never by its name, so two lifts that share a name but
- * are different exercises are not one. The program read on the phone does not carry an exercise id for any program
- * (it sends the name, role and muscles), so until it does the exercise lines say "not on this phone yet" and nothing is
- * guessed from a name. Nothing is sent to the trainer; only you see this.
+ * are different exercises are not one. The program read on the phone does not carry an exercise id (it sends the name,
+ * role and muscles), so the ids come from `/api/trials/program-exercise-ids` (#4835) and are attached by position; when
+ * that read is missing or failed the exercise line says "not on this phone yet", with a Retry, and nothing is guessed
+ * from a name. Nothing is sent to the trainer; only you see this.
  */
 type ExerciseLike = { exerciseName: string; exerciseId?: string | null | undefined; deletedAt?: string | null | undefined };
 type SessionLike = { exercises?: readonly ExerciseLike[] | undefined; deletedAt?: string | null | undefined };
@@ -23,31 +25,43 @@ const exercisesOf = (program: NewsProgram): ExerciseLike[] =>
   (program.sessions ?? []).filter((s) => !s.deletedAt).flatMap((s) => (s.exercises ?? []).filter((e) => !e.deletedAt));
 
 export type ExerciseMatch =
-  | { kind: 'unavailable'; total: number }
+  | { kind: 'unavailable'; total: number; missing: boolean }
   | { kind: 'matched'; total: number; already: number; fresh: string[] };
 
 /**
- * The received program's exercises against the active program's, by exercise id. Every exercise of both must carry
- * an id, or the answer is "unavailable": a partial match would call an exercise new that only lacked an id.
+ * The received program's exercises against the active program's, by exercise id. An exercise whose id is unknown
+ * (`undefined`: the id read is missing or failed, or the phone and server disagree on the session) makes the answer
+ * "unavailable" with `missing` set, since a partial match would call an exercise new that only lacked an id. An
+ * exercise whose id is known to be null (custom, or no library row) is never matched: it is new to you, each one
+ * counted on its own.
  */
 export function matchExercises(received: NewsProgram, active: NewsProgram): ExerciseMatch {
   const mine = exercisesOf(received);
   const yours = exercisesOf(active);
   const total = mine.length;
-  const withId = (rows: readonly ExerciseLike[]) => rows.every((row) => typeof row.exerciseId === 'string' && row.exerciseId !== '');
-  if (total === 0 || yours.length === 0 || !withId(mine) || !withId(yours)) return { kind: 'unavailable', total };
-  const have = new Set(yours.map((row) => row.exerciseId));
+  const unknown = (rows: readonly ExerciseLike[]) => rows.some((row) => row.exerciseId === undefined || row.exerciseId === '');
+  if (total === 0 || yours.length === 0 || unknown(mine) || unknown(yours)) {
+    return { kind: 'unavailable', total, missing: total > 0 && yours.length > 0 };
+  }
+  const have = new Set(yours.map((row) => row.exerciseId).filter((id): id is string => typeof id === 'string'));
   const seen = new Set<string>();
+  let counted = 0;
   let already = 0;
   const fresh: string[] = [];
   for (const row of mine) {
-    const id = row.exerciseId as string;
+    const id = row.exerciseId;
+    if (typeof id !== 'string') {
+      counted += 1;
+      fresh.push(row.exerciseName);
+      continue;
+    }
     if (seen.has(id)) continue;
     seen.add(id);
+    counted += 1;
     if (have.has(id)) already += 1;
     else fresh.push(row.exerciseName);
   }
-  return { kind: 'matched', total: seen.size, already, fresh };
+  return { kind: 'matched', total: counted, already, fresh };
 }
 
 export const NEW_LIST_MAX = 10;
@@ -57,30 +71,64 @@ export type NewsRow = {
   title: string;
   /** False while the program has not reached this phone: only a retry can help. */
   onPhone: boolean;
+  /** True when the exercise match could not be made (an id read is missing or failed): a Retry can help. */
+  matchMissing: boolean;
   lines: string[];
   spoken: string;
 };
 
 const weekText = (n: number | null) => (n === null ? 'no days a week set' : `${plural(n, 'session', 'sessions')} a week`);
 
+/**
+ * The exercise ids read for each program, by program id; a program with no entry has not been read or failed. A
+ * program in `reading` (passed to `newsRows`) is still being read: its line says so rather than "not on this phone yet".
+ */
+export type IdsByProgram = Readonly<Record<string, ProgramExerciseIds | undefined>>;
+
+/**
+ * The program ids whose exercise ids the match needs: the active program, then each received copy that is on the
+ * phone and is not the active one. Nothing to read when there is no active program or nothing was received.
+ */
+export function idReadTargets(
+  assignments: readonly ReceivedAssignment[],
+  programs: readonly NewsProgram[] | undefined,
+  userId: string | null,
+  resolve?: (id: string) => string,
+): string[] {
+  const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
+  const active = own.find((program) => program.isActive === true);
+  if (!active || assignments.length === 0) return [];
+  const ids = [active.id];
+  for (const assignment of assignments) {
+    const copy = receivedProgram(programs, assignment, userId, resolve);
+    if (copy && copy.id !== active.id && !ids.includes(copy.id)) ids.push(copy.id);
+  }
+  return ids.filter((id): id is string => typeof id === 'string' && id !== '');
+}
+
 export function newsRows(
   assignments: readonly ReceivedAssignment[],
   programs: readonly NewsProgram[] | undefined,
   userId: string | null,
   resolve?: (id: string) => string,
+  ids: IdsByProgram = {},
+  reading: ReadonlySet<string> = new Set(),
 ): NewsRow[] {
   const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
-  const active = own.find((program) => program.isActive === true) ?? null;
+  const found = own.find((program) => program.isActive === true) ?? null;
+  const active = found && found.id ? withExerciseIds(found, ids[found.id]) : found;
   return [...assignments]
     .sort((a, b) => Date.parse(b.assignedAt) - Date.parse(a.assignedAt))
     .map((assignment) => {
-      const copy = receivedProgram(programs, assignment, userId, resolve);
+      const stored = receivedProgram(programs, assignment, userId, resolve);
+      const copy = stored && stored.id ? withExerciseIds(stored, ids[stored.id]) : stored;
       const title = `From ${receivedFrom(assignment)}, ${assignment.name}`;
       if (!copy) {
         const lines = ['Not on this phone yet.'];
-        return { key: assignment.assignmentId, title, onPhone: false, lines, spoken: `${title}. ${lines.join(' ')}` };
+        return { key: assignment.assignmentId, title, onPhone: false, matchMissing: false, lines, spoken: `${title}. ${lines.join(' ')}` };
       }
       const lines: string[] = [];
+      let matchMissing = false;
       const mine = daysPerWeek(copy);
       if (!active) {
         lines.push(`${capitalize(weekText(mine))} in this program.`);
@@ -91,7 +139,10 @@ export function newsRows(
       } else {
         lines.push(`${capitalize(weekText(mine))} against ${weekText(daysPerWeek(active))} in your active program.`);
         const match = matchExercises(copy, active);
-        if (match.kind === 'unavailable') {
+        if (match.kind === 'unavailable' && (reading.has(copy.id ?? '') || reading.has(active.id ?? ''))) {
+          lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: still reading.`);
+        } else if (match.kind === 'unavailable') {
+          matchMissing = match.missing;
           lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: not on this phone yet.`);
         } else {
           lines.push(`${match.already} of ${plural(match.total, 'exercise', 'exercises')} ${match.already === 1 && match.total === 1 ? 'is' : 'are'} in your active program already.`);
@@ -104,7 +155,7 @@ export function newsRows(
           }
         }
       }
-      return { key: assignment.assignmentId, title, onPhone: true, lines, spoken: `${title}. ${lines.join(' ')}` };
+      return { key: assignment.assignmentId, title, onPhone: true, matchMissing, lines, spoken: `${title}. ${lines.join(' ')}` };
     });
 }
 

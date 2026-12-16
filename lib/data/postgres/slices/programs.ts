@@ -1254,3 +1254,36 @@ export async function listFinishedSessionsByProgram(
     .limit(Math.min(Math.max(1, Math.floor(limit)), 500))
   return rows.flatMap(r => (r.completedAt ? [{ programId: r.programId, programSessionId: r.programSessionId, completedAt: r.completedAt }] : []))
 }
+
+export type ProgramExerciseIds = { sessions: { position: number; exercises: { position: number; exerciseId: string | null }[] }[] }
+
+/**
+ * #4835. The shared exercise library id of every live exercise of one of the caller's own programs, by session and
+ * exercise position, for the Trials that match exercises by id (What's new in a program I was sent, Friends'
+ * numbers for tonight's lifts). `null` when the program is not the caller's, is deleted or does not exist, so the
+ * route answers 404 for all three alike. The owner is checked on `programs.user_id` in SQL. Deleted sessions and
+ * exercises are left out. An exercise with no library row, or whose library row is a custom entry (`created_by`
+ * set, someone's own addition), answers `exerciseId: null`: a custom row's id never leaves the server. Ids and
+ * positions only: no name, muscle or load.
+ */
+export async function programExerciseIds(db: Db, userId: string, programId: string): Promise<ProgramExerciseIds | null> {
+  const { rows: found } = await db.execute<{ id: string }>(sql`
+    SELECT id FROM programs WHERE id = ${programId}::uuid AND user_id = ${userId}::uuid AND deleted_at IS NULL`)
+  if (found.length === 0) return null
+  const { rows } = await db.execute<{ session_position: number; exercise_position: number | null; exercise_id: string | null }>(sql`
+    SELECT ps.position AS session_position, se.position AS exercise_position,
+           CASE WHEN el.created_by IS NULL THEN el.id END AS exercise_id
+    FROM programs p
+    JOIN program_sessions ps ON ps.program_id = p.id AND ps.deleted_at IS NULL
+    LEFT JOIN session_exercises se ON se.session_id = ps.id AND se.deleted_at IS NULL
+    LEFT JOIN exercise_library el ON el.id = se.exercise_id
+    WHERE p.id = ${programId}::uuid AND p.user_id = ${userId}::uuid AND p.deleted_at IS NULL
+    ORDER BY ps.position, se.position`)
+  const sessions = new Map<number, { position: number; exercises: { position: number; exerciseId: string | null }[] }>()
+  for (const r of rows) {
+    const entry = sessions.get(r.session_position) ?? { position: r.session_position, exercises: [] }
+    sessions.set(r.session_position, entry)
+    if (r.exercise_position !== null) entry.exercises.push({ position: r.exercise_position, exerciseId: r.exercise_id })
+  }
+  return { sessions: [...sessions.values()] }
+}
