@@ -1,6 +1,3 @@
-import type { SharedMeal, SharedMealIngredient } from '../nutrition/label-payload'
-import type { FeedEvent, LeaderboardEntry, PublicProfile } from '../types/friends'
-import type { AssignedProgramSummary, ReceivedProgramAssignment, TrainerCounterparty } from '../types/trainer'
 
 /**
  * What crosses from one account to another (#4840): the one description of the fields each friend read and each trainer
@@ -8,13 +5,13 @@ import type { AssignedProgramSummary, ReceivedProgramAssignment, TrainerCounterp
  * from here instead of keeping its own copy of what a route sends, so the page cannot say less than the route does.
  *
  * A field maps to a plain label ("sessions", "best lifts"), or to `null` when it only says who someone is (an id, a name,
- * an avatar) and is not a figure. The maps are `Record<keyof Type, …>`, so a field added to the type a route returns
- * does not compile until it is listed here and given a label. The two reads whose shape is built in the route itself
+ * an avatar) and is not a figure. Each map is checked against the type its route returns in
+ * `what-others-see-fields.ts`, so a field added to that type does not compile until it is listed here and given a label.
+ * The check lives apart because the friends types import the web icon set, which the phone app cannot load. The two reads whose shape is built in the route itself
  * (a friend's lifts, a friend's saved meals) are checked at runtime by `app/api/friends/__tests__/what-others-see-4840.test.ts`,
  * which calls the real routes and fails if their answer gains a field this file does not list.
  */
 export type Label = string | null
-type Fields<T> = { [K in keyof T]-?: Label }
 
 /** A friend's whole-account figures: the leaderboard entry every accepted friend is shown for you. */
 export const LEADERBOARD_FIELDS = {
@@ -31,7 +28,7 @@ export const LEADERBOARD_FIELDS = {
   allTimeStreak: 'streak',
   currentStreak: 'streak',
   lastTrainedDate: 'the day you last trained',
-} as const satisfies Fields<LeaderboardEntry>
+} as const satisfies Record<string, Label>
 
 /** An item in a friend's feed: a record, a level-up, an achievement or a season badge. */
 export const FEED_EVENT_FIELDS = {
@@ -44,7 +41,7 @@ export const FEED_EVENT_FIELDS = {
   occurredAt: null,
   eventKind: null,
   eventId: null,
-} as const satisfies Fields<FeedEvent>
+} as const satisfies Record<string, Label>
 
 export const FEED_PAYLOAD_FIELDS = {
   exerciseName: 'records',
@@ -55,7 +52,7 @@ export const FEED_PAYLOAD_FIELDS = {
   level: 'level',
   seasonLabel: 'season badges',
   badgeLabel: 'season badges',
-} as const satisfies Fields<FeedEvent['payload']>
+} as const satisfies Record<string, Label>
 
 /** A friend's profile page. `achievements` is a list of the achievements themselves, which the profile shows in full. */
 export const PROFILE_FIELDS = {
@@ -77,7 +74,7 @@ export const PROFILE_FIELDS = {
   trophyCase: 'trophies',
   unlockedAchievementIds: 'achievements',
   achievements: 'achievements',
-} as const satisfies Fields<PublicProfile>
+} as const satisfies Record<string, Label>
 
 /** `GET /api/friends/[id]/lifts`: a friend's best lifts. Checked against the real route's answer, not a type. */
 export const FRIEND_LIFT_FIELDS = {
@@ -90,7 +87,7 @@ export const FRIEND_LIFT_FIELDS = {
 
 /** `GET /api/friends/[id]/saved-meals`: one entry per meal, only for a friend who turned sharing on. */
 export const SAVED_MEAL_ENTRY_FIELDS = { mealId: null, savedAt: null, meal: 'saved meals' } as const satisfies Record<string, Label>
-export const SAVED_MEAL_FIELDS = { name: 'saved meals', servings: 'saved meals', ingredients: 'saved meals', rolled: 'saved meals' } as const satisfies Fields<SharedMeal>
+export const SAVED_MEAL_FIELDS = { name: 'saved meals', servings: 'saved meals', ingredients: 'saved meals', rolled: 'saved meals' } as const satisfies Record<string, Label>
 export const SAVED_MEAL_INGREDIENT_FIELDS = {
   name: 'saved meals',
   weightG: 'saved meals',
@@ -98,7 +95,7 @@ export const SAVED_MEAL_INGREDIENT_FIELDS = {
   proteinG: 'saved meals',
   carbsG: 'saved meals',
   fatG: 'saved meals',
-} as const satisfies Fields<SharedMealIngredient>
+} as const satisfies Record<string, Label>
 
 /** What a trainer sees of a trainee: only the programs they sent, as summaries (`GET /api/trainer/trainees/[traineeId]/programs`). */
 export const TRAINER_SEES_FIELDS = {
@@ -108,7 +105,7 @@ export const TRAINER_SEES_FIELDS = {
   isActive: 'whether it is switched on',
   sessionCount: 'how many sessions it has',
   assignedAt: 'when it was sent',
-} as const satisfies Fields<AssignedProgramSummary>
+} as const satisfies Record<string, Label>
 
 /** What a trainee sees of their trainer on a program they sent (`GET /api/trainer/assigned-to-me`). */
 export const TRAINEE_SEES_FIELDS = {
@@ -118,8 +115,8 @@ export const TRAINEE_SEES_FIELDS = {
   isActive: 'whether it is switched on',
   assignedAt: 'when it was sent',
   trainer: 'who sent it',
-} as const satisfies Fields<ReceivedProgramAssignment>
-export const TRAINER_COUNTERPARTY_FIELDS = { id: null, displayName: 'who sent it', name: 'who sent it', avatar: 'who sent it' } as const satisfies Fields<TrainerCounterparty>
+} as const satisfies Record<string, Label>
+export const TRAINER_COUNTERPARTY_FIELDS = { id: null, displayName: 'who sent it', name: 'who sent it', avatar: 'who sent it' } as const satisfies Record<string, Label>
 
 /** The distinct labels of some field maps, in the order they first appear. */
 export function labelsOf(...maps: readonly Record<string, Label>[]): string[] {
