@@ -159,8 +159,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The foods are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'pre-session-foods': () => [],
-  // Reads the programs list, the app's own view; nothing of its own is saved.
+  // Both read the programs list (the app's own view) and, for the second, the received list, which Training others and Program follow-through also keep: it goes with the last of them.
   'program-sheet': () => [],
+  'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

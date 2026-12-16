@@ -383,6 +383,12 @@ export const TRIALS = [
     sentence: 'Pick one of your programs for a plain-text sheet to share: sessions, exercises and weekdays.',
     screen: 'more-trial-program-sheet',
   },
+  {
+    id: 'whats-new',
+    name: 'What’s new in the program I was sent',
+    sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
+    screen: 'more-trial-whats-new',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
