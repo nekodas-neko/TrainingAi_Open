@@ -6,6 +6,7 @@ import { loadLabel } from '../../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { exerciseHistorySpec, recordsSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { notEnough } from '../data/not-enough';
 import { liftBests, type LiftBest } from '../data/record-age';
 import { REPS_LOST_BASIS, repsLostSessions, sessionRow, summarise, summaryLine, summarySpoken } from '../data/reps-lost';
 import { trialView, type TrialGate } from '../data/trial-state';
@@ -116,7 +117,7 @@ function LiftSessions({ lift, gate, today, refreshToken }: { lift: LiftBest; gat
   const unit = unitOfLift(lift.exerciseName);
   const sessions = repsLostSessions(history.data.entries, today);
   if (sessions.length === 0) {
-    return <StateCard title="Not enough data yet" message={`No logged set of ${lift.label.toLowerCase()} to read yet. Deload sessions are left out.`} />;
+    return <StateCard title={notEnough('sessions', 0, 1)} message={`No logged set of ${lift.label.toLowerCase()} to read yet. Deload sessions are left out.`} />;
   }
   const summary = summarise(sessions);
   return (

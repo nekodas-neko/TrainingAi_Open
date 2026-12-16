@@ -66,9 +66,15 @@ export function readinessLifts(sessions: readonly LiftingSession[], today: strin
 }
 
 /** The best band with a strength figure to show, or a plain "not enough days". */
-function sentenceOf(groups: GroupResult<Band, Metric>[]): string {
+export function sentenceOf(groups: GroupResult<Band, Metric>[]): string {
   const g = groups.find((x) => x.metrics.strength.mean !== null);
-  if (!g) return `${notEnough('days', Math.max(0, ...groups.map((x) => x.metrics.strength.n)), MIN_GROUP_N, 'in any readiness band')}.`;
+  if (!g) {
+    // "Not enough" only when no band has the floor's days; a band with the days but no figure says so plainly (#4839).
+    const most = Math.max(0, ...groups.map((x) => x.metrics.strength.n));
+    return most < MIN_GROUP_N
+      ? `${notEnough('days', most, MIN_GROUP_N, 'in any readiness band')}.`
+      : 'No readiness band has a lift figure to show.';
+  }
   return `On your ${g.group} readiness days your lifts ran ${aboveUsual(g.metrics.strength.mean!)} (${plural(g.metrics.strength.n, 'day', 'days')}).`;
 }
 

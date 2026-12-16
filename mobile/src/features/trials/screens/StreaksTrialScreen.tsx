@@ -122,7 +122,7 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
                 );
               })}
               {result.missing.map((entry) => (
-                <Card key={entry.key}>
+                <Card key={entry.key} accessible accessibilityLabel={spokenCard(entry.label, entry.reason)}>
                   <AppText variant="heading">{entry.label}</AppText>
                   <AppText variant="caption" tone="muted">
                     {entry.reason}

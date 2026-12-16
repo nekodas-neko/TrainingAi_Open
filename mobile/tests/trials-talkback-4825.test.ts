@@ -56,10 +56,8 @@ test('the spoken builders join what is shown, in order, skipping what is not', (
 // What the rendered tests above cannot reach: the screens themselves need the whole app's providers. These pin that each
 // one uses the pieces, with its own label.
 const screen = (file: string) => readFileSync(new URL(`../src/features/trials/screens/${file}TrialScreen.tsx`, import.meta.url), 'utf8');
-test('the cards of the audit’s list carry one label each, and the rows use SpokenRow', () => {
-  for (const file of ['StrengthLevels', 'Streaks', 'SleepRegularity', 'BehaviourInsights', 'YourMonth'])
-    assert.match(screen(file), /<Card[^>]*accessible[\s\S]*?accessibilityLabel=\{spokenCard\(/, file);
-  for (const file of ['TapeMeasurements', 'SelfExperiment']) assert.match(screen(file), /accessible\s+accessibilityLabel=\{spokenCard\(/, file);
+// The cards of the audit's list are rendered and checked in trials-cards-talkback-4839.test.ts (#4839).
+test('the rows of the audit’s list use SpokenRow', () => {
   for (const file of ['MovementBalance', 'ProteinByMeal', 'PlateLoader']) assert.match(screen(file), /<SpokenRow /, file);
 });
 

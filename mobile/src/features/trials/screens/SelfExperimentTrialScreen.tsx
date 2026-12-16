@@ -143,7 +143,7 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
               ) : (
                 <Card>
                   <Stack
-                    gap="sm"
+                    gap="md"
                     accessible
                     accessibilityLabel={spokenCard(
                       view.title,

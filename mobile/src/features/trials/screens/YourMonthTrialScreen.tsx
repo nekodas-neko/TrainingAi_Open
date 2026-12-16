@@ -28,6 +28,9 @@ import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { TrialOff } from '../components/TrialOff';
 
+const LONGEST_STREAK_NOTE =
+  'Longest streak counts the days from first to last session inside the month, with the rest days your schedule allows between them, as Home counts.';
+
 /**
  * Trial: this month so far, or last month, in a few figures, with a Share button for a short text.
  * Reads what the app already reads; a figure the phone cannot read for the month is left off.
@@ -131,6 +134,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
                     accessibilityLabel={spokenCard(
                       window.choice === 'current' ? `${window.name} so far` : window.name,
                       ...rows.map((row) => spokenRow(row.label, row.value)),
+                      LONGEST_STREAK_NOTE,
                       someMissing ? 'A figure the phone could not read is left off' : null,
                     )}
                   >
@@ -141,7 +145,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
                       ))}
                     </Grid>
                     <AppText variant="caption" tone="muted">
-                      Longest streak counts the days from first to last session inside the month, with the rest days your schedule allows between them, as Home counts.
+                      {LONGEST_STREAK_NOTE}
                       {someMissing ? ' A figure the phone could not read is left off.' : ''}
                     </AppText>
                   </Card>

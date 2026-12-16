@@ -4,6 +4,7 @@ import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainin
 import { formatLoadKg } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
+import { notEnough } from './not-enough';
 import { durationText } from './sleep-debt';
 import { MIN_LENGTH_SESSIONS, sessionLength } from './session-length';
 import type { LiftingSession } from './shared-reads';
@@ -168,7 +169,7 @@ export function checklistFacts(input: {
     const length = sessionLength(lifts, session.id);
     sessionLine = length.enough
       ? `Next session: ${session.name}, usually ${Math.round(length.medianMin!)} min.`
-      : `Next session: ${session.name}. Usual length not known yet: ${length.count} of at least ${MIN_LENGTH_SESSIONS} sessions.`;
+      : `Next session: ${session.name}. ${notEnough('sessions', length.count, MIN_LENGTH_SESSIONS, 'for its usual length')}.`;
   }
   const foodLine =
     food.kind === 'at'

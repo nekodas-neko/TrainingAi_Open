@@ -54,6 +54,21 @@ export function weekRanges(today: string) {
   ] as const;
 }
 
+/**
+ * Why a week has no weight trend, or '' when it has one. "Not enough" only when there are fewer weigh-ins than the
+ * floor: enough weigh-ins that all fall on one day give no fit, and "4 of at least 4" would contradict itself (#4839).
+ */
+export function trendReason(weighIns: number, hasFit: boolean): string {
+  if (weighIns < MIN_WEIGH_INS) return notEnoughInline('weigh-ins', weighIns, MIN_WEIGH_INS);
+  return hasFit ? '' : 'the weigh-ins fall on one day, so no trend can be fitted';
+}
+
+/** The same for the intake average: complete days with no calories on them are not "not enough days". */
+export function intakeReason(completeDays: number, hasAverage: boolean): string {
+  if (completeDays < MIN_COMPLETE_DAYS) return notEnoughInline('days', completeDays, MIN_COMPLETE_DAYS, 'with food logging finished');
+  return hasAverage ? '' : 'no calories were logged on those days';
+}
+
 export function weekFigures(range: { from: string; to: string }, days: readonly CountedDay[], body: readonly BodyRow[]): WeekFigures {
   const inWeek = days.filter((d) => !d.isToday && d.date >= range.from && d.date <= range.to);
   const complete = inWeek.filter((d) => d.foodLoggingComplete);
@@ -69,19 +84,15 @@ export function weekFigures(range: { from: string; to: string }, days: readonly 
   const fit = computeWeightRateFit(points);
   const weighIns = fit?.weighIns ?? points.length;
   const trendKg = fit ? fit.slopeKgPerDay * WEEK_DAYS : null;
-  const trendUnreliable =
-    weighIns < MIN_WEIGH_INS || !fit ? notEnoughInline('weigh-ins', weighIns, MIN_WEIGH_INS) : '';
-  const intakeUnreliable =
-    complete.length < MIN_COMPLETE_DAYS || avgIntakeKcal === null
-      ? notEnoughInline('days', complete.length, MIN_COMPLETE_DAYS, 'with food logging finished')
-      : '';
+  const trendUnreliable = trendReason(weighIns, !!fit);
+  const intakeUnreliable = intakeReason(complete.length, avgIntakeKcal !== null);
   return { ...range, completeDays: complete.length, avgIntakeKcal, weighIns, trendKg, trendUnreliable, intakeUnreliable };
 }
 
 /** The weight-trend line: the figure, or why there is none, so the reason sits beside it. */
 export function trendLine(week: WeekFigures): string {
   return week.trendKg === null || week.trendUnreliable
-    ? `not reliable, ${week.trendUnreliable || notEnoughInline('weigh-ins', week.weighIns, MIN_WEIGH_INS)}`
+    ? `not reliable, ${week.trendUnreliable || trendReason(week.weighIns, false)}`
     : `${trendText(week.trendKg)} from ${plural(week.weighIns, 'weigh-in', 'weigh-ins')}`;
 }
 
