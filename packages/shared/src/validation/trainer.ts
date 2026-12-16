@@ -31,6 +31,16 @@ const MAX_CYCLE_SESSIONS = 1_000
 const MAX_TOTAL_WEEKS = 52 * 20
 const MAX_NAME_CHARS = 200
 
+/**
+ * The ceilings above, for a screen that checks a program before it is sent (#4840). The phone reads
+ * these instead of keeping its own copy, so a limit changed here changes there.
+ */
+export const ASSIGN_LIMITS = {
+  maxSessions: MAX_SESSIONS,
+  maxExercisesPerSession: MAX_EXERCISES_PER_SESSION,
+  maxTimeBudgetMinutes: MAX_TIME_BUDGET_MIN,
+} as const
+
 // A name a trainer writes is read later into the TRAINEE's Coach tool results and AI prompts, so it
 // is cleaned where it is written: control characters and whitespace runs folded by `promptSafeLine`
 // (the same helper the exercise API and progression styles use), and a name with nothing a person
@@ -40,7 +50,7 @@ const trainerName = z.string().max(MAX_NAME_CHARS)
   .transform(promptSafeLine)
   .pipe(z.string().min(1).refine(hasVisibleCharacter, { message: 'Give it a name' }))
 
-const AssignedExerciseSchema = z.object({
+export const AssignedExerciseSchema = z.object({
   exerciseName: trainerName,
   styleId: z.string().uuid().nullish(),
   // Only the app's muscle vocabulary (`isKnownMuscle`, `packages/shared/src/muscles.ts`) is kept: a

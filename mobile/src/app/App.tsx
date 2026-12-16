@@ -71,6 +71,7 @@ import { FriendChallengesTrialScreen } from '../features/trials/screens/FriendCh
 import { CollectionCompareTrialScreen } from '../features/trials/screens/CollectionCompareTrialScreen';
 import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
+import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
@@ -511,6 +512,8 @@ function AppShell() {
         return <ChallengeSizerTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-programs-sent':
         return <ProgramsSentTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-before-you-send':
+        return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-program-follow':
         return <ProgramFollowTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':
