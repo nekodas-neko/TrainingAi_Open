@@ -318,8 +318,11 @@ export function FoodLogger({
   function review(scan: Scan, thumbnail?: string | null) {
     setError(null);
     const fields = foodFields(scan as Partial<Food>);
+    // The draft as it stands now, not as this render saw it: a box commits its text up to 150 ms
+    // after the last key, so a render's `d` can miss what was just typed (#4818).
+    const base = latestDraft.current.value;
     const next = {
-      ...d,
+      ...base,
       itemId: null,
       fields,
       source:
@@ -331,7 +334,7 @@ export function FoodLogger({
               ? 'text'
               : 'ai',
       barcode: scan.barcode ?? null,
-      imageDataUri: thumbnail ?? scan.imageDataUri ?? d.imageDataUri,
+      imageDataUri: thumbnail ?? scan.imageDataUri ?? base.imageDataUri,
       ingredients: scan.ingredients ?? [],
       scanCandidates: [],
       scanSource: scanSource(scan),
@@ -378,9 +381,10 @@ export function FoodLogger({
           }
           let next: typeof d;
           if (scans.length > 1) {
+            const base = latestDraft.current.value;
             next = {
-              ...d,
-              imageDataUri: thumbnail ?? d.imageDataUri,
+              ...base,
+              imageDataUri: thumbnail ?? base.imageDataUri,
               // One thumbnail in the draft, not one per candidate: choosing one falls back to it.
               scanCandidates: candidatesForDraft(scans, thumbnail),
             };

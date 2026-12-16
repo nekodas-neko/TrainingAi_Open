@@ -80,3 +80,32 @@ test('offline log, edit, delete and reopen write the same bytes in the same orde
   assert.deepEqual(joined.reopened, every.reopened, 'the reopened phone holds the same queue');
   assert.equal(joined.reopened.length, joined.operations.length, 'nothing was lost on reopen');
 });
+
+test('going to the background wakes readers at once with a change still held in the window (#4818)', async () => {
+  const t = setup();
+  await t.open();
+  await pause();
+  const seen: number[] = [];
+  t.store.subscribe(() => seen.push(t.store.getSnapshot().operations.length));
+  await t.store.logFoods([entry()], date, mealType.id);
+  await t.store.logFoods([entry(2)], date, mealType.id);
+  assert.equal(seen.length, 1, 'the second food is held in the window');
+  t.store.announceNow();
+  assert.equal(seen.length, 2, 'woken now, without waiting for the timer');
+  assert.equal(seen.at(-1), t.store.getSnapshot().operations.length);
+  t.store.announceNow();
+  assert.equal(seen.length, 2, 'nothing held: no extra wake');
+  t.store.cancel();
+});
+
+test('the provider wakes readers when the app goes to the background, and the logger builds drafts from the latest value (#4818)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const provider = readFileSync(new URL('../src/features/nutrition/data/NutritionProvider.tsx', import.meta.url), 'utf8');
+  assert.match(provider, /if \(state !== 'active'\) \{\s*relay\.flush\(\);[\s\S]*?store\?\.announceNow\(\);/);
+  const logger = readFileSync(new URL('../src/features/nutrition/components/FoodLogger.tsx', import.meta.url), 'utf8');
+  const review = logger.slice(logger.indexOf('function review('), logger.indexOf('step: \'review\' as const'));
+  assert.match(review, /const base = latestDraft\.current\.value;/);
+  assert.doesNotMatch(review, /\.\.\.d,/);
+  const build = logger.slice(logger.indexOf('build: (scans) =>'), logger.indexOf('savingResult = true;'));
+  assert.doesNotMatch(build, /\.\.\.d,/);
+});

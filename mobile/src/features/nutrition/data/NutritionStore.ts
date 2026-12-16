@@ -2414,6 +2414,18 @@ export class NutritionStore {
     }
     throw new ChangeRefused('Historical dose readback not confirmed.');
   }
+  /**
+   * Wakes readers now with any change still held in the window (#4818): the app is going to the
+   * background, where its timer may not run until it comes back, and the widget and reminders read
+   * what was last rendered.
+   */
+  announceNow() {
+    if (this.announceTimer) {
+      clearTimeout(this.announceTimer);
+      this.announceTimer = null;
+    }
+    this.flushAnnouncement();
+  }
   cancel() {
     this.canceled = true;
     this.generation++;

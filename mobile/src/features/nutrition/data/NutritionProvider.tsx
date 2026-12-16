@@ -65,13 +65,15 @@ export function NutritionProvider({ children }: PropsWithChildren) {
     const listener = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
         relay.flush();
+        // A food just logged reaches the widget and the reminders before the app is paused (#4818).
+        store?.announceNow();
       }
     });
     return () => {
       listener.remove();
       relay.flush();
     };
-  }, [relay]);
+  }, [relay, store]);
   useEffect(() => {
     const update = () => setToday(todayInTz(timezone));
     update();
