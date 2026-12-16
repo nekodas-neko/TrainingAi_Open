@@ -72,6 +72,7 @@ import { CollectionCompareTrialScreen } from '../features/trials/screens/Collect
 import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
+import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
 import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
@@ -514,6 +515,8 @@ function AppShell() {
         return <ProgramsSentTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-you-send':
         return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-trainee-pipeline':
+        return <TraineePipelineTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-program-follow':
         return <ProgramFollowTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':

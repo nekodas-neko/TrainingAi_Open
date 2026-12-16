@@ -25,3 +25,19 @@ test('it is a Trial in the hub, with its own screen', () => {
   assert.equal(trial.screen, 'more-trial-before-you-send');
 });
 
+
+test('Trainee pipeline is in the hub and forgets the relationships copy only when the other Trials that read it are off too', async () => {
+  const trial = trialById('trainee-pipeline');
+  assert.ok(trial);
+  assert.equal(trial.name, 'Trainee pipeline');
+  assert.equal(trial.screen, 'more-trial-trainee-pipeline');
+  assert.deepEqual(TRIAL_VIEWS['trainee-pipeline'](), [{ path: '/api/trainer/relationships' }]);
+  const forgot = async (stillOn: Parameters<typeof forgetTrialViews>[2]) => {
+    const forgotten: unknown[] = [];
+    await forgetTrialViews({ forgetViews: async (views) => void forgotten.push(...views) }, 'trainee-pipeline', stillOn);
+    return forgotten;
+  };
+  assert.equal((await forgot([])).length, 1);
+  assert.equal((await forgot(['training-others'])).length, 0);
+  assert.equal((await forgot(['programs-sent'])).length, 0);
+});

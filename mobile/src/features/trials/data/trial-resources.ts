@@ -165,6 +165,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The program list is the app's own; the received list is Training others' and Program follow-through's saved view under the same key, so it goes with the last of them. Nothing is typed or kept.
   'before-you-send': () => [{ path: assignedToMeSpec.path }],
+  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. Each trainee's sent programs are held in memory only.
+  'trainee-pipeline': () => [relationshipsSpec].map(({ path }) => ({ path })),
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

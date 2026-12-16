@@ -96,4 +96,5 @@ export type MoreDetail =
   | 'more-trial-program-follow'
   | 'more-trial-challenge-sizer'
   | 'more-trial-programs-sent'
-  | 'more-trial-before-you-send';
+  | 'more-trial-before-you-send'
+  | 'more-trial-trainee-pipeline';
