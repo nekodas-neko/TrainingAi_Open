@@ -170,6 +170,12 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // The next session, each friend's lifts and the library list are held in memory only or are the app's own; the friends list is the app's own. Nothing of a friend's is saved, so there is no saved copy to forget.
   'friends-tonight-lifts': () => [],
+  // The program list is the app's own; the received list is Training others' and Program follow-through's saved view under the same key, so it goes with the last of them. Nothing is typed or kept.
+  'before-you-send': () => [{ path: assignedToMeSpec.path }],
+  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. Each trainee's sent programs are held in memory only.
+  'trainee-pipeline': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The friends list is the app's own, and the meal-sharing setting is never saved on the phone (its spec keeps no copy).
+  'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
