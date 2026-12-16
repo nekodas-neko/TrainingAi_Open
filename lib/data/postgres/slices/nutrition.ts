@@ -743,6 +743,61 @@ export async function foodAroundSessions(
   return out
 }
 
+export type PreSessionLogRow = {
+  workout: number; minutesBefore: number; quantity: number; backfilled: boolean
+  name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number
+}
+
+/**
+ * #4833. The foods logged `nearMs` to `farMs` before the start of the user's last `count` finished workouts of one
+ * program session, one row per log with its food's identity fields: no log id and no food id leaves this query.
+ * The workouts are this user's own (`workout_sessions.user_id`), so another account's program session id finds
+ * none; live rows only, started on or after `since`. Workout 0 is the newest. The time is `logged_at`, the eaten
+ * time `resolveEatenAt` set; `backfilled` is the rule `foodAroundSessions` uses. Workouts with nothing in the
+ * window still answer (`workouts`), so the caller can say how many had nothing logged.
+ */
+export async function foodsBeforeSessions(
+  db: Db, userId: string, programSessionId: string, since: Date, count: number, tz: string, nearMs: number, farMs: number,
+): Promise<{ workouts: number; logs: PreSessionLogRow[] }> {
+  const near = `${Math.round(nearMs / 1000)} seconds`
+  const far = `${Math.round(farMs / 1000)} seconds`
+  const res = await db.execute(sql`
+    WITH w AS (
+      SELECT (row_number() OVER (ORDER BY ws.started_at DESC) - 1)::int AS idx, ws.started_at
+      FROM workout_sessions ws
+      WHERE ws.user_id = ${userId}::uuid AND ws.session_id = ${programSessionId}::uuid
+        AND ws.deleted_at IS NULL AND ws.completed_at IS NOT NULL AND ws.completed_at >= ws.started_at
+        AND ws.started_at >= ${since.toISOString()}::timestamptz
+      ORDER BY ws.started_at DESC
+      LIMIT ${count}
+    )
+    SELECT w.idx AS idx,
+           round(extract(epoch FROM (w.started_at - f.logged_at)) / 60)::int AS minutes_before,
+           f.quantity_multiplier AS quantity,
+           (to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
+             OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date) AS backfilled,
+           i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g
+    FROM w
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.started_at - ${far}::interval AND f.logged_at <= w.started_at - ${near}::interval
+    LEFT JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    ORDER BY w.idx, f.logged_at`)
+  type Row = {
+    idx: number; minutes_before: number | null; quantity: number | string | null; backfilled: boolean | null
+    name: string | null; brand: string | null; serving_size_g: number | null; calories: number | null
+    protein_g: number | null; carbs_g: number | null; fat_g: number | null
+  }
+  const rows = res.rows as Row[]
+  const workouts = new Set(rows.map(r => Number(r.idx))).size
+  const logs = rows.filter(r => r.name !== null && r.minutes_before !== null).map((r): PreSessionLogRow => ({
+    workout: Number(r.idx), minutesBefore: Number(r.minutes_before), quantity: Number(r.quantity ?? 0), backfilled: r.backfilled === true,
+    name: r.name as string, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+    proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+  }))
+  return { workouts, logs }
+}
+
 /**
  * #4782. For `from`..`to`, one row per food item the user logged: its identity fields, its fibre, the summed
  * quantity multiplier and the count of its live logs, and the number of days with a live log. Live logs of this

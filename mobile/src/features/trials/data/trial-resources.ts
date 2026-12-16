@@ -157,6 +157,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'challenge-sizer': () => [],
   // The relationships list is Training others' saved view under the same key: it goes with the last of the two. Each trainee's sent programs are held in memory only.
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // The foods are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
+  'pre-session-foods': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
