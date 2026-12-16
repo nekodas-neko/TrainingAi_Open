@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
+import { TRIALS } from '../src/features/trials/registry.ts';
+import { deloadPreview, finishedSince, sessionsPerWeek, type PreviewPhaseSet, type PreviewProgram } from '../src/features/trials/data/deload-preview.ts';
+
+const TODAY = '2026-12-16';
+const read = (date: string, finished = true) => ({
+  date,
+  startedAt: `${date}T09:00:00.000Z`,
+  endedAt: finished ? `${date}T10:00:00.000Z` : null,
+});
+// 12 sessions in the last 28 days (3 a week), 2 older ones after the program started, 1 before it, 1 never finished.
+const recent = Array.from({ length: 12 }, (_, i) => read(shiftDateStr('2026-11-20', i * 2)));
+const reads = [...recent, read('2026-11-10'), read('2026-11-12'), read('2026-09-20'), read('2026-12-14', false)];
+const SET: PreviewPhaseSet = {
+  id: 'set1',
+  phases: [
+    { name: 'Accumulation', position: 0, durationCycles: 4, phaseType: 'normal' },
+    { name: 'Intensification', position: 1, durationCycles: 2, phaseType: 'peak' },
+    { name: 'Deload', position: 2, durationCycles: 1, phaseType: 'deload' },
+  ],
+};
+const PROGRAM: PreviewProgram = {
+  id: 'p1',
+  name: 'Upper Lower',
+  isActive: true,
+  phaseMode: 'automatic',
+  phaseSetId: 'set1',
+  sessionsPerCycle: 3,
+  startedAt: '2026-10-01T00:00:00.000Z',
+};
+
+test('the pace is finished sessions in the last 4 weeks a week, and position counts finished sessions since the start', () => {
+  assert.equal(sessionsPerWeek(reads, TODAY), 3);
+  assert.equal(sessionsPerWeek([], TODAY), null);
+  assert.equal(sessionsPerWeek([read('2026-11-18')], TODAY), null, 'a session 28 days back is outside the last 28 days');
+  assert.equal(finishedSince(reads, PROGRAM.startedAt!), 14);
+  assert.equal(finishedSince(reads, 'not a date'), null);
+});
+
+test('an automatic program: where it is, the phases at this pace, the 8 weeks and when the deload starts', () => {
+  const view = deloadPreview(PROGRAM, [SET], reads, TODAY);
+  assert.equal(view.kind, 'ready');
+  if (view.kind !== 'ready') return;
+  assert.equal(view.now, 'Now: cycle 1 of 2 of Intensification.');
+  assert.equal(view.deload, 'The deload phase starts in about 2 weeks, after about 4 more sessions at 3 a week.');
+  assert.equal(view.pace, 'Pace: 3 sessions a week (your last 4 weeks).');
+  assert.deepEqual(
+    view.phases.map((row) => row.text),
+    ['Accumulation: 4 cycles, about 4 weeks', 'Intensification: 2 cycles, about 2 weeks (now)', 'Deload: 1 cycle, about 1 week'],
+  );
+  assert.equal(view.weeks.length, 8);
+  assert.equal(view.weeks[0].text, 'Week 1, from 16 Dec: Intensification');
+  assert.equal(view.weeks[2].phase, 'Deload');
+  assert.equal(view.weeks[3].text, 'Week 4, from 6 Jan: Deload (last phase finished)');
+  assert.equal(view.early, null);
+  assert.match(view.label, /Upper Lower Now: cycle 1 of 2 of Intensification\./, 'TalkBack hears the figures together with their labels');
+  assert.doesNotMatch(JSON.stringify(view).toLowerCase(), /should|try to|recommend|aim for|you need/, 'no advice');
+});
+
+test('a program at its last phase has no later deload; one that has run all its phases says so', () => {
+  const lastPhase = [...reads, ...Array.from({ length: 4 }, (_, i) => read(shiftDateStr('2026-12-01', i)))]; // 18 sessions: 6 cycles, in the Deload phase
+  const inDeload = deloadPreview(PROGRAM, [SET], lastPhase, TODAY);
+  assert.equal(inDeload.kind === 'ready' && inDeload.now, 'Now: cycle 1 of 1 of Deload.');
+  assert.equal(inDeload.kind === 'ready' && inDeload.deload, 'A deload phase is running now (Deload).');
+  const noDeloadSet: PreviewPhaseSet = { id: 'set1', phases: SET.phases.slice(0, 2) };
+  const atLast = deloadPreview(PROGRAM, [noDeloadSet], reads, TODAY);
+  assert.equal(atLast.kind === 'ready' && atLast.now, 'Now: cycle 1 of 2 of Intensification.');
+  assert.equal(atLast.kind === 'ready' && atLast.deload, 'No deload phase starts in the next 8 weeks at this pace.');
+  const finished = deloadPreview(PROGRAM, [SET], [...lastPhase, ...Array.from({ length: 4 }, (_, i) => read(shiftDateStr('2026-12-05', i)))], TODAY);
+  assert.equal(finished.kind === 'ready' && finished.now, 'Now: the last phase, Deload, has run its 1 cycle.');
+  assert.equal(finished.kind === 'ready' && finished.deload, 'No later deload phase: the program is at its last phase.');
+});
+
+test('an early deload week the program already holds is shown, and is running when today falls in it', () => {
+  const view = deloadPreview({ ...PROGRAM, earlyDeloadWeekStart: '2027-01-06' }, [SET], reads, TODAY);
+  assert.equal(view.kind === 'ready' && view.early, 'Early deload week set: 6 Jan to 12 Jan.');
+  const now = deloadPreview({ ...PROGRAM, earlyDeloadWeekStart: '2026-12-14' }, [SET], reads, TODAY);
+  assert.equal(now.kind === 'ready' && now.deload, 'An early deload week is running now.');
+});
+
+test('manual and AI-planned programs say so and where their plan is; nothing else is laid out', () => {
+  const manual = deloadPreview({ ...PROGRAM, phaseMode: 'manual' }, [SET], reads, TODAY);
+  assert.equal(manual.kind, 'not-automatic');
+  assert.match(manual.label, /Upper Lower is run by hand, not on automatic phases\. It has no phases to lay out; its sessions are on the Programs screen\./);
+  const ai = deloadPreview({ ...PROGRAM, phaseMode: 'ai_dynamic' }, [SET], reads, TODAY);
+  assert.match(ai.label, /planned by the AI, not on automatic phases\. Its timeline is on the Plan progress card in Health\./);
+  assert.equal(deloadPreview(null, [SET], reads, TODAY).kind, 'no-program');
+});
+
+test('a program that cannot be placed says why instead of guessing', () => {
+  assert.match(deloadPreview(PROGRAM, [], reads, TODAY).label, /its phases could not be read/);
+  assert.match(deloadPreview({ ...PROGRAM, sessionsPerCycle: 0 }, [SET], reads, TODAY).label, /no sessions per cycle/);
+  assert.match(deloadPreview({ ...PROGRAM, startedAt: null }, [SET], reads, TODAY).label, /no start date/);
+  assert.equal(deloadPreview({ ...PROGRAM, phaseSetId: 'other' }, [SET], reads, TODAY).kind, 'cannot-place');
+});
+
+test('with no sessions in the last 4 weeks there is a position but no pace, and no invented weeks', () => {
+  const old = [read('2026-10-20'), read('2026-10-22'), read('2026-10-24'), read('2026-10-26')];
+  const view = deloadPreview(PROGRAM, [SET], old, TODAY);
+  assert.equal(view.kind, 'ready');
+  if (view.kind !== 'ready') return;
+  assert.equal(view.weeks.length, 0);
+  assert.match(view.pace, /No finished sessions in the last 4 weeks/);
+  assert.match(view.deload, /later in this program; with no finished sessions in the last 4 weeks there is no date for it\./);
+  assert.ok(view.phases.every((row) => row.weeks === null));
+});
+
+test('phase positions come from the program’s own helpers and nothing is written', () => {
+  const source = readFileSync(new URL('../src/features/trials/data/deload-preview.ts', import.meta.url), 'utf8');
+  assert.match(source, /getCurrentPhase\(/);
+  assert.match(source, /isDeloadActive\(/);
+  assert.match(source, /earlyDeloadWeekDays\(/);
+  assert.doesNotMatch(source, /durationCycles \*|durationCycles \//, 'no phase length is worked out here');
+  const screen = readFileSync(new URL('../src/features/trials/screens/DeloadPreviewTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(screen + source, /\.write\(|POST|PUT|PATCH|DELETE/, 'it writes nothing');
+  assert.ok(TRIALS.some((trial) => trial.id === 'deload-preview'));
+  assert.deepEqual(TRIAL_VIEWS['deload-preview'](), []);
+});

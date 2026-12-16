@@ -365,6 +365,12 @@ export const TRIALS = [
     sentence: 'Counts tomorrow’s wake time back over your own usual sleep hours and time to fall asleep.',
     screen: 'more-trial-bedtime',
   },
+  {
+    id: 'deload-preview',
+    name: 'Deload preview',
+    sentence: 'Your automatic program’s next 8 weeks of phases at your real pace, and when its deload starts.',
+    screen: 'more-trial-deload-preview',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

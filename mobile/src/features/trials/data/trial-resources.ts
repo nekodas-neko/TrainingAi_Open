@@ -154,6 +154,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The nights are the app's own; the typed wake time is the person's and stays.
   'bedtime-plan': () => [],
+  // The programs and phase sets are the app's own; the lifting sessions are held in memory only. Nothing is typed or saved.
+  'deload-preview': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

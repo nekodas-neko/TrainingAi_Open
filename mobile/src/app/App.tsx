@@ -95,6 +95,7 @@ import { SessionLengthTrialScreen } from '../features/trials/screens/SessionLeng
 import { ChecklistTrialScreen } from '../features/trials/screens/ChecklistTrialScreen';
 import { PacePlannerTrialScreen } from '../features/trials/screens/PacePlannerTrialScreen';
 import { BedtimePlanTrialScreen } from '../features/trials/screens/BedtimePlanTrialScreen';
+import { DeloadPreviewTrialScreen } from '../features/trials/screens/DeloadPreviewTrialScreen';
 import { LateSessionsTrialScreen } from '../features/trials/screens/LateSessionsTrialScreen';
 import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
 import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
@@ -465,6 +466,8 @@ function AppShell() {
         return <LateSessionsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-records':
         return <BeforeRecordsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-deload-preview':
+        return <DeloadPreviewTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-bedtime':
         return <BedtimePlanTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-pace-planner':
