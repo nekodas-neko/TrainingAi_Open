@@ -119,6 +119,7 @@ import { ProgramSheetTrialScreen } from '../features/trials/screens/ProgramSheet
 import { WhatsNewTrialScreen } from '../features/trials/screens/WhatsNewTrialScreen';
 import { SinceYouLookedTrialScreen } from '../features/trials/screens/SinceYouLookedTrialScreen';
 import { TeamWeekCatchUpTrialScreen } from '../features/trials/screens/TeamWeekCatchUpTrialScreen';
+import { TeamWeekResultTrialScreen } from '../features/trials/screens/TeamWeekResultTrialScreen';
 import { FriendsTonightLiftsTrialScreen } from '../features/trials/screens/FriendsTonightLiftsTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
@@ -529,6 +530,8 @@ function AppShell() {
         return <SinceYouLookedTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-team-week-catch-up':
         return <TeamWeekCatchUpTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-team-week-result':
+        return <TeamWeekResultTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-friends-tonight-lifts':
         return <FriendsTonightLiftsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-program-follow':

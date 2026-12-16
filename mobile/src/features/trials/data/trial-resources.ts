@@ -172,6 +172,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'since-you-looked': () => [{ path: unseenSpec(null).path, queryMatches: () => true }, ...challengeViews()],
   // The challenge list and every saved scoreboard share one path, so one view takes them all; it goes with the last Trial that reads it.
   'team-week-catch-up': challengeViews,
+  // The same challenge views as the catch-up line; they go with the last Trial that reads them.
+  'team-week-result': challengeViews,
   // The next session, each friend's lifts and the library list are held in memory only or are the app's own; the friends list is the app's own. Nothing of a friend's is saved, so there is no saved copy to forget.
   'friends-tonight-lifts': () => [],
 };

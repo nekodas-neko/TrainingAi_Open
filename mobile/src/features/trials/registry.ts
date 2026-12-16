@@ -425,6 +425,12 @@ export const TRIALS = [
     sentence: 'On a running team week: what is left to the target, and about how much a day that takes.',
     screen: 'more-trial-team-week-catch-up',
   },
+  {
+    id: 'team-week-result',
+    name: 'Team week result',
+    sentence: 'After a team week ends, its group result as a short text you can share, reached or not.',
+    screen: 'more-trial-team-week-result',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

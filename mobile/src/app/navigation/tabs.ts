@@ -101,4 +101,5 @@ export type MoreDetail =
   | 'more-trial-whats-new'
   | 'more-trial-since-you-looked'
   | 'more-trial-team-week-catch-up'
+  | 'more-trial-team-week-result'
   | 'more-trial-friends-tonight-lifts';
