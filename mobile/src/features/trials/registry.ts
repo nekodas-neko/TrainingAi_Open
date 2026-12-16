@@ -405,6 +405,11 @@ export function trialById(id: string): (typeof TRIALS)[number] | null {
   return TRIALS.find((trial) => trial.id === id) ?? null;
 }
 
+/** The trial whose own screen this is, or null for any other screen (the hub is not a trial). */
+export function trialByScreen(screen: string): (typeof TRIALS)[number] | null {
+  return TRIALS.find((trial) => trial.screen === screen) ?? null;
+}
+
 /** Under the intro: the two terms the cards use that not everyone knows (#4768). */
 export const TRIALS_GLOSS =
   'Estimated one-rep max: the heaviest single lift your sets suggest. HRV: how much the time between heartbeats varies; higher usually means more recovered. Median: the middle value when your numbers are lined up smallest to largest. DOTS: a score that scales your lifted total by body weight.';

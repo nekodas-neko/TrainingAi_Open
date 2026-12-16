@@ -123,8 +123,8 @@ export function useTrials() {
  * records the day it was opened.
  */
 export function useTrialGate(id: TrialId, today: string) {
-  const { state, change } = useTrials();
-  const gate = trialGate(state, id);
+  const { state, change, readFailed } = useTrials();
+  const gate = trialGate(state, id, readFailed);
   const opened = state?.[id].lastOpened ?? null;
   useEffect(() => {
     if (gate === 'on' && opened !== today) change(id, { lastOpened: today });

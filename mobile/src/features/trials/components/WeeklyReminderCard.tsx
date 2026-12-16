@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AppButton, AppText, Card, ChipPicker, Stack, TimeField } from '../../../shared/ui';
 import { useAccountContext } from '../../account/AccountProvider';
 import { usePlatformIntegrations } from '../../platform/PlatformProvider';
-import { trialsAccountKey } from '../data/trial-state';
+import { trialsAccountKey, type TrialGate } from '../data/trial-state';
 import {
   REMINDER_NOTE,
   WEEKDAY_NAMES,
@@ -19,7 +19,7 @@ import { useTrialStored } from '../data/useTrialStored';
 import { StoredFailedCard } from './StoredFailedCard';
 
 /** The optional reminder: a day and a time, set or cleared here; the alert plan follows the saved choice. */
-export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate: 'on' | 'off' | 'loading' }) {
+export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate: TrialGate }) {
   const stored = useTrialStored<ReminderState>(WEEKLY_REMINDER_KEY, readReminderState, saveReminderState, emptyReminderState);
   const connection = useAccountContext().dataReader;
   const { enableAlerts } = usePlatformIntegrations();
