@@ -40,6 +40,16 @@ export const SLEEP_NEED_KEY = 'trials.sleep-need.v1';
 export async function readNeed(storage: ScopedStorage): Promise<SleepNeedState> {
   return parseNeed(await storage.get(SLEEP_NEED_KEY));
 }
+/** Removes the typed need and the pauses: only the person's own confirmed delete does this. Touches this key alone. */
+export const removeNeed = (storage: ScopedStorage) => storage.remove(SLEEP_NEED_KEY);
+
+export const DELETE_NEED_CONFIRM = {
+  title: 'Delete your sleep need?',
+  message: 'Your typed sleep need and your pauses are removed from this phone. Nothing else in the app changes, and Sleep debt asks for a need again.',
+  confirm: 'Delete my sleep need',
+  cancel: 'Keep it',
+} as const;
+
 export const saveNeed = (storage: ScopedStorage, state: SleepNeedState) => storage.set(SLEEP_NEED_KEY, JSON.stringify(state));
 
 /** A typed need in hours and minutes as minutes, or null when it is not a whole figure from 4 h to 12 h. */

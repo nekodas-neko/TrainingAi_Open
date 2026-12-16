@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { registerAccountCache } from '../../../core/account-caches';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { emptyNeed, readNeed, saveNeed, setPaused, type SleepNeedState } from './sleep-debt';
+import { emptyNeed, readNeed, removeNeed, saveNeed, setPaused, type SleepNeedState } from './sleep-debt';
 import { trialsAccountKey } from './trial-state';
 import { loadStored, mayWriteStored } from './stored-read';
 
@@ -64,6 +64,13 @@ export function useSleepNeed(today: string) {
     },
     [scoped, accountKey, read],
   );
+  const deleteNeed = useCallback(() => {
+    if (!scoped) return;
+    if (accountKey) held.set(accountKey, emptyNeed());
+    setRead({ key: accountKey, state: emptyNeed() });
+    setSaveFailed(false);
+    void removeNeed(scoped).catch(() => setSaveFailed(true));
+  }, [scoped, accountKey]);
   const state = current ?? emptyNeed();
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return {
@@ -74,6 +81,7 @@ export function useSleepNeed(today: string) {
     state,
     saveFailed,
     setNeed: (needMinutes: number | null) => change({ ...state, needMinutes }),
+    deleteNeed,
     setPaused: (paused: boolean) => change(setPaused(state, paused, today)),
   };
 }

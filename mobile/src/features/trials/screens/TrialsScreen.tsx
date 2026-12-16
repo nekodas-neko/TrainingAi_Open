@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { FlatList, View } from 'react-native';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -7,8 +7,6 @@ import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useListScroller } from '../components/useListScroller';
 import { TrialCard } from '../components/TrialCard';
-import { TrialSwitchOffConfirm } from '../components/TrialSwitchOffConfirm';
-import { switchAction } from '../data/trial-switch';
 
 /** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
 export function TrialsScreen({
@@ -30,15 +28,8 @@ export function TrialsScreen({
     };
   }, [theme.spacing.lg]);
   const { state, signedIn, failedId, readFailed, retry, change } = useTrials();
-  // A switch-off that would delete typed data waits here for the sheet's answer.
-  const [askOff, setAskOff] = useState<TrialId | null>(null);
-  const toggle = useCallback(
-    (id: TrialId, on: boolean) => {
-      if (switchAction(id, on) === 'confirm') setAskOff(id);
-      else change(id, { on });
-    },
-    [change],
-  );
+  // Switching off never deletes what the person typed (#4788, #4824): it changes at once.
+  const toggle = useCallback((id: TrialId, on: boolean) => change(id, { on }), [change]);
   // The caller's `openTrial` may be a new function each render; the card gets one that never changes.
   const latestOpen = useRef(openTrial);
   latestOpen.current = openTrial;
@@ -135,14 +126,6 @@ export function TrialsScreen({
             </Card>
           )
         }
-      />
-      <TrialSwitchOffConfirm
-        name={askOff ? (trialById(askOff)?.name ?? null) : null}
-        onCancel={() => setAskOff(null)}
-        onConfirm={() => {
-          if (askOff) change(askOff, { on: false });
-          setAskOff(null);
-        }}
       />
     </PageLayout>
   );

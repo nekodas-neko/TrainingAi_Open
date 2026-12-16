@@ -19,7 +19,7 @@ import {
 import { forgetTrialViews, TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { liftBests } from '../src/features/trials/data/record-age.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { SWITCH_OFF_NOTE } from '../src/features/trials/data/trial-switch.ts';
+import { SAVES_NOTHING_NOTE } from '../src/features/trials/data/trial-switch.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const TODAY = '2026-12-16';
@@ -125,7 +125,7 @@ test('the screen says where targets live, the hub says they stay, and nothing is
   assert.match(screen, /useTrialResource\(friendLiftsSpec\(friendId\), gate\)/, 'the friend read goes through the Trial gate');
   assert.match(screen, /friends\.some\(\(friend\) => friend\.id === target\.friendId\)/, 'and is made only for a friend who is still accepted');
   assert.equal(switchOffNoteFor('lift-targets'), 'Turning this off keeps the targets you set on this phone.');
-  assert.equal(switchOffNoteFor('record-age'), SWITCH_OFF_NOTE);
+  assert.equal(switchOffNoteFor('record-age'), SAVES_NOTHING_NOTE);
   assert.match(screen, /accessible accessibilityLabel=\{`\$\{line\.label\}/);
 });
 

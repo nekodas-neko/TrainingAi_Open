@@ -50,11 +50,11 @@ test('the name, state, sentence and last opened are one grouped stop', () => {
   assert.equal(groups[0].props.accessibilityLabel, 'Sleep debt, on. A made-up sentence. Not opened yet');
 });
 
-test('the switch speaks its own name and what turning off clears; its visible label is hidden', () => {
+test('the switch speaks its own name and what turning off clears; its visible label is hidden (Sleep debt keeps the need, #4824)', () => {
   const [row] = draw(false).filter((e) => e.ui === 'SwitchRow');
   assert.equal(row.props.label, 'Try Sleep debt');
   assert.equal(row.props.labelHidden, true);
-  assert.equal(row.props.hint, 'Turning this off clears what it saved on this phone.');
+  assert.equal(row.props.hint, 'Turning this off keeps your sleep need and pauses on this phone. Only “Delete my sleep need” removes them.');
 });
 
 test('the on/off words and the off note are not read a second time', () => {
