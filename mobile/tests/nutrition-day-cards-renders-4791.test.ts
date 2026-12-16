@@ -63,21 +63,21 @@ test('one logged food: no day card renders for the status publishes around it', 
     await t.store.logFoods([{ ...rice, quantityMultiplier: 1 }], date, mealType.id);
     await t.store.sync();
     await t.settle();
-    await dom.wait(50);
+    await dom.wait(150);
   });
   const delta: Record<string, number> = {};
   for (const k of Object.keys(renders)) delta[k] = renders[k] - (before[k] ?? 0);
   console.log(`one logged food: ${publishes} publishes; card renders ${JSON.stringify(delta)}`);
-  // On main every publish renders the screen and each card: 9 renders for these 9 publishes. Now only
-  // a publish that rebuilds the day's view (or the card's own pending flag) renders them. Pinned
-  // exactly so a regression shows.
-  assert.equal(publishes, 9);
+  // On main every publish rendered the screen and each card (13 for this food). #4797 cut that to
+  // the publishes that rebuild the day's view (5), and joining the publishes of one action leaves
+  // the first wake-up plus one for the rest. Pinned exactly so a regression shows.
+  assert.equal(publishes, 2);
   assert.deepEqual(delta, {
-    NutritionScreen: 5,
-    NutritionEnergyCard: 5,
-    FoodLoggingComplete: 5,
-    WeeklyNutrition: 5,
-    SupplementsSection: 7,
+    NutritionScreen: 2,
+    NutritionEnergyCard: 2,
+    FoodLoggingComplete: 2,
+    WeeklyNutrition: 2,
+    SupplementsSection: 2,
   });
 });
 

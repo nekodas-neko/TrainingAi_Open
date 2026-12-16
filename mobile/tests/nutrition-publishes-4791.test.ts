@@ -24,7 +24,8 @@ test('a publish that changes nothing wakes no subscriber', () => {
 });
 
 test('one logged food: every change reaches the phone first, and no publish is a no-op', async () => {
-  const t = setup();
+  // Window 0: every publish wakes readers, so none can hide behind another.
+  const t = setup(undefined, 0);
   await t.open();
   const states: unknown[] = [];
   let publishes = 0;

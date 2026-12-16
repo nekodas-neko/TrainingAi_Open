@@ -664,6 +664,8 @@ export class NutritionBusy extends RetryLater {
     super('Nutrition changed during refresh.');
   }
 }
+/** How long publishes after one wake-up are held back and joined into a single wake-up. */
+export const PUBLISH_WINDOW_MS = 50;
 export class NutritionStore {
   private current = emptyNutrition;
   private listeners = new Set<() => void>();
@@ -671,6 +673,9 @@ export class NutritionStore {
   // changes only those two fields does not wake them, and their snapshot keeps its identity.
   private dataListeners = new Set<() => void>();
   private dataCurrent: NutritionState = emptyNutrition;
+  private announceTimer: ReturnType<typeof setTimeout> | null = null;
+  private announcePending = false;
+  private announceData = false;
   private writes: Promise<unknown> = Promise.resolve();
   // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
   // above zero a queue that looks empty may be about to fill (#4356).
@@ -693,6 +698,7 @@ export class NutritionStore {
     // food library itself, which food searches must see; a logged food leaves them alone.
     private changed: (change?: { library?: boolean; logsOnly?: boolean }) => void = () => {},
     private now = Date.now,
+    private publishWindowMs = PUBLISH_WINDOW_MS,
   ) {
     this.persistence = new NutritionPersistence(storage, () => this.oldestKept());
   }
@@ -733,10 +739,43 @@ export class NutritionStore {
     if (!statusOnly) {
       this.dataCurrent = this.current;
     }
+    this.announce(!statusOnly);
+  }
+  // #4791. The snapshot is always current; only the wake-up is spread. The first publish after a
+  // quiet spell wakes readers at once, so what the person just did shows with no delay. Publishes
+  // inside the window that follows (one logged food makes a dozen, one per step) wake them once, at
+  // its end, with the newest state. A write has already reached the phone before it publishes, and
+  // nothing here touches the write queue.
+  private announce(data: boolean) {
+    if (this.publishWindowMs <= 0) {
+      this.wake(data);
+      return;
+    }
+    if (this.announceTimer) {
+      this.announcePending = true;
+      this.announceData ||= data;
+      return;
+    }
+    this.wake(data);
+    this.announceTimer = setTimeout(() => {
+      this.announceTimer = null;
+      this.flushAnnouncement();
+    }, this.publishWindowMs);
+  }
+  private wake(data: boolean) {
     this.listeners.forEach((fn) => fn());
-    if (!statusOnly) {
+    if (data) {
       this.dataListeners.forEach((fn) => fn());
     }
+  }
+  private flushAnnouncement() {
+    if (!this.announcePending) {
+      return;
+    }
+    const data = this.announceData;
+    this.announcePending = false;
+    this.announceData = false;
+    this.wake(data);
   }
   initialize() {
     if (this.initializing) {
@@ -2378,6 +2417,11 @@ export class NutritionStore {
   cancel() {
     this.canceled = true;
     this.generation++;
+    if (this.announceTimer) {
+      clearTimeout(this.announceTimer);
+      this.announceTimer = null;
+    }
+    this.flushAnnouncement();
   }
   /**
    * #3476. Null when the read fails: a server from before the route answers 404, and a failure here

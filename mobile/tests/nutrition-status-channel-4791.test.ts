@@ -37,7 +37,8 @@ function BusyReader() {
   return null;
 }
 
-const t = setup();
+// Window 0: readers are woken at every publish, so this counts the channel alone, not the coalescing.
+const t = setup(undefined, 0);
 test('one logged food: a whole-state reader skips the status publishes, the status reader sees them', async () => {
   await t.open();
   await dom.act(async () =>
@@ -63,7 +64,7 @@ test('one logged food: a whole-state reader skips the status publishes, the stat
     await t.store.logFoods([{ ...rice, quantityMultiplier: 1 }], date, mealType.id);
     await t.store.sync();
     await t.settle();
-    await dom.wait(50);
+    await dom.wait(150);
   });
   const whole = counts.whole - before.whole;
   console.log(`status channel: ${publishes} publishes, ${statusOnly} status-only; whole-state reader ${whole} renders; busy reader ${counts.busy - before.busy}`);
