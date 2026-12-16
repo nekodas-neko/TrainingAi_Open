@@ -154,7 +154,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                     </AppText>
                     {lifts.map((lift) => (
                       <AppButton
-                        key={lift.exerciseName}
+                        key={lift.exerciseId ?? lift.exerciseName}
                         title={`${lift.exerciseName}: ${weightText(unit === 'kg' ? lift.estimated1rm : kgToLbs(lift.estimated1rm), unit)}`}
                         variant="surface"
                         onPress={() =>

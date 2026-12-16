@@ -176,7 +176,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
                       const row = percentTable(unit === 'kg' ? lift.estimated1rm : kgToLbs(lift.estimated1rm), unit).rows.find((r) => r.reps === PICK_REPS);
                       return row ? (
                         <AppButton
-                          key={lift.exerciseName}
+                          key={lift.exerciseId ?? lift.exerciseName}
                           title={`${lift.exerciseName}: ${weightText(row.weight, unit)}`}
                           variant="surface"
                           onPress={() => setWorking(String(row.weight))}
