@@ -1,4 +1,4 @@
-import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatMinutesOfDay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { minutesFromNoon } from '@trainingai/shared/health/sleep-consistency';
@@ -167,10 +167,9 @@ const avgText = (m: Metric, s: Side): string => {
       return clock(s.avg);
   }
 };
-/** Minutes after noon as a clock time: 690 is 23:30, 735 is 00:15. */
+/** Minutes after noon as a clock time in the app's one form: 690 is 11:30 pm, 735 is 12:15 am. */
 function clock(minutesAfterNoon: number): string {
-  const total = (Math.round(minutesAfterNoon) + 720) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  return formatMinutesOfDay(Math.round(minutesAfterNoon) + 720);
 }
 
 /** One group's cell: the average, with the days behind it, or "not enough days" below 4. */

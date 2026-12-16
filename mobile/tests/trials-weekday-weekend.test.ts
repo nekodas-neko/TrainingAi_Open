@@ -58,7 +58,7 @@ test('each metric is the weekend average minus the weekday average, with the day
   assert.deepEqual([by.calories.weekday.n, by.calories.weekend.n], [40, 16]);
   assert.equal(r.sentence, 'Weekends: +480 kcal, −20 g protein, +1,000 steps, 1 h more sleep, bedtime 62 min later.');
   assert.equal(sideText(by.calories, 'weekend'), '2,480 kcal (16 days)');
-  assert.equal(sideText(by.bedtime, 'weekday'), '23:00 (40 days)');
+  assert.equal(sideText(by.bedtime, 'weekday'), '11:00 pm (40 days)');
   assert.match(metricLabel(by.calories), /^Calories: weekdays 2,000 kcal \(40 days\), weekends 2,480 kcal \(16 days\)\. Weekends: \+480 kcal\.$/);
 });
 

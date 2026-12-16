@@ -1,4 +1,4 @@
-import { DEFAULT_TZ, msToHHMMInTz, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { DEFAULT_TZ, formatMinutesOfDay, msToHHMMInTz, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
 import { aboveUsual, bpm, figureText, withheldText } from './group-text';
@@ -14,13 +14,15 @@ import { LIFTING_DAYS, type LiftingSession } from './readiness-lifts';
  */
 export const TIMES = ['morning', 'midday', 'evening'] as const;
 export type TimeOfDay = (typeof TIMES)[number];
-export const TIME_LABEL: Record<TimeOfDay, string> = {
-  morning: 'Morning, before 11:00',
-  midday: 'Midday, 11:00 to 16:00',
-  evening: 'Evening, from 16:00',
-};
 export const MORNING_END_MIN = 11 * 60;
 export const MIDDAY_END_MIN = 16 * 60;
+/** The cut-off times in the app's one clock form ("11:00 am"), from the same minutes `timeOfDay` uses. */
+export const BOUNDARY_TEXT = `morning before ${formatMinutesOfDay(MORNING_END_MIN)}, midday ${formatMinutesOfDay(MORNING_END_MIN)} to ${formatMinutesOfDay(MIDDAY_END_MIN)}, evening from ${formatMinutesOfDay(MIDDAY_END_MIN)}`;
+export const TIME_LABEL: Record<TimeOfDay, string> = {
+  morning: `Morning, before ${formatMinutesOfDay(MORNING_END_MIN)}`,
+  midday: `Midday, ${formatMinutesOfDay(MORNING_END_MIN)} to ${formatMinutesOfDay(MIDDAY_END_MIN)}`,
+  evening: `Evening, from ${formatMinutesOfDay(MIDDAY_END_MIN)}`,
+};
 
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
