@@ -11,8 +11,9 @@ import { parseEntered } from './plates-trial.ts';
 /**
  * Lift targets (#4788). A target is a number the person types (an estimated one-rep max, in kilograms
  * underneath) or "match a friend's best", for one of the five main lifts. The lift is the shared
- * main-lift key (`strengthLiftForName`), never a typed name: the records and the friend lifts read carry
- * the exercise's name only, so that key is the one stable identity there is. There is no date and no
+ * main-lift key (`strengthLiftForName`), never a typed name. The records read carries the exercise's id now,
+ * and `strengthLiftForName` maps a name to a lift kind, as `record-age.ts` does; the friend-lifts read still
+ * has names only, so the lift kind is the one identity both reads share. There is no date and no
  * forecast. The target is kept on this phone under the account's own key and never sent anywhere; a
  * friend is not told that you set one.
  */
