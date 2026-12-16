@@ -1,3 +1,4 @@
+import { readStored } from './damaged.ts';
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -61,7 +62,7 @@ export function parseTrialState(raw: string | null): TrialState {
  * off would store that over the real ones, so `updateTrial` stops here when the read fails.
  */
 export async function readTrialState(storage: ScopedStorage): Promise<TrialState> {
-  return parseTrialState(await storage.get(TRIALS_KEY));
+  return readStored(storage, TRIALS_KEY, parseTrialState);
 }
 
 /** `readTrialState`, with a failure as null instead of a throw. */

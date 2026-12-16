@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { daysBetweenDateStrs } from '@trainingai/shared/date-utils';
 import { formatCount, formatLifetimeVolume } from '@trainingai/shared/format/number';
@@ -140,7 +141,7 @@ export function parseSeen(raw: string | null): Seen {
 }
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readSeen(storage: ScopedStorage): Promise<Seen> {
-  return parseSeen(await storage.get(MILESTONES_SEEN_KEY));
+  return readStored(storage, MILESTONES_SEEN_KEY, parseSeen);
 }
 export const saveSeen = (storage: ScopedStorage, seen: Seen) => storage.set(MILESTONES_SEEN_KEY, JSON.stringify(seen));
 

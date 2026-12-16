@@ -12,6 +12,8 @@ const STORE = ['../../../core/storage/StorageProvider', '../../account/AccountPr
 const dom = await loadDom([
   { from: src('data/useTrials.ts'), to: stubs, specifiers: [...STORE, '../../workouts/data/WorkoutDataProvider', './trial-resources'] },
   { from: src('components/TrialSwitchGuard.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] },
+  { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
+  { from: src('components/StartAgain.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
 ]);
 const { TrialSwitchGuard } = await import('../src/features/trials/components/TrialSwitchGuard.tsx');
 const { useTrialGate } = await import('../src/features/trials/data/useTrials.ts');

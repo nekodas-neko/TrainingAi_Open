@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { notEnough } from './not-enough';
 import { formatTimeOfDay, localClockTimeToDate, normalizeDateParamIso, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
@@ -33,13 +34,8 @@ export function parseBedtime(raw: string | null): BedtimeState {
     return emptyBedtime();
   }
 }
-export async function readBedtime(storage: ScopedStorage): Promise<BedtimeState> {
-  try {
-    return parseBedtime(await storage.get(BEDTIME_KEY));
-  } catch {
-    return emptyBedtime();
-  }
-}
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
+export const readBedtime = (storage: ScopedStorage): Promise<BedtimeState> => readStored(storage, BEDTIME_KEY, parseBedtime);
 export const saveBedtime = (storage: ScopedStorage, value: BedtimeState) => storage.set(BEDTIME_KEY, JSON.stringify(value));
 
 export type BedtimeNight = {

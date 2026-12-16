@@ -127,7 +127,10 @@ test('the phone’s answer on sex is kept per account, survives a restart and is
   const reopened = (await createLocalStorage(db.database)).account('https://example.com', 'one');
   assert.equal(await readSexAnswer(reopened), 'female');
   await one.set(STRENGTH_SEX_KEY, 'other');
-  assert.equal(await readSexAnswer(one), null, 'a damaged value reads as not answered');
+  // #4828: a value that is neither answer is damaged, not "not answered": it is kept, and the read says so.
+  await assert.rejects(readSexAnswer(one), /could not be parsed/);
+  assert.equal(await one.get(STRENGTH_SEX_KEY), 'other', 'the value is left as it was');
+  assert.equal(await one.get(`${STRENGTH_SEX_KEY}.damaged`), 'other', 'and a copy is kept');
 });
 
 test('the screen reads through the gate, asks once, shows a failed read as a failure, and nothing else reads levels', () => {

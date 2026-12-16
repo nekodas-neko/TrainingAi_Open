@@ -13,6 +13,9 @@ export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress, disabled, accessibilityLabel }: Props) => h('button', { disabled, 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
 export const StatusIndicator = () => null;
+export const Sheet = ({ visible, title, children }: Props) => (visible ? h('div', { 'data-ui': 'Sheet', 'data-title': title }, children) : null);
+export const ConfirmationCard = ({ message, confirmLabel, cancelLabel, onConfirm, onCancel }: Props) =>
+  h('div', { 'data-ui': 'Confirm' }, h('p', null, message), h('button', { onClick: () => onConfirm() }, confirmLabel), h('button', { onClick: () => onCancel() }, cancelLabel));
 export const ChipPicker = () => null;
 export const TimeField = () => null;
 export const StateCard = ({ title, message, action, onAction }: Props): ReactNode =>

@@ -1,9 +1,9 @@
 import type { PropsWithChildren } from 'react';
-import { PageLayout, Stack, StateCard, TabPanel } from '../../../shared/ui';
+import { PageLayout, Stack, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { trialByScreen } from '../registry';
 import { useTrials } from '../data/useTrials';
-import { STORED_FAILED_MESSAGE, STORED_FAILED_TITLE } from '../data/stored-read';
+import { StoredFailedCard } from './StoredFailedCard';
 
 /**
  * The one place a Trial's screen learns that the hub's switches could not be read on a first visit (#4827).
@@ -13,13 +13,13 @@ import { STORED_FAILED_MESSAGE, STORED_FAILED_TITLE } from '../data/stored-read'
  */
 function SwitchGuard({ name, onBack, children }: PropsWithChildren<{ name: string; onBack: () => void }>) {
   const { theme } = useTheme();
-  const { state, readFailed, retry } = useTrials();
+  const { state, readFailed, retry, startAgain } = useTrials();
   if (state || !readFailed) return <>{children}</>;
   return (
     <PageLayout title={name} subtitle="Trial" onBack={onBack}>
       <TabPanel>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          <StateCard error title={STORED_FAILED_TITLE} message={STORED_FAILED_MESSAGE} action="Retry" onAction={retry} />
+          <StoredFailedCard onRetry={retry} onStartAgain={startAgain} />
         </Stack>
       </TabPanel>
     </PageLayout>

@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { parseDecimalInput } from '../../../shared/decimal-input.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -113,7 +114,8 @@ export function reachedText(reached: { reached: number; meals: number } | null, 
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readThreshold(storage: ScopedStorage): Promise<number | null> {
-  return parseThreshold((await storage.get(PROTEIN_THRESHOLD_KEY)) ?? '');
+  // Plain text, not JSON: text that is not a whole number of grams in range is damaged, kept, and never replaced (#4828).
+  return readStored(storage, PROTEIN_THRESHOLD_KEY, (raw) => parseThreshold(raw ?? ''), (raw) => parseThreshold(raw) !== null);
 }
 
 /** A threshold of null clears it. Kept on this phone only. */

@@ -95,7 +95,7 @@ export function PacePlannerTrialScreen({ onBack }: { onBack: () => void }) {
           {shown === 'off' ? (
             <TrialOff />
           ) : stored.failed ? (
-            <StoredFailedCard onRetry={stored.retry} />
+            <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

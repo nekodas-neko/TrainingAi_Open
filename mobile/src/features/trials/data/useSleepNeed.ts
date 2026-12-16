@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { registerAccountCache } from '../../../core/account-caches';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { emptyNeed, readNeed, removeNeed, saveNeed, setPaused, type SleepNeedState } from './sleep-debt';
+import { SLEEP_NEED_KEY, emptyNeed, readNeed, removeNeed, saveNeed, setPaused, type SleepNeedState } from './sleep-debt';
 import { trialsAccountKey } from './trial-state';
+import { startAgain } from './damaged';
 import { loadStored, mayWriteStored } from './stored-read';
 
 // The last state read or saved per account in this run, so a repeat visit never waits on storage.
@@ -28,15 +29,18 @@ export function useSleepNeed(today: string) {
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refused, setRefused] = useState(false);
+  const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
       void loadStored(scoped, readNeed).then((result) => {
         if (!live) return;
         if (!result.ok) {
+          setDamaged(result.damaged);
           setReadFailed(accountKey ?? '');
           return;
         }
+        setDamaged(false);
         setReadFailed(null);
         if (accountKey) held.set(accountKey, result.value);
         setRead({ key: accountKey, state: result.value });
@@ -79,10 +83,15 @@ export function useSleepNeed(today: string) {
   }, [scoped, accountKey, read]);
   const state = current ?? emptyNeed();
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const failed = !current && readFailed === (accountKey ?? '');
+  const startOver = useCallback(() => {
+    if (scoped) void startAgain(scoped, SLEEP_NEED_KEY).then(retry, () => undefined);
+  }, [scoped, retry]);
   return {
     loaded: !!current,
-    failed: !current && readFailed === (accountKey ?? ''),
+    failed,
     retry,
+    startAgain: failed && damaged ? startOver : undefined,
     refused,
     state,
     saveFailed,

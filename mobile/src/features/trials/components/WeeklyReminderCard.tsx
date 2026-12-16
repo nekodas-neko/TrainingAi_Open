@@ -32,7 +32,7 @@ export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate:
     stored.change({ reminder });
     announceWeeklyReminder(accountKey, reminder);
   };
-  if (stored.failed) return <StoredFailedCard onRetry={stored.retry} />;
+  if (stored.failed) return <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />;
   return (
     <Card>
       <Stack gap="xs" accessible accessibilityLabel={current ? `Reminder: ${reminderLine(current)}, check the week` : 'No reminder set'}>

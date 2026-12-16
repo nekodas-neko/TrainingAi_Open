@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatLoadKg } from '@trainingai/shared/format/units';
@@ -57,7 +58,7 @@ export function parseChecklist(raw: string | null): ChecklistState {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readChecklist(storage: ScopedStorage): Promise<ChecklistState> {
-  return parseChecklist(await storage.get(CHECKLIST_KEY));
+  return readStored(storage, CHECKLIST_KEY, parseChecklist);
 }
 export const saveChecklist = (storage: ScopedStorage, value: ChecklistState) => storage.set(CHECKLIST_KEY, JSON.stringify(value));
 

@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { daysBetweenDateStrs, normalizeDateParamIso, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { formatDistanceKm } from '@trainingai/shared/format/units';
@@ -54,7 +55,7 @@ export function parseWeeklyTargets(raw: string | null): WeeklyTargets {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readWeeklyTargets(storage: ScopedStorage): Promise<WeeklyTargets> {
-  return parseWeeklyTargets(await storage.get(WEEKLY_TARGETS_KEY));
+  return readStored(storage, WEEKLY_TARGETS_KEY, parseWeeklyTargets);
 }
 export const saveWeeklyTargets = (storage: ScopedStorage, value: WeeklyTargets) =>
   storage.set(WEEKLY_TARGETS_KEY, JSON.stringify(value));

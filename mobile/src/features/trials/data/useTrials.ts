@@ -3,11 +3,14 @@ import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import type { TrialId } from '../registry';
+import { loadStored } from './stored-read';
+import { startAgain } from './damaged';
 import { forgetTrialViews } from './trial-resources';
 import {
+  TRIALS_KEY,
   heldTrialState,
   holdTrialState,
-  readTrialStateOrNull,
+  readTrialState,
   subscribeTrialState,
   trialGate,
   trialsAccountKey,
@@ -45,15 +48,20 @@ export function useTrials() {
   // it could not read them, and offers Retry. Nothing is written over what is stored.
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // The switches are there but damaged (#4828): kept as they are until the person chooses to start again.
+  const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readTrialStateOrNull(scoped).then((value) => {
+      void loadStored(scoped, readTrialState).then((result) => {
         if (!live) return;
-        if (!value) {
+        if (!result.ok) {
+          setDamaged(result.damaged);
           setReadFailed(accountKey ?? '');
           return;
         }
+        const value = result.value;
+        setDamaged(false);
         setReadFailed(null);
         holdTrialState(accountKey, value);
         setRead({ key: accountKey, state: value });
@@ -64,6 +72,9 @@ export function useTrials() {
     };
   }, [scoped, accountKey, attempt]);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const startOver = useCallback(() => {
+    if (scoped) void startAgain(scoped, TRIALS_KEY).then(retry, () => undefined);
+  }, [scoped, retry]);
   // Another screen of this account wrote a newer state (a Trial recording that it was opened): show it.
   useEffect(
     () =>
@@ -114,6 +125,7 @@ export function useTrials() {
     failedId,
     readFailed: readFailed === (accountKey ?? ''),
     retry,
+    startAgain: readFailed === (accountKey ?? '') && damaged ? startOver : undefined,
     change,
   };
 }

@@ -34,6 +34,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
 import { InlineRetry } from '../components/InlineRetry';
+import { StartAgain } from '../components/StartAgain';
 
 /**
  * Trial: protein per meal, today and over the last seven days, from the food logs the phone already holds,
@@ -137,7 +138,10 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                   <AppText tone="muted">Enter a number from 1 to {PROTEIN_THRESHOLD_MAX}.</AppText>
                 ) : null}
                 {threshold.failed ? (
-                  <InlineRetry message="Your saved amount could not be read, so it cannot be changed yet." onRetry={threshold.retry} what="your saved protein amount" />
+                  <>
+                    <InlineRetry message="Your saved amount could not be read, so it cannot be changed yet." onRetry={threshold.retry} what="your saved protein amount" />
+                    {threshold.startAgain ? <StartAgain onConfirm={threshold.startAgain} what="your saved protein amount" /> : null}
+                  </>
                 ) : null}
                 <AppButton
                   title="Save amount"

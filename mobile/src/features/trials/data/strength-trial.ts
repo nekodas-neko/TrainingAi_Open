@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
@@ -77,8 +78,13 @@ export const STRENGTH_SEX_KEY = 'trials.strength-sex.v1';
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readSexAnswer(storage: ScopedStorage): Promise<StandardsSex | null> {
-  const value = await storage.get(STRENGTH_SEX_KEY);
-  return value === 'male' || value === 'female' ? value : null;
+  // Plain text: anything but the two answers is damaged, kept, and never replaced (#4828).
+  return readStored(
+    storage,
+    STRENGTH_SEX_KEY,
+    (value) => (value === 'male' || value === 'female' ? value : null),
+    (value) => value === 'male' || value === 'female',
+  );
 }
 
 export async function clearSexAnswer(storage: ScopedStorage) {
