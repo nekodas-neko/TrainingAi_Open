@@ -19,7 +19,7 @@ import {
 import { forgetTrialViews, TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { liftBests } from '../src/features/trials/data/record-age.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { SWITCH_OFF_NOTE } from '../src/features/trials/data/trial-switch.ts';
+import { SAVES_NOTHING_NOTE } from '../src/features/trials/data/trial-switch.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const TODAY = '2026-12-16';
@@ -112,7 +112,7 @@ test('targets are kept per account, and switching the Trial off keeps them while
   assert.deepEqual(TRIAL_VIEWS['lift-targets'](), []);
   assert.deepEqual(await readTargets(one), { squat: { kind: 'weight', kg: 150 } }, 'still there after the Trial is switched off');
   const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
-  assert.deepEqual([...hook.matchAll(/\.remove\(([A-Z_]+)\)/g)].map((m) => m[1]), ['SLEEP_NEED_KEY'], 'the switch removes nothing but the sleep target');
+  assert.deepEqual([...hook.matchAll(/\.remove\(([A-Z_]+)\)/g)].map((m) => m[1]), [], 'the switch removes nothing the person typed (#4824)');
   assert.ok(LIFT_TARGETS_KEY.startsWith('trials.'));
 });
 
@@ -125,7 +125,7 @@ test('the screen says where targets live, the hub says they stay, and nothing is
   assert.match(screen, /useTrialResource\(friendLiftsSpec\(friendId\), gate\)/, 'the friend read goes through the Trial gate');
   assert.match(screen, /friends\.some\(\(friend\) => friend\.id === target\.friendId\)/, 'and is made only for a friend who is still accepted');
   assert.equal(switchOffNoteFor('lift-targets'), 'Turning this off keeps the targets you set on this phone.');
-  assert.equal(switchOffNoteFor('record-age'), SWITCH_OFF_NOTE);
+  assert.equal(switchOffNoteFor('record-age'), SAVES_NOTHING_NOTE);
   assert.match(screen, /accessible accessibilityLabel=\{`\$\{line\.label\}/);
 });
 

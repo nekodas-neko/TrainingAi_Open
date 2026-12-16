@@ -28,7 +28,7 @@ import {
 import { ApiError } from '../../account/api/client';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
-import { useNutrition } from '../data/NutritionProvider';
+import { useNutrition, useNutritionSelector } from '../data/NutritionProvider';
 import { mealTypeBody } from '../data/models';
 import { MEAL_TYPE_ICON_CHOICES, mealTypeIconName } from './meal-type-icon-names';
 import { GoalRecommendation } from './GoalRecommendation';
@@ -424,6 +424,7 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
 }
 export function NutritionTargets({ onClose }: { onClose: () => void }) {
   const n = useNutrition();
+  const targetsLoading = useNutritionSelector((state) => state.loading.includes('targets'));
   // Refresh when the store is replaced; the latest refresh is read through a ref.
   const refreshRef = useRef(n.refresh);
   refreshRef.current = n.refresh;
@@ -440,7 +441,7 @@ export function NutritionTargets({ onClose }: { onClose: () => void }) {
       actions={
         <StatusIndicator
           label="Nutrition targets"
-          busy={n.loading.includes('targets')}
+          busy={targetsLoading}
           error={n.errors.targets}
           onRetry={() => n.refresh(true)}
         />

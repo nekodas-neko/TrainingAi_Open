@@ -55,12 +55,9 @@ export function parseChecklist(raw: string | null): ChecklistState {
   return { items, ticks: { day: result.data.ticks.day, ids: result.data.ticks.ids.filter((id) => seen.has(id)) } };
 }
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readChecklist(storage: ScopedStorage): Promise<ChecklistState> {
-  try {
-    return parseChecklist(await storage.get(CHECKLIST_KEY));
-  } catch {
-    return emptyChecklist();
-  }
+  return parseChecklist(await storage.get(CHECKLIST_KEY));
 }
 export const saveChecklist = (storage: ScopedStorage, value: ChecklistState) => storage.set(CHECKLIST_KEY, JSON.stringify(value));
 

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -168,6 +169,8 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
               <TrialOff />
               {stored.loaded ? deleteNotes : null}
             </>
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

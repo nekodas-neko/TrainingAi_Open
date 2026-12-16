@@ -98,6 +98,18 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
               title="No body weight yet"
               message="Levels compare your lifts with your body weight. Log a weigh-in and they will show here."
             />
+          ) : !sex && (phone.failed || (!!profile.error && !profile.data)) ? (
+            <StateCard
+              error
+              title="Couldn’t read which table to use"
+              message="Your profile or your saved answer could not be read, so no table is picked for you. Try again."
+              action="Retry"
+              loading={profile.refreshing}
+              onAction={() => {
+                profile.refresh();
+                phone.retry();
+              }}
+            />
           ) : askSex ? (
             <Card>
               <AppText variant="heading">Which table should compare you?</AppText>

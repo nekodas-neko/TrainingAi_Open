@@ -32,12 +32,13 @@ export function parseWeeklyReminder(raw: string | null): WeeklyReminder | null {
   }
 }
 
+/**
+ * What is stored, or null when nothing is. A storage that throws throws here too (#4824): "could not read" is not
+ * "no reminder", or a change would be written over a reminder that is still there, and the alert plan would
+ * cancel a notification that should stay.
+ */
 export async function readWeeklyReminder(storage: ScopedStorage): Promise<WeeklyReminder | null> {
-  try {
-    return parseWeeklyReminder(await storage.get(WEEKLY_REMINDER_KEY));
-  } catch {
-    return null;
-  }
+  return parseWeeklyReminder(await storage.get(WEEKLY_REMINDER_KEY));
 }
 
 /** The reminder as a value the stored-value hook can hold: `null` alone would read as "not loaded yet". */

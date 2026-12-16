@@ -111,3 +111,14 @@ export function percentTable(oneRm: number, unit: PlateUnit): { rows: PercentRow
   });
   return { rows };
 }
+
+/**
+ * Whether the estimates a calculator offers could not be read: either the records or the library read failed
+ * and has nothing to show (#4824). The calculator itself still works, but the missing picks should not be silent.
+ */
+export const estimatesUnreadable = (
+  records: { error: unknown; data: unknown },
+  library: { error: unknown; data: unknown },
+): boolean => (!!records.error && !records.data) || (!!library.error && !library.data);
+
+export const ESTIMATES_UNREADABLE_NOTE = 'Your records could not be loaded, so there are no estimates to pick from.';

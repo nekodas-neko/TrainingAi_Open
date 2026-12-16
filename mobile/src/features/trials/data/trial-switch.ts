@@ -1,4 +1,5 @@
 import type { TrialId } from '../registry.ts';
+import { TRIAL_VIEWS } from './trial-resources.ts';
 
 /** The line under each Trial's switch: what turning it off does to what the Trial saved on this phone. */
 export const SWITCH_OFF_NOTE = 'Turning this off clears what it saved on this phone.';
@@ -16,30 +17,22 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'bedtime-plan': 'Turning this off keeps your wake time on this phone.',
   'warm-up-ladder': 'Turning this off keeps your warm-up ladder on this phone.',
   'friends-milestones': 'Turning this off keeps the totals it last saw on this phone.',
+  'self-experiments': 'Turning this off keeps your running experiment on this phone.',
+  'protein-by-meal': 'Turning this off keeps your protein amount on this phone.',
+  'strength-levels': 'Turning this off keeps your answer about which table to use on this phone.',
+  'big-three-dots': 'Turning this off keeps your answer about which constants to use on this phone.',
+  'sleep-debt': 'Turning this off keeps your sleep need and pauses on this phone. Only “Delete my sleep need” removes them.',
 };
 
-/** The line under a Trial's switch: the standard note, or the one that says typed values stay. */
-export const switchOffNoteFor = (id: TrialId) => KEEPS_WHAT_YOU_TYPED[id] ?? SWITCH_OFF_NOTE;
+/** For a Trial that saves nothing of its own: there is nothing to clear, so the note does not say it clears. */
+export const SAVES_NOTHING_NOTE = 'This Trial saves nothing on this phone beyond its switch and note.';
 
-/** Only the Trial that keeps something the person typed (the sleep target) asks before it is switched off. */
-const ASKS_BEFORE_OFF: readonly TrialId[] = ['sleep-debt'];
-
-export const switchOffNeedsConfirm = (id: TrialId) => ASKS_BEFORE_OFF.includes(id);
-
-/** The words of the sheet in front of switching a Trial off. */
-export function switchOffConfirm(name: string) {
-  return {
-    title: `Turn off ${name}?`,
-    message: 'The sleep target you typed is deleted from this phone. Turning it on again starts without one.',
-    confirm: 'Turn off and clear',
-    cancel: 'Keep it on',
-  };
-}
-
-/** What a tap on a switch does: change it now, or ask first when switching off would delete typed data. */
-export function switchAction(id: TrialId, on: boolean): 'change' | 'confirm' {
-  return !on && switchOffNeedsConfirm(id) ? 'confirm' : 'change';
-}
+/**
+ * The line under a Trial's switch: the one that says typed values stay, or "saves nothing" for a Trial with no
+ * saved view and nothing typed, or the standard note for one that does have views to clear (#4824).
+ */
+export const switchOffNoteFor = (id: TrialId) =>
+  KEEPS_WHAT_YOU_TYPED[id] ?? (TRIAL_VIEWS[id]?.().length === 0 ? SAVES_NOTHING_NOTE : SWITCH_OFF_NOTE);
 
 /** The state of a Trial in words, so it never rests on the switch's colour alone. */
 export const onOffText = (on: boolean) => (on ? 'On' : 'Off');

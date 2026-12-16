@@ -75,13 +75,10 @@ export const ratioText = (ratio: number) => `${(Math.round(ratio * 100) / 100).t
  */
 export const STRENGTH_SEX_KEY = 'trials.strength-sex.v1';
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readSexAnswer(storage: ScopedStorage): Promise<StandardsSex | null> {
-  try {
-    const value = await storage.get(STRENGTH_SEX_KEY);
-    return value === 'male' || value === 'female' ? value : null;
-  } catch {
-    return null;
-  }
+  const value = await storage.get(STRENGTH_SEX_KEY);
+  return value === 'male' || value === 'female' ? value : null;
 }
 
 export async function clearSexAnswer(storage: ScopedStorage) {

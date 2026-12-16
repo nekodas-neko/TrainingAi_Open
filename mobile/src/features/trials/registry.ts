@@ -377,6 +377,18 @@ export const TRIALS = [
     sentence: 'The protein still to go today, and the foods you log whose usual portion comes closest to it.',
     screen: 'more-trial-food-gap',
   },
+  {
+    id: 'challenge-sizer',
+    name: 'Challenge sizer',
+    sentence: 'Pick a team week’s target from real figures: your recent weeks beside each friend’s week so far.',
+    screen: 'more-trial-challenge-sizer',
+  },
+  {
+    id: 'programs-sent',
+    name: 'Programs I have sent',
+    sentence: 'Trainers: each trainee’s programs you sent, when, whether each is on and days since the last.',
+    screen: 'more-trial-programs-sent',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { useAccountContext } from '../account/AccountProvider';
-import { heldTrialState, readTrialState, subscribeTrialState, trialsAccountKey } from '../trials/data/trial-state';
+import { heldTrialState, readTrialStateOrNull, subscribeTrialState, trialsAccountKey } from '../trials/data/trial-state';
 import { readWeeklyReminder, subscribeWeeklyReminder, type WeeklyReminder } from '../trials/data/weekly-reminder';
 import { resolveWeeklyCheck, type WeeklyCheck } from './data/weekly-check';
 
@@ -21,8 +21,12 @@ export function useWeeklyCheck(): WeeklyCheck | null | undefined {
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readTrialState(scoped).then((state) => live && setOn({ key: accountKey, on: state['weekly-targets'].on }));
-      void readWeeklyReminder(scoped).then((value) => live && setReminder({ key: accountKey, value }));
+      void readTrialStateOrNull(scoped).then((state) => live && state && setOn({ key: accountKey, on: state['weekly-targets'].on }));
+      // A failed read leaves the reminder unknown (undefined), which leaves the planned notification as it is.
+      void readWeeklyReminder(scoped).then(
+        (value) => live && setReminder({ key: accountKey, value }),
+        () => undefined,
+      );
     }
     const stopState = subscribeTrialState(accountKey, (state) => setOn({ key: accountKey, on: state['weekly-targets'].on }));
     const stopReminder = subscribeWeeklyReminder(accountKey, (value) => setReminder({ key: accountKey, value }));

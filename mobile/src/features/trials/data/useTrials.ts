@@ -4,12 +4,10 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import type { TrialId } from '../registry';
 import { forgetTrialViews } from './trial-resources';
-import { SLEEP_NEED_KEY } from './sleep-debt';
-import { clearHeldSleepNeed } from './useSleepNeed';
 import {
   heldTrialState,
   holdTrialState,
-  readTrialState,
+  readTrialStateOrNull,
   subscribeTrialState,
   trialGate,
   trialsAccountKey,
@@ -43,11 +41,20 @@ export function useTrials() {
   const [failed, setFailed] = useState<FailedWrite | null>(null);
   const failedId = failedIdFor(failed, accountKey);
   const writes = useRef(createWriteTracker());
+  // A read that failed is not "everything is off" (#4824): the screen keeps the switches it last read, says
+  // it could not read them, and offers Retry. Nothing is written over what is stored.
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readTrialState(scoped).then((value) => {
+      void readTrialStateOrNull(scoped).then((value) => {
         if (!live) return;
+        if (!value) {
+          setReadFailed(accountKey ?? '');
+          return;
+        }
+        setReadFailed(null);
         holdTrialState(accountKey, value);
         setRead({ key: accountKey, state: value });
       });
@@ -55,7 +62,8 @@ export function useTrials() {
     return () => {
       live = false;
     };
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   // Another screen of this account wrote a newer state (a Trial recording that it was opened): show it.
   useEffect(
     () =>
@@ -72,6 +80,7 @@ export function useTrials() {
       // The held copy is the newest this run has seen for the account, across every open screen. Holding it
       // tells the others; the update below only shows it here.
       const base = heldTrialState(accountKey);
+      const before = base;
       if (base) {
         const next = { ...base, [id]: { ...base[id], ...patch } };
         holdTrialState(accountKey, next);
@@ -82,24 +91,31 @@ export function useTrials() {
         const held = heldTrialState(accountKey);
         const stillOn = held ? (Object.keys(held) as TrialId[]).filter((other) => other !== id && held[other]?.on) : [];
         void forgetTrialViews(resources, id, stillOn).catch(() => undefined);
-        // The sleep debt trial's typed need is its own data: it goes with the trial.
-        if (id === 'sleep-debt') {
-          clearHeldSleepNeed();
-          void scoped.remove(SLEEP_NEED_KEY).catch(() => undefined);
-        }
       }
       // A write that fails puts back what is really on the phone, so a change never stays shown unsaved.
       // Only the newest write to this trial reports: a slow restore read from an older failure must not
       // put back older text or a failure line over a newer save (#4743).
       void writeTrialChange(writes.current, scoped, accountKey, id, patch, (saved) => {
-        holdTrialState(accountKey, saved.state);
-        setRead({ key: accountKey, state: saved.state });
+        // The phone could not be read after a failed write: put back what was shown before the change.
+        const next = saved.state ?? (saved.ok ? null : before);
+        if (next) {
+          holdTrialState(accountKey, next);
+          setRead({ key: accountKey, state: next });
+        }
         setFailed((current) => failedWriteAfter(current, accountKey, id, saved.ok));
       });
     },
     [scoped, accountKey, resources],
   );
-  return { state, signedIn: !!scoped, saveFailed: failedId !== null, failedId, change };
+  return {
+    state,
+    signedIn: !!scoped,
+    saveFailed: failedId !== null,
+    failedId,
+    readFailed: readFailed === (accountKey ?? ''),
+    retry,
+    change,
+  };
 }
 
 /**

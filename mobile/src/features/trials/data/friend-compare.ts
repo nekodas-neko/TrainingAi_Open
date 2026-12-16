@@ -146,4 +146,4 @@ export function acceptedFriends(rows: readonly Friendship[] | undefined) {
 }
 
 /** Shown on a friend's profile when a read for a comparison failed, in place of a section that would vanish. */
-export const COMPARE_FAILED = 'Couldn’t load the comparison. Close this profile and open it again to retry.';
+export const COMPARE_FAILED = 'Couldn’t load the comparison.';

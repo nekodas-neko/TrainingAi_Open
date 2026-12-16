@@ -3,6 +3,7 @@ import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { readThreshold, saveThreshold } from './protein-meals';
 import { trialsAccountKey } from './trial-state';
+import { loadStored, mayWriteStored } from './stored-read';
 
 /**
  * The protein threshold the person set for a meal, kept on this phone under the account's own key and
@@ -17,25 +18,41 @@ export function useProteinThreshold() {
     [storage, connection],
   );
   const [read, setRead] = useState<{ key: string | null; grams: number | null } | null>(null);
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readThreshold(scoped).then((grams) => {
-        if (live) setRead({ key: accountKey, grams });
+      void loadStored(scoped, readThreshold).then((result) => {
+        if (!live) return;
+        if (!result.ok) {
+          setReadFailed(accountKey ?? '');
+          return;
+        }
+        setReadFailed(null);
+        setRead({ key: accountKey, grams: result.value });
       });
     }
     return () => {
       live = false;
     };
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, attempt]);
   const set = useCallback(
     (grams: number | null) => {
       if (!scoped) return;
+      // The amount on the phone is unread until a read succeeds: a write now could replace it.
+      if (!mayWriteStored(read && read.key === accountKey ? read : null)) {
+        setRefused(true);
+        return;
+      }
+      setRefused(false);
       setRead({ key: accountKey, grams });
       void saveThreshold(scoped, grams).catch(() => undefined);
     },
-    [scoped, accountKey],
+    [scoped, accountKey, read],
   );
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const current = read && read.key === accountKey ? read : null;
-  return { loaded: !!current, grams: current?.grams ?? null, set };
+  return { loaded: !!current, failed: !current && readFailed === (accountKey ?? ''), retry, refused, grams: current?.grams ?? null, set };
 }

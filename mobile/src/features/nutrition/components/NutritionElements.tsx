@@ -15,8 +15,7 @@ import {
   TextField,
 } from '../../../shared/ui';
 import type { Food } from '../data/models';
-import { useNutrition } from '../data/NutritionProvider';
-import { nutritionBusy } from '../data/nutrition-status';
+import { useNutrition, useNutritionBusy } from '../data/NutritionProvider';
 export const macroKeys = ['calories', 'proteinG', 'carbsG', 'fatG'] as const;
 export function MacroComparison({
   actual,
@@ -215,12 +214,13 @@ export function NutritionFieldsForm({
 }
 export function NutritionStatus({ date }: { date?: string }) {
   const n = useNutrition(date);
+  const busy = useNutritionBusy();
   const error =
     [...new Set([n.error, ...Object.values(n.errors)].filter(Boolean))].join('\n\n') || null;
   return (
     <StatusIndicator
       label="Nutrition records"
-      busy={nutritionBusy(n)}
+      busy={busy}
       error={error}
       message={
         [n.waiting ? 'Saved on this phone. Waiting to sync.' : null, ...n.setAside]

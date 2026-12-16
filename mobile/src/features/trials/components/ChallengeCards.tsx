@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AppButton, AppText, Badge, Card, ConfirmationCard, ProgressBar, Sheet, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { InlineRetry } from './InlineRetry';
 import type { TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import {
@@ -201,7 +202,7 @@ export function ChallengeCard({
         ) : board.data ? (
           <Rows rows={rows} metric={challenge.metric} />
         ) : board.error ? (
-          <AppText variant="caption" tone="muted">Couldn’t load the scoreboard. Pull down to try again.</AppText>
+          <InlineRetry message="Couldn’t load the scoreboard." onRetry={board.refresh} />
         ) : (
           <Skeleton style={{ height: theme.sizes.touchTarget * 2 }} />
         )}

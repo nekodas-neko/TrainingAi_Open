@@ -80,7 +80,7 @@ const NEEDS: Record<StreakKey, readonly StreakRead[]> = {
 /** The line for a streak whose read failed, or null when everything it needs loaded. */
 export function unreadReason(key: StreakKey, label: string, failed: readonly StreakRead[]): string | null {
   const first = NEEDS[key].find((read) => failed.includes(read));
-  return first ? `${label}: couldn’t read your ${READ_NAME[first]}. Pull down to retry.` : null;
+  return first ? `${label}: couldn’t read your ${READ_NAME[first]}.` : null;
 }
 
 export type StreakNoChip = { key: StreakKey; label: string; reason: string };

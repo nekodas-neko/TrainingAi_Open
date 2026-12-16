@@ -7,6 +7,7 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GRID_DAYS, adherence, countLine, gridDates, gridLabel, listed, stateWord, supplementLogRangeSpec, type DayState } from '../data/supplement-adherence';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
+import { InlineRetry } from '../components/InlineRetry';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import type { TrialGate } from '../data/trial-state';
@@ -107,7 +108,7 @@ function SupplementGrid({
       ) : logs.loading ? (
         <Skeleton style={{ height: theme.sizes.gridCell * 2 }} />
       ) : (
-        <AppText tone="muted">Couldn’t load this supplement’s days. Pull down to retry.</AppText>
+        <InlineRetry message="Couldn’t load this supplement’s days." onRetry={logs.refresh} />
       )}
     </Card>
   );

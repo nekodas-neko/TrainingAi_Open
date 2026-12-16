@@ -54,7 +54,8 @@ export const library = (q: string): ResourceSpec<unknown> => ({
 const readKey = (path: string, query?: Record<string, string>) =>
   path + (query ? '?' + new URLSearchParams(query).toString() : '');
 
-export function setup(clock: () => number = now) {
+// `publishWindowMs` 0 wakes readers at every publish, for a test that acts on a step in between.
+export function setup(clock: () => number = now, publishWindowMs?: number) {
   const disk = new Map<string, string>();
   // Held until released: every write to the phone's storage.
   let writeGate: Promise<void> | null = null;
@@ -201,8 +202,15 @@ export function setup(clock: () => number = now) {
   const store = new NutritionStore(storage, connection as never, (() => {
     let n = 1;
     return () => id(n++);
-  })(), relay.notify, clock);
+  })(), relay.notify, clock, publishWindowMs);
   return {
+    disk,
+    // A second store over the same phone storage: the app closed and opened again.
+    reopen: () =>
+      new NutritionStore(storage, connection as never, (() => {
+        let n = 5000;
+        return () => id(n++);
+      })(), relay.notify, clock, publishWindowMs),
     resources,
     store,
     connection,

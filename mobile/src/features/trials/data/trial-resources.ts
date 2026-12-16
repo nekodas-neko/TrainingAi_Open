@@ -72,7 +72,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'big-three-dots': yearRows,
   // The 30-day food totals are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'food-sources': () => [],
-  // The sleep nights are the app's own; the typed need and the pauses stay on the phone under the trial's own key.
+  // The sleep nights are the app's own. The typed need and the pauses are the person's and stay when the Trial is off, under the trial's own key; only “Delete my sleep need” on the screen removes them (#4824).
   'sleep-debt': () => [],
   // The 56-day counted days and the 56-night read are this trial's alone (their own queries); the year of body rows is shared.
   'weekday-weekend': () => [
@@ -159,6 +159,10 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
   'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
+  // Reads the friends leaderboard, the app's own view; each finished week's read is held in memory only. Nothing is typed or kept.
+  'challenge-sizer': () => [],
+  // The relationships list is Training others' saved view under the same key: it goes with the last of the two. Each trainee's sent programs are held in memory only.
+  'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

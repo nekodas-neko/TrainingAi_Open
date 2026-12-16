@@ -8,6 +8,7 @@ import type { SavedProgram } from '../../workouts/data/models';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources';
 import type { ReceivedAssignment } from '../data/trainer-models';
 import { assignedDay, receivedFrom, receivedProgram } from '../data/trainer-view';
+import { InlineRetry } from './InlineRetry';
 
 /**
  * Programs from your trainer: what was sent to you, who sent it and when. A program a trainer sends is
@@ -21,6 +22,7 @@ export function TrainerReceived({
   userId,
   timezone,
   openPrograms,
+  onRetry,
 }: {
   assignments: readonly ReceivedAssignment[];
   programs: readonly SavedProgram[] | undefined;
@@ -28,6 +30,8 @@ export function TrainerReceived({
   userId: string;
   timezone: string | undefined;
   openPrograms: () => void;
+  /** Reads the saved programs again. */
+  onRetry: () => void;
 }) {
   const action = useWorkoutAction();
   const undo = useUndo();
@@ -74,9 +78,7 @@ export function TrainerReceived({
                 )}
               </Stack>
             ) : (
-              <AppText variant="caption" tone="muted">
-                Not on this phone yet. Pull down to refresh, or it may have been deleted.
-              </AppText>
+              <InlineRetry message="Not on this phone yet. It may have been deleted." onRetry={onRetry} />
             )}
           </Stack>
         );

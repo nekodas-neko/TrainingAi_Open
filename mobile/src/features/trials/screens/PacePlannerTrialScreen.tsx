@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
   MAX_SLOWER_START_SEC,
@@ -92,6 +93,8 @@ export function PacePlannerTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

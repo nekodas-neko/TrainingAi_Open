@@ -33,6 +33,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { ComparisonLines } from '../components/ComparisonLines';
 import { ExperimentConfirm } from '../components/ExperimentConfirm';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
 
 /**
@@ -45,7 +46,7 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
   const gate = useTrialGate('self-experiments', today);
-  const { experiment, saveFailed, start, end } = useExperiment();
+  const { experiment, readFailed, retry, saveFailed, start, end } = useExperiment();
   const state = useTrialResource(yearRowsSpec(today), gate);
   // The days read adds check-in answers, supplements and daily scores; without it only the body rows' choices are offered.
   const days = useTrialResource(behaviourDaysSpec, gate);
@@ -93,6 +94,8 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : readFailed ? (
+            <StoredFailedCard onRetry={retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

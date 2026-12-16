@@ -135,8 +135,16 @@ describe('which model routes take the request signal (#4466)', () => {
     'app/api/exercises/generate/route.ts',
     'app/api/nutrition/meal-plans/generate/route.ts',
     'app/api/nutrition/meal-plans/generate/meal/route.ts',
-    'app/api/coach/route.ts',
   ])('%s stops with the person', file => { expect(takes(file)).toBe(true) })
+
+  // #4820: the Coach's model call takes a signal the route owns, fed by `req.signal` and by the response
+  // stream's cancel(), so a collected Request cannot lose a leave.
+  it('app/api/coach/route.ts stops with the person, through its own signal', () => {
+    const src = readFileSync('app/api/coach/route.ts', 'utf8')
+    expect(/abortSignal:\s*left\.signal/.test(src)).toBe(true)
+    expect(src).toContain("req.signal.addEventListener('abort'")
+    expect(/cancel\(reason\)\s*\{\s*left\.abort/.test(src)).toBe(true)
+  })
 
   // The meal top-up runs inside the two meal-plan requests and takes their signal through its context.
   it('the meal top-up stops with the request it is part of', () => {

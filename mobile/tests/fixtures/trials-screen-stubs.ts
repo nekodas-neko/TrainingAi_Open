@@ -1,0 +1,28 @@
+// #4824 review round 2: plain-DOM stand-ins for the UI kit, the theme and the trial providers, so a Trial screen
+// renders under react-dom while its stored-value hooks and storage stay real.
+import { createElement as h, type ReactNode } from 'react';
+
+type Props = Record<string, any>;
+export * from './trials-stored-stubs.ts';
+
+export const AppText = ({ children }: Props) => h('p', null, children);
+export const Card = ({ children }: Props) => h('section', null, children);
+export const Stack = ({ children }: Props) => h('div', null, children);
+export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
+export const TabPanel = ({ children }: Props) => h('div', null, children);
+export const AppButton = ({ title, onPress, disabled }: Props) => h('button', { disabled, onClick: () => onPress?.() }, title);
+export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
+export const StatusIndicator = () => null;
+export const ChipPicker = () => null;
+export const TimeField = () => null;
+export const StateCard = ({ title, message, action, onAction }: Props): ReactNode =>
+  h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
+
+export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
+export const useWorkoutContext = () => ({ timezone: 'UTC' });
+export const useTrialGate = () => 'on';
+export const useTrialResource = () => ({ data: null, loading: true, error: null, refreshing: false, refresh: () => {} });
+export const usePlatformIntegrations = () => ({ enableAlerts: async () => {} });
+export const TrialOff = () => h('p', null, 'off');
+export const ComparisonLines = () => null;
+export const ExperimentConfirm = () => null;
