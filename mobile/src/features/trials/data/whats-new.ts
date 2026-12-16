@@ -79,7 +79,10 @@ export type NewsRow = {
 
 const weekText = (n: number | null) => (n === null ? 'no days a week set' : `${plural(n, 'session', 'sessions')} a week`);
 
-/** The exercise ids read for each program, by program id; a program with no entry has not been read or failed. */
+/**
+ * The exercise ids read for each program, by program id; a program with no entry has not been read or failed. A
+ * program in `reading` (passed to `newsRows`) is still being read: its line says so rather than "not on this phone yet".
+ */
 export type IdsByProgram = Readonly<Record<string, ProgramExerciseIds | undefined>>;
 
 /**
@@ -109,6 +112,7 @@ export function newsRows(
   userId: string | null,
   resolve?: (id: string) => string,
   ids: IdsByProgram = {},
+  reading: ReadonlySet<string> = new Set(),
 ): NewsRow[] {
   const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
   const found = own.find((program) => program.isActive === true) ?? null;
@@ -135,7 +139,9 @@ export function newsRows(
       } else {
         lines.push(`${capitalize(weekText(mine))} against ${weekText(daysPerWeek(active))} in your active program.`);
         const match = matchExercises(copy, active);
-        if (match.kind === 'unavailable') {
+        if (match.kind === 'unavailable' && (reading.has(copy.id ?? '') || reading.has(active.id ?? ''))) {
+          lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: still reading.`);
+        } else if (match.kind === 'unavailable') {
           matchMissing = match.missing;
           lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: not on this phone yet.`);
         } else {

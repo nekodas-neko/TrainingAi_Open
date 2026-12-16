@@ -17,7 +17,9 @@ import { programExerciseIdsSpec, type ProgramExerciseIds } from '../data/program
 import { NEWS_NOTE, idReadTargets, newsRows, type IdsByProgram } from '../data/whats-new';
 import type { TrialGate } from '../data/trial-state';
 
-type IdsReport = (id: string, answer: ProgramExerciseIds | null, refresh: (() => void) | null) => void;
+/** An answer, a failed read, or nothing yet (still reading, or no longer read). */
+type IdsOutcome = ProgramExerciseIds | 'failed' | null;
+type IdsReport = (id: string, outcome: IdsOutcome, refresh: (() => void) | null) => void;
 
 /**
  * One program's exercise ids (#4835), read through the Trial's own route. It reports the answer (or none, for a
@@ -27,11 +29,11 @@ type IdsReport = (id: string, answer: ProgramExerciseIds | null, refresh: (() =>
 function IdsReader({ programId, gate, report }: { programId: string; gate: TrialGate; report: IdsReport }) {
   const read = useTrialResource(programExerciseIdsSpec(programId), gate);
   const failed = read.notFound || read.error !== null;
-  const answer = failed ? null : (read.data ?? null);
+  const outcome: IdsOutcome = failed ? 'failed' : (read.data ?? null);
   const { refresh } = read;
   useEffect(() => {
-    report(programId, answer, refresh);
-  }, [programId, answer, refresh, report]);
+    report(programId, outcome, refresh);
+  }, [programId, outcome, refresh, report]);
   // When this program is no longer read (the lists changed, or the screen is left) its answer and refresh go too.
   useEffect(() => () => report(programId, null, null), [programId, report]);
   return null;
@@ -54,14 +56,24 @@ export function WhatsNewTrialScreen({ onBack }: { onBack: () => void }) {
   const ready = !!received.data && !!programs.data;
   const resolve = sync.store?.resolveProgramId.bind(sync.store);
   const targets = ready && gate === 'on' ? idReadTargets(received.data!.assignments, programs.data!.programs, userId, resolve) : [];
-  const [ids, setIds] = useState<Record<string, ProgramExerciseIds | undefined>>({});
+  const [outcomes, setOutcomes] = useState<Record<string, ProgramExerciseIds | 'failed'>>({});
   const refreshers = useRef(new Map<string, () => void>());
-  const [report] = useState<IdsReport>(() => (id: string, answer: ProgramExerciseIds | null, refresh: (() => void) | null) => {
+  const [report] = useState<IdsReport>(() => (id: string, outcome: IdsOutcome, refresh: (() => void) | null) => {
     if (refresh) refreshers.current.set(id, refresh);
     else refreshers.current.delete(id);
-    setIds((held) => (held[id] === answer || (held[id] === undefined && answer === null) ? held : { ...held, [id]: answer ?? undefined }));
+    setOutcomes((held) => {
+      if (outcome === null) {
+        if (!(id in held)) return held;
+        const { [id]: _gone, ...rest } = held;
+        return rest;
+      }
+      return held[id] === outcome ? held : { ...held, [id]: outcome };
+    });
   });
-  const rows = ready ? newsRows(received.data!.assignments, programs.data!.programs, userId, resolve, ids as IdsByProgram) : [];
+  // A program still being read is not a failed read: its line says so and offers no Retry until the read ends.
+  const ids: IdsByProgram = Object.fromEntries(Object.entries(outcomes).map(([id, outcome]) => [id, outcome === 'failed' ? undefined : outcome]));
+  const reading = new Set(targets.filter((id) => !(id in outcomes)));
+  const rows = ready ? newsRows(received.data!.assignments, programs.data!.programs, userId, resolve, ids, reading) : [];
   const busy = received.loading || programs.loading;
   const shown = trialView({ gate, hasData: ready, loading: busy && !ready, empty: ready && rows.length === 0 });
   const refresh = () => {

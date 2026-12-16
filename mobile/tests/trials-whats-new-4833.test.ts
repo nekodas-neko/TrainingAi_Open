@@ -101,6 +101,18 @@ test('as the phone reads programs today, no exercise carries an id: the exercise
   assert.equal(matchExercises(program('p', 3, withIds([['Test row', 'x1']])), mine).kind, 'unavailable');
 });
 
+test('while the exercise ids are still being read, the line says so and offers no Retry (#4844)', () => {
+  const sent = program('p1', 3, [{ exerciseName: 'Test row' }, { exerciseName: 'Test squat' }]);
+  const mine = program('mine', 4, [{ exerciseName: 'Test row' }, { exerciseName: 'Test squat' }], { isActive: true });
+  const [reading] = newsRows([assignment(1)], [sent, mine], USER, undefined, {}, new Set(['p1']));
+  assert.equal(reading.lines[1], '2 exercises in it. Which are in your active program: still reading.');
+  assert.equal(reading.matchMissing, false);
+  // Once the read has ended without ids, it is the failed-read line again, with its Retry.
+  const [failed] = newsRows([assignment(1)], [sent, mine], USER, undefined, {}, new Set());
+  assert.match(failed.lines[1], /not on this phone yet/);
+  assert.equal(failed.matchMissing, true);
+});
+
 test('no active program: its own figures and no comparison; the active one being the received one says so', () => {
   const sent = program('p1', 3, withIds([['Test row', 'x1']]));
   const [row] = newsRows([assignment(1)], [sent], USER);
