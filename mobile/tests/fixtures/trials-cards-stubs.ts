@@ -1,0 +1,48 @@
+// #4839: plain-DOM stand-ins for the UI kit and the Trial providers, with reads a test sets per spec, so each Trial
+// screen renders its cards for real under react-dom. A Card or Stack that is `accessible` is one TalkBack stop.
+import { createElement as h } from 'react';
+
+type Props = Record<string, any>;
+export type Read = { data?: unknown; error?: string | null; loading?: boolean };
+export const reads = new Map<string, Read>();
+export const keyOf = (spec: { path: string; query?: Record<string, unknown> }) => `${spec.path}|${JSON.stringify(spec.query ?? {})}`;
+export const experiment = { current: null as unknown };
+
+const group = (tag: string, kind: string) => ({ children, accessible, accessibilityLabel, gap }: Props) =>
+  h(tag, { 'data-kind': kind, 'data-accessible': accessible ? 'true' : undefined, 'data-gap': gap, 'aria-label': accessibilityLabel }, children);
+export const Card = group('section', 'card');
+export const Stack = group('div', 'stack');
+export const Grid = group('div', 'grid');
+export const AppText = ({ children }: Props) => h('p', null, children);
+export const Badge = ({ label }: Props) => h('p', null, label);
+export const MetricTile = ({ label, value }: Props) => h('div', { 'data-kind': 'tile' }, h('p', null, label), h('p', null, value));
+export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
+export const TabPanel = ({ children }: Props) => h('div', null, children);
+export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
+export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
+export const StatusIndicator = () => null;
+export const ChipPicker = () => null;
+export const SegmentedControl = () => null;
+export const ProgressBar = () => null;
+export const LineChart = () => null;
+export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message));
+export const Sheet = () => null;
+export const ConfirmationCard = () => null;
+
+export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
+export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: null });
+export const useWeightUnitsByName = () => () => 'kg' as const;
+export const useTrialGate = () => 'on';
+export const TrialOff = () => h('p', null, 'off');
+export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
+export const ExperimentConfirm = () => null;
+export const SaveFailedNote = () => null;
+export const StoredFailedCard = () => h('p', null, 'failed');
+export const StartAgain = () => null;
+export const InlineRetry = ({ message }: Props) => h('p', null, message);
+export const useStrengthSex = () => ({ loaded: true, failed: false, sex: 'male', answer: () => {}, clear: () => {}, retry: () => {}, startAgain: undefined });
+export const useExperiment = () => ({ experiment: experiment.current, readFailed: false, retry: () => {}, startAgain: undefined, saveFailed: false, start: () => {}, end: () => {} });
+export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }) {
+  const read = reads.get(keyOf(spec)) ?? {};
+  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {}, resources: { connection: { userId: 'user-1' } } };
+}

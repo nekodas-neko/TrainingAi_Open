@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { readThreshold, saveThreshold } from './protein-meals';
+import { PROTEIN_THRESHOLD_KEY, readThreshold, saveThreshold } from './protein-meals';
 import { trialsAccountKey } from './trial-state';
+import { startAgain } from './damaged';
 import { loadStored, mayWriteStored } from './stored-read';
 
 /**
@@ -21,15 +22,18 @@ export function useProteinThreshold() {
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refused, setRefused] = useState(false);
+  const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
       void loadStored(scoped, readThreshold).then((result) => {
         if (!live) return;
         if (!result.ok) {
+          setDamaged(result.damaged);
           setReadFailed(accountKey ?? '');
           return;
         }
+        setDamaged(false);
         setReadFailed(null);
         setRead({ key: accountKey, grams: result.value });
       });
@@ -54,5 +58,9 @@ export function useProteinThreshold() {
   );
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const current = read && read.key === accountKey ? read : null;
-  return { loaded: !!current, failed: !current && readFailed === (accountKey ?? ''), retry, refused, grams: current?.grams ?? null, set };
+  const failed = !current && readFailed === (accountKey ?? '');
+  const startOver = useCallback(() => {
+    if (scoped) void startAgain(scoped, PROTEIN_THRESHOLD_KEY).then(retry, () => undefined);
+  }, [scoped, retry]);
+  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, grams: current?.grams ?? null, set };
 }

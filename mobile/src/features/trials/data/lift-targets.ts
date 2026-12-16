@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import { daysBetweenDateStrs } from '@trainingai/shared/date-utils';
@@ -48,7 +49,7 @@ export function parseTargets(raw: string | null): TargetsState {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readTargets(storage: ScopedStorage): Promise<TargetsState> {
-  return parseTargets(await storage.get(LIFT_TARGETS_KEY));
+  return readStored(storage, LIFT_TARGETS_KEY, parseTargets, undefined, (v) => JSON.stringify(v));
 }
 export const saveTargets = (storage: ScopedStorage, state: TargetsState) => storage.set(LIFT_TARGETS_KEY, JSON.stringify(state));
 

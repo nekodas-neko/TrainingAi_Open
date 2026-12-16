@@ -142,7 +142,12 @@ export function summaryLine(groups: readonly GroupResult<Day, Metric>[]): string
     part('hrv', ms),
     part('rhr', bpm),
   ].filter((p): p is string => p !== null);
-  return parts.length === 0 ? `${notEnough('days', Math.min(t.days, r.days), MIN_GROUP_N, 'in each group')}.` : `Training days compared with rest days: ${parts.join(', ')}.`;
+  if (parts.length > 0) return `Training days compared with rest days: ${parts.join(', ')}.`;
+  // "Not enough" only when a group really has fewer days than the floor; otherwise no one figure has enough on both sides (#4839).
+  const fewest = Math.min(t.days, r.days);
+  return fewest < MIN_GROUP_N
+    ? `${notEnough('days', fewest, MIN_GROUP_N, 'in each group')}.`
+    : 'No one figure is logged on enough training days and rest days to compare yet.';
 }
 const LINE_NAME: Record<Metric, string> = {
   calories: 'calories',

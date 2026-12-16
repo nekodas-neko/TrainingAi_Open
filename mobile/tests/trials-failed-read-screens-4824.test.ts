@@ -35,6 +35,7 @@ const dom = await loadDom([
     specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
   },
   { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: [UI] },
+  { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
   {
     from: src('components/WeeklyReminderCard.tsx'),
     to: stubs,

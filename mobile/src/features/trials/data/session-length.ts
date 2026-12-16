@@ -6,7 +6,7 @@ import { sessionActiveMin } from '@trainingai/shared/workout/active-duration';
 import type { LiftingSession } from './shared-reads';
 
 /**
- * How long tonight's session runs (#4816): for each program session, the median and the range of the active time
+ * How long the next planned session runs (#4816): for each program session, the median and the range of the active time
  * of its last 8 finished workouts, beside the time budget the plan holds, and the finish time for a start time the
  * person picks. A workout belongs to a program session by the program session's id, never by its name, so two
  * sessions that share a name keep their own times and a renamed one keeps its history. Active time is the span
