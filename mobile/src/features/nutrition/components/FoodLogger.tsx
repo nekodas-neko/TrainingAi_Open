@@ -6,7 +6,8 @@ import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrit
 import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { z } from 'zod';
 import { pickNutritionImage } from '../../../integrations/nutrition/photo';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
@@ -72,7 +73,8 @@ import { claimDraft, draftAccount, saveCapturedPhoto } from '../data/photo-captu
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
 import { resolveBarcode } from '../data/food-library';
-import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
+import { MacroLine, foodFields, macroKeys } from './NutritionElements';
+import { DescribeFood, RefineEstimate, ReviewFields, newTyped } from './FoodLoggerFields';
 import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
@@ -190,7 +192,47 @@ export function FoodLogger({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.ready, loggerKey, photoKey, account]);
-  const update = (patch: Partial<typeof d>) => draft.setValue({ ...d, ...patch });
+  // Merged onto the newest draft, not this render's: a box may have sent its typing up since.
+  const update = (patch: Partial<typeof d>) => commitDraft(patch);
+  const commitDraft = useCallback((patch: Record<string, unknown>) => {
+    const cur = latestDraft.current;
+    const next = { ...cur.value, ...patch } as typeof cur.value;
+    cur.value = next;
+    cur.setValue(next);
+  }, []);
+  // Editing a macro figure by hand ends the ingredient breakdown that computed it.
+  const commitFields = useCallback(
+    (patch: Record<string, unknown>) => {
+      const fields = patch.fields as Record<string, string>;
+      const before = latestDraft.current.value.fields;
+      commitDraft(macroKeys.some((k) => fields[k] !== before[k]) ? { ...patch, ingredients: [] } : patch);
+    },
+    [commitDraft],
+  );
+  // #4791. Text boxes hold their own typing; before the sheet acts on the draft, or the app
+  // leaves the foreground, they send it up.
+  const typed = useRef(newTyped());
+  const flushTyped = () => [...typed.current.flushers].map((flush) => flush()).some(Boolean);
+  const loggerKeyRef = useRef(loggerKey);
+  loggerKeyRef.current = loggerKey;
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        flushTyped();
+        if (!abandoned.current && resources) {
+          void resources.saveDraft(loggerKeyRef.current, latestDraft.current.value).catch(reportError);
+        }
+      }
+    });
+    return () => {
+      listener.remove();
+      // The sheet goes away with typing the draft has not seen: the draft keeps it, as it would
+      // have when each key was sent up.
+      if (flushTyped() && !abandoned.current && resources) {
+        void resources.saveDraft(loggerKeyRef.current, latestDraft.current.value).catch(reportError);
+      }
+    };
+  }, [resources]);
   const [busy, setBusy] = useState(false);
   const [captureStage, setCaptureStage] = useState<string | null>(null);
   const capturedPhoto = useRef<Awaited<ReturnType<typeof pickNutritionImage>>>(null);
@@ -473,28 +515,31 @@ export function FoodLogger({
       setCaptureStage(null);
     }
   }
-  function formBasis(): ScanBasis {
+  function formBasis(fields: Record<string, string>): ScanBasis {
     return {
-      calories: numberFromTyped(d.fields.calories ?? ''),
-      proteinG: numberFromTyped(d.fields.proteinG ?? ''),
-      carbsG: numberFromTyped(d.fields.carbsG ?? ''),
-      fatG: numberFromTyped(d.fields.fatG ?? ''),
-      servingSizeG: numberFromTyped(d.fields.servingSizeG ?? ''),
+      calories: numberFromTyped(fields.calories ?? ''),
+      proteinG: numberFromTyped(fields.proteinG ?? ''),
+      carbsG: numberFromTyped(fields.carbsG ?? ''),
+      fatG: numberFromTyped(fields.fatG ?? ''),
+      servingSizeG: numberFromTyped(fields.servingSizeG ?? ''),
     };
   }
   function value() {
+    // What is typed in the review boxes reaches the draft first.
+    flushTyped();
+    const fields = latestDraft.current.value.fields;
     const food = {
       id: '10000000-0000-4000-8000-000000000001',
-      name: d.fields.name?.trim(),
-      brand: d.fields.brand?.trim() || undefined,
-      servingSizeG: numberFromTyped(d.fields.servingSizeG ?? ''),
-      source: savedSource(d.scanSource, d.scanBasis, formBasis(), d.source),
+      name: fields.name?.trim(),
+      brand: fields.brand?.trim() || undefined,
+      servingSizeG: numberFromTyped(fields.servingSizeG ?? ''),
+      source: savedSource(d.scanSource, d.scanBasis, formBasis(fields), d.source),
       barcode: d.barcode ?? undefined,
       imageDataUri: d.imageDataUri,
     };
     for (const key of [...macroKeys, 'fiberG', 'sugarG', 'sodiumMg', 'satFatG']) {
       Object.assign(food, {
-        [key]: numberFromTyped(d.fields[key] ?? ''),
+        [key]: numberFromTyped(fields[key] ?? ''),
       });
     }
     const valid = FoodItemPushSchema.parse(food);
@@ -522,8 +567,12 @@ export function FoodLogger({
     try {
       const food = value();
       const entries =
-        d.ingredients.length > 1
-          ? ingredientEntries(d.ingredients, Number(d.quantity), d.scanSource ?? d.source)
+        latestDraft.current.value.ingredients.length > 1
+          ? ingredientEntries(
+              latestDraft.current.value.ingredients,
+              Number(d.quantity),
+              d.scanSource ?? d.source,
+            )
           : [
               {
                 ...food,
@@ -729,20 +778,13 @@ export function FoodLogger({
                 }}
               />
             </Grid>
-            <Disclosure title="Describe food">
-              <TextField
-                label="What did you eat?"
-                value={d.text}
-                multiline
-                onChangeText={(text) => update({ text })}
-              />
-              <AppButton
-                title="Analyse description"
-                disabled={!d.text.trim()}
-                busy={busy}
-                onPress={() => void analyse({ text: d.text })}
-              />
-            </Disclosure>
+            <DescribeFood
+              value={d.text}
+              busy={busy}
+              typed={typed}
+              commit={commitDraft}
+              onAnalyse={(text) => void analyse({ text })}
+            />
             {d.tab === 'meals' ? (
               <>
                 <AppButton
@@ -808,18 +850,7 @@ export function FoodLogger({
                 }
               />
             )}
-            <NutritionFieldsForm
-              value={d.fields}
-              calorieCheck
-              onChange={(fields) =>
-                update({
-                  fields,
-                  ingredients: macroKeys.some((k) => fields[k] !== d.fields[k])
-                    ? []
-                    : d.ingredients,
-                })
-              }
-            />
+            <ReviewFields value={d.fields} typed={typed} commit={commitFields} />
             {!!d.ingredients.length && (
               <Disclosure title="Ingredients" defaultOpen>
                 {d.ingredients.map((ingredient, index) => (
@@ -832,14 +863,16 @@ export function FoodLogger({
                       max={5000}
                       step={5}
                       onChange={(weight) => {
-                        const ingredients = d.ingredients.map((item, i) =>
+                        flushTyped();
+                        const cur = latestDraft.current.value;
+                        const ingredients = cur.ingredients.map((item, i) =>
                           i === index ? { ...item, weightG: Number(weight) } : item,
                         );
                         const computed = sumIngredients(ingredients);
                         update({
                           ingredients,
                           fields: {
-                            ...d.fields,
+                            ...cur.fields,
                             ...Object.fromEntries(
                               Object.entries(computed).map(([key, value]) => [
                                 key,
@@ -855,27 +888,24 @@ export function FoodLogger({
               </Disclosure>
             )}
             {d.source !== 'manual' && (
-              <Disclosure title="Refine estimate">
-                <TextField
-                  label="Correction"
-                  value={d.text}
-                  onChangeText={(text) => update({ text })}
-                />
-                <AppButton
-                  title="Refine"
-                  busy={busy}
-                  onPress={() =>
-                    // A portion ("it was 300 g") is rescaled here; only the rest asks the model.
-                    refineEstimate(
-                      { correction: d.text, fields: d.fields, ingredients: d.ingredients },
-                      {
-                        applyLocal: (local) => update({ ...local, text: '' }),
-                        askModel: () => void analyse({ text: `${d.fields.name}. ${d.text}` }),
-                      },
-                    )
-                  }
-                />
-              </Disclosure>
+              <RefineEstimate
+                value={d.text}
+                busy={busy}
+                typed={typed}
+                commit={commitDraft}
+                onRefine={(text) => {
+                  flushTyped();
+                  const cur = latestDraft.current.value;
+                  // A portion ("it was 300 g") is rescaled here; only the rest asks the model.
+                  refineEstimate(
+                    { correction: text, fields: cur.fields, ingredients: cur.ingredients },
+                    {
+                      applyLocal: (local) => update({ ...local, text: '' }),
+                      askModel: () => void analyse({ text: `${cur.fields.name}. ${text}` }),
+                    },
+                  );
+                }}
+              />
             )}
           </>
         ) : (
