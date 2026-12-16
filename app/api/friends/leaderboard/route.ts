@@ -164,7 +164,7 @@ async function handleGet(_req: Request) {
     return computeDayStreak(ownDays.filter(d => d >= from), friendToday, restGap).current
   }
 
-  const entries: LeaderboardEntry[] = userRows.map(u => {
+  const entries = userRows.map((u): LeaderboardEntry => {
     const w = weeklyMap.get(u.id)
     const a = allTimeMap.get(u.id)
     const days = daysByUser.get(u.id) ?? []
