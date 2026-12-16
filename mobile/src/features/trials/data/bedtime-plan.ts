@@ -101,12 +101,21 @@ export type BedtimePlan = {
   label: string;
 };
 
+/** True when `wake` (HH:MM) is a real clock time tomorrow in `timezone`: false for a time a clock change skips (the date library moves it to the next real minute, so a round trip tells). */
+export function wakeTimeExists(wake: string | null, today: string, timezone: string): boolean {
+  if (!wake) return true;
+  const at = localClockTimeToDate(shiftDateStr(today, 1), wake, timezone);
+  if (!at) return false;
+  const back = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  return back === wake;
+}
+
 /** Counts back from `wake` (HH:MM, tomorrow) by the sleep hours and then the time to fall asleep; null with no wake time or no medians. */
 export function bedtimePlan(wake: string | null, medians: SleepMedians, today: string, timezone: string): BedtimePlan | null {
   if (!wake || !medians.enough || medians.medianHours === null || medians.medianLatencyMin === null) return null;
   const tomorrow = shiftDateStr(today, 1);
   const wakeAt = localClockTimeToDate(tomorrow, wake, timezone);
-  if (!wakeAt) return null;
+  if (!wakeAt || !wakeTimeExists(wake, today, timezone)) return null;
   const hoursShown = Math.round(medians.medianHours * 10) / 10;
   const latencyShown = Math.round(medians.medianLatencyMin);
   const sleepMin = Math.round(hoursShown * 10) * 6;
@@ -140,6 +149,9 @@ export function notEnoughText(medians: SleepMedians): string | null {
   const what = medians.nights < BEDTIME_MIN_NIGHTS ? 'nights with sleep recorded' : 'nights with a time to fall asleep';
   return `Not enough nights: ${short} of at least ${BEDTIME_MIN_NIGHTS} ${what} in the last ${BEDTIME_NIGHTS}.`;
 }
+
+/** The line shown when the typed wake time is skipped by a clock change on that day. */
+export const WAKE_SKIPPED_TEXT = 'That time does not exist tomorrow because the clocks change, so it cannot be counted back. Try a minute either side of it.';
 
 export const BEDTIME_NOTE =
   'The hours and the time to fall asleep are the medians of your last 30 nights; a night with only part of the sleep recorded is left out. The time is a subtraction from the wake time you type: it is not a target.';

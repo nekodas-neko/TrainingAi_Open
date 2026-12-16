@@ -1,7 +1,7 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { phaseSetsSpec, programSpec } from '../../workouts/data/models';
+import { phaseSetsSpec, programSpec, programWeekSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { TrialOff } from '../components/TrialOff';
 import { DELOAD_PREVIEW_NOTE, PREVIEW_WEEKS, deloadPreview } from '../data/deload-preview';
@@ -22,15 +22,18 @@ export function DeloadPreviewTrialScreen({ onBack }: { onBack: () => void }) {
   const programs = useTrialResource(programSpec, gate);
   const phaseSets = useTrialResource(phaseSetsSpec, gate);
   const lifts = useTrialResource(liftingReadSpec, gate);
-  const ready = !!programs.data && !!phaseSets.data && !!lifts.data;
+  const week = useTrialResource(programWeekSpec, gate);
+  // The position is the app's own program-week read: without it there is nothing to lay out, so it is a failed read, never a guess.
+  const ready = !!programs.data && !!phaseSets.data && !!lifts.data && week.data !== undefined && week.data !== null;
   const active = programs.data?.programs.find((program) => program.isActive) ?? null;
-  const view = ready ? deloadPreview(active, phaseSets.data!.phaseSets, lifts.data!.sessions, today) : null;
-  const loading = programs.loading || phaseSets.loading || lifts.loading;
+  const view = ready ? deloadPreview(active, phaseSets.data!.phaseSets, lifts.data!.sessions, today, week.data!) : null;
+  const loading = programs.loading || phaseSets.loading || lifts.loading || week.loading;
   const shown = trialView({ gate, hasData: ready, loading, empty: false });
   const refresh = () => {
     programs.refresh();
     phaseSets.refresh();
     lifts.refresh();
+    week.refresh();
   };
   return (
     <PageLayout
@@ -39,11 +42,11 @@ export function DeloadPreviewTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Deload preview" busy={loading} error={ready ? (programs.error ?? phaseSets.error ?? lifts.error) : null} onRetry={refresh} />
+          <StatusIndicator label="Deload preview" busy={loading} error={ready ? (programs.error ?? phaseSets.error ?? lifts.error ?? week.error) : null} onRetry={refresh} />
         ) : undefined
       }
     >
-      <TabPanel refreshing={programs.refreshing || phaseSets.refreshing || lifts.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
+      <TabPanel refreshing={programs.refreshing || phaseSets.refreshing || lifts.refreshing || week.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -93,7 +96,6 @@ export function DeloadPreviewTrialScreen({ onBack }: { onBack: () => void }) {
                   ))}
                 </Card>
               ) : null}
-              {view.note ? <AppText variant="caption" tone="muted">{view.note}</AppText> : null}
               <AppText variant="caption" tone="muted">{DELOAD_PREVIEW_NOTE}</AppText>
             </>
           )}

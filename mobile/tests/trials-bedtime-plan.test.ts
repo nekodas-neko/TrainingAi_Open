@@ -11,6 +11,8 @@ import {
   notEnoughText,
   parseBedtime,
   sleepMedians,
+  wakeTimeExists,
+  WAKE_SKIPPED_TEXT,
 } from '../src/features/trials/data/bedtime-plan.ts';
 
 const TZ = 'Australia/Brisbane';
@@ -108,4 +110,20 @@ test('it is in the hub, forgets only its views, and keeps the wake time when swi
   const source = readFileSync(new URL('../src/features/trials/data/bedtime-plan.ts', import.meta.url), 'utf8');
   assert.match(source, /median\(hours\)/, 'the median is the shared one');
   assert.doesNotMatch(source, /toLocale|toISOString\(\)\.slice/, 'times go through formatTimeOfDay');
+});
+
+test('a wake time the clocks skip is named, not shown as a missing time', () => {
+  const sydney = 'Australia/Sydney'; // clocks go forward 2:00 -> 3:00 on 2026-10-04
+  const rows = HOURS.map((durationHours, i) => ({ date: shiftDateStr('2026-10-03', -i), durationHours, onsetLatencySec: LATENCY_MIN[i] * 60 }));
+  const medians = sleepMedians(rows, '2026-10-03');
+  assert.equal(medians.enough, true);
+  assert.notEqual(bedtimePlan('03:30', medians, '2026-10-03', sydney), null, 'a real time on the same day is counted back');
+  assert.equal(wakeTimeExists('02:30', '2026-10-03', sydney), false);
+  assert.equal(bedtimePlan('02:30', medians, '2026-10-03', sydney), null);
+  assert.equal(wakeTimeExists('03:30', '2026-10-03', sydney), true);
+  assert.equal(wakeTimeExists('02:30', '2026-10-10', sydney), true);
+  assert.equal(wakeTimeExists(null, '2026-10-03', sydney), true, 'no time typed is not a skipped time');
+  assert.match(WAKE_SKIPPED_TEXT, /does not exist/);
+  const screen = readFileSync(new URL('../src/features/trials/screens/BedtimePlanTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /WAKE_SKIPPED_TEXT/);
 });

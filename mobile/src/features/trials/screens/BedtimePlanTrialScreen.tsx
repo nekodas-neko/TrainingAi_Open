@@ -14,6 +14,8 @@ import {
   readBedtime,
   saveBedtime,
   sleepMedians,
+  wakeTimeExists,
+  WAKE_SKIPPED_TEXT,
   type BedtimeState,
 } from '../data/bedtime-plan';
 import { trialView } from '../data/trial-state';
@@ -35,6 +37,7 @@ export function BedtimePlanTrialScreen({ onBack }: { onBack: () => void }) {
   const stored = useTrialStored<BedtimeState>(BEDTIME_KEY, readBedtime, saveBedtime, emptyBedtime);
   const medians = sleep.data ? sleepMedians(sleep.data, today) : null;
   const plan = medians ? bedtimePlan(stored.value.wake, medians, today, timezone) : null;
+  const skipped = !wakeTimeExists(stored.value.wake, today, timezone);
   const short = medians ? notEnoughText(medians) : null;
   const shown = trialView({ gate, hasData: !!medians && stored.loaded, loading: sleep.loading || !stored.loaded, empty: false });
   return (
@@ -76,7 +79,7 @@ export function BedtimePlanTrialScreen({ onBack }: { onBack: () => void }) {
                   optional
                 />
               </Card>
-              <Card accessible accessibilityLabel={plan ? plan.label : (short ?? 'Type a wake time to see the bedtime.')}>
+              <Card accessible accessibilityLabel={plan ? plan.label : (short ?? (skipped ? WAKE_SKIPPED_TEXT : 'Type a wake time to see the bedtime.'))}>
                 <Stack gap="xs">
                   <AppText variant="heading">Counted back from your wake time</AppText>
                   {short ? (
@@ -88,6 +91,8 @@ export function BedtimePlanTrialScreen({ onBack }: { onBack: () => void }) {
                         Median of your last {medians.nights} nights.
                       </AppText>
                     </>
+                  ) : skipped ? (
+                    <AppText style={{ fontVariant: ['tabular-nums'] }}>{WAKE_SKIPPED_TEXT}</AppText>
                   ) : (
                     <AppText tone="muted">Type a wake time to see it counted back.</AppText>
                   )}

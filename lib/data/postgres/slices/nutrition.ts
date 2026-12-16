@@ -816,6 +816,7 @@ export async function usualFoodLogs(
         ORDER BY f.date DESC, f.logged_at DESC
         LIMIT ${limit}
       ) l
+      -- food_items.deleted_at is not filtered: the meal was eaten with that food, so a food since retired or merged away still counts toward its protein (the food query above leaves retired foods out because it lists foods to pick from)
       JOIN food_items i ON i.id = l.food_item_id AND i.user_id = ${userId}::uuid
       GROUP BY l.saved_meal_id, l.grp
     ) g
