@@ -78,7 +78,7 @@ export function TrainerReceived({
                 )}
               </Stack>
             ) : (
-              <InlineRetry message="Not on this phone yet. It may have been deleted." onRetry={onRetry} label="Check again" />
+              <InlineRetry message="Not on this phone yet. It may have been deleted." onRetry={onRetry} />
             )}
           </Stack>
         );
