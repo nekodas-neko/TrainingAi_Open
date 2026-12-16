@@ -31,6 +31,8 @@ import { GET } from '@/app/api/friends/[id]/lifts/route'
 
 const ME = '00000000-0000-4000-8000-00000000000a'
 const FRIEND = '00000000-0000-4000-8000-00000000000b'
+const LIB_ID = '00000000-0000-4000-8000-0000000000e1'
+const CUSTOM_ID = '00000000-0000-4000-8000-0000000000e2'
 const STRANGER = '00000000-0000-4000-8000-00000000000c'
 
 const get = (id: string) =>
@@ -81,9 +83,11 @@ describe('GET /api/friends/[id]/lifts', () => {
     expect(listPersonalRecordsDated).not.toHaveBeenCalled()
   })
 
-  it('answers an accepted friend with exactly a name, an estimate and a date', async () => {
+  it('answers an accepted friend with exactly a library id, a name, an estimate and a date', async () => {
     listPersonalRecordsDated.mockResolvedValue([
       {
+        exerciseId: LIB_ID,
+        libraryEntryIsCustom: false,
         exerciseName: 'Back Squat',
         estimated1rm: 140.5,
         achievedAt: new Date('2026-11-02T08:00:00.000Z'),
@@ -102,9 +106,19 @@ describe('GET /api/friends/[id]/lifts', () => {
     expect(listPersonalRecordsDated).toHaveBeenCalledWith(FRIEND)
     const body = await res.json()
     expect(body).toEqual({
-      lifts: [{ exerciseName: 'Back Squat', estimated1rm: 140.5, achievedAt: '2026-11-02T08:00:00.000Z' }],
+      lifts: [{ exerciseId: LIB_ID, exerciseName: 'Back Squat', estimated1rm: 140.5, achievedAt: '2026-11-02T08:00:00.000Z' }],
     })
-    expect(Object.keys(body.lifts[0]).sort()).toEqual(['achievedAt', 'estimated1rm', 'exerciseName'])
+    expect(Object.keys(body.lifts[0]).sort()).toEqual(['achievedAt', 'estimated1rm', 'exerciseId', 'exerciseName'])
+  })
+
+  it('sends null for a custom exercise and for a record with no library row, never the custom id', async () => {
+    listPersonalRecordsDated.mockResolvedValue([
+      { exerciseId: CUSTOM_ID, libraryEntryIsCustom: true, exerciseName: 'Sled Drag', estimated1rm: 80, achievedAt: new Date('2026-11-02T08:00:00.000Z') },
+      { exerciseId: null, libraryEntryIsCustom: false, exerciseName: 'Old Lift', estimated1rm: 70, achievedAt: new Date('2026-11-02T08:00:00.000Z') },
+    ])
+    const text = await (await get(FRIEND)).text()
+    expect(JSON.parse(text).lifts.map((l: { exerciseId: unknown }) => l.exerciseId)).toEqual([null, null])
+    expect(text).not.toContain(CUSTOM_ID)
   })
 
   it('leaves out a record with no name or no usable estimate', async () => {

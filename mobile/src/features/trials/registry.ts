@@ -390,6 +390,12 @@ export const TRIALS = [
     screen: 'more-trial-programs-sent',
   },
   {
+    id: 'friends-tonight-lifts',
+    name: 'Friends’ numbers for tonight’s lifts',
+    sentence: 'On your next planned session, your estimated one-rep max beside each friend’s on the same lift.',
+    screen: 'more-trial-friends-tonight-lifts',
+  },
+  {
     id: 'before-you-send',
     name: 'Before you send',
     sentence: 'Trainers: pick one of your programs and see what sending it to a trainee will change or drop.',

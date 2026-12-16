@@ -81,6 +81,8 @@ export const PROFILE_FIELDS = {
 
 /** `GET /api/friends/[id]/lifts`: a friend's best lifts. Checked against the real route's answer, not a type. */
 export const FRIEND_LIFT_FIELDS = {
+  // The shared exercise library's id, which names an exercise and not an account (#4831); null for a lift the friend added themselves.
+  exerciseId: null,
   exerciseName: 'best lifts',
   estimated1rm: 'best lifts',
   achievedAt: 'best lifts',
