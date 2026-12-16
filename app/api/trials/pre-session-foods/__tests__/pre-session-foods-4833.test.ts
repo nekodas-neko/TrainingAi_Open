@@ -83,6 +83,16 @@ describe('GET /api/trials/pre-session-foods', () => {
     expect(seen.user).toBeUndefined()
   })
 
+  it('refuses a repeated sessionId, whatever its values, instead of reading the last one', async () => {
+    const OTHER_SESSION = '22222222-2222-4222-8222-222222222222'
+    for (const qs of [`?sessionId=${SESSION}&sessionId=${OTHER_SESSION}`, `?sessionId=${SESSION}&sessionId=${SESSION}`, `?sessionId=x&sessionId=${SESSION}`]) {
+      const res = await GET(req(qs))
+      expect(res.status).toBe(400)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    }
+    expect(seen.user).toBeUndefined()
+  })
+
   it('reads as the signed-in account, from local midnight 120 days back, for 5 workouts, 1 to 4 hours before', async () => {
     await GET(req())
     expect(seen.user).toBe('acct-a')

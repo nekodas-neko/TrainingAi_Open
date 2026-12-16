@@ -33,7 +33,13 @@ export async function GET(req: Request) {
     if (!rateLimit(`trials-pre-session-foods:${userId}`, 20, 60 * 1000)) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
     }
-    const parsed = query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
+    // A repeated key is ambiguous (`Object.fromEntries` would keep the last): refuse it rather than pick one.
+    const params = new URL(req.url).searchParams
+    const keys = [...params.keys()]
+    if (new Set(keys).size !== keys.length || params.getAll('sessionId').length !== 1) {
+      return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400, headers: NO_STORE })
+    }
+    const parsed = query.safeParse(Object.fromEntries(params))
     if (!parsed.success) return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400, headers: NO_STORE })
     const tz = session?.user?.timezone ?? DEFAULT_TZ
     const since = dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -LOOK_BACK_DAYS), tz)
