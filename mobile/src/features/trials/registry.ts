@@ -390,6 +390,24 @@ export const TRIALS = [
     screen: 'more-trial-programs-sent',
   },
   {
+    id: 'pre-session-foods',
+    name: 'What I ate before my sessions',
+    sentence: 'The foods you logged 1 to 4 hours before your last workouts of the next session, most often first.',
+    screen: 'more-trial-pre-session-foods',
+  },
+  {
+    id: 'program-sheet',
+    name: 'Program sheet',
+    sentence: 'Pick one of your programs for a plain-text sheet to share: sessions, exercises and weekdays.',
+    screen: 'more-trial-program-sheet',
+  },
+  {
+    id: 'whats-new',
+    name: 'What’s new in the program I was sent',
+    sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
+    screen: 'more-trial-whats-new',
+  },
+  {
     id: 'friends-tonight-lifts',
     name: 'Friends’ numbers for tonight’s lifts',
     sentence: 'On your next planned session, your estimated one-rep max beside each friend’s on the same lift.',

@@ -112,6 +112,9 @@ import { FriendsMilestonesTrialScreen } from '../features/trials/screens/Friends
 import { ProgramFollowTrialScreen } from '../features/trials/screens/ProgramFollowTrialScreen';
 import { ChallengeSizerTrialScreen } from '../features/trials/screens/ChallengeSizerTrialScreen';
 import { ProgramsSentTrialScreen } from '../features/trials/screens/ProgramsSentTrialScreen';
+import { PreSessionFoodsTrialScreen } from '../features/trials/screens/PreSessionFoodsTrialScreen';
+import { ProgramSheetTrialScreen } from '../features/trials/screens/ProgramSheetTrialScreen';
+import { WhatsNewTrialScreen } from '../features/trials/screens/WhatsNewTrialScreen';
 import { FriendsTonightLiftsTrialScreen } from '../features/trials/screens/FriendsTonightLiftsTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
@@ -512,6 +515,12 @@ function AppShell() {
         return <ChallengeSizerTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-programs-sent':
         return <ProgramsSentTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-pre-session-foods':
+        return <PreSessionFoodsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-program-sheet':
+        return <ProgramSheetTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-whats-new':
+        return <WhatsNewTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-friends-tonight-lifts':
         return <FriendsTonightLiftsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-program-follow':

@@ -1,0 +1,62 @@
+// #4833: plain-DOM stand-ins for the UI kit, the theme and the trial providers, so the three group-D Trial screens render
+// under react-dom. The reads are driven by `control`: a read per route path, and a record of what was asked.
+import { createElement as h, type ReactNode } from 'react';
+
+type Props = Record<string, any>;
+type Read = { data: unknown; loading?: boolean; error?: string | null };
+export const control: {
+  gate: 'on' | 'off' | 'loading';
+  catalog: unknown;
+  reads: Record<string, Read>;
+  asked: { path: string; query?: Record<string, string>; gate: string }[];
+  refreshed: number;
+  shared: string[];
+  copied: string[];
+  userId: string;
+} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, shared: [], copied: [], userId: 'acct-a' };
+export const reset = () => {
+  control.gate = 'on';
+  control.catalog = null;
+  control.reads = {};
+  control.asked = [];
+  control.refreshed = 0;
+  control.shared = [];
+  control.copied = [];
+  control.userId = 'acct-a';
+};
+
+export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole }, children);
+export const Card = ({ children, accessibilityLabel }: Props) => h('section', { 'aria-label': accessibilityLabel }, children);
+export const Stack = ({ children }: Props) => h('div', null, children);
+export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
+export const TabPanel = ({ children }: Props) => h('div', null, children);
+export const AppButton = ({ title, onPress, disabled }: Props) => h('button', { disabled, onClick: () => onPress?.() }, title);
+export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
+export const StatusIndicator = () => null;
+export const StateCard = ({ title, message, action, onAction, error }: Props): ReactNode =>
+  h('section', { 'data-ui': 'StateCard', 'data-error': String(!!error) }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
+export const GroupCard = ({ title, count, lines, label }: Props) =>
+  h('section', { 'data-ui': 'GroupCard', 'aria-label': label }, h('p', null, title), h('p', null, count), ...lines.map((line: string) => h('p', { key: line }, line)));
+export const ChipPicker = ({ label, value, options, onChange }: Props) =>
+  h('div', { 'data-ui': 'ChipPicker', 'aria-label': label }, ...options.map((o: Props) => h('button', { key: String(o.value), 'aria-pressed': String(o.value === value), 'aria-label': o.accessibilityLabel, onClick: () => onChange(o.value) }, o.label)));
+export const TrialOff = () => h('p', null, 'off');
+export const InlineRetry = ({ message, onRetry }: Props) => h('div', null, h('p', null, message), h('button', { onClick: () => onRetry() }, 'Retry'));
+
+export const useAccountContext = () => ({ dataReader: { userId: control.userId } });
+export const useTrainingSync = () => ({ store: null });
+export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
+export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: control.catalog });
+export const useTrialGate = () => control.gate;
+export const useTrialResource = (spec: { path: string; query?: Record<string, string> }, gate: string) => {
+  control.asked.push({ path: spec.path, query: spec.query, gate });
+  const read = control.reads[spec.path];
+  return {
+    data: read?.data ?? null,
+    loading: read?.loading ?? !read,
+    error: read?.error ?? null,
+    refreshing: false,
+    refresh: () => {
+      control.refreshed += 1;
+    },
+  };
+};
