@@ -36,7 +36,8 @@ test('a food logged while the first is read back raises no banner and uploads in
 });
 
 test('a food queued as a flush finishes is uploaded by that flush, with no timer', async () => {
-  const t = setup();
+  // Acts on the step between two publishes, so readers are woken at every one (window 0).
+  const t = setup(undefined, 0);
   await t.open();
   let queued = false;
   // The moment the last of A's queued changes is confirmed and both queues are empty, B is logged.

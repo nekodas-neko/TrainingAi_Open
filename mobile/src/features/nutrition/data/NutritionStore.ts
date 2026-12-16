@@ -273,6 +273,8 @@ export type NutritionState = {
   /** Notices kept on disk until the person has seen them (acknowledgeSetAside). */
   setAside: string[];
 };
+/** The state without the two status fields: what a reader that shows no status is woken for. */
+export type NutritionData = Omit<NutritionState, 'syncing' | 'loading'>;
 export const emptyNutrition: NutritionState = {
   ready: false,
   data: {
@@ -662,9 +664,18 @@ export class NutritionBusy extends RetryLater {
     super('Nutrition changed during refresh.');
   }
 }
+/** How long publishes after one wake-up are held back and joined into a single wake-up. */
+export const PUBLISH_WINDOW_MS = 50;
 export class NutritionStore {
   private current = emptyNutrition;
   private listeners = new Set<() => void>();
+  // #4791. Readers that show no status (`syncing`, `loading`) listen here instead: a publish that
+  // changes only those two fields does not wake them, and their snapshot keeps its identity.
+  private dataListeners = new Set<() => void>();
+  private dataCurrent: NutritionState = emptyNutrition;
+  private announceTimer: ReturnType<typeof setTimeout> | null = null;
+  private announcePending = false;
+  private announceData = false;
   private writes: Promise<unknown> = Promise.resolve();
   // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
   // above zero a queue that looks empty may be about to fill (#4356).
@@ -687,6 +698,7 @@ export class NutritionStore {
     // food library itself, which food searches must see; a logged food leaves them alone.
     private changed: (change?: { library?: boolean; logsOnly?: boolean }) => void = () => {},
     private now = Date.now,
+    private publishWindowMs = PUBLISH_WINDOW_MS,
   ) {
     this.persistence = new NutritionPersistence(storage, () => this.oldestKept());
   }
@@ -707,6 +719,14 @@ export class NutritionStore {
     };
   };
   getSnapshot = () => this.current;
+  subscribeData = (fn: () => void) => {
+    this.dataListeners.add(fn);
+    return () => {
+      this.dataListeners.delete(fn);
+    };
+  };
+  /** The snapshot as of the last publish that changed anything but the status fields. */
+  getDataSnapshot = () => this.dataCurrent;
   private publish(patch: Partial<NutritionState>) {
     // A patch that sets every field to what it already is (an `error: null` over a null) is not
     // a change: no new snapshot, and no reader is woken to find the same data.
@@ -715,7 +735,47 @@ export class NutritionStore {
       return;
     }
     this.current = { ...this.current, ...patch };
+    const statusOnly = keys.every((key) => key === 'syncing' || key === 'loading');
+    if (!statusOnly) {
+      this.dataCurrent = this.current;
+    }
+    this.announce(!statusOnly);
+  }
+  // #4791. The snapshot is always current; only the wake-up is spread. The first publish after a
+  // quiet spell wakes readers at once, so what the person just did shows with no delay. Publishes
+  // inside the window that follows (one logged food makes a dozen, one per step) wake them once, at
+  // its end, with the newest state. A write has already reached the phone before it publishes, and
+  // nothing here touches the write queue.
+  private announce(data: boolean) {
+    if (this.publishWindowMs <= 0) {
+      this.wake(data);
+      return;
+    }
+    if (this.announceTimer) {
+      this.announcePending = true;
+      this.announceData ||= data;
+      return;
+    }
+    this.wake(data);
+    this.announceTimer = setTimeout(() => {
+      this.announceTimer = null;
+      this.flushAnnouncement();
+    }, this.publishWindowMs);
+  }
+  private wake(data: boolean) {
     this.listeners.forEach((fn) => fn());
+    if (data) {
+      this.dataListeners.forEach((fn) => fn());
+    }
+  }
+  private flushAnnouncement() {
+    if (!this.announcePending) {
+      return;
+    }
+    const data = this.announceData;
+    this.announcePending = false;
+    this.announceData = false;
+    this.wake(data);
   }
   initialize() {
     if (this.initializing) {
@@ -2354,9 +2414,26 @@ export class NutritionStore {
     }
     throw new ChangeRefused('Historical dose readback not confirmed.');
   }
+  /**
+   * Wakes readers now with any change still held in the window (#4818): the app is going to the
+   * background, where its timer may not run until it comes back, and the widget and reminders read
+   * what was last rendered.
+   */
+  announceNow() {
+    if (this.announceTimer) {
+      clearTimeout(this.announceTimer);
+      this.announceTimer = null;
+    }
+    this.flushAnnouncement();
+  }
   cancel() {
     this.canceled = true;
     this.generation++;
+    if (this.announceTimer) {
+      clearTimeout(this.announceTimer);
+      this.announceTimer = null;
+    }
+    this.flushAnnouncement();
   }
   /**
    * #3476. Null when the read fails: a server from before the route answers 404, and a failure here
