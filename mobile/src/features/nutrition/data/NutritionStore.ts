@@ -273,6 +273,8 @@ export type NutritionState = {
   /** Notices kept on disk until the person has seen them (acknowledgeSetAside). */
   setAside: string[];
 };
+/** The state without the two status fields: what a reader that shows no status is woken for. */
+export type NutritionData = Omit<NutritionState, 'syncing' | 'loading'>;
 export const emptyNutrition: NutritionState = {
   ready: false,
   data: {
@@ -665,6 +667,10 @@ export class NutritionBusy extends RetryLater {
 export class NutritionStore {
   private current = emptyNutrition;
   private listeners = new Set<() => void>();
+  // #4791. Readers that show no status (`syncing`, `loading`) listen here instead: a publish that
+  // changes only those two fields does not wake them, and their snapshot keeps its identity.
+  private dataListeners = new Set<() => void>();
+  private dataCurrent: NutritionState = emptyNutrition;
   private writes: Promise<unknown> = Promise.resolve();
   // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
   // above zero a queue that looks empty may be about to fill (#4356).
@@ -707,6 +713,14 @@ export class NutritionStore {
     };
   };
   getSnapshot = () => this.current;
+  subscribeData = (fn: () => void) => {
+    this.dataListeners.add(fn);
+    return () => {
+      this.dataListeners.delete(fn);
+    };
+  };
+  /** The snapshot as of the last publish that changed anything but the status fields. */
+  getDataSnapshot = () => this.dataCurrent;
   private publish(patch: Partial<NutritionState>) {
     // A patch that sets every field to what it already is (an `error: null` over a null) is not
     // a change: no new snapshot, and no reader is woken to find the same data.
@@ -715,7 +729,14 @@ export class NutritionStore {
       return;
     }
     this.current = { ...this.current, ...patch };
+    const statusOnly = keys.every((key) => key === 'syncing' || key === 'loading');
+    if (!statusOnly) {
+      this.dataCurrent = this.current;
+    }
     this.listeners.forEach((fn) => fn());
+    if (!statusOnly) {
+      this.dataListeners.forEach((fn) => fn());
+    }
   }
   initialize() {
     if (this.initializing) {

@@ -24,8 +24,10 @@ import {
   NutritionStore,
   emptyNutrition,
   sortedMealTypesOf,
+  type NutritionData,
   type NutritionState,
 } from './NutritionStore';
+import { nutritionBusy } from './nutrition-status';
 import { onResume } from '../../../core/sync/resume';
 import { reloadDayOnReconnect } from './reconnect';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
@@ -149,7 +151,7 @@ export function useNutritionStore() {
  * (a field of the state, or `store.view(date)`, which is memoised).
  */
 /** Changes still on their way up; dead-lettered ones are listed in Sync health instead. */
-export function waitingChanges(state: NutritionState) {
+export function waitingChanges(state: Pick<NutritionState, 'operations' | 'http'>) {
   return (
     state.operations.filter((op) => !deadLettered(op)).length +
     state.http.filter((op) => !deadLettered(op)).length
@@ -207,6 +209,10 @@ export function useNutritionBase() {
   }
   return { store: context.store, today: context.today, timezone: context.timezone };
 }
+/** Whether records are loading or syncing, for the status icon. Renders only when that flips. */
+export function useNutritionBusy() {
+  return useNutritionSelector(nutritionBusy);
+}
 /** Whether a food log for `date` is still waiting to upload. Renders only when that flips. */
 export function useFoodLogPending(date: string) {
   return useNutritionSelector((state) =>
@@ -226,9 +232,11 @@ export function useNutrition(date?: string) {
   if (!context) {
     throw new Error('Nutrition provider missing.');
   }
-  const state = useSyncExternalStore(
-    context.store?.subscribe ?? noop,
-    context.store?.getSnapshot ?? (() => emptyNutrition),
+  // #4791. The data channel: a publish that changes only `syncing` or `loading` does not render
+  // the caller. Status is read with `useNutritionSelector` (or `useNutritionBusy`) where it shows.
+  const state: NutritionData = useSyncExternalStore(
+    context.store?.subscribeData ?? noop,
+    context.store?.getDataSnapshot ?? (() => emptyNutrition),
     () => emptyNutrition,
   );
   const day = date ?? context.today;
