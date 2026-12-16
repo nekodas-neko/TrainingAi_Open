@@ -6,7 +6,7 @@ import { getDb } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
 import { inArray, eq, and, gte, countDistinct, isNull, isNotNull } from 'drizzle-orm'
 import { sql } from 'drizzle-orm'
-import type { LeaderboardEntry } from '@trainingai/shared/types/friends'
+import type { LeaderboardEntry, LeaderboardResponse } from '@trainingai/shared/types/friends'
 import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, weekStartForDay, shiftDateStr } from '@trainingai/shared/date-utils'
 import { STREAK_LOOKBACK_DAYS } from '@trainingai/shared/workout/streak-window'
 import { computeDayStreak, streakRestGapFor } from '@trainingai/shared/workout/day-streak'
@@ -164,7 +164,7 @@ async function handleGet(_req: Request) {
     return computeDayStreak(ownDays.filter(d => d >= from), friendToday, restGap).current
   }
 
-  const entries: LeaderboardEntry[] = userRows.map(u => {
+  const entries = userRows.map((u): LeaderboardEntry => {
     const w = weeklyMap.get(u.id)
     const a = allTimeMap.get(u.id)
     const days = daysByUser.get(u.id) ?? []
@@ -194,7 +194,7 @@ async function handleGet(_req: Request) {
     }
   })
 
-  return noStoreJson({ entries })
+  return noStoreJson({ entries } satisfies LeaderboardResponse)
 }
 
 export const GET = withFaultAnswers('/api/friends/leaderboard', handleGet)

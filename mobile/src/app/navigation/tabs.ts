@@ -102,4 +102,7 @@ export type MoreDetail =
   | 'more-trial-since-you-looked'
   | 'more-trial-team-week-catch-up'
   | 'more-trial-team-week-result'
-  | 'more-trial-friends-tonight-lifts';
+  | 'more-trial-friends-tonight-lifts'
+  | 'more-trial-before-you-send'
+  | 'more-trial-trainee-pipeline'
+  | 'more-trial-who-sees-what';

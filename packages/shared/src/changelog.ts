@@ -6,6 +6,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.547.0",
+    date: "2026-12-16",
+    changes: [
+      "TrainingAi Preview: more Trials, each off until you switch it on. Late sessions and sleep, before your records, meals around training, a pre-session checklist, how long each session runs, a run pace planner, weekly targets with an optional reminder, notes and tags on days, bedtime for tomorrow, a deload preview, foods for the gap, what you ate before your sessions, and a program sheet you can share. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: more Trials for friends and trainers. A challenge sizer shows your recent weeks beside each friend's week so far before you set a team target, Friends' numbers for tonight's lifts sets your best estimate beside each friend's on the same exercise, Programs I have sent lists what you sent each trainee and whether it is on, and What's new in the program I was sent says which exercises you already do and which are new. Exercises are matched by the exercise itself, never by its name. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: three more Trials for trainers and friends. Before you send lists what sending a program to a trainee would drop or change, Trainee pipeline shows how far each person you train has got (and requests waiting on you), and Who sees what lists, in plain words, what your friends and trainers can see of yours, including the numbers behind your achievements. Nothing is sent from any of them. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: Trials are sturdier. A saved value the phone cannot read is no longer shown as empty or overwritten, a damaged value is kept as a copy before anything replaces it, and a Trial whose switch cannot be read says so with a Retry button. Trials now use the same date and time formats, the same words for too little data and for a failed save, and TalkBack reads each row as one stop. Program follow-through counts from your first session, and records are matched to exercises by id. This needs the new Preview build.",
+      "TrainingAi Preview: food logging redraws less while you type and log. This needs the new Preview build.",
+      "Both apps: leaving the Coach in the middle of a reply always stops the model, so a reply you never read is not paid for.",
+      "Behind the scenes: fixes from the daily security review. Other accounts' ids and private health details are kept off shared surfaces, a friend's lifts carry only the shared exercise id (never the id of an exercise they added themselves), and build-time dependency advisories are cleared. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.546.0",
     date: "2026-12-16",
     changes: [

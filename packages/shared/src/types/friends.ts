@@ -70,6 +70,11 @@ export interface FeedResponse {
   users: Record<string, FeedUser>
 }
 
+/** `GET /api/friends/leaderboard`: the whole answer, so a key added beside `entries` fails the route's typecheck. */
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[]
+}
+
 export interface LeaderboardEntry {
   userId: string
   displayName: string
@@ -107,6 +112,8 @@ export interface PublicProfile {
   trophyCase: string[]
   unlockedAchievementIds: string[]
   achievements: AchievementResult[]
+  /** Which part of the achievement read failed; sent only when something did. */
+  degraded?: string[]
 }
 
 export interface Season {
