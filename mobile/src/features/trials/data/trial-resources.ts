@@ -148,6 +148,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'day-notes': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
   // The lifting sessions are held in memory only, so there is no saved copy to forget.
   'session-length': () => [],
+  // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.
+  checklist: () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

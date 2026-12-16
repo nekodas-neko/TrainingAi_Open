@@ -347,6 +347,12 @@ export const TRIALS = [
     sentence: 'How long each program session has taken, beside its time budget, and when a start time ends.',
     screen: 'more-trial-session-length',
   },
+  {
+    id: 'checklist',
+    name: 'Pre-session checklist',
+    sentence: 'A short list you write, ticked for today, under the session’s usual length, last food and sleep.',
+    screen: 'more-trial-checklist',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

@@ -92,6 +92,7 @@ import { MealsAroundTrainingTrialScreen } from '../features/trials/screens/Meals
 import { WeeklyTargetsTrialScreen } from '../features/trials/screens/WeeklyTargetsTrialScreen';
 import { DayNotesTrialScreen } from '../features/trials/screens/DayNotesTrialScreen';
 import { SessionLengthTrialScreen } from '../features/trials/screens/SessionLengthTrialScreen';
+import { ChecklistTrialScreen } from '../features/trials/screens/ChecklistTrialScreen';
 import { LateSessionsTrialScreen } from '../features/trials/screens/LateSessionsTrialScreen';
 import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
 import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
@@ -462,6 +463,8 @@ function AppShell() {
         return <LateSessionsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-records':
         return <BeforeRecordsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-checklist':
+        return <ChecklistTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-session-length':
         return <SessionLengthTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-day-notes':
