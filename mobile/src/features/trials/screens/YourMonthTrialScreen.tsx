@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { spokenCard, spokenRow } from '../data/spoken';
 import { Share } from 'react-native';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
@@ -77,7 +78,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Your month"
-      subtitle="Trial"
+      subtitle="Trial · this month and last"
       onBack={onBack}
       actions={
         gate === 'on' ? (
@@ -125,7 +126,14 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
                 />
               ) : (
                 <>
-                  <Card>
+                  <Card
+                    accessible
+                    accessibilityLabel={spokenCard(
+                      window.choice === 'current' ? `${window.name} so far` : window.name,
+                      ...rows.map((row) => spokenRow(row.label, row.value)),
+                      someMissing ? 'A figure the phone could not read is left off' : null,
+                    )}
+                  >
                     <AppText variant="heading">{window.choice === 'current' ? `${window.name} so far` : window.name}</AppText>
                     <Grid columns={2}>
                       {rows.map((row) => (

@@ -75,7 +75,7 @@ export function RecordAgeTrialScreen({ onBack }: { onBack: () => void }) {
                       </AppText>
                     </Stack>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                      {best} est. 1RM · {formatDateDisplay(row.day, 'short')}
+                      {best} estimated one-rep max · {formatDateDisplay(row.day, 'short')}
                     </AppText>
                   </Card>
                 );

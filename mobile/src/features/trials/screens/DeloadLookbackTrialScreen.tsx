@@ -1,4 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { notEnough } from '../data/not-enough';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { oneRmTextIn } from '../../workouts/logging/preferences';
@@ -69,7 +70,7 @@ export function DeloadLookbackTrialScreen({ onBack }: { onBack: () => void }) {
           ) : !result.enough ? (
             <StateCard
               title="Not enough deloads yet"
-              message={`This needs at least ${MIN_DELOADS} finished deload weeks. You have ${result.count}.`}
+              message={`${notEnough('deloads', result.count, MIN_DELOADS)}.`}
             />
           ) : (
             <>

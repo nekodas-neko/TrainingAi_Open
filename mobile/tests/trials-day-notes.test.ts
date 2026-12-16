@@ -67,7 +67,7 @@ test('a full history: a tag compares its days with the others, with both counts'
   assert.equal(lines.lines[0], '41 min less sleep (n=6 vs 50)');
   assert.equal(lines.lines[1], '4.0 bpm higher resting heart rate (n=6 vs 50)');
   assert.equal(lines.lines[2], '10.0 ms lower HRV (n=6 vs 50)');
-  assert.equal(lines.lines[3], 'Strength on lifting days: not enough days (n=3 vs 25)', 'only 3 of the 6 tagged days had a session, under the floor');
+  assert.equal(lines.lines[3], 'Strength on lifting days: not enough days yet: 3 of at least 5 (n=3 vs 25)', 'only 3 of the 6 tagged days had a session, under the floor');
   assert.ok(lines.label.startsWith('Travelling, 6 days: 41 min less sleep (n=6 vs 50). '), 'TalkBack reads the title and every figure with its counts');
   assert.doesNotMatch(lines.label, /should|try|avoid|because|caus/i, 'no advice and no cause');
 });
@@ -84,7 +84,7 @@ test('under the floor the tag says not enough days and shows no number', () => {
   const [c] = tagComparisons(state, [], nightsFor(new Set(days.slice(0, 4))), TODAY, TZ);
   assert.equal(c.enough, false);
   const lines = tagLines(c);
-  assert.deepEqual(lines.lines, [`not enough days (4 of the last ${NOTES_DAYS})`]);
+  assert.deepEqual(lines.lines, [`Not enough days yet: 4 of at least 5 in the last ${NOTES_DAYS}`]);
   assert.doesNotMatch(lines.label, /\d+ (min|bpm|ms)/);
   // Exactly 5 days reaches the floor; a figure recorded on fewer than 5 of them is withheld on its own.
   const five = days.slice(0, 5);
@@ -93,8 +93,8 @@ test('under the floor the tag says not enough days and shows no number', () => {
   assert.equal(d.enough, true);
   const shown = tagLines(d).lines;
   assert.match(shown[0], /min less sleep \(n=5 vs 51\)/);
-  assert.equal(shown[2], 'HRV: not enough days (n=3 vs 51)');
-  assert.equal(shown[3], 'Strength on lifting days: not enough days (n=0 vs 0)');
+  assert.equal(shown[2], 'HRV: not enough days yet: 3 of at least 5 (n=3 vs 51)');
+  assert.equal(shown[3], 'Strength on lifting days: not enough days yet: 0 of at least 5 (n=0 vs 0)');
 });
 
 test('a tag with no days says so, and an empty history reads the same way', () => {

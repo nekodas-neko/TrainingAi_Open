@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useRef } from 'react';
+import { SaveFailedNote } from './SaveFailedNote';
 import { AccessibilityInfo, View } from 'react-native';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, ChipPicker, Stack, SwitchRow } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { TrialId } from '../registry';
-import { SAVE_FAILED_NOTE, lastOpenedLine, type Verdict } from '../data/trial-state';
+import { lastOpenedLine, type Verdict } from '../data/trial-state';
 import { onOffText, switchOffNoteFor, openAppearsAnnouncement, trialGroupLabel } from '../data/trial-switch';
 import { TrialNote } from './TrialNote';
 
@@ -96,11 +97,7 @@ function TrialCardView({
         clearable
       />
       <TrialNote name={name} saved={note} onSave={save} />
-      {failed && (
-        <AppText variant="caption" tone="danger" accessibilityRole="alert">
-          {SAVE_FAILED_NOTE}
-        </AppText>
-      )}
+      {failed && <SaveFailedNote />}
     </Card>
   );
 }

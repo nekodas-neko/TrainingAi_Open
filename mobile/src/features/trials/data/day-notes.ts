@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
+import { notEnough, notEnoughInline } from './not-enough';
 import { DEFAULT_TZ, normalizeDateParamIso, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { formatFixed } from '@trainingai/shared/format/number';
@@ -273,13 +275,13 @@ export function tagLines(c: TagComparison): { title: string; lines: string[]; la
     return { title, lines, label: `${title}. ${lines[0]}` };
   }
   if (!c.enough) {
-    const lines = [`not enough days (${c.taggedDays} of the last ${NOTES_DAYS})`];
+    const lines = [notEnough('days', c.taggedDays, MIN_GROUP_N, `in the last ${NOTES_DAYS}`)];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
   const lines = METRICS.map((m) => {
     const { tagged, other } = c.figures[m];
     const n = `n=${tagged.n} vs ${other.n}`;
-    if (tagged.mean === null || other.mean === null) return `${capitalize(METRIC_WORDS[m].name)}: not enough days (${n})`;
+    if (tagged.mean === null || other.mean === null) return `${capitalize(METRIC_WORDS[m].name)}: ${notEnoughInline('days', Math.min(tagged.n, other.n), MIN_GROUP_N)} (${n})`;
     return `${capitalize(METRIC_WORDS[m].describe(tagged.mean - other.mean))} (${n})`;
   });
   return { title, lines, label: `${title}: ${lines.join('. ')}.` };

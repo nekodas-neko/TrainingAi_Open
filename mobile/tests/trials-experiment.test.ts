@@ -98,7 +98,7 @@ test('with too few readings it shows the counts, not a difference', () => {
   const sparse = rows().filter((row) => row.date <= day(-9) || row.date >= day(12));
   const view = experimentView(experiment, sparse, day(20));
   assert.equal(view.state === 'finished' && view.enough, false);
-  assert.match(view.state === 'finished' ? view.headline : '', /^Not enough days yet \(\d+ with, \d+ without\)$/);
+  assert.match(view.state === 'finished' ? view.headline : '', /^Not enough days yet: \d+ of at least 5 on each side$/);
 });
 
 test('a finished experiment waits for the readings rather than reading "not enough days"', () => {

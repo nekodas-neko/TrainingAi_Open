@@ -58,7 +58,7 @@ test('each metric is the weekend average minus the weekday average, with the day
   assert.deepEqual([by.calories.weekday.n, by.calories.weekend.n], [40, 16]);
   assert.equal(r.sentence, 'Weekends: +480 kcal, −20 g protein, +1,000 steps, 1 h more sleep, bedtime 62 min later.');
   assert.equal(sideText(by.calories, 'weekend'), '2,480 kcal (16 days)');
-  assert.equal(sideText(by.bedtime, 'weekday'), '23:00 (40 days)');
+  assert.equal(sideText(by.bedtime, 'weekday'), '11:00 pm (40 days)');
   assert.match(metricLabel(by.calories), /^Calories: weekdays 2,000 kcal \(40 days\), weekends 2,480 kcal \(16 days\)\. Weekends: \+480 kcal\.$/);
 });
 
@@ -81,7 +81,7 @@ test('naps, partial and provisional nights are left out, and only a night with a
   assert.equal(sleep.weekend.n, 2);
   assert.equal(sleep.enough, false);
   assert.equal(sleep.diff, null);
-  assert.equal(sideText(sleep, 'weekend'), 'not enough days (2)');
+  assert.equal(sideText(sleep, 'weekend'), 'not enough days yet: 2 of at least 4');
   const noBed = weekdayWeekend(TODAY, TZ, counted(), body(), nights().map((n) => ({ ...n, sleepStart: null })));
   assert.equal(noBed.metrics.find((m) => m.key === 'bedtime')!.weekday.n, 0);
   assert.equal(noBed.metrics.find((m) => m.key === 'sleep')!.weekday.n, 40);
@@ -99,8 +99,8 @@ test('a group under 4 days gives no average, and the sentence names only the met
   assert.ok(!r.sentence.includes('steps'));
   const exactlyFour = weekdayWeekend(TODAY, TZ, counted(), body((date) => (!weekend(date) || fourWeekendSteps.slice(0, 4).includes(date) ? 8000 : null)), nights());
   assert.equal(exactlyFour.metrics.find((m) => m.key === 'steps')!.enough, true);
-  assert.equal(weekdayWeekend(TODAY, TZ, [], [], []).sentence, 'Not enough days yet.');
-  assert.equal(summaryLine([]), 'Not enough days yet.');
+  assert.equal(weekdayWeekend(TODAY, TZ, [], [], []).sentence, 'Not enough days yet: 0 of at least 4 in each group.');
+  assert.equal(summaryLine([]), 'Not enough days yet: 0 of at least 4 in each group.');
 });
 
 test('zero or missing steps are not a step count, and a repeated date counts once', () => {

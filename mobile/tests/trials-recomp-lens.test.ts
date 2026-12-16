@@ -67,7 +67,7 @@ test('a short history: under two readings in a window that figure says not enoug
   const rows = [row(-70, { weightKg: 83, waistCm: 90 }), row(-5, { weightKg: 82, waistCm: 89 }), row(-3, { weightKg: 81.5 })];
   const [eight, twelve] = recomp(rows, TODAY);
   assert.equal(eight.lines[0].change, 0 - 0.5, '-5 to -3: two weigh-ins');
-  assert.equal(eight.lines[1].text, 'Waist: not enough readings (1 reading)');
+  assert.equal(eight.lines[1].text, 'Waist: not enough readings yet: 1 of at least 2');
   assert.equal(eight.lines[1].change, null);
   assert.equal(twelve.lines[1].text.startsWith('Waist: −1.0 cm'), true, 'the 12-week window has two waist readings');
   assert.equal(eight.lines.some((l) => l.key === 'fatFreeMassKg'), false, 'no scale readings: no scale rows');
@@ -78,7 +78,7 @@ test('an empty history has no readings in any figure, and one reading is not a c
     assert.deepEqual(window.lines.map((l) => l.key), ['weightKg', 'waistCm']);
     assert.ok(window.lines.every((l) => l.readings === 0 && l.change === null && l.text.includes('not enough readings')));
   }
-  assert.equal(line(0, 'fatFreeMassKg', [row(-2, { fatFreeMassKg: 60 })])?.text, 'Fat-free mass: not enough readings (1 reading)');
+  assert.equal(line(0, 'fatFreeMassKg', [row(-2, { fatFreeMassKg: 60 })])?.text, 'Fat-free mass: not enough readings yet: 1 of at least 2');
 });
 
 test('impossible values and dates are left out; a day with two rows counts once (the last)', () => {

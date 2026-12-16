@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SpokenRow } from '../components/SpokenRow';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -136,16 +137,17 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                   <AppText tone="muted">Enter a number from 1 to {PROTEIN_THRESHOLD_MAX}.</AppText>
                 ) : null}
                 {threshold.failed ? (
-                  <InlineRetry message="Your saved amount could not be read, so it cannot be changed yet." onRetry={threshold.retry} />
+                  <InlineRetry message="Your saved amount could not be read, so it cannot be changed yet." onRetry={threshold.retry} what="your saved protein amount" />
                 ) : null}
                 <AppButton
                   title="Save amount"
+                  accessibilityLabel="Save protein amount per meal"
                   variant="surface"
                   onPress={saveDraft}
                   disabled={parseThreshold(draft) === null || !threshold.loaded}
                 />
                 {threshold.loaded && threshold.grams !== null && (
-                  <AppButton title="Clear amount" variant="ghost" onPress={() => threshold.set(null)} />
+                  <AppButton title="Clear amount" accessibilityLabel="Clear protein amount per meal" variant="ghost" onPress={() => threshold.set(null)} />
                 )}
               </Card>
               {shown === 'empty' ? (
@@ -168,12 +170,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                       <>
                         {chart('Protein per meal today', view.today)}
                         {view.today.map((row) => (
-                          <Stack key={row.id} direction="row" justify="space-between">
-                            <AppText variant="label">{row.name}</AppText>
-                            <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                              {mealRowText(row, threshold.grams)}
-                            </AppText>
-                          </Stack>
+                          <SpokenRow key={row.id} label={row.name} text={mealRowText(row, threshold.grams)} labelProps={{ variant: 'label' }} textProps={{ variant: 'caption', tone: 'muted', style: { fontVariant: ['tabular-nums'] } }} />
                         ))}
                       </>
                     )}
@@ -188,12 +185,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                     </AppText>
                     {view.week.length > 0 && chart('Average protein per meal, last 7 days', view.week)}
                     {view.week.map((row) => (
-                      <Stack key={row.id} direction="row" justify="space-between">
-                        <AppText variant="label">{row.name}</AppText>
-                        <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                          {mealRowText(row, threshold.grams)}
-                        </AppText>
-                      </Stack>
+                      <SpokenRow key={row.id} label={row.name} text={mealRowText(row, threshold.grams)} labelProps={{ variant: 'label' }} textProps={{ variant: 'caption', tone: 'muted', style: { fontVariant: ['tabular-nums'] } }} />
                     ))}
                     {reachedText(view.weekReached, threshold.grams) && (
                       <AppText variant="label">{reachedText(view.weekReached, threshold.grams)} this week</AppText>

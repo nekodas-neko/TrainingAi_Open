@@ -5,7 +5,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from '../components/GroupCard';
 import { TrialOff } from '../components/TrialOff';
-import { CAUSE_LINE, TIME_LABEL, bestTime, groupLines } from '../data/best-time';
+import { BOUNDARY_TEXT, CAUSE_LINE, TIME_LABEL, bestTime, groupLines } from '../data/best-time';
 import { liftingSessionsSpec } from '../data/readiness-lifts';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
@@ -25,12 +25,12 @@ export function BestTimeTrialScreen({ onBack }: { onBack: () => void }) {
   const shown = trialView({ gate, hasData: !!result, loading: read.loading, empty: false });
   return (
     <PageLayout
-      title="Best time to train"
+      title="Training time and strength"
       subtitle="Trial · last 180 days"
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Best time to train" busy={read.loading} error={result ? read.error : null} onRetry={read.refresh} />
+          <StatusIndicator label="Training time and strength" busy={read.loading} error={result ? read.error : null} onRetry={read.refresh} />
         ) : undefined
       }
     >
@@ -68,7 +68,7 @@ export function BestTimeTrialScreen({ onBack }: { onBack: () => void }) {
                 return <GroupCard key={g.group} title={b.title} count={plural(g.days, 'session', 'sessions')} lines={b.lines} label={b.label} />;
               })}
               <AppText variant="caption" tone="muted">
-                {`Time of day is when the session started, in your time zone: morning before 11:00, midday 11:00 to 16:00, evening from 16:00. Weekdays run Monday to Sunday. Lifts are the average of your session’s estimated one-rep maxes against your own usual for each exercise. A group needs at least 5 sessions before a figure is shown. ${CAUSE_LINE} Nothing in the app reads it.`}
+                {`Time of day is when the session started, in your time zone: ${BOUNDARY_TEXT}. Weekdays run Monday to Sunday. Lifts are the average of your session’s estimated one-rep maxes against your own usual for each exercise. A group needs at least 5 sessions before a figure is shown. ${CAUSE_LINE} Nothing in the app reads it.`}
               </AppText>
             </>
           )}

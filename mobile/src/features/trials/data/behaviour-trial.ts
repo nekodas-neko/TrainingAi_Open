@@ -5,6 +5,8 @@ import {
   type DayNumber,
   type GroupComparison,
 } from '@trainingai/shared/health/behaviour-insights';
+import { MIN_DAYS_EACH_SIDE } from '@trainingai/shared/health/behaviour-insights';
+import { notEnough } from './not-enough';
 import { formatFixed } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { z } from 'zod';
@@ -134,7 +136,7 @@ export function comparisonLines(
   if (!comparison.enough) {
     return {
       enough: false as const,
-      headline: `Not enough days yet (${comparison.withCount} with, ${comparison.withoutCount} without)`,
+      headline: `${notEnough('days', Math.min(comparison.withCount, comparison.withoutCount), MIN_DAYS_EACH_SIDE, 'on each side')}`,
       lines: [] as { label: string; text: string }[],
     };
   }

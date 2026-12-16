@@ -46,7 +46,7 @@ test('an automatic program: where it is, the phases at this pace, the 8 weeks an
   assert.equal(view.kind, 'ready');
   if (view.kind !== 'ready') return;
   assert.equal(view.now, 'Now: cycle 1 of 2 of Intensification.');
-  assert.equal(view.deload, 'The deload phase starts in about 2 weeks, after about 6 more sessions at 3 a week.');
+  assert.equal(view.deload, 'The deload phase starts in up to about 2 weeks, after up to about 6 more sessions at 3 a week.');
   assert.equal(view.pace, 'Pace: 3 sessions a week (your last 4 weeks).');
   assert.deepEqual(
     view.phases.map((row) => row.text),
@@ -148,4 +148,52 @@ test('phase positions come from the program’s own helpers and nothing is writt
   assert.doesNotMatch(screen + source, /\.write\(|POST|PUT|PATCH|DELETE/, 'it writes nothing');
   assert.ok(TRIALS.some((trial) => trial.id === 'deload-preview'));
   assert.deepEqual(TRIAL_VIEWS['deload-preview'](), []);
+});
+
+// #4832 items 1 and 2.
+const LONG_SET: PreviewPhaseSet = {
+  id: 'set1',
+  phases: [
+    { name: 'Accumulation', position: 0, durationCycles: 6, phaseType: 'normal' },
+    { name: 'Deload', position: 1, durationCycles: 1, phaseType: 'deload' },
+  ],
+};
+const SIX: PreviewProgram = { ...PROGRAM, sessionsPerCycle: 6 };
+const midCycle = (sessionsCount?: number): NonNullable<ProgramWeek> => ({
+  mode: 'cycle',
+  cycleCurrent: 5,
+  cycleTotal: 7,
+  phaseName: 'Accumulation',
+  blockComplete: false,
+  programName: 'Upper Lower',
+  ...(sessionsCount === undefined ? {} : { sessionsCount }),
+});
+
+test('a mid-cycle count is used: 6 a cycle, 3 a week, 29 done is 7 more sessions, not 12', () => {
+  const view = deloadPreview(SIX, [LONG_SET], reads, TODAY, midCycle(29));
+  assert.equal(view.kind, 'ready');
+  if (view.kind !== 'ready') return;
+  assert.equal(view.deload, 'The deload phase starts in about 3 weeks, after about 7 more sessions at 3 a week.');
+});
+
+test('without the count (an older server) it falls back to the start of the cycle and says "up to about"', () => {
+  const view = deloadPreview(SIX, [LONG_SET], reads, TODAY, midCycle());
+  assert.equal(view.kind, 'ready');
+  if (view.kind !== 'ready') return;
+  assert.equal(view.deload, 'The deload phase starts in up to about 4 weeks, after up to about 12 more sessions at 3 a week.');
+});
+
+test('a count that does not sit inside the cycle the server names is not trusted', () => {
+  for (const count of [10, 40, -1, 29.5]) {
+    const view = deloadPreview(SIX, [LONG_SET], reads, TODAY, midCycle(count));
+    assert.equal(view.kind === 'ready' && view.deload.includes('up to about 12'), true, String(count));
+  }
+});
+
+test('a position read for another program is not laid over this one', () => {
+  const other: ProgramWeek = { ...midCycle(29), programName: 'The program active before' };
+  const view = deloadPreview(SIX, [LONG_SET], reads, TODAY, other);
+  assert.equal(view.kind, 'cannot-place');
+  assert.match(view.line, /do not match the position the app shows/);
+  assert.equal(deloadPreview(SIX, [LONG_SET], reads, TODAY, midCycle(29)).kind, 'ready');
 });

@@ -51,7 +51,7 @@ export function TrainerBuild({
         <AppText>
           {sent} is in {name}’s account now, switched off. Their current program keeps running until they choose to start it.
         </AppText>
-        <AppButton title="Done" onPress={onClose} />
+        <AppButton title="Done" accessibilityLabel={`Done with the program sent to ${name}`} onPress={onClose} />
       </Card>
     );
   }
@@ -63,7 +63,7 @@ export function TrainerBuild({
         <Card>
           <AppText variant="heading">{chosen.name}</AppText>
           <AppText tone="muted">{ready.reason}</AppText>
-          <AppButton title="Back" variant="surface" onPress={() => setChosen(null)} />
+          <AppButton title="Back" accessibilityLabel="Back to your programs" variant="surface" onPress={() => setChosen(null)} />
         </Card>
       );
     }
@@ -106,7 +106,7 @@ export function TrainerBuild({
               })
           }
         />
-        <AppButton title="Back" variant="surface" disabled={action.busy} onPress={() => setChosen(null)} />
+        <AppButton title="Back" accessibilityLabel="Back to your programs" variant="surface" disabled={action.busy} onPress={() => setChosen(null)} />
       </>
     );
   }
@@ -125,7 +125,7 @@ export function TrainerBuild({
         </Card>
       )}
       {failed && mine.length === 0 && (
-        <InlineRetry message="Your programs could not be loaded, so none can be picked yet." onRetry={onRetry} />
+        <InlineRetry message="Your programs could not be loaded, so none can be picked yet." onRetry={onRetry} what="your programs" />
       )}
       {!loading && !failed && mine.length === 0 && (
         <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>

@@ -28,7 +28,7 @@ export function RaceTimesTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Race times" busy={runs.loading} error={runs.data ? runs.error : null} onRetry={runs.refresh} />
+          <StatusIndicator label="Race times and paces" busy={runs.loading} error={runs.data ? runs.error : null} onRetry={runs.refresh} />
         ) : undefined
       }
     >

@@ -75,6 +75,10 @@ export function sentBlock(
   return { name, lines, summary, spoken: [`${name}.`, summary, ...lines].join(' ') };
 }
 
+/** Said under the list when some trainees could not be asked about, so they are not dropped without a word. */
+export const unreadableTraineesLine = (count: number) =>
+  `${plural(count, 'trainee', 'trainees')} could not be listed because the trainer list had no usable id for them.`;
+
 /** Said when the person trains nobody. */
 export const NO_TRAINEES_LINE = 'You are not training anyone yet, so there are no programs sent.';
 

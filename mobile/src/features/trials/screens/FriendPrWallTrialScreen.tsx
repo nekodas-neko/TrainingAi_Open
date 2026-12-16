@@ -87,6 +87,7 @@ export function FriendPrWallTrialScreen({
                 options={options.map((name) => ({ label: name, value: name }))}
                 onChange={setExercise}
                 horizontal
+                clearable
               />
               <Card padded={false}>
                 {rows.map((row, index) => (

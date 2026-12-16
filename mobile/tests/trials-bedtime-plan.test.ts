@@ -68,14 +68,14 @@ test('fewer than 7 nights gives no time, and says how many there are', () => {
   assert.equal(medians.enough, false);
   assert.equal(medians.medianHours, null);
   assert.equal(bedtimePlan('06:30', medians, TODAY, TZ), null);
-  assert.equal(notEnoughText(medians), `Not enough nights: 6 of at least ${BEDTIME_MIN_NIGHTS} nights with sleep recorded in the last 30.`);
+  assert.equal(notEnoughText(medians), `Not enough nights yet: 6 of at least ${BEDTIME_MIN_NIGHTS} with sleep recorded in the last 30.`);
   assert.equal(sleepMedians([], TODAY).nights, 0);
   assert.equal(notEnoughText(sleepMedians(nights(), TODAY)), null);
   // Nights with no time to fall asleep cannot give the second median.
   const noLatency = nights().map((n) => ({ ...n, onsetLatencySec: null }));
   const medians2 = sleepMedians(noLatency, TODAY);
   assert.equal(medians2.enough, false);
-  assert.match(notEnoughText(medians2)!, /0 of at least 7 nights with a time to fall asleep/);
+  assert.match(notEnoughText(medians2)!, /0 of at least 7 with a time to fall asleep/);
 });
 
 test('a night is counted by the rules the other night Trials use', () => {

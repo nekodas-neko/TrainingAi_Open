@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notEnough } from './not-enough';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
@@ -140,7 +141,7 @@ export type Lookback = {
 export function lookback(data: LookbackData, body: readonly BodyRow[], today: string): Lookback {
   const weeks = deloadWeeks(data.sessions, today);
   if (weeks.length < MIN_DELOADS) {
-    return { count: weeks.length, enough: false, comparisons: [], compared: 0, higherCount: 0, sentence: 'Not enough deloads yet.' };
+    return { count: weeks.length, enough: false, comparisons: [], compared: 0, higherCount: 0, sentence: `${notEnough('deloads', weeks.length, MIN_DELOADS)}.` };
   }
   const comparisons = weeks.map((w) => compareDeload(w, data, body, today));
   const comparable = comparisons.filter((c) => c.lifts.length > 0);

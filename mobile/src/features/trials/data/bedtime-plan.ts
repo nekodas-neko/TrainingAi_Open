@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notEnough } from './not-enough';
 import { formatTimeOfDay, localClockTimeToDate, normalizeDateParamIso, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { median } from '@trainingai/shared/stats';
@@ -146,8 +147,8 @@ export function bedtimePlan(wake: string | null, medians: SleepMedians, today: s
 export function notEnoughText(medians: SleepMedians): string | null {
   if (medians.enough) return null;
   const short = medians.nights < BEDTIME_MIN_NIGHTS ? medians.nights : medians.latencyNights;
-  const what = medians.nights < BEDTIME_MIN_NIGHTS ? 'nights with sleep recorded' : 'nights with a time to fall asleep';
-  return `Not enough nights: ${short} of at least ${BEDTIME_MIN_NIGHTS} ${what} in the last ${BEDTIME_NIGHTS}.`;
+  const what = medians.nights < BEDTIME_MIN_NIGHTS ? 'sleep recorded' : 'a time to fall asleep';
+  return `${notEnough('nights', short, BEDTIME_MIN_NIGHTS, `with ${what} in the last ${BEDTIME_NIGHTS}`)}.`;
 }
 
 /** The line shown when the typed wake time is skipped by a clock change on that day. */

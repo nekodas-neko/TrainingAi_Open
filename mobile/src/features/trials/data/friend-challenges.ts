@@ -1,6 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { formatCount, formatVolumeKg } from '@trainingai/shared/format/number';
-import { daysBetweenDateStrs } from '@trainingai/shared/date-utils';
+import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   CHALLENGE_MAX_MEMBERS,
   CHALLENGE_METRICS,
@@ -144,11 +144,9 @@ export function teamSpoken(metric: ChallengeMetric, week: TeamWeek, finished: bo
   return `Team week, ${plural(week.memberCount, 'person', 'people')}. ${teamProgressText(metric, week.total, week.target)}. ${state}`;
 }
 
-/** `Sat 12 Dec – Fri 18 Dec`-style, without a year, from the two local dates the server gave. */
+/** `Sat, 12 Dec – Fri, 18 Dec`-style, from `formatDateDisplay`,, without a year, from the two local dates the server gave. */
 export function windowText(startsOn: string, endsOn: string): string {
-  const day = (iso: string) =>
-    new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  return `${day(startsOn)} – ${day(endsOn)}`;
+  return `${formatDateDisplay(startsOn, 'weekday-date')} – ${formatDateDisplay(endsOn, 'weekday-date')}`;
 }
 
 /** How long a running challenge has left, by the person's own calendar day. */
