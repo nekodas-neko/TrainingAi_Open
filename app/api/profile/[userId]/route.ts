@@ -9,6 +9,9 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { shownTrophyIds } from '@trainingai/shared/achievement-display'
 import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
+// Pulls in the compile-time check that "Who sees what" lists every field this route and the leaderboard return (#4840). The phone
+// cannot import it (web-only types), so a server route is where it is read; the import runs nothing but constants.
+import '@trainingai/shared/sharing/what-others-see-fields'
 
 export async function GET(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
   const session = await auth()
