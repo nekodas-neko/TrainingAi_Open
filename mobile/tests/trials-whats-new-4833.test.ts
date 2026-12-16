@@ -83,8 +83,8 @@ test('two exercises with the same name and different ids are not matched', () =>
 });
 
 test('an exercise listed twice in the received program counts once, and a deleted one not at all', () => {
-  const sent = program('p1', 3, withIds([['Test row', 'x1'], ['Test row again', 'x1'], ['Test gone', 'x5']]));
-  sent.sessions![0] = { ...sent.sessions![0], exercises: [...withIds([['Test row', 'x1'], ['Test row again', 'x1']]), { exerciseName: 'Test gone', exerciseId: 'x5', deletedAt: '2026-12-01T00:00:00Z' } as Ex] };
+  const gone = { exerciseName: 'Test gone', exerciseId: 'x5', deletedAt: '2026-12-01T00:00:00Z' };
+  const sent = program('p1', 3, [...withIds([['Test row', 'x1'], ['Test row again', 'x1']]), gone]);
   const mine = program('mine', 3, withIds([['Test row', 'x1']]), { isActive: true });
   assert.deepEqual(matchExercises(sent, mine), { kind: 'matched', total: 1, already: 1, fresh: [] });
 });
