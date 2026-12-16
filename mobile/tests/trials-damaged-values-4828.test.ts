@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, phone } from './fixtures/trials-stored-stubs.ts';
 import { TRIALS_KEY, clearHeldTrialState } from '../src/features/trials/data/trial-state.ts';
-import { damagedKey, DamagedValueError } from '../src/features/trials/data/damaged.ts';
+import { damagedKey, DamagedValueError, parseCopies } from '../src/features/trials/data/damaged.ts';
 import { BEDTIME_KEY, readBedtime } from '../src/features/trials/data/bedtime-plan.ts';
 import { CHECKLIST_KEY, readChecklist } from '../src/features/trials/data/checklist.ts';
 import { NOTES_KEY, readNotes } from '../src/features/trials/data/day-notes.ts';
@@ -45,6 +45,7 @@ const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const settle = () => dom.act(async () => dom.wait(20));
 const BROKEN = '{"half": [1, 2';
+const copiesOf = (key: string) => parseCopies(phone.get(damagedKey(key)) ?? null).map((c) => c.raw);
 const scoped = { get: async (k: string) => phone.get(k) ?? null, set: async (k: string, v: string) => void phone.set(k, v), remove: async (k: string) => void phone.delete(k) };
 
 beforeEach(() => {
@@ -79,9 +80,26 @@ for (const [name, key, read, bad] of READERS) {
     phone.set(key, bad);
     await assert.rejects(read(scoped), (error) => error instanceof DamagedValueError && error.storageKey === key);
     assert.equal(phone.get(key), bad, 'the value is exactly as it was');
-    assert.equal(phone.get(damagedKey(key)), bad, 'a raw copy is kept');
+    assert.deepEqual(copiesOf(key), [bad], 'a raw copy is kept');
   });
 }
+test('two different damaged values in turn keep both, newest first, and a repeat read writes nothing', async () => {
+  phone.set(LIFT_TARGETS_KEY, BROKEN);
+  await assert.rejects(readTargets(scoped));
+  await assert.rejects(readTargets(scoped));
+  const writes = control.sets;
+  await assert.rejects(readTargets(scoped));
+  assert.equal(control.sets, writes, 'a raw value already in the copies is not written again');
+  phone.set(LIFT_TARGETS_KEY, '{"other": [');
+  await assert.rejects(readTargets(scoped));
+  assert.deepEqual(copiesOf(LIFT_TARGETS_KEY), ['{"other": [', BROKEN]);
+  for (const n of [1, 2, 3]) {
+    phone.set(LIFT_TARGETS_KEY, `{"n": [${n}`);
+    await assert.rejects(readTargets(scoped));
+  }
+  assert.equal(copiesOf(LIFT_TARGETS_KEY).length, 3, 'at most three are kept');
+  assert.equal(copiesOf(LIFT_TARGETS_KEY)[0], '{"n": [3');
+});
 test('a value that parses, and a key with nothing in it, read as before', async () => {
   assert.deepEqual(await readTargets(scoped), {});
   phone.set(LIFT_TARGETS_KEY, JSON.stringify({ squat: { kind: 'weight', kg: 100 } }));
@@ -111,7 +129,7 @@ test('useTrialStored: a damaged value fails the read, refuses a change, and Star
   await dom.act(async () => probe.current.startAgain());
   await settle();
   assert.equal(phone.has(LIFT_TARGETS_KEY), false);
-  assert.equal(phone.get(damagedKey(LIFT_TARGETS_KEY)), BROKEN, 'the copy stays');
+  assert.deepEqual(copiesOf(LIFT_TARGETS_KEY), [BROKEN], 'the copy stays');
   assert.equal(probe.current.failed, false);
   assert.equal(probe.current.loaded, true);
 });
@@ -140,7 +158,7 @@ test('useTrials: damaged switches are kept as they are; Start again turns every 
   await dom.act(async () => probe.current.startAgain());
   await settle();
   assert.equal(phone.has(TRIALS_KEY), false);
-  assert.equal(phone.get(damagedKey(TRIALS_KEY)), BROKEN);
+  assert.deepEqual(copiesOf(TRIALS_KEY), [BROKEN]);
   assert.equal(probe.current.readFailed, false);
   assert.equal(probe.current.state['sleep-debt'].on, false);
 });
@@ -164,7 +182,7 @@ for (const [name, key, hook] of HOOKS) {
     await dom.act(async () => probe.current.startAgain());
     await settle();
     assert.equal(phone.has(key), false);
-    assert.equal(phone.get(damagedKey(key)), before);
+    assert.deepEqual(copiesOf(key), [before]);
     assert.equal(probe.current.failed ?? probe.current.readFailed, false);
   });
 }
@@ -185,6 +203,6 @@ test('a Trial screen with damaged switches says so, and Start again waits for a 
   await dom.act(async () => buttons[0]!.dispatchEvent(new (globalThis as any).window.MouseEvent('click', { bubbles: true })));
   await settle();
   assert.equal(phone.has(TRIALS_KEY), false);
-  assert.equal(phone.get(damagedKey(TRIALS_KEY)), BROKEN);
+  assert.deepEqual(copiesOf(TRIALS_KEY), [BROKEN]);
   assert.match(text(), /the trial/);
 });
