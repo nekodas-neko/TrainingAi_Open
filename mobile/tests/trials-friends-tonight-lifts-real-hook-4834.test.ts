@@ -35,7 +35,8 @@ function world() {
   };
   const connection: any = {
     origin: 'https://x.test', userId: 'u1', timezone: 'UTC',
-    get: (path: string) => {
+    get: (path0: string, query?: Record<string, string>) => {
+      const path = query ? `${path0}?${new URLSearchParams(query).toString()}` : path0;
       log.push({ path, at: ++seq });
       if (path.startsWith('/api/friends/') && path.endsWith('/lifts') ) {
         return new Promise((resolve, reject) => { gates.set(path, { resolve, reject }); });
@@ -131,6 +132,35 @@ test('a remount in the same render (a re-keyed screen) reads afresh and is never
   assert.match(text(), /Aaa Sam 181 kg/);
   assert.match(text(), /Bbb Priya 182 kg/);
   assert.match(text(), /Ccc Jo 183 kg/);
+});
+
+// #4835: the planned exercises are matched by the program's own exercise ids; the names are the fallback only.
+const PROG = U(555);
+const IDS = `/api/trials/program-exercise-ids?programId=${PROG}`;
+function planned(w: ReturnType<typeof world>) {
+  // The plan's "Back Squat" is a different exercise (SQ2) from the library's "Back Squat" (SQ).
+  const SQ2 = U(950);
+  w.answers['/api/next-session'] = { isRestDay: false, session: { name: 'Upper', programId: PROG, position: 0, exercises: [{ exerciseName: 'Back Squat', position: 0 }] } };
+  w.answers['/api/personal-records'] = { records: [lift(SQ, 142, 'Back Squat'), lift(SQ2, 120, 'Back Squat')] };
+  w.answers['/api/friends'] = { friendships: [] };
+  return SQ2;
+}
+
+test('#4835: a planned exercise is matched by the id the program read gives, not by the library entry sharing its name', async () => {
+  const w = world(); const { el } = setup(w); ctl.gate = 'on';
+  const SQ2 = planned(w);
+  w.answers[IDS] = { sessions: [{ position: 0, exercises: [{ position: 0, exerciseId: SQ2 }] }] };
+  await dom.act(async () => dom.root.render(el())); await settle();
+  assert.ok(w.log.some((l) => l.path.includes('program-exercise-ids') && l.path.includes(PROG)), 'the ids are read for the session\'s program: ' + w.log.map((l) => l.path).join(' '));
+  assert.match(text(), /Back Squat: you 120 kg/);
+  assert.doesNotMatch(text(), /142/);
+});
+
+test('#4835: when the ids cannot be read the names are the fallback, as before', async () => {
+  const w = world(); const { el } = setup(w); ctl.gate = 'on';
+  planned(w);
+  await dom.act(async () => dom.root.render(el())); await settle();
+  assert.match(text(), /Back Squat: you 142 kg/);
 });
 
 after(async () => { await dom.act(async () => dom.root.render(null)); });
