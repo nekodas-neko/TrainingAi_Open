@@ -99,4 +99,5 @@ export type MoreDetail =
   | 'more-trial-pre-session-foods'
   | 'more-trial-program-sheet'
   | 'more-trial-whats-new'
+  | 'more-trial-since-you-looked'
   | 'more-trial-friends-tonight-lifts';

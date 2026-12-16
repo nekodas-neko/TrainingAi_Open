@@ -168,6 +168,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Both read the programs list (the app's own view) and, for the second, the received list, which Training others and Program follow-through also keep: it goes with the last of them.
   'program-sheet': () => [],
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
+  // The new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the time last looked is kept on the phone, as a typed value is.
+  'since-you-looked': () => [{ path: unseenSpec(null).path, queryMatches: () => true }, ...challengeViews()],
   // The next session, each friend's lifts and the library list are held in memory only or are the app's own; the friends list is the app's own. Nothing of a friend's is saved, so there is no saved copy to forget.
   'friends-tonight-lifts': () => [],
 };
