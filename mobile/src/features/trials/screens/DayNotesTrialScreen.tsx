@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import {
@@ -259,11 +260,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
                   </Card>
                 )
               ) : null}
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{NOTES_COMPARE_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{NOTES_LOCAL_NOTE}</AppText>
               {deleteNotes}

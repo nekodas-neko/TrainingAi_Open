@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
@@ -197,11 +198,7 @@ export function PacePlannerTrialScreen({ onBack }: { onBack: () => void }) {
                   ) : null}
                 </>
               ) : null}
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{PLANNER_NOTE}</AppText>
             </>
           )}

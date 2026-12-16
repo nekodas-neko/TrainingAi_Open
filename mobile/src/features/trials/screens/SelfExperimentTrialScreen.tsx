@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { EXPERIMENT_DAYS } from '@trainingai/shared/health/behaviour-insights';
 import {
@@ -114,13 +115,7 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
             />
           ) : (
             <>
-              {saveFailed && (
-                <StateCard
-                  error
-                  title="Couldn’t save that"
-                  message="Your last change was not saved on this phone. Try it again."
-                />
-              )}
+              {saveFailed && <SaveFailedNote />}
               <AppText tone="muted">{SAYS}</AppText>
               {!experiment || !view ? (
                 <Card>

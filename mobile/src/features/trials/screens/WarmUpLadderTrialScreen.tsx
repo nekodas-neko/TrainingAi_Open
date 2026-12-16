@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { InlineRetry } from '../components/InlineRetry';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
@@ -217,11 +218,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
               <Card>
                 <AppText variant="heading">Your ladder</AppText>
                 <LadderEditor steps={stored.value} onChange={stored.change} />
-                {stored.saveFailed ? (
-                  <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                    Couldn’t save that on this phone. Try again.
-                  </AppText>
-                ) : null}
+                {stored.saveFailed ? <SaveFailedNote /> : null}
               </Card>
               <AppText variant="caption" tone="muted">{LADDER_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{LADDER_LOCAL_NOTE}</AppText>

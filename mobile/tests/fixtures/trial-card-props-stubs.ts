@@ -19,3 +19,4 @@ export const announced: string[] = [];
 export const AccessibilityInfo = { announceForAccessibility: (text: string) => void announced.push(text) };
 export const useTheme = () => ({ theme: { sizes: { button: 48 }, spacing: { md: 12 } } });
 export const drawn = drawnStub;
+export const SaveFailedNote = shown('SaveFailedNote');

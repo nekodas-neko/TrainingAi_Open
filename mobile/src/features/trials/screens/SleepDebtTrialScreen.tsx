@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { notEnough } from '../data/not-enough';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
@@ -135,7 +136,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                   }}
                 />
               )}
-              {need.saveFailed && <AppText tone="muted">Couldn’t save that. It was not saved on this phone. Try it again.</AppText>}
+              {need.saveFailed && <SaveFailedNote />}
             </Card>
           ) : (
             <>
@@ -172,7 +173,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                     />
                   </Stack>
                 )}
-                {need.saveFailed && <AppText tone="muted">Couldn’t save that. Your last change was not saved on this phone. Try it again.</AppText>}
+                {need.saveFailed && <SaveFailedNote />}
               </Card>
               {deleteNeed}
               <AppText variant="caption" tone="muted">

@@ -25,6 +25,7 @@ const dom = await loadDom([
       '../data/useTrialResource',
       '../components/ComparisonLines',
       '../components/ExperimentConfirm',
+      '../components/SaveFailedNote',
       '../components/TrialOff',
     ],
   },

@@ -5,7 +5,7 @@ import { createElement as h, type ReactNode } from 'react';
 type Props = Record<string, any>;
 export * from './trials-stored-stubs.ts';
 
-export const AppText = ({ children }: Props) => h('p', null, children);
+export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole === 'alert' ? 'alert' : undefined }, children);
 export const Card = ({ children }: Props) => h('section', null, children);
 export const Stack = ({ children }: Props) => h('div', null, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
@@ -26,3 +26,4 @@ export const usePlatformIntegrations = () => ({ enableAlerts: async () => {} });
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = () => null;
 export const ExperimentConfirm = () => null;
+export const SaveFailedNote = () => null;

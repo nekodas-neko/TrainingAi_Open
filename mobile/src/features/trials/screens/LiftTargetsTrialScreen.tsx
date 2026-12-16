@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { STRENGTH_LIFTS, STRENGTH_STANDARDS, type StrengthLift } from '@trainingai/shared/health/strength-standards';
@@ -231,11 +232,7 @@ export function LiftTargetsTrialScreen({ onBack }: { onBack: () => void }) {
                   />
                 );
               })}
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{TARGETS_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{TARGETS_LOCAL_NOTE}</AppText>
             </>

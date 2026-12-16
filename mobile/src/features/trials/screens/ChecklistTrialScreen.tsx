@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, SwitchRow, TabPanel, TextField } from '../../../shared/ui';
@@ -152,11 +153,7 @@ export function ChecklistTrialScreen({ onBack }: { onBack: () => void }) {
                 {error ? <AppText variant="caption" tone="danger" accessibilityRole="alert">{error}</AppText> : null}
                 <AppButton title="Add item" variant="surface" disabled={draft.trim() === ''} onPress={add} />
               </Card>
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{CHECKLIST_LOCAL_NOTE}</AppText>
             </>
           )}
