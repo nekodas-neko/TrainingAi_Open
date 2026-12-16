@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { WeeklyReminderCard } from '../components/WeeklyReminderCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
@@ -152,11 +153,7 @@ export function WeeklyTargetsTrialScreen({ onBack }: { onBack: () => void }) {
                 />
               ))}
               <WeeklyReminderCard timezone={timezone} gate={gate} />
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{WEEKLY_TARGETS_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{WEEKLY_LOCAL_NOTE}</AppText>
             </>

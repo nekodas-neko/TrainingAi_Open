@@ -54,7 +54,7 @@ test('fewer than 3 deloads says not enough yet and shows nothing else', () => {
   const r = lookback(two, [], TODAY);
   assert.equal(r.enough, false);
   assert.equal(r.count, 2);
-  assert.equal(r.sentence, 'Not enough deloads yet.');
+  assert.equal(r.sentence, 'Not enough deloads yet: 2 of at least 3.');
   assert.deepEqual(r.comparisons, []);
   assert.equal(lookback(data(), [], TODAY).enough, true);
 });

@@ -108,7 +108,7 @@ function SupplementGrid({
       ) : logs.loading ? (
         <Skeleton style={{ height: theme.sizes.gridCell * 2 }} />
       ) : (
-        <InlineRetry message="Couldn’t load this supplement’s days." onRetry={logs.refresh} />
+        <InlineRetry message="Couldn’t load this supplement’s days." onRetry={logs.refresh} what="this supplement’s days" />
       )}
     </Card>
   );

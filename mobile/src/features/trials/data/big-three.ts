@@ -8,7 +8,7 @@ import { dayOf } from './rep-records';
 
 /**
  * Big-three total and DOTS (#4782): the best estimated one-rep max of the squat, bench press and deadlift added into
- * a total, beside body weight and the DOTS points for that total, at points 30 days apart over the last 12 months.
+ * a total, beside body weight and the DOTS score for that total, at points 30 days apart over the last 12 months.
  * A lift is the one `strengthLiftForName` names (an exact name, so a front squat or incline press is another lift,
  * the identity Strength levels uses). A lift's best on a day is the highest estimate from a session on or before it,
  * from the lift's records (its all-time best, with its date) and its latest 20 sessions; a deload session carries no
@@ -131,10 +131,10 @@ export const dotsText = (dots: number) => formatCount(dots, { decimals: 1 });
 export const BIG_THREE_BASIS =
   'The maxes are estimated from your logged sets, not tested lifts. Each is the best estimate to that day, found in the lift’s last 20 sessions and its record, for a lift named exactly Squat, Bench press or Deadlift; its date is shown beside it, and an older best that is neither in the last 20 sessions nor the record is not seen. DOTS scales the total by body weight; the published men’s and women’s constants are used, and nothing in the app reads the figure. Points are 30 days apart; one is left out when a lift or a weigh-in in the 90 days before it is missing. Never shown to friends.';
 
-/** One point read whole for TalkBack: "5 Dec: total 400 kg, body weight 80 kg, 330.5 DOTS points". */
+/** One point read whole for TalkBack: "5 Dec: total 400 kg, body weight 80 kg, 330.5 DOTS score". */
 export function pointLabel(p: BigThreePoint, today: string): string {
   const when = p.day === today ? 'Today' : `${formatDateDisplay(p.day, 'short')}, ${daysBetweenDateStrs(p.day, today)} days ago`;
-  return `${when}: total ${formatKg(p.totalKg, { trim: true })}, body weight ${formatKg(p.bodyweightKg, { trim: true })}, ${dotsText(p.dots)} DOTS points`;
+  return `${when}: total ${formatKg(p.totalKg, { trim: true })}, body weight ${formatKg(p.bodyweightKg, { trim: true })}, ${dotsText(p.dots)} DOTS score`;
 }
 
 /** The series as a line's points, with the count of points spoken by the chart. */

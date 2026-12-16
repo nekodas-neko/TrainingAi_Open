@@ -1,4 +1,5 @@
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { notEnoughInline } from './not-enough';
 import { formatKcal } from '@trainingai/shared/format/number';
 import { formatKg } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
@@ -69,10 +70,10 @@ export function weekFigures(range: { from: string; to: string }, days: readonly 
   const weighIns = fit?.weighIns ?? points.length;
   const trendKg = fit ? fit.slopeKgPerDay * WEEK_DAYS : null;
   const trendUnreliable =
-    weighIns < MIN_WEIGH_INS || !fit ? `only ${plural(weighIns, 'weigh-in', 'weigh-ins')} (${MIN_WEIGH_INS} needed)` : '';
+    weighIns < MIN_WEIGH_INS || !fit ? notEnoughInline('weigh-ins', weighIns, MIN_WEIGH_INS) : '';
   const intakeUnreliable =
     complete.length < MIN_COMPLETE_DAYS || avgIntakeKcal === null
-      ? `food logging finished on ${complete.length} of ${WEEK_DAYS} days (${MIN_COMPLETE_DAYS} needed)`
+      ? notEnoughInline('days', complete.length, MIN_COMPLETE_DAYS, 'with food logging finished')
       : '';
   return { ...range, completeDays: complete.length, avgIntakeKcal, weighIns, trendKg, trendUnreliable, intakeUnreliable };
 }
@@ -80,7 +81,7 @@ export function weekFigures(range: { from: string; to: string }, days: readonly 
 /** The weight-trend line: the figure, or why there is none, so the reason sits beside it. */
 export function trendLine(week: WeekFigures): string {
   return week.trendKg === null || week.trendUnreliable
-    ? `not reliable, ${week.trendUnreliable || 'too few weigh-ins'}`
+    ? `not reliable, ${week.trendUnreliable || notEnoughInline('weigh-ins', week.weighIns, MIN_WEIGH_INS)}`
     : `${trendText(week.trendKg)} from ${plural(week.weighIns, 'weigh-in', 'weigh-ins')}`;
 }
 

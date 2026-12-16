@@ -1,4 +1,5 @@
-import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatMinutesOfDay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { notEnough, notEnoughInline } from './not-enough';
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { minutesFromNoon } from '@trainingai/shared/health/sleep-consistency';
@@ -149,11 +150,13 @@ export function diffPhrase(m: Metric): string | null {
 /** "weekends: +480 kcal, bedtime 62 min later"; only the metrics with at least 4 days in each group. */
 export function summaryLine(metrics: readonly Metric[]): string {
   const parts = metrics.map(diffPhrase).filter((p): p is string => p !== null);
-  return parts.length === 0 ? 'Not enough days yet.' : `Weekends: ${parts.join(', ')}.`;
+  if (parts.length > 0) return `Weekends: ${parts.join(', ')}.`;
+  const closest = Math.max(0, ...metrics.map((m) => Math.min(m.weekday.n, m.weekend.n)));
+  return `${notEnough('days', closest, MIN_DAYS, 'in each group')}.`;
 }
 
 const avgText = (m: Metric, s: Side): string => {
-  if (s.avg === null) return 'not enough days';
+  if (s.avg === null) return notEnoughInline('days', s.n, MIN_DAYS);
   switch (m.key) {
     case 'calories':
       return formatKcal(s.avg);
@@ -167,16 +170,15 @@ const avgText = (m: Metric, s: Side): string => {
       return clock(s.avg);
   }
 };
-/** Minutes after noon as a clock time: 690 is 23:30, 735 is 00:15. */
+/** Minutes after noon as a clock time in the app's one form: 690 is 11:30 pm, 735 is 12:15 am. */
 function clock(minutesAfterNoon: number): string {
-  const total = (Math.round(minutesAfterNoon) + 720) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  return formatMinutesOfDay(Math.round(minutesAfterNoon) + 720);
 }
 
-/** One group's cell: the average, with the days behind it, or "not enough days" below 4. */
+/** One group's cell: the average, with the days behind it, or "not enough days yet: 3 of at least 4" below 4. */
 export function sideText(m: Metric, group: Group): string {
   const s = m[group];
-  if (s.n < MIN_DAYS) return `not enough days (${s.n})`;
+  if (s.n < MIN_DAYS) return notEnoughInline('days', s.n, MIN_DAYS);
   return `${avgText(m, s)} (${plural(s.n)})`;
 }
 const plural = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;

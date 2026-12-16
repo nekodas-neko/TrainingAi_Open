@@ -76,7 +76,7 @@ test('a behaviour with fewer than five days on a side shows the counts and no nu
   for (const offset of [-9, -7, -5, -3, -1]) sparse.find((row) => row.date === day(offset + 1))!.restingHeartRate = 60;
   const [steps] = behaviourRows(sparse, 'rhr', TODAY);
   assert.equal(steps.enough, false);
-  assert.equal(steps.headline, 'Not enough days yet (4 with, 5 without)');
+  assert.equal(steps.headline, 'Not enough days yet: 4 of at least 5 on each side');
   assert.deepEqual(steps.lines, []);
 });
 
@@ -87,7 +87,7 @@ test('a day with nothing logged is skipped, never counted as zero', () => {
   const [, water, protein] = behaviourRows(rows(), 'rhr', TODAY);
   for (const row of [water, protein]) {
     assert.equal(row.enough, false);
-    assert.equal(row.headline, 'Not enough days yet (0 with, 0 without)');
+    assert.equal(row.headline, 'Not enough days yet: 0 of at least 5 on each side');
     assert.match(row.rule, /^No (water|protein) logged in the last 90 days\.$/);
   }
 });
@@ -130,7 +130,7 @@ test('comparison text is the same wording in both trials', () => {
   ]);
   assert.equal(
     comparisonLines({ enough: false, withCount: 1, withoutCount: 0 }, 'bpm', { with: 'During', without: 'Before' }).headline,
-    'Not enough days yet (1 with, 0 without)',
+    'Not enough days yet: 0 of at least 5 on each side',
   );
 });
 

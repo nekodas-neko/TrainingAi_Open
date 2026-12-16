@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notEnough } from './not-enough';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -144,7 +145,7 @@ export function durationText(minutes: number): string {
 
 /** The one plain line for a window; no advice. */
 export function debtLine(debt: Debt): string {
-  if (debt.debtMinutes === null) return `Not enough nights yet: ${debt.nights} of at least ${DEBT_MIN_NIGHTS} in the last ${debt.window}.`;
+  if (debt.debtMinutes === null) return `${notEnough('nights', debt.nights, DEBT_MIN_NIGHTS, `in the last ${debt.window}`)}.`;
   return debt.debtMinutes === 0 ? 'Nothing behind your own target.' : `${durationText(debt.debtMinutes)} behind your own target.`;
 }
 

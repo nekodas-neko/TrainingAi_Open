@@ -41,7 +41,7 @@ import { TrialOff } from '../components/TrialOff';
 
 /**
  * Trial: the best estimated one-rep maxes of the squat, bench press and deadlift as a total, beside body weight and the
- * DOTS points for it, with a 12-month line. Estimated, not tested. Nothing else reads it and no friend surface shows it.
+ * DOTS score for it, with a 12-month line. Estimated, not tested. Nothing else reads it and no friend surface shows it.
  */
 export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -161,7 +161,7 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
           ) : (
             <>
               <Card>
-                <AppText variant="heading">Latest: {dotsText(latest.dots)} DOTS points</AppText>
+                <AppText variant="heading">Latest: {dotsText(latest.dots)} DOTS score</AppText>
                 <AppText
                   variant="caption"
                   tone="muted"
@@ -186,12 +186,12 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
                 ))}
               </Card>
               <Card>
-                <AppText variant="heading">DOTS points over 12 months</AppText>
+                <AppText variant="heading">DOTS score over 12 months</AppText>
                 <AppText variant="caption" tone="muted">
                   {pointsCountLine(series)}
                 </AppText>
                 <LineChart
-                  label="DOTS points, 30 days apart"
+                  label="DOTS score, 30 days apart"
                   unit="points"
                   height={theme.sizes.sparkline}
                   points={chartPoints(series, today)}

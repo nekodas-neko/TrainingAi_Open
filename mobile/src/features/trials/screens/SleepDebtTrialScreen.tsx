@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
+import { notEnough } from '../data/not-enough';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -134,7 +136,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                   }}
                 />
               )}
-              {need.saveFailed && <AppText tone="muted">Couldn’t save that. It was not saved on this phone. Try it again.</AppText>}
+              {need.saveFailed && <SaveFailedNote />}
             </Card>
           ) : (
             <>
@@ -148,12 +150,12 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                     </AppText>
                   )}
                   {debt.debtMinutes === null && (
-                    <AppText variant="caption" tone="muted">{`A figure needs at least ${DEBT_MIN_NIGHTS} nights.`}</AppText>
+                    <AppText variant="caption" tone="muted">{`${notEnough('nights', debt.nights, DEBT_MIN_NIGHTS)}.`}</AppText>
                   )}
                 </Card>
               ))}
               <Card>
-                <SwitchRow label="Pause the ledger (illness or travel)" value={paused} onValueChange={need.setPaused} />
+                <SwitchRow label="Pause counting (illness or travel)" value={paused} onValueChange={need.setPaused} />
                 <AppText variant="caption" tone="muted">
                   {paused ? 'Nights since you paused are left out.' : 'While paused, new nights are left out.'}
                 </AppText>
@@ -171,11 +173,11 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                     />
                   </Stack>
                 )}
-                {need.saveFailed && <AppText tone="muted">Couldn’t save that. Your last change was not saved on this phone. Try it again.</AppText>}
+                {need.saveFailed && <SaveFailedNote />}
               </Card>
               {deleteNeed}
               <AppText variant="caption" tone="muted">
-                A short night adds the gap to your own target and a long night pays it back, never below zero. Nights only, with naps left out; a night marked partial is left out too. A comparison, not a score. Nothing in the app reads it.
+                A short night adds to your debt against your own target and a long night pays it back, never below zero. Nights only, with naps left out; a night marked partial is left out too. A comparison, not a score. Nothing in the app reads it.
               </AppText>
             </>
           )}

@@ -71,6 +71,7 @@ export function TrainerReceived({
                 {!program.isActive && (
                   <AppButton
                     title="Make active"
+                    accessibilityLabel={`Make ${assignment.name} active`}
                     busy={action.busy}
                     onPress={() => activate(program)}
                     style={{ flex: 1 }}
@@ -78,7 +79,7 @@ export function TrainerReceived({
                 )}
               </Stack>
             ) : (
-              <InlineRetry message="Not on this phone yet. It may have been deleted." onRetry={onRetry} />
+              <InlineRetry message="Not on this phone yet. It may have been deleted." onRetry={onRetry} what="received programs" />
             )}
           </Stack>
         );

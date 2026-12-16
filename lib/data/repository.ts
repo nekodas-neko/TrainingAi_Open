@@ -1226,6 +1226,7 @@ export interface WorkoutRepository {
   eatingWindowDays(userId: string, from: string, to: string, tz: string): Promise<{ date: string; firstAt: Date; lastAt: Date; meals: number; backfilled: number }[]>
   /** #4782. Per food item logged in the window: identity fields, fibre, summed quantity multiplier and live log count; plus the days with a live log. */
   foodItemTotals(userId: string, from: string, to: string, onlyDates?: readonly string[]): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }>
+  usualFoodLogs(userId: string, from: string, to: string, limit?: number): Promise<{ foods: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; quantities: number[] }[]; meals: { name: string; proteins: number[] }[] }>
   // Per-day count of distinct *required* meal types logged, for the nutrition
   // adherence metric — pairs with computeAdherenceRatio in lib/nutrition/adherence.ts.
   getRequiredMealTypeLogDays(userId: string, from: string, to: string): Promise<{ requiredMealTypeCount: number; loggedByDay: { date: string; requiredMealTypesLogged: number }[] }>

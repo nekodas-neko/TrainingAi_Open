@@ -95,7 +95,7 @@ export function BeforeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
                   <Card key={rowKey(row)} accessible accessibilityLabel={rowLabel(row, best)}>
                     <AppText variant="heading">{row.exerciseName}</AppText>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                      {best} est. 1RM · {formatDateDisplay(row.day, 'short')} · 1 record
+                      {best} estimated one-rep max · {formatDateDisplay(row.day, 'short')} · 1 record
                     </AppText>
                     <Stack gap="xs">
                       {rowLines(row).map((line) => (

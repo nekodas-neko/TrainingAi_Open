@@ -76,7 +76,7 @@ export function WeeklyRealityCheckTrialScreen({ onBack }: { onBack: () => void }
   return (
     <PageLayout
       title="Weekly reality check"
-      subtitle="Trial · last two weeks"
+      subtitle="Trial · last 2 weeks"
       onBack={onBack}
       actions={
         gate === 'on' ? (

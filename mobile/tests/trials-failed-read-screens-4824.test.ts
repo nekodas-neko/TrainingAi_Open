@@ -25,6 +25,7 @@ const dom = await loadDom([
       '../data/useTrialResource',
       '../components/ComparisonLines',
       '../components/ExperimentConfirm',
+      '../components/SaveFailedNote',
       '../components/TrialOff',
     ],
   },
@@ -110,7 +111,7 @@ test('received programs: the missing-program note offers the shared "Retry" word
   const { readFileSync } = await import('node:fs');
   const received = readFileSync(new URL('../src/features/trials/components/TrainerReceived.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(received, /Check again/);
-  assert.match(received, /<InlineRetry message="Not on this phone yet\. It may have been deleted\." onRetry=\{onRetry\} \/>/);
+  assert.match(received, /<InlineRetry message="Not on this phone yet\. It may have been deleted\." onRetry=\{onRetry\} what="received programs" \/>/);
   // The shared component's default label is what is rendered.
   const inline = readFileSync(new URL('../src/features/trials/components/InlineRetry.tsx', import.meta.url), 'utf8');
   assert.match(inline, /label = 'Retry'/);

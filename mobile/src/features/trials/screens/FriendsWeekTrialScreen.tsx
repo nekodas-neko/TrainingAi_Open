@@ -84,7 +84,7 @@ export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
               {card.records.length > 0 && (
                 <AppText style={{ fontVariant: ['tabular-nums'] }}>
                   Records in the recent feed:{' '}
-                  {card.records.map((row) => `${row.name}: ${row.count}`).join(', ')}
+                  {card.records.map((row) => `${row.name} ${plural(row.count, 'record', 'records')}`).join(', ')}
                 </AppText>
               )}
               {card.streaks.length > 0 && (

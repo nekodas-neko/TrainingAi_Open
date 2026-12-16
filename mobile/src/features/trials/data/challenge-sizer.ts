@@ -101,4 +101,4 @@ export function sizerLimits(): string {
 
 /** Said under the figures: what they are, and that nothing here starts or sends anything. */
 export const SIZER_NOTE =
-  'Your weeks are Monday to Sunday and finished weeks only. Friends’ figures are the week so far that your friends already see on the leaderboard; last week’s are not available. Nothing here starts a challenge or sends anything.';
+  'Your weeks are Monday to Sunday and finished weeks only. Friends’ figures are the week so far that your friends already see on the leaderboard; last week’s are not available. A finished workout with no exercise logged counts here but not in a challenge. Nothing here starts a challenge or sends anything.';

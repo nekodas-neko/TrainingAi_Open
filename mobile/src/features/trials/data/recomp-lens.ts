@@ -1,4 +1,5 @@
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { notEnoughInline } from './not-enough';
 import { formatFixed } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatKg } from '@trainingai/shared/format/units';
@@ -61,7 +62,7 @@ export function recomp(rows: readonly Row[], today: string): Window[] {
       // A scale figure with no reading at all is not a row: there is no scale in this window.
       if (readings.length === 0 && scale) continue;
       if (readings.length < 2) {
-        lines.push({ key, label, text: `${label}: not enough readings (${plural(readings.length, 'reading', 'readings')})`, change: null, readings: readings.length });
+        lines.push({ key, label, text: `${label}: ${notEnoughInline('readings', readings.length, 2)}`, change: null, readings: readings.length });
         continue;
       }
       const first = readings[0];

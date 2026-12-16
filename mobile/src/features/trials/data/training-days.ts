@@ -1,9 +1,10 @@
 import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { notEnough } from './not-enough';
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
-import { bpm, figureText, ms, withheldText } from './group-text';
+import { bpm, figureText, ms, withheldLine } from './group-text';
 import { liftingSessionsSpec } from './readiness-lifts';
 import { durationText } from './sleep-debt';
 import {
@@ -124,7 +125,6 @@ const mean = (g: GroupResult<Day, Metric>, m: Metric) => g.metrics[m].mean;
 export function summaryLine(groups: readonly GroupResult<Day, Metric>[]): string {
   const t = groups.find((g) => g.group === 'training')!;
   const r = groups.find((g) => g.group === 'rest')!;
-  const count = `${plural(t.days, 'training day', 'training days')}, ${plural(r.days, 'rest day', 'rest days')}`;
   const sign = (n: number) => (n > 0 ? '+' : '−');
   const part = (m: Metric, render: (abs: number) => string): string | null => {
     const a = mean(t, m);
@@ -142,7 +142,7 @@ export function summaryLine(groups: readonly GroupResult<Day, Metric>[]): string
     part('hrv', ms),
     part('rhr', bpm),
   ].filter((p): p is string => p !== null);
-  return parts.length === 0 ? `Not enough days yet (${count}).` : `Training days compared with rest days: ${parts.join(', ')}.`;
+  return parts.length === 0 ? `${notEnough('days', Math.min(t.days, r.days), MIN_GROUP_N, 'in each group')}.` : `Training days compared with rest days: ${parts.join(', ')}.`;
 }
 const LINE_NAME: Record<Metric, string> = {
   calories: 'calories',
@@ -157,7 +157,7 @@ const LINE_NAME: Record<Metric, string> = {
 export function dayLines(g: GroupResult<Day, Metric>): { title: string; lines: string[]; label: string } {
   const title = GROUP_LABEL[g.group];
   if (!g.enough) {
-    const lines = [withheldText(g.days, 'days')];
+    const lines = [withheldLine(g.days, 'days')];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
   const days: [string, string] = ['day', 'days'];

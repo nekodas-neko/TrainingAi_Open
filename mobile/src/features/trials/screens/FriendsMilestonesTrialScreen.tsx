@@ -55,7 +55,7 @@ export function FriendsMilestonesTrialScreen({ onBack }: { onBack: () => void })
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Milestones" busy={board.loading} error={entries ? board.error : null} onRetry={board.refresh} />
+          <StatusIndicator label="Friends’ milestones" busy={board.loading} error={entries ? board.error : null} onRetry={board.refresh} />
         ) : undefined
       }
     >

@@ -1,4 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { SpokenRow } from '../components/SpokenRow';
 import {
   AppText,
   BarChart,
@@ -93,12 +94,7 @@ export function MovementBalanceTrialScreen({ onBack }: { onBack: () => void }) {
                   }))}
                 />
                 {view.patterns.map((row) => (
-                  <Stack key={row.key} direction="row" justify="space-between">
-                    <AppText variant="label">{row.label}</AppText>
-                    <AppText variant="caption" tone="muted">
-                      {row.text} · {row.percent}
-                    </AppText>
-                  </Stack>
+                  <SpokenRow key={row.key} label={row.label} text={`${row.text} · ${row.percent}`} labelProps={{ variant: 'label' }} textProps={{ variant: 'caption', tone: 'muted' }} />
                 ))}
               </Card>
               <Card>
@@ -107,12 +103,7 @@ export function MovementBalanceTrialScreen({ onBack }: { onBack: () => void }) {
                   Upper is push plus pull. Core and lower back are counted on their own.
                 </AppText>
                 {view.halves.map((row) => (
-                  <Stack key={row.key} direction="row" justify="space-between">
-                    <AppText variant="label">{row.label}</AppText>
-                    <AppText variant="caption" tone="muted">
-                      {row.text} · {row.percent}
-                    </AppText>
-                  </Stack>
+                  <SpokenRow key={row.key} label={row.label} text={`${row.text} · ${row.percent}`} labelProps={{ variant: 'label' }} textProps={{ variant: 'caption', tone: 'muted' }} />
                 ))}
               </Card>
             </>

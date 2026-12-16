@@ -18,3 +18,4 @@ export const AppText = ({ children, variant }: Props) => {
 };
 export const useTheme = () => ({ theme: { sizes: { button: 48 }, spacing: { md: 12 } } });
 export const TrialNote = () => null;
+export const SaveFailedNote = () => null;

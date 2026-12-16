@@ -52,6 +52,24 @@ export const programSpec = {
   }),
   ttl: TTL_LONG * 1000,
 };
+/** Where the active program stands, as the server counts it; the More screen and the Deload preview Trial both read this. */
+export const programWeekSpec = {
+  path: '/api/program-week',
+  ttl: 1800000,
+  schema: z
+    .object({
+      mode: z.enum(['cycle', 'tenure']).nullable(),
+      weeksRunning: z.number().optional(),
+      cycleCurrent: z.number().optional(),
+      cycleTotal: z.number().optional(),
+      phaseName: z.string().nullable().optional(),
+      blockComplete: z.boolean().optional(),
+      /** Sessions counted in the current program (cycle mode); an older server leaves it out. */
+      sessionsCount: z.number().optional(),
+      programName: z.string().nullable(),
+    })
+    .nullable(),
+};
 export type SavedProgram = z.infer<typeof programSpec.schema>['programs'][number];
 export const stylesSpec = {
   path: '/api/progression-styles',

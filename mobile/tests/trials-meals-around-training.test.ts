@@ -60,9 +60,9 @@ test('a full history gives each median with its own count, and the list newest f
 test('a short history withholds a median under 5 sessions, with its count', () => {
   const r = mealsAround(run(4), countedDays(), TODAY, TZ);
   const [since, , protein] = medianCards(r);
-  assert.equal(since.value, 'not enough sessions (4)');
-  assert.equal(since.label, 'Last food to session start: not enough sessions (4).');
-  assert.equal(protein.value, 'not enough sessions (4)');
+  assert.equal(since.value, 'not enough sessions yet: 4 of at least 5');
+  assert.equal(since.label, 'Last food to session start: not enough sessions yet: 4 of at least 5.');
+  assert.equal(protein.value, 'not enough sessions yet: 4 of at least 5');
   assert.equal(r.rows.length, 4, 'the sessions still list');
 });
 
@@ -70,7 +70,7 @@ test('an empty history is no rows, no figure and no left-out line', () => {
   const r = mealsAround([], countedDays(), TODAY, TZ);
   assert.deepEqual(r.rows, []);
   assert.deepEqual(mealLeftOutLines(r), []);
-  assert.ok(medianCards(r).every((c) => c.value.startsWith('not enough sessions (0)')));
+  assert.ok(medianCards(r).every((c) => c.value.startsWith('not enough sessions yet: 0 of at least 5')));
 });
 
 test('a session with no food after it has no "next food" figure, so that median rests on fewer sessions, but its protein is 0 g', () => {

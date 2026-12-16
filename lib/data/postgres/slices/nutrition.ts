@@ -778,6 +778,63 @@ export async function foodItemTotals(
 }
 
 /**
+ * #4821. For `from`..`to`, the quantities each food item was logged at on its own, and the protein of each time a saved
+ * meal was eaten: the rows the usual-portion Trial takes medians of (`usualFoods`, `usualMeals`). Live logs of this user
+ * only; a retired (merged-away) food and a deleted saved meal are left out; a log with a zero or negative quantity is
+ * left out. Bounded: at most `LIMIT` of the newest logs are read, so a very long history cannot make it heavy. One row
+ * per food item and one per saved meal leave, never a log, a time, a meal type or an id.
+ */
+export async function usualFoodLogs(
+  db: Db, userId: string, from: string, to: string, limit = 5000,
+): Promise<{
+  foods: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; quantities: number[] }[]
+  meals: { name: string; proteins: number[] }[]
+}> {
+  const foodRes = await db.execute(sql`
+    SELECT i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g,
+           array_agg(l.quantity_multiplier) AS quantities
+    FROM (
+      SELECT f.food_item_id, f.quantity_multiplier
+      FROM food_logs f
+      WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.saved_meal_id IS NULL
+        AND f.quantity_multiplier > 0 AND f.date >= ${from} AND f.date <= ${to}
+      ORDER BY f.date DESC, f.logged_at DESC
+      LIMIT ${limit}
+    ) l
+    JOIN food_items i ON i.id = l.food_item_id AND i.user_id = ${userId}::uuid AND i.deleted_at IS NULL
+    GROUP BY i.id`)
+  const mealRes = await db.execute(sql`
+    SELECT m.name, array_agg(g.protein) AS proteins
+    FROM (
+      SELECT l.saved_meal_id, sum(i.protein_g * l.quantity_multiplier) AS protein
+      FROM (
+        SELECT f.saved_meal_id, f.food_item_id, f.quantity_multiplier,
+               coalesce(f.meal_group_id::text, f.date || ':' || f.meal_type_id::text) AS grp
+        FROM food_logs f
+        WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.saved_meal_id IS NOT NULL
+          AND f.quantity_multiplier > 0 AND f.date >= ${from} AND f.date <= ${to}
+        ORDER BY f.date DESC, f.logged_at DESC
+        LIMIT ${limit}
+      ) l
+      -- food_items.deleted_at is not filtered: the meal was eaten with that food, so a food since retired or merged away still counts toward its protein (the food query above leaves retired foods out because it lists foods to pick from)
+      JOIN food_items i ON i.id = l.food_item_id AND i.user_id = ${userId}::uuid
+      GROUP BY l.saved_meal_id, l.grp
+    ) g
+    JOIN saved_meals m ON m.id = g.saved_meal_id AND m.user_id = ${userId}::uuid AND m.deleted_at IS NULL
+    GROUP BY m.id`)
+  type FoodRow = { name: string; brand: string | null; serving_size_g: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; quantities: (number | string)[] }
+  type MealRow = { name: string; proteins: (number | string)[] }
+  return {
+    foods: (foodRes.rows as FoodRow[]).map(r => ({
+      name: r.name, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+      proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+      quantities: r.quantities.map(Number),
+    })),
+    meals: (mealRes.rows as MealRow[]).map(r => ({ name: r.name, proteins: r.proteins.map(Number) })),
+  }
+}
+
+/**
  * Resolve when the food was eaten, for a log the caller is about to write (Q-413).
  *
  * **This is the single place both server write paths pass through** — the web route and the offline

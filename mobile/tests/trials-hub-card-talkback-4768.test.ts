@@ -12,7 +12,7 @@ registerHooks({
   resolve(specifier, context, next) {
     if (
       context.parentURL === file &&
-      ['react-native', '../../../shared/ui', '../../../shared/theme/ThemeProvider', './TrialNote'].includes(specifier)
+      ['react-native', '../../../shared/ui', '../../../shared/theme/ThemeProvider', './TrialNote', './SaveFailedNote'].includes(specifier)
     ) {
       return { url: stubs, shortCircuit: true };
     }

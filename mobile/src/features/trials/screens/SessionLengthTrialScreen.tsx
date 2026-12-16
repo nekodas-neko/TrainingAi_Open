@@ -28,12 +28,12 @@ export function SessionLengthTrialScreen({ onBack }: { onBack: () => void }) {
   const shown = trialView({ gate, hasData: !!read.data, loading: read.loading, empty: !!read.data && sessions.length === 0 });
   return (
     <PageLayout
-      title="How long tonight’s session runs"
+      title="How long each session runs"
       subtitle="Trial · last 8 finished sessions"
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Session length" busy={read.loading} error={read.data ? read.error : null} onRetry={read.refresh} />
+          <StatusIndicator label="How long each session runs" busy={read.loading} error={read.data ? read.error : null} onRetry={read.refresh} />
         ) : undefined
       }
     >

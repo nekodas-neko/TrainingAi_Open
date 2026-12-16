@@ -70,6 +70,20 @@ describe('GET /api/program-week', () => {
     expect(json.programName).toBe('Bankai')
   })
 
+  it('also reports how many sessions have been counted, so a mid-cycle position is not lost (#4832)', async () => {
+    getActiveProgram.mockResolvedValue({ id: 'p1', name: 'Bankai', phaseMode: 'automatic', sessionsPerCycle: 6, sessions: [] })
+    listProgramPhases.mockResolvedValue([
+      { name: 'Accumulation', durationCycles: 5, phaseType: 'normal' },
+      { name: 'Deload', durationCycles: 1, phaseType: 'deload' },
+    ])
+    countSessionsSinceStart.mockResolvedValue(29)
+
+    const json = await (await programWeek()).json()
+    expect(json.sessionsCount).toBe(29)
+    // Every earlier field is as it was.
+    expect(json).toMatchObject({ mode: 'cycle', cycleCurrent: 5, cycleTotal: 6, phaseName: 'Accumulation', blockComplete: false, programName: 'Bankai' })
+  })
+
   it('never reports a cycle past the program total', async () => {
     // `cycleCurrent` is clamped, so training on past the last cycle reads "3 of 3" rather than
     // "5 of 3" — the shape a progress bar cannot render.
