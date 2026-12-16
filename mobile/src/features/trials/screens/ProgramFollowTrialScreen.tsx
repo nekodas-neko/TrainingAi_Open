@@ -5,7 +5,7 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
 import { programSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { FOLLOW_NOTE, followRows } from '../data/programme-follow';
+import { FOLLOW_NOTE, followRows, programSessionsSpec } from '../data/programme-follow';
 import { assignedToMeSpec } from '../data/trainer-models';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
@@ -13,8 +13,9 @@ import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 
 /**
- * Trial: the programs a trainer sent you, when each arrived and whether it is on. Trainee side only: it reads
- * your own received list and your own programs, and shows nothing for a trainer.
+ * Trial: the programs a trainer sent you, when each arrived, whether it is on and, for an active one, the sessions
+ * you finished against it each week since. Trainee side only: it reads your own received list, programs and
+ * finished sessions, and shows nothing for a trainer.
  */
 export function ProgramFollowTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -25,13 +26,15 @@ export function ProgramFollowTrialScreen({ onBack }: { onBack: () => void }) {
   const gate = useTrialGate('program-follow', today);
   const received = useTrialResource(assignedToMeSpec, gate);
   const programs = useTrialResource(programSpec, gate);
+  const finished = useTrialResource(programSessionsSpec, gate);
   const rows = received.data
-    ? followRows(received.data.assignments, programs.data?.programs, userId, timezone ?? undefined, today, sync.store?.resolveProgramId.bind(sync.store))
+    ? followRows(received.data.assignments, programs.data?.programs, userId, timezone ?? undefined, today, sync.store?.resolveProgramId.bind(sync.store), finished.data?.sessions)
     : [];
   const shown = trialView({ gate, hasData: !!received.data, loading: received.loading, empty: rows.length === 0 });
   const refresh = () => {
     received.refresh();
     programs.refresh();
+    finished.refresh();
   };
   return (
     <PageLayout
@@ -83,6 +86,12 @@ export function ProgramFollowTrialScreen({ onBack }: { onBack: () => void }) {
                     <AppText variant="caption" tone="muted">
                       {row.line}
                     </AppText>
+                    {row.summary ? <AppText variant="label">{row.summary}</AppText> : null}
+                    {row.weeks.map((week) => (
+                      <AppText key={week.weekStart} variant="caption" tone="muted">
+                        {week.text}
+                      </AppText>
+                    ))}
                   </Stack>
                 ))}
               </Card>

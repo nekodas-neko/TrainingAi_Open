@@ -1222,3 +1222,35 @@ export async function deleteProgressionStyle(db: Db, userId: string, styleId: st
   await db.delete(s.progressionStyles)
     .where(and(eq(s.progressionStyles.id, styleId), eq(s.progressionStyles.userId, userId)))
 }
+
+/**
+ * #4796. The caller's own finished workouts since `from`, each with the program its session belongs to: the
+ * trainee-side read behind Program follow-through. The owner is checked on `workout_sessions` AND on `programs`
+ * in SQL, so a session pointing at another account's program (or a program of another account's session) never
+ * comes back. A deleted workout, program or program session is left out. Ids and times only, no health value;
+ * newest first, at most `limit` rows.
+ */
+export async function listFinishedSessionsByProgram(
+  db: Db, userId: string, from: Date, limit = 500,
+): Promise<{ programId: string; programSessionId: string; completedAt: Date }[]> {
+  const rows = await db
+    .select({
+      programId: s.programs.id,
+      programSessionId: s.programSessions.id,
+      completedAt: s.workoutSessions.completedAt,
+    })
+    .from(s.workoutSessions)
+    .innerJoin(s.programSessions, eq(s.programSessions.id, s.workoutSessions.programSessionId))
+    .innerJoin(s.programs, and(eq(s.programs.id, s.programSessions.programId), eq(s.programs.userId, userId)))
+    .where(and(
+      eq(s.workoutSessions.userId, userId),
+      isNull(s.workoutSessions.deletedAt),
+      isNull(s.programSessions.deletedAt),
+      isNull(s.programs.deletedAt),
+      isNotNull(s.workoutSessions.completedAt),
+      gte(s.workoutSessions.completedAt, from),
+    ))
+    .orderBy(desc(s.workoutSessions.completedAt))
+    .limit(Math.min(Math.max(1, Math.floor(limit)), 500))
+  return rows.flatMap(r => (r.completedAt ? [{ programId: r.programId, programSessionId: r.programSessionId, completedAt: r.completedAt }] : []))
+}

@@ -1979,6 +1979,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rows.map(r => ({ sessionId: r.sessionId ?? undefined, sessionName: r.sessionName, startedAt: r.startedAt, completedAt: r.completedAt ?? undefined }))
   }
 
+  async listFinishedSessionsByProgram(userId: string, from: Date) { return prog.listFinishedSessionsByProgram(this.db, userId, from) }
   async getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]> {
     const wsRows = await this.db.select().from(s.workoutSessions)
       .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
