@@ -4,7 +4,14 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { AppText, Badge, Card, ListRow, Stack, TextField, Thumbnail } from '../../../shared/ui';
 import { portionKcalLine } from '../data/display';
 import type { SavedMeal } from '../data/models';
-import { filterMeals, mealCountLine, mealTags, MEAL_LIST_FOOTNOTE } from '../data/saved-meal-list';
+import {
+  filterMeals,
+  mealCountLine,
+  mealTags,
+  MEAL_LIST_FOOTNOTE,
+  MEAL_LIST_PAGE,
+  visibleMeals,
+} from '../data/saved-meal-list';
 import { useNutritionView } from '../data/NutritionProvider';
 
 const MealRow = memo(function MealRow({
@@ -70,12 +77,17 @@ export function SavedMealList({
   onOpen: (meal: SavedMeal) => void;
   held?: { current: string };
 }) {
+  const { theme } = useTheme();
   const view = useNutritionView(date);
   const [query, setText] = useState(held?.current ?? '');
+  // How many rows are drawn: a page, and a page more for each press of "Show more". A new filter
+  // starts again from the first page.
+  const [shownCount, setShownCount] = useState(MEAL_LIST_PAGE);
   const setQuery = useCallback(
     (text: string) => {
       if (held) held.current = text;
       setText(text);
+      setShownCount(MEAL_LIST_PAGE);
     },
     [held],
   );
@@ -84,6 +96,7 @@ export function SavedMealList({
   const open = useCallback((meal: SavedMeal) => latest.current(meal), []);
   const all = view.meals;
   const meals = filterMeals(all, query);
+  const { rows, left } = visibleMeals(meals, shownCount);
   if (!all.length) return null;
   return (
     <>
@@ -104,7 +117,7 @@ export function SavedMealList({
       )}
       {meals.length > 0 && (
         <Card padded={false}>
-          {meals.map((meal, index) => (
+          {rows.map((meal, index) => (
             <MealRow
               key={meal.id}
               meal={meal}
@@ -113,6 +126,15 @@ export function SavedMealList({
               onOpen={open}
             />
           ))}
+          {left > 0 && (
+            <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border }}>
+              <ListRow
+                density="compact"
+                title={`Show more (${left} left)`}
+                onPress={() => setShownCount((count) => count + MEAL_LIST_PAGE)}
+              />
+            </View>
+          )}
         </Card>
       )}
       <AppText variant="caption" tone="muted">
