@@ -14,8 +14,9 @@ import type { LiftingSession } from './shared-reads';
  *
  * Where the program stands now is the app's own answer, the `/api/program-week` read the More screen shows (`ProgramWeek`
  * below): the server counts position from the program's cycle anchor and leaves early-deload sessions out, so no second
- * position formula lives here. The phone's finished sessions are used only for the pace. That read gives whole cycles, so
- * the weeks are counted from the start of the current cycle.
+ * position formula lives here. The phone's finished sessions are used only for the pace. The read says how many sessions it
+ * counted (`sessionsCount`); an older server does not, and then the position is the start of the current cycle and the
+ * wording says "up to about", because the sessions already done inside that cycle are not known.
  */
 export const PREVIEW_WEEKS = 8;
 /** The pace is read over this many days, today included. */
@@ -29,6 +30,8 @@ export type ProgramWeek = {
   cycleTotal?: number | undefined;
   phaseName?: string | null | undefined;
   blockComplete?: boolean | undefined;
+  /** Sessions counted since the program started; an older server leaves it out. */
+  sessionsCount?: number | undefined;
   programName?: string | null | undefined;
 } | null;
 
@@ -130,12 +133,21 @@ export function deloadPreview(
     durationCycles: phase.durationCycles,
     phaseType: phase.phaseType,
   }));
-  // The app's own position, as whole cycles done: the start of the cycle the program-week read says it is in.
-  const done = (week!.blockComplete ? week!.cycleTotal! : week!.cycleCurrent! - 1) * perCycle;
+  // The position is for the program shown (the read is cached for 30 minutes and may be of the one active before).
+  const mismatch = 'the phases on this phone do not match the position the app shows';
+  if (typeof week!.programName === 'string' && week!.programName !== program.name) return cannot(mismatch);
+  // The app's own position: the sessions it counted, when it says so and the count sits inside the cycle it names; else the
+  // start of that cycle, which loses the sessions done inside it (an older server, or a count that does not fit).
+  const wholeCycles = (week!.blockComplete ? week!.cycleTotal! : week!.cycleCurrent! - 1) * perCycle;
+  const counted = week!.sessionsCount;
+  const exact =
+    typeof counted === 'number' && Number.isInteger(counted) && counted >= wholeCycles && (!!week!.blockComplete || counted < wholeCycles + perCycle);
+  const done = exact ? counted : wholeCycles;
+  const upTo = exact ? '' : 'up to ';
   const rate = sessionsPerWeek(reads, today);
   const at = getCurrentPhase(list, perCycle, done);
   if (at.phase.name !== week!.phaseName || at.blockComplete !== !!week!.blockComplete || at.totalProgramCycles !== week!.cycleTotal) {
-    return cannot('the phases on this phone do not match the position the app shows');
+    return cannot(mismatch);
   }
   const pace = rate === null ? 'No finished sessions in the last 4 weeks, so no pace to lay the weeks out at.' : `Pace: ${fmtPace(rate)} sessions a week (your last 4 weeks).`;
 
@@ -198,7 +210,7 @@ export function deloadPreview(
     deload =
       sessions === null
         ? 'No deload phase starts in the next 8 weeks at this pace.'
-        : `The deload phase starts in about ${plural(Math.ceil(sessions / rate), 'week', 'weeks')}, after about ${plural(sessions, 'more session', 'more sessions')} at ${fmtPace(rate)} a week.`;
+        : `The deload phase starts in ${upTo}about ${plural(Math.ceil(sessions / rate), 'week', 'weeks')}, after ${upTo}about ${plural(sessions, 'more session', 'more sessions')} at ${fmtPace(rate)} a week.`;
   }
 
   const earlyDays = earlyDeloadWeekDays({ earlyDeloadWeekStart: program.earlyDeloadWeekStart ?? undefined });
