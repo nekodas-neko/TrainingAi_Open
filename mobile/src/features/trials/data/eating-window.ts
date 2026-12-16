@@ -4,7 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import { median } from '@trainingai/shared/stats';
 import { durationText } from './sleep-debt';
-import { withheldText } from './group-text';
+import { withheldLine } from './group-text';
 import type { WeekCountedDay } from './weekday-weekend';
 
 /**
@@ -156,7 +156,7 @@ export function cards(r: EatingWindow): Card[] {
           `Median last food: ${formatMinutesOfDay(m.last!)} (${count})`,
           `Median gap between them: ${durationText(m.gap!)} (${count})`,
         ]
-      : [withheldText(m.n, 'days')];
+      : [withheldLine(m.n, 'days')];
     return { key, title, count, lines, label: `${title}, ${count}. ${lines.join('. ')}.` };
   };
   return [

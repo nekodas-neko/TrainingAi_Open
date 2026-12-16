@@ -168,6 +168,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Both read the programs list (the app's own view) and, for the second, the received list, which Training others and Program follow-through also keep: it goes with the last of them.
   'program-sheet': () => [],
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
+  // The next session, each friend's lifts and the library list are held in memory only or are the app's own; the friends list is the app's own. Nothing of a friend's is saved, so there is no saved copy to forget.
+  'friends-tonight-lifts': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

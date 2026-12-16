@@ -28,6 +28,8 @@ export async function GET() {
         phaseName: result.phase.name,
         blockComplete: result.blockComplete,
         programName: program.name,
+        // Added for the Deload preview Trial: whole cycles lose the sessions done inside the current one. Older phones ignore it.
+        sessionsCount,
       }, cacheHeaders)
     }
   }

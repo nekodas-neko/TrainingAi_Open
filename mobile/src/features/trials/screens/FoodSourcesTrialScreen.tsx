@@ -27,12 +27,12 @@ export function FoodSourcesTrialScreen({ onBack }: { onBack: () => void }) {
   const gap = answer && nutrient === 'fibre' ? fibreGapLine(answer) : null;
   return (
     <PageLayout
-      title="Where your protein comes from"
+      title="Where your protein and fibre come from"
       subtitle="Trial · last 30 days"
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Where your protein comes from" busy={sources.loading} error={answer ? sources.error : null} onRetry={sources.refresh} />
+          <StatusIndicator label="Where your protein and fibre come from" busy={sources.loading} error={answer ? sources.error : null} onRetry={sources.refresh} />
         ) : undefined
       }
     >

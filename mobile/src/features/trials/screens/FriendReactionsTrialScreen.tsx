@@ -39,7 +39,7 @@ export function FriendReactionsTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Reactions" busy={list.loading} error={list.data ? list.error : null} onRetry={list.refresh} />
+          <StatusIndicator label="Friends’ reactions" busy={list.loading} error={list.data ? list.error : null} onRetry={list.refresh} />
         ) : undefined
       }
     >

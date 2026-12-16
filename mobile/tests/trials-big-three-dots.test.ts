@@ -90,7 +90,7 @@ test('fixtures: a full history, a short one and an empty one', () => {
 
 test('TalkBack reads each point with its label and count', () => {
   const p = bigThreeSeries(estimatesByLift(records, {}, null), weights, 'male', TODAY).at(-1)!;
-  assert.match(pointLabel(p, TODAY), /^Today: total 430 kg, body weight 80 kg, \d+\.\d DOTS points$/);
+  assert.match(pointLabel(p, TODAY), /^Today: total 430 kg, body weight 80 kg, \d+\.\d DOTS score$/);
 });
 
 test('it is registered, off by default, forgets only the shared year of rows, says estimated, and no friend surface reads it', () => {

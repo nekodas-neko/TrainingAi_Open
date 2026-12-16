@@ -9,6 +9,7 @@ export function StateCard({
   loading = false,
   error = false,
   action,
+  actionLabel,
   onAction,
 }: {
   title: string;
@@ -16,6 +17,8 @@ export function StateCard({
   loading?: boolean;
   error?: boolean;
   action?: string;
+  /** What a screen reader says for the action button when the visible word alone would not say whose it is. */
+  actionLabel?: string;
   onAction?: () => void;
 }) {
   return (
@@ -27,7 +30,7 @@ export function StateCard({
       {loading && <LoadingIndicator accessibilityLabel={title} />}
       <AppText variant="heading">{title}</AppText>
       <AppText tone="muted">{message}</AppText>
-      {action && <AppButton title={action} onPress={onAction} busy={loading} />}
+      {action && <AppButton title={action} accessibilityLabel={actionLabel} onPress={onAction} busy={loading} />}
     </Card>
   );
 }

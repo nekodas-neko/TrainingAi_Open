@@ -16,6 +16,8 @@ export const friendLiftsSpec = (id: string) => ({
   schema: z.object({
     lifts: z.array(
       z.object({
+        /** The shared exercise library id; null for the friend's own exercise, and absent from an older server. */
+        exerciseId: z.string().nullish(),
         exerciseName: z.string(),
         estimated1rm: z.number().finite(),
         achievedAt: z.string(),
@@ -24,7 +26,7 @@ export const friendLiftsSpec = (id: string) => ({
   }),
 });
 
-export type LiftRecord = { exerciseName: string; estimated1rm: number; achievedAt: string };
+export type LiftRecord = { exerciseId?: string | null; exerciseName: string; estimated1rm: number; achievedAt: string };
 
 const clean = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 

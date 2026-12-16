@@ -68,13 +68,13 @@ export const TRIALS = [
   {
     id: 'friends-week',
     name: 'Friends’ week',
-    sentence: 'Who trained most this week, who set records, the longest streaks and where you stand.',
+    sentence: 'Who trained most this week, who set records, each friend’s streak and where you stand.',
     screen: 'more-trial-friends-week',
   },
   {
     id: 'streak-watch',
     name: 'Streak watch',
-    sentence: 'Each friend’s best streak and how long ago they last trained.',
+    sentence: 'Each friend’s streak, and how long ago they last trained, from their activity feed.',
     screen: 'more-trial-streak-watch',
   },
   {
@@ -86,7 +86,7 @@ export const TRIALS = [
   {
     id: 'lift-compare',
     name: 'Lift compare',
-    sentence: 'See on a friend’s profile your best estimated one-rep maxes side by side on shared lifts.',
+    sentence: 'On a friend’s profile: your best estimated one-rep maxes side by side on shared lifts.',
     screen: 'more-trial-lifts',
   },
   {
@@ -152,7 +152,7 @@ export const TRIALS = [
   {
     id: 'sleep-debt',
     name: 'Sleep debt',
-    sentence: 'Set a sleep target to see the last 7 and 14 nights as one running gap, paused for illness or travel.',
+    sentence: 'Set a sleep target for a running debt over the last 7 and 14 nights, pausable for illness or travel.',
     screen: 'more-trial-sleep-debt',
   },
   {
@@ -181,7 +181,7 @@ export const TRIALS = [
   },
   {
     id: 'best-time',
-    name: 'Best time to train',
+    name: 'Training time and strength',
     sentence: 'Sessions grouped by start time and by weekday, with lift strength and set heart rate in each.',
     screen: 'more-trial-best-time',
   },
@@ -199,14 +199,14 @@ export const TRIALS = [
   },
   {
     id: 'recomp-lens',
-    name: 'Recomp lens',
+    name: 'Body change lens',
     sentence: 'Weight, waist and, on a scale, lean mass and muscle over 8 and 12 weeks, side by side.',
     screen: 'more-trial-recomp-lens',
   },
   {
     id: 'together-days',
     name: 'Together days',
-    sentence: 'Open a friend’s profile for the days in the last 8 weeks you both trained, and how many.',
+    sentence: 'On a friend’s profile: the days in the last 8 weeks you both trained, and how many.',
     screen: 'more-trial-together-days',
   },
   {
@@ -230,7 +230,7 @@ export const TRIALS = [
   {
     id: 'eating-window',
     name: 'Eating window',
-    sentence: 'Your first and last food of the day over 30 days, with the gap and medians by day type.',
+    sentence: 'Your first and last food of the day over 30 days, with the gap and typical times by day type.',
     screen: 'more-trial-eating-window',
   },
   {
@@ -254,12 +254,12 @@ export const TRIALS = [
   {
     id: 'big-three-dots',
     name: 'Big-three total and DOTS',
-    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS points over a year.',
+    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS score over a year.',
     screen: 'more-trial-big-three-dots',
   },
   {
     id: 'food-sources',
-    name: 'Where your protein comes from',
+    name: 'Where your protein and fibre come from',
     sentence: 'The ten foods that gave the most protein, and then fibre, over 30 days, with their shares.',
     screen: 'more-trial-food-sources',
   },
@@ -338,12 +338,12 @@ export const TRIALS = [
   {
     id: 'meals-around-training',
     name: 'Meals around training',
-    sentence: 'Median minutes from your last food to a session and from it to your next food, over 30 days.',
+    sentence: 'Typical minutes from your last food to a session and from it to your next food, over 30 days.',
     screen: 'more-trial-meals-around-training',
   },
   {
     id: 'session-length',
-    name: 'How long tonight’s session runs',
+    name: 'How long each session runs',
     sentence: 'How long each program session has taken, beside its time budget, and when a start time ends.',
     screen: 'more-trial-session-length',
   },
@@ -356,7 +356,7 @@ export const TRIALS = [
   {
     id: 'pace-planner',
     name: 'Run pace planner',
-    sentence: 'From a distance and a goal time, pace or speed, the other two, with splits and a slower start.',
+    sentence: 'Type a distance and one of goal time, pace or speed. It works out the other two, with splits.',
     screen: 'more-trial-pace-planner',
   },
   {
@@ -407,6 +407,12 @@ export const TRIALS = [
     sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
     screen: 'more-trial-whats-new',
   },
+  {
+    id: 'friends-tonight-lifts',
+    name: 'Friends’ numbers for tonight’s lifts',
+    sentence: 'On your next planned session, your estimated one-rep max beside each friend’s on the same lift.',
+    screen: 'more-trial-friends-tonight-lifts',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
@@ -419,7 +425,7 @@ export function trialById(id: string): (typeof TRIALS)[number] | null {
 
 /** Under the intro: the two terms the cards use that not everyone knows (#4768). */
 export const TRIALS_GLOSS =
-  'Estimated one-rep max: the heaviest single lift your sets suggest. HRV: how much the time between heartbeats varies; higher usually means more recovered.';
+  'Estimated one-rep max: the heaviest single lift your sets suggest. HRV: how much the time between heartbeats varies; higher usually means more recovered. Median: the middle value when your numbers are lined up smallest to largest. DOTS: a score that scales your lifted total by body weight.';
 
 /** The line at the top of the hub. */
 export const TRIALS_INTRO =

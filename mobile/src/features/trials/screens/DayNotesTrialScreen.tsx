@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import {
@@ -81,8 +82,8 @@ function Editor({ heading, tags, initial, onSave, onClear }: { heading: string; 
           onValueChange={(on) => setPicked((now) => (on ? [...now, tag] : now.filter((t) => t !== tag)))}
         />
       ))}
-      <AppButton title="Save note and tags" variant="surface" onPress={() => onSave(note, picked)} />
-      {initial ? <AppButton title="Remove note and tags" variant="surface" onPress={onClear} /> : null}
+      <AppButton title="Save note and tags" accessibilityLabel={`Save note and tags for ${heading}`} variant="surface" onPress={() => onSave(note, picked)} />
+      {initial ? <AppButton title="Remove note and tags" accessibilityLabel={`Remove note and tags for ${heading}`} variant="surface" onPress={onClear} /> : null}
     </Card>
   );
 }
@@ -160,7 +161,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
       title="Notes and tags on days"
       subtitle="Trial · kept on this phone"
       onBack={onBack}
-      actions={gate === 'on' ? <StatusIndicator label="Notes and tags" busy={readsBusy} error={comparisons ? (lifts.error ?? sleep.error) : null} onRetry={refresh} /> : undefined}
+      actions={gate === 'on' ? <StatusIndicator label="Notes and tags on days" busy={readsBusy} error={comparisons ? (lifts.error ?? sleep.error) : null} onRetry={refresh} /> : undefined}
     >
       <TabPanel refreshing={lifts.refreshing || sleep.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
@@ -259,11 +260,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
                   </Card>
                 )
               ) : null}
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{NOTES_COMPARE_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{NOTES_LOCAL_NOTE}</AppText>
               {deleteNotes}

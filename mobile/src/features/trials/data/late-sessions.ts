@@ -3,7 +3,7 @@ import { formatCount } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
 import { durationText } from './sleep-debt';
-import { bpm, figureText, minutes, ms, withheldText } from './group-text';
+import { bpm, figureText, minutes, ms, withheldLine } from './group-text';
 import { gapBucket, HOUR_MS, type Gap } from './last-meal';
 import { usableNightsOf, type WeekNight } from './weekday-weekend';
 import { type LiftingSession } from './shared-reads';
@@ -120,7 +120,7 @@ export function lateSessions(
 export function sessionGapLines(g: GroupResult<SessionGap, Metric>): { title: string; lines: string[]; label: string } {
   const title = SESSION_GAP_LABEL[g.group];
   if (!g.enough) {
-    const lines = [withheldText(g.days, 'nights')];
+    const lines = [withheldLine(g.days, 'nights')];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
   const nights: [string, string] = ['night', 'nights'];

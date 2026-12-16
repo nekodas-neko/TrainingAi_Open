@@ -51,7 +51,7 @@ test('a full history: all four facts and the ticks, read as one', () => {
     ticked: 3,
     total: 4,
   });
-  assert.equal(facts.session, 'Tonight: Upper B, usually 59 min.');
+  assert.equal(facts.session, 'Next session: Upper B, usually 59 min.');
   assert.equal(facts.food, 'Last food 2 h 10 min ago.');
   assert.equal(facts.sleep, 'Slept 7.1 h.');
   assert.equal(facts.topSet, 'Last time, Back Squat: 100 kg × 5, 9 Dec.');
@@ -70,7 +70,7 @@ test('a short history: the usual length says how many sessions it has, and a lif
     ticked: 0,
     total: 0,
   });
-  assert.equal(facts.session, 'Tonight: Upper B. Usual length not known yet: 2 of at least 3 sessions.');
+  assert.equal(facts.session, 'Next session: Upper B. Usual length not known yet: 2 of at least 3 sessions.');
   assert.equal(facts.food, 'No food logged today or yesterday.');
   assert.equal(facts.sleep, 'Last night’s sleep is not fully recorded.');
   assert.equal(facts.topSet, 'No earlier set logged for Back Squat.');
@@ -79,12 +79,12 @@ test('a short history: the usual length says how many sessions it has, and a lif
 
 test('an empty one, and reads that failed, each say so in their own line', () => {
   const facts = checklistFacts({ session: null, lifts: null, food: { kind: 'unread' }, sleep: { kind: 'unread' }, now: NOW, ticked: 0, total: 2 });
-  assert.equal(facts.session, 'Tonight: no session planned.');
+  assert.equal(facts.session, 'Next session: none planned.');
   assert.equal(facts.food, 'Your food log could not be read.');
   assert.equal(facts.sleep, 'Last night’s sleep could not be read.');
   assert.equal(facts.topSet, null);
   const failed = checklistFacts({ session: SESSION, lifts: null, food: { kind: 'none' }, sleep: { kind: 'none' }, now: NOW, ticked: 0, total: 1 });
-  assert.equal(failed.session, 'Tonight: Upper B. Its usual length could not be read.');
+  assert.equal(failed.session, 'Next session: Upper B. Its usual length could not be read.');
   assert.equal(failed.sleep, 'No sleep recorded for last night.');
 });
 
@@ -142,7 +142,7 @@ test('a session that crosses midnight: the tick count follows the local day, and
   // Workouts that began at 23:30 and ended at 00:30 local (13:30 to 14:30 UTC) are an hour long each.
   const late = [1, 2, 3].map((d) => lift('upper-b', `2026-12-0${d}T13:30:00Z`, 60));
   const facts = checklistFacts({ session: SESSION, lifts: late, food: { kind: 'none' }, sleep: { kind: 'none' }, now: NOW, ticked: 1, total: 1 });
-  assert.equal(facts.session, 'Tonight: Upper B, usually 60 min.');
+  assert.equal(facts.session, 'Next session: Upper B, usually 60 min.');
 });
 
 test('the list is bound: 15 items of 40 characters, no empty or repeated item, whitespace collapsed', () => {

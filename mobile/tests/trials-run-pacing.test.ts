@@ -109,7 +109,7 @@ test('each run: the two paces, the difference, the count and the median, with th
 
 test('a short history has counts but no median, and an empty one has nothing to count', () => {
   const r = runPacing([run(1, [300, 300, 300, 290]), run(2, [300, 300, 300, 310])], TODAY);
-  assert.deepEqual(summary(r).lines, ['Faster in the second half: 1 of 2', 'Slower in the second half: 1 of 2', 'Medians: not enough runs (2)']);
+  assert.deepEqual(summary(r).lines, ['Faster in the second half: 1 of 2', 'Slower in the second half: 1 of 2', 'Medians: not enough runs yet: 2 of at least 5']);
   const none = runPacing([], TODAY);
   assert.deepEqual([none.considered, none.runs.length], [0, 0]);
   assert.deepEqual(summary(none).lines.slice(0, 2), ['Faster in the second half: 0 of 0', 'Slower in the second half: 0 of 0']);

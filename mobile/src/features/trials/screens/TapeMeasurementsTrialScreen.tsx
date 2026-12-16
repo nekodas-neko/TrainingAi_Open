@@ -1,4 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { spokenCard } from '../data/spoken';
 import {
   AppText,
   Card,
@@ -73,16 +74,19 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
               message="Waist, chest, arm, thigh, hip and neck measurements saved on your account will chart here."
             />
           ) : (
-            charts.map((chart) => (
+            charts.map((chart) => {
+              const count = `${chart.readings === 1 ? `1 reading · ${chart.latestDate}` : `${chart.readings} readings · latest ${chart.latestDate}`}${chart.change ? ` · ${chart.change}` : ''}`;
+              return (
               <Card key={chart.key}>
-                <Stack direction="row" justify="space-between" align="center">
-                  <AppText variant="heading">{chart.label}</AppText>
-                  <AppText variant="label">{chart.latest}</AppText>
+                <Stack gap="xs" accessible accessibilityLabel={spokenCard(`${chart.label}: ${chart.latest}`, count)}>
+                  <Stack direction="row" justify="space-between" align="center">
+                    <AppText variant="heading">{chart.label}</AppText>
+                    <AppText variant="label">{chart.latest}</AppText>
+                  </Stack>
+                  <AppText variant="caption" tone="muted">
+                    {count}
+                  </AppText>
                 </Stack>
-                <AppText variant="caption" tone="muted">
-                  {chart.readings === 1 ? `1 reading · ${chart.latestDate}` : `${chart.readings} readings · latest ${chart.latestDate}`}
-                  {chart.change ? ` · ${chart.change}` : ''}
-                </AppText>
                 {chart.points && (
                   <LineChart
                     label={`${chart.label} over time`}
@@ -97,7 +101,8 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
                   />
                 )}
               </Card>
-            ))
+              );
+            })
           )}
         </Stack>
       </TabPanel>

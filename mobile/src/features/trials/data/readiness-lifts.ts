@@ -1,11 +1,13 @@
 import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import { formatCount } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
 import { scoreBand, type ScoreBand } from '@trainingai/shared/health/score-band';
 import { mean } from '@trainingai/shared/stats';
 import { LIFTING_READ_DAYS, liftingReadSpec, type LiftingSession } from './shared-reads';
-import { aboveUsual, bpm, figureText, withheldText } from './group-text';
+import { notEnough } from './not-enough';
+import { aboveUsual, bpm, figureText, withheldLine } from './group-text';
 
 /**
  * Does readiness predict my lifts? (#4738) The lifting days of the last 180, grouped by that morning's readiness
@@ -66,7 +68,7 @@ export function readinessLifts(sessions: readonly LiftingSession[], today: strin
 /** The best band with a strength figure to show, or a plain "not enough days". */
 function sentenceOf(groups: GroupResult<Band, Metric>[]): string {
   const g = groups.find((x) => x.metrics.strength.mean !== null);
-  if (!g) return 'Not enough days in any readiness band yet.';
+  if (!g) return `${notEnough('days', Math.max(0, ...groups.map((x) => x.metrics.strength.n)), MIN_GROUP_N, 'in any readiness band')}.`;
   return `On your ${g.group} readiness days your lifts ran ${aboveUsual(g.metrics.strength.mean!)} (${plural(g.metrics.strength.n, 'day', 'days')}).`;
 }
 
@@ -76,7 +78,7 @@ export const bandName = (band: Band) => `${band} readiness`;
 export function bandLines(g: GroupResult<Band, Metric>): { title: string; lines: string[]; label: string } {
   const title = bandName(g.group);
   if (!g.enough) {
-    const lines = [withheldText(g.days, 'days')];
+    const lines = [withheldLine(g.days, 'days')];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
   const lines = [

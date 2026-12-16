@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { InlineRetry } from '../components/InlineRetry';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
@@ -128,7 +129,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Warm-up ladder"
-      subtitle="Trial"
+      subtitle="Trial · calculator"
       onBack={onBack}
       actions={
         gate === 'on' ? (
@@ -171,7 +172,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
                   placeholder="Weight"
                 />
                 {working.trim() !== '' && workingValue === null ? <AppText tone="muted">Enter a weight above 0 and up to 1000.</AppText> : null}
-                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} /> : null}
+                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} what="estimated one-rep maxes" /> : null}
                 {lifts.length > 0 ? (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">
@@ -217,11 +218,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
               <Card>
                 <AppText variant="heading">Your ladder</AppText>
                 <LadderEditor steps={stored.value} onChange={stored.change} />
-                {stored.saveFailed ? (
-                  <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                    Couldn’t save that on this phone. Try again.
-                  </AppText>
-                ) : null}
+                {stored.saveFailed ? <SaveFailedNote /> : null}
               </Card>
               <AppText variant="caption" tone="muted">{LADDER_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{LADDER_LOCAL_NOTE}</AppText>

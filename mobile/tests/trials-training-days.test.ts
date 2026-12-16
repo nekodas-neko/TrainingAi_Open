@@ -92,15 +92,15 @@ test('a group under 5 days is withheld with its count, and the line says not eno
   const r = trainingDays(TODAY, few, [], counted(), body(), nights());
   const t = group(r, 'training');
   assert.equal(t.enough, false);
-  assert.deepEqual(dayLines(t).lines, ['not enough days (4)']);
-  assert.equal(dayLines(t).label, 'Training days: not enough days (4).');
-  assert.equal(r.sentence, 'Not enough days yet (4 training days, 52 rest days).');
+  assert.deepEqual(dayLines(t).lines, ['Not enough days yet: 4 of at least 5']);
+  assert.equal(dayLines(t).label, 'Training days: Not enough days yet: 4 of at least 5.');
+  assert.equal(r.sentence, 'Not enough days yet: 4 of at least 5 in each group.');
 });
 
 test('an empty history says not enough days for both groups and shows no number', () => {
   const r = trainingDays(TODAY, [], [], [], [], []);
-  assert.equal(r.sentence, 'Not enough days yet (0 training days, 56 rest days).');
-  assert.deepEqual(dayLines(group(r, 'training')).lines, ['not enough days (0)']);
+  assert.equal(r.sentence, 'Not enough days yet: 0 of at least 5 in each group.');
+  assert.deepEqual(dayLines(group(r, 'training')).lines, ['Not enough days yet: 0 of at least 5']);
   assert.equal(summaryLine(r.groups), r.sentence);
 });
 

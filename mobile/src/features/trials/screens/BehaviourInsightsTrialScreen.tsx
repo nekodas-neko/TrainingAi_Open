@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { spokenCard, spokenRow } from '../data/spoken';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
   AppText,
@@ -93,6 +94,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
               title="Couldn’t load your readings"
               message='Check your connection and try again.'
               action="Retry"
+              actionLabel="Retry behaviour insights"
               loading={state.refreshing || days.refreshing}
               onAction={refreshAll(state, days)}
             />
@@ -107,7 +109,11 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
                 horizontal
               />
               {rows.map((row) => (
-                <Card key={row.key}>
+                <Card
+                  key={row.key}
+                  accessible
+                  accessibilityLabel={spokenCard(row.title, row.headline, ...(row.enough ? row.lines.map((line) => spokenRow(line.label, line.text)) : []), row.rule)}
+                >
                   <AppText variant="heading">{row.title}</AppText>
                   <AppText variant="label" tone={row.enough ? undefined : 'muted'}>
                     {row.headline}
@@ -124,6 +130,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
                   title="Couldn’t load check-ins and supplements"
                   message={days.error ?? 'Check your connection and try again.'}
                   action="Retry"
+                  actionLabel="Retry check-ins and supplements"
                   loading={days.refreshing}
                   onAction={days.refresh}
                 />

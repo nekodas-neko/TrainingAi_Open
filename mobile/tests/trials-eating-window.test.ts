@@ -66,9 +66,9 @@ test('a group of 4 days is withheld with its count, and one of 5 shows its media
   const rows = run(1, 4, '07:00', '19:00');
   const r = eatingWindow(TODAY, TZ, rows, countedOf(rows), rows.map((x) => x.date));
   const [, lift, other] = cards(r);
-  assert.deepEqual(lift.lines, ['not enough days (4)']);
-  assert.equal(lift.label, 'Lifting days, 4 days. not enough days (4).');
-  assert.deepEqual(other.lines, ['not enough days (0)']);
+  assert.deepEqual(lift.lines, ['Not enough days yet: 4 of at least 5']);
+  assert.equal(lift.label, 'Lifting days, 4 days. Not enough days yet: 4 of at least 5.');
+  assert.deepEqual(other.lines, ['Not enough days yet: 0 of at least 5']);
   assert.deepEqual(medians(r.days), { n: 4, enough: false, first: null, last: null, gap: null });
   assert.equal(medians(run(1, 5, '07:00', '19:00').map((e, i) => ({ date: e.date, firstMin: 420 + i, lastMin: 1140, gapMin: 720, first: '', last: '', meals: 3, kind: 'other' as const }))).enough, true);
 });
@@ -148,10 +148,10 @@ test('a short history and an empty one say so and show nothing invented', () => 
   const none = eatingWindow(TODAY, TZ, [], [], []);
   assert.deepEqual(none.days, []);
   assert.deepEqual(coverageLines(none), ['0 of 30 days were marked complete; 0 days are shown.']);
-  assert.deepEqual(cards(none).map((c) => c.lines), [['not enough days (0)'], ['not enough days (0)'], ['not enough days (0)']]);
+  assert.deepEqual(cards(none).map((c) => c.lines), [['Not enough days yet: 0 of at least 5'], ['Not enough days yet: 0 of at least 5'], ['Not enough days yet: 0 of at least 5']]);
   const short = run(1, 2, '08:00', '18:00');
   const r = eatingWindow(TODAY, TZ, short, countedOf(short), []);
-  assert.deepEqual(cards(r)[0].lines, ['not enough days (2)']);
+  assert.deepEqual(cards(r)[0].lines, ['Not enough days yet: 2 of at least 5']);
   assert.equal(r.days.length, 2);
 });
 

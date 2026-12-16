@@ -103,12 +103,8 @@ test('it is a Trial in the hub, reads only the two trainer routes and sends noth
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-programs-sent');
   assert.match(read('../../app/App.tsx'), /case 'more-trial-programs-sent':/);
-  const screen = read('screens/ProgramsSentTrialScreen.tsx');
   for (const file of ['data/programs-sent.ts', 'screens/ProgramsSentTrialScreen.tsx']) {
     assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(|TrainerActions/, `${file} sends nothing`);
   }
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2, 'the relationships list and one read per trainee');
-  assert.match(screen, /error\s+title="Couldn’t load your trainees"[\s\S]*action="Retry"/);
-  assert.match(screen, /Retry \$\{name\}/, 'a failed trainee has its own Retry and the others stay shown');
-  assert.match(screen, /accessibilityLabel=\{block\.spoken\}/);
+  // How the screen behaves is tested rendered, in trials-rendered-4832.test.ts.
 });

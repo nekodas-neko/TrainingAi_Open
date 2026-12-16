@@ -16,15 +16,18 @@ import { rateLimit } from '@/lib/rate-limit'
 const noStoreNotFound = () => noStoreJson({ error: 'Not found' }, { status: 404 })
 
 /**
- * The only fields that leave. A name, the app's stored best estimated 1RM and the day it was set:
- * no sets, reps, bodyweight, notes, workouts or ids. `.strict()` so a field added to the record
- * later cannot slip into the answer unnoticed.
+ * The only fields that leave. A name, the app's stored best estimated 1RM, the day it was set and
+ * `exerciseId`: no sets, reps, bodyweight, notes or workouts. `exerciseId` is the shared exercise
+ * library id (the library is global, so it names an exercise, not an account) and is null when the
+ * friend's exercise is one they added themselves or has no library row. No other id leaves.
+ * `.strict()` so a field added to the record later cannot slip into the answer unnoticed.
  */
 const responseSchema = z
   .object({
     lifts: z.array(
       z
         .object({
+          exerciseId: z.uuid().nullable(),
           exerciseName: z.string(),
           estimated1rm: z.number().finite(),
           achievedAt: z.iso.datetime(),
@@ -68,6 +71,7 @@ async function handleGet(_req: Request, { params }: { params: Promise<{ id: stri
       lifts: records
         .filter(r => r.exerciseName.trim() !== '' && Number.isFinite(r.estimated1rm) && r.estimated1rm > 0)
         .map(r => ({
+          exerciseId: r.libraryEntryIsCustom ? null : (r.exerciseId ?? null),
           exerciseName: r.exerciseName,
           estimated1rm: r.estimated1rm,
           achievedAt: r.achievedAt.toISOString(),

@@ -43,7 +43,7 @@ export function ProgramFollowTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Programs from your trainer" busy={received.loading} error={received.data ? received.error : null} onRetry={refresh} />
+          <StatusIndicator label="Program follow-through" busy={received.loading} error={received.data ? received.error : null} onRetry={refresh} />
         ) : undefined
       }
     >

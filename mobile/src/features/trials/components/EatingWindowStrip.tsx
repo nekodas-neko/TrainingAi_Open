@@ -1,4 +1,5 @@
 import { View } from 'react-native';
+import { formatMinutesOfDay } from '@trainingai/shared/date-utils';
 import { AppText, Card, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { dayLabel, type WindowDay } from '../data/eating-window';
@@ -41,9 +42,9 @@ export function EatingWindowStrip({ days }: { days: readonly WindowDay[] }) {
         ))}
       </Stack>
       <Stack direction="row" justify="space-between" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <AppText variant="caption" tone="muted">12 am</AppText>
-        <AppText variant="caption" tone="muted">12 pm</AppText>
-        <AppText variant="caption" tone="muted">12 am</AppText>
+        {[0, DAY_MIN / 2, DAY_MIN].map((minute, i) => (
+          <AppText key={i} variant="caption" tone="muted">{formatMinutesOfDay(minute)}</AppText>
+        ))}
       </Stack>
     </Card>
   );

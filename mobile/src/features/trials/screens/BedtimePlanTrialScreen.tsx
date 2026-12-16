@@ -1,4 +1,5 @@
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TimeField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
@@ -98,11 +99,7 @@ export function BedtimePlanTrialScreen({ onBack }: { onBack: () => void }) {
                   )}
                 </Stack>
               </Card>
-              {stored.saveFailed ? (
-                <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                  Couldn’t save that on this phone. Try again.
-                </AppText>
-              ) : null}
+              {stored.saveFailed ? <SaveFailedNote /> : null}
               <AppText variant="caption" tone="muted">{BEDTIME_NOTE}</AppText>
             </>
           )}

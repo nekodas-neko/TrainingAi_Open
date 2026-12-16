@@ -9,7 +9,7 @@ const dom = await loadDom([
   {
     from: component,
     to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', './TrialNote'],
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', './TrialNote', './SaveFailedNote'],
   },
 ]);
 const { TrialCard } = await import(component);

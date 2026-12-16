@@ -27,8 +27,8 @@ test('a band of 4 days is withheld with its count, and a band of 5 shows its ave
   assert.equal(low.enough, true);
   assert.equal(low.metrics.strength.mean, -3);
   assert.equal(low.metrics.hr.mean, 110);
-  assert.deepEqual(bandLines(high).lines, ['not enough days (4)']);
-  assert.match(bandLines(high).label, /^High readiness: not enough days \(4\)\.$/);
+  assert.deepEqual(bandLines(high).lines, ['Not enough days yet: 4 of at least 5']);
+  assert.match(bandLines(high).label, /^High readiness: Not enough days yet: 4 of at least 5\.$/);
   assert.deepEqual(bandLines(low).lines, ['Lifts: 3% below your usual (5 days)', 'Average set heart rate: 110 bpm (5 days)']);
 });
 
@@ -46,10 +46,10 @@ test('the line names the best band that has enough days, whole percent, with its
 
 test('a short history shows no number and says so; an empty one does too', () => {
   const short = readinessLifts([...days(1, 3, 90, 5), ...days(5, 2, 60, 5)], TODAY);
-  assert.equal(short.sentence, 'Not enough days in any readiness band yet.');
+  assert.equal(short.sentence, 'Not enough days yet: 3 of at least 5 in any readiness band.');
   assert.ok(short.groups.every((g) => !g.enough && g.metrics.strength.mean === null));
   const empty = readinessLifts([], TODAY);
-  assert.equal(empty.sentence, 'Not enough days in any readiness band yet.');
+  assert.equal(empty.sentence, 'Not enough days yet: 0 of at least 5 in any readiness band.');
   assert.deepEqual(empty.groups.map((g) => g.days), [0, 0, 0]);
   assert.equal(leftOutText(empty), null);
 });
@@ -70,8 +70,8 @@ test('a group whose strength is all missing has days but no figure, and its hear
   const high = r.groups.find((g) => g.group === 'High')!;
   assert.equal(high.enough, true);
   assert.equal(high.metrics.strength.n, 0);
-  assert.deepEqual(bandLines(high).lines, ['Lifts: not enough days (0)', 'Average set heart rate: not enough days (0)']);
-  assert.equal(r.sentence, 'Not enough days in any readiness band yet.');
+  assert.deepEqual(bandLines(high).lines, ['Lifts: not enough days yet: 0 of at least 5', 'Average set heart rate: not enough days yet: 0 of at least 5']);
+  assert.equal(r.sentence, 'Not enough days yet: 0 of at least 5 in any readiness band.');
 });
 
 test('only the last 180 days count, today included and tomorrow not', () => {
