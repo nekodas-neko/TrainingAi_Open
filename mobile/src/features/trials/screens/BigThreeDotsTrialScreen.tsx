@@ -115,6 +115,18 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
               loading={records.refreshing || body.refreshing}
               onAction={refresh}
             />
+          ) : !sex && (phone.failed || (!!profile.error && !profile.data)) ? (
+            <StateCard
+              error
+              title="Couldn’t read which constants to use"
+              message="Your profile or your saved answer could not be read, so none are picked for you. Try again."
+              action="Retry"
+              loading={profile.refreshing}
+              onAction={() => {
+                profile.refresh();
+                phone.retry();
+              }}
+            />
           ) : askSex ? (
             <Card>
               <AppText variant="heading">Which constants should score you?</AppText>
@@ -128,6 +140,14 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
             <StateCard
               title="Needs all three lifts"
               message={`Log a ${missing.map((lift) => STRENGTH_STANDARDS[lift].label.toLowerCase()).join(' and a ')} (named exactly so) and the total shows here.`}
+            />
+          ) : failed.length > 0 ? (
+            <StateCard
+              error
+              title="Couldn’t read the history of every lift"
+              message={`The history of ${failed.map((lift) => STRENGTH_STANDARDS[lift].label.toLowerCase()).join(' and ')} could not be read, so no total is shown. Try again.`}
+              action="Retry"
+              onAction={refresh}
             />
           ) : !sex || waiting.length > 0 ? (
             <Card>

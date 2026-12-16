@@ -158,7 +158,7 @@ test('one failed read lists only the streaks that need it, and the others still 
   const result = streakChips({ ...base, failed: ['activity'], rows: protein([-1, 0]) });
   assert.deepEqual(result.chips.map((entry) => entry.key), ['protein', 'sleep']);
   const [steps] = result.missing.filter((entry) => entry.key === 'steps');
-  assert.equal(steps.reason, 'Steps goal: couldn’t read your activity. Pull down to retry.');
+  assert.equal(steps.reason, 'Steps goal: couldn’t read your activity.');
 });
 
 test('a failed sleep read leaves the protein and steps streaks alone; no failure changes nothing', () => {

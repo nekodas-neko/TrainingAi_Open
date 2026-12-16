@@ -18,7 +18,9 @@ import { librarySpec, recordsSpec } from '../../workouts/data/models';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
+  ESTIMATES_UNREADABLE_NOTE,
   PLATES_DEFAULT_NOTE,
+  estimatesUnreadable,
   PLATE_SETS,
   defaultPlateUnit,
   LOAD_STEP,
@@ -33,6 +35,7 @@ import {
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { InlineRetry } from '../components/InlineRetry';
 
 const UNITS = [
   { label: 'kg', value: 'kg' },
@@ -139,14 +142,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                   keyboardType="decimal-pad"
                   placeholder="Weight"
                 />
-                {library.error && !library.data ? (
-                  <Stack gap="sm">
-                    <AppText variant="caption" tone="muted">
-                      Your records could not be loaded, so there are no estimates to pick from.
-                    </AppText>
-                    <AppButton title="Retry" variant="surface" onPress={library.refresh} />
-                  </Stack>
-                ) : null}
+                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} /> : null}
                 {lifts.length > 0 && (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">

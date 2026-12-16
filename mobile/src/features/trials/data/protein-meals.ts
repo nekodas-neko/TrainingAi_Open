@@ -121,3 +121,10 @@ export async function saveThreshold(storage: ScopedStorage, grams: number | null
   if (grams === null) await storage.remove(PROTEIN_THRESHOLD_KEY);
   else await storage.set(PROTEIN_THRESHOLD_KEY, String(grams));
 }
+
+/** What the status icon says when some of the seven days could not be read, or null when all were (#4824). */
+export const proteinStatusError = (view: { missingDays: number } | null, todayRead: boolean): string | null =>
+  !view ? null : view.missingDays > 0 || !todayRead ? 'Some days could not be read' : null;
+
+/** The three retries on the screen say what they ask for again, so they are not three identical buttons. */
+export const PROTEIN_RETRY = { meals: 'Retry meals', today: 'Retry today', days: 'Retry missing days' } as const;

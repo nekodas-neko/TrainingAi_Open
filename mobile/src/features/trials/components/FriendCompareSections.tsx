@@ -11,6 +11,7 @@ import { friendshipWith } from '../../social/data/friend-meals';
 import { oneRmTextIn } from '../../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { InlineRetry } from './InlineRetry';
 import { COMPARE_FAILED, collectionCompare, friendLiftsSpec, liftPairs, type CollectionSide } from '../data/friend-compare';
 import { TOGETHER_WEEKS, friendDays, ownDays, together, togetherFeedSpec } from '../data/together-days';
 import { useTrialGateQuiet } from '../data/useTrials';
@@ -28,12 +29,10 @@ const line = (label: string, names: readonly string[]) =>
     </AppText>
   ) : null;
 
-function CompareFailed() {
+function CompareFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <Card>
-      <AppText variant="caption" tone="muted">
-        {COMPARE_FAILED}
-      </AppText>
+      <InlineRetry message={COMPARE_FAILED} onRetry={onRetry} />
     </Card>
   );
 }
@@ -75,7 +74,7 @@ function CollectionCompare({
   const pins = useTrialResource(trophyPinsSpec, 'on');
   if (!mine.data || !pins.data) {
     return mine.error || pins.error ? (
-      <CompareFailed />
+      <CompareFailed onRetry={() => { mine.refresh(); pins.refresh(); }} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -139,7 +138,7 @@ function LiftCompare({ userId, friendName }: { userId: string; friendName: strin
   if (theirs.notFound) return null;
   if (!mine.data || !theirs.data) {
     return mine.error || theirs.error ? (
-      <CompareFailed />
+      <CompareFailed onRetry={() => { mine.refresh(); theirs.refresh(); }} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -197,7 +196,7 @@ function TogetherDays({ userId, friendName }: { userId: string; friendName: stri
   if (friends.data && !friendshipWith(friends.data.friendships, userId)) return null;
   if (!friends.data || !feed.data || !mine.data) {
     return friends.error || feed.error || mine.error ? (
-      <CompareFailed />
+      <CompareFailed onRetry={() => { friends.refresh(); feed.refresh(); mine.refresh(); }} />
     ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
