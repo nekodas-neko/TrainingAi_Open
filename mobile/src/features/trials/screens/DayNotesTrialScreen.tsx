@@ -38,6 +38,7 @@ import {
   readNotes,
   removeTag,
   saveNotes,
+  entryLimitError,
   setDayEntry,
   setSessionEntry,
   tagComparisons,
@@ -104,6 +105,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [newTag, setNewTag] = useState('');
   const [tagError, setTagError] = useState<string | null>(null);
+  const [entryError, setEntryError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const notes = stored.value;
   const sessions = workouts
@@ -122,6 +124,9 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
   };
   const save = (note: string, tags: string[]) => {
     if (!target) return;
+    const full = entryLimitError(notes, target);
+    setEntryError(full);
+    if (full) return;
     stored.change(target.kind === 'day' ? setDayEntry(notes, target.date, note, tags) : setSessionEntry(notes, target.id, target.date, note, tags));
   };
   const clear = () => save('', []);
@@ -181,6 +186,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
                   onClear={clear}
                 />
               ) : null}
+              {entryError ? <AppText tone="muted" accessibilityRole="alert">{entryError}</AppText> : null}
               <Card>
                 <AppText variant="heading">Your tags</AppText>
                 <AppText variant="caption" tone="muted">{`${notes.tags.length} of ${TAGS_MAX} tags, up to ${TAG_MAX_CHARS} characters each.`}</AppText>

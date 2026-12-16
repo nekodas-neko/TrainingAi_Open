@@ -7,6 +7,7 @@ import { localClockTimeToDate, shiftDateStr } from '@trainingai/shared/date-util
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import {
   ENTRIES_MAX,
+  entryLimitError,
   NOTES_DAYS,
   NOTES_KEY,
   NOTE_MAX_CHARS,
@@ -222,4 +223,24 @@ test('the Trial is in the hub with a sentence', () => {
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-day-notes');
   assert.ok(trial.sentence.endsWith('.'));
+});
+
+test('the 801st day or session is refused on write with a plain message, and a kept one can still change', () => {
+  let state = addTag(emptyNotes(), 'travelling').state;
+  const start = Date.UTC(2020, 0, 1);
+  const dayAt = (i: number) => new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+  for (let i = 0; i < ENTRIES_MAX; i += 1) state = setDayEntry(state, dayAt(i), 'x', ['travelling']);
+  assert.equal(Object.keys(state.days).length, ENTRIES_MAX);
+  assert.match(entryLimitError(state, { kind: 'day', date: dayAt(ENTRIES_MAX) }) ?? '', /800 days/);
+  assert.deepEqual(setDayEntry(state, dayAt(ENTRIES_MAX), 'one more', []), state, 'the 801st day is not saved');
+  assert.equal(entryLimitError(state, { kind: 'day', date: dayAt(3) }), null, 'a day already kept can change');
+  assert.equal(setDayEntry(state, dayAt(3), 'edited', []).days[dayAt(3)].note, 'edited');
+  assert.equal(Object.keys(setDayEntry(state, dayAt(3), '', []).days).length, ENTRIES_MAX - 1, 'and can be cleared');
+  for (let i = 0; i < ENTRIES_MAX; i += 1) state = setSessionEntry(state, `s${i}`, dayAt(0), 'x', []);
+  assert.match(entryLimitError(state, { kind: 'session', id: 'one-more' }) ?? '', /800 sessions/);
+  assert.deepEqual(setSessionEntry(state, 'one-more', dayAt(0), 'x', []), state);
+  assert.equal(entryLimitError(state, { kind: 'session', id: 's5' }), null);
+  // What is saved is what is read back: nothing is dropped from the newest end.
+  const back = parseNotes(JSON.stringify(setDayEntry(state, dayAt(3), 'edited', [])));
+  assert.equal(back.days[dayAt(ENTRIES_MAX - 1)]?.note, 'x');
 });

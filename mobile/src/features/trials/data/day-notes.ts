@@ -133,10 +133,24 @@ function tidyEntry(state: NotesState, note: string, tags: readonly string[]): En
   return { note: note.slice(0, NOTE_MAX_CHARS), tags: [...new Set(listed)] };
 }
 
-/** Sets a day's note and tags; empty clears the day. A date that is not a calendar day changes nothing. */
+/**
+ * Why a new day or session cannot be added: `ENTRIES_MAX` of each kind are kept, and a read drops what is past it, so the
+ * limit is held on write. Changing or clearing one that is already kept is always allowed. Null when there is room.
+ */
+export function entryLimitError(state: NotesState, target: { kind: 'day'; date: string } | { kind: 'session'; id: string }): string | null {
+  const kept = target.kind === 'day' ? state.days : state.sessions;
+  const key = target.kind === 'day' ? (normalizeDateParamIso(target.date) ?? target.date) : target.id;
+  if (key in kept || Object.keys(kept).length < ENTRIES_MAX) return null;
+  return target.kind === 'day'
+    ? `Your notes hold ${ENTRIES_MAX} days. Remove a day’s note to add another.`
+    : `Your notes hold ${ENTRIES_MAX} sessions. Remove a session’s note to add another.`;
+}
+
+/** Sets a day's note and tags; empty clears the day. A date that is not a calendar day, or a new day past the limit, changes nothing. */
 export function setDayEntry(state: NotesState, date: string, note: string, tags: readonly string[]): NotesState {
   const day = normalizeDateParamIso(date);
   if (!day || !DATE.test(day)) return state;
+  if (entryLimitError(state, { kind: 'day', date: day })) return state;
   const days = { ...state.days };
   const entry = tidyEntry(state, note, tags);
   if (isEmpty(entry)) delete days[day];
@@ -148,6 +162,7 @@ export function setDayEntry(state: NotesState, date: string, note: string, tags:
 export function setSessionEntry(state: NotesState, id: string, date: string, note: string, tags: readonly string[]): NotesState {
   const day = normalizeDateParamIso(date);
   if (!id || id.length > 80 || !day) return state;
+  if (entryLimitError(state, { kind: 'session', id })) return state;
   const sessions = { ...state.sessions };
   const entry = tidyEntry(state, note, tags);
   if (isEmpty(entry)) delete sessions[id];
