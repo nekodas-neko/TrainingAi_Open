@@ -5385,17 +5385,22 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
   }
 
-  async listPersonalRecordsDated(userId: string): Promise<{ exerciseId: string | null; exerciseName: string; estimated1rm: number; achievedAt: Date }[]> {
-    return this.db
+  async listPersonalRecordsDated(userId: string): Promise<{ exerciseId: string | null; exerciseName: string; estimated1rm: number; achievedAt: Date; libraryEntryIsCustom: boolean }[]> {
+    const rows = await this.db
       .select({
         exerciseId: s.personalRecords.exerciseId,
         exerciseName: s.personalRecords.exerciseName,
         estimated1rm: s.personalRecords.estimated1rm,
         achievedAt: s.personalRecords.achievedAt,
+        createdBy: s.exerciseLibrary.createdBy,
       })
       .from(s.personalRecords)
+      .leftJoin(s.exerciseLibrary, eq(s.exerciseLibrary.id, s.personalRecords.exerciseId))
       .where(eq(s.personalRecords.userId, userId))
       .orderBy(desc(s.personalRecords.achievedAt), s.personalRecords.exerciseName)
+    // A catalogue row someone added (`created_by` set) is a custom exercise: the flag lets a caller
+    // that shows these records to another person keep its id back.
+    return rows.map(({ createdBy, ...r }) => ({ ...r, libraryEntryIsCustom: createdBy != null }))
   }
 
   async listMaxReps(userId: string): Promise<Map<string, number>> {
