@@ -267,7 +267,7 @@ test('the pieces: counts leave out your own and older events, an event seen twic
     ev('f', 'session', 'z', before1),
     { userId: 'f', occurredAt: after1 },
   ];
-  assert.deepEqual(friendEventCounts(events, STAMP, 'me'), { records: 1, sessions: 0 });
+  assert.deepEqual(friendEventCounts(events, STAMP, 'me'), { records: 1, sessions: 0, capped: false });
   assert.deepEqual(parseStamp('{"at":"not a time"}'), { at: null, seen: null });
   assert.deepEqual(parseStamp('[1]'), { at: null, seen: null });
   assert.deepEqual(parseStamp(JSON.stringify({ at: STAMP, seen: ['pr:a', 3] })), { at: STAMP, seen: ['pr:a'] });
@@ -293,4 +293,33 @@ test('the hub lists it with a sentence and forgets its saved views when it is sw
   const views = TRIAL_VIEWS['since-you-looked']();
   assert.ok(views.some((v) => v.path === '/api/friends/reactions/unseen' && v.queryMatches?.({}) === true));
   assert.ok(views.some((v) => v.path === '/api/friends/challenges'));
+});
+
+// The feed holds only its 50 newest events, so a count that reaches the feed's size can be an undercount.
+const run = (n: number, kind: 'pr' | 'session', time: string) => Array.from({ length: n }, (_, i) => ev('friend-1', kind, `${kind}-${i}`, time));
+
+test('at the feed’s cap of 50 new events the line says "at least", never an exact number', async () => {
+  withReads([...run(30, 'pr', after1), ...run(20, 'session', after1)]);
+  await render();
+  assert.match(text(), /at least 30 new records and 20 sessions from friends/);
+  assert.deepEqual(
+    buttons().map((b) => b.textContent),
+    ['at least 30 new records', 'at least 20 sessions'],
+  );
+  assert.match(buttons()[0].getAttribute('aria-label')!, /^at least 30 new records from friends\./);
+});
+
+test('one under the cap is exact, and a full feed whose oldest event was already seen is exact too', async () => {
+  withReads([...run(30, 'pr', after1), ...run(19, 'session', after1)]);
+  await render();
+  assert.doesNotMatch(text(), /at least \d/);
+  assert.match(text(), /30 new records and 19 sessions from friends/);
+  await dom.act(async () => dom.root.render(null));
+  reset();
+  control.stored.value = { at: STAMP, seen: ['pr:pr-0'] };
+  control.reads['/api/friends/reactions'] = { data: { reactions: [], asOf: SERVER_ASOF } };
+  withReads([ev('friend-1', 'pr', 'pr-0', before1), ...run(49, 'session', after1)]);
+  await render();
+  assert.doesNotMatch(text(), /at least \d/);
+  assert.match(text(), /49 sessions from friends/);
 });

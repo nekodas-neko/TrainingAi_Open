@@ -50,7 +50,7 @@ export function sinceInstant(stamp: SinceStamp, timezone: string | null | undefi
 
 export type FeedEvent = { userId: string; occurredAt: string; eventKind?: 'pr' | 'session'; eventId?: string };
 
-export type SinceCounts = { records: number; sessions: number; cheers: number; invites: number };
+export type SinceCounts = { records: number; sessions: number; cheers: number; invites: number; capped?: boolean };
 
 const eventKey = (event: FeedEvent) => `${event.eventKind}:${event.eventId}`;
 
@@ -62,6 +62,7 @@ export const seenKeys = (events: readonly FeedEvent[]): string[] =>
  * The friends' new records and finished sessions. An event is new when its id is not in the seen set; with no
  * seen set (a first visit), or an event an older server sent without an id, it is new when its time is after
  * `since`. The person's own are left out; an event seen twice counts once. Events with no kind are not counted.
+ * `capped`: the feed was full and its oldest event is still new, so older new ones may have fallen off it.
  */
 export function friendEventCounts(
   events: readonly FeedEvent[],
@@ -91,7 +92,10 @@ export function friendEventCounts(
     if (event.eventKind === 'pr') records += 1;
     else sessions += 1;
   }
-  return { records, sessions };
+  const times = events.map((e) => Date.parse(e.occurredAt)).filter((t) => !Number.isNaN(t));
+  const oldest = times.length > 0 ? events.find((e) => Date.parse(e.occurredAt) === Math.min(...times)) : undefined;
+  const capped = events.length >= FEED_CAP && !!oldest && isNew(oldest);
+  return { records, sessions, capped };
 }
 
 /** Invites still waiting for an answer. */
@@ -118,7 +122,7 @@ export function sinceParts(counts: SinceCounts) {
   if (counts.records > 0) friends.push(plural(counts.records, 'new record', 'new records'));
   if (counts.sessions > 0) friends.push(plural(counts.sessions, 'session', 'sessions'));
   return {
-    friends: friends.length > 0 ? `${friends.join(' and ')} from friends` : null,
+    friends: friends.length > 0 ? `${counts.capped ? 'at least ' : ''}${friends.join(' and ')} from friends` : null,
     cheers: counts.cheers > 0 ? `${plural(counts.cheers, 'cheer', 'cheers')} on you` : null,
     invites: inviteWord(counts.invites),
   };
@@ -137,12 +141,13 @@ export type SinceItem = { key: 'records' | 'sessions' | 'cheers' | 'invites'; te
 /** One tappable item for each count above zero. Each says where it opens, for TalkBack. */
 export function sinceItems(counts: SinceCounts): SinceItem[] {
   const items: SinceItem[] = [];
+  const atLeast = counts.capped ? 'at least ' : '';
   if (counts.records > 0) {
-    const text = `${plural(counts.records, 'new record', 'new records')}`;
+    const text = `${atLeast}${plural(counts.records, 'new record', 'new records')}`;
     items.push({ key: 'records', text, spoken: `${text} from friends. Opens Friends.`, opens: 'friends' });
   }
   if (counts.sessions > 0) {
-    const text = `${plural(counts.sessions, 'session', 'sessions')}`;
+    const text = `${atLeast}${plural(counts.sessions, 'session', 'sessions')}`;
     items.push({ key: 'sessions', text, spoken: `${text} from friends. Opens Friends.`, opens: 'friends' });
   }
   if (counts.cheers > 0) {
@@ -157,4 +162,4 @@ export function sinceItems(counts: SinceCounts): SinceItem[] {
 }
 
 export const SINCE_NOTE =
-  'Counts only. It names no one, sends nothing, and keeps what you last saw on this phone alone. Friends’ activity is counted from the events you have not seen; a server that sends no event ids is counted by time instead. Tap a count to open its list.';
+  'Counts only. It names no one, sends nothing, and keeps what you last saw on this phone alone. Friends’ activity is counted from the events you have not seen; a server that sends no event ids is counted by time instead. It reads the 50 newest events, so a busy week reads “at least”. Tap a count to open its list.';
