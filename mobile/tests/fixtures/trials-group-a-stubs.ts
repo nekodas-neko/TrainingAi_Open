@@ -27,3 +27,7 @@ export const InlineRetry = ({ message, onRetry, label = 'Retry', what }: { messa
 export const SpokenRow = ({ label, text }: { label: string; text: string }) => h('div', { 'aria-label': `${label}: ${text}` }, h('p', null, label), h('p', null, text));
 // The programs list's read, by path: the real module reaches the native device.
 export const programSpec = { path: '/api/workout-templates' };
+// The friends list and meal-sharing reads, by path: the real modules reach the native device.
+export const friendsSpec = { path: '/api/friends' };
+export const mealSharingSpec = { path: '/api/user/preferences' };
+export const isSharing = (data: { shareMealLibrary?: unknown } | null | undefined) => data?.shareMealLibrary === true;

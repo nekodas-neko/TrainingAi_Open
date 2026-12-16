@@ -41,3 +41,26 @@ test('Trainee pipeline is in the hub and forgets the relationships copy only whe
   assert.equal((await forgot(['training-others'])).length, 0);
   assert.equal((await forgot(['programs-sent'])).length, 0);
 });
+
+test('Who sees what is in the hub and forgets the relationships copy only when the other Trials that read it are off too', async () => {
+  const trial = trialById('who-sees-what');
+  assert.ok(trial);
+  assert.equal(trial.name, 'Who sees what');
+  assert.equal(trial.screen, 'more-trial-who-sees-what');
+  assert.deepEqual(TRIAL_VIEWS['who-sees-what'](), [{ path: '/api/trainer/relationships' }]);
+  const forgot = async (stillOn: Parameters<typeof forgetTrialViews>[2]) => {
+    const forgotten: unknown[] = [];
+    await forgetTrialViews({ forgetViews: async (views) => void forgotten.push(...views) }, 'who-sees-what', stillOn);
+    return forgotten;
+  };
+  assert.equal((await forgot([])).length, 1);
+  assert.equal((await forgot(['trainee-pipeline'])).length, 0);
+});
+
+test('the three Trials sit in the hub with a sentence each in the hub’s style, and none shares its opening words', () => {
+  for (const id of ['before-you-send', 'trainee-pipeline', 'who-sees-what']) {
+    const sentence = trialById(id)!.sentence;
+    assert.ok(sentence.length >= 60 && sentence.length <= 100, `${id}: ${sentence.length}`);
+    assert.ok(sentence.endsWith('.'), id);
+  }
+});

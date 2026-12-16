@@ -73,6 +73,7 @@ import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTr
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
+import { WhoSeesWhatTrialScreen } from '../features/trials/screens/WhoSeesWhatTrialScreen';
 import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
@@ -517,6 +518,16 @@ function AppShell() {
         return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-pipeline':
         return <TraineePipelineTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-who-sees-what':
+        return (
+          <WhoSeesWhatTrialScreen
+            key={accountKey}
+            onBack={back}
+            openFriends={navigation.openMore}
+            openNutrition={() => navigation.openNutrition()}
+            openTraining={() => open({ screen: 'more-trial-trainer' })}
+          />
+        );
       case 'more-trial-program-follow':
         return <ProgramFollowTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':
