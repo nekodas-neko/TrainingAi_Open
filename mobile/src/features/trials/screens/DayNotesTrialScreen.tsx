@@ -161,7 +161,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
       title="Notes and tags on days"
       subtitle="Trial · kept on this phone"
       onBack={onBack}
-      actions={gate === 'on' ? <StatusIndicator label="Notes and tags" busy={readsBusy} error={comparisons ? (lifts.error ?? sleep.error) : null} onRetry={refresh} /> : undefined}
+      actions={gate === 'on' ? <StatusIndicator label="Notes and tags on days" busy={readsBusy} error={comparisons ? (lifts.error ?? sleep.error) : null} onRetry={refresh} /> : undefined}
     >
       <TabPanel refreshing={lifts.refreshing || sleep.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">

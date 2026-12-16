@@ -101,7 +101,7 @@ export function ChecklistTrialScreen({ onBack }: { onBack: () => void }) {
     stored.change(result.state);
   };
   return (
-    <PageLayout title="Pre-session checklist" subtitle="Trial · tonight" onBack={onBack}>
+    <PageLayout title="Pre-session checklist" subtitle="Trial · today" onBack={onBack}>
       <TabPanel refreshing={lifts.refreshing || sleep.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
@@ -114,9 +114,9 @@ export function ChecklistTrialScreen({ onBack }: { onBack: () => void }) {
             </Card>
           ) : (
             <>
-              <Card accessible accessibilityLabel={readsBusy ? 'Reading tonight’s facts' : facts.label}>
+              <Card accessible accessibilityLabel={readsBusy ? 'Reading the next session’s facts' : facts.label}>
                 <Stack gap="xs">
-                  <AppText variant="heading">Tonight</AppText>
+                  <AppText variant="heading">Next session</AppText>
                   {readsBusy ? (
                     <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
                   ) : (

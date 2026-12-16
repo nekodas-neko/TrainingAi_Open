@@ -110,7 +110,7 @@ const DEFS: readonly Def[] = [
     basis: 'lifting days with a heart rate on a set',
     needs: [
       { trial: 'Readiness and lifts', floor: MIN_GROUP_N, rule: eachGroup(MIN_GROUP_N) },
-      { trial: 'Best time to train', floor: MIN_GROUP_N, rule: eachGroup(MIN_GROUP_N) },
+      { trial: 'Training time and strength', floor: MIN_GROUP_N, rule: eachGroup(MIN_GROUP_N) },
     ],
   },
 ];

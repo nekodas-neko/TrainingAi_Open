@@ -78,7 +78,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Plate loader"
-      subtitle="Trial"
+      subtitle="Trial · calculator"
       onBack={onBack}
       actions={
         gate === 'on' ? (

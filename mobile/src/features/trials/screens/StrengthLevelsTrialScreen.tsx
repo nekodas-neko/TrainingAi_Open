@@ -143,7 +143,7 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
                       <AppText variant="label">{levelText(row.result)}</AppText>
                     </Stack>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                      {oneRmTextIn(row.oneRmKg, 'weighted', unit)} est. 1RM · {ratioText(row.result.ratio)}
+                      {oneRmTextIn(row.oneRmKg, 'weighted', unit)} estimated one-rep max · {ratioText(row.result.ratio)}
                     </AppText>
                     <ProgressBar value={next ? next.progress : 1} />
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>

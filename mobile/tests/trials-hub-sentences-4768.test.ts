@@ -11,7 +11,9 @@ test('every sentence is one plain sentence of about 90 characters', () => {
 });
 
 test('no two sentences are alike: none shares its first three words, and the old templates are gone', () => {
-  const openings = TRIALS.map((trial) => trial.sentence.split(' ').slice(0, 3).join(' ').toLowerCase());
+  // The three friend-profile Trials share one opening on purpose (#4825): "On a friend’s profile: {what}."
+  const body = (sentence: string) => sentence.replace(/^On a friend’s profile: /, '');
+  const openings = TRIALS.map((trial) => body(trial.sentence).split(' ').slice(0, 3).join(' ').toLowerCase());
   assert.equal(new Set(openings).size, TRIALS.length, openings.join(' | '));
   for (const trial of TRIALS) {
     assert.doesNotMatch(trial.sentence, /^Opens a list of friends/);

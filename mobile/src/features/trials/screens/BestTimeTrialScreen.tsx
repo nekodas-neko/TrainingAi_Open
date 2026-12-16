@@ -25,12 +25,12 @@ export function BestTimeTrialScreen({ onBack }: { onBack: () => void }) {
   const shown = trialView({ gate, hasData: !!result, loading: read.loading, empty: false });
   return (
     <PageLayout
-      title="Best time to train"
+      title="Training time and strength"
       subtitle="Trial · last 180 days"
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Best time to train" busy={read.loading} error={result ? read.error : null} onRetry={read.refresh} />
+          <StatusIndicator label="Training time and strength" busy={read.loading} error={result ? read.error : null} onRetry={read.refresh} />
         ) : undefined
       }
     >

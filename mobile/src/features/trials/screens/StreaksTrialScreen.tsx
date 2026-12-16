@@ -62,13 +62,13 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
   const refreshing = body.refreshing || sleep.refreshing || targets.refreshing || goals.refreshing || food.refreshing || activity.refreshing;
   return (
     <PageLayout
-      title="Streaks"
+      title="Streaks beyond lifting"
       subtitle="Trial · calendar days"
       onBack={onBack}
       actions={
         gate === 'on' ? (
           <StatusIndicator
-            label="Streaks"
+            label="Streaks beyond lifting"
             busy={body.loading || sleep.loading || targets.loading || goals.loading || food.loading || activity.loading}
             error={ready ? (body.error ?? sleep.error ?? targets.error ?? goals.error ?? food.error ?? activity.error) : null}
             onRetry={refresh}

@@ -129,7 +129,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Warm-up ladder"
-      subtitle="Trial"
+      subtitle="Trial · calculator"
       onBack={onBack}
       actions={
         gate === 'on' ? (

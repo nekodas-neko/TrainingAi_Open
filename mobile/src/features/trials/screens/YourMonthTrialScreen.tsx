@@ -77,7 +77,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Your month"
-      subtitle="Trial"
+      subtitle="Trial · this month and last"
       onBack={onBack}
       actions={
         gate === 'on' ? (

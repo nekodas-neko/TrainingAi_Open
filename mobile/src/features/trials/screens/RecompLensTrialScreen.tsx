@@ -26,12 +26,12 @@ export function RecompLensTrialScreen({ onBack }: { onBack: () => void }) {
   const shown = trialView({ gate, hasData: !!windows, loading: state.loading, empty: none });
   return (
     <PageLayout
-      title="Recomp lens"
+      title="Body change lens"
       subtitle="Trial · 8 and 12 weeks"
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Recomp lens" busy={state.loading} error={state.data ? state.error : null} onRetry={state.refresh} />
+          <StatusIndicator label="Body change lens" busy={state.loading} error={state.data ? state.error : null} onRetry={state.refresh} />
         ) : undefined
       }
     >

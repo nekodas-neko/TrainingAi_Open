@@ -161,13 +161,13 @@ export function checklistFacts(input: {
 }): ChecklistFacts {
   const { session, lifts, food, sleep, now } = input;
   let sessionLine: string;
-  if (!session) sessionLine = 'Tonight: no session planned.';
-  else if (!lifts) sessionLine = `Tonight: ${session.name}. Its usual length could not be read.`;
+  if (!session) sessionLine = 'Next session: none planned.';
+  else if (!lifts) sessionLine = `Next session: ${session.name}. Its usual length could not be read.`;
   else {
     const length = sessionLength(lifts, session.id);
     sessionLine = length.enough
-      ? `Tonight: ${session.name}, usually ${Math.round(length.medianMin!)} min.`
-      : `Tonight: ${session.name}. Usual length not known yet: ${length.count} of at least ${MIN_LENGTH_SESSIONS} sessions.`;
+      ? `Next session: ${session.name}, usually ${Math.round(length.medianMin!)} min.`
+      : `Next session: ${session.name}. Usual length not known yet: ${length.count} of at least ${MIN_LENGTH_SESSIONS} sessions.`;
   }
   const foodLine =
     food.kind === 'at'

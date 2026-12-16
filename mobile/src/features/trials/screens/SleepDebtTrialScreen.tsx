@@ -155,7 +155,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                 </Card>
               ))}
               <Card>
-                <SwitchRow label="Pause the ledger (illness or travel)" value={paused} onValueChange={need.setPaused} />
+                <SwitchRow label="Pause counting (illness or travel)" value={paused} onValueChange={need.setPaused} />
                 <AppText variant="caption" tone="muted">
                   {paused ? 'Nights since you paused are left out.' : 'While paused, new nights are left out.'}
                 </AppText>
@@ -177,7 +177,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
               </Card>
               {deleteNeed}
               <AppText variant="caption" tone="muted">
-                A short night adds the gap to your own target and a long night pays it back, never below zero. Nights only, with naps left out; a night marked partial is left out too. A comparison, not a score. Nothing in the app reads it.
+                A short night adds to your debt against your own target and a long night pays it back, never below zero. Nights only, with naps left out; a night marked partial is left out too. A comparison, not a score. Nothing in the app reads it.
               </AppText>
             </>
           )}

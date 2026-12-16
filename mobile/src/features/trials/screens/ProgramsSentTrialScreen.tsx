@@ -87,7 +87,7 @@ export function ProgramsSentTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Programs sent" busy={relationships.loading} error={relationships.data ? relationships.error : null} onRetry={relationships.refresh} />
+          <StatusIndicator label="Programs I have sent" busy={relationships.loading} error={relationships.data ? relationships.error : null} onRetry={relationships.refresh} />
         ) : undefined
       }
     >
