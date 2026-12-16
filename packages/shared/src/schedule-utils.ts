@@ -5,7 +5,13 @@ import type { Program, Schedule } from '@trainingai/shared/types/program'
  * weeklyTarget) — must stay in sync so the Goals card agrees with the home screen.
  */
 export function getScheduledSessionsPerWeek(program: Program): number {
-  const schedule = program.schedule
+  return getScheduledSessionsPerWeekFor(program.schedule)
+}
+
+/** The same cadence, taking the schedule directly (Program follow-through has the schedule, not a whole `Program`). */
+export function getScheduledSessionsPerWeekFor(
+  schedule: { type: Schedule['type']; restAfterN?: number | null; days?: readonly unknown[] | null } | null | undefined,
+): number {
   if (!schedule) return 3
   if (schedule.type === 'weekly') return schedule.days?.length ?? 3
   if (schedule.type === 'rotation' && schedule.restAfterN) {

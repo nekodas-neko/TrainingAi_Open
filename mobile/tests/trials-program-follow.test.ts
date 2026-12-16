@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FOLLOW_NOTE, followRows, sentWhen } from '../src/features/trials/data/programme-follow.ts';
+import { FOLLOW_NOTE, followRows, followWeeks, programSessionsSpec, scheduledInWeek, sentWhen } from '../src/features/trials/data/programme-follow.ts';
 import type { ReceivedAssignment } from '../src/features/trials/data/trainer-models.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
@@ -61,9 +61,80 @@ test('the day it was sent is the local day, so a late-evening send near midnight
   assert.equal(followRows([assignment(1, { assignedAt: '2026-12-14T16:30:00.000Z' })], [], 'me', TZ, TODAY)[0].line, 'Sent today, not active.');
 });
 
-test('the note says sessions are not counted, so a missing count is never read as none done', () => {
-  assert.match(FOLLOW_NOTE, /not counted yet/);
+test('the note says how sessions are counted and no longer says they are not', () => {
+  assert.doesNotMatch(FOLLOW_NOTE, /not counted yet/);
+  assert.match(FOLLOW_NOTE, /own schedule/);
   assert.match(FOLLOW_NOTE, /Only you see this/);
+});
+
+// 2026-12-15 is a Tuesday; its week starts Monday 14 Dec. Weeks before: 7 Dec, 30 Nov.
+const weekly = { type: 'weekly' as const, days: [{ dayOfWeek: 0 }, { dayOfWeek: 2 }, { dayOfWeek: 4 }] };
+const done = (date: string, programId = 'p1') => ({ date, programId, programSessionId: `s-${date}` });
+const activeProgram = (over: Record<string, unknown> = {}) => [{ id: 'p1', userId: 'me', isActive: true, schedule: weekly, startedAt: '2026-11-30', ...over }];
+
+test('weeks since it was made active, each against the schedule, with a total over the weeks that are over', () => {
+  const sessions = [done('2026-11-30'), done('2026-12-02'), done('2026-12-07'), done('2026-12-08'), done('2026-12-10'), done('2026-12-14')];
+  const [row] = followRows([assignment(1, { assignedAt: '2026-11-28T02:00:00.000Z' })], activeProgram(), 'me', TZ, TODAY, undefined, sessions);
+  assert.equal(row.summary, '5 of 6 scheduled sessions done');
+  assert.deepEqual(row.weeks.map((w) => w.text), ['Week of 30 Nov: 2 of 3', 'Week of 7 Dec: 3 of 3', 'Week of 14 Dec: 1 of 3 so far']);
+  assert.equal(row.weeks[2].current, true);
+  assert.match(row.spoken, /5 of 6 scheduled sessions done\./);
+});
+
+test('the first week counts only the days from the day it was made active', () => {
+  assert.equal(scheduledInWeek(weekly, 0), 3);
+  assert.equal(scheduledInWeek(weekly, 1), 2, 'Tue to Sun holds Wed and Fri of Mon/Wed/Fri');
+  assert.equal(scheduledInWeek(weekly, 5), 0);
+  assert.equal(scheduledInWeek({ type: 'rotation', restAfterN: 3 }, 0), 5);
+  assert.equal(scheduledInWeek({ type: 'rotation', restAfterN: 3 }, 4), 3);
+  const w = followWeeks([done('2026-12-10')], new Set(['p1']), weekly, '2026-12-09', TODAY);
+  assert.deepEqual(w.weeks.map((x) => [x.done, x.scheduled]), [[1, 2], [0, 3]]);
+});
+
+test('only this program’s sessions count, and only since it was active', () => {
+  const sessions = [done('2026-12-08', 'p2'), done('2026-12-09', 'p1'), done('2026-11-20', 'p1'), done('2026-12-16', 'p1')];
+  const w = followWeeks(sessions, new Set(['p1']), weekly, '2026-12-07', TODAY);
+  assert.equal(w.done, 1, 'another program’s session, one before it was active and one after today are left out');
+});
+
+test('a program never made active shows arrival only, whatever sessions exist', () => {
+  const [row] = followRows([assignment(1)], [{ id: 'p1', userId: 'me', isActive: false, schedule: weekly }], 'me', TZ, TODAY, undefined, [done('2026-12-14')]);
+  assert.equal(row.summary, null);
+  assert.deepEqual(row.weeks, []);
+  assert.equal(row.line, 'Sent 3 days ago, not active.');
+});
+
+test('no sessions read yet, or no copy on the phone, shows arrival and active only', () => {
+  const [unread] = followRows([assignment(1, { isActive: true })], activeProgram(), 'me', TZ, TODAY);
+  assert.equal(unread.summary, null);
+  assert.deepEqual(unread.weeks, []);
+  const [nocopy] = followRows([assignment(1, { isActive: true })], [], 'me', TZ, TODAY, undefined, [done('2026-12-14')]);
+  assert.deepEqual(nocopy.weeks, []);
+});
+
+test('a program with no schedule lists the sessions per week without a target', () => {
+  const [row] = followRows([assignment(1, { assignedAt: '2026-12-08T02:00:00.000Z' })], activeProgram({ schedule: null, startedAt: null }), 'me', TZ, TODAY, undefined, [done('2026-12-09'), done('2026-12-10')]);
+  assert.equal(row.summary, null);
+  assert.deepEqual(row.weeks.map((w) => w.text), ['Week of 7 Dec: 2 sessions', 'Week of 14 Dec: 0 sessions so far']);
+});
+
+test('the phone’s own program id is matched when it names the program differently', () => {
+  const resolve = (id: string) => (id === 'p1' ? 'local-1' : id);
+  const [row] = followRows([assignment(1, { assignedAt: '2026-12-08T02:00:00.000Z', isActive: true })], activeProgram({ id: 'local-1', startedAt: null }), 'me', TZ, TODAY, resolve, [done('2026-12-09', 'local-1')]);
+  assert.equal(row.weeks[0].done, 1);
+});
+
+test('a start earlier than the 120 days read is counted from the start of what was read', () => {
+  const [row] = followRows([assignment(1, { assignedAt: '2026-01-02T02:00:00.000Z', isActive: true })], activeProgram({ startedAt: null }), 'me', TZ, TODAY, undefined, []);
+  assert.equal(row.weeks[0].weekStart, '2026-08-17');
+});
+
+test('the read is your own finished sessions, held in memory only', () => {
+  assert.equal(programSessionsSpec.path, '/api/trials/program-sessions');
+  assert.deepEqual(programSessionsSpec.query, { days: '120' });
+  assert.equal(programSessionsSpec.cache(), false);
+  assert.ok(programSessionsSpec.schema.safeParse({ sessions: [{ date: '2026-12-14', programId: 'p1', programSessionId: 's1' }] }).success);
+  assert.ok(!programSessionsSpec.schema.safeParse({ sessions: [{ date: '2026-12-14' }] }).success);
 });
 
 const dir = join(import.meta.dirname, '../src/features/trials');
@@ -80,6 +151,7 @@ test('it is a Trial in the hub, reads only your own lists, forgets its view when
   assert.deepEqual(forgotten, [{ path: 'untouched' }], 'the received list is shared with Training others, which stays on, so nothing is forgotten');
   const screen = read('screens/ProgramFollowTrialScreen.tsx');
   assert.match(screen, /useTrialResource\(assignedToMeSpec, gate\)/);
+  assert.match(screen, /useTrialResource\(programSessionsSpec, gate\)/);
   assert.doesNotMatch(screen + read('data/programme-follow.ts'), /relationshipsSpec|traineeId|asTrainer|\/api\/trainer\/trainees|\.write\(|\.post\(|\bfetch\(/, 'no trainer-side read or send');
   assert.match(read('../../app/App.tsx'), /case 'more-trial-program-follow':/);
 });
