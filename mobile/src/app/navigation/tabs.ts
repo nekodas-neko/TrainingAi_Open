@@ -71,6 +71,7 @@ export type MoreDetail =
   | 'more-trial-session-length'
   | 'more-trial-checklist'
   | 'more-trial-pace-planner'
+  | 'more-trial-bedtime'
   | 'more-trial-best-efforts'
   | 'more-trial-recomp-lens'
   | 'more-trial-together-days'

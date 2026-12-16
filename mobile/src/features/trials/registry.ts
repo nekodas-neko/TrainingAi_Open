@@ -359,6 +359,12 @@ export const TRIALS = [
     sentence: 'From a distance and a goal time, pace or speed, the other two, with splits and a slower start.',
     screen: 'more-trial-pace-planner',
   },
+  {
+    id: 'bedtime-plan',
+    name: 'Bedtime for tomorrow',
+    sentence: 'Counts tomorrow’s wake time back over your own usual sleep hours and time to fall asleep.',
+    screen: 'more-trial-bedtime',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
