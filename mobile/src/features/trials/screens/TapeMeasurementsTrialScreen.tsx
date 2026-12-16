@@ -78,7 +78,7 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
               const count = `${chart.readings === 1 ? `1 reading · ${chart.latestDate}` : `${chart.readings} readings · latest ${chart.latestDate}`}${chart.change ? ` · ${chart.change}` : ''}`;
               return (
               <Card key={chart.key}>
-                <Stack gap="xs" accessible accessibilityLabel={spokenCard(`${chart.label}: ${chart.latest}`, count)}>
+                <Stack gap="md" accessible accessibilityLabel={spokenCard(`${chart.label}: ${chart.latest}`, count)}>
                   <Stack direction="row" justify="space-between" align="center">
                     <AppText variant="heading">{chart.label}</AppText>
                     <AppText variant="label">{chart.latest}</AppText>

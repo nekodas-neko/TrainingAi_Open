@@ -144,7 +144,7 @@ export function teamSpoken(metric: ChallengeMetric, week: TeamWeek, finished: bo
   return `Team week, ${plural(week.memberCount, 'person', 'people')}. ${teamProgressText(metric, week.total, week.target)}. ${state}`;
 }
 
-/** `Sat, 12 Dec – Fri, 18 Dec`-style, from `formatDateDisplay`,, without a year, from the two local dates the server gave. */
+/** `Sat, 12 Dec – Fri, 18 Dec`-style, from `formatDateDisplay`, without a year, from the two local dates the server gave. */
 export function windowText(startsOn: string, endsOn: string): string {
   return `${formatDateDisplay(startsOn, 'weekday-date')} – ${formatDateDisplay(endsOn, 'weekday-date')}`;
 }

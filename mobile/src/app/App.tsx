@@ -29,6 +29,7 @@ import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
 import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
+import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
@@ -115,6 +116,9 @@ import { FriendsMilestonesTrialScreen } from '../features/trials/screens/Friends
 import { ProgramFollowTrialScreen } from '../features/trials/screens/ProgramFollowTrialScreen';
 import { ChallengeSizerTrialScreen } from '../features/trials/screens/ChallengeSizerTrialScreen';
 import { ProgramsSentTrialScreen } from '../features/trials/screens/ProgramsSentTrialScreen';
+import { PreSessionFoodsTrialScreen } from '../features/trials/screens/PreSessionFoodsTrialScreen';
+import { ProgramSheetTrialScreen } from '../features/trials/screens/ProgramSheetTrialScreen';
+import { WhatsNewTrialScreen } from '../features/trials/screens/WhatsNewTrialScreen';
 import { FriendsTonightLiftsTrialScreen } from '../features/trials/screens/FriendsTonightLiftsTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
@@ -515,6 +519,12 @@ function AppShell() {
         return <ChallengeSizerTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-programs-sent':
         return <ProgramsSentTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-pre-session-foods':
+        return <PreSessionFoodsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-program-sheet':
+        return <ProgramSheetTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-whats-new':
+        return <WhatsNewTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-friends-tonight-lifts':
         return <FriendsTonightLiftsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-you-send':
@@ -828,7 +838,11 @@ function AppShell() {
           <RetainedView key={`${entry.key}:${accountKey}`} active={entry === current}>
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
               {/* The hub is returned to if it is already on the stack, not opened twice. */}
-              <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>{screenFor(entry)}</OpenTrialsProvider>
+              <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>
+                <TrialSwitchGuard screen={entry.screen} onBack={back}>
+                  {screenFor(entry)}
+                </TrialSwitchGuard>
+              </OpenTrialsProvider>
             </OpenAccountProvider>
           </RetainedView>
         ),

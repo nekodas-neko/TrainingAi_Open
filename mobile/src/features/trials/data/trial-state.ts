@@ -1,3 +1,4 @@
+import { readStored } from './damaged.ts';
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -61,7 +62,7 @@ export function parseTrialState(raw: string | null): TrialState {
  * off would store that over the real ones, so `updateTrial` stops here when the read fails.
  */
 export async function readTrialState(storage: ScopedStorage): Promise<TrialState> {
-  return parseTrialState(await storage.get(TRIALS_KEY));
+  return readStored(storage, TRIALS_KEY, parseTrialState, undefined, (v) => JSON.stringify(v));
 }
 
 /** `readTrialState`, with a failure as null instead of a throw. */
@@ -157,11 +158,14 @@ export function subscribeTrialState(accountKey: string | null, listener: (state:
 /** Forgets everything held; also cleared with the account's scope (#4803). */
 export const clearHeldTrialState = registerAccountCache(() => held.clear());
 
-export type TrialGate = 'loading' | 'on' | 'off';
+export type TrialGate = 'loading' | 'on' | 'off' | 'failed';
 
-/** Whether a trial may show and read anything: only a trial read back as on. */
-export function trialGate(state: TrialState | null, id: TrialId): TrialGate {
-  if (!state) return 'loading';
+/**
+ * Whether a trial may show and read anything: only a trial read back as on. With nothing held and the read
+ * of the switches failed, the gate is `failed`, not `loading`: a first visit never waits on a read that is over (#4827).
+ */
+export function trialGate(state: TrialState | null, id: TrialId, readFailed = false): TrialGate {
+  if (!state) return readFailed ? 'failed' : 'loading';
   return state[id].on ? 'on' : 'off';
 }
 
@@ -192,6 +196,7 @@ export function trialView(input: {
   empty: boolean;
 }): TrialView {
   if (input.gate === 'off') return 'off';
+  if (input.gate === 'failed' && !input.hasData) return 'failed';
   if (input.gate === 'loading' && !input.hasData) return 'loading';
   if (!input.hasData) return input.loading ? 'loading' : 'failed';
   return input.empty ? 'empty' : 'ready';

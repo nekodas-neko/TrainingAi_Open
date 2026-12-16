@@ -3,6 +3,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
+import { startAgain } from './damaged';
 import { loadStored, mayWriteStored } from './stored-read';
 import { registerAccountCache } from '../../../core/account-caches';
 
@@ -36,15 +37,19 @@ export function useTrialStored<T>(
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refused, setRefused] = useState(false);
+  // The read failed because the value is damaged, not because storage could not answer (#4828).
+  const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
       void loadStored(scoped, read).then((result) => {
         if (!live) return;
         if (!result.ok) {
+          setDamaged(result.damaged);
           setReadFailed(heldStoredKey(accountKey ?? '', storageKey));
           return;
         }
+        setDamaged(false);
         setReadFailed(null);
         if (accountKey) held.set(heldStoredKey(accountKey, storageKey), result.value);
         setState({ key: accountKey, value: result.value });
@@ -78,5 +83,9 @@ export function useTrialStored<T>(
   );
   const failed = !current && readFailed === heldStoredKey(accountKey ?? '', storageKey);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { loaded: !!current, failed, retry, refused, value: current ?? empty(), saveFailed, change };
+  // The person's choice to start again after a damaged value: removes this key only, then reads it again.
+  const startOver = useCallback(() => {
+    if (scoped) void startAgain(scoped, storageKey).then(retry, () => undefined);
+  }, [scoped, storageKey, retry]);
+  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, value: current ?? empty(), saveFailed, change };
 }

@@ -70,7 +70,7 @@ test('a short history: the usual length says how many sessions it has, and a lif
     ticked: 0,
     total: 0,
   });
-  assert.equal(facts.session, 'Next session: Upper B. Usual length not known yet: 2 of at least 3 sessions.');
+  assert.equal(facts.session, 'Next session: Upper B. Not enough sessions yet: 2 of at least 3 for its usual length.');
   assert.equal(facts.food, 'No food logged today or yesterday.');
   assert.equal(facts.sleep, 'Last night’s sleep is not fully recorded.');
   assert.equal(facts.topSet, 'No earlier set logged for Back Squat.');

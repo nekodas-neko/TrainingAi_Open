@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import { notEnough, notEnoughInline } from './not-enough';
@@ -89,7 +90,7 @@ export function parseNotes(raw: string | null): NotesState {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readNotes(storage: ScopedStorage): Promise<NotesState> {
-  return parseNotes(await storage.get(NOTES_KEY));
+  return readStored(storage, NOTES_KEY, parseNotes, undefined, (v) => JSON.stringify(v));
 }
 
 /** Saves the notes; an empty set removes the key, which is what "Delete my notes" does. Only this key is touched. */

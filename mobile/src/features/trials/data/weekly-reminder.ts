@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 
@@ -38,7 +39,7 @@ export function parseWeeklyReminder(raw: string | null): WeeklyReminder | null {
  * cancel a notification that should stay.
  */
 export async function readWeeklyReminder(storage: ScopedStorage): Promise<WeeklyReminder | null> {
-  return parseWeeklyReminder(await storage.get(WEEKLY_REMINDER_KEY));
+  return readStored(storage, WEEKLY_REMINDER_KEY, parseWeeklyReminder, undefined, (v) => JSON.stringify(v));
 }
 
 /** The reminder as a value the stored-value hook can hold: `null` alone would read as "not loaded yet". */

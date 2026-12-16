@@ -390,6 +390,24 @@ export const TRIALS = [
     screen: 'more-trial-programs-sent',
   },
   {
+    id: 'pre-session-foods',
+    name: 'What I ate before my sessions',
+    sentence: 'The foods you logged 1 to 4 hours before your last workouts of the next session, most often first.',
+    screen: 'more-trial-pre-session-foods',
+  },
+  {
+    id: 'program-sheet',
+    name: 'Program sheet',
+    sentence: 'Pick one of your programs for a plain-text sheet to share: sessions, exercises and weekdays.',
+    screen: 'more-trial-program-sheet',
+  },
+  {
+    id: 'whats-new',
+    name: 'What’s new in the program I was sent',
+    sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
+    screen: 'more-trial-whats-new',
+  },
+  {
     id: 'friends-tonight-lifts',
     name: 'Friends’ numbers for tonight’s lifts',
     sentence: 'On your next planned session, your estimated one-rep max beside each friend’s on the same lift.',
@@ -421,6 +439,11 @@ export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 
 export function trialById(id: string): (typeof TRIALS)[number] | null {
   return TRIALS.find((trial) => trial.id === id) ?? null;
+}
+
+/** The trial whose own screen this is, or null for any other screen (the hub is not a trial). */
+export function trialByScreen(screen: string): (typeof TRIALS)[number] | null {
+  return TRIALS.find((trial) => trial.screen === screen) ?? null;
 }
 
 /** Under the intro: the two terms the cards use that not everyone knows (#4768). */

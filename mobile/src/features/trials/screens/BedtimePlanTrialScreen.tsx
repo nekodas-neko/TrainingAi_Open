@@ -4,6 +4,7 @@ import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator,
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import {
   BEDTIME_KEY,
@@ -56,6 +57,8 @@ export function BedtimePlanTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

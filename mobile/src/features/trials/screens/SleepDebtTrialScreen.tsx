@@ -95,7 +95,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
               {deleteNeed}
             </>
           ) : need.failed ? (
-            <StoredFailedCard onRetry={need.retry} />
+            <StoredFailedCard onRetry={need.retry} onStartAgain={need.startAgain} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

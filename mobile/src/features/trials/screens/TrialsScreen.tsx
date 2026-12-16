@@ -6,6 +6,7 @@ import { TRIALS, TRIALS_GLOSS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type 
 import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useListScroller } from '../components/useListScroller';
+import { StartAgain } from '../components/StartAgain';
 import { TrialCard } from '../components/TrialCard';
 
 /** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
@@ -27,7 +28,7 @@ export function TrialsScreen({
       return <View style={{ height }} />;
     };
   }, [theme.spacing.lg]);
-  const { state, signedIn, failedId, readFailed, retry, change } = useTrials();
+  const { state, signedIn, failedId, readFailed, retry, startAgain, change } = useTrials();
   // Switching off never deletes what the person typed (#4788, #4824): it changes at once.
   const toggle = useCallback((id: TrialId, on: boolean) => change(id, { on }), [change]);
   // The caller's `openTrial` may be a new function each render; the card gets one that never changes.
@@ -113,13 +114,16 @@ export function TrialsScreen({
               onAction={openAccount}
             />
           ) : readFailed ? (
-            <StateCard
-              error
-              title="Couldn’t read your Trial switches"
-              message="Nothing saved on this phone was changed. Try reading it again."
-              action="Retry"
-              onAction={retry}
-            />
+            <Stack gap="md">
+              <StateCard
+                error
+                title="Couldn’t read your Trial switches"
+                message="Nothing saved on this phone was changed. Try reading it again."
+                action="Retry"
+                onAction={retry}
+              />
+              {startAgain ? <StartAgain onConfirm={startAgain} what="your Trial switches" /> : null}
+            </Stack>
           ) : (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

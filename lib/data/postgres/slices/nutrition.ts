@@ -659,6 +659,17 @@ export async function latestMealInWindows(db: Db, userId: string, windows: { fro
 }
 
 /**
+ * The one rule for "this meal's eaten time may be an estimate" (#4767, #4804, #4833): the eaten time falls on a
+ * different local day than the diary `date`, or the row was last written on a later local day than its `date`.
+ * A SQL boolean over a `food_logs` row aliased `f`; the eating window, meals around training and foods before
+ * sessions all use it, so a day or meal is left out of one only when it is left out of all.
+ */
+function backfilledSql(tz: string) {
+  return sql`(to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
+    OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date)`
+}
+
+/**
  * #4767. For each diary day in `from`..`to`, the first and last time food was eaten, the live meals counted
  * and how many of them were backfilled, for the eating-window trial. The day is the log's own `date`, which for
  * a resolved row is also the local day of its eaten time (`resolveEatenAt`), so a snack after midnight is in the
@@ -674,8 +685,7 @@ export async function eatingWindowDays(
   const res = await db.execute(sql`
     SELECT f.date AS date, min(f.logged_at) AS first_at, max(f.logged_at) AS last_at, count(*)::int AS meals,
            count(*) FILTER (
-             WHERE to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
-                OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date
+             WHERE ${backfilledSql(tz)}
            )::int AS backfilled
     FROM food_logs f
     WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
@@ -719,8 +729,7 @@ export async function foodAroundSessions(
              WHERE f.logged_at >= w.win_end AND f.logged_at < w.win_end + ${protein}::interval), 0) AS protein_g,
            (count(*) FILTER (WHERE f.logged_at >= w.win_end AND f.logged_at < w.win_end + ${protein}::interval))::int AS foods_after,
            (count(*) FILTER (
-             WHERE to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
-                OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date))::int AS backfilled
+             WHERE ${backfilledSql(tz)}))::int AS backfilled
     FROM (VALUES ${values}) AS w(idx, win_start, win_end)
     LEFT JOIN food_logs f
       ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
@@ -741,6 +750,62 @@ export async function foodAroundSessions(
     }
   }
   return out
+}
+
+export type PreSessionLogRow = {
+  workout: number; minutesBefore: number; quantity: number; backfilled: boolean
+  name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number
+}
+
+/**
+ * #4833. The foods logged `nearMs` to `farMs` before the start of the user's last `count` finished workouts of one
+ * program session, one row per log with its food's identity fields: no log id and no food id leaves this query.
+ * The workouts are this user's own (`workout_sessions.user_id`), so another account's program session id finds
+ * none; live rows only, started on or after `since`. Workout 0 is the newest. The time is `logged_at`, the eaten
+ * time `resolveEatenAt` set; `backfilled` is the rule `foodAroundSessions` uses. Workouts with nothing in the
+ * window still answer (`workouts`), so the caller can say how many had nothing logged.
+ */
+export async function foodsBeforeSessions(
+  db: Db, userId: string, programSessionId: string, since: Date, count: number, tz: string, nearMs: number, farMs: number,
+): Promise<{ workouts: number; logs: PreSessionLogRow[] }> {
+  const near = `${Math.round(nearMs / 1000)} seconds`
+  const far = `${Math.round(farMs / 1000)} seconds`
+  const res = await db.execute(sql`
+    WITH w AS (
+      SELECT (row_number() OVER (ORDER BY ws.started_at DESC) - 1)::int AS idx, ws.started_at
+      FROM workout_sessions ws
+      WHERE ws.user_id = ${userId}::uuid AND ws.session_id = ${programSessionId}::uuid
+        AND ws.deleted_at IS NULL AND ws.completed_at IS NOT NULL AND ws.completed_at >= ws.started_at
+        AND ws.started_at >= ${since.toISOString()}::timestamptz
+      ORDER BY ws.started_at DESC
+      LIMIT ${count}
+    )
+    SELECT w.idx AS idx,
+           round(extract(epoch FROM (w.started_at - f.logged_at)) / 60)::int AS minutes_before,
+           f.quantity_multiplier AS quantity,
+           (${backfilledSql(tz)}) AS backfilled,
+           i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g
+    FROM w
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.started_at - ${far}::interval AND f.logged_at <= w.started_at - ${near}::interval
+    -- A merge-tombstoned food item (deleted_at set) is deliberately not filtered: its logs are still meals eaten, and
+    -- foodItemTotals (food-sources) counts them the same way, so the Trials agree on the same food.
+    LEFT JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    ORDER BY w.idx, f.logged_at`)
+  type Row = {
+    idx: number; minutes_before: number | null; quantity: number | string | null; backfilled: boolean | null
+    name: string | null; brand: string | null; serving_size_g: number | null; calories: number | null
+    protein_g: number | null; carbs_g: number | null; fat_g: number | null
+  }
+  const rows = res.rows as Row[]
+  const workouts = new Set(rows.map(r => Number(r.idx))).size
+  const logs = rows.filter(r => r.name !== null && r.minutes_before !== null).map((r): PreSessionLogRow => ({
+    workout: Number(r.idx), minutesBefore: Number(r.minutes_before), quantity: Number(r.quantity ?? 0), backfilled: r.backfilled === true,
+    name: r.name as string, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+    proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+  }))
+  return { workouts, logs }
 }
 
 /**

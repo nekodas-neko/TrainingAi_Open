@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { startAgain } from './damaged';
 import { loadStored } from './stored-read';
 import type { StandardsSex } from '@trainingai/shared/health/strength-standards';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { clearSexAnswer, heldSexAnswer, holdSexAnswer, readSexAnswer, saveSexAnswer } from './strength-trial';
+import { STRENGTH_SEX_KEY, clearSexAnswer, heldSexAnswer, holdSexAnswer, readSexAnswer, saveSexAnswer } from './strength-trial';
 import { trialsAccountKey } from './trial-state';
 
 /**
@@ -22,15 +23,18 @@ export function useStrengthSex() {
   const [read, setRead] = useState<{ key: string | null; sex: StandardsSex | null } | null>(null);
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
       void loadStored(scoped, readSexAnswer).then((result) => {
         if (!live) return;
         if (!result.ok) {
+          setDamaged(result.damaged);
           setReadFailed(accountKey ?? '');
           return;
         }
+        setDamaged(false);
         setReadFailed(null);
         holdSexAnswer(accountKey, result.value);
         setRead({ key: accountKey, sex: result.value });
@@ -72,5 +76,9 @@ export function useStrengthSex() {
   const held = heldSexAnswer(accountKey);
   const current = read && read.key === accountKey ? read : held !== undefined ? { key: accountKey, sex: held } : null;
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { loaded: !!current, failed: !current && readFailed === (accountKey ?? ''), retry, refused, sex: current?.sex ?? null, answer, clear };
+  const failed = !current && readFailed === (accountKey ?? '');
+  const startOver = useCallback(() => {
+    if (scoped) void startAgain(scoped, STRENGTH_SEX_KEY).then(retry, () => undefined);
+  }, [scoped, retry]);
+  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, sex: current?.sex ?? null, answer, clear };
 }

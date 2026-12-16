@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { weightStepFor } from '@trainingai/shared/workout/load-rounding';
 import { plural } from '@trainingai/shared/format/plural';
@@ -48,7 +49,7 @@ export function parseLadder(raw: string | null): Step[] {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readLadder(storage: ScopedStorage): Promise<Step[]> {
-  return parseLadder(await storage.get(LADDER_KEY));
+  return readStored(storage, LADDER_KEY, parseLadder, undefined, (v) => JSON.stringify(v));
 }
 export const saveLadder = (storage: ScopedStorage, steps: Step[]) => storage.set(LADDER_KEY, JSON.stringify(steps));
 

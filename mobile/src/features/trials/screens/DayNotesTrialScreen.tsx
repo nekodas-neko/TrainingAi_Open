@@ -171,7 +171,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
               {stored.loaded ? deleteNotes : null}
             </>
           ) : stored.failed ? (
-            <StoredFailedCard onRetry={stored.retry} />
+            <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

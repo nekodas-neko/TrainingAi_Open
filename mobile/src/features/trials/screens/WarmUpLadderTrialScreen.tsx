@@ -142,7 +142,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
           {gate !== 'on' ? (
             gate === 'off' ? <TrialOff /> : <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
           ) : stored.failed ? (
-            <StoredFailedCard onRetry={stored.retry} />
+            <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
           ) : !stored.loaded ? (
             <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
           ) : (

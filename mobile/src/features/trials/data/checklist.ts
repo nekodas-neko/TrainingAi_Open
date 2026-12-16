@@ -1,8 +1,10 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatLoadKg } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
+import { notEnough } from './not-enough';
 import { durationText } from './sleep-debt';
 import { MIN_LENGTH_SESSIONS, sessionLength } from './session-length';
 import type { LiftingSession } from './shared-reads';
@@ -57,7 +59,7 @@ export function parseChecklist(raw: string | null): ChecklistState {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readChecklist(storage: ScopedStorage): Promise<ChecklistState> {
-  return parseChecklist(await storage.get(CHECKLIST_KEY));
+  return readStored(storage, CHECKLIST_KEY, parseChecklist, undefined, (v) => JSON.stringify(v));
 }
 export const saveChecklist = (storage: ScopedStorage, value: ChecklistState) => storage.set(CHECKLIST_KEY, JSON.stringify(value));
 
@@ -167,7 +169,7 @@ export function checklistFacts(input: {
     const length = sessionLength(lifts, session.id);
     sessionLine = length.enough
       ? `Next session: ${session.name}, usually ${Math.round(length.medianMin!)} min.`
-      : `Next session: ${session.name}. Usual length not known yet: ${length.count} of at least ${MIN_LENGTH_SESSIONS} sessions.`;
+      : `Next session: ${session.name}. ${notEnough('sessions', length.count, MIN_LENGTH_SESSIONS, 'for its usual length')}.`;
   }
   const foodLine =
     food.kind === 'at'
