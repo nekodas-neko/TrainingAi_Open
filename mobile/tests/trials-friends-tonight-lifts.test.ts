@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
-import { bestForId, plannedExerciseId, tonightLine, tonightRows, tonightSessionSpec, type FriendFigures } from '../src/features/trials/data/tonight-lifts.ts';
+import { bestForId, plannedExerciseId, plannedIdsFromRead, tonightLine, tonightRows, tonightSessionSpec, type FriendFigures } from '../src/features/trials/data/tonight-lifts.ts';
 import { friendLiftsSpec } from '../src/features/trials/data/friend-compare.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
@@ -162,4 +162,36 @@ test('rendered: off, nothing is read', async () => {
   await render();
   assert.match(text(), /off/);
   assert.deepEqual(control.requested, []);
+});
+
+// ── #4835: a planned exercise is matched by its own id from the program's exercise ids, names only as the fallback ──
+const ids = (...entries: (string | null)[]) => ({ sessions: [{ position: 2, exercises: entries.map((exerciseId, position) => ({ position, exerciseId })) }] });
+const night = (names: string[]) => ({ programId: 'prog-1', position: 2, exercises: names.map((exerciseName, position) => ({ exerciseName, position })) });
+
+test('#4835: a planned exercise whose name matches a different library entry is matched by its real id', () => {
+  // The library has a "Back Squat" (SQUAT), but the plan's "Back Squat" is the exercise OTHER_SQUAT.
+  const planned = night(['Back Squat']);
+  const resolved = plannedIdsFromRead(planned, ids(OTHER_SQUAT));
+  assert.deepEqual(resolved, [OTHER_SQUAT]);
+  const friends = [friend(1, 'Sam Test', [rec(OTHER_SQUAT, 200), rec(SQUAT, 160)])];
+  const mine = [rec(SQUAT, 140), rec(OTHER_SQUAT, 120)];
+  assert.deepEqual(tonightRows(['Back Squat'], library, mine, friends, resolved), [{ exercise: 'Back Squat', mineKg: 120, friends: [{ name: 'Sam Test', kg: 200 }] }]);
+  // Without the ids the old name fallback resolves it to the library's Back Squat, the other exercise.
+  assert.deepEqual(tonightRows(['Back Squat'], library, mine, friends), [{ exercise: 'Back Squat', mineKg: 140, friends: [{ name: 'Sam Test', kg: 160 }] }]);
+});
+
+test('#4835: an exercise the read gives no id (custom) is left out, never guessed from its name', () => {
+  const resolved = plannedIdsFromRead(night(['Back Squat', 'Bench Press']), ids(null, BENCH));
+  assert.deepEqual(resolved, [null, BENCH]);
+  const rows = tonightRows(['Back Squat', 'Bench Press'], library, [rec(SQUAT, 140), rec(BENCH, 95)], [], resolved);
+  assert.deepEqual(rows.map((row) => row.exercise), ['Bench Press']);
+});
+
+test('#4835: ids that cannot be trusted give no list, so the names are used', () => {
+  const planned = night(['Back Squat', 'Bench Press']);
+  assert.equal(plannedIdsFromRead(planned, null), null);
+  assert.equal(plannedIdsFromRead(planned, ids(SQUAT)), null, 'a different number of exercises on the server');
+  assert.equal(plannedIdsFromRead({ ...planned, position: 7 }, ids(SQUAT, BENCH)), null, 'no such session in the answer');
+  assert.equal(plannedIdsFromRead({ programId: 'prog-1', exercises: planned.exercises }, ids(SQUAT, BENCH)), null, 'an older server sends no session position');
+  assert.equal(plannedIdsFromRead({ ...planned, exercises: [{ exerciseName: 'Back Squat' }, { exerciseName: 'Bench Press' }] }, ids(SQUAT, BENCH)), null, 'no exercise positions');
 });
