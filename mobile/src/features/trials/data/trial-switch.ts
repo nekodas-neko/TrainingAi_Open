@@ -14,6 +14,7 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'day-notes': 'Turning this off keeps your notes and tags on this phone. Only “Delete my notes” removes them.',
   checklist: 'Turning this off keeps your list and today’s ticks on this phone.',
   'pace-planner': 'Turning this off keeps your last distance on this phone.',
+  'bedtime-plan': 'Turning this off keeps your wake time on this phone.',
   'warm-up-ladder': 'Turning this off keeps your warm-up ladder on this phone.',
   'friends-milestones': 'Turning this off keeps the totals it last saw on this phone.',
   'self-experiments': 'Turning this off keeps your running experiment on this phone.',

@@ -152,6 +152,12 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The nights are the app's own; the typed wake time is the person's and stays.
+  'bedtime-plan': () => [],
+  // The programs and phase sets are the app's own; the lifting sessions are held in memory only. Nothing is typed or saved.
+  'deload-preview': () => [],
+  // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
+  'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
   // Reads the friends leaderboard, the app's own view; each finished week's read is held in memory only. Nothing is typed or kept.
   'challenge-sizer': () => [],

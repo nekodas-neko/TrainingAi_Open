@@ -3,7 +3,6 @@ import { FriendsPanel } from '../../social/components/FriendsPanel';
 import { FriendCode } from '../../social/components/FriendCode';
 import { useState, memo } from 'react';
 import { View } from 'react-native';
-import { z } from 'zod';
 import {
   AppButton,
   AppText,
@@ -27,6 +26,7 @@ import { adminPendingSubtitle } from '../../home/data/admin-pending-counts';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { programWeekSpec } from '../../workouts/data/models';
 import { profileSpec, goalsSpec, metricValue } from '../../health/data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { ProfilePhoto } from '../components/ProfilePhoto';
@@ -98,21 +98,7 @@ function MoreScreenImpl({
       : (user?.name ?? account.state.profile?.name ?? 'Your profile');
   const lifetime = history.data?.lifetimeStats;
   const memberSince = memberSinceLabel(user?.createdAt, timezone);
-  const program = useWorkoutResource({
-    path: '/api/program-week',
-    ttl: 1800000,
-    schema: z
-      .object({
-        mode: z.enum(['cycle', 'tenure']).nullable(),
-        weeksRunning: z.number().optional(),
-        cycleCurrent: z.number().optional(),
-        cycleTotal: z.number().optional(),
-        phaseName: z.string().nullable().optional(),
-        blockComplete: z.boolean().optional(),
-        programName: z.string().nullable(),
-      })
-      .nullable(),
-  });
+  const program = useWorkoutResource(programWeekSpec);
   return (
     <PageLayout
       title="More"

@@ -360,6 +360,24 @@ export const TRIALS = [
     screen: 'more-trial-pace-planner',
   },
   {
+    id: 'bedtime-plan',
+    name: 'Bedtime for tomorrow',
+    sentence: 'Counts tomorrow’s wake time back over your own usual sleep hours and time to fall asleep.',
+    screen: 'more-trial-bedtime',
+  },
+  {
+    id: 'deload-preview',
+    name: 'Deload preview',
+    sentence: 'Your automatic program’s next 8 weeks of phases at your real pace, and when its deload starts.',
+    screen: 'more-trial-deload-preview',
+  },
+  {
+    id: 'food-gap',
+    name: 'Foods for the gap',
+    sentence: 'The protein still to go today, and the foods you log whose usual portion comes closest to it.',
+    screen: 'more-trial-food-gap',
+  },
+  {
     id: 'challenge-sizer',
     name: 'Challenge sizer',
     sentence: 'Pick a team week’s target from real figures: your recent weeks beside each friend’s week so far.',
