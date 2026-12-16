@@ -2,6 +2,7 @@ import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { FriendsPanel } from '../../social/components/FriendsPanel';
 import { FriendCode } from '../../social/components/FriendCode';
 import { useState, memo } from 'react';
+import { useMoreTab, type MoreTabRequest } from '../../../app/navigation/more-tab';
 import { View } from 'react-native';
 import {
   AppButton,
@@ -61,6 +62,7 @@ function MoreScreenImpl({
   openCollection,
   openTrials,
   openFriendProfile,
+  tabRequest = null,
 }: {
   openSettings: () => void;
   openAccount: () => void;
@@ -77,12 +79,14 @@ function MoreScreenImpl({
   openCollection: () => void;
   openTrials: () => void;
   openFriendProfile: (id: string) => void;
+  /** Asks More to show a view; with none, it opens on Profile as it always did. */
+  tabRequest?: MoreTabRequest;
 }) {
   const account = useAccountContext(),
     { theme } = useTheme(),
     { timezone } = useWorkoutContext();
-  const [tab, setTab] = useState('profile'),
-    [modal, setModal] = useState<'feedback' | 'delete' | 'signout' | null>(null);
+  const [tab, setTab] = useMoreTab(tabRequest);
+  const [modal, setModal] = useState<'feedback' | 'delete' | 'signout' | null>(null);
   const profile = useWorkoutResource(profileSpec),
     goals = useWorkoutResource(goalsSpec),
     history = useRewards(),

@@ -29,6 +29,8 @@ import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
 import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
+import { useMoreTabRequest } from './navigation/more-tab';
+import { TrialLinksProvider } from '../features/trials/components/TrialLinks';
 import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
@@ -119,6 +121,9 @@ import { ProgramsSentTrialScreen } from '../features/trials/screens/ProgramsSent
 import { PreSessionFoodsTrialScreen } from '../features/trials/screens/PreSessionFoodsTrialScreen';
 import { ProgramSheetTrialScreen } from '../features/trials/screens/ProgramSheetTrialScreen';
 import { WhatsNewTrialScreen } from '../features/trials/screens/WhatsNewTrialScreen';
+import { SinceYouLookedTrialScreen } from '../features/trials/screens/SinceYouLookedTrialScreen';
+import { TeamWeekCatchUpTrialScreen } from '../features/trials/screens/TeamWeekCatchUpTrialScreen';
+import { TeamWeekResultTrialScreen } from '../features/trials/screens/TeamWeekResultTrialScreen';
 import { FriendsTonightLiftsTrialScreen } from '../features/trials/screens/FriendsTonightLiftsTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
@@ -218,6 +223,7 @@ function AppShell() {
     }
   }
   // Tapping the tab you are on scrolls it to the top.
+  const moreTab = useMoreTabRequest();
   const [scrollTop, setScrollTop] = useState<Partial<Record<Tab, number>>>({});
   function pressTab(next: Tab) {
     if (next === tab && !current) {
@@ -525,6 +531,12 @@ function AppShell() {
         return <ProgramSheetTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-whats-new':
         return <WhatsNewTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-since-you-looked':
+        return <SinceYouLookedTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-team-week-catch-up':
+        return <TeamWeekCatchUpTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-team-week-result':
+        return <TeamWeekResultTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-friends-tonight-lifts':
         return <FriendsTonightLiftsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-you-send':
@@ -806,6 +818,7 @@ function AppShell() {
       <RetainedView key={`more:${accountKey}`} active={!current && tab === 'More'}>
         <ScrollToTop.Provider value={scrollTop.More ?? 0}>
           <MoreScreen
+            tabRequest={moreTab.request}
             openFriendProfile={navigation.openFriendProfile}
             openSettings={navigation.openSettings}
             openAccount={navigation.openAccount}
@@ -839,9 +852,21 @@ function AppShell() {
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
               {/* The hub is returned to if it is already on the stack, not opened twice. */}
               <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>
-                <TrialSwitchGuard screen={entry.screen} onBack={back}>
-                  {screenFor(entry)}
-                </TrialSwitchGuard>
+                {/* Where a count on a Trial opens: Friends is More's Friends view; the other two are Trial lists. */}
+                <TrialLinksProvider
+                  links={{
+                    friends: () => {
+                      moreTab.ask('friends');
+                      selectTab('More');
+                    },
+                    reactions: () => open({ screen: 'more-trial-reactions' }),
+                    challenges: () => open({ screen: 'more-trial-challenges' }),
+                  }}
+                >
+                  <TrialSwitchGuard screen={entry.screen} onBack={back}>
+                    {screenFor(entry)}
+                  </TrialSwitchGuard>
+                </TrialLinksProvider>
               </OpenTrialsProvider>
             </OpenAccountProvider>
           </RetainedView>

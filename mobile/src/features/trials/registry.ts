@@ -414,6 +414,24 @@ export const TRIALS = [
     screen: 'more-trial-friends-tonight-lifts',
   },
   {
+    id: 'since-you-looked',
+    name: 'Since you last looked',
+    sentence: 'One line on what arrived since you last opened it: friends’ records and sessions, cheers, invites.',
+    screen: 'more-trial-since-you-looked',
+  },
+  {
+    id: 'team-week-catch-up',
+    name: 'Team week catch-up',
+    sentence: 'On a running team week: what is left to the target, and about how much a day that takes.',
+    screen: 'more-trial-team-week-catch-up',
+  },
+  {
+    id: 'team-week-result',
+    name: 'Team week result',
+    sentence: 'After a team week ends, its group result as a short text you can share, reached or not.',
+    screen: 'more-trial-team-week-result',
+  },
+  {
     id: 'before-you-send',
     name: 'Before you send',
     sentence: 'Trainers: pick one of your programs and see what sending it to a trainee will change or drop.',
