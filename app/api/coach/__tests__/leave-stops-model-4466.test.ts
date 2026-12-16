@@ -1,6 +1,8 @@
 // #4466 — a Coach reply the person left is not generated on. The model is a stub that streams
 // slowly and counts the chunks pulled from it: zero real model calls, no key read.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import v8 from 'node:v8'
+import vm from 'node:vm'
 import { APICallError } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { waitFor } from '@/lib/ai/__tests__/helpers/wait-for'
@@ -102,17 +104,30 @@ vi.mock('@ai-sdk/google', () => ({
   google: Object.assign(() => stubModel(), { tools: { googleSearch: () => ({}) } }),
 }))
 
+// Node's Request follows the signal it is given through a weak reference: once nothing holds the
+// Request, a garbage collection can drop that link and `client.abort()` never reaches `req.signal`
+// (the route then retries as if the person were still there). Next.js holds the request for the life
+// of the connection; here every one is kept until the test ends, so the leave cannot depend on GC timing.
+const liveRequests: Request[] = []
 function request(signal?: AbortSignal) {
-  return new Request('http://localhost/api/coach', {
+  const req = new Request('http://localhost/api/coach', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'How is my week going?' }] }] }),
     ...(signal && { signal }),
   })
+  liveRequests.push(req)
+  return req
+}
+/** A full garbage collection, whether or not the process was started with --expose-gc. */
+function collectGarbage() {
+  v8.setFlagsFromString('--expose-gc')
+  ;(vm.runInNewContext('gc') as () => void)()
 }
 const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
 
 beforeEach(() => {
+  liveRequests.length = 0
   h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.thrown = false; h.gateFailure = false; h.failOnce = false; h.firstByteMs = 0; h.retryFirstByteMs = 0
 })
 
@@ -179,6 +194,30 @@ describe('the Coach reply the person leaves (#4466)', () => {
     await reader.cancel().catch(() => {})
     await waitFor('the failed row', () => h.logs.length >= 1)
     // No retry may follow: the retry delay is the thing under test, so look after it would have ended.
+    await settle(2300)
+    expect(h.modelCalls).toBe(1)
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
+  })
+
+  it('a leave still stops the retry after a garbage collection ran while the request waited (#4696)', { timeout: 10_000 }, async () => {
+    // On a loaded machine a collection lands between the 503 and the leave. Node's Request follows the
+    // client's signal through a weak reference, so a Request nothing holds stops passing the abort on and
+    // the SDK retries as if the person were still there ("expected 3 to be 1"). The test holds the Request
+    // (`liveRequests`); this forces the collection that used to drop the link, every time, not by chance.
+    h.failAfterMs = 20
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    const firstRead = reader.read().catch(() => {})
+    await waitFor('the provider to have thrown', () => h.thrown)
+    collectGarbage()
+    await settle(10)
+    collectGarbage()
+    client.abort()
+    await firstRead
+    await reader.cancel().catch(() => {})
+    await waitFor('the failed row', () => h.logs.length >= 1)
     await settle(2300)
     expect(h.modelCalls).toBe(1)
     expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
