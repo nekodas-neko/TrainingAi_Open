@@ -259,6 +259,14 @@ export async function POST(req: Request) {
       modelIntent ? intentBlock(modelIntent) : '',
     ].filter(Boolean).join('\n\n')
 
+    // #4820: the person leaving, as one signal the route owns. Node's Request follows the client's abort
+    // through a weak reference, so a collection mid-reply could drop `req.signal` and a leave would not
+    // reach the model. The response stream's own cancel() (Next.js calls it when the connection closes)
+    // does not depend on the Request's lifetime, so it aborts this too; `req.signal` still does.
+    const left = new AbortController()
+    if (req.signal.aborted) left.abort()
+    else req.signal.addEventListener('abort', () => left.abort(), { once: true })
+
     const logReadFailure = streamReadFailureLogger({ section: 'coach', userId })
     const result = loggedStreamText(
       { section: 'coach', userId },
@@ -268,7 +276,7 @@ export async function POST(req: Request) {
         // #4466: the person left (the phone aborts the request when the Coach screen closes), so the
         // model call stops with it instead of generating, and being billed for, a reply nobody reads.
         // The SDK does not retry an aborted call. The Coach has no deadline of its own to combine with.
-        abortSignal: req.signal,
+        abortSignal: left.signal,
         tools: guardWritingStep({
           // Scoped by WITHHOLDING, never by instructing (LA-47): a prompt saying "do not read
           // workout data" is a request a model will occasionally ignore; a tool it never receives
@@ -319,17 +327,28 @@ export async function POST(req: Request) {
     // #4406 round 2: a reply that stopped on a guard ends in a fixed sentence, never on the tool error.
     // #4509: a connection that dies in the middle of the reply ends the stream with an error part, is
     // logged and reported once; the person leaving (the request's own signal) is not that.
-    return createUIMessageStreamResponse({
-      stream: coachUiStream(result, aiStreamErrorText, {
-        signal: req.signal,
+    const replyStream = coachUiStream(result, aiStreamErrorText, {
+        signal: left.signal,
         onFailure: error => {
           errorLog(error, 'API /coach stream read')
           logReadFailure(error)
           reportAiFailure(error, { userId, url: '/api/coach' })
           return aiStreamErrorText(error)
         },
-      }) as never,
+      })
+    const replyReader = replyStream.getReader()
+    const reply = new ReadableStream({
+      async pull(controller) {
+        const { done, value } = await replyReader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      },
+      cancel(reason) {
+        left.abort(reason)
+        return replyReader.cancel(reason)
+      },
     })
+    return createUIMessageStreamResponse({ stream: reply as never })
   } catch (error) {
     errorLog(error, 'API /coach')
     return aiPausedResponse(error) ?? NextResponse.json({ error: 'Coach failed' }, { status: 500 })
