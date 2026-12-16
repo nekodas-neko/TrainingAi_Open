@@ -21,6 +21,7 @@ import {
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
@@ -28,10 +29,16 @@ type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
 /**
  * One friend's lifts read. It tells the screen when it has an answer (or has failed) so the next friend is read
  * after it, one at a time as Lift compare does; a failed read shows its own Retry and never an empty list, and
- * the others stay shown. The answer is held in memory only.
+ * the others stay shown. The answer is held in memory only, and only until the screen is left.
  */
 function FriendReader({ friend, gate, report }: { friend: Friend; gate: TrialGate; report: (id: string, outcome: Outcome | null) => void }) {
-  const lifts = useTrialResource(friendLiftsSpec(friend.id), gate);
+  const spec = friendLiftsSpec(friend.id);
+  const lifts = useTrialResource(spec, gate);
+  const resources = useWorkoutResources();
+  // The answer is held in memory for this visit only. Leaving the screen (or switching the Trial off from the
+  // hub) drops it, so the next visit reads every friend again, one at a time, and never paints the last
+  // visit's figures first. Declared after the read so its reader is released before this runs (#4834).
+  useEffect(() => () => void resources?.forgetViews([{ path: spec.path }]), [resources, spec.path]);
   const failed = lifts.notFound || lifts.error !== null;
   const answer = failed ? null : (lifts.data?.lifts ?? null);
   useEffect(() => {

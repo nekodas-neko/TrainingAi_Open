@@ -62,7 +62,9 @@ test('a friend lift without an id (an older server) still parses, and one with a
   assert.equal(schema.safeParse({ lifts: [{ exerciseName: 'A', estimated1rm: 1, achievedAt: 'x' }] }).success, true);
   assert.equal(schema.safeParse({ lifts: [{ exerciseId: null, exerciseName: 'A', estimated1rm: 1, achievedAt: 'x' }] }).success, true);
   assert.equal(friendLiftsSpec(UUID(1)).cache(), false);
-  assert.equal(tonightSessionSpec.cache(), false);
+  // It shares the app's next-session entry, so it sets no cache of its own (#4834).
+  assert.equal('cache' in tonightSessionSpec, false);
+  assert.equal(tonightSessionSpec.path, '/api/next-session');
 });
 
 test('it is a Trial in the hub; switching off leaves no saved copy of a friend’s figures', async () => {
@@ -86,6 +88,7 @@ const dom = await loadDom([
       '../../../shared/ui',
       '../../../shared/theme/ThemeProvider',
       '../../workouts/WorkoutProvider',
+      '../../workouts/data/WorkoutDataProvider',
       '../../social/data/models',
       '../../workouts/data/models',
       '../../workouts/logging/WorkoutJournalProvider',

@@ -30,6 +30,8 @@ export const useTheme = () => ({
 });
 export const useWorkoutContext = () => ({ timezone: 'UTC' });
 export const useTrialGate = () => control.gate;
+/** The screen drops each friend's held answer on leaving; these tests stub the data hook, so there is nothing to drop. */
+export const useWorkoutResources = () => null;
 export const useWeightUnitsByName = () => () => 'kg' as const;
 export function useTrialResource(spec: { path: string }) {
   const [, tick] = useState(0);

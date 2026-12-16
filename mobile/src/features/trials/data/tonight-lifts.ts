@@ -13,11 +13,14 @@ import { loadLabel } from '../../workouts/logging/preferences.ts';
  * a name but not an id are two exercises. Nothing is sent, and no other person's id is shown.
  */
 
-/** The next planned session, from the same answer the Home card and the meal reminders read. In memory only. */
+/**
+ * The next planned session, from the same answer the Home card and the meal reminders read. It shares their
+ * entry, so it sets no `cache` of its own: the first spec to open an entry decides, and the app's own copy
+ * must be kept the way the app keeps it whichever screen opens first (#4834).
+ */
 export const tonightSessionSpec = {
   path: '/api/next-session',
   ttl: 300_000,
-  cache: () => false,
   schema: z
     .object({
       isRestDay: z.boolean(),
