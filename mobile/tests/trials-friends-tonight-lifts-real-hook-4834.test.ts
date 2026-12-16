@@ -30,6 +30,8 @@ function world() {
     get: async (k: string) => (storageOps.push('get ' + k), disk.get(k) ?? null),
     set: async (k: string, v: string) => (storageOps.push('set ' + k), void disk.set(k, v)),
     remove: async (k: string) => (storageOps.push('remove ' + k), void disk.delete(k)),
+    // A real store lists keys asynchronously; a slow listing is what let a late reset blank a remounted reader.
+    keys: async (prefix: string) => (await new Promise((r) => setTimeout(r, 20)), [...disk.keys()].filter((k) => k.startsWith(prefix))),
   };
   const connection: any = {
     origin: 'https://x.test', userId: 'u1', timezone: 'UTC',
@@ -104,6 +106,31 @@ test('leaving the screen and coming back reads every friend again, one at a time
   w.gates.get(`/api/friends/${U(1)}/lifts`)!.resolve({ lifts: [lift(SQ, 171, 'Back Squat')] }); await settle();
   assert.deepEqual(lifts(w).slice(n1), [`/api/friends/${U(1)}/lifts`, `/api/friends/${U(2)}/lifts`]);
   assert.match(text(), /Aaa Sam 171 kg/);
+});
+
+test('a remount in the same render (a re-keyed screen) reads afresh and is never left blank', async () => {
+  const w = world(); const { res, el } = setup(w, 'a'); ctl.gate = 'on';
+  await dom.act(async () => dom.root.render(el())); await settle();
+  for (const n of [1, 2, 3]) {
+    w.gates.get(`/api/friends/${U(n)}/lifts`)!.resolve({ lifts: [lift(SQ, 150 + n, 'Back Squat')] });
+    await settle();
+  }
+  w.gates.clear();
+  // Same resources; only the screen's key changes, so it unmounts and mounts in one commit.
+  const rekeyed = dom.h(WorkoutResourcesProvider as any, { resources: res }, dom.h(FriendsTonightLiftsTrialScreen as any, { key: 'b', onBack: () => {} }));
+  await dom.act(async () => dom.root.render(rekeyed));
+  await settle();
+  // Each friend is read again (none is left on a blank, held state), and the new answers are what show.
+  for (const n of [1, 2, 3]) {
+    const path = `/api/friends/${U(n)}/lifts`;
+    for (let tries = 0; tries < 20 && !w.gates.has(path); tries++) await settle();
+    assert.ok(w.gates.has(path), `friend ${n} is read again`);
+    w.gates.get(path)!.resolve({ lifts: [lift(SQ, 180 + n, 'Back Squat')] });
+    await settle();
+  }
+  assert.match(text(), /Aaa Sam 181 kg/);
+  assert.match(text(), /Bbb Priya 182 kg/);
+  assert.match(text(), /Ccc Jo 183 kg/);
 });
 
 after(async () => { await dom.act(async () => dom.root.render(null)); });
