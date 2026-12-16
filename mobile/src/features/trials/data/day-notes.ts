@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_TZ, normalizeDateParamIso, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { capitalize } from '@trainingai/shared/format/capitalize';
 import { formatFixed } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupFigure } from '@trainingai/shared/health/grouped-comparison';
@@ -266,12 +267,11 @@ export function tagLines(c: TagComparison): { title: string; lines: string[]; la
   const lines = METRICS.map((m) => {
     const { tagged, other } = c.figures[m];
     const n = `n=${tagged.n} vs ${other.n}`;
-    if (tagged.mean === null || other.mean === null) return `${capital(METRIC_WORDS[m].name)}: not enough days (${n})`;
-    return `${capital(METRIC_WORDS[m].describe(tagged.mean - other.mean))} (${n})`;
+    if (tagged.mean === null || other.mean === null) return `${capitalize(METRIC_WORDS[m].name)}: not enough days (${n})`;
+    return `${capitalize(METRIC_WORDS[m].describe(tagged.mean - other.mean))} (${n})`;
   });
   return { title, lines, label: `${title}: ${lines.join('. ')}.` };
 }
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const NOTES_LOCAL_NOTE =
   'Notes and tags are kept on this phone only. They are not sent anywhere, no score or plan reads them, and they are lost if the app is reinstalled. Turning this Trial off keeps them; only “Delete my notes” removes them.';

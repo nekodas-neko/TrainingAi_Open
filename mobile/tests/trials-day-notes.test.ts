@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { localClockTimeToDate, shiftDateStr } from '@trainingai/shared/date-utils';
@@ -209,17 +210,9 @@ test('a note never leaves the phone and no score reads it', () => {
   // Its only reads are the two lists it compares against, each through the Trial's gate.
   assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2);
   assert.match(screen, /This phone|kept on this phone/i);
-  // Nothing outside the Trial's own files imports the notes.
-  const importers: string[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (/\.tsx?$/.test(name) && /from '[^']*data\/day-notes(\.ts)?'/.test(readFileSync(full, 'utf8'))) importers.push(full.slice(src.length + 1));
-    }
-  };
-  walk(src);
-  assert.deepEqual(importers.sort(), ['features/trials/screens/DayNotesTrialScreen.tsx'], 'only the Trial’s own screen imports the notes');
+  // Nothing outside the Trial's own screen imports the notes.
+  const found = execFileSync('git', ['grep', '-l', '-E', "from '[^']*data/day-notes(\\.ts)?'", '--', 'src'], { cwd: join(src, '..'), encoding: 'utf8' });
+  assert.deepEqual(found.split('\n').filter(Boolean), ['src/features/trials/screens/DayNotesTrialScreen.tsx'], 'only the Trial’s own screen imports the notes');
   assert.match(screen, /ConfirmationCard/, 'Delete my notes asks first');
   assert.match(screen, /setConfirming\(true\)/);
 });
