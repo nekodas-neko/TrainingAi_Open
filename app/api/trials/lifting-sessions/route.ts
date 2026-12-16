@@ -22,7 +22,7 @@ const SET_HR_LIMIT = 20_000
  * scale, null when the day has none), its mean percent against the person's own one-rep-max baseline
  * (`sessionMean1RmPct` over `buildExercise1rmBaseline` of the same window, as Trends reads it) and the mean of
  * its sets' average heart rate where `set_hr_stats` has any. Grouping and the floor are the phone's. Read-only;
- * the owner is the session's user, never a parameter; `days` is capped at 400. `endedAt` is the completion time (#4804).
+ * the owner is the session's user, never a parameter; `days` is capped at 400. `endedAt` is the completion time (#4804); `sessionId` and `pausedSec` (#4816) let a Trial match by program session id and take active time.
  */
 export async function GET(req: Request) {
   let userId: string | undefined
@@ -65,6 +65,10 @@ export async function GET(req: Request) {
           startedAt: ws.startedAt.toISOString(),
           // When the session was finished (#4804): the late-sessions Trial needs the end, not the start.
           endedAt: ws.completedAt ? ws.completedAt.toISOString() : null,
+          // The program session this workout was (#4816), by id; null once that session row is gone. The pause is the
+          // whole seconds the workout was paused, so a phone can take the same active time the Time Audit does.
+          sessionId: ws.sessionId ?? null,
+          pausedSec: typeof ws.pausedSec === 'number' && Number.isFinite(ws.pausedSec) ? ws.pausedSec : null,
           date,
           readiness: readiness.get(date) ?? null,
           strengthPct: pct === null ? null : roundTo(pct, 1),

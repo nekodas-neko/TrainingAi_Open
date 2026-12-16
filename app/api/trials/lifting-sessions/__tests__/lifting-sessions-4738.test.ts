@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const TZ = 'Australia/Brisbane'
 type Ex = { exerciseName: string; estimated1rm?: number }
-type Ws = { id: string; startedAt: Date; completedAt?: Date; exercises: Ex[] }
+type Ws = { id: string; sessionId?: string; pausedSec?: number | null; startedAt: Date; completedAt?: Date; exercises: Ex[] }
 const sessionsBy: Record<string, Ws[]> = {}
 const derivedBy: Record<string, { day: string; readinessScore: number; readinessSource: string; modelVersions: unknown; readinessContributors: unknown }[]> = {}
 const hrBy: Record<string, { workoutSessionId: string; avgBpm: number | null }[]> = {}
@@ -114,6 +114,18 @@ describe('GET /api/trials/lifting-sessions', () => {
     const body = await (await GET(req())).json()
     expect(body.sessions[0].startedAt).toBe('2026-11-04T02:00:00.000Z')
     expect(body.sessions[0].endedAt).toBe('2026-11-04T03:15:00.000Z')
+  })
+
+  it('gives each session its program session id and the seconds it was paused (#4816)', async () => {
+    sessionsBy['acct-a'] = [
+      { ...sess('p1', '2026-11-04', [100]), sessionId: 'prog-1', pausedSec: 300 },
+      { ...sess('p2', '2026-11-05', [100]), pausedSec: Number.NaN },
+    ]
+    const body = await (await GET(req())).json()
+    expect(body.sessions[0].sessionId).toBe('prog-1')
+    expect(body.sessions[0].pausedSec).toBe(300)
+    expect(body.sessions[1].sessionId).toBeNull()
+    expect(body.sessions[1].pausedSec).toBeNull()
   })
 
   it('leaves out an unfinished session and one with no exercises, and never uses another account’s readiness', async () => {
