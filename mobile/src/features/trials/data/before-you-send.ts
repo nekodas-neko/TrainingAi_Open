@@ -48,8 +48,16 @@ export function sendCheck(program: Pick<SavedProgram, 'sessions'>): SendCheck {
 
   const dropped: string[] = [];
   let exercisesWithDrops = 0;
+  // A muscle list over the route's own ceilings does not lose a label: the route refuses the whole send.
+  const refusedLists = exercises.filter(
+    (exercise) =>
+      (exercise.muscleGroups ?? []).length > ASSIGN_LIMITS.maxMuscleLabels ||
+      (exercise.muscleGroups ?? []).some((label) => label.length > ASSIGN_LIMITS.maxMuscleLabelChars),
+  ).length;
   for (const exercise of exercises) {
-    const gone = (exercise.muscleGroups ?? []).filter(isDropped);
+    const labels = exercise.muscleGroups ?? [];
+    if (labels.length > ASSIGN_LIMITS.maxMuscleLabels) continue;
+    const gone = labels.filter((label) => label.length <= ASSIGN_LIMITS.maxMuscleLabelChars && isDropped(label));
     if (gone.length === 0) continue;
     exercisesWithDrops += 1;
     for (const label of gone) if (!dropped.some((seen) => seen.trim().toLowerCase() === label.trim().toLowerCase())) dropped.push(label);
@@ -60,6 +68,11 @@ export function sendCheck(program: Pick<SavedProgram, 'sessions'>): SendCheck {
     exercises: sessions.filter((session) => (session.exercises ?? []).length > ASSIGN_LIMITS.maxExercisesPerSession).length,
     budgets: sessions.filter((session) => (session.timeBudgetMinutes ?? 0) > ASSIGN_LIMITS.maxTimeBudgetMinutes).length,
   };
+  if (refusedLists > 0) {
+    lines.push(
+      `${plural(refusedLists, 'exercise has', 'exercises have')} a muscle list over the limit (more than ${ASSIGN_LIMITS.maxMuscleLabels} labels, or a label over ${ASSIGN_LIMITS.maxMuscleLabelChars} characters), so the whole send would be refused.`,
+    );
+  }
   if (sessions.length === 0) lines.push('It has no sessions, so it cannot be sent.');
   if (over.sessions) lines.push(`It has ${plural(sessions.length, 'session', 'sessions')}; the most one program can send is ${ASSIGN_LIMITS.maxSessions}.`);
   if (over.exercises > 0) {
@@ -81,7 +94,7 @@ export function sendCheck(program: Pick<SavedProgram, 'sessions'>): SendCheck {
   const noBudget = sessions.filter((session) => !session.timeBudgetMinutes).length;
   if (noBudget > 0) lines.push(`${plural(noBudget, 'session has', 'sessions have')} no time budget.`);
 
-  const overLimit = sessions.length === 0 || over.sessions || over.exercises > 0 || over.budgets > 0;
+  const overLimit = refusedLists > 0 || sessions.length === 0 || over.sessions || over.exercises > 0 || over.budgets > 0;
   if (dropped.length === 0 && !overLimit) lines.unshift(NOTHING_DROPPED_LINE);
   lines.push(SWITCHED_OFF_LINE);
   return { sessions: sessions.length, lines, droppedLabels: dropped };

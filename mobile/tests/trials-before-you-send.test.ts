@@ -57,6 +57,19 @@ test('a program over the session ceiling lists it, with the route’s own number
   assert.equal(sendCheck(exactly).lines.some((line) => /the most one program can send/.test(line)), false, 'the ceiling itself is allowed');
 });
 
+test('a muscle list over the limit says the whole send would be refused, never "nothing is dropped"', () => {
+  const tooMany = Array.from({ length: ASSIGN_LIMITS.maxMuscleLabels + 1 }, () => 'chest');
+  const long = 'x'.repeat(ASSIGN_LIMITS.maxMuscleLabelChars + 1);
+  for (const muscleGroups of [tooMany, [long]]) {
+    const check = sendCheck(program(session('A', [ex('Fly', { muscleGroups })])));
+    assert.ok(check.lines.some((line) => /so the whole send would be refused/.test(line)), check.lines.join(' | '));
+    assert.equal(check.lines.includes(NOTHING_DROPPED_LINE), false);
+    assert.deepEqual(check.droppedLabels, [], 'a refused list does not drop labels one by one');
+  }
+  const atLimit = Array.from({ length: ASSIGN_LIMITS.maxMuscleLabels }, () => 'chest');
+  assert.equal(sendCheck(program(session('A', [ex('Fly', { muscleGroups: atLimit })]))).lines.includes(NOTHING_DROPPED_LINE), true);
+});
+
 test('too many exercises in a session and a program with no sessions are listed, and no advice is given', () => {
   const crowded = program(session('Big', Array.from({ length: ASSIGN_LIMITS.maxExercisesPerSession + 1 }, () => ex('Squat'))));
   assert.ok(sendCheck(crowded).lines.includes(`1 session has more than ${ASSIGN_LIMITS.maxExercisesPerSession} exercises, the most one session can send.`));

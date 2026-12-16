@@ -30,6 +30,7 @@ const MAX_TIME_BUDGET_MIN = 24 * 60
 const MAX_CYCLE_SESSIONS = 1_000
 const MAX_TOTAL_WEEKS = 52 * 20
 const MAX_NAME_CHARS = 200
+const MAX_MUSCLE_LABELS = 20
 
 /**
  * The ceilings above, for a screen that checks a program before it is sent (#4840). The phone reads
@@ -39,6 +40,10 @@ export const ASSIGN_LIMITS = {
   maxSessions: MAX_SESSIONS,
   maxExercisesPerSession: MAX_EXERCISES_PER_SESSION,
   maxTimeBudgetMinutes: MAX_TIME_BUDGET_MIN,
+  /** Muscle labels one exercise may carry; more refuses the whole send, it does not trim. */
+  maxMuscleLabels: MAX_MUSCLE_LABELS,
+  /** Characters in one muscle label; a longer one refuses the whole send. */
+  maxMuscleLabelChars: MAX_NAME_CHARS,
 } as const
 
 // A name a trainer writes is read later into the TRAINEE's Coach tool results and AI prompts, so it
@@ -57,7 +62,7 @@ export const AssignedExerciseSchema = z.object({
   // muscle label is read into prompts as a bare word, so free text has no business here. A label the
   // app does not know ("Full Body", "Cardio", "Rear Delts") is dropped, not refused, so a program that
   // assigned on `main` still assigns; the rest are trimmed and cleaned.
-  muscleGroups: z.array(z.string().max(MAX_NAME_CHARS)).max(20)
+  muscleGroups: z.array(z.string().max(MAX_NAME_CHARS)).max(MAX_MUSCLE_LABELS)
     .transform(labels => labels.map(l => promptSafeLine(l.trim())).filter(isKnownMuscle))
     .optional(),
   position: z.number().int().min(0).max(MAX_POSITION).optional(),
