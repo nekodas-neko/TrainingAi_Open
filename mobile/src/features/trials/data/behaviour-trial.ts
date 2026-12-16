@@ -3,9 +3,9 @@ import {
   behaviourInsight,
   morningsByDate,
   type DayNumber,
+  MIN_DAYS_EACH_SIDE,
   type GroupComparison,
 } from '@trainingai/shared/health/behaviour-insights';
-import { MIN_DAYS_EACH_SIDE } from '@trainingai/shared/health/behaviour-insights';
 import { notEnough } from './not-enough';
 import { formatFixed } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';

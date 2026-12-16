@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { bestForId, plannedExerciseId, plannedIdsFromRead, tonightLine, tonightRows, tonightSessionSpec, type FriendFigures } from '../src/features/trials/data/tonight-lifts.ts';
+import { displayOneRm } from '@trainingai/shared/1rm';
 import { friendLiftsSpec } from '../src/features/trials/data/friend-compare.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
@@ -27,15 +28,15 @@ test('your figure and each friend’s are matched on the library id; a friend wi
     friend(3, 'Jo Test', []),
   ]);
   assert.deepEqual(rows, [
-    { exercise: 'Back Squat', mineKg: 142, friends: [{ name: 'Sam Test', kg: 160 }, { name: 'Priya Test', kg: 105 }] },
-    { exercise: 'Bench Press', mineKg: 95, friends: [{ name: 'Sam Test', kg: 92 }] },
+    { exercise: 'Back Squat', exerciseType: null, mineKg: 142, friends: [{ name: 'Sam Test', kg: 160 }, { name: 'Priya Test', kg: 105 }] },
+    { exercise: 'Bench Press', exerciseType: null, mineKg: 95, friends: [{ name: 'Sam Test', kg: 92 }] },
   ]);
   assert.equal(tonightLine(rows[0], 'kg'), 'Back Squat: you 142 kg. Sam Test 160 kg, Priya Test 105 kg.');
 });
 
 test('two exercises with the same name and different ids do not match', () => {
   const rows = tonightRows(['Back Squat'], library, [rec(SQUAT, 140, 'Back Squat')], [friend(1, 'Sam Test', [rec(OTHER_SQUAT, 200, 'Back Squat')])]);
-  assert.deepEqual(rows, [{ exercise: 'Back Squat', mineKg: 140, friends: [] }]);
+  assert.deepEqual(rows, [{ exercise: 'Back Squat', exerciseType: null, mineKg: 140, friends: [] }]);
 });
 
 test('a null or missing id never matches, even on the same name', () => {
@@ -55,6 +56,22 @@ test('an exercise nobody has a figure for is not a row, and a planned name that 
 test('a lift you have no record on still lists the friends’ figures, and the pounds unit is used', () => {
   const rows = tonightRows(['Bench Press'], library, [], [friend(1, 'Sam Test', [rec(BENCH, 100)])]);
   assert.equal(tonightLine(rows[0], 'lb'), 'Bench Press: you no record. Sam Test 220.5 lb.');
+});
+
+// #4838: a bodyweight lift is a rep max, as displayOneRm shows it everywhere else, never kilograms.
+test('a bodyweight lift reads as a rep max for you and for a friend; a weighted lift keeps its unit', () => {
+  const PULL = UUID(906);
+  const withTypes = [{ id: PULL, name: 'Pull-up', exerciseType: 'bodyweight' }, { id: BENCH, name: 'Bench Press', exerciseType: 'weighted' }];
+  const rows = tonightRows(['Pull-up', 'Bench Press'], withTypes, [rec(PULL, 100), rec(BENCH, 100)], [friend(1, 'Sam Test', [rec(PULL, 110), rec(BENCH, 100)])]);
+  const mine = displayOneRm(100, 'bodyweight').text;
+  const theirs = displayOneRm(110, 'bodyweight').text;
+  assert.match(mine, /^\d+ RM$/);
+  for (const unit of ['kg', 'lb'] as const) {
+    assert.equal(tonightLine(rows[0], unit), `Pull-up: you ${mine}. Sam Test ${theirs}.`);
+    assert.doesNotMatch(tonightLine(rows[0], unit), /kg|lb/);
+  }
+  assert.equal(tonightLine(rows[1], 'kg'), 'Bench Press: you 100 kg. Sam Test 100 kg.');
+  assert.equal(tonightLine(rows[1], 'lb'), 'Bench Press: you 220.5 lb. Sam Test 220.5 lb.', 'pounds still apply to a weighted lift');
 });
 
 test('a friend lift without an id (an older server) still parses, and one with a null id parses', () => {
@@ -175,9 +192,9 @@ test('#4835: a planned exercise whose name matches a different library entry is 
   assert.deepEqual(resolved, [OTHER_SQUAT]);
   const friends = [friend(1, 'Sam Test', [rec(OTHER_SQUAT, 200), rec(SQUAT, 160)])];
   const mine = [rec(SQUAT, 140), rec(OTHER_SQUAT, 120)];
-  assert.deepEqual(tonightRows(['Back Squat'], library, mine, friends, resolved), [{ exercise: 'Back Squat', mineKg: 120, friends: [{ name: 'Sam Test', kg: 200 }] }]);
+  assert.deepEqual(tonightRows(['Back Squat'], library, mine, friends, resolved), [{ exercise: 'Back Squat', exerciseType: null, mineKg: 120, friends: [{ name: 'Sam Test', kg: 200 }] }]);
   // Without the ids the old name fallback resolves it to the library's Back Squat, the other exercise.
-  assert.deepEqual(tonightRows(['Back Squat'], library, mine, friends), [{ exercise: 'Back Squat', mineKg: 140, friends: [{ name: 'Sam Test', kg: 160 }] }]);
+  assert.deepEqual(tonightRows(['Back Squat'], library, mine, friends), [{ exercise: 'Back Squat', exerciseType: null, mineKg: 140, friends: [{ name: 'Sam Test', kg: 160 }] }]);
 });
 
 test('#4835: an exercise the read gives no id (custom) is left out, never guessed from its name', () => {

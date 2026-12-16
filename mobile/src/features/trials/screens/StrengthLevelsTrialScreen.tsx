@@ -25,6 +25,7 @@ import { trialView } from '../data/trial-state';
 import { useStrengthSex } from '../data/useStrengthSex';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { StartAgain } from '../components/StartAgain';
 import { TrialOff } from '../components/TrialOff';
 
 /**
@@ -100,17 +101,20 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
               message="Levels compare your lifts with your body weight. Log a weigh-in and they will show here."
             />
           ) : !sex && (phone.failed || (!!profile.error && !profile.data)) ? (
-            <StateCard
-              error
-              title="Couldn’t read which table to use"
-              message="Your profile or your saved answer could not be read, so no table is picked for you. Try again."
-              action="Retry"
-              loading={profile.refreshing}
-              onAction={() => {
-                profile.refresh();
-                phone.retry();
-              }}
-            />
+            <Stack gap="md">
+              <StateCard
+                error
+                title="Couldn’t read which table to use"
+                message="Your profile or your saved answer could not be read, so no table is picked for you. Try again."
+                action="Retry"
+                loading={profile.refreshing}
+                onAction={() => {
+                  profile.refresh();
+                  phone.retry();
+                }}
+              />
+              {phone.startAgain ? <StartAgain onConfirm={phone.startAgain} what="your saved answer" /> : null}
+            </Stack>
           ) : askSex ? (
             <Card>
               <AppText variant="heading">Which table should compare you?</AppText>

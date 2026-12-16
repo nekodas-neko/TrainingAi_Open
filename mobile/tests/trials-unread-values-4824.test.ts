@@ -120,13 +120,13 @@ test('every stored-value hook reads through loadStored and refuses a change unti
   }
   assert.match(src('data/useStrengthSex.ts'), /loadStored\(/);
   assert.match(src('data/useExperiment.ts'), /loadStored\(/);
-  assert.match(src('data/useTrials.ts'), /readTrialStateOrNull/);
+  assert.match(src('data/useTrials.ts'), /loadStored\(scoped, readTrialState\)/);
 });
 
 test('each screen with typed values shows the failed card with Retry when its read failed', () => {
   for (const screen of ['LiftTargets', 'Checklist', 'WeeklyTargets', 'WarmUpLadder', 'PacePlanner', 'DayNotes']) {
     const text = src(`screens/${screen}TrialScreen.tsx`);
-    assert.match(text, /stored\.failed \? \(\s*<StoredFailedCard onRetry=\{stored\.retry\} \/>/, screen);
+    assert.match(text, /stored\.failed \? \(\s*<StoredFailedCard onRetry=\{stored\.retry\} onStartAgain=\{stored\.startAgain\} \/>/, screen);
   }
 });
 

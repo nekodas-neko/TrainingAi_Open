@@ -64,7 +64,7 @@ export function FriendsMilestonesTrialScreen({ onBack }: { onBack: () => void })
           {shown === 'off' ? (
             <TrialOff />
           ) : seen.failed ? (
-            <StoredFailedCard onRetry={seen.retry} />
+            <StoredFailedCard onRetry={seen.retry} onStartAgain={seen.startAgain} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

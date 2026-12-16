@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -38,7 +39,7 @@ export function parseExperiment(raw: string | null): Experiment | null {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readExperiment(storage: ScopedStorage): Promise<Experiment | null> {
-  return parseExperiment(await storage.get(EXPERIMENT_KEY));
+  return readStored(storage, EXPERIMENT_KEY, parseExperiment, undefined, (v) => JSON.stringify(v));
 }
 
 /** Starting again replaces the one that was there: there is only ever one. */

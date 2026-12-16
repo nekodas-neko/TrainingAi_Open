@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import type { ProgramExerciseIds } from './program-exercise-ids.ts';
-import { loadLabel } from '../../workouts/logging/preferences.ts';
+import { oneRmTextIn } from '../../workouts/logging/preferences.ts';
 
 /**
  * Friends' numbers for tonight's lifts (#4829). For the next planned session, one line per exercise: your best
@@ -62,7 +62,7 @@ export function plannedIdsFromRead(session: PlannedSession | null | undefined, a
   return ids;
 }
 
-type Library = readonly { id: string; name: string; mergedInto?: string | null }[];
+type Library = readonly { id: string; name: string; mergedInto?: string | null; exerciseType?: string | null }[];
 type OwnRecord = { exerciseId?: string | null; estimated1rm: number };
 export type FriendFigures = { friendId: string; name: string; lifts: readonly OwnRecord[] };
 
@@ -73,10 +73,14 @@ const clean = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
  * unique; if none or more than one matches, the exercise has no id and is left out rather than guessed.
  */
 export function plannedExerciseId(name: string, library: Library): string | null {
+  return plannedLibraryEntry(name, library)?.id ?? null;
+}
+
+function plannedLibraryEntry(name: string, library: Library) {
   const key = clean(name);
   if (!key) return null;
   const found = library.filter((entry) => !entry.mergedInto && clean(entry.name) === key);
-  return found.length === 1 ? found[0].id : null;
+  return found.length === 1 ? found[0] : null;
 }
 
 /** The best usable estimate among records that carry exactly this id. */
@@ -91,6 +95,8 @@ export function bestForId(records: readonly OwnRecord[], id: string): number | n
 
 export type TonightRow = {
   exercise: string;
+  /** The library entry's type: a bodyweight lift reads as a rep max, not kilograms (#4838). */
+  exerciseType: string | null;
   mineKg: number | null;
   friends: { name: string; kg: number }[];
 };
@@ -112,23 +118,30 @@ export function tonightRows(
   const seen = new Set<string>();
   const byId = ids && ids.length === planned.length ? ids : null;
   for (const [index, exercise] of planned.entries()) {
-    const id = byId ? byId[index] : plannedExerciseId(exercise, library);
+    // By the program's own id when the read gave one for every exercise (#4835), else by the library name.
+    const id = byId ? byId[index] : (plannedLibraryEntry(exercise, library)?.id ?? null);
     if (!id || seen.has(id)) continue;
+    const entry = library.find((candidate) => candidate.id === id) ?? null;
     seen.add(id);
     const mineKg = bestForId(mine, id);
     const theirs = friends
       .map((friend) => ({ name: friend.name, kg: bestForId(friend.lifts, id) }))
       .filter((entry): entry is { name: string; kg: number } => entry.kg !== null);
     if (mineKg === null && theirs.length === 0) continue;
-    rows.push({ exercise: exercise.trim().replace(/\s+/g, ' '), mineKg, friends: theirs });
+    rows.push({ exercise: exercise.trim().replace(/\s+/g, ' '), exerciseType: entry?.exerciseType ?? null, mineKg, friends: theirs });
   }
   return rows;
 }
 
-/** "Squat: you 142 kg. Sam 160 kg, Priya 105 kg." The same text is what TalkBack reads. */
+/**
+ * "Squat: you 142 kg. Sam 160 kg, Priya 105 kg." The same text is what TalkBack reads. Each figure reads as
+ * `displayOneRm` shows it everywhere else: a bodyweight lift is a rep max ("12 RM"), a weighted one in the unit
+ * the lift is logged in.
+ */
 export function tonightLine(row: TonightRow, unit: 'kg' | 'lb'): string {
-  const you = row.mineKg === null ? 'you no record' : `you ${loadLabel(row.mineKg, unit)}`;
-  const them = row.friends.map((friend) => `${friend.name} ${loadLabel(friend.kg, unit)}`).join(', ');
+  const figure = (kg: number) => oneRmTextIn(kg, row.exerciseType, unit) ?? '';
+  const you = row.mineKg === null ? 'you no record' : `you ${figure(row.mineKg)}`;
+  const them = row.friends.map((friend) => `${friend.name} ${figure(friend.kg)}`).join(', ');
   return `${row.exercise}: ${you}.${them ? ` ${them}.` : ''}`;
 }
 

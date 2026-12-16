@@ -29,6 +29,7 @@ import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
 import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
+import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
@@ -820,7 +821,11 @@ function AppShell() {
           <RetainedView key={`${entry.key}:${accountKey}`} active={entry === current}>
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
               {/* The hub is returned to if it is already on the stack, not opened twice. */}
-              <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>{screenFor(entry)}</OpenTrialsProvider>
+              <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>
+                <TrialSwitchGuard screen={entry.screen} onBack={back}>
+                  {screenFor(entry)}
+                </TrialSwitchGuard>
+              </OpenTrialsProvider>
             </OpenAccountProvider>
           </RetainedView>
         ),

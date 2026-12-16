@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
+import { startAgain } from './damaged';
 import { loadStored } from './stored-read';
 import {
   endExperiment,
   heldExperiment,
   holdExperiment,
+  EXPERIMENT_KEY,
   readExperiment,
   startExperiment,
   type Experiment,
@@ -36,15 +38,18 @@ export function useExperiment() {
   );
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
     if (scoped) {
       void loadStored(scoped, readExperiment).then((result) => {
         if (!live) return;
         if (!result.ok) {
+          setDamaged(result.damaged);
           setReadFailed(accountKey ?? '');
           return;
         }
+        setDamaged(false);
         setReadFailed(null);
         set(result.value);
       });
@@ -70,5 +75,9 @@ export function useExperiment() {
     void endExperiment(scoped).catch(() => setSaveFailed(true));
   }, [scoped, set, experiment]);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { experiment, readFailed: experiment === undefined && readFailed === (accountKey ?? ''), retry, saveFailed, start, end };
+  const startOver = useCallback(() => {
+    if (scoped) void startAgain(scoped, EXPERIMENT_KEY).then(retry, () => undefined);
+  }, [scoped, retry]);
+  const failed = experiment === undefined && readFailed === (accountKey ?? '');
+  return { experiment, readFailed: failed, retry, startAgain: failed && damaged ? startOver : undefined, saveFailed, start, end };
 }

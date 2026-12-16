@@ -1,3 +1,4 @@
+import { readStored } from './damaged';
 import { z } from 'zod';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatDistanceKm } from '@trainingai/shared/format/units';
@@ -50,7 +51,7 @@ export function parsePlanner(raw: string | null): PlannerState {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readPlanner(storage: ScopedStorage): Promise<PlannerState> {
-  return parsePlanner(await storage.get(PLANNER_KEY));
+  return readStored(storage, PLANNER_KEY, parsePlanner, undefined, (v) => JSON.stringify(v));
 }
 export const savePlanner = (storage: ScopedStorage, value: PlannerState) => storage.set(PLANNER_KEY, JSON.stringify(value));
 
