@@ -889,6 +889,16 @@ export class WorkoutResources {
     }
   }
   /**
+   * Drops what is held in memory for a view that no mounted reader is showing, and nothing else: no saved
+   * copy is touched and no state is published. For a view that is never saved (`cache` off) and must be
+   * read afresh on the next visit. It is synchronous, so a reader that mounts straight afterwards starts
+   * from a new entry and reads it, rather than being blanked by a late reset (#4834).
+   */
+  dropUnread(spec: Pick<ResourceSpec<unknown>, 'path' | 'query' | 'partition'>) {
+    const key = resourceKey(spec);
+    if (!this.readers.has(key)) this.entries.delete(key);
+  }
+  /**
    * Registers a mounted reader of `spec` until the returned function is called. A hook that shows
    * an entry calls this from its effect, so `refreshVisible` knows the view is on screen.
    */
