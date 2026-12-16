@@ -92,3 +92,20 @@ test('the plate loader opens on the unit most of the top lifts are logged in (#4
   assert.equal(defaultPlateUnit(lifts.slice(0, 2), (name) => (name === 'A' ? 'lb' : 'kg')), 'kg', 'a tie is kilograms');
   assert.equal(defaultPlateUnit([], () => 'lb'), 'kg', 'no lifts yet is kilograms');
 });
+
+test('a record matches the library by exercise id: a same-named bodyweight entry is not weighted, and a renamed lift keeps its record', () => {
+  const library = [
+    { id: 'lib-a', name: 'Press', exerciseType: 'bodyweight' },
+    { id: 'lib-b', name: 'Press', exerciseType: 'weighted' },
+    { id: 'lib-c', name: 'Front Squat', exerciseType: 'weighted' },
+  ];
+  const records = [
+    { exerciseId: 'lib-a', exerciseName: 'Press', estimated1rm: 110 },
+    { exerciseId: 'lib-b', exerciseName: 'Press', estimated1rm: 60 },
+    // The record still carries the name the exercise had before it was renamed.
+    { exerciseId: 'lib-c', exerciseName: 'Old Squat Name', estimated1rm: 90 },
+  ];
+  assert.deepEqual(weightedRecords(records, library, 4).map((r) => r.exerciseId), ['lib-c', 'lib-b']);
+  // An answer without ids still matches by name, as before.
+  assert.deepEqual(weightedRecords([{ exerciseName: 'Front Squat', estimated1rm: 90 }], library, 4).length, 1);
+});

@@ -30,7 +30,7 @@ export const hrvNightsSpec = {
 };
 export type VitalsNight = { date: string; hrvMs?: number | null; hrvBaseline?: number | null };
 
-export type RecordInput = { exerciseName: string; estimated1rm: number; achievedAt: string };
+export type RecordInput = { exerciseId?: string | null; exerciseName: string; estimated1rm: number; achievedAt: string };
 /** The reads that went into the list. A read that failed is `null`, and says so in every row instead of reading as "none". */
 export type BeforeInputs = {
   nights: readonly WeekNight[] | null;
@@ -42,6 +42,7 @@ export type BeforeInputs = {
 /** One figure: a number, or the reason it has none, in words that read the same in the row and for TalkBack. */
 export type Figure = { text: string; value: number | null };
 export type RecordRow = {
+  exerciseId: string | null;
   exerciseName: string;
   oneRmKg: number;
   /** The local day the record was set, `yyyy-MM-dd`. */
@@ -116,11 +117,14 @@ export function beforeRecords(records: readonly RecordInput[], today: string, ti
         ? figure(sinceText(daysBetweenDateStrs(earlier, day)), daysBetweenDateStrs(earlier, day))
         : figure('no earlier session in the read');
     }
-    rows.push({ exerciseName: record.exerciseName, oneRmKg: record.estimated1rm, day, sleep, hrv, protein, sinceSession });
+    rows.push({ exerciseId: record.exerciseId ?? null, exerciseName: record.exerciseName, oneRmKg: record.estimated1rm, day, sleep, hrv, protein, sinceSession });
   }
   // Newest first; the same day keeps the records' own order.
   return rows.map((row, i) => ({ row, i })).sort((a, b) => (a.row.day === b.row.day ? a.i - b.i : a.row.day < b.row.day ? 1 : -1)).map((x) => x.row);
 }
+
+/** A row's list key: the exercise's id when known (two exercises can share a name), else its name, then the day. */
+export const rowKey = (row: Pick<RecordRow, 'exerciseId' | 'exerciseName' | 'day'>) => `${row.exerciseId ?? `name:${row.exerciseName}`}:${row.day}`;
 
 /** "same day" is a second session that day; "1 day", "3 days". */
 export const sinceText = (days: number) => (days <= 0 ? 'same day' : days === 1 ? '1 day' : `${formatCount(days)} days`);

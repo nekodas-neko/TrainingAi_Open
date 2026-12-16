@@ -7,12 +7,13 @@ import {
   type StrengthLift,
 } from '@trainingai/shared/health/strength-standards';
 
-export type RecordRow = { exerciseName: string; estimated1rm: number; achievedAt: string };
+export type RecordRow = { exerciseId?: string | null; exerciseName: string; estimated1rm: number; achievedAt: string };
 
 export type LiftBest = {
   lift: StrengthLift;
   label: string;
-  /** The exercise the best estimate came from. */
+  /** The exercise the best estimate came from: its id when the server sent one, and its name as the label. */
+  exerciseId: string | null;
   exerciseName: string;
   oneRmKg: number;
   /** The local day of the best, `yyyy-MM-dd`. */
@@ -22,7 +23,8 @@ export type LiftBest = {
 /**
  * Each main lift's best estimated one-rep max, from the app's own personal records (the best estimate
  * per exercise, with its date): the highest of the records that name the lift, and the earlier day when
- * two tie. No time window. A record with no estimate or an unreadable date is left out.
+ * two tie. No time window. A record is mapped to a lift through its name (`strengthLiftForName` maps a
+ * name to a lift kind, not a record to its exercise); which exercise it came from is carried as its id. A record with no estimate or an unreadable date is left out.
  */
 export function liftBests(records: readonly RecordRow[], timezone: string | null | undefined): LiftBest[] {
   const best = new Map<StrengthLift, LiftBest>();
@@ -34,7 +36,7 @@ export function liftBests(records: readonly RecordRow[], timezone: string | null
     const day = toAestDay(at, timezone ?? undefined);
     const held = best.get(lift);
     if (!held || record.estimated1rm > held.oneRmKg || (record.estimated1rm === held.oneRmKg && day < held.day)) {
-      best.set(lift, { lift, label: STRENGTH_STANDARDS[lift].label, exerciseName: record.exerciseName, oneRmKg: record.estimated1rm, day });
+      best.set(lift, { lift, label: STRENGTH_STANDARDS[lift].label, exerciseId: record.exerciseId ?? null, exerciseName: record.exerciseName, oneRmKg: record.estimated1rm, day });
     }
   }
   return STRENGTH_LIFTS.flatMap((lift) => best.get(lift) ?? []);

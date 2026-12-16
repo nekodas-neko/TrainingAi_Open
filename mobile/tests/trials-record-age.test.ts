@@ -49,3 +49,11 @@ test('the screen has its empty and error states, a spoken label, and no advice w
   assert.match(source, /accessibilityLabel=\{ageLabel\(row, best\)\}/);
   assert.doesNotMatch(source, /plateau|stall|you should/i);
 });
+
+test('a best carries the id of the exercise it came from, null when the server sent none', () => {
+  const bests = liftBests(
+    [{ exerciseId: 'ex-1', ...rec('Squat', 130, '2026-11-02') }, rec('Deadlift', 150, '2026-12-10')],
+    TZ,
+  );
+  assert.deepEqual(bests.map((b) => [b.lift, b.exerciseId]), [['squat', 'ex-1'], ['deadlift', null]]);
+});

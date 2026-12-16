@@ -5384,9 +5384,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
   }
 
-  async listPersonalRecordsDated(userId: string): Promise<{ exerciseName: string; estimated1rm: number; achievedAt: Date }[]> {
+  async listPersonalRecordsDated(userId: string): Promise<{ exerciseId: string | null; exerciseName: string; estimated1rm: number; achievedAt: Date }[]> {
     return this.db
       .select({
+        exerciseId: s.personalRecords.exerciseId,
         exerciseName: s.personalRecords.exerciseName,
         estimated1rm: s.personalRecords.estimated1rm,
         achievedAt: s.personalRecords.achievedAt,
