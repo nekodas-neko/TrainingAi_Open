@@ -79,7 +79,7 @@ test('a typed target survives a failed read: a later change never writes the emp
   const first = await loadStored(broken, readTargets);
   assert.equal(first.ok, false);
   // The screen refuses a change while nothing is known, so no set happens.
-  assert.equal(mayWriteStored(first.ok ? first.value : null), false);
+  assert.equal(mayWriteStored(null), false);
   assert.equal(control.sets, 0);
   control.down = false;
   const again = await loadStored(broken, readTargets);
