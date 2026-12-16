@@ -16,7 +16,7 @@ export type PipelineRow = {
   key: string;
   name: string;
   stage: PipelineStage;
-  /** What follows the name: "asked 9 days ago, accepted 8 days ago, program sent 5 days ago, on." */
+  /** What follows the name: "asked 9 days ago, accepted, last changed 8 days ago, program sent 5 days ago, on." */
   line: string;
   /** The row as TalkBack reads it, one stop: "Priya Test: asked …". */
   spoken: string;
@@ -45,7 +45,10 @@ export function pipelineRow(
   if (row.status === 'revoked') return done('ended', 'ended.');
   const asked = stageWhen('asked', row.createdAt, timezone, today);
   if (row.status === 'pending') return done('asked', `${asked}, waiting.`);
-  const accepted = stageWhen('accepted', row.updatedAt, timezone, today);
+  // The row has no accepted-at time, only `updatedAt`, which moves on any later change: so it is said as "last changed",
+  // never as "accepted N days ago".
+  const changedDay = dayOf(row.updatedAt, timezone);
+  const accepted = changedDay ? `accepted, last changed ${sentWhen(changedDay, today)}` : 'accepted';
   if (!programs || programs.length === 0) return done('accepted', `${asked}, ${accepted}.`);
   const latest = [...programs].sort((a, b) => (Date.parse(b.assignedAt) || 0) - (Date.parse(a.assignedAt) || 0))[0]!;
   const sent = stageWhen('program sent', latest.assignedAt, timezone, today);

@@ -28,9 +28,9 @@ const row = (r: TrainerRelationshipRow, programs: SentProgram[] | null) => pipel
 
 test('each stage reads as the furthest one reached, with how long ago each step was', () => {
   assert.equal(row(rel(2, 'Jo Test', { status: 'pending', traineeId: null, updatedAt: ago(12), createdAt: ago(12) }), null).line, 'asked 12 days ago, waiting.');
-  assert.equal(row(rel(2, 'Jo Test'), []).line, 'asked 9 days ago, accepted 8 days ago.');
-  assert.equal(row(rel(2, 'Jo Test'), [sent(1)]).line, 'asked 9 days ago, accepted 8 days ago, program sent 5 days ago, off.');
-  assert.equal(row(rel(2, 'Priya Test'), [sent(1, { isActive: true })]).line, 'asked 9 days ago, accepted 8 days ago, program sent 5 days ago, on.');
+  assert.equal(row(rel(2, 'Jo Test'), []).line, 'asked 9 days ago, accepted, last changed 8 days ago.');
+  assert.equal(row(rel(2, 'Jo Test'), [sent(1)]).line, 'asked 9 days ago, accepted, last changed 8 days ago, program sent 5 days ago, off.');
+  assert.equal(row(rel(2, 'Priya Test'), [sent(1, { isActive: true })]).line, 'asked 9 days ago, accepted, last changed 8 days ago, program sent 5 days ago, on.');
   assert.deepEqual(
     ['asked', 'accepted', 'sent', 'on'],
     [
@@ -44,7 +44,7 @@ test('each stage reads as the furthest one reached, with how long ago each step 
 
 test('the latest program sent sets the program-sent age, and any program being on makes the row on', () => {
   const programs = [sent(1, { assignedAt: ago(30), isActive: true }), sent(2, { assignedAt: ago(2) })];
-  assert.equal(row(rel(2, 'Priya Test'), programs).line, 'asked 9 days ago, accepted 8 days ago, program sent 2 days ago, on.');
+  assert.equal(row(rel(2, 'Priya Test'), programs).line, 'asked 9 days ago, accepted, last changed 8 days ago, program sent 2 days ago, on.');
 });
 
 test('today and yesterday are said as words, not "0 days ago"', () => {
@@ -138,11 +138,11 @@ test('rendered, full history: each person’s stage and age, an ended one as "en
   reads.set(programsOf(2), { data: { programs: [{ ...sent(1, { isActive: true }) }] } });
   reads.set(programsOf(5), { data: { programs: [] } });
   await mount();
-  assert.match(text(), /asked 9 days ago, accepted 8 days ago, program sent 5 days ago, on\./);
+  assert.match(text(), /asked 9 days ago, accepted, last changed 8 days ago, program sent 5 days ago, on\./);
   assert.match(text(), /asked 12 days ago, waiting\./);
   assert.match(text(), /ended\./);
-  assert.match(text(), /asked 9 days ago, accepted 8 days ago\./);
-  assert.ok(stops().includes('Priya Test: asked 9 days ago, accepted 8 days ago, program sent 5 days ago, on.'));
+  assert.match(text(), /asked 9 days ago, accepted, last changed 8 days ago\./);
+  assert.ok(stops().includes('Priya Test: asked 9 days ago, accepted, last changed 8 days ago, program sent 5 days ago, on.'));
   assert.ok(stops().includes('Jo Test: asked 12 days ago, waiting.'));
   assert.ok(stops().includes('Sam Test: ended.'));
   assert.doesNotMatch(text(), /0000-4000/, 'no account id is rendered');
