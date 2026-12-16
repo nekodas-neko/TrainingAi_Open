@@ -168,8 +168,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Both read the programs list (the app's own view) and, for the second, the received list, which Training others and Program follow-through also keep: it goes with the last of them.
   'program-sheet': () => [],
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
-  // The new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the time last looked is kept on the phone, as a typed value is.
-  'since-you-looked': () => [{ path: unseenSpec(null).path, queryMatches: () => true }, ...challengeViews()],
+  // The reactions list, the new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the cursor and the seen feed events are kept on the phone, as a typed value is.
+  'since-you-looked': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }, ...challengeViews()],
   // The challenge list and every saved scoreboard share one path, so one view takes them all; it goes with the last Trial that reads it.
   'team-week-catch-up': challengeViews,
   // The same challenge views as the catch-up line; they go with the last Trial that reads them.

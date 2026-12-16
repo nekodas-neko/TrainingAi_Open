@@ -1,4 +1,4 @@
-import { daysBetweenDateStrs, formatDateDisplay, midnightDaysAgoInTz, toAestDay, WEEKDAY_NAMES } from '@trainingai/shared/date-utils';
+import { DEFAULT_TZ, daysBetweenDateStrs, formatDateDisplay, midnightDaysAgoInTz, toAestDay, WEEKDAY_NAMES } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { ReactionSinceSchema } from '@trainingai/shared/validation/friend-reactions';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -6,23 +6,35 @@ import { readStored } from './damaged.ts';
 
 /**
  * Since you last looked (#4845): one line on what arrived since the person last opened the page, from
- * three reads the app already makes: the friends feed, the new-reaction count and the challenge list. It
- * counts and names no one. The time it was last opened is kept on this phone only, under its own key.
+ * reads the app already makes: the friends feed, the new-reaction count and the challenge list. It counts
+ * and names no one. What it remembers is kept on this phone only, under its own key, and none of it comes
+ * from the phone's clock: the reactions cursor is the server's own `asOf`, and the feed is remembered as the
+ * ids of the events already seen, because a friend's `occurredAt` is set on the friend's device and a session
+ * synced late lands before any time you looked.
  */
-export const SINCE_KEY = 'trials.since-you-looked.v1';
+export const SINCE_KEY = 'trials.since-you-looked.v2';
 /** With no earlier visit, the page counts back this many days, from the person's own midnight. */
 export const FIRST_VISIT_DAYS = 7;
+/** The friends feed holds this many events at most, so the seen set never needs to hold more. */
+export const FEED_CAP = 50;
 
-export type SinceStamp = { at: string | null };
+/** `at`: the server's `asOf` from the reactions read at the last look. `seen`: `kind:id` of the feed events already seen. */
+export type SinceStamp = { at: string | null; seen: string[] | null };
 
-/** A stored time that is not an ISO instant reads as "no earlier visit"; it never reads as a failure. */
+/** A stored value that is not this shape reads as "no earlier visit"; it never reads as a failure. */
 export function parseStamp(raw: string | null): SinceStamp {
-  if (!raw) return { at: null };
+  const first: SinceStamp = { at: null, seen: null };
+  if (!raw) return first;
   try {
-    const at: unknown = (JSON.parse(raw) as { at?: unknown } | null)?.at;
-    return { at: typeof at === 'string' && ReactionSinceSchema.safeParse(at).success && !Number.isNaN(Date.parse(at)) ? at : null };
+    const parsed = JSON.parse(raw) as { at?: unknown; seen?: unknown } | null;
+    const at = parsed?.at;
+    const seen = parsed?.seen;
+    return {
+      at: typeof at === 'string' && ReactionSinceSchema.safeParse(at).success && !Number.isNaN(Date.parse(at)) ? at : null,
+      seen: Array.isArray(seen) ? seen.filter((k): k is string => typeof k === 'string').slice(0, FEED_CAP) : null,
+    };
   } catch {
-    return { at: null };
+    return first;
   }
 }
 export const serialiseStamp = (value: SinceStamp) => JSON.stringify(value);
@@ -31,33 +43,50 @@ export const serialiseStamp = (value: SinceStamp) => JSON.stringify(value);
 export const readStamp = (storage: ScopedStorage) => readStored(storage, SINCE_KEY, parseStamp, undefined, serialiseStamp);
 export const saveStamp = (storage: ScopedStorage, value: SinceStamp) => storage.set(SINCE_KEY, serialiseStamp(value));
 
-/** The instant the counts start from: the stamp, or the person's local midnight a week ago. */
+/** The instant the counts start from: the server's cursor, or the person's local midnight a week ago. */
 export function sinceInstant(stamp: SinceStamp, timezone: string | null | undefined, now: Date = new Date()): string {
-  return stamp.at ?? midnightDaysAgoInTz(timezone ?? 'Australia/Brisbane', FIRST_VISIT_DAYS, now).toISOString();
+  return stamp.at ?? midnightDaysAgoInTz(timezone ?? DEFAULT_TZ, FIRST_VISIT_DAYS, now).toISOString();
 }
 
 export type FeedEvent = { userId: string; occurredAt: string; eventKind?: 'pr' | 'session'; eventId?: string };
 
 export type SinceCounts = { records: number; sessions: number; cheers: number; invites: number };
 
+const eventKey = (event: FeedEvent) => `${event.eventKind}:${event.eventId}`;
+
+/** The seen set to keep: the feed's own events that carry an id, at most the feed's size. */
+export const seenKeys = (events: readonly FeedEvent[]): string[] =>
+  [...new Set(events.filter((e) => e.eventKind && e.eventId).map(eventKey))].slice(0, FEED_CAP);
+
 /**
- * The friends' new records and finished sessions after `since`. The person's own are left out; an event
- * seen twice (same kind and id) counts once. Older servers send no kind: those events are not counted.
+ * The friends' new records and finished sessions. An event is new when its id is not in the seen set; with no
+ * seen set (a first visit), or an event an older server sent without an id, it is new when its time is after
+ * `since`. The person's own are left out; an event seen twice counts once. Events with no kind are not counted.
  */
-export function friendEventCounts(events: readonly FeedEvent[], since: string, selfId: string | null | undefined) {
+export function friendEventCounts(
+  events: readonly FeedEvent[],
+  since: string,
+  selfId: string | null | undefined,
+  seen: readonly string[] | null = null,
+) {
   const after = Date.parse(since);
-  const seen = new Set<string>();
+  const known = seen ? new Set(seen) : null;
+  const isNew = (event: FeedEvent) => {
+    if (known && event.eventKind && event.eventId) return !known.has(eventKey(event));
+    const at = Date.parse(event.occurredAt);
+    return !Number.isNaN(at) && at > after;
+  };
+  const counted = new Set<string>();
   let records = 0;
   let sessions = 0;
   for (const event of events) {
     if (!event.eventKind) continue;
     if (selfId && event.userId === selfId) continue;
-    const at = Date.parse(event.occurredAt);
-    if (Number.isNaN(at) || at <= after) continue;
+    if (!isNew(event)) continue;
     if (event.eventId) {
-      const key = `${event.eventKind}:${event.eventId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const key = eventKey(event);
+      if (counted.has(key)) continue;
+      counted.add(key);
     }
     if (event.eventKind === 'pr') records += 1;
     else sessions += 1;
@@ -109,11 +138,11 @@ export type SinceItem = { key: 'records' | 'sessions' | 'cheers' | 'invites'; te
 export function sinceItems(counts: SinceCounts): SinceItem[] {
   const items: SinceItem[] = [];
   if (counts.records > 0) {
-    const text = plural(counts.records, 'new record', 'new records');
+    const text = `${plural(counts.records, 'new record', 'new records')}`;
     items.push({ key: 'records', text, spoken: `${text} from friends. Opens Friends.`, opens: 'friends' });
   }
   if (counts.sessions > 0) {
-    const text = plural(counts.sessions, 'session', 'sessions');
+    const text = `${plural(counts.sessions, 'session', 'sessions')}`;
     items.push({ key: 'sessions', text, spoken: `${text} from friends. Opens Friends.`, opens: 'friends' });
   }
   if (counts.cheers > 0) {
@@ -128,4 +157,4 @@ export function sinceItems(counts: SinceCounts): SinceItem[] {
 }
 
 export const SINCE_NOTE =
-  'Counts only. It names no one, sends nothing, and keeps the time you last looked on this phone alone. Tap a count to open its list.';
+  'Counts only. It names no one, sends nothing, and keeps what you last saw on this phone alone. Friends’ activity is counted from the events you have not seen; a server that sends no event ids is counted by time instead. Tap a count to open its list.';

@@ -6,9 +6,10 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { feedSpec } from '../../social/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { challengesSpec } from '../data/friend-challenges';
-import { unseenSpec } from '../data/friend-reactions';
+import { reactionsSpec, unseenSpec } from '../data/friend-reactions';
 import {
   SINCE_KEY,
+  seenKeys,
   SINCE_NOTE,
   friendEventCounts,
   inviteCount,
@@ -28,15 +29,16 @@ import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import { useTrialLinks } from '../components/TrialLinks';
 
-const emptyStamp = (): SinceStamp => ({ at: null });
+const emptyStamp = (): SinceStamp => ({ at: null, seen: null });
 const readOk = (read: { data: unknown; loading: boolean; refreshing: boolean; saved: boolean; error: string | null }) =>
   !!read.data && !read.loading && !read.refreshing && !read.saved && !read.error;
 
 /**
  * Trial: one line on what arrived since the page was last opened: friends' new records and sessions, cheers
- * on you and challenge invites. It reads the friends feed, the new-reaction count and the challenge list, and
- * keeps the time it was last opened on this phone alone. The time moves forward only after all three reads
- * succeed, so a failed read never hides what is new.
+ * on you and challenge invites. It reads the friends feed, the new-reaction count, the reactions list (for the
+ * server's own `asOf`) and the challenge list, and keeps what it last saw on this phone alone: the server's
+ * `asOf` and the ids of the feed events seen. Never the phone's clock. Both move forward only after every read
+ * succeeds, so a failed read never hides what is new.
  */
 export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -46,9 +48,7 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   const links = useTrialLinks();
   const selfId = useAccountContext().dataReader?.userId ?? null;
   const stamp = useTrialStored<SinceStamp>(SINCE_KEY, readStamp, saveStamp, emptyStamp);
-  // The time this visit began, and the time the counts start from: both fixed for as long as the page is open.
-  const openedAt = useRef<string | null>(null);
-  if (openedAt.current === null) openedAt.current = new Date().toISOString();
+  // What the counts start from: fixed for as long as the page is open.
   const baseline = useRef<SinceStamp | null>(null);
   if (baseline.current === null && stamp.loaded) baseline.current = stamp.value;
   const sinceRef = useRef<string | null>(null);
@@ -59,12 +59,13 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   const feed = useTrialResource(feedSpec, gate);
   const unseen = useTrialResource(unseenSpec(since), gate);
   const challenges = useTrialResource(challengesSpec, gate);
-  const reads = [feed, unseen, challenges];
-  const have = !!(feed.data && unseen.data && challenges.data);
+  const reactions = useTrialResource(reactionsSpec, gate);
+  const reads = [feed, unseen, challenges, reactions];
+  const have = !!(feed.data && unseen.data && challenges.data && reactions.data);
   const counts =
     since && have
       ? {
-          ...friendEventCounts(feed.data!.events, since, selfId),
+          ...friendEventCounts(feed.data!.events, since, selfId, baseline.current?.seen ?? null),
           cheers: unseen.data!.count,
           invites: inviteCount(challenges.data!.challenges),
         }
@@ -73,10 +74,11 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (gate !== 'on' || advanced.current || !stamp.loaded || !reads.every(readOk)) return;
     advanced.current = true;
-    stamp.change({ at: openedAt.current });
+    // The server's own time from the reactions read, and the feed events now seen: no phone clock.
+    stamp.change({ at: reactions.data!.asOf, seen: seenKeys(feed.data!.events) });
     // `stamp.change` is stable for the account; the reads are what is waited on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gate, stamp.loaded, feed, unseen, challenges]);
+  }, [gate, stamp.loaded, feed, unseen, challenges, reactions]);
   const refresh = () => reads.forEach((read) => read.refresh());
   const failed = !have && reads.some((read) => !!read.error);
   const shown = trialView({ gate, hasData: have, loading: reads.some((read) => read.loading) || !since, empty: false });

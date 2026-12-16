@@ -12,7 +12,7 @@ export const control = {
   boards: {} as Record<string, Read>,
   asked: [] as { path: string; query?: Record<string, string>; gate: string }[],
   refreshed: 0,
-  stored: { loaded: true, failed: false, value: { at: null as string | null } },
+  stored: { loaded: true, failed: false, value: { at: null as string | null, seen: null as string[] | null } },
   changes: [] as unknown[],
   opened: [] as string[],
   linksOffered: true,
@@ -24,7 +24,7 @@ export const reset = () => {
   control.boards = {};
   control.asked = [];
   control.refreshed = 0;
-  control.stored = { loaded: true, failed: false, value: { at: null } };
+  control.stored = { loaded: true, failed: false, value: { at: null, seen: null } };
   control.changes = [];
   control.opened = [];
   control.linksOffered = true;

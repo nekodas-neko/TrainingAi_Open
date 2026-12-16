@@ -21,7 +21,7 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'protein-by-meal': 'Turning this off keeps your protein amount on this phone.',
   'strength-levels': 'Turning this off keeps your answer about which table to use on this phone.',
   'big-three-dots': 'Turning this off keeps your answer about which constants to use on this phone.',
-  'since-you-looked': 'Turning this off keeps the time you last looked on this phone.',
+  'since-you-looked': 'Turning this off keeps what you last saw (the server’s time and the feed events seen) on this phone.',
   'sleep-debt': 'Turning this off keeps your sleep need and pauses on this phone. Only “Delete my sleep need” removes them.',
 };
 
