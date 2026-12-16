@@ -52,11 +52,11 @@ test('a short history of 4 sessions is withheld with its count; an empty one has
   const short = sessionTimeView(data(days(4)));
   assert.equal(short.enough, false);
   assert.equal(short.summary, null);
-  assert.ok(short.figures.every((f) => f.median === null && f.text === 'not enough sessions (4)'));
-  assert.equal(short.label, 'Median of your last 4 sessions: not enough sessions (4).');
+  assert.ok(short.figures.every((f) => f.median === null && f.text === 'not enough sessions yet: 4 of at least 5'));
+  assert.equal(short.label, 'Median of your last 4 sessions: not enough sessions yet: 4 of at least 5.');
   assert.equal(hasSessions(data([])), false);
   assert.equal(hasSessions(data(days(1))), true);
-  assert.equal(sessionTimeView(data([])).label, 'Median of your last 0 sessions: not enough sessions (0).');
+  assert.equal(sessionTimeView(data([])).label, 'Median of your last 0 sessions: not enough sessions yet: 0 of at least 5.');
   assert.equal(sessionTimeView(data(days(20))).figures[0].text, '1 h (20 sessions)');
 });
 
@@ -75,7 +75,7 @@ test('each lift’s median rest sits beside its planned rest, each with its sets
   assert.deepEqual(lines.map((l) => l.text), [
     'Rest: 2 min 5 s (14 sets), planned: 2 min 30 s (14 sets)',
     'Rest: 45 s (9 sets), planned: none set',
-    'Rest: not enough sets (3), planned: not enough sets (3)',
+    'Rest: not enough sets yet: 3 of at least 5, planned: not enough sets yet: 3 of at least 5',
   ]);
   assert.equal(lines[0].label, 'Squat, median rest: 2 min 5 s (14 sets). Planned rest: 2 min 30 s (14 sets).');
   assert.equal(restText(60), '1 min');

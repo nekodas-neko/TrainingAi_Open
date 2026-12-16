@@ -1,7 +1,7 @@
 import { DEFAULT_TZ, formatMinutesOfDay, msToHHMMInTz, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
-import { aboveUsual, bpm, figureText, withheldText } from './group-text';
+import { aboveUsual, bpm, figureText, withheldLine } from './group-text';
 import { LIFTING_DAYS, type LiftingSession } from './readiness-lifts';
 
 /**
@@ -75,7 +75,7 @@ export function bestTime(sessions: readonly LiftingSession[], today: string, tim
 /** One group read whole, for the screen and for TalkBack. */
 export function groupLines(title: string, g: GroupResult<string, Metric>): { title: string; lines: string[]; label: string } {
   if (!g.enough) {
-    const lines = [withheldText(g.days, 'sessions')];
+    const lines = [withheldLine(g.days, 'sessions')];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
   const lines = [

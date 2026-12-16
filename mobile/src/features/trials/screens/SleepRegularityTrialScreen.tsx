@@ -1,4 +1,5 @@
 import { formatDateDisplay, formatTimeOfDay, todayInTz } from '@trainingai/shared/date-utils';
+import { notEnough } from '../data/not-enough';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
@@ -73,13 +74,13 @@ export function SleepRegularityTrialScreen({ onBack }: { onBack: () => void }) {
                 <AppText variant="heading">{bedLine(view)}</AppText>
                 <AppText variant="caption" tone="muted">
                   {view.bedSpread === null
-                    ? `A figure needs at least ${REGULARITY_MIN_NIGHTS} nights; ${view.bedNights} so far.`
+                    ? `${notEnough('nights', view.bedNights, REGULARITY_MIN_NIGHTS)}.`
                     : `Based on ${view.bedNights} nights.`}
                 </AppText>
                 <AppText variant="heading">{wakeLine(view)}</AppText>
                 <AppText variant="caption" tone="muted">
                   {view.wakeSpread === null
-                    ? `A figure needs at least ${REGULARITY_MIN_NIGHTS} nights; ${view.wakeNights} so far.`
+                    ? `${notEnough('nights', view.wakeNights, REGULARITY_MIN_NIGHTS)}.`
                     : `Based on ${view.wakeNights} nights.`}
                 </AppText>
               </Card>

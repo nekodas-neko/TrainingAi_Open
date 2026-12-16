@@ -24,3 +24,24 @@ test('the Weekday versus weekend bedtime is a 12-hour clock time, through format
   assert.equal(sideText(bedtime(735), 'weekday'), '12:15 am (40 days)');
   assert.equal(formatMinutesOfDay(1440), '12:00 am');
 });
+
+// One phrase for "not enough".
+import { notEnough, notEnoughInline } from '../src/features/trials/data/not-enough.ts';
+import { withheldLine, withheldText } from '../src/features/trials/data/group-text.ts';
+import { debtLine } from '../src/features/trials/data/sleep-debt.ts';
+import { summaryLine } from '../src/features/trials/data/weekday-weekend.ts';
+import { lookback } from '../src/features/trials/data/deload-lookback.ts';
+
+test('"not enough" is one phrase with the count and the floor, capitalised alone and lower-case inside a line', () => {
+  assert.equal(notEnough('days', 4, 7), 'Not enough days yet: 4 of at least 7');
+  assert.equal(notEnough('nights', 6, 7, 'in the last 30'), 'Not enough nights yet: 6 of at least 7 in the last 30');
+  assert.equal(notEnoughInline('sessions', 4, 5), 'not enough sessions yet: 4 of at least 5');
+  assert.equal(withheldLine(3, 'days'), 'Not enough days yet: 3 of at least 5');
+  assert.equal(withheldText(3, 'days'), 'not enough days yet: 3 of at least 5');
+});
+
+test('the Trials that said it their own way now use the phrase', () => {
+  assert.equal(summaryLine([]), 'Not enough days yet: 0 of at least 4 in each group.');
+  assert.equal(lookback({ sessions: [], programs: [] } as never, [], '2026-12-16').sentence, 'Not enough deloads yet: 0 of at least 3.');
+  assert.equal(debtLine({ debtMinutes: null, nights: 2, window: 14 } as never), 'Not enough nights yet: 2 of at least 3 in the last 14.');
+});

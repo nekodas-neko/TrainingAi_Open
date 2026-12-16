@@ -56,7 +56,7 @@ test('a weekday under the floor reads "not enough weigh-ins" with its count and 
   const r = weighInRhythm(TODAY, rows, []);
   const monday = r.byWeekday[0];
   assert.deepEqual([monday.days, monday.enough, monday.metrics.diff.mean], [4, false, null]);
-  assert.equal(weekdayLines(r).lines[0], 'Mondays: not enough weigh-ins (4)');
+  assert.equal(weekdayLines(r).lines[0], 'Mondays: not enough weigh-ins yet: 4 of at least 5');
   assert.ok(MIN_GROUP_N > 4);
 });
 
@@ -101,7 +101,7 @@ test('the typical day-to-day swing is the median of the changes between consecut
   assert.equal(lines.lines[0], 'Typical swing between one weigh-in and the next: 0.4 kg (55 pairs of days)');
   const few = weighInRhythm(TODAY, [{ date: '2026-12-08', weightKg: 80 }, { date: '2026-12-09', weightKg: 80.2 }, { date: '2026-12-10', weightKg: 80.1 }], []);
   assert.deepEqual([few.swing.n, few.swing.typicalKg], [2, null]);
-  assert.equal(swingLines(few.swing).lines[0], 'Swing between one weigh-in and the next: not enough pairs of days (2)');
+  assert.equal(swingLines(few.swing).lines[0], 'Swing between one weigh-in and the next: not enough pairs of days yet: 2 of at least 5');
 });
 
 test('an empty history and a short one do not throw and show no figure', () => {

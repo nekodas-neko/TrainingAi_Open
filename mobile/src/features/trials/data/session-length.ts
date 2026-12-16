@@ -1,4 +1,5 @@
 import { formatTimeOfDay, localClockTimeToDate, toAestDay } from '@trainingai/shared/date-utils';
+import { notEnough } from './not-enough';
 import { plural } from '@trainingai/shared/format/plural';
 import { median } from '@trainingai/shared/stats';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration';
@@ -107,7 +108,7 @@ export function lengthRow(
   const length = sessionLength(reads, session.id, session.budgetMinutes);
   const took = length.enough
     ? `Last ${plural(length.count, 'session', 'sessions')} took ${Math.round(length.minMin!)} to ${min(length.maxMin!)} (median ${min(length.medianMin!)}).`
-    : `Not enough sessions yet: ${length.count} of at least ${MIN_LENGTH_SESSIONS}.`;
+    : `${notEnough('sessions', length.count, MIN_LENGTH_SESSIONS)}.`;
   const budget = length.budgetMin === null ? 'No time budget set.' : `Time budget: ${min(length.budgetMin)}.`;
   const finishAt = finishText(length, startTime, today, timezone);
   const finish = finishAt ? `Start ${formatTimeOfDay(localClockTimeToDate(today, startTime, timezone)!, timezone)}: usual finish about ${finishAt}.` : null;

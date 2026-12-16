@@ -53,7 +53,7 @@ test('a group of 4 is withheld and one of 5 shows, by time of day and by weekday
   assert.equal(m.metrics.strength.mean, 5);
   assert.equal(e.enough, false);
   assert.equal(e.metrics.strength.mean, null);
-  assert.deepEqual(groupLines(TIME_LABEL.evening, e).lines, ['not enough sessions (4)']);
+  assert.deepEqual(groupLines(TIME_LABEL.evening, e).lines, ['Not enough sessions yet: 4 of at least 5']);
   assert.equal(groupLines(TIME_LABEL.morning, m).label, 'Morning, before 11:00 am, 5 sessions. Lifts: 5% above your usual (5 sessions). Average set heart rate: 100 bpm (5 sessions).');
   assert.ok(r.byWeekday.every((g) => g.enough === false || g.days >= 5), 'no weekday is shown on fewer than 5');
   assert.equal(r.sessions, 9);

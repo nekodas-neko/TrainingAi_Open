@@ -29,8 +29,8 @@ test('a bucket of 4 nights is withheld with its count, and one of 5 shows latenc
   const under = r.groups.find((g) => g.group === 'under2')!;
   const mid = r.groups.find((g) => g.group === 'twoToFour')!;
   assert.equal(under.enough, false);
-  assert.deepEqual(gapLines(under).lines, ['not enough nights (4)']);
-  assert.equal(gapLines(under).label, 'Last meal under 2 h before bed: not enough nights (4).');
+  assert.deepEqual(gapLines(under).lines, ['Not enough nights yet: 4 of at least 5']);
+  assert.equal(gapLines(under).label, 'Last meal under 2 h before bed: Not enough nights yet: 4 of at least 5.');
   assert.deepEqual(gapLines(mid).lines, [
     'Time to fall asleep: 15 min (5 nights)',
     'Lowest heart rate: 48 bpm (5 nights)',
@@ -74,7 +74,7 @@ test('missing or zero latency, heart rate and HRV leave that figure out of its a
   const mid = r.groups.find((g) => g.group === 'twoToFour')!;
   assert.deepEqual(mid.metrics.latency, { n: 0, mean: null });
   assert.deepEqual(mid.metrics.lowestHr, { n: 0, mean: null });
-  assert.deepEqual(gapLines(mid).lines, ['Time to fall asleep: not enough nights (0)', 'Lowest heart rate: not enough nights (0)', 'HRV: not enough nights (0)']);
+  assert.deepEqual(gapLines(mid).lines, ['Time to fall asleep: not enough nights yet: 0 of at least 5', 'Lowest heart rate: not enough nights yet: 0 of at least 5', 'HRV: not enough nights yet: 0 of at least 5']);
 });
 
 test('the read is held in memory and asks for 30 nights', () => {

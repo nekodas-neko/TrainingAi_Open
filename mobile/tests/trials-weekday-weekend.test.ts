@@ -81,7 +81,7 @@ test('naps, partial and provisional nights are left out, and only a night with a
   assert.equal(sleep.weekend.n, 2);
   assert.equal(sleep.enough, false);
   assert.equal(sleep.diff, null);
-  assert.equal(sideText(sleep, 'weekend'), 'not enough days (2)');
+  assert.equal(sideText(sleep, 'weekend'), 'not enough days yet: 2 of at least 4');
   const noBed = weekdayWeekend(TODAY, TZ, counted(), body(), nights().map((n) => ({ ...n, sleepStart: null })));
   assert.equal(noBed.metrics.find((m) => m.key === 'bedtime')!.weekday.n, 0);
   assert.equal(noBed.metrics.find((m) => m.key === 'sleep')!.weekday.n, 40);
@@ -99,8 +99,8 @@ test('a group under 4 days gives no average, and the sentence names only the met
   assert.ok(!r.sentence.includes('steps'));
   const exactlyFour = weekdayWeekend(TODAY, TZ, counted(), body((date) => (!weekend(date) || fourWeekendSteps.slice(0, 4).includes(date) ? 8000 : null)), nights());
   assert.equal(exactlyFour.metrics.find((m) => m.key === 'steps')!.enough, true);
-  assert.equal(weekdayWeekend(TODAY, TZ, [], [], []).sentence, 'Not enough days yet.');
-  assert.equal(summaryLine([]), 'Not enough days yet.');
+  assert.equal(weekdayWeekend(TODAY, TZ, [], [], []).sentence, 'Not enough days yet: 0 of at least 4 in each group.');
+  assert.equal(summaryLine([]), 'Not enough days yet: 0 of at least 4 in each group.');
 });
 
 test('zero or missing steps are not a step count, and a repeated date counts once', () => {

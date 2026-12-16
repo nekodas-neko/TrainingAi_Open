@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { notEnough } from '../data/not-enough';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -148,7 +149,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                     </AppText>
                   )}
                   {debt.debtMinutes === null && (
-                    <AppText variant="caption" tone="muted">{`A figure needs at least ${DEBT_MIN_NIGHTS} nights.`}</AppText>
+                    <AppText variant="caption" tone="muted">{`${notEnough('nights', debt.nights, DEBT_MIN_NIGHTS)}.`}</AppText>
                   )}
                 </Card>
               ))}

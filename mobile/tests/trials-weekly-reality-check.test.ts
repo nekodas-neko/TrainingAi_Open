@@ -80,9 +80,9 @@ test('fewer than the minimum weigh-ins makes the trend, and only the trend, not 
   const few = weights([-6, -4, -2], 80, -0.1);
   assert.equal(few.length, MIN_WEIGH_INS - 1);
   const figures = weekFigures(weekRanges(TODAY)[1], steady, few);
-  assert.match(figures.trendUnreliable, /only 3 weigh-ins \(4 needed\)/);
+  assert.match(figures.trendUnreliable, /not enough weigh-ins yet: 3 of at least 4/);
   assert.equal(figures.intakeUnreliable, '', 'the intake average is judged on logging alone');
-  assert.equal(weekFigures(weekRanges(TODAY)[1], steady, weights([-6], 80, 0)).trendUnreliable.includes('only 1 weigh-in ('), true);
+  assert.equal(weekFigures(weekRanges(TODAY)[1], steady, weights([-6], 80, 0)).trendUnreliable.includes('not enough weigh-ins yet: 1 of at least 4'), true);
 });
 
 // Only the given offsets (days back from today) stay marked complete.
@@ -93,7 +93,7 @@ test('an incomplete week names the days, flags only the intake and averages only
   const body = weights([-7, -6, -4, -2, -1], 80, -0.1);
   const three = weekFigures(weekRanges(TODAY)[1], completeOn([-3, -2, -1]), body);
   assert.equal(three.completeDays, 3);
-  assert.match(three.intakeUnreliable, /food logging finished on 3 of 7 days \(4 needed\)/);
+  assert.match(three.intakeUnreliable, /not enough days yet: 3 of at least 4 with food logging finished/);
   assert.equal(three.avgIntakeKcal, 2000, 'the unmarked days’ partial totals are left out');
   const four = weekFigures(weekRanges(TODAY)[1], completeOn([-4, -3, -2, -1]), body);
   assert.equal(four.completeDays, MIN_COMPLETE_DAYS);
@@ -154,6 +154,6 @@ test('an unreliable line carries its reason beside the figure (#4713)', async ()
   const { intakeLine, trendLine } = await import('../src/features/trials/data/reality-check.ts');
   const body = weights([-6, -4, -2], 80, -0.1);
   const figures = weekFigures(weekRanges(TODAY)[1], completeOn([-3, -2, -1]), body);
-  assert.match(trendLine(figures), /^not reliable, only 3 weigh-ins \(4 needed\)$/);
-  assert.match(intakeLine(figures), /^not reliable, food logging finished on 3 of 7 days \(4 needed\)$/);
+  assert.match(trendLine(figures), /^not reliable, not enough weigh-ins yet: 3 of at least 4$/);
+  assert.match(intakeLine(figures), /^not reliable, not enough days yet: 3 of at least 4 with food logging finished$/);
 });

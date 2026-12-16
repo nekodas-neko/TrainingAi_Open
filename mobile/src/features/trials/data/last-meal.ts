@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { shiftDateStr, normalizeDateParamIso } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { groupedComparison, type GroupResult } from '@trainingai/shared/health/grouped-comparison';
-import { bpm, figureText, minutes, ms, withheldText } from './group-text';
+import { bpm, figureText, minutes, ms, withheldLine } from './group-text';
 
 /**
  * Last meal to bedtime (#4738): for the last 30 nights, the gap between the last food eaten that evening and
@@ -91,7 +91,7 @@ export function lastMeal(nights: readonly MealNight[], today: string): LastMeal 
 export function gapLines(g: GroupResult<Gap, Metric>): { title: string; lines: string[]; label: string } {
   const title = `Last meal ${GAP_LABEL[g.group].toLowerCase()} before bed`;
   if (!g.enough) {
-    const lines = [withheldText(g.days, 'nights')];
+    const lines = [withheldLine(g.days, 'nights')];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
   const nights: [string, string] = ['night', 'nights'];

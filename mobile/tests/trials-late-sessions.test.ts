@@ -75,9 +75,9 @@ test('a group under the floor says "not enough nights" with its count and shows 
   const all = merge(run(1, 4, 1), run(6, 6, 3));
   const r = lateSessions(all.sessions, all.nights, TODAY, TZ);
   const under = sessionGapLines(group(r, 'under2'));
-  assert.deepEqual(under.lines, ['not enough nights (4)']);
-  assert.equal(under.label, 'Session ended under 2 h before bed: not enough nights (4).');
-  assert.deepEqual(sessionGapLines(group(r, 'none')).lines, ['not enough nights (0)']);
+  assert.deepEqual(under.lines, ['Not enough nights yet: 4 of at least 5']);
+  assert.equal(under.label, 'Session ended under 2 h before bed: Not enough nights yet: 4 of at least 5.');
+  assert.deepEqual(sessionGapLines(group(r, 'none')).lines, ['Not enough nights yet: 0 of at least 5']);
 });
 
 test('the gap edges: exactly 2 h and exactly 4 h sit in the middle group', () => {
@@ -183,7 +183,7 @@ test('a figure recorded on too few of a group’s nights is withheld on its own'
   const all = run(1, 6, 1);
   all.nights.forEach((n, i) => { if (i < 3) n.averageHrvMs = null; });
   const lines = sessionGapLines(group(lateSessions(all.sessions, all.nights, TODAY, TZ), 'under2')).lines;
-  assert.equal(lines[3], 'HRV: not enough nights (3)');
+  assert.equal(lines[3], 'HRV: not enough nights yet: 3 of at least 5');
   assert.equal(lines[1], 'Sleep: 7 h 30 min (6 nights)');
 });
 
