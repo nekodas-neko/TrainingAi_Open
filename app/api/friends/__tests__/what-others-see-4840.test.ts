@@ -127,7 +127,7 @@ describe('what a friend can read of you, against the shared description (#4840)'
 
   it('every field is either given a plain label or marked as only saying who someone is', () => {
     for (const map of [LEADERBOARD_FIELDS, FEED_EVENT_FIELDS, FEED_PAYLOAD_FIELDS, PROFILE_FIELDS, FRIEND_LIFT_FIELDS, TRAINER_SEES_FIELDS, TRAINEE_SEES_FIELDS]) {
-      for (const [field, label] of Object.entries(map)) expect(label === null || (typeof label === 'string' ? label.length > 0 : label.length > 0 && label.every(l => l.length > 0)), field).toBe(true)
+      for (const [field, label] of Object.entries(map)) expect(label === null || (typeof label === 'string' ? label.length > 0 : label.length > 0 && label.every((l: string) => l.length > 0)), field).toBe(true)
     }
     expect(labelsOf({ a: null, b: 'x', c: 'x', d: 'y' })).toEqual(['x', 'y'])
   })
