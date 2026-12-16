@@ -359,6 +359,12 @@ export const TRIALS = [
     sentence: 'From a distance and a goal time, pace or speed, the other two, with splits and a slower start.',
     screen: 'more-trial-pace-planner',
   },
+  {
+    id: 'challenge-sizer',
+    name: 'Challenge sizer',
+    sentence: 'Your last four weeks of sessions and volume beside each friend’s week so far, to size a team week.',
+    screen: 'more-trial-challenge-sizer',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
