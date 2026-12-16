@@ -73,4 +73,4 @@ export function subscribeWeeklyReminder(accountKey: string | null, listener: (re
 }
 
 export const REMINDER_NOTE =
-  'The reminder is a notification on this phone at the day and time you choose. It is kept on this phone only. Turning this Trial off, or clearing the reminder, takes it away.';
+  'The reminder is a notification on this phone at the day and time you choose. It is kept on this phone only, and the phone plans it when the app has been opened in the day or two before. Turning this Trial off, or clearing the reminder, takes it away.';

@@ -326,7 +326,7 @@ export const TRIALS = [
   {
     id: 'weekly-targets',
     name: 'Weekly targets',
-    sentence: 'Set a target for lifting sessions, run kilometres and complete food-logging days, and see the week.',
+    sentence: 'Set weekly targets for lifting sessions, run kilometres and food-logging days.',
     screen: 'more-trial-weekly-targets',
   },
   {

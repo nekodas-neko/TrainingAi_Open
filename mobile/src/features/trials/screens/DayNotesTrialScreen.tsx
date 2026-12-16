@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
-import { plural } from '@trainingai/shared/format/plural';
 import {
   AppButton,
   AppText,
@@ -39,6 +38,7 @@ import {
   removeTag,
   saveNotes,
   entryLimitError,
+  notesCountLine,
   setDayEntry,
   setSessionEntry,
   tagComparisons,
@@ -131,6 +131,29 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
   };
   const clear = () => save('', []);
   const entryCount = Object.keys(notes.days).length + Object.keys(notes.sessions).length;
+  // The notes stay when the Trial is off, so "Delete my notes" is reachable there too.
+  const deleteNotes = (
+    <>
+      {entryCount + notes.tags.length > 0 ? (
+        confirming ? (
+          <ConfirmationCard
+            title={DELETE_NOTES_CONFIRM.title}
+            message={`${DELETE_NOTES_CONFIRM.message} ${notesCountLine(notes)}`}
+            confirmLabel={DELETE_NOTES_CONFIRM.confirm}
+            cancelLabel={DELETE_NOTES_CONFIRM.cancel}
+            danger
+            onConfirm={() => {
+              stored.change(emptyNotes());
+              setConfirming(false);
+            }}
+            onCancel={() => setConfirming(false)}
+          />
+        ) : (
+          <AppButton title="Delete my notes" variant="danger" onPress={() => setConfirming(true)} />
+        )
+      ) : null}
+    </>
+  );
   return (
     <PageLayout
       title="Notes and tags on days"
@@ -141,7 +164,10 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
       <TabPanel refreshing={lifts.refreshing || sleep.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
-            <TrialOff />
+            <>
+              <TrialOff />
+              {stored.loaded ? deleteNotes : null}
+            </>
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -237,24 +263,7 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
               ) : null}
               <AppText variant="caption" tone="muted">{NOTES_COMPARE_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{NOTES_LOCAL_NOTE}</AppText>
-              {entryCount + notes.tags.length > 0 ? (
-                confirming ? (
-                  <ConfirmationCard
-                    title={DELETE_NOTES_CONFIRM.title}
-                    message={`${DELETE_NOTES_CONFIRM.message} ${plural(entryCount, 'day or session', 'days and sessions')} and ${plural(notes.tags.length, 'tag', 'tags')} are in it now.`}
-                    confirmLabel={DELETE_NOTES_CONFIRM.confirm}
-                    cancelLabel={DELETE_NOTES_CONFIRM.cancel}
-                    danger
-                    onConfirm={() => {
-                      stored.change(emptyNotes());
-                      setConfirming(false);
-                    }}
-                    onCancel={() => setConfirming(false)}
-                  />
-                ) : (
-                  <AppButton title="Delete my notes" variant="danger" onPress={() => setConfirming(true)} />
-                )
-              ) : null}
+              {deleteNotes}
             </>
           )}
         </Stack>

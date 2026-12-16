@@ -17,6 +17,7 @@ import {
   cleanTag,
   daysTagged,
   emptyNotes,
+  notesCountLine,
   parseNotes,
   readNotes,
   removeTag,
@@ -227,8 +228,7 @@ test('the Trial is in the hub with a sentence', () => {
 
 test('the 801st day or session is refused on write with a plain message, and a kept one can still change', () => {
   let state = addTag(emptyNotes(), 'travelling').state;
-  const start = Date.UTC(2020, 0, 1);
-  const dayAt = (i: number) => new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+  const dayAt = (i: number) => shiftDateStr('2020-01-01', i);
   for (let i = 0; i < ENTRIES_MAX; i += 1) state = setDayEntry(state, dayAt(i), 'x', ['travelling']);
   assert.equal(Object.keys(state.days).length, ENTRIES_MAX);
   assert.match(entryLimitError(state, { kind: 'day', date: dayAt(ENTRIES_MAX) }) ?? '', /800 days/);
@@ -243,4 +243,18 @@ test('the 801st day or session is refused on write with a plain message, and a k
   // What is saved is what is read back: nothing is dropped from the newest end.
   const back = parseNotes(JSON.stringify(setDayEntry(state, dayAt(3), 'edited', [])));
   assert.equal(back.days[dayAt(ENTRIES_MAX - 1)]?.note, 'x');
+});
+
+test('the delete confirmation counts days and sessions on their own, so one reads "1 day", not "1 day or session"', () => {
+  let state = addTag(emptyNotes(), 'travelling').state;
+  state = setDayEntry(state, '2026-12-01', 'a', []);
+  state = setSessionEntry(state, 's1', '2026-12-01', 'b', []);
+  assert.equal(notesCountLine(state), '1 day, 1 session and 1 tag are in it now.');
+  assert.equal(notesCountLine(emptyNotes()), '0 days, 0 sessions and 0 tags are in it now.');
+});
+
+test('"Delete my notes" is reachable while the Trial is off, because the notes stay when it is off', () => {
+  const screen = readFileSync(new URL('../src/features/trials/screens/DayNotesTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /<TrialOff \/>\s*\{stored\.loaded \? deleteNotes : null\}/);
+  assert.match(screen, /\{deleteNotes\}\s*<\/>\s*\)\}/, 'and still at the foot of the on screen');
 });

@@ -288,6 +288,13 @@ export function tagLines(c: TagComparison): { title: string; lines: string[]; la
   return { title, lines, label: `${title}: ${lines.join('. ')}.` };
 }
 
+/** What "Delete my notes" would remove, counted by kind so a single one reads "1 day", not "1 day or session". */
+export function notesCountLine(state: NotesState): string {
+  const days = Object.keys(state.days).length;
+  const sessions = Object.keys(state.sessions).length;
+  return `${plural(days, 'day', 'days')}, ${plural(sessions, 'session', 'sessions')} and ${plural(state.tags.length, 'tag', 'tags')} are in it now.`;
+}
+
 export const NOTES_LOCAL_NOTE =
   'Notes and tags are kept on this phone only. They are not sent anywhere, no score or plan reads them, and they are lost if the app is reinstalled. Turning this Trial off keeps them; only “Delete my notes” removes them.';
 export const NOTES_COMPARE_NOTE = `A tag needs at least 5 tagged days before a figure is shown. Days are the last ${NOTES_DAYS}, not counting today; the sleep and heart figures are from the night after the day. This shows what happened, not what causes it.`;

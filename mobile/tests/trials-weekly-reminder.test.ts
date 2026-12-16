@@ -13,10 +13,12 @@ import {
   announceWeeklyReminder,
   parseWeeklyReminder,
   readWeeklyReminder,
+  REMINDER_NOTE,
   reminderLine,
   saveWeeklyReminder,
   subscribeWeeklyReminder,
 } from '../src/features/trials/data/weekly-reminder.ts';
+import { TRIALS } from '../src/features/trials/registry.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const TZ = 'Australia/Brisbane';
@@ -209,4 +211,14 @@ test('the reminder stays at 18:00 local on both sides of a daylight-saving chang
     assert.ok('at' in gap[0].trigger);
     assert.equal(gap[0].trigger.at, expected);
   }
+});
+
+test('the screen says the reminder is planned when the app has been opened in the day or two before', () => {
+  assert.match(REMINDER_NOTE, /plans it when the app has been opened in the day or two before/);
+});
+
+test('the hub sentence for Weekly targets is about 90 characters', () => {
+  const trial = TRIALS.find((t) => t.id === 'weekly-targets')!;
+  assert.ok(trial.sentence.length <= 92, `${trial.sentence.length} characters`);
+  assert.ok(trial.sentence.endsWith('.'));
 });
