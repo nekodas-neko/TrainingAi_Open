@@ -1,3 +1,4 @@
+import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { daysPerWeek, type SheetProgram } from './program-sheet';
 import type { ReceivedAssignment } from './trainer-models';
@@ -61,7 +62,6 @@ export type NewsRow = {
 };
 
 const weekText = (n: number | null) => (n === null ? 'no days a week set' : `${plural(n, 'session', 'sessions')} a week`);
-const cap = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
 
 export function newsRows(
   assignments: readonly ReceivedAssignment[],
@@ -83,13 +83,13 @@ export function newsRows(
       const lines: string[] = [];
       const mine = daysPerWeek(copy);
       if (!active) {
-        lines.push(`${cap(weekText(mine))} in this program.`);
+        lines.push(`${capitalize(weekText(mine))} in this program.`);
         lines.push('You have no active program, so there is nothing to set it beside.');
       } else if (active.id === copy.id) {
-        lines.push(`${cap(weekText(mine))}.`);
+        lines.push(`${capitalize(weekText(mine))}.`);
         lines.push('This is your active program.');
       } else {
-        lines.push(`${cap(weekText(mine))} against ${weekText(daysPerWeek(active))} in your active program.`);
+        lines.push(`${capitalize(weekText(mine))} against ${weekText(daysPerWeek(active))} in your active program.`);
         const match = matchExercises(copy, active);
         if (match.kind === 'unavailable') {
           lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: not on this phone yet.`);
