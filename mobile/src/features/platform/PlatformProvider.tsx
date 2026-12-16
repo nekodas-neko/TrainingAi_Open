@@ -22,8 +22,10 @@ import { PlatformStore } from './data/PlatformStore';
 import { CalendarStore } from './data/CalendarStore';
 import { AlertScheduler } from './data/AlertScheduler';
 import { anyMealReminderOn, planAlerts } from './data/alert-plan';
+import { weeklyCheckAlertOf } from './data/weekly-check';
 import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
 import { useDailyReminders } from './useDailyReminders';
+import { useWeeklyCheck } from './useWeeklyCheck';
 import { useMealTypes } from '../nutrition/data/NutritionProvider';
 import { useRingBatteryAlertOn } from '../devices/useRingBatteryAlertOn';
 import {
@@ -47,6 +49,8 @@ const Context = createContext<{
   mealRemindersOn: boolean;
   /** True when the ring battery alert is on and the ring has a reading (#3434). */
   ringBatteryAlertOn: boolean;
+  /** True when the Weekly targets Trial is on and has a reminder set (#4809). */
+  weeklyCheckOn: boolean;
 } | null>(null);
 export function PlatformProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext(),
@@ -67,6 +71,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
   const daily = useDailyReminders(lastMealReminders.current);
   const mealRemindersOn = anyMealReminderOn(useMealTypes());
   const ringBatteryAlertOn = useRingBatteryAlertOn();
+  const weeklyCheck = useWeeklyCheck();
   const requestedRestPermission = useRef<string | null>(null);
   const requestedCuePermission = useRef<string | null>(null);
   const mounted = useRef(false);
@@ -210,12 +215,19 @@ export function PlatformProvider({ children }: PropsWithChildren) {
             lastMealReminders.current,
             daily.input,
             daily.clock,
+            weeklyCheck ?? null,
           ),
         )
       : '[]';
+  // Undefined while the Trial switch or the saved reminder is unread: the scheduled reminder stays as it is.
+  const holdWeekly = weeklyCheck === undefined;
+  const weeklyScope = state?.settings.scope ?? null;
   useEffect(() => {
     let active = true;
-    void scheduler.reconcile(JSON.parse(serialized)).then(
+    void scheduler.reconcile(
+      JSON.parse(serialized),
+      holdWeekly && weeklyScope ? weeklyCheckAlertOf(weeklyScope) : undefined,
+    ).then(
       () => {
         if (active) setAlertError(null);
       },
@@ -227,7 +239,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     return () => {
       active = false;
     };
-  }, [serialized, tick, scheduler]);
+  }, [serialized, tick, scheduler, holdWeekly, weeklyScope]);
   useEffect(
     () => () => {
       void scheduler.reconcile([]).catch(() => {});
@@ -262,8 +274,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       dailyRemindersOn: daily.on,
       mealRemindersOn,
       ringBatteryAlertOn,
+      weeklyCheckOn: !!weeklyCheck,
     }),
-    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn],
+    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn, weeklyCheck],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

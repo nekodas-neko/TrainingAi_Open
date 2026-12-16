@@ -9,6 +9,8 @@ export const SWITCH_OFF_NOTE = 'Turning this off clears what it saved on this ph
  */
 const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'lift-targets': 'Turning this off keeps the targets you set on this phone.',
+  'weekly-targets': 'Turning this off keeps the targets you set on this phone and takes the reminder away.',
+  'day-notes': 'Turning this off keeps your notes and tags on this phone. Only “Delete my notes” removes them.',
   'warm-up-ladder': 'Turning this off keeps your warm-up ladder on this phone.',
   'friends-milestones': 'Turning this off keeps the totals it last saw on this phone.',
 };
