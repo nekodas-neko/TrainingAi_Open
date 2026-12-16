@@ -6,7 +6,7 @@ import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { alertSignature, platformSchema, type Alert } from '../src/features/platform/data/models.ts';
 import { planAlerts, wantsNotifications } from '../src/features/platform/data/alert-plan.ts';
 import { AlertScheduler } from '../src/features/platform/data/AlertScheduler.ts';
-import { activeWeeklyCheck, planWeeklyCheck } from '../src/features/platform/data/weekly-check.ts';
+import { activeWeeklyCheck, isWeeklyCheckAlertId, planWeeklyCheck, resolveWeeklyCheck } from '../src/features/platform/data/weekly-check.ts';
 import type { DailyReminderInput } from '../src/features/platform/data/daily-reminders.ts';
 import {
   WEEKLY_REMINDER_KEY,
@@ -114,7 +114,7 @@ test('sign-out empties the plan like every other reminder, and takes the weekly 
   assert.equal(fake.scheduled.size, 0);
   const provider = readFileSync(new URL('../src/features/platform/PlatformProvider.tsx', import.meta.url), 'utf8');
   assert.match(provider, /state\?\.ready && permission\s*\?[\s\S]*?: '\[\]'/, 'no account or no permission plans nothing');
-  assert.match(provider, /weeklyCheck,\n\s*\),/, 'the reminder reaches the plan the scheduler reconciles');
+  assert.match(provider, /weeklyCheck \?\? null,\n\s*\),/, 'the reminder reaches the plan the scheduler reconciles');
 });
 
 test('a Trial that is on with a reminder set counts as needing notification permission', () => {
@@ -151,4 +151,62 @@ test('a change is announced only to listeners of the same account', () => {
   stop();
   announceWeeklyReminder('a', null);
   assert.deepEqual(seen, [CHECK]);
+});
+
+test('an unread Trial switch or reminder is not "no reminder", so the scheduled reminder is not cancelled at app start', async () => {
+  const key = 'https://example.com|one';
+  const none = { key: null, on: undefined as boolean | undefined };
+  // Neither read has landed: unread, not null.
+  assert.equal(resolveWeeklyCheck(key, { key, on: undefined }, { key, value: undefined }), undefined);
+  // The switch is read as on but the reminder is not yet.
+  assert.equal(resolveWeeklyCheck(key, { key, on: true }, { key, value: undefined }), undefined);
+  // Values read for another account do not count as read for this one.
+  assert.equal(resolveWeeklyCheck(key, { key: 'other', on: true }, { key: 'other', value: CHECK }), undefined);
+  // Both read: the answer, including a known "off" and a known "no reminder".
+  assert.deepEqual(resolveWeeklyCheck(key, { key, on: true }, { key, value: CHECK }), CHECK);
+  assert.equal(resolveWeeklyCheck(key, { key, on: false }, { key, value: undefined }), null);
+  assert.equal(resolveWeeklyCheck(key, { key, on: true }, { key, value: null }), null);
+  // Signed out is a known answer, so sign-out still clears it.
+  assert.equal(resolveWeeklyCheck(null, none, { key: null, value: undefined }), null);
+
+  // What the provider does with it: reconcile before the reads land leaves the weekly reminder, and nothing else.
+  const fake = fakeService();
+  const scheduler = new AlertScheduler(fake.service);
+  await scheduler.reconcile(plan(CHECK));
+  fake.log.length = 0;
+  const unread = resolveWeeklyCheck(key, { key, on: undefined }, { key, value: undefined });
+  await scheduler.reconcile(plan(unread ?? null), unread === undefined ? isWeeklyCheckAlertId : undefined);
+  assert.ok(fake.scheduled.has('u1:weekly-check:2026-12-13'), 'still scheduled');
+  assert.deepEqual(fake.log.filter((line) => line.includes('weekly-check')), [], 'not cancelled and not re-planned');
+  // Once the reads say "off" it is cancelled.
+  const off = resolveWeeklyCheck(key, { key, on: false }, { key, value: CHECK });
+  await scheduler.reconcile(plan(off ?? null), off === undefined ? isWeeklyCheckAlertId : undefined);
+  assert.ok(!fake.scheduled.has('u1:weekly-check:2026-12-13'), 'cancelled once the Trial is read as off');
+  const provider = readFileSync(new URL('../src/features/platform/PlatformProvider.tsx', import.meta.url), 'utf8');
+  assert.match(provider, /reconcile\(JSON\.parse\(serialized\), holdWeekly \? isWeeklyCheckAlertId : undefined\)/);
+});
+
+test('the reminder stays at 18:00 local on both sides of a daylight-saving change, and a time in a skipped hour is whatever the shared helper says', () => {
+  const SYD = 'Australia/Sydney';
+  // Clocks go back on Sunday 4 April 2027 and forward on Sunday 3 October 2027.
+  const cases: Array<[string, string, string]> = [
+    ['2027-03-27', '2027-03-28', '2027-03-28T07:00:00.000Z'], // still daylight time, UTC+11
+    ['2027-04-03', '2027-04-04', '2027-04-04T08:00:00.000Z'], // the day of the change, now UTC+10
+  ];
+  for (const [today, day, iso] of cases) {
+    const alerts = planWeeklyCheck('u1', CHECK, { today, tz: SYD });
+    assert.equal(alerts.length, 1, day);
+    assert.equal(alerts[0].id, `u1:weekly-check:${day}`);
+    assert.ok('at' in alerts[0].trigger);
+    assert.equal(new Date(alerts[0].trigger.at).toISOString(), iso, `18:00 local on ${day}`);
+  }
+  // 02:30 does not exist on 3 October 2027 in Sydney: the plan agrees with the helper, one alert, a real time.
+  const gap = planWeeklyCheck('u1', { weekday: 0, time: '02:30' }, { today: '2027-10-02', tz: SYD });
+  const expected = localClockTimeToDate('2027-10-03', '02:30', SYD)?.getTime();
+  if (expected === undefined || !Number.isFinite(expected)) assert.equal(gap.length, 0);
+  else {
+    assert.equal(gap.length, 1);
+    assert.ok('at' in gap[0].trigger);
+    assert.equal(gap[0].trigger.at, expected);
+  }
 });
