@@ -150,6 +150,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'session-length': () => [],
   // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.
   checklist: () => [],
+  // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.
+  'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

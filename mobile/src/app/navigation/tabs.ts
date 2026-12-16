@@ -70,6 +70,7 @@ export type MoreDetail =
   | 'more-trial-day-notes'
   | 'more-trial-session-length'
   | 'more-trial-checklist'
+  | 'more-trial-pace-planner'
   | 'more-trial-best-efforts'
   | 'more-trial-recomp-lens'
   | 'more-trial-together-days'

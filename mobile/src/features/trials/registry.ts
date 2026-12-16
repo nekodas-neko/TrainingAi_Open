@@ -353,6 +353,12 @@ export const TRIALS = [
     sentence: 'A short list you write, ticked for today, under the session’s usual length, last food and sleep.',
     screen: 'more-trial-checklist',
   },
+  {
+    id: 'pace-planner',
+    name: 'Run pace planner',
+    sentence: 'From a distance and a goal time, pace or speed, the other two, with splits and a slower start.',
+    screen: 'more-trial-pace-planner',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
