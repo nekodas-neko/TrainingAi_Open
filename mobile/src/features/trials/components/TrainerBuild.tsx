@@ -8,6 +8,7 @@ import { withRefusalText, type TrainerActions } from '../data/trainer-actions';
 import { NOT_SENT, assignable, ownPrograms, reviewLines, sessionLines } from '../data/trainer-assign';
 import type { TrainerRelationshipRow } from '../data/trainer-models';
 import { personName } from '../data/trainer-view';
+import { InlineRetry } from './InlineRetry';
 
 /**
  * Build a program for someone you train, from one of your own. Pick it, read exactly what will be sent,
@@ -18,6 +19,8 @@ export function TrainerBuild({
   programs,
   receivedProgramIds,
   loading,
+  failed,
+  onRetry,
   userId,
   actions,
   onClose,
@@ -27,6 +30,9 @@ export function TrainerBuild({
   /** Programs a trainer sent to this account: never offered as the viewer's own to pass on. */
   receivedProgramIds: readonly string[];
   loading: boolean;
+  /** The programs read failed with nothing to show: that is not "no programs" (#4824). */
+  failed: boolean;
+  onRetry: () => void;
   userId: string;
   actions: TrainerActions | null;
   onClose: () => void;
@@ -118,7 +124,10 @@ export function TrainerBuild({
           <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
         </Card>
       )}
-      {!loading && mine.length === 0 && (
+      {failed && mine.length === 0 && (
+        <InlineRetry message="Your programs could not be loaded, so none can be picked yet." onRetry={onRetry} />
+      )}
+      {!loading && !failed && mine.length === 0 && (
         <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>
       )}
       {mine.map((program) => {

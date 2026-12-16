@@ -36,7 +36,7 @@ test('a write that fails hands back what is on the phone, not the change', async
   const failing = { ...scoped, set: async () => { throw new Error('disk'); } } as typeof scoped;
   const result = await updateTrialOrRestore(failing, 'movement-balance', { note: 'never written' });
   assert.equal(result.ok, false);
-  assert.equal(result.state['movement-balance'].note, 'kept');
+  assert.equal(result.state?.['movement-balance'].note, 'kept');
   assert.equal((await readTrialState(scoped))['movement-balance'].note, 'kept');
   const good = await updateTrialOrRestore(scoped, 'movement-balance', { note: 'next' });
   assert.equal(good.ok, true);
@@ -76,8 +76,8 @@ test('a slow restore read after a newer save does not show the failure or put ba
 
   const tracker = createWriteTracker();
   const reports: { ok: boolean; note: string }[] = [];
-  const report = (saved: { ok: boolean; state: Awaited<ReturnType<typeof readTrialState>> }) =>
-    reports.push({ ok: saved.ok, note: saved.state['movement-balance'].note });
+  const report = (saved: { ok: boolean; state: Awaited<ReturnType<typeof readTrialState>> | null }) =>
+    void reports.push({ ok: saved.ok, note: saved.state?.['movement-balance'].note ?? '' });
   const first = writeTrialChange(tracker, flaky, 'acct', 'movement-balance', { note: 'a' }, report);
   const second = writeTrialChange(tracker, flaky, 'acct', 'movement-balance', { note: 'ab' }, report);
   assert.equal(await second, true);

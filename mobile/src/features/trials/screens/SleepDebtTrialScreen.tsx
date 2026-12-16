@@ -4,6 +4,7 @@ import {
   AppButton,
   AppText,
   Card,
+  ConfirmationCard,
   NumericStepper,
   PageLayout,
   Skeleton,
@@ -16,12 +17,13 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { DEBT_MIN_NIGHTS, WINDOWS, debtLabel, debtLine, draftAfterCancel, durationText, isPaused, needFromParts, partsFromNeed, sleepDebt } from '../data/sleep-debt';
+import { DEBT_MIN_NIGHTS, DELETE_NEED_CONFIRM, WINDOWS, debtLabel, debtLine, draftAfterCancel, durationText, isPaused, needFromParts, partsFromNeed, sleepDebt } from '../data/sleep-debt';
 import { trialView } from '../data/trial-state';
 import { useSleepNeed } from '../data/useSleepNeed';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 
 /**
  * Trial: how far behind the person's own sleep need the last 7 and 14 nights add up to. The need is typed
@@ -38,6 +40,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
   const [hours, setHours] = useState('8');
   const [minutes, setMinutes] = useState('0');
   const [editing, setEditing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const showNeed = (saved: number) => {
     const parts = partsFromNeed(saved);
     setHours(parts.hours);
@@ -50,6 +53,27 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
   const shown = trialView({ gate, hasData: !!sleep.data && need.loaded, loading: sleep.loading || !need.loaded, empty: false });
   const debts =
     sleep.data && needMinutes !== null ? WINDOWS.map((window) => sleepDebt(sleep.data!, needMinutes, need.state.pauses, today, window)) : [];
+  // The need stays when the Trial is off (#4788), so deleting it is reachable there too, and only here.
+  const deleteNeed =
+    need.loaded && needMinutes !== null ? (
+      confirmingDelete ? (
+        <ConfirmationCard
+          title={DELETE_NEED_CONFIRM.title}
+          message={DELETE_NEED_CONFIRM.message}
+          confirmLabel={DELETE_NEED_CONFIRM.confirm}
+          cancelLabel={DELETE_NEED_CONFIRM.cancel}
+          danger
+          onConfirm={() => {
+            need.deleteNeed();
+            setConfirmingDelete(false);
+            setEditing(false);
+          }}
+          onCancel={() => setConfirmingDelete(false)}
+        />
+      ) : (
+        <AppButton title="Delete my sleep need" variant="danger" onPress={() => setConfirmingDelete(true)} />
+      )
+    ) : null;
   return (
     <PageLayout
       title="Sleep debt"
@@ -64,7 +88,12 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
       <TabPanel refreshing={sleep.refreshing} onRefresh={gate === 'on' ? sleep.refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
-            <TrialOff />
+            <>
+              <TrialOff />
+              {deleteNeed}
+            </>
+          ) : need.failed ? (
+            <StoredFailedCard onRetry={need.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -144,6 +173,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                 )}
                 {need.saveFailed && <AppText tone="muted">Couldn’t save that. Your last change was not saved on this phone. Try it again.</AppText>}
               </Card>
+              {deleteNeed}
               <AppText variant="caption" tone="muted">
                 A short night adds the gap to your own target and a long night pays it back, never below zero. Nights only, with naps left out; a night marked partial is left out too. A comparison, not a score. Nothing in the app reads it.
               </AppText>

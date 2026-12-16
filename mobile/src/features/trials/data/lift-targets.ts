@@ -46,12 +46,9 @@ export function parseTargets(raw: string | null): TargetsState {
   return out;
 }
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readTargets(storage: ScopedStorage): Promise<TargetsState> {
-  try {
-    return parseTargets(await storage.get(LIFT_TARGETS_KEY));
-  } catch {
-    return emptyTargets();
-  }
+  return parseTargets(await storage.get(LIFT_TARGETS_KEY));
 }
 export const saveTargets = (storage: ScopedStorage, state: TargetsState) => storage.set(LIFT_TARGETS_KEY, JSON.stringify(state));
 

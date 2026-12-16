@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, SwitchRow, TabPanel, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, SwitchRow, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { nutritionView } from '../../nutrition/data/NutritionStore';
@@ -104,12 +105,12 @@ export function ChecklistTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
-          ) : shown === 'failed' ? (
-            <StateCard error title="Couldn’t open your list" message="Close this screen and open it again." />
           ) : (
             <>
               <Card accessible accessibilityLabel={readsBusy ? 'Reading tonight’s facts' : facts.label}>

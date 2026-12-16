@@ -16,9 +16,11 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
+  PROTEIN_RETRY,
   PROTEIN_THRESHOLD_MAX,
   mealRowText,
   parseThreshold,
+  proteinStatusError,
   proteinView,
   reachedAmount,
   reachedText,
@@ -30,6 +32,7 @@ import { useProteinThreshold } from '../data/useProteinThreshold';
 import { useTrialGate } from '../data/useTrials';
 import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
+import { InlineRetry } from '../components/InlineRetry';
 
 /**
  * Trial: protein per meal, today and over the last seven days, from the food logs the phone already holds,
@@ -89,14 +92,14 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
         gate === 'on' ? (
           <StatusIndicator
             label="Protein by meal"
-            busy={false}
-            error={null}
+            busy={loading}
+            error={proteinStatusError(view, !!todayLogs)}
             onRetry={refresh}
           />
         ) : undefined
       }
     >
-      <TabPanel refreshing={false} onRefresh={gate === 'on' ? refresh : undefined}>
+      <TabPanel refreshing={loading} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -109,8 +112,8 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
               error
               title="Couldn’t load your meals"
               message="Check your connection and try again."
-              action="Retry"
-              loading={false}
+              action={PROTEIN_RETRY.meals}
+              loading={loading}
               onAction={refresh}
             />
           ) : (
@@ -132,8 +135,16 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                 {draft.trim() !== '' && parseThreshold(draft) === null ? (
                   <AppText tone="muted">Enter a number from 1 to {PROTEIN_THRESHOLD_MAX}.</AppText>
                 ) : null}
-                <AppButton title="Save amount" variant="surface" onPress={saveDraft} disabled={parseThreshold(draft) === null} />
-                {threshold.grams !== null && (
+                {threshold.failed ? (
+                  <InlineRetry message="Your saved amount could not be read, so it cannot be changed yet." onRetry={threshold.retry} />
+                ) : null}
+                <AppButton
+                  title="Save amount"
+                  variant="surface"
+                  onPress={saveDraft}
+                  disabled={parseThreshold(draft) === null || !threshold.loaded}
+                />
+                {threshold.loaded && threshold.grams !== null && (
                   <AppButton title="Clear amount" variant="ghost" onPress={() => threshold.set(null)} />
                 )}
               </Card>
@@ -149,7 +160,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                     {!todayLogs ? (
                       <>
                         <AppText tone="muted">Today could not be read.</AppText>
-                        <AppButton title="Retry" variant="surface" onPress={refresh} />
+                        <AppButton title={PROTEIN_RETRY.today} variant="surface" onPress={refresh} />
                       </>
                     ) : view.today.length === 0 ? (
                       <AppText tone="muted">Nothing logged today yet.</AppText>
@@ -192,7 +203,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                         <AppText variant="caption" tone="muted">
                           {view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.
                         </AppText>
-                        <AppButton title="Retry" variant="surface" onPress={refresh} />
+                        <AppButton title={PROTEIN_RETRY.days} variant="surface" onPress={refresh} />
                       </>
                     )}
                   </Card>

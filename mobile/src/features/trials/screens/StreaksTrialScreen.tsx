@@ -10,6 +10,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
 
 /**
@@ -47,7 +48,8 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
         stepsGoalType: goals.data?.stepsGoalType as string | null | undefined,
         today,
       });
-  const ready = !!result && result.chips.length > 0;
+  // Every streak unavailable is still an answer: the reasons say why, so it is not "couldn’t load" (#4824).
+  const ready = !!result && (result.chips.length > 0 || result.missing.length > 0);
   const shown = trialView({ gate, hasData: ready, loading: waiting, empty: false });
   const refresh = () => {
     body.refresh();
@@ -119,6 +121,7 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
                   </AppText>
                 </Card>
               ))}
+              {failed.length > 0 ? <InlineRetry message="Some of what streaks need could not be read." onRetry={refresh} /> : null}
             </>
           )}
         </Stack>

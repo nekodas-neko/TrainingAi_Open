@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { loadStored } from './stored-read';
 import type { StandardsSex } from '@trainingai/shared/health/strength-standards';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
@@ -19,36 +20,57 @@ export function useStrengthSex() {
     [storage, connection],
   );
   const [read, setRead] = useState<{ key: string | null; sex: StandardsSex | null } | null>(null);
+  const [readFailed, setReadFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     if (scoped) {
-      void readSexAnswer(scoped).then((sex) => {
+      void loadStored(scoped, readSexAnswer).then((result) => {
         if (!live) return;
-        holdSexAnswer(accountKey, sex);
-        setRead({ key: accountKey, sex });
+        if (!result.ok) {
+          setReadFailed(accountKey ?? '');
+          return;
+        }
+        setReadFailed(null);
+        holdSexAnswer(accountKey, result.value);
+        setRead({ key: accountKey, sex: result.value });
       });
     }
     return () => {
       live = false;
     };
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, attempt]);
+  const [refused, setRefused] = useState(false);
+  // Nothing is written until the answer has been read (or this run already saw it): an unread key may hold one.
+  const answerKnown = !!scoped && ((!!read && read.key === accountKey) || heldSexAnswer(accountKey) !== undefined);
   const answer = useCallback(
     (sex: StandardsSex) => {
       if (!scoped) return;
+      if (!answerKnown) {
+        setRefused(true);
+        return;
+      }
+      setRefused(false);
       holdSexAnswer(accountKey, sex);
       setRead({ key: accountKey, sex });
       void saveSexAnswer(scoped, sex).catch(() => undefined);
     },
-    [scoped, accountKey],
+    [scoped, accountKey, answerKnown],
   );
   // "Change table": forget the answer so the question is asked again.
   const clear = useCallback(() => {
     if (!scoped) return;
+    if (!answerKnown) {
+      setRefused(true);
+      return;
+    }
+    setRefused(false);
     holdSexAnswer(accountKey, null);
     setRead({ key: accountKey, sex: null });
     void clearSexAnswer(scoped).catch(() => undefined);
-  }, [scoped, accountKey]);
+  }, [scoped, accountKey, answerKnown]);
   const held = heldSexAnswer(accountKey);
   const current = read && read.key === accountKey ? read : held !== undefined ? { key: accountKey, sex: held } : null;
-  return { loaded: !!current, sex: current?.sex ?? null, answer, clear };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { loaded: !!current, failed: !current && readFailed === (accountKey ?? ''), retry, refused, sex: current?.sex ?? null, answer, clear };
 }

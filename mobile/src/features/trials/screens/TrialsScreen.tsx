@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { FlatList, View } from 'react-native';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -7,8 +7,6 @@ import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useListScroller } from '../components/useListScroller';
 import { TrialCard } from '../components/TrialCard';
-import { TrialSwitchOffConfirm } from '../components/TrialSwitchOffConfirm';
-import { switchAction } from '../data/trial-switch';
 
 /** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
 export function TrialsScreen({
@@ -29,16 +27,9 @@ export function TrialsScreen({
       return <View style={{ height }} />;
     };
   }, [theme.spacing.lg]);
-  const { state, signedIn, failedId, change } = useTrials();
-  // A switch-off that would delete typed data waits here for the sheet's answer.
-  const [askOff, setAskOff] = useState<TrialId | null>(null);
-  const toggle = useCallback(
-    (id: TrialId, on: boolean) => {
-      if (switchAction(id, on) === 'confirm') setAskOff(id);
-      else change(id, { on });
-    },
-    [change],
-  );
+  const { state, signedIn, failedId, readFailed, retry, change } = useTrials();
+  // Switching off never deletes what the person typed (#4788, #4824): it changes at once.
+  const toggle = useCallback((id: TrialId, on: boolean) => change(id, { on }), [change]);
   // The caller's `openTrial` may be a new function each render; the card gets one that never changes.
   const latestOpen = useRef(openTrial);
   latestOpen.current = openTrial;
@@ -102,6 +93,15 @@ export function TrialsScreen({
             <AppText tone="muted">{TRIALS_INTRO}</AppText>
             <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
             <AppText variant="caption" tone="muted">{TRIALS_GLOSS}</AppText>
+            {readFailed && state ? (
+              <StateCard
+                error
+                title="Couldn’t read your Trial switches"
+                message="These are the switches as last read. Nothing saved on this phone was changed."
+                action="Retry"
+                onAction={retry}
+              />
+            ) : null}
           </Stack>
         }
         ListEmptyComponent={
@@ -112,20 +112,20 @@ export function TrialsScreen({
               action="Sign in"
               onAction={openAccount}
             />
+          ) : readFailed ? (
+            <StateCard
+              error
+              title="Couldn’t read your Trial switches"
+              message="Nothing saved on this phone was changed. Try reading it again."
+              action="Retry"
+              onAction={retry}
+            />
           ) : (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           )
         }
-      />
-      <TrialSwitchOffConfirm
-        name={askOff ? (trialById(askOff)?.name ?? null) : null}
-        onCancel={() => setAskOff(null)}
-        onConfirm={() => {
-          if (askOff) change(askOff, { on: false });
-          setAskOff(null);
-        }}
       />
     </PageLayout>
   );

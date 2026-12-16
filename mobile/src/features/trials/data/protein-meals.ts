@@ -111,12 +111,9 @@ export function reachedText(reached: { reached: number; meals: number } | null, 
   return `${reached.reached} of ${reached.meals} ${reached.meals === 1 ? 'meal' : 'meals'} reached ${threshold} g`;
 }
 
+/** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readThreshold(storage: ScopedStorage): Promise<number | null> {
-  try {
-    return parseThreshold((await storage.get(PROTEIN_THRESHOLD_KEY)) ?? '');
-  } catch {
-    return null;
-  }
+  return parseThreshold((await storage.get(PROTEIN_THRESHOLD_KEY)) ?? '');
 }
 
 /** A threshold of null clears it. Kept on this phone only. */
@@ -124,3 +121,10 @@ export async function saveThreshold(storage: ScopedStorage, grams: number | null
   if (grams === null) await storage.remove(PROTEIN_THRESHOLD_KEY);
   else await storage.set(PROTEIN_THRESHOLD_KEY, String(grams));
 }
+
+/** What the status icon says when some of the seven days could not be read, or null when all were (#4824). */
+export const proteinStatusError = (view: { missingDays: number } | null, todayRead: boolean): string | null =>
+  !view ? null : view.missingDays > 0 || !todayRead ? 'Some days could not be read' : null;
+
+/** The three retries on the screen say what they ask for again, so they are not three identical buttons. */
+export const PROTEIN_RETRY = { meals: 'Retry meals', today: 'Retry today', days: 'Retry missing days' } as const;

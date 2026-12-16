@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { InlineRetry } from '../components/InlineRetry';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { kgToLbs } from '@trainingai/shared/workout/units';
 import {
@@ -18,7 +20,7 @@ import { librarySpec, recordsSpec } from '../../workouts/data/models';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { TrialOff } from '../components/TrialOff';
-import { defaultPlateUnit, percentTable, weightText, weightedRecords, type PlateUnit } from '../data/plates-trial';
+import { ESTIMATES_UNREADABLE_NOTE, defaultPlateUnit, estimatesUnreadable, percentTable, weightText, weightedRecords, type PlateUnit } from '../data/plates-trial';
 import {
   LADDER_KEY,
   LADDER_LOCAL_NOTE,
@@ -138,6 +140,8 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {gate !== 'on' ? (
             gate === 'off' ? <TrialOff /> : <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : !stored.loaded ? (
             <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
           ) : (
@@ -167,6 +171,7 @@ export function WarmUpLadderTrialScreen({ onBack }: { onBack: () => void }) {
                   placeholder="Weight"
                 />
                 {working.trim() !== '' && workingValue === null ? <AppText tone="muted">Enter a weight above 0 and up to 1000.</AppText> : null}
+                {estimatesUnreadable(records, library) ? <InlineRetry message={ESTIMATES_UNREADABLE_NOTE} onRetry={refresh} /> : null}
                 {lifts.length > 0 ? (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">

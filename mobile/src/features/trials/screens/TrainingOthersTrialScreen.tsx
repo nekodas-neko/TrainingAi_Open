@@ -91,6 +91,8 @@ export function TrainingOthersTrialScreen({
               programs={programs.data?.programs}
               receivedProgramIds={received.data?.assignments.map((a) => a.programId) ?? []}
               loading={programs.loading}
+              failed={!!programs.error && !programs.data}
+              onRetry={programs.refresh}
               userId={userId}
               actions={actions}
               onClose={() => setBuilding(null)}
@@ -106,6 +108,7 @@ export function TrainingOthersTrialScreen({
                   userId={userId}
                   timezone={timezone}
                   openPrograms={openPrograms}
+                  onRetry={refreshAll}
                 />
               )}
             </>

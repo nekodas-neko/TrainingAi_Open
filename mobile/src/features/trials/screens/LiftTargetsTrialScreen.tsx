@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { STRENGTH_LIFTS, STRENGTH_STANDARDS, type StrengthLift } from '@trainingai/shared/health/strength-standards';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
@@ -175,7 +176,7 @@ export function LiftTargetsTrialScreen({ onBack }: { onBack: () => void }) {
   const stored = useTrialStored<TargetsState>(LIFT_TARGETS_KEY, readTargets, saveTargets, emptyTargets);
   const unitOfLift = useWeightUnitsByName();
   const bests = records.data ? liftBests(records.data.records, timezone) : [];
-  const shown = trialView({ gate, hasData: !!records.data, loading: records.loading || !stored.loaded, empty: false });
+  const shown = trialView({ gate, hasData: !!records.data && stored.loaded, loading: records.loading || !stored.loaded, empty: false });
   const accepted = acceptedFriends(friends.data?.friendships);
   const refresh = () => {
     records.refresh();
@@ -196,6 +197,8 @@ export function LiftTargetsTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : stored.failed ? (
+            <StoredFailedCard onRetry={stored.retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
