@@ -11,3 +11,10 @@ test('the Plate loader and Warm-up ladder key their record rows by exercise id, 
     assert.doesNotMatch(text, /key=\{lift\.exerciseName\}/, file);
   }
 });
+
+test('the Strength screen finds a record’s library entry, and keys its row, by exercise id when present (#4813)', () => {
+  const text = source('../src/features/progress/StrengthScreen.tsx');
+  assert.match(text, /record\.exerciseId \? exercise\.id === record\.exerciseId : exercise\.name === record\.exerciseName/);
+  assert.match(text, /key=\{record\.exerciseId \?\? record\.exerciseName\}/);
+  assert.doesNotMatch(text, /key=\{record\.exerciseName\}/);
+});
