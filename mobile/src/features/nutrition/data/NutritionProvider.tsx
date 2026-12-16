@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type PropsWithChildren,
@@ -160,6 +161,25 @@ export function waitingChanges(state: Pick<NutritionState, 'operations' | 'http'
 export function useNutritionSelector<T>(select: (state: NutritionState, store: NutritionStore | null) => T): T {
   const store = useNutritionStore();
   const get = () => select(store?.getSnapshot() ?? emptyNutrition, store);
+  return useSyncExternalStore(store?.subscribe ?? noop, get, () => select(emptyNutrition, store));
+}
+/**
+ * A list read from the store, kept as the same array while its items are the same objects: a view
+ * rebuilt for an unrelated change returns a new array of the same foods, and does not render the
+ * reader (#4791).
+ */
+export function useNutritionList<T>(select: (state: NutritionState, store: NutritionStore | null) => readonly T[]) {
+  const store = useNutritionStore();
+  const last = useRef<readonly T[] | null>(null);
+  const get = () => {
+    const next = select(store?.getSnapshot() ?? emptyNutrition, store);
+    const prev = last.current;
+    if (prev && prev.length === next.length && prev.every((item, i) => Object.is(item, next[i]))) {
+      return prev;
+    }
+    last.current = next;
+    return next;
+  };
   return useSyncExternalStore(store?.subscribe ?? noop, get, () => select(emptyNutrition, store));
 }
 /** Just the ordered meal types, for the platform provider's reminder check. */

@@ -826,10 +826,12 @@ export function FoodLogger({
                 onPress={() =>
                   void saveRecipeLock(async () => {
                   try {
-                    const items = ingredientItems(d.ingredients, d.recipeServings, randomUUID);
+                    flushTyped();
+                    const cur = latestDraft.current.value;
+                    const items = ingredientItems(cur.ingredients, d.recipeServings, randomUUID);
                     await n.store!.saveMeal(
                       {
-                        name: d.fields.name,
+                        name: cur.fields.name,
                         servings: d.recipeServings,
                         items: items.map((i) => ({
                           foodItemId: i.foodItemId,
