@@ -159,7 +159,7 @@ const LONG_SET: PreviewPhaseSet = {
   ],
 };
 const SIX: PreviewProgram = { ...PROGRAM, sessionsPerCycle: 6 };
-const midCycle = (sessionsCount?: number): ProgramWeek => ({
+const midCycle = (sessionsCount?: number): NonNullable<ProgramWeek> => ({
   mode: 'cycle',
   cycleCurrent: 5,
   cycleTotal: 7,
