@@ -29,6 +29,7 @@ import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
 import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
+import { useMoreTabRequest } from './navigation/more-tab';
 import { TrialLinksProvider } from '../features/trials/components/TrialLinks';
 import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
@@ -219,6 +220,7 @@ function AppShell() {
     }
   }
   // Tapping the tab you are on scrolls it to the top.
+  const moreTab = useMoreTabRequest();
   const [scrollTop, setScrollTop] = useState<Partial<Record<Tab, number>>>({});
   function pressTab(next: Tab) {
     if (next === tab && !current) {
@@ -799,6 +801,7 @@ function AppShell() {
       <RetainedView key={`more:${accountKey}`} active={!current && tab === 'More'}>
         <ScrollToTop.Provider value={scrollTop.More ?? 0}>
           <MoreScreen
+            tabRequest={moreTab.request}
             openFriendProfile={navigation.openFriendProfile}
             openSettings={navigation.openSettings}
             openAccount={navigation.openAccount}
@@ -832,10 +835,13 @@ function AppShell() {
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
               {/* The hub is returned to if it is already on the stack, not opened twice. */}
               <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>
-                {/* Where a count on a Trial opens: Friends sits on the More tab; the other two are Trial lists. */}
+                {/* Where a count on a Trial opens: Friends is More's Friends view; the other two are Trial lists. */}
                 <TrialLinksProvider
                   links={{
-                    friends: () => selectTab('More'),
+                    friends: () => {
+                      moreTab.ask('friends');
+                      selectTab('More');
+                    },
                     reactions: () => open({ screen: 'more-trial-reactions' }),
                     challenges: () => open({ screen: 'more-trial-challenges' }),
                   }}
