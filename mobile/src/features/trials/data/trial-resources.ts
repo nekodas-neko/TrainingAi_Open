@@ -155,6 +155,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
   // Reads the friends leaderboard, the app's own view; each finished week's read is held in memory only. Nothing is typed or kept.
   'challenge-sizer': () => [],
+  // The relationships list is Training others' saved view under the same key: it goes with the last of the two. Each trainee's sent programs are held in memory only.
+  'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

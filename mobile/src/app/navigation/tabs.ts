@@ -91,4 +91,5 @@ export type MoreDetail =
   | 'more-trial-cheer-queue'
   | 'more-trial-friends-milestones'
   | 'more-trial-program-follow'
-  | 'more-trial-challenge-sizer';
+  | 'more-trial-challenge-sizer'
+  | 'more-trial-programs-sent';
