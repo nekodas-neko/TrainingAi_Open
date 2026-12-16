@@ -107,6 +107,8 @@ export interface PublicProfile {
   trophyCase: string[]
   unlockedAchievementIds: string[]
   achievements: AchievementResult[]
+  /** Which part of the achievement read failed; sent only when something did. */
+  degraded?: string[]
 }
 
 export interface Season {

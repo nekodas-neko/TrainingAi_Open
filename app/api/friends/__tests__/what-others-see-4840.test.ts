@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import {
+  ACHIEVEMENT_PROGRESS_FIGURES,
   FEED_EVENT_FIELDS,
   FEED_PAYLOAD_FIELDS,
   FRIEND_FIGURES,
@@ -102,13 +103,31 @@ describe('what a friend can read of you, against the shared description (#4840)'
   })
 
   it('the figures a friend sees are the ones the page says, in the order it says them', () => {
-    expect(FRIEND_FIGURES).toEqual(['records', 'sessions', 'volume', 'streak', 'level', 'achievements', 'trophies', 'distance', 'best lifts', 'season badges', 'the day you last trained'])
+    expect(FRIEND_FIGURES).toEqual([
+      'records',
+      'sessions',
+      'volume',
+      'streak',
+      'level',
+      'achievements',
+      ...ACHIEVEMENT_PROGRESS_FIGURES,
+      'trophies',
+      'distance',
+      'best lifts',
+      'season badges',
+      'the day you last trained',
+      'the time of each finished workout',
+      'your friend code',
+    ])
+    // The profile’s achievement list carries these figures; the page must name each, not just "achievements".
+    expect(FRIEND_FIGURES).toEqual(expect.arrayContaining(['sleep-tracking streaks and days logged', 'your best daily steps']))
+    expect(PROFILE_FIELDS.degraded).toBeNull()
     expect(SAVED_MEAL_FIGURES).toEqual(['saved meals'])
   })
 
   it('every field is either given a plain label or marked as only saying who someone is', () => {
     for (const map of [LEADERBOARD_FIELDS, FEED_EVENT_FIELDS, FEED_PAYLOAD_FIELDS, PROFILE_FIELDS, FRIEND_LIFT_FIELDS, TRAINER_SEES_FIELDS, TRAINEE_SEES_FIELDS]) {
-      for (const [field, label] of Object.entries(map)) expect(label === null || (typeof label === 'string' && label.length > 0), field).toBe(true)
+      for (const [field, label] of Object.entries(map)) expect(label === null || (typeof label === 'string' ? label.length > 0 : label.length > 0 && label.every(l => l.length > 0)), field).toBe(true)
     }
     expect(labelsOf({ a: null, b: 'x', c: 'x', d: 'y' })).toEqual(['x', 'y'])
   })

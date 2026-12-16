@@ -47,6 +47,10 @@ test('friends: the count is of accepted friends, and the figures are the shared 
     `4 friends see your ${joinList(FRIEND_FIGURES)}.`,
   );
   assert.match(friendsStatement(4).text, /^4 friends see your records, sessions, volume, streak, level/);
+  // The profile also sends the progress figures behind each achievement, and the time of each finished workout.
+  assert.match(friendsStatement(2).text, /sleep-tracking streaks and days logged/);
+  assert.match(friendsStatement(2).text, /your best daily steps/);
+  assert.match(friendsStatement(2).text, /the time of each finished workout/);
   assert.equal(friendsStatement(1).text.startsWith('1 friend sees your '), true);
   assert.equal(friendsStatement(0).text, 'No friends see your figures yet.');
   assert.equal(friendsStatement(2).manage, 'friends');

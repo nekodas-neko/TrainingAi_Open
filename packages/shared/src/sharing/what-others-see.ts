@@ -11,7 +11,20 @@
  * (a friend's lifts, a friend's saved meals) are checked at runtime by `app/api/friends/__tests__/what-others-see-4840.test.ts`,
  * which calls the real routes and fails if their answer gains a field this file does not list.
  */
-export type Label = string | null
+export type Label = string | readonly string[] | null
+
+/**
+ * The profile sends every achievement with its `current`, `goal` and `progress` (`lib/achievements.ts`), and those carry
+ * more than "what you unlocked": the figures behind each kind, said here one by one so the page does not hide them behind
+ * the word "achievements".
+ */
+export const ACHIEVEMENT_PROGRESS_FIGURES = [
+  'food-logging and calorie-goal streaks',
+  'sleep-tracking streaks and days logged',
+  'how many times you weighed in',
+  'your best daily steps',
+  'your squat, bench and deadlift one-rep maxes',
+] as const
 
 /** A friend's whole-account figures: the leaderboard entry every accepted friend is shown for you. */
 export const LEADERBOARD_FIELDS = {
@@ -38,7 +51,7 @@ export const FEED_EVENT_FIELDS = {
   avatar: null,
   equippedTitle: null,
   payload: 'records',
-  occurredAt: null,
+  occurredAt: 'the time of each finished workout',
   eventKind: null,
   eventId: null,
 } as const satisfies Record<string, Label>
@@ -54,13 +67,13 @@ export const FEED_PAYLOAD_FIELDS = {
   badgeLabel: 'season badges',
 } as const satisfies Record<string, Label>
 
-/** A friend's profile page. `achievements` is a list of the achievements themselves, which the profile shows in full. */
+/** A friend's profile page. `achievements` is the whole list of achievements, each with the progress figure behind it. */
 export const PROFILE_FIELDS = {
   id: null,
   displayName: null,
   name: null,
   avatar: null,
-  friendCode: null,
+  friendCode: 'your friend code',
   equippedTitle: null,
   level: 'level',
   levelLabel: 'level',
@@ -73,7 +86,9 @@ export const PROFILE_FIELDS = {
   totalDistanceKm: 'distance',
   trophyCase: 'trophies',
   unlockedAchievementIds: 'achievements',
-  achievements: 'achievements',
+  achievements: ACHIEVEMENT_PROGRESS_FIGURES,
+  // Present only when part of the achievement read failed; it names which part, and says nothing about you.
+  degraded: null,
 } as const satisfies Record<string, Label>
 
 /** `GET /api/friends/[id]/lifts`: a friend's best lifts. Checked against the real route's answer, not a type. */
@@ -121,7 +136,12 @@ export const TRAINER_COUNTERPARTY_FIELDS = { id: null, displayName: 'who sent it
 /** The distinct labels of some field maps, in the order they first appear. */
 export function labelsOf(...maps: readonly Record<string, Label>[]): string[] {
   const seen: string[] = []
-  for (const map of maps) for (const label of Object.values(map)) if (label !== null && !seen.includes(label)) seen.push(label)
+  for (const map of maps) {
+    for (const entry of Object.values(map)) {
+      if (entry === null) continue
+      for (const label of typeof entry === 'string' ? [entry] : entry) if (!seen.includes(label)) seen.push(label)
+    }
+  }
   return seen
 }
 
@@ -133,11 +153,14 @@ const FIGURE_ORDER = [
   'streak',
   'level',
   'achievements',
+  ...ACHIEVEMENT_PROGRESS_FIGURES,
   'trophies',
   'distance',
   'best lifts',
   'season badges',
   'the day you last trained',
+  'the time of each finished workout',
+  'your friend code',
 ] as const
 
 const inFigureOrder = (labels: readonly string[]) => {
@@ -150,7 +173,7 @@ const inFigureOrder = (labels: readonly string[]) => {
 
 /** The figures an accepted friend sees of you across every friend read. */
 export const FRIEND_FIGURES: readonly string[] = inFigureOrder(
-  labelsOf(FEED_PAYLOAD_FIELDS, LEADERBOARD_FIELDS, PROFILE_FIELDS, FRIEND_LIFT_FIELDS),
+  labelsOf(FEED_EVENT_FIELDS, FEED_PAYLOAD_FIELDS, LEADERBOARD_FIELDS, PROFILE_FIELDS, FRIEND_LIFT_FIELDS),
 )
 
 /** What a friend sees of your saved meals when you have turned sharing on. */
