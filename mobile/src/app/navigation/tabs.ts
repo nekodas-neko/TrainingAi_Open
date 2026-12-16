@@ -93,4 +93,5 @@ export type MoreDetail =
   | 'more-trial-program-follow'
   | 'more-trial-challenge-sizer'
   | 'more-trial-programs-sent'
-  | 'more-trial-pre-session-foods';
+  | 'more-trial-pre-session-foods'
+  | 'more-trial-program-sheet';

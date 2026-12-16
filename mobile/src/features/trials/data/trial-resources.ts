@@ -159,6 +159,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The foods are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'pre-session-foods': () => [],
+  // Reads the programs list, the app's own view; nothing of its own is saved.
+  'program-sheet': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

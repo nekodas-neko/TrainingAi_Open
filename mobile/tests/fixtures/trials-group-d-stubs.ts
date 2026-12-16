@@ -12,7 +12,8 @@ export const control: {
   refreshed: number;
   shared: string[];
   copied: string[];
-} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, shared: [], copied: [] };
+  userId: string;
+} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, shared: [], copied: [], userId: 'acct-a' };
 export const reset = () => {
   control.gate = 'on';
   control.catalog = null;
@@ -21,6 +22,7 @@ export const reset = () => {
   control.refreshed = 0;
   control.shared = [];
   control.copied = [];
+  control.userId = 'acct-a';
 };
 
 export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole }, children);
@@ -35,9 +37,13 @@ export const StateCard = ({ title, message, action, onAction, error }: Props): R
   h('section', { 'data-ui': 'StateCard', 'data-error': String(!!error) }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const GroupCard = ({ title, count, lines, label }: Props) =>
   h('section', { 'data-ui': 'GroupCard', 'aria-label': label }, h('p', null, title), h('p', null, count), ...lines.map((line: string) => h('p', { key: line }, line)));
+export const ChipPicker = ({ label, value, options, onChange }: Props) =>
+  h('div', { 'data-ui': 'ChipPicker', 'aria-label': label }, ...options.map((o: Props) => h('button', { key: String(o.value), 'aria-pressed': String(o.value === value), 'aria-label': o.accessibilityLabel, onClick: () => onChange(o.value) }, o.label)));
 export const TrialOff = () => h('p', null, 'off');
 export const InlineRetry = ({ message, onRetry }: Props) => h('div', null, h('p', null, message), h('button', { onClick: () => onRetry() }, 'Retry'));
 
+export const useAccountContext = () => ({ dataReader: { userId: control.userId } });
+export const useTrainingSync = () => ({ store: null });
 export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: control.catalog });
 export const useTrialGate = () => control.gate;

@@ -377,6 +377,12 @@ export const TRIALS = [
     sentence: 'The foods you logged 1 to 4 hours before your last workouts of the next session, most often first.',
     screen: 'more-trial-pre-session-foods',
   },
+  {
+    id: 'program-sheet',
+    name: 'Program sheet',
+    sentence: 'Pick one of your programs for a plain-text sheet to share: sessions, exercises and weekdays.',
+    screen: 'more-trial-program-sheet',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
