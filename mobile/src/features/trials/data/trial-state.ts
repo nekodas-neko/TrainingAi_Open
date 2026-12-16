@@ -62,7 +62,7 @@ export function parseTrialState(raw: string | null): TrialState {
  * off would store that over the real ones, so `updateTrial` stops here when the read fails.
  */
 export async function readTrialState(storage: ScopedStorage): Promise<TrialState> {
-  return readStored(storage, TRIALS_KEY, parseTrialState);
+  return readStored(storage, TRIALS_KEY, parseTrialState, undefined, (v) => JSON.stringify(v));
 }
 
 /** `readTrialState`, with a failure as null instead of a throw. */

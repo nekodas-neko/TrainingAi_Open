@@ -39,7 +39,7 @@ export function parseExperiment(raw: string | null): Experiment | null {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readExperiment(storage: ScopedStorage): Promise<Experiment | null> {
-  return readStored(storage, EXPERIMENT_KEY, parseExperiment);
+  return readStored(storage, EXPERIMENT_KEY, parseExperiment, undefined, (v) => JSON.stringify(v));
 }
 
 /** Starting again replaces the one that was there: there is only ever one. */

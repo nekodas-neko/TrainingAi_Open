@@ -60,23 +60,55 @@ export function isJson(raw: string): boolean {
   }
 }
 
+const sameJson = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => k in y && sameJson(x[k], y[k]));
+};
+
+/**
+ * Whether what the reader returned holds all of the stored text (#4828 review). Compared as parsed JSON, so key
+ * order and whitespace do not count; text that is not JSON is compared as text. Nothing to lose in an empty
+ * object or array.
+ */
+export function holdsAll(raw: string, serialised: string): boolean {
+  try {
+    const stored: unknown = JSON.parse(raw);
+    if (stored && typeof stored === 'object' && Object.keys(stored).length === 0) return true;
+    return sameJson(stored, JSON.parse(serialised));
+  } catch {
+    return raw === serialised;
+  }
+}
+
 /**
  * The key's value, read through `parse`. Empty or missing is "nothing stored". Text that `readable` refuses
  * (JSON that does not parse, unless a key's plain text is checked another way) is copied to `<key>.damaged`
  * and throws `DamagedValueError`.
+ *
+ * A value that parses but has the wrong shape, or whose entries were partly dropped, is not a failed read: the
+ * person may simply have an older shape, so the screen loads as normal. But when `serialise` (what the writer
+ * would store for the parsed value) does not hold all of the raw text, the raw text is copied before the first
+ * change replaces it.
  */
 export async function readStored<T>(
   storage: ScopedStorage,
   key: string,
   parse: (raw: string | null) => T,
   readable: (raw: string) => boolean = isJson,
+  serialise?: (value: T) => string,
 ): Promise<T> {
   const raw = await storage.get(key);
   if (raw && !readable(raw)) {
     await keepCopy(storage, key, raw);
     throw new DamagedValueError(key);
   }
-  return parse(raw);
+  const value = parse(raw);
+  if (raw && serialise && !holdsAll(raw, serialise(value))) await keepCopy(storage, key, raw);
+  return value;
 }
 
 /** Starts again after a damaged value: removes that key only. The `.damaged` copy stays. */

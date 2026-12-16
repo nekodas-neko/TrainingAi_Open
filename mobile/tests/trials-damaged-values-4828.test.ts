@@ -206,3 +206,89 @@ test('a Trial screen with damaged switches says so, and Start again waits for a 
   assert.deepEqual(copiesOf(TRIALS_KEY), [BROKEN]);
   assert.match(text(), /the trial/);
 });
+
+// Review round 1: a value that parses but has the wrong shape, or that the reader only partly holds, is kept too.
+const WRONG_SHAPES = ['"x"', '123', '[1,2,3]', '{"zzz":1}', '{"v":99}', 'null', 'true'];
+const PARTLY: [string, string, (s: typeof scoped) => Promise<unknown>, string][] = [
+  ['lift targets', LIFT_TARGETS_KEY, readTargets, JSON.stringify({ squat: { kind: 'weight', kg: 100 }, bench: { kind: 'weight', kg: -4 } })],
+  ['day notes', NOTES_KEY, readNotes, JSON.stringify({ tags: ['a'], days: { '2026-12-01': { note: 'x', tags: [] }, bad: { note: 'y' } } })],
+  ['weekly targets', WEEKLY_TARGETS_KEY, readWeeklyTargets, JSON.stringify({ sessions: 3, extra: 'dropped' })],
+  ['trial switches', TRIALS_KEY, async (s) => (await import('../src/features/trials/data/trial-state.ts')).readTrialState(s), JSON.stringify({ 'sleep-debt': { on: true, lastOpened: null, verdict: null, note: '' }, 'no-such-trial': { on: true } })],
+];
+const FAMILIES: [string, string, (s: typeof scoped) => Promise<unknown>][] = [
+  ['bedtime', BEDTIME_KEY, readBedtime], ['checklist', CHECKLIST_KEY, readChecklist], ['day notes', NOTES_KEY, readNotes],
+  ['lift targets', LIFT_TARGETS_KEY, readTargets], ['milestones', MILESTONES_SEEN_KEY, readSeen], ['pace planner', PLANNER_KEY, readPlanner],
+  ['warm-up ladder', LADDER_KEY, readLadder], ['weekly targets', WEEKLY_TARGETS_KEY, readWeeklyTargets], ['weekly reminder', WEEKLY_REMINDER_KEY, readWeeklyReminder],
+  ['trial switches', TRIALS_KEY, async (s) => (await import('../src/features/trials/data/trial-state.ts')).readTrialState(s)],
+];
+for (const [name, key, read] of FAMILIES) {
+  test(`${name}: a value of the wrong shape loads as empty, is left in place, and a copy is kept`, async () => {
+    for (const raw of WRONG_SHAPES) {
+      if (raw === 'null' && key === WEEKLY_REMINDER_KEY) continue; // `null` is how "no reminder" is stored
+      phone.clear();
+      phone.set(key, raw);
+      await read(scoped);
+      assert.equal(phone.get(key), raw, 'the value itself is not touched');
+      assert.deepEqual(copiesOf(key), [raw], `copy of ${raw}`);
+    }
+  });
+  test(`${name}: an empty object or array, and nothing at all, make no copy`, async () => {
+    for (const raw of ['{}', '[]', null]) {
+      phone.clear();
+      if (raw !== null) phone.set(key, raw);
+      await read(scoped);
+      assert.equal(phone.has(damagedKey(key)), false);
+    }
+  });
+}
+for (const [name, key, read, raw] of PARTLY) {
+  test(`${name}: a partly valid value keeps its raw text when entries are dropped`, async () => {
+    phone.set(key, raw);
+    await read(scoped);
+    assert.deepEqual(copiesOf(key), [raw]);
+    assert.equal(phone.get(key), raw);
+  });
+}
+test('a value the app writes round-trips: no copy, whatever the key order or spacing', async () => {
+  const value = { squat: { kind: 'weight', kg: 100 } };
+  phone.set(LIFT_TARGETS_KEY, JSON.stringify(value, null, 2));
+  assert.deepEqual(await readTargets(scoped), value);
+  assert.equal(phone.has(damagedKey(LIFT_TARGETS_KEY)), false);
+  const { defaultTrialState, readTrialState } = await import('../src/features/trials/data/trial-state.ts');
+  phone.set(TRIALS_KEY, JSON.stringify(defaultTrialState()));
+  await readTrialState(scoped);
+  assert.equal(phone.has(damagedKey(TRIALS_KEY)), false);
+});
+test('useTrialStored: with a wrong-shape value the screen loads, and the first change writes the copy before the new value', async () => {
+  const raw = '{"zzz":1}';
+  phone.set(LIFT_TARGETS_KEY, raw);
+  const order: string[] = [];
+  const set = phone.set.bind(phone);
+  phone.set = (k: string, v: string) => (order.push(k), set(k, v));
+  try {
+    const probe: Probe = { current: null };
+    await mount(() => useTrialStored(LIFT_TARGETS_KEY, readTargets, async (s, v) => s.set(LIFT_TARGETS_KEY, JSON.stringify(v)), () => ({})), probe);
+    await settle();
+    assert.equal(probe.current.failed, false);
+    assert.equal(probe.current.loaded, true);
+    await dom.act(async () => probe.current.change({ squat: { kind: 'weight', kg: 90 } }));
+    await settle();
+    assert.deepEqual(order, [damagedKey(LIFT_TARGETS_KEY), LIFT_TARGETS_KEY]);
+    assert.deepEqual(copiesOf(LIFT_TARGETS_KEY), [raw]);
+    assert.equal(phone.get(LIFT_TARGETS_KEY), JSON.stringify({ squat: { kind: 'weight', kg: 90 } }));
+  } finally {
+    phone.set = set;
+  }
+});
+test('useTrials: a partly valid switches value keeps its copy before the first switch is changed', async () => {
+  const raw = JSON.stringify({ 'sleep-debt': { on: true, lastOpened: null, verdict: null, note: '' }, 'no-such-trial': { on: true } });
+  phone.set(TRIALS_KEY, raw);
+  const probe: Probe = { current: null };
+  await mount(() => useTrials(), probe);
+  await settle();
+  assert.equal(probe.current.readFailed, false);
+  await dom.act(async () => probe.current.change('sleep-debt', { on: false }));
+  await settle();
+  assert.deepEqual(copiesOf(TRIALS_KEY), [raw]);
+  assert.equal(JSON.parse(phone.get(TRIALS_KEY)!)['sleep-debt'].on, false);
+});

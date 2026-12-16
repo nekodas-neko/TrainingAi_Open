@@ -40,7 +40,7 @@ export const SLEEP_NEED_KEY = 'trials.sleep-need.v1';
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readNeed(storage: ScopedStorage): Promise<SleepNeedState> {
-  return readStored(storage, SLEEP_NEED_KEY, parseNeed);
+  return readStored(storage, SLEEP_NEED_KEY, parseNeed, undefined, (v) => JSON.stringify(v));
 }
 /** Removes the typed need and the pauses: only the person's own confirmed delete does this. Touches this key alone. */
 export const removeNeed = (storage: ScopedStorage) => storage.remove(SLEEP_NEED_KEY);

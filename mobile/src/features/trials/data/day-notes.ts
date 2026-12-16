@@ -90,7 +90,7 @@ export function parseNotes(raw: string | null): NotesState {
 
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readNotes(storage: ScopedStorage): Promise<NotesState> {
-  return readStored(storage, NOTES_KEY, parseNotes);
+  return readStored(storage, NOTES_KEY, parseNotes, undefined, (v) => JSON.stringify(v));
 }
 
 /** Saves the notes; an empty set removes the key, which is what "Delete my notes" does. Only this key is touched. */

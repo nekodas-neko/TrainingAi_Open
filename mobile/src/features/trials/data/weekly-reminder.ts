@@ -39,7 +39,7 @@ export function parseWeeklyReminder(raw: string | null): WeeklyReminder | null {
  * cancel a notification that should stay.
  */
 export async function readWeeklyReminder(storage: ScopedStorage): Promise<WeeklyReminder | null> {
-  return readStored(storage, WEEKLY_REMINDER_KEY, parseWeeklyReminder);
+  return readStored(storage, WEEKLY_REMINDER_KEY, parseWeeklyReminder, undefined, (v) => JSON.stringify(v));
 }
 
 /** The reminder as a value the stored-value hook can hold: `null` alone would read as "not loaded yet". */

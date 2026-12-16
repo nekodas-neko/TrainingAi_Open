@@ -141,7 +141,7 @@ export function parseSeen(raw: string | null): Seen {
 }
 /** A storage failure throws: it is not "nothing saved" (#4824). The caller shows it and never writes over the key. */
 export async function readSeen(storage: ScopedStorage): Promise<Seen> {
-  return readStored(storage, MILESTONES_SEEN_KEY, parseSeen);
+  return readStored(storage, MILESTONES_SEEN_KEY, parseSeen, undefined, (v) => JSON.stringify(v));
 }
 export const saveSeen = (storage: ScopedStorage, seen: Seen) => storage.set(MILESTONES_SEEN_KEY, JSON.stringify(seen));
 

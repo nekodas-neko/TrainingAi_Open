@@ -84,6 +84,7 @@ export async function readSexAnswer(storage: ScopedStorage): Promise<StandardsSe
     STRENGTH_SEX_KEY,
     (value) => (value === 'male' || value === 'female' ? value : null),
     (value) => value === 'male' || value === 'female',
+    (value) => value ?? '',
   );
 }
 
