@@ -3,6 +3,7 @@ import { beforeEach, after, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-friends-catch-up-stubs.ts';
 import { control as shared } from './fixtures/trials-group-d-stubs.ts';
+import { DEFAULT_TZ } from '@trainingai/shared/date-utils';
 import {
   friendEventCounts,
   inviteCount,
@@ -322,4 +323,10 @@ test('one under the cap is exact, and a full feed whose oldest event was already
   await render();
   assert.doesNotMatch(text(), /at least \d/);
   assert.match(text(), /49 sessions from friends/);
+});
+
+test('with no timezone the first-visit window uses the shared default zone, not a zone written here', () => {
+  const now = new Date('2026-12-16T05:00:00.000Z');
+  assert.equal(sinceInstant({ at: null, seen: null }, null, now), sinceInstant({ at: null, seen: null }, DEFAULT_TZ, now));
+  assert.equal(sinceInstant({ at: null, seen: null }, undefined, now), sinceInstant({ at: null, seen: null }, DEFAULT_TZ, now));
 });
