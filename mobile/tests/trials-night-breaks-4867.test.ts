@@ -3,7 +3,7 @@ import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-calendar-stubs.ts';
-import { BREAK_HOURS, BREAK_MIN_NIGHTS, breaksState, breaksView, hourName, nightBreaks, summaryLines } from '../src/features/trials/data/night-breaks.ts';
+import { BREAK_HOURS, BREAK_MIN_NIGHTS, breaksState, breaksView, hourName, nightBreaks, noWindowLine, summaryLines } from '../src/features/trials/data/night-breaks.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
@@ -102,6 +102,18 @@ test('a night with no stage sequence is a night with none, and the state says th
   assert.equal(breaksState(breaksView([], TODAY)), 'empty');
 });
 
+const NO_TIMES = { sleepStart: null, sleepEnd: null, phaseWindowStart: null, phaseWindowEnd: null };
+
+test('a night with a stage sequence but no times has its own state, apart from a night with no sequence (#4870)', () => {
+  const rows = [night('2026-12-16', sleepFor(48, 2), NO_TIMES), night('2026-12-15', sleepFor(48, 2), NO_TIMES), night('2026-12-14', null)];
+  const view = breaksView(rows, TODAY);
+  assert.equal(view.codedNoWindow, 2);
+  assert.equal(breaksState(view), 'no-window');
+  assert.equal(noWindowLine(view), '2 nights of 3 have a stage sequence but no times for when it started and ended, so there is nothing to show about when the night broke.');
+  // Nights with no sequence at all, or every block awake, are still the sequence not being on the phone.
+  assert.equal(breaksState(breaksView([night('2026-12-16', null), night('2026-12-15', '4'.repeat(30), NO_TIMES)], TODAY)), 'no-stages');
+});
+
 test('a full 30 nights: the busiest hour, the mean a night and how many nights had 20 or more minutes', () => {
   const view = breaksView(full(), TODAY);
   assert.equal(view.staged.length, 30);
@@ -136,6 +148,11 @@ test('rendered: no stage sequence says so, too few nights says not enough, an em
   control.reads[SLEEP] = { data: [night('2026-12-16', null), night('2026-12-15', null)] };
   await render();
   assert.match(text(), /The stage sequence isn’t on this phone/);
+  control.reads[SLEEP] = { data: [night('2026-12-16', sleepFor(48, 2), NO_TIMES), night('2026-12-15', sleepFor(48, 2), NO_TIMES)] };
+  await render();
+  assert.match(text(), /The night’s times aren’t on this phone/);
+  assert.match(text(), /2 nights of 2 have a stage sequence but no times for when it started and ended/);
+  assert.doesNotMatch(text(), /stage sequence isn’t on this phone/, 'the sequence is on the phone; its times are not');
   control.reads[SLEEP] = { data: full().slice(0, 4) };
   await render();
   assert.match(text(), /Not enough nights yet: 4 of at least 7 with a stage sequence in the last 30\./);

@@ -62,6 +62,15 @@ test('a full history: each day is the steps goal’s total, banded in the person
   assert.equal(lowest?.band, 1);
 });
 
+test('an older month is flagged only when a day in it has steps that leave out a treadmill part (#4870)', () => {
+  const rows = [{ date: '2026-10-05', steps: 6000 }, { date: '2026-11-20', steps: 7000 }];
+  const calendar = stepCalendar(rows, [], TODAY);
+  assert.equal(calendarMonth(calendar, '2026-10').beyondLogs, true, 'a day older than the logs has steps');
+  assert.equal(calendarMonth(calendar, '2026-09').beyondLogs, false, 'old days with no steps at all are not flagged');
+  assert.equal(calendarMonth(calendar, '2026-12').beyondLogs, false, 'the last 30 days have their logs');
+  assert.equal(calendarMonth(calendar, '2026-11').beyondLogs, false, 'November has older days, but its only day with steps is inside the 30 days of logs');
+});
+
 test('a day with no steps is no steps recorded, never zero and never a band', () => {
   const rows = history(40).filter((r) => r.date !== '2026-12-10');
   const month = calendarMonth(stepCalendar(rows, [], TODAY), '2026-12');
@@ -142,6 +151,19 @@ test('rendered: a full history shows the month, one stop per day with its date, 
   assert.doesNotMatch(text(), /because|caused|should|try |goal line/i);
   // The band is written in each shaded cell, not only shown as a shade.
   assert.ok(all.every((l) => !/band$/.test(l) || /(Lowest|Lower|Middle|Higher|Highest) band$/.test(l)));
+});
+
+test('rendered: a day’s outline comes from the theme’s border width and colour, and an open day keeps the width with no opacity', async () => {
+  control.reads[BODY] = { data: { measuredOverview: history(60) } };
+  control.reads[LOGS] = { data: { activityLogs: [] } };
+  await render();
+  const style = (label: string) => JSON.parse(doc().querySelector(`[aria-label="${label}"]`)!.getAttribute('data-style')!);
+  const counted = style('Wed, 16 Dec: 60,000 steps, Highest band');
+  const open = style('Thu, 17 Dec: Not counted yet');
+  assert.equal(counted.borderWidth, 3, 'the width is the theme’s token, not a literal 1');
+  assert.equal(open.borderWidth, 3, 'an open day keeps the width, so no cell shifts');
+  assert.equal(counted.borderColor, '#333333ff');
+  assert.equal(open.borderColor, '#33333300', 'drawn with no opacity, not the literal "transparent"');
 });
 
 test('rendered: Earlier month and Later month step the grid and stop at the ends', async () => {

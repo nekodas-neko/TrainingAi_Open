@@ -55,6 +55,8 @@ export type BreaksView = {
   nights: number;
   /** Of those, the ones with a stage sequence to read. */
   staged: NightBreaks[];
+  /** Nights that have a stage sequence with some sleep in it but no times for when it started and ended. */
+  codedNoWindow: number;
   hours: BreakHour[];
   /** Hour with the most awake minutes; null when none of the nights had any awake time. */
   peakHour: number | null;
@@ -90,6 +92,9 @@ export function nightBreaks(night: BreakNight): NightBreaks | null {
   return { date: dateOf(night.date), awakeMinutes, byHour, periods };
 }
 
+const hasSleepCodes = (night: BreakNight) => !!night.sleepPhase5Min && [...night.sleepPhase5Min].some((c) => c !== AWAKE);
+const hasWindowTimes = (night: BreakNight) => !!(night.phaseWindowStart ?? night.sleepStart) && !!(night.phaseWindowEnd ?? night.sleepEnd);
+
 export function breaksWindow(today: string) {
   return { from: shiftDateStr(today, -(BREAK_NIGHTS - 1)), to: today };
 }
@@ -98,12 +103,14 @@ export function breaksView(rows: readonly BreakNight[], today: string): BreaksVi
   const { from, to } = breaksWindow(today);
   const seen = new Set<string>();
   const staged: NightBreaks[] = [];
+  let codedNoWindow = 0;
   for (const night of rows) {
     const date = dateOf(night.date);
     if (date < from || date > to || night.provisional || isPartialNight(night) || seen.has(date)) continue;
     seen.add(date);
     const breaks = nightBreaks(night);
     if (breaks) staged.push(breaks);
+    else if (hasSleepCodes(night) && !hasWindowTimes(night)) codedNoWindow += 1;
   }
   staged.sort((a, b) => (a.date < b.date ? 1 : -1));
   const hours = Array.from({ length: BREAK_HOURS }, (_, hour) => {
@@ -121,6 +128,7 @@ export function breaksView(rows: readonly BreakNight[], today: string): BreaksVi
     to,
     nights: seen.size,
     staged,
+    codedNoWindow,
     hours,
     peakHour: most > 0 ? hours.find((h) => h.minutes === most)!.hour : null,
     meanMinutes: mean(staged.map((n) => n.awakeMinutes)),
@@ -128,16 +136,20 @@ export function breaksView(rows: readonly BreakNight[], today: string): BreaksVi
   };
 }
 
-/** What the screen can show: nothing recorded, no stage sequence on the phone, too few nights, or the figures. */
-export type BreaksState = 'empty' | 'no-stages' | 'few' | 'ready';
+/** What the screen can show: nothing recorded, no stage sequence on the phone, a sequence without its times, too few nights, or the figures. */
+export type BreaksState = 'empty' | 'no-stages' | 'no-window' | 'few' | 'ready';
 export function breaksState(view: BreaksView): BreaksState {
   if (view.nights === 0) return 'empty';
-  if (view.staged.length === 0) return 'no-stages';
+  if (view.staged.length === 0) return view.codedNoWindow > 0 ? 'no-window' : 'no-stages';
   return view.staged.length < BREAK_MIN_NIGHTS ? 'few' : 'ready';
 }
 
 /** "3 to 4 h" for hour 3; the last hour is "11 h or later". */
 export const hourName = (hour: number) => (hour >= BREAK_HOURS - 1 ? `${hour} h or later` : `${hour} to ${hour + 1} h`);
+
+/** The line for nights that have a stage sequence but no times for it, so the awake time cannot be placed in the night. */
+export const noWindowLine = (view: BreaksView) =>
+  `${plural(view.codedNoWindow, 'night', 'nights')} of ${view.nights} ${view.codedNoWindow === 1 ? 'has' : 'have'} a stage sequence but no times for when it started and ended, so there is nothing to show about when the night broke.`;
 
 const minutesText = (minutes: number) => `${Number(minutes.toFixed(1))} min`;
 

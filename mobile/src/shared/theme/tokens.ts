@@ -82,6 +82,8 @@ export const sizes = {
   // One day in a 30-day adherence grid, and its outline: the fill and the outline say the state as well as colour (#4734).
   gridCell: 16,
   gridCellBorder: 2,
+  // The outline of a day in the Step calendar's month grid; an open day keeps it, drawn with no opacity, so no cell shifts.
+  calendarCellBorder: 1,
   // home-day-timeline.tsx: the event icon sits in a w-9 h-9 circle.
   timelineMarker: 36,
   // home-nutrition-card.tsx: the ring is w-[58px] h-[58px].
