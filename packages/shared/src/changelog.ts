@@ -6,6 +6,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.548.0",
+    date: "2026-12-17",
+    changes: [
+      "TrainingAi Preview: more Trials, each off until you switch it on. For health and training: wear and gaps, where your steps came from, resting heart rate from three readings, a step calendar, when the night breaks, zone anchors explained, zones by kind of day, other cardio by type, water and the scale, who recorded what, a sleep strip of the last four weeks, feel against score, body chapters, and mornings after a tag. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: more Trials for friends and trainers. Since you last looked lists what your friends did since your last visit, Team week catch-up and result follow a shared weekly target, Week fit shows how a program you were sent fits your week, and Friends' meals by protein sorts a friend's shared meals. For trainers: your own notes on each person you train (kept on this phone only), sending one program to several people with a result for each, and what you have changed in a program since you sent it. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: sharing a finished workout now lists the lifts, a record share carries the weight and reps, and sharing your friend code says where to enter it. This needs the new Preview build.",
+      "TrainingAi Preview: Trials are sturdier. A save that fails now says so, a friend's or trainee's figures are not shown from memory when you come back to a screen, nor is a friend's profile, every refusal in Before you send says the whole send would be refused, the step calendar no longer shows one day too many, and a day with 0 steps counts the same way on every steps screen. This needs the new Preview build.",
+      "Behind the scenes: fixes from the daily security review. Trials routes refuse a repeated query setting, a damaged saved copy is removed with its original, trainer notes are never deleted because of a list that may be out of date, and build-time dependency advisories are cleared. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.547.0",
     date: "2026-12-16",
     changes: [
