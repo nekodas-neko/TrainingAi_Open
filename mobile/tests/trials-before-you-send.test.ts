@@ -113,7 +113,7 @@ const stops = () => [...doc().querySelectorAll('[data-stop]')].map((node) => nod
 const mount = () => dom.act(async () => dom.root.render(dom.h(BeforeYouSendTrialScreen, { onBack: () => {} })));
 const PROGRAMS = '/api/workout-templates';
 const RECEIVED = '/api/trainer/assigned-to-me';
-const saved = (id: string, name: string, built: Program) => ({ id, userId: 'user-1', ...built, name });
+const saved = (id: string, name: string, built: Program) => ({ ...built, id, userId: 'user-1', name });
 const give = (programs: unknown[], assignments: unknown[] = []) => {
   reads.set(PROGRAMS, { data: { programs } });
   reads.set(RECEIVED, { data: { assignments } });
