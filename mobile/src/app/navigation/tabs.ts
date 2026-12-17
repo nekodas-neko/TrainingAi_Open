@@ -117,4 +117,5 @@ export type MoreDetail =
   | 'more-trial-step-calendar'
   | 'more-trial-night-breaks'
   | 'more-trial-water-scale'
-  | 'more-trial-who-recorded';
+  | 'more-trial-who-recorded'
+  | 'more-trial-sleep-strip';
