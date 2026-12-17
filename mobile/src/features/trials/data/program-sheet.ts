@@ -153,4 +153,4 @@ export function programSheet(program: SheetProgram): Sheet {
   return { name: program.name, counts, countLines: lines, schedule, sessions, text };
 }
 
-export const SHEET_NOTE = 'Only your own programs. The sheet lists what the program stores: sessions, exercises in order, each one’s role and muscles, the weekdays and the time budget. Nothing is sent until you choose where to share it.';
+export const SHEET_NOTE = 'Your own programs, and any a trainer sent you. The sheet lists what the program stores: sessions, exercises in order, each one’s role and muscles, the weekdays and the time budget. Nothing is sent until you choose where to share it.';

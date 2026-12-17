@@ -6,6 +6,7 @@ import { SpokenRow } from '../components/SpokenRow';
 import { TrialOff } from '../components/TrialOff';
 import { spokenCard } from '../data/spoken';
 import { STEPS_DAYS, dayLabel, dayText, stepLogsSpec, stepRowsSpec, stepsView, summaryLine } from '../data/steps-sources';
+import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../data/weekday-weekend';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -66,7 +67,7 @@ export function StepsSourcesTrialScreen({ onBack }: { onBack: () => void }) {
               <Card>
                 <AppText variant="heading">The days</AppText>
                 <AppText variant="caption" tone="muted">
-                  Newest first, not counting today. A day counts the device’s steps plus the steps of logged treadmill sessions, as your steps goal does.
+                  Newest first, not counting today. A day counts the device’s steps plus the steps of logged treadmill sessions, as your steps goal does. {ZERO_STEPS_RULE_WITH_TREADMILL}
                 </AppText>
                 {view.days.map((day) => (
                   <SpokenRow

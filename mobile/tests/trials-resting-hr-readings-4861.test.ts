@@ -3,7 +3,7 @@ import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-wear-steps-stubs.ts';
-import { movementLine, readingWeeks, weekText } from '../src/features/trials/data/resting-hr-readings.ts';
+import { READING_NOTE, movementLine, readingWeeks, weekText } from '../src/features/trials/data/resting-hr-readings.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { notEnough } from '../src/features/trials/data/not-enough.ts';
 import { trialById } from '../src/features/trials/registry.ts';
@@ -77,20 +77,22 @@ test('a week missing one of the three readings shows the other two; a thin one s
   assert.equal(weekText(thin.weeks[7]), 'Day resting 58 bpm, night lowest: not enough nights yet: 2 of at least 3, night average: not enough nights yet: 2 of at least 3');
 });
 
-test('a night still recording or marked partial, a zero and a day outside the weeks are left out', () => {
+test('a night still recording, a zero and a day outside the weeks are left out; a partial night keeps its heart rate (#4874)', () => {
   const nights = [
     night(1, 51, 55),
     night(2, 51, 55),
     night(3, 51, 55, { provisional: true }),
-    night(4, 40, 40, { partialNightAt: '2026-12-13T08:00:00.000Z' }),
-    night(5, 40, 40, { recordingIncomplete: true }),
+    night(4, 40, 44, { partialNightAt: '2026-12-13T08:00:00.000Z' }),
+    night(5, 40, 44, { recordingIncomplete: true }),
     night(0, 51, 55),
     night(6, 0, 0),
   ];
   const view = readingWeeks(TODAY, [body(0, 70), body(1, 58), body(2, 58), body(3, 58)], nights);
-  assert.equal(view.weeks[7].readings.low.n, 2);
-  assert.equal(view.weeks[7].readings.avg.n, 2);
+  assert.equal(view.weeks[7].readings.low.n, 4, 'the two ordinary nights and the two partial ones; heart rate is a real measurement of real sleep');
+  assert.equal(view.weeks[7].readings.avg.n, 4);
+  assert.equal(view.weeks[7].readings.low.value, 45.5, 'the middle of 40, 40, 51, 51');
   assert.equal(view.weeks[7].readings.day.n, 3, 'today is not in the weeks');
+  assert.match(READING_NOTE, /marked partial keep their heart rate/);
 });
 
 test('the line when the readings move apart says how each moved, and is left out when they moved alike or only one has figures', () => {

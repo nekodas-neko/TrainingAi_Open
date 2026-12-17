@@ -33,8 +33,8 @@ export const Stack = ({ children }: Props) => h('div', null, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress, disabled }: Props) => h('button', { disabled, onClick: () => onPress?.() }, title);
-export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
-export const StatusIndicator = () => null;
+export const PageLayout = ({ children, title, actions }: Props) => h('main', { 'data-title': title }, actions, children);
+export const StatusIndicator = ({ label }: Props) => h('span', { 'data-status': label });
 export const StateCard = ({ title, message, action, onAction, error }: Props): ReactNode =>
   h('section', { 'data-ui': 'StateCard', 'data-error': String(!!error) }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const GroupCard = ({ title, count, lines, label }: Props) =>
@@ -42,7 +42,8 @@ export const GroupCard = ({ title, count, lines, label }: Props) =>
 export const ChipPicker = ({ label, value, options, onChange }: Props) =>
   h('div', { 'data-ui': 'ChipPicker', 'aria-label': label }, ...options.map((o: Props) => h('button', { key: String(o.value), 'aria-pressed': String(o.value === value), 'aria-label': o.accessibilityLabel, onClick: () => onChange(o.value) }, o.label)));
 export const TrialOff = () => h('p', null, 'off');
-export const InlineRetry = ({ message, onRetry }: Props) => h('div', null, h('p', null, message), h('button', { onClick: () => onRetry() }, 'Retry'));
+export const InlineRetry = ({ message, onRetry, what }: Props) =>
+  h('div', null, h('p', null, message), h('button', { 'aria-label': what ? `Retry ${what}` : undefined, onClick: () => onRetry() }, 'Retry'));
 
 export const useAccountContext = () => ({ dataReader: { userId: control.userId } });
 export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) => control.localIds[id] ?? id } });

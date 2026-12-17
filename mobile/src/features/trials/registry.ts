@@ -506,7 +506,7 @@ export const TRIALS = [
   {
     id: 'night-breaks',
     name: 'When the night breaks',
-    sentence: 'Which hours after falling asleep your awake minutes fall in, over the last 30 nights.',
+    sentence: 'Which hours after falling asleep hold your awake periods during the night, over the last 30 nights.',
     screen: 'more-trial-night-breaks',
   },
   {

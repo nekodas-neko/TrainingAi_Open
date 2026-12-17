@@ -103,9 +103,12 @@ test('a group under 4 days gives no average, and the sentence names only the met
   assert.equal(summaryLine([]), 'Not enough days yet: 0 of at least 4 in each group.');
 });
 
-test('zero or missing steps are not a step count, and a repeated date counts once', () => {
-  const r = weekdayWeekend(TODAY, TZ, counted(), [...body((date) => (date === days[0] ? 0 : 8000)), { date: days[1], steps: 1 }], nights());
+test('a stored zero is a recorded day of 0, a day with no row or a null count is not, and a repeated date counts once (#4874)', () => {
+  const rows = [...body((date) => (date === days[0] ? 0 : date === days[2] ? null : 8000)), { date: days[1], steps: 1 }];
+  const r = weekdayWeekend(TODAY, TZ, counted(), rows, nights());
   const steps = r.metrics.find((m) => m.key === 'steps')!;
-  assert.equal(steps.weekday.n, 39);
-  assert.equal(steps.weekday.avg, 8000, 'the second row for a date is ignored');
+  assert.equal(steps.weekday.n, 39, 'the 0 counts; the null day does not');
+  assert.ok(Math.abs(steps.weekday.avg! - (8000 * 38) / 39) < 1e-6, 'the second row for a date is ignored and the 0 is in the average');
+  const noRow = weekdayWeekend(TODAY, TZ, counted(), rows.filter((row) => row.date !== days[0].replace(/-/g, '/')), nights());
+  assert.equal(noRow.metrics.find((m) => m.key === 'steps')!.weekday.n, 38, 'a day with no row is not recorded');
 });

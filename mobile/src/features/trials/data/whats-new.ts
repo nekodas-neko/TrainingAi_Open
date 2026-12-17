@@ -150,7 +150,7 @@ export function newsRows(
           matchMissing = match.missing;
           lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: not on this phone yet.`);
         } else {
-          lines.push(`${match.already} of ${plural(match.total, 'exercise', 'exercises')} ${match.already === 1 && match.total === 1 ? 'is' : 'are'} in your active program already.`);
+          lines.push(`${match.already} of ${plural(match.total, 'exercise', 'exercises')} ${match.total === 1 ? 'is' : 'are'} in your active program already.`);
           if (match.fresh.length > 0) {
             const shown = match.fresh.slice(0, NEW_LIST_MAX);
             const more = match.fresh.length - shown.length;

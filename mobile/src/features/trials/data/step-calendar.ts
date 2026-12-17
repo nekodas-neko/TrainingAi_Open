@@ -4,6 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { dayStepCount } from '@trainingai/shared/health/activity-steps';
 import { median, quantile } from '@trainingai/shared/stats';
 import { notEnough } from './not-enough';
+import { recordedSteps } from './weekday-weekend';
 import { stepLogsSpec, stepRowsSpec, type StepLog, type StepRow } from './steps-sources';
 
 /**
@@ -20,7 +21,7 @@ export const BAND_NAMES = ['Lowest', 'Lower', 'Middle', 'Higher', 'Highest'] as 
 export const BAND_COUNT = BAND_NAMES.length;
 /** Days with steps needed before the fifths mean anything; with fewer the grid shows the steps without bands. */
 export const BAND_MIN_DAYS = 10;
-/** Days of activity logs the app reads for Health. */
+/** Days of activity logs the app reads for Health: `?days=30` covers today minus 29 through today. */
 export const LOG_DAYS = 30;
 
 export const stepCalendarRowsSpec = stepRowsSpec;
@@ -86,8 +87,7 @@ function dayTotals(rows: readonly StepRow[], logs: readonly StepLog[], today: st
   const totals = new Map<string, number>();
   for (const date of new Set([...device.keys(), ...byDate.keys()])) {
     if (date >= today) continue;
-    const steps = device.get(date);
-    const total = dayStepCount(typeof steps === 'number' && Number.isFinite(steps) ? steps : null, byDate.get(date) ?? []);
+    const total = dayStepCount(recordedSteps(device.get(date)), byDate.get(date) ?? []);
     if (total !== null) totals.set(date, total);
   }
   return totals;
@@ -122,7 +122,7 @@ export function calendarMonth(calendar: StepCalendar, month: string): CalendarMo
     else days.push({ date, state: 'steps', total, band: calendar.enough ? bandOf(total, calendar.cuts) : null });
   }
   const totals = days.flatMap((d) => (d.total === null ? [] : [d.total]));
-  const logsFrom = shiftDateStr(calendar.today, -LOG_DAYS);
+  const logsFrom = shiftDateStr(calendar.today, -(LOG_DAYS - 1));
   return {
     month,
     title: monthTitle(month),

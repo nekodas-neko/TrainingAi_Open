@@ -221,3 +221,10 @@ test('#4846: a session with one exercise dropped for the cycle still matches the
   // A planned position the read does not have still falls back to names.
   assert.equal(plannedIdsFromRead(dropped, ids(SQUAT, BENCH)), null);
 });
+
+test('#4874 rendered: the status label is the screen title', async () => {
+  answers({ 1: { lifts: [rec(SQUAT, 160)] } });
+  control.answers[friendsSpec.path] = { data: { friendships: [friendship(1, 'Sam Test')] } };
+  await render();
+  assert.equal(doc().querySelector('[data-status]')!.getAttribute('data-status'), doc().querySelector('main')!.getAttribute('data-title'));
+});

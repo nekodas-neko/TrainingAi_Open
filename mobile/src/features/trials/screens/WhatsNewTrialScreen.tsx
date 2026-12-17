@@ -88,7 +88,7 @@ export function WhatsNewTrialScreen({ onBack }: { onBack: () => void }) {
       onBack={onBack}
       actions={
         gate === 'on' ? (
-          <StatusIndicator label="Programs from your trainer" busy={busy} error={ready ? (received.error ?? programs.error) : null} onRetry={refresh} />
+          <StatusIndicator label="What’s new in the program I was sent" busy={busy} error={ready ? (received.error ?? programs.error) : null} onRetry={refresh} />
         ) : undefined
       }
     >
@@ -119,8 +119,8 @@ export function WhatsNewTrialScreen({ onBack }: { onBack: () => void }) {
               {rows.map((row) => (
                 <Stack key={row.key} gap="sm">
                   <GroupCard title={row.title} count={row.onPhone ? 'Program from your trainer' : 'Not on this phone yet'} lines={row.lines} label={row.spoken} />
-                  {!row.onPhone ? <InlineRetry message="It may still be arriving, or it may have been deleted." onRetry={refresh} /> : null}
-                  {row.onPhone && row.matchMissing ? <InlineRetry message="Which exercises you already do could not be read. Check your connection and try again." onRetry={refresh} /> : null}
+                  {!row.onPhone ? <InlineRetry message="It may still be arriving, or it may have been deleted." what={`${row.title}, program`} onRetry={refresh} /> : null}
+                  {row.onPhone && row.matchMissing ? <InlineRetry message="Which exercises you already do could not be read. Check your connection and try again." what={`${row.title}, which exercises you already do`} onRetry={refresh} /> : null}
                 </Stack>
               ))}
               <AppText variant="caption" tone="muted">{NEWS_NOTE}</AppText>
