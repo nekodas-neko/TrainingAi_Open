@@ -188,6 +188,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // Reads the heart-rate profile, the app's own view (the zone cards and workouts read it too), so there is no saved copy of its own to forget.
   'zone-anchors': () => [],
+  // The zone minutes are held in memory only (the window moves every day); the lifting sessions likewise. The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
+  'zones-by-day': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

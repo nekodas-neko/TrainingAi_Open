@@ -38,6 +38,7 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
     'friends-meals-protein': 'FriendsMealsProteinTrialScreen.tsx',
     'zone-anchors': 'ZoneAnchorsTrialScreen.tsx',
+    'zones-by-day': 'ZonesByDayTrialScreen.tsx',
   };
   for (const [id, file] of Object.entries(files)) {
     const name = trialById(id)!.name;
