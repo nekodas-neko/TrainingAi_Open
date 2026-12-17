@@ -124,7 +124,6 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
               </AppText>
               <AppButton title="Men’s standards" variant="surface" onPress={() => phone.answer('male')} />
               <AppButton title="Women’s standards" variant="surface" onPress={() => phone.answer('female')} />
-              {phone.saveFailed ? <SaveFailedNote /> : null}
             </Card>
           ) : !sex ? (
             <Card>
@@ -167,9 +166,9 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
                 {LEVELS_BASIS}
               </AppText>
               {chosenOnPhone && <AppButton title="Change table" variant="ghost" onPress={phone.clear} />}
-              {phone.saveFailed ? <SaveFailedNote /> : null}
             </>
           )}
+          {shown !== 'off' && phone.saveFailed ? <SaveFailedNote /> : null}
         </Stack>
       </TabPanel>
     </PageLayout>

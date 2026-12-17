@@ -140,7 +140,6 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
               </AppText>
               <AppButton title="Men’s constants" variant="surface" onPress={() => phone.answer('male')} />
               <AppButton title="Women’s constants" variant="surface" onPress={() => phone.answer('female')} />
-              {phone.saveFailed ? <SaveFailedNote /> : null}
             </Card>
           ) : missing.length > 0 ? (
             <StateCard
@@ -216,9 +215,9 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
                 {BIG_THREE_BASIS}
               </AppText>
               {chosenOnPhone && <AppButton title="Change constants" variant="ghost" onPress={phone.clear} />}
-              {phone.saveFailed ? <SaveFailedNote /> : null}
             </>
           )}
+          {shown !== 'off' && phone.saveFailed ? <SaveFailedNote /> : null}
           {names &&
             BIG_THREE.map((lift) =>
               names[lift] ? (

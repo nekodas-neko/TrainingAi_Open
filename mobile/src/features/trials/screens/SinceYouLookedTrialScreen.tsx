@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { feedSpec, friendsSpec } from '../../social/data/models';
@@ -148,6 +149,7 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
               </AppText>
             </>
           )}
+          {gate === 'on' && stamp.saveFailed ? <SaveFailedNote /> : null}
         </Stack>
       </TabPanel>
     </PageLayout>

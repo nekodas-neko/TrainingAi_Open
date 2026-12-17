@@ -154,7 +154,6 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                 {threshold.loaded && threshold.grams !== null && (
                   <AppButton title="Clear amount" accessibilityLabel="Clear protein amount per meal" variant="ghost" onPress={() => threshold.set(null)} />
                 )}
-                {threshold.saveFailed ? <SaveFailedNote /> : null}
               </Card>
               {shown === 'empty' ? (
                 <StateCard
@@ -209,6 +208,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
               )}
             </>
           )}
+          {shown !== 'off' && threshold.saveFailed ? <SaveFailedNote /> : null}
         </Stack>
       </TabPanel>
     </PageLayout>
