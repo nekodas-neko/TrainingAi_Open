@@ -51,7 +51,7 @@ test('a program within every limit says nothing is dropped, and that it arrives 
 test('a program over the session ceiling lists it, with the route’s own number', () => {
   const many = program(...Array.from({ length: ASSIGN_LIMITS.maxSessions + 1 }, (_, i) => session(`Day ${i}`, [ex('Squat')])));
   const lines = sendCheck(many).lines;
-  assert.ok(lines.includes(`It has ${ASSIGN_LIMITS.maxSessions + 1} sessions; the most one program can send is ${ASSIGN_LIMITS.maxSessions}.`));
+  assert.ok(lines.includes(`It has ${ASSIGN_LIMITS.maxSessions + 1} sessions; the most one program can send is ${ASSIGN_LIMITS.maxSessions}, so the whole send would be refused.`));
   assert.equal(lines.includes(NOTHING_DROPPED_LINE), false, 'it is not said to be fine');
   const exactly = program(...Array.from({ length: ASSIGN_LIMITS.maxSessions }, (_, i) => session(`Day ${i}`, [ex('Squat')])));
   assert.equal(sendCheck(exactly).lines.some((line) => /the most one program can send/.test(line)), false, 'the ceiling itself is allowed');
@@ -87,10 +87,30 @@ test('a program the route refuses for any other reason is never called fine (bla
   }
 });
 
+test('every case the route refuses says "the whole send would be refused" and never "nothing is dropped" (all eight)', () => {
+  const longName = 'x'.repeat(ASSIGN_LIMITS.maxMuscleLabelChars + 1);
+  const cases: Record<string, Program> = {
+    'muscle list too long': program(session('A', [ex('Fly', { muscleGroups: Array.from({ length: ASSIGN_LIMITS.maxMuscleLabels + 1 }, () => 'chest') })])),
+    'muscle label too long': program(session('A', [ex('Fly', { muscleGroups: [longName] })])),
+    'no sessions': program(),
+    'too many sessions': program(...Array.from({ length: ASSIGN_LIMITS.maxSessions + 1 }, (_, i) => session(`Day ${i}`, [ex('Squat')]))),
+    'too many exercises': program(session('Big', Array.from({ length: ASSIGN_LIMITS.maxExercisesPerSession + 1 }, () => ex('Squat')))),
+    'time budget over the ceiling': program(session('Long', [ex('Squat')], ASSIGN_LIMITS.maxTimeBudgetMinutes + 1)),
+    'blank name': { ...program(session('A', [ex('Squat')])), name: '   ' } as Program,
+    'position over 5000': program({ ...session('A', [ex('Squat')]), position: 5001 }),
+  };
+  assert.equal(Object.keys(cases).length, 8);
+  for (const [why, p] of Object.entries(cases)) {
+    const lines = sendCheck(p).lines;
+    assert.equal(lines.includes(NOTHING_DROPPED_LINE), false, `${why}: not called fine`);
+    assert.ok(lines.some((line) => /the whole send would be refused/i.test(line)), `${why}: ${lines.join(' | ')}`);
+  }
+});
+
 test('too many exercises in a session and a program with no sessions are listed, and no advice is given', () => {
   const crowded = program(session('Big', Array.from({ length: ASSIGN_LIMITS.maxExercisesPerSession + 1 }, () => ex('Squat'))));
-  assert.ok(sendCheck(crowded).lines.includes(`1 session has more than ${ASSIGN_LIMITS.maxExercisesPerSession} exercises, the most one session can send.`));
-  assert.ok(sendCheck(program()).lines.includes('It has no sessions, so it cannot be sent.'));
+  assert.ok(sendCheck(crowded).lines.includes(`1 session has more than ${ASSIGN_LIMITS.maxExercisesPerSession} exercises, the most one session can send, so the whole send would be refused.`));
+  assert.ok(sendCheck(program()).lines.includes('It has no sessions, so the whole send would be refused.'));
   for (const check of [sendCheck(FULL), sendCheck(crowded), sendCheck(program())]) {
     for (const line of check.lines) assert.doesNotMatch(line, /\b(should|try|consider|fix|add|remove|we suggest)\b/i, line);
   }

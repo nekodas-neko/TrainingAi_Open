@@ -74,13 +74,13 @@ export function sendCheck(program: SavedProgram): SendCheck {
       `${plural(refusedLists, 'exercise has', 'exercises have')} a muscle list over the limit (more than ${ASSIGN_LIMITS.maxMuscleLabels} labels, or a label over ${ASSIGN_LIMITS.maxMuscleLabelChars} characters), so the whole send would be refused.`,
     );
   }
-  if (sessions.length === 0) lines.push('It has no sessions, so it cannot be sent.');
-  if (over.sessions) lines.push(`It has ${plural(sessions.length, 'session', 'sessions')}; the most one program can send is ${ASSIGN_LIMITS.maxSessions}.`);
+  if (sessions.length === 0) lines.push('It has no sessions, so the whole send would be refused.');
+  if (over.sessions) lines.push(`It has ${plural(sessions.length, 'session', 'sessions')}; the most one program can send is ${ASSIGN_LIMITS.maxSessions}, so the whole send would be refused.`);
   if (over.exercises > 0) {
-    lines.push(`${plural(over.exercises, 'session has', 'sessions have')} more than ${ASSIGN_LIMITS.maxExercisesPerSession} exercises, the most one session can send.`);
+    lines.push(`${plural(over.exercises, 'session has', 'sessions have')} more than ${ASSIGN_LIMITS.maxExercisesPerSession} exercises, the most one session can send, so the whole send would be refused.`);
   }
   if (over.budgets > 0) {
-    lines.push(`${plural(over.budgets, 'session has', 'sessions have')} a time budget over ${ASSIGN_LIMITS.maxTimeBudgetMinutes} minutes, the most one session can send.`);
+    lines.push(`${plural(over.budgets, 'session has', 'sessions have')} a time budget over ${ASSIGN_LIMITS.maxTimeBudgetMinutes} minutes, the most one session can send, so the whole send would be refused.`);
   }
 
   if (dropped.length > 0) {
