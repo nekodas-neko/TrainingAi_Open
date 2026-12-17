@@ -5,7 +5,7 @@ import { raceRunsSpec } from './race-trial';
 import { spokenCard } from './spoken';
 
 /**
- * Other cardio by type (#4865): the last 12 weeks, local Monday to Sunday, of every recorded activity that is not a run,
+ * Other cardio by type (#4865): the last 12 weeks, local Monday to Sunday, of every recorded activity that is not a run or a strength session,
  * counted by its stored type: how many sessions, the minutes and the distance the activity logs already hold. It reads
  * the 90-day activity list Race times and Weekly run mileage read (`raceRunsSpec`, which covers 12 weeks), so it adds
  * no read, and it adds no duration or distance formula: the figures are sums of the stored ones, worded by
@@ -15,7 +15,11 @@ import { spokenCard } from './spoken';
 export const CARDIO_WEEKS = 12;
 export const otherCardioSpec = raceRunsSpec;
 
-/** The stored types the activity catalogue starts with (`activity_types`); a run is the other Trials'. Anything else reads as Other. */
+/**
+ * Every id the activity catalogue defines (`activity_types`: migration 058, then `treadmill` in 094 and `strength` in
+ * 202610200318), worded as the catalogue words it. A run is the other Trials'; strength is a workout, not cardio, and
+ * is left out below. An id the catalogue does not define reads as Other.
+ */
 const TYPE_LABEL: Record<string, string> = {
   walk: 'Walk',
   cycle: 'Cycle',
@@ -24,6 +28,7 @@ const TYPE_LABEL: Record<string, string> = {
   yoga: 'Yoga',
   stretch: 'Stretching',
   hiit: 'HIIT',
+  treadmill: 'Treadmill',
   other: 'Other',
 };
 const OTHER = 'Other';
@@ -69,7 +74,7 @@ export function otherCardio(logs: readonly Log[], today: string): OtherCardio {
     into.set(type, sum);
   };
   for (const log of logs) {
-    if (log.activityType === 'run') continue;
+    if (log.activityType === 'run' || log.activityType === 'strength') continue;
     const date = normalizeDateParamIso(log.date);
     if (!date || date > today) continue;
     const week = byWeek.get(weekStartForDay(date));
@@ -100,4 +105,4 @@ export function totalCard(total: readonly TypeFigures[]) {
 }
 
 export const CARDIO_NOTE =
-  'Every recorded activity that is not a run, by the type it is stored under; a type the app does not list shows as Other. Weeks run Monday to Sunday in your time zone, and this week is counted so far. Minutes and distance are added up only from sessions that have them. It compares nothing and nothing in your training changes.';
+  'Every recorded activity that is not a run, by the type it is stored under; a type the app does not list shows as Other. Strength sessions are not counted here; they are in your workouts. Weeks run Monday to Sunday in your time zone, and this week is counted so far. Minutes and distance are added up only from sessions that have them. It compares nothing and nothing in your training changes.';

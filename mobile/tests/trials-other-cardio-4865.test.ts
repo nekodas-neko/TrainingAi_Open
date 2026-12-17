@@ -74,6 +74,17 @@ test('an unknown stored type reads as Other, with the stored Other; days outside
   assert.equal(result.weeks.at(-1)!.sessions, 1, 'the Monday the 12 weeks start on is in; the Sunday before is not');
 });
 
+test('treadmill has its own label, and strength sessions are left out of the weeks, the total and the count', () => {
+  const result = otherCardio([log('2026-12-15', 'treadmill', 30), log('2026-12-15', 'strength', 60), log('2026-12-16', 'walk', 20)], TODAY);
+  assert.deepEqual(result.total.map((t) => t.text), ['Treadmill: 1 session, 30m', 'Walk: 1 session, 20m']);
+  assert.equal(result.sessions, 2);
+});
+
+test('an id the catalogue does not define is shown as Other', () => {
+  const result = otherCardio([log('2026-12-15', 'row', 30), log('2026-12-16', 'elliptical', 20)], TODAY);
+  assert.deepEqual(result.total.map((t) => t.text), ['Other: 2 sessions, 50m']);
+});
+
 test('rendered: a total card and a card for each of the 12 weeks, each one TalkBack stop, read through the gate', async () => {
   control.reads['/api/activity-logs'] = {
     data: { activityLogs: [log('2026-12-15', 'walk', 40, 3.2), log('2026-12-16', 'walk', 50, 4), log('2026-12-16', 'cycle', 100, 30), log('2026-12-08', 'swim', 30), log('2026-12-16', 'run', 30, 5)] },
