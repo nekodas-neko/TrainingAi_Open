@@ -497,6 +497,12 @@ export const TRIALS = [
     sentence: 'The next morning’s weigh-in change after days with lots of water, beside days with little.',
     screen: 'more-trial-water-scale',
   },
+  {
+    id: 'who-recorded',
+    name: 'Who recorded what',
+    sentence: 'For sleep and workouts, which source recorded each over the last 30 days, with counts.',
+    screen: 'more-trial-who-recorded',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

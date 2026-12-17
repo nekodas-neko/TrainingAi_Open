@@ -81,6 +81,7 @@ import { RestingHrReadingsTrialScreen } from '../features/trials/screens/Resting
 import { StepCalendarTrialScreen } from '../features/trials/screens/StepCalendarTrialScreen';
 import { StepsSourcesTrialScreen } from '../features/trials/screens/StepsSourcesTrialScreen';
 import { WaterScaleTrialScreen } from '../features/trials/screens/WaterScaleTrialScreen';
+import { WhoRecordedTrialScreen } from '../features/trials/screens/WhoRecordedTrialScreen';
 import { WearGapsTrialScreen } from '../features/trials/screens/WearGapsTrialScreen';
 import { WhoSeesWhatTrialScreen } from '../features/trials/screens/WhoSeesWhatTrialScreen';
 import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
@@ -561,6 +562,8 @@ function AppShell() {
         return <StepsSourcesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-water-scale':
         return <WaterScaleTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-who-recorded':
+        return <WhoRecordedTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-night-breaks':
         return <NightBreaksTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-step-calendar':
