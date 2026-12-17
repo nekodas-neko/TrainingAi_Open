@@ -109,7 +109,7 @@ test('a full 30 nights: the busiest hour, the mean a night and how many nights h
   assert.equal(view.peakHour, 4);
   assert.equal(view.longNights, 10);
   assert.equal(Math.round(view.meanMinutes!), 13);
-  assert.deepEqual(summaryLines(view), ['Most awake minutes fall 4 to 5 h after falling asleep, 13 min a night on average.', '10 of 30 nights had 20 or more awake minutes.']);
+  assert.deepEqual(summaryLines(view), ['Most of the time in awake periods during the night falls 4 to 5 h after falling asleep, 13 min a night on average.', '10 of 30 nights had 20 or more minutes in awake periods during the night.']);
   assert.equal(view.hours.length, BREAK_HOURS);
   assert.equal(hourName(0), '0 to 1 h');
   assert.equal(hourName(BREAK_HOURS - 1), '11 h or later');
@@ -126,7 +126,7 @@ test('rendered: a full history shows the summary, then one stop for each hour wi
   await render();
   const all = stops();
   assert.equal(all.length, 1 + BREAK_HOURS, 'the summary and each hour');
-  assert.ok(all.includes('Most awake minutes fall 4 to 5 h after falling asleep, 13 min a night on average. 10 of 30 nights had 20 or more awake minutes.'), all.join(' | '));
+  assert.ok(all.includes('Most of the time in awake periods during the night falls 4 to 5 h after falling asleep, 13 min a night on average. 10 of 30 nights had 20 or more minutes in awake periods during the night.'), all.join(' | '));
   assert.ok(all.includes('4 to 5 h after falling asleep: 13.3 min a night, 30 awake periods'), all.join(' | '));
   assert.ok(all.includes('0 to 1 h after falling asleep: no awake time'));
   assert.doesNotMatch(text(), /because|caused|should|try |good|bad|poor/i);

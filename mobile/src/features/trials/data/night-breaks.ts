@@ -18,7 +18,7 @@ import { notEnough } from './not-enough';
 export const BREAK_NIGHTS = 30;
 /** Fewer nights with a stage sequence than this and the screen gives no figures. */
 export const BREAK_MIN_NIGHTS = 7;
-/** A night this long awake or longer is counted in "had N or more awake minutes". */
+/** A night this long awake or longer is counted in "had N or more minutes in awake periods during the night". */
 export const LONG_AWAKE_MIN = 20;
 /** Hours after falling asleep shown; a later hour is counted in the last one. */
 export const BREAK_HOURS = 12;
@@ -151,8 +151,8 @@ export const hourLabel = (hour: BreakHour) => `${hourName(hour.hour)} after fall
 export function summaryLines(view: BreaksView): string[] {
   if (view.peakHour === null) return [`No awake periods in these ${plural(view.staged.length, 'night', 'nights')}.`];
   return [
-    `Most awake minutes fall ${hourName(view.peakHour)} after falling asleep, ${Math.round(view.meanMinutes!)} min a night on average.`,
-    `${view.longNights} of ${plural(view.staged.length, 'night', 'nights')} had ${LONG_AWAKE_MIN} or more awake minutes.`,
+    `Most of the time in awake periods during the night falls ${hourName(view.peakHour)} after falling asleep, ${Math.round(view.meanMinutes!)} min a night on average.`,
+    `${view.longNights} of ${plural(view.staged.length, 'night', 'nights')} had ${LONG_AWAKE_MIN} or more minutes in awake periods during the night.`,
   ];
 }
 
