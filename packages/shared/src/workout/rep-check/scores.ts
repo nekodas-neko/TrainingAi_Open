@@ -85,7 +85,7 @@ export function scoreAgainstBest(measures: (RepMeasure | null)[]): RelativeScore
     const paceGap = (m.durationMs - best.durationMs) / best.durationMs
     const tempo = clampScore(100 * (1 - Math.abs(paceGap)))
     const hasPath = m.driftPx != null && best.driftPx != null
-    const pathRatio = hasPath ? Math.min(1, ((best.driftPx as number) + slack) / ((m.driftPx as number) + slack)) : null
+    const pathRatio = hasPath ? ((best.driftPx as number) + slack) / Math.max(m.driftPx as number, (best.driftPx as number) + slack) : null
     const path = pathRatio == null ? null : clampScore(100 * pathRatio)
 
     const present = [range, tempo, ...(path == null ? [] : [path])]
@@ -104,7 +104,7 @@ export function scoreAgainstBest(measures: (RepMeasure | null)[]): RelativeScore
     const pathLabel =
       path == null
         ? null
-        : path >= SAME_PATH_SCORE || (m.driftPx as number) - (best.driftPx as number) <= slack
+        : path >= SAME_PATH_SCORE
           ? 'Same path as your best rep'
           : `Path ${pct(1 / (pathRatio as number) - 1)}% wider than your best rep`
 

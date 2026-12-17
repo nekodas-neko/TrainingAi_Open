@@ -164,4 +164,25 @@ describe('rep detection', () => {
     const one = detectReps(buildDrivingSignal(cleanTrack(buildTrack({ reps: [] , leadMs: 0, tailMs: 0 })).slice(0, 1), FRAME), { minRangePx: 115 })
     expect(one.reps).toHaveLength(0)
   })
+
+  it('does not count a first rep the clip opened part-way through', () => {
+    // Drop the first 500 ms of a 2.5 s sine rep: the clip starts already rising.
+    const full = cleanTrack(buildTrack({ shape: 'sine', leadMs: 0, tailMs: 0, reps: [
+      { periodMs: 2500, rangeFrac: 0.25 }, { periodMs: 2500, rangeFrac: 0.25 }, { periodMs: 2500, rangeFrac: 0.25 },
+    ] })).filter(f => f.tMs >= 500)
+    const d = detectReps(buildDrivingSignal(full, FRAME), { minRangePx: MIN_RANGE_FRAC_OF_HEIGHT * FRAME.heightPx })
+    expect(d.reps).toHaveLength(2)
+    expect(d.reps[0].peak.tMs).toBeGreaterThan(3500)
+  })
+
+  it('reports a too-fast looking rep over an unread stretch as unreadable, not as dropped', () => {
+    const { detection } = run({ ...CLEAN_PRESS, hiddenWrists: [[4800, 6500]] })
+    expect(detection.skipped).toHaveLength(0)
+  })
+
+  it('finds nothing when the minimum range is zero or negative, rather than treating noise as reps', () => {
+    const signal = buildDrivingSignal(cleanTrack(buildTrack({ ...CLEAN_PRESS, noise: 0.004, seed: 2 })), FRAME)
+    expect(detectReps(signal, { minRangePx: 0 }).reps).toHaveLength(0)
+    expect(detectReps(signal, { minRangePx: -5 }).reps).toHaveLength(0)
+  })
 })

@@ -44,6 +44,17 @@ describe('scoring against the best rep', () => {
     expect(straight.scores[1]?.labels.path).toBe('Same path as your best rep')
   })
 
+  it('never says same path for a path that scores well under 100', () => {
+    // best has no drift; the other strays exactly the slack (2% of 600 = 12 px).
+    const r = scoreAgainstBest([rep(600, 2000, 0), rep(590, 2000, 40)])
+    const s = r.scores[1]!
+    expect(s.path).toBeLessThan(95)
+    expect(s.labels.path).not.toBe('Same path as your best rep')
+    const near = scoreAgainstBest([rep(600, 2000, 0), rep(590, 2000, 12)]).scores[1]!
+    expect(near.path).toBe(100)
+    expect(near.labels.path).toBe('Same path as your best rep')
+  })
+
   it('never lets a straighter path score above 100', () => {
     const r = scoreAgainstBest([rep(600, 2000, 40), rep(590, 2000, 2)])
     expect(r.scores[1]?.path).toBe(100)

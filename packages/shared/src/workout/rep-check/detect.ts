@@ -15,6 +15,10 @@ export const MIN_RANGE_FRAC_OF_HEIGHT = 0.06
 export const MIN_REP_MS = 600
 /** A clip that ends on a descent counts the last rep only if it came back this far. */
 export const END_RETURN_FRACTION = 0.85
+/** A clip's first sample is a real bottom only if the hands are still this long, within this share
+ *  of the minimum range. */
+export const START_REST_MS = 250
+export const START_REST_FRACTION = 0.25
 
 export interface TurningPoint {
   kind: 'peak' | 'trough'
@@ -28,7 +32,8 @@ export interface DetectedRep {
   startTrough: TurningPoint
   peak: TurningPoint
   endTrough: TurningPoint
-  /** Rise from the lower of the two troughs to the peak, in pixels. */
+  /** Rise from the higher of the two troughs to the peak, in pixels: the shorter leg, so a rep
+   *  is only credited with the range it travelled both ways. */
   rangePx: number
   /** False when a stretch nobody could read lies inside the rep. */
   readable: boolean
@@ -68,6 +73,14 @@ export interface Detection {
   incompleteTail: { fromMs: number; toMs: number } | null
 }
 
+/** True when the signal holds still for the first moments of the clip, so its first sample is a
+ *  real bottom and not a point caught part-way up. */
+function startsAtRest(samples: readonly SignalSample[], threshold: number): boolean {
+  const t0 = samples[0].tMs
+  const probe = samples.find(x => x.tMs - t0 >= START_REST_MS)
+  return probe != null && Math.abs(probe.value - samples[0].value) <= START_REST_FRACTION * threshold
+}
+
 function turningPoints(
   samples: readonly SignalSample[],
   threshold: number,
@@ -91,7 +104,9 @@ function turningPoints(
       if (v < samples[lo].value) lo = i
       if (v > samples[hi].value) hi = i
       if (v - samples[lo].value >= threshold) {
-        turning.push(tp('trough', lo))
+        // A clip that opens already rising has no known bottom: its first sample is not one. The
+        // rise is dropped (no trough), so the cut-off rep is never counted.
+        if (lo !== 0 || startsAtRest(samples, threshold)) turning.push(tp('trough', lo))
         dir = 1
         ext = i
       } else if (samples[hi].value - v >= threshold) {
@@ -126,6 +141,7 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
   const { samples, unread } = signal
   const threshold = options.minRangePx
   const minRepMs = options.minRepMs ?? MIN_REP_MS
+  if (!(threshold > 0)) return { bandPx: 0, reps: [], turning: [], skipped: [], incompleteTail: null }
   const { turning: found, dir, ext } = turningPoints(samples, threshold)
   const turning = found.slice()
   let incompleteTail: Detection['incompleteTail'] = null
@@ -178,7 +194,10 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
   for (const { a, b, c } of candidates) {
     const startMs = leaveBottom(samples, a, b, bandPx)
     const endMs = reachBottom(samples, b, c, bandPx)
-    if (endMs - startMs < minRepMs) {
+    const readable = !overlapsUnread(a.tMs, c.tMs, unread)
+    // A rep over an unread stretch is reported as unreadable, never dropped as too fast: the jump
+    // across the gap says nothing about its pace.
+    if (readable && endMs - startMs < minRepMs) {
       skipped.push({ fromMs: a.tMs, toMs: c.tMs, reason: 'too_fast' })
       continue
     }
@@ -187,7 +206,7 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
       peak: b,
       endTrough: c,
       rangePx: b.value - Math.max(a.value, c.value),
-      readable: !overlapsUnread(a.tMs, c.tMs, unread),
+      readable,
       startMs,
       endMs,
       bottomStartMs: arriveAtBottom(samples, a, bandPx),
