@@ -462,6 +462,24 @@ export const TRIALS = [
     screen: 'more-trial-who-sees-what',
   },
   {
+    id: 'zone-anchors',
+    name: 'Zone anchors, explained',
+    sentence: 'Where the max and resting heart rate behind your zones came from, and readings set aside.',
+    screen: 'more-trial-zone-anchors',
+  },
+  {
+    id: 'zones-by-day',
+    name: 'Zones by kind of day',
+    sentence: 'Average minutes in heart-rate zones over 12 weeks on lifting days, run days and other days.',
+    screen: 'more-trial-zones-by-day',
+  },
+  {
+    id: 'other-cardio',
+    name: 'Other cardio by type',
+    sentence: 'Walks, rides, swims and every other activity that is not a run, by type, for each of 12 weeks.',
+    screen: 'more-trial-other-cardio',
+  },
+  {
     id: 'wear-gaps',
     name: 'Wear and gaps',
     sentence: 'Hours the device was worn on each of the last 13 whole days, and which days were low wear.',
