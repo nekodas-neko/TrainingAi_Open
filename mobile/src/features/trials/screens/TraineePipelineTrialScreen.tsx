@@ -9,6 +9,7 @@ import { relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { useDropUnreadOnLeave } from '../data/useDropUnread';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
 
@@ -70,7 +71,9 @@ function AcceptedRow({
   round: number;
 }) {
   const { theme } = useTheme();
-  const programs = useTrialResource(sentProgramsSpec(row.traineeId ?? ''), gate);
+  const spec = sentProgramsSpec(row.traineeId ?? '');
+  const programs = useTrialResource(spec, gate);
+  useDropUnreadOnLeave(spec);
   const refreshPrograms = useRef(programs.refresh);
   refreshPrograms.current = programs.refresh;
   useEffect(() => {
