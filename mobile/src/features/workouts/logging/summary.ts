@@ -3,6 +3,8 @@ import { beatsPersonalRecord, estimateOneRm, withPrescribedBars } from '@trainin
 import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates';
 import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
 import { setValues, type WorkoutExercise, type WorkoutRecord } from './workout';
+import { weightUnitOf } from './preferences';
+import { formatSetLoad, isUnloadedSet } from './targets';
 
 /**
  * One exercise's volume in kg, as the server stores it: `computeSetAggregates`, rounded to 0.1.
@@ -210,4 +212,45 @@ export function workoutDaySummary(
         ? `~${formatKcal(energy.kcal)} estimated ${energy.source === 'hr' ? 'from heart rate' : 'from the exercises'}`
         : null,
   };
+}
+
+/** The finished workout's share lists this many lifts, then "+N more", so a long session stays short. */
+export const SHARE_LIFT_LIMIT = 10;
+
+/**
+ * One lift's line in the shared text: "Back squat: 3 × 5 at 100 kg". Equal loads print the load once
+ * through `repsSummary`; differing loads keep a load on each set (`formatSetLoad`). Null when the
+ * lift was skipped, retired or has no recorded set. The load is in the unit the person logs it in.
+ */
+export function workoutShareLiftLine(
+  exercise: WorkoutExercise,
+  units: Record<string, 'kg' | 'lb'>,
+): string | null {
+  if (exercise.skipped || exercise.retired) return null;
+  const sets = exercise.sets.filter((set) => set.completedAt !== null);
+  if (!sets.length) return null;
+  const shown = { ...exercise, weightUnit: weightUnitOf(units, exercise.id) };
+  if (sets.every((set) => set.weight === sets[0].weight)) {
+    const reps = repsSummary(sets.map((set) => Number(set.reps)));
+    return isUnloadedSet(shown, sets[0])
+      ? `${exercise.name}: ${reps} reps`
+      : `${exercise.name}: ${reps} at ${formatSetLoad(shown, sets[0]).split(' × ')[0]}`;
+  }
+  const listed = sets.slice(0, REPS_SUMMARY_LIMIT).map((set) => formatSetLoad(shown, set));
+  const rest = sets.length - listed.length;
+  return `${exercise.name}: ${listed.join(', ')}${rest > 0 ? ` +${rest} more` : ''}`;
+}
+
+/** The lift lines after the totals line, in session order, capped at `SHARE_LIFT_LIMIT`. */
+export function workoutShareLiftLines(
+  workout: WorkoutRecord,
+  units: Record<string, 'kg' | 'lb'>,
+): string[] {
+  const lines = workout.exercises.flatMap((exercise) => {
+    const line = workoutShareLiftLine(exercise, units);
+    return line ? [line] : [];
+  });
+  return lines.length > SHARE_LIFT_LIMIT
+    ? [...lines.slice(0, SHARE_LIFT_LIMIT), `+${lines.length - SHARE_LIFT_LIMIT} more`]
+    : lines;
 }

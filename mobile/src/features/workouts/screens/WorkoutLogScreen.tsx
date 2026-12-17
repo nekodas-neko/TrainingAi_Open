@@ -20,7 +20,12 @@ import { formatDuration } from '../../../shared/hooks/useClock';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
 import { GuidedWorkoutScreen } from './GuidedWorkoutScreen';
-import { personalRecordNames, personalRecordsLine, workoutResult } from '../logging/summary';
+import {
+  personalRecordNames,
+  personalRecordsLine,
+  workoutResult,
+  workoutShareLiftLines,
+} from '../logging/summary';
 import { PersonalRecords } from '../components/PersonalRecords';
 import { activeElapsedMs } from '../logging/workout';
 import { WorkoutLayout } from '../components/WorkoutLayout';
@@ -155,6 +160,7 @@ export function WorkoutLogScreen({
     void Share.share({
       message: [
         `Workout complete! ${workout.sessionName} · ${plural(result.exercises, 'exercise', 'exercises')} · ${plural(result.sets, 'set', 'sets')} · ${duration} · ${Math.round(result.loadVolume)} kg volume`,
+        ...workoutShareLiftLines(workout, journal.data.preferences.units),
         personalRecordsLine(records),
       ]
         .filter(Boolean)
