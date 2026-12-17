@@ -13,7 +13,8 @@ export const control: {
   shared: string[];
   copied: string[];
   userId: string;
-} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, shared: [], copied: [], userId: 'acct-a' };
+  localIds: Record<string, string>;
+} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, shared: [], copied: [], userId: 'acct-a', localIds: {} };
 export const reset = () => {
   control.gate = 'on';
   control.catalog = null;
@@ -23,6 +24,7 @@ export const reset = () => {
   control.shared = [];
   control.copied = [];
   control.userId = 'acct-a';
+  control.localIds = {};
 };
 
 export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole }, children);
@@ -43,7 +45,7 @@ export const TrialOff = () => h('p', null, 'off');
 export const InlineRetry = ({ message, onRetry }: Props) => h('div', null, h('p', null, message), h('button', { onClick: () => onRetry() }, 'Retry'));
 
 export const useAccountContext = () => ({ dataReader: { userId: control.userId } });
-export const useTrainingSync = () => ({ store: null });
+export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) => control.localIds[id] ?? id } });
 export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: control.catalog });
 export const useTrialGate = () => control.gate;

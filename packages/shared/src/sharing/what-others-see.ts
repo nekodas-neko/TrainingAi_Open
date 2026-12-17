@@ -32,24 +32,28 @@ export const ACHIEVEMENT_PROGRESS_FIGURES = [
 ] as const
 
 /**
- * Which figures each achievement category carries in `current` (`buildAchievementDefs` in `lib/achievements.ts`). A
- * category's figures are either one of the whole-account labels the profile already sends (sessions, volume, streak) or
- * one of `ACHIEVEMENT_PROGRESS_FIGURES`. `lib/__tests__/achievement-figures-shared.test.ts` fails when an achievement's
- * category is missing here, so a new kind of achievement cannot reach a friend without the page naming it.
+ * Which figures each `AchievementFigures` field (`lib/achievements.ts`) carries into an achievement's `current`: one of
+ * the whole-account labels the profile already sends (sessions, volume, streak) or one of `ACHIEVEMENT_PROGRESS_FIGURES`.
+ * Keyed on the field a definition reads, not on its category, so a new achievement in an old category that reads a new
+ * figure fails `lib/__tests__/achievement-figures-shared.test.ts` until the page names that figure (#4848).
  */
-export const ACHIEVEMENT_CATEGORY_FIGURES: Record<string, readonly string[]> = {
-  Workouts: ['sessions'],
-  Volume: ['volume'],
-  Sets: ['how many sets you have logged'],
-  Streaks: ['streak'],
-  Records: ['how many personal records you have set'],
-  Timing: ['how many workouts you did before 7am or after 9pm'],
-  Consistency: ['how many calendar months you have trained'],
-  Nutrition: ['food-logging and calorie-goal streaks', 'how many days you have logged food'],
-  Sleep: ['sleep-tracking streaks and days logged'],
-  'Body Metrics': ['how many times you weighed in'],
-  Steps: ['your best daily steps'],
-  'Lift Milestones': ['your squat, bench and deadlift one-rep maxes'],
+export const ACHIEVEMENT_FIGURE_FIELDS: Record<string, readonly string[]> = {
+  totalSessions: ['sessions'],
+  totalVolumeKg: ['volume'],
+  totalSets: ['how many sets you have logged'],
+  bestStreak: ['streak'],
+  prCount: ['how many personal records you have set'],
+  earlyBirdCount: ['how many workouts you did before 7am or after 9pm'],
+  nightOwlCount: ['how many workouts you did before 7am or after 9pm'],
+  monthsActive: ['how many calendar months you have trained'],
+  foodDays: ['how many days you have logged food'],
+  foodBestStreak: ['food-logging and calorie-goal streaks'],
+  calorieGoalBestStreak: ['food-logging and calorie-goal streaks'],
+  sleepDays: ['sleep-tracking streaks and days logged'],
+  sleepBestStreak: ['sleep-tracking streaks and days logged'],
+  weightLogCount: ['how many times you weighed in'],
+  maxDailySteps: ['your best daily steps'],
+  prFor: ['your squat, bench and deadlift one-rep maxes'],
 }
 
 /** A friend's whole-account figures: the leaderboard entry every accepted friend is shown for you. */
@@ -83,6 +87,17 @@ export const FEED_EVENT_FIELDS = {
   eventKind: null,
   eventId: null,
 } as const satisfies Record<string, Label>
+
+/**
+ * The event kinds `loadFriendFeed` emits today and the payload keys each one fills. `level_up` and `season_badge` are in
+ * the feed type but nothing emits them, so their payload fields below say null. `lib/data/postgres/__tests__/friend-feed-kinds-4848.test.ts`
+ * calls the real loader and fails when it emits another kind or fills another key, so adding an emitter means updating
+ * this list and the labels below together (#4848).
+ */
+export const FEED_KINDS_SENT = {
+  pr: ['exerciseName', 'weightKg'],
+  session: ['achievementName'],
+} as const satisfies Record<string, readonly (keyof typeof FEED_PAYLOAD_FIELDS)[]>
 
 export const FEED_PAYLOAD_FIELDS = {
   exerciseName: 'records',

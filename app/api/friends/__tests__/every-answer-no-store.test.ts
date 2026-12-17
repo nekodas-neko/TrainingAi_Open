@@ -30,7 +30,7 @@ const repo = {
   listFriendReactions: answer({ reactions: [], asOf: '2026-01-01T00:00:00.000Z' }),
   addFriendReaction: answer({ created: true, reaction: { id: ID } }),
   removeFriendReaction: answer(undefined),
-  countUnseenFriendReactions: answer(0),
+  countUnseenFriendReactions: answer({ count: 0, asOf: '2026-01-01T00:00:00.000Z' }),
   listFriendChallenges: answer({ challenges: [], asOf: '2026-01-01T00:00:00.000Z' }),
   createFriendChallenge: answer({ id: ID }),
   getFriendChallengeScoreboard: answer({ rows: [] }),

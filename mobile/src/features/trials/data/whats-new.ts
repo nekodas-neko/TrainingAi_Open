@@ -98,10 +98,13 @@ export function idReadTargets(
   const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
   const active = own.find((program) => program.isActive === true);
   if (!active || assignments.length === 0) return [];
-  const ids = [active.id];
+  // The route knows server ids only: a program made on the phone and not yet synced carries a local id (#4846).
+  const server = (id: string | undefined) => (id && resolve ? resolve(id) : id);
+  const ids = [server(active.id)];
   for (const assignment of assignments) {
     const copy = receivedProgram(programs, assignment, userId, resolve);
-    if (copy && copy.id !== active.id && !ids.includes(copy.id)) ids.push(copy.id);
+    const id = server(copy?.id);
+    if (copy && copy.id !== active.id && !ids.includes(id)) ids.push(id);
   }
   return ids.filter((id): id is string => typeof id === 'string' && id !== '');
 }
@@ -116,12 +119,14 @@ export function newsRows(
 ): NewsRow[] {
   const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
   const found = own.find((program) => program.isActive === true) ?? null;
-  const active = found && found.id ? withExerciseIds(found, ids[found.id]) : found;
+  // The ids are read and held under the server id (`idReadTargets`), so a phone-local id is looked up through `resolve`.
+  const server = (id: string) => (resolve ? resolve(id) : id);
+  const active = found && found.id ? withExerciseIds(found, ids[server(found.id)]) : found;
   return [...assignments]
     .sort((a, b) => Date.parse(b.assignedAt) - Date.parse(a.assignedAt))
     .map((assignment) => {
       const stored = receivedProgram(programs, assignment, userId, resolve);
-      const copy = stored && stored.id ? withExerciseIds(stored, ids[stored.id]) : stored;
+      const copy = stored && stored.id ? withExerciseIds(stored, ids[server(stored.id)]) : stored;
       const title = `From ${receivedFrom(assignment)}, ${assignment.name}`;
       if (!copy) {
         const lines = ['Not on this phone yet.'];
@@ -139,7 +144,7 @@ export function newsRows(
       } else {
         lines.push(`${capitalize(weekText(mine))} against ${weekText(daysPerWeek(active))} in your active program.`);
         const match = matchExercises(copy, active);
-        if (match.kind === 'unavailable' && (reading.has(copy.id ?? '') || reading.has(active.id ?? ''))) {
+        if (match.kind === 'unavailable' && (reading.has(server(copy.id ?? '')) || reading.has(server(active.id ?? '')))) {
           lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: still reading.`);
         } else if (match.kind === 'unavailable') {
           matchMissing = match.missing;

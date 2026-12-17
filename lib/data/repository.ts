@@ -1315,7 +1315,7 @@ export interface WorkoutRepository {
   /** Reactions the caller gave and received between current friends, optionally after `since`. */
   listFriendReactions(viewerId: string, since: string | null): Promise<FriendReactionList>
   /** Reactions on the caller's own events made after `since` (all when null). */
-  countUnseenFriendReactions(viewerId: string, since: string | null): Promise<number>
+  countUnseenFriendReactions(viewerId: string, since: string | null): Promise<{ count: number; asOf: string }>
   /** #4694: start a 7-day challenge and invite accepted friends; 404 when any invitee is not one. */
   createFriendChallenge(creatorId: string, body: CreateChallengeBody): Promise<{ id: string }>
   /** Answer or leave a challenge; 404 for anything that is not the caller's to answer. */

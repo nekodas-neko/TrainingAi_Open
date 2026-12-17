@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -23,7 +23,7 @@ import {
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { useTrainingSync, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
@@ -62,8 +62,26 @@ function FriendReader({ friend, gate, report }: { friend: Friend; gate: TrialGat
  * planned exercises are matched by their own id. It tells the screen when it has an answer or has failed (the names
  * are then the fallback); it paints nothing, and the ids are held in memory for this visit only.
  */
-function IdsReader({ programId, gate, report }: { programId: string; gate: TrialGate; report: (id: string, outcome: ProgramExerciseIds | 'failed' | null) => void }) {
+function IdsReader({
+  programId,
+  gate,
+  report,
+  refreshRef,
+}: {
+  programId: string;
+  gate: TrialGate;
+  report: (id: string, outcome: ProgramExerciseIds | 'failed' | null) => void;
+  refreshRef: { current: (() => void) | null };
+}) {
   const read = useTrialResource(programExerciseIdsSpec(programId), gate);
+  // Pull to refresh reads the ids again too (#4846): after a failed read the Trial would otherwise stay on names.
+  const { refresh } = read;
+  useEffect(() => {
+    refreshRef.current = refresh;
+    return () => {
+      if (refreshRef.current === refresh) refreshRef.current = null;
+    };
+  }, [refresh, refreshRef]);
   const failed = read.notFound || read.error !== null;
   const answer = failed ? 'failed' : (read.data ?? null);
   useEffect(() => {
@@ -96,7 +114,10 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
       return same ? held : { ...held, [id]: outcome };
     }),
   );
-  const programId = session.data?.session?.programId;
+  const sync = useTrainingSync();
+  // The route knows server ids only; a program made on the phone and not yet synced may carry a local id (#4846).
+  const rawProgramId = session.data?.session?.programId;
+  const programId = rawProgramId ? (sync.store?.resolveProgramId(rawProgramId) ?? rawProgramId) : undefined;
   const [idsRead, setIdsRead] = useState<{ programId: string; outcome: ProgramExerciseIds | 'failed' } | null>(null);
   const [reportIds] = useState(() => (id: string, outcome: ProgramExerciseIds | 'failed' | null) => setIdsRead((held) => (outcome === null ? (held?.programId === id ? null : held) : held?.programId === id && held.outcome === outcome ? held : { programId: id, outcome })));
   const idsOutcome = programId && idsRead?.programId === programId ? idsRead.outcome : null;
@@ -121,8 +142,10 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
   });
   const ids = idsOutcome && idsOutcome !== 'failed' ? plannedIdsFromRead(session.data?.session, idsOutcome) : null;
   const rows = haveOwn ? tonightRows(planned, library.data!.exercises, records.data!.records, figures, ids) : [];
+  const idsRefresh = useRef<(() => void) | null>(null);
   const refresh = () => {
     session.refresh();
+    idsRefresh.current?.();
     records.refresh();
     library.refresh();
     friends.refresh();
@@ -136,7 +159,7 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
     >
       <TabPanel refreshing={session.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {gate === 'on' && programId ? <IdsReader key={programId} programId={programId} gate={gate} report={reportIds} /> : null}
+          {gate === 'on' && programId ? <IdsReader key={programId} programId={programId} gate={gate} report={reportIds} refreshRef={idsRefresh} /> : null}
           {shown === 'off' ? (
             <TrialOff />
           ) : shown === 'loading' ? (

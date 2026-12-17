@@ -212,3 +212,12 @@ test('#4835: ids that cannot be trusted give no list, so the names are used', ()
   assert.equal(plannedIdsFromRead({ programId: 'prog-1', exercises: planned.exercises }, ids(SQUAT, BENCH)), null, 'an older server sends no session position');
   assert.equal(plannedIdsFromRead({ ...planned, exercises: [{ exerciseName: 'Back Squat' }, { exerciseName: 'Bench Press' }] }, ids(SQUAT, BENCH)), null, 'no exercise positions');
 });
+
+// ── #4846: the next-session answer leaves out exercises the plan drops that cycle; the rest are matched by position ──
+test('#4846: a session with one exercise dropped for the cycle still matches the rest by position', () => {
+  const dropped = { programId: 'prog-1', position: 2, exercises: [{ exerciseName: 'Back Squat', position: 0 }, { exerciseName: 'Row', position: 2 }] };
+  // The program read still lists the dropped exercise at position 1.
+  assert.deepEqual(plannedIdsFromRead(dropped, ids(SQUAT, BENCH, UUID(904))), [SQUAT, UUID(904)]);
+  // A planned position the read does not have still falls back to names.
+  assert.equal(plannedIdsFromRead(dropped, ids(SQUAT, BENCH)), null);
+});

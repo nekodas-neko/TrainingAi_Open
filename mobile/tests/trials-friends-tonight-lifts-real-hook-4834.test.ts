@@ -163,4 +163,29 @@ test('#4835: when the ids cannot be read the names are the fallback, as before',
   assert.match(text(), /Back Squat: you 142 kg/);
 });
 
+test('#4846: pull to refresh reads the ids again, so a failed ids read recovers without waiting out the cache', async () => {
+  const w = world(); const { el } = setup(w); ctl.gate = 'on';
+  const SQ2 = planned(w);
+  await dom.act(async () => dom.root.render(el())); await settle();
+  assert.match(text(), /Back Squat: you 142 kg/, 'the ids read failed, so names are used');
+  w.answers[IDS] = { sessions: [{ position: 0, exercises: [{ position: 0, exerciseId: SQ2 }] }] };
+  const before = w.log.filter((l) => l.path.includes('program-exercise-ids')).length;
+  await dom.click('Pull to refresh'); await settle();
+  assert.ok(w.log.filter((l) => l.path.includes('program-exercise-ids')).length > before, 'the ids are read again');
+  assert.match(text(), /Back Squat: you 120 kg/);
+});
+
+test('#4846: a phone-local program id is resolved to its server id before the ids route is asked', async () => {
+  const w = world(); const { res, el } = setup(w); ctl.gate = 'on';
+  const SQ2 = planned(w);
+  const LOCAL = 'local-program-1';
+  w.answers['/api/next-session'] = { isRestDay: false, session: { name: 'Upper', programId: LOCAL, position: 0, exercises: [{ exerciseName: 'Back Squat', position: 0 }] } };
+  w.answers[IDS] = { sessions: [{ position: 0, exercises: [{ position: 0, exerciseId: SQ2 }] }] };
+  (res.changes as any).resolveProgramId = (id: string) => (id === LOCAL ? PROG : id);
+  await dom.act(async () => dom.root.render(el())); await settle();
+  const asked = w.log.filter((l) => l.path.includes('program-exercise-ids')).map((l) => l.path);
+  assert.ok(asked.length > 0 && asked.every((p) => p === IDS), 'asked with the server id: ' + asked.join(' '));
+  assert.match(text(), /Back Squat: you 120 kg/);
+});
+
 after(async () => { await dom.act(async () => dom.root.render(null)); });
