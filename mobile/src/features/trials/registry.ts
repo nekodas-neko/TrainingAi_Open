@@ -473,6 +473,12 @@ export const TRIALS = [
     sentence: 'Each day’s steps split into what the device counted and what logged treadmill sessions add.',
     screen: 'more-trial-steps-sources',
   },
+  {
+    id: 'resting-hr-readings',
+    name: 'Resting heart rate, three readings',
+    sentence: 'Each week’s day resting heart rate, night lowest and night average side by side.',
+    screen: 'more-trial-resting-hr-readings',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

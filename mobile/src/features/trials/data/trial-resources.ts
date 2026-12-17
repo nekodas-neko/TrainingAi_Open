@@ -190,6 +190,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'wear-gaps': () => [],
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
   'steps-sources': yearRows,
+  // The year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
+  'resting-hr-readings': () => [...yearRows(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

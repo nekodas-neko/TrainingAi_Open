@@ -109,4 +109,5 @@ export type MoreDetail =
   | 'more-trial-trainee-pipeline'
   | 'more-trial-who-sees-what'
   | 'more-trial-wear-gaps'
-  | 'more-trial-steps-sources';
+  | 'more-trial-steps-sources'
+  | 'more-trial-resting-hr-readings';
