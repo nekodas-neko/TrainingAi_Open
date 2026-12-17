@@ -134,6 +134,9 @@ import { TeamWeekResultTrialScreen } from '../features/trials/screens/TeamWeekRe
 import { ProgramWeekFitTrialScreen } from '../features/trials/screens/ProgramWeekFitTrialScreen';
 import { FriendsMealsProteinTrialScreen } from '../features/trials/screens/FriendsMealsProteinTrialScreen';
 import { FriendsTonightLiftsTrialScreen } from '../features/trials/screens/FriendsTonightLiftsTrialScreen';
+import { ZoneAnchorsTrialScreen } from '../features/trials/screens/ZoneAnchorsTrialScreen';
+import { ZonesByDayTrialScreen } from '../features/trials/screens/ZonesByDayTrialScreen';
+import { OtherCardioTrialScreen } from '../features/trials/screens/OtherCardioTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
@@ -582,6 +585,12 @@ function AppShell() {
         );
       case 'more-trial-program-follow':
         return <ProgramFollowTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-zone-anchors':
+        return <ZoneAnchorsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-zones-by-day':
+        return <ZonesByDayTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-other-cardio':
+        return <OtherCardioTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':
         return <RunMileageTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-weigh-in-rhythm':
