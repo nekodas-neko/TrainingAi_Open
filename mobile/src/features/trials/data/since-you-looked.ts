@@ -2,7 +2,7 @@ import { DEFAULT_TZ, daysBetweenDateStrs, formatDateDisplay, midnightDaysAgoInTz
 import { plural } from '@trainingai/shared/format/plural';
 import { ReactionSinceSchema } from '@trainingai/shared/validation/friend-reactions';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
-import { isJson, readStored } from './damaged.ts';
+import { damagedKey, isJson, readStored, removeWithCopies } from './damaged.ts';
 
 /**
  * Since you last looked (#4845): one line on what arrived since the person last opened the page, from
@@ -68,14 +68,21 @@ export const acceptedFriendIds = (friendships: readonly { status: string; otherU
 
 /**
  * Switching the Trial off forgets which friends' events were seen (#4854) and keeps the server's own time, which
- * names no one. A value that is not JSON is left as it is: it is kept as a damaged value, never rewritten here.
+ * names no one. Its `.damaged` copies go with it (#4854). A value that is not JSON is left as it is, never rewritten here.
  */
 export async function forgetSeen(storage: ScopedStorage): Promise<void> {
   const raw = await storage.get(SINCE_KEY);
-  if (!raw || !isJson(raw)) return;
-  const stamp = parseStamp(raw);
-  if (stamp.seen === null) return;
-  await saveStamp(storage, { ...stamp, seen: null });
+  if (raw && isJson(raw)) {
+    const stamp = parseStamp(raw);
+    if (stamp.at === null) {
+      // Nothing worth keeping: the stamp goes with its damaged copies.
+      await removeWithCopies(storage, SINCE_KEY);
+      return;
+    }
+    if (stamp.seen !== null) await saveStamp(storage, { ...stamp, seen: null });
+  }
+  // A damaged copy of the stamp holds the raw seen ids, so it goes too; a stamp that is not JSON stays as it is.
+  await storage.remove(damagedKey(SINCE_KEY));
 }
 
 /**
