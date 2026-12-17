@@ -101,3 +101,9 @@ test('more than ten lifts list ten, then "+N more"', () => {
   assert.equal(lines[SHARE_LIFT_LIMIT - 1], 'Lift 10: 1 × 5 at 50 kg');
   assert.equal(lines.at(-1), '+3 more');
 });
+
+test('a re-logged lift reads its unit where the store saves it, under the original id', () => {
+  const original = '48780000-0000-4000-8000-00000000aaaa';
+  const w = session((t) => [lift(t, 'Back squat', [['100', '5'], ['100', '5']], { relogOf: original })]);
+  assert.deepEqual(workoutShareLiftLines(w, { [original]: 'lb' }), ['Back squat: 2 × 5 at 220.5 lb']);
+});

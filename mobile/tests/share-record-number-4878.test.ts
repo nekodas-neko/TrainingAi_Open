@@ -68,3 +68,11 @@ test('one text per record, none for a session that set none', () => {
   assert.deepEqual(personalRecordShareTexts(none, {}), {});
   assert.deepEqual(Object.keys(personalRecordShareTexts(done([['100', '5']]), {})), ['Bench press']);
 });
+
+test('a re-logged lift shares its record in the unit saved under the original id', () => {
+  const w = done([['100', '5']]);
+  const original = '48780000-0000-4000-8000-00000000bbbb';
+  w.exercises[0] = { ...w.exercises[0], relogOf: original };
+  const texts = personalRecordShareTexts(w, { [original]: 'lb' });
+  assert.equal(texts['Bench press'], '🏆 New personal record on Bench press, 220.5 lb × 5! #TrainingAI');
+});

@@ -220,7 +220,7 @@ export function personalRecordShareTexts(
     const set = personalRecordSet(exercise);
     texts[exercise.name] = personalRecordShareText(
       exercise.name,
-      set && { ...set, unit: weightUnitOf(units, exercise.id) },
+      set && { ...set, unit: weightUnitOf(units, exercise.relogOf ?? exercise.id) },
     );
   }
   return texts;
@@ -280,7 +280,7 @@ export function workoutShareLiftLine(
   if (exercise.skipped || exercise.retired) return null;
   const sets = exercise.sets.filter((set) => set.completedAt !== null);
   if (!sets.length) return null;
-  const shown = { ...exercise, weightUnit: weightUnitOf(units, exercise.id) };
+  const shown = { ...exercise, weightUnit: weightUnitOf(units, exercise.relogOf ?? exercise.id) };
   if (sets.every((set) => set.weight === sets[0].weight)) {
     const reps = repsSummary(sets.map((set) => Number(set.reps)));
     return isUnloadedSet(shown, sets[0])
