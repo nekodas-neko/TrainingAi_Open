@@ -61,6 +61,15 @@ test('a full history: each day is the steps goal’s total, banded in the person
   assert.equal(lowest?.band, 1);
 });
 
+test('an older month is flagged only when a day in it has steps that leave out a treadmill part (#4870)', () => {
+  const rows = [{ date: '2026-10-05', steps: 6000 }, { date: '2026-11-20', steps: 7000 }];
+  const calendar = stepCalendar(rows, [], TODAY);
+  assert.equal(calendarMonth(calendar, '2026-10').beyondLogs, true, 'a day older than the logs has steps');
+  assert.equal(calendarMonth(calendar, '2026-09').beyondLogs, false, 'old days with no steps at all are not flagged');
+  assert.equal(calendarMonth(calendar, '2026-12').beyondLogs, false, 'the last 30 days have their logs');
+  assert.equal(calendarMonth(calendar, '2026-11').beyondLogs, false, 'November has older days, but its only day with steps is inside the 30 days of logs');
+});
+
 test('a day with no steps is no steps recorded, never zero and never a band', () => {
   const rows = history(40).filter((r) => r.date !== '2026-12-10');
   const month = calendarMonth(stepCalendar(rows, [], TODAY), '2026-12');
