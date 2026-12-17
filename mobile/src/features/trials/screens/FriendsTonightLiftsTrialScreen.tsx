@@ -155,7 +155,7 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
       title="Friends’ numbers for tonight’s lifts"
       subtitle="Trial · friends"
       onBack={onBack}
-      actions={gate === 'on' ? <StatusIndicator label="Tonight’s lifts" busy={session.loading} error={haveOwn ? session.error : null} onRetry={refresh} /> : undefined}
+      actions={gate === 'on' ? <StatusIndicator label="Friends’ numbers for tonight’s lifts" busy={session.loading} error={haveOwn ? session.error : null} onRetry={refresh} /> : undefined}
     >
       <TabPanel refreshing={session.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
