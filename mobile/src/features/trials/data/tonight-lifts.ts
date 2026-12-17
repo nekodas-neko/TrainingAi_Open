@@ -46,13 +46,15 @@ type PlannedSession = NonNullable<TonightSession['session']>;
  * The library id of each planned exercise, from the program's exercise ids read by position (#4835), in plan order;
  * null for an exercise the answer says has none (custom, or no library row), which is then left out. The whole list
  * is null (use the names instead) when it cannot be trusted: no answer, no program or session position on the
- * answer for this session, an exercise with no position, or a different number of exercises on the server.
+ * answer for this session, an exercise with no position, or a planned position the answer does not have. The next-session answer leaves out
+ * exercises the plan drops for the cycle (#4846), so the answer may list more exercises than the session shows; a
+ * planned exercise is matched by its own position and a different count is no reason to distrust the rest.
  */
 export function plannedIdsFromRead(session: PlannedSession | null | undefined, answer: ProgramExerciseIds | null | undefined): (string | null)[] | null {
   const planned = session?.exercises;
   if (!answer || !planned || session?.position === undefined) return null;
   const known = answer.sessions.find((entry) => entry.position === session.position)?.exercises;
-  if (!known || known.length !== planned.length) return null;
+  if (!known) return null;
   const byPosition = new Map(known.map((exercise) => [exercise.position, exercise.exerciseId]));
   const ids: (string | null)[] = [];
   for (const exercise of planned) {
