@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
@@ -30,6 +30,8 @@ export function useTrialStored<T>(
   );
   const [state, setState] = useState<{ key: string | null; value: T } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  // A save that fails after a newer one began is ignored: only the latest save speaks for the note.
+  const saveSeq = useRef(0);
   // The read that last failed, for this account and key. A later good read clears it; Retry asks again.
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -73,10 +75,13 @@ export function useTrialStored<T>(
       if (accountKey) held.set(heldStoredKey(accountKey, storageKey), next);
       setState({ key: accountKey, value: next });
       setSaveFailed(false);
+      const mine = ++saveSeq.current;
       // `onSaved` runs only once the write has reached this phone (the reminder is announced then, never before).
       void save(scoped, next).then(
         () => onSaved?.(),
-        () => setSaveFailed(true),
+        () => {
+          if (saveSeq.current === mine) setSaveFailed(true);
+        },
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

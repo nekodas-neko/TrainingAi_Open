@@ -31,6 +31,8 @@ beforeEach(() => {
   control.down = false;
   control.failSets = false;
   control.sets = 0;
+  control.armSlowFail = false;
+  control.slowFails = [];
   clearHeldTrialStored();
   clearHeldSexAnswers();
 });
@@ -89,5 +91,47 @@ test('the weekly reminder is announced only after its save worked', async () => 
   assert.equal(h.box.current.saveFailed, false);
   assert.deepEqual(heard, [reminder]);
   stop();
+  await h.unmount();
+});
+
+// Round 1: a slow save that fails after a newer one succeeded must not put the note back.
+async function lateFailure<T extends { saveFailed: boolean }>(useHook: () => T, first: (h: T) => void, second: (h: T) => void) {
+  const h = mount(useHook);
+  await h.render();
+  await settle();
+  control.armSlowFail = true;
+  await dom.act(async () => first(h.box.current));
+  await dom.act(async () => second(h.box.current));
+  await settle();
+  assert.equal(h.box.current.saveFailed, false, 'the newer save worked');
+  await dom.act(async () => control.slowFails.forEach((release) => release()));
+  await settle();
+  assert.equal(h.box.current.saveFailed, false, 'the older failure arrived late and is ignored');
+  await h.unmount();
+}
+
+test('useStrengthSex: a late failure of an older save does not set the note after a newer save worked', async () => {
+  await lateFailure(useStrengthSex, (h) => (h as ReturnType<typeof useStrengthSex>).answer('female'), (h) => (h as ReturnType<typeof useStrengthSex>).answer('male'));
+});
+
+test('useProteinThreshold: a late failure of an older save does not set the note after a newer save worked', async () => {
+  await lateFailure(useProteinThreshold, (h) => (h as ReturnType<typeof useProteinThreshold>).set(30), (h) => (h as ReturnType<typeof useProteinThreshold>).set(35));
+});
+
+test('useTrialStored: a late failure of an older save does not set the note after a newer save worked', async () => {
+  const hook = () => useTrialStored(WEEKLY_REMINDER_KEY, readReminderState, saveReminderState, emptyReminderState);
+  await lateFailure(hook, (h) => (h as ReturnType<typeof hook>).change({ reminder: { weekday: 1, time: '07:00' } }), (h) => (h as ReturnType<typeof hook>).change({ reminder: { weekday: 2, time: '08:00' } }));
+});
+
+test('a failure of the latest save still shows, even when an older one is still pending', async () => {
+  const h = mount(useProteinThreshold);
+  await h.render();
+  await settle();
+  control.armSlowFail = true;
+  await dom.act(async () => h.box.current.set(30));
+  control.failSets = true;
+  await dom.act(async () => h.box.current.set(35));
+  await settle();
+  assert.equal(h.box.current.saveFailed, true);
   await h.unmount();
 });
