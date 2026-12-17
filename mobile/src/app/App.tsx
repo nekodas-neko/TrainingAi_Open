@@ -76,6 +76,7 @@ import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTr
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
+import { StepsSourcesTrialScreen } from '../features/trials/screens/StepsSourcesTrialScreen';
 import { WearGapsTrialScreen } from '../features/trials/screens/WearGapsTrialScreen';
 import { WhoSeesWhatTrialScreen } from '../features/trials/screens/WhoSeesWhatTrialScreen';
 import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
@@ -550,6 +551,8 @@ function AppShell() {
         return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-pipeline':
         return <TraineePipelineTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-steps-sources':
+        return <StepsSourcesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-wear-gaps':
         return <WearGapsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-who-sees-what':

@@ -188,6 +188,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The health trends are the app's own view (Home and the Health cards read them); there is nothing of this trial's own to forget.
   'wear-gaps': () => [],
+  // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
+  'steps-sources': yearRows,
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
