@@ -110,4 +110,7 @@ export type MoreDetail =
   | 'more-trial-who-sees-what'
   | 'more-trial-zone-anchors'
   | 'more-trial-zones-by-day'
-  | 'more-trial-other-cardio';
+  | 'more-trial-other-cardio'
+  | 'more-trial-wear-gaps'
+  | 'more-trial-steps-sources'
+  | 'more-trial-resting-hr-readings';

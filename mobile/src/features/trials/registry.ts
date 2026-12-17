@@ -479,6 +479,24 @@ export const TRIALS = [
     sentence: 'Walks, rides, swims and every other activity that is not a run, by type, for each of 12 weeks.',
     screen: 'more-trial-other-cardio',
   },
+  {
+    id: 'wear-gaps',
+    name: 'Wear and gaps',
+    sentence: 'Hours the device was worn on each of the last 13 whole days, and which days were low wear.',
+    screen: 'more-trial-wear-gaps',
+  },
+  {
+    id: 'steps-sources',
+    name: 'Where your steps came from',
+    sentence: 'Each day’s steps split into what the device counted and what logged treadmill sessions add.',
+    screen: 'more-trial-steps-sources',
+  },
+  {
+    id: 'resting-hr-readings',
+    name: 'Resting heart rate, three readings',
+    sentence: 'Each week’s day resting heart rate, night lowest and night average side by side.',
+    screen: 'more-trial-resting-hr-readings',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
