@@ -124,6 +124,8 @@ import { WhatsNewTrialScreen } from '../features/trials/screens/WhatsNewTrialScr
 import { SinceYouLookedTrialScreen } from '../features/trials/screens/SinceYouLookedTrialScreen';
 import { TeamWeekCatchUpTrialScreen } from '../features/trials/screens/TeamWeekCatchUpTrialScreen';
 import { TeamWeekResultTrialScreen } from '../features/trials/screens/TeamWeekResultTrialScreen';
+import { ProgramWeekFitTrialScreen } from '../features/trials/screens/ProgramWeekFitTrialScreen';
+import { FriendsMealsProteinTrialScreen } from '../features/trials/screens/FriendsMealsProteinTrialScreen';
 import { FriendsTonightLiftsTrialScreen } from '../features/trials/screens/FriendsTonightLiftsTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
@@ -539,6 +541,10 @@ function AppShell() {
         return <TeamWeekResultTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-friends-tonight-lifts':
         return <FriendsTonightLiftsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-program-week-fit':
+        return <ProgramWeekFitTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-friends-meals-protein':
+        return <FriendsMealsProteinTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-you-send':
         return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-pipeline':
@@ -861,6 +867,7 @@ function AppShell() {
                     },
                     reactions: () => open({ screen: 'more-trial-reactions' }),
                     challenges: () => open({ screen: 'more-trial-challenges' }),
+                    friendMeals: (friendId) => open({ screen: 'friend-meals', friendId }),
                   }}
                 >
                   <TrialSwitchGuard screen={entry.screen} onBack={back}>
