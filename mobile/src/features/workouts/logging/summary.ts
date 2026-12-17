@@ -1,8 +1,10 @@
 import { formatKcal, formatVolumeKg } from '@trainingai/shared/format/number';
-import { beatsPersonalRecord, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
+import { beatsPersonalRecord, bestSetOneRm, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates';
 import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
 import { setValues, type WorkoutExercise, type WorkoutRecord } from './workout';
+import { loadLabel, weightUnitOf } from './preferences';
+import { formatSetLoad, isUnloadedSet } from './targets';
 
 /**
  * One exercise's volume in kg, as the server stores it: `computeSetAggregates`, rounded to 0.1.
@@ -168,9 +170,60 @@ export function personalRecordNames(workout: WorkoutRecord): string[] {
   ];
 }
 
-/** The share line for one record, as the current app writes it (`done-screen.tsx`). */
-export function personalRecordShareText(name: string) {
-  return `🏆 New personal record on ${name}! #TrainingAI`;
+/**
+ * The share line for one record. The text the current app writes, plus (#4878) the figure when the
+ * set that set the record is known: "New personal record on Back squat, 100 kg × 5!". `lift` is a
+ * weight in kg and its reps; it is printed in the unit the person logs that lift in, and never
+ * relative to body weight.
+ */
+export function personalRecordShareText(
+  name: string,
+  lift?: { weightKg: number; reps: number; unit?: 'kg' | 'lb' } | null,
+) {
+  const figure =
+    lift && lift.weightKg > 0 && lift.reps > 0
+      ? `, ${loadLabel(lift.weightKg, lift.unit ?? 'kg')} × ${lift.reps}`
+      : '';
+  return `🏆 New personal record on ${name}${figure}! #TrainingAI`;
+}
+
+/** The recorded set with the best estimate: the one that set this exercise's record, or null. */
+export function personalRecordSet(exercise: WorkoutExercise): { weightKg: number; reps: number } | null {
+  let best: { weightKg: number; reps: number } | null = null;
+  let bestEstimate = 0;
+  for (const set of exercise.sets) {
+    if (set.completedAt === null) continue;
+    let values: { weight: number; reps: number };
+    try {
+      values = setValues(set);
+    } catch {
+      continue;
+    }
+    const candidate = { weightKg: values.weight, reps: values.reps };
+    const estimate = bestSetOneRm([candidate], { exerciseType: exercise.exerciseType });
+    if (estimate > bestEstimate) {
+      bestEstimate = estimate;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/** Each record's share text by exercise name, with the figure, in the person's unit for that lift. */
+export function personalRecordShareTexts(
+  workout: WorkoutRecord,
+  units: Record<string, 'kg' | 'lb'>,
+): Record<string, string> {
+  const texts: Record<string, string> = {};
+  for (const exercise of workout.exercises) {
+    if (exercise.name in texts || !newPersonalRecord(workout, exercise)) continue;
+    const set = personalRecordSet(exercise);
+    texts[exercise.name] = personalRecordShareText(
+      exercise.name,
+      set && { ...set, unit: weightUnitOf(units, exercise.relogOf ?? exercise.id) },
+    );
+  }
+  return texts;
 }
 
 /** The line the workout's own share adds when it set records, as the current app writes it. */
@@ -210,4 +263,45 @@ export function workoutDaySummary(
         ? `~${formatKcal(energy.kcal)} estimated ${energy.source === 'hr' ? 'from heart rate' : 'from the exercises'}`
         : null,
   };
+}
+
+/** The finished workout's share lists this many lifts, then "+N more", so a long session stays short. */
+export const SHARE_LIFT_LIMIT = 10;
+
+/**
+ * One lift's line in the shared text: "Back squat: 3 × 5 at 100 kg". Equal loads print the load once
+ * through `repsSummary`; differing loads keep a load on each set (`formatSetLoad`). Null when the
+ * lift was skipped, retired or has no recorded set. The load is in the unit the person logs it in.
+ */
+export function workoutShareLiftLine(
+  exercise: WorkoutExercise,
+  units: Record<string, 'kg' | 'lb'>,
+): string | null {
+  if (exercise.skipped || exercise.retired) return null;
+  const sets = exercise.sets.filter((set) => set.completedAt !== null);
+  if (!sets.length) return null;
+  const shown = { ...exercise, weightUnit: weightUnitOf(units, exercise.relogOf ?? exercise.id) };
+  if (sets.every((set) => set.weight === sets[0].weight)) {
+    const reps = repsSummary(sets.map((set) => Number(set.reps)));
+    return isUnloadedSet(shown, sets[0])
+      ? `${exercise.name}: ${reps} reps`
+      : `${exercise.name}: ${reps} at ${formatSetLoad(shown, sets[0]).split(' × ')[0]}`;
+  }
+  const listed = sets.slice(0, REPS_SUMMARY_LIMIT).map((set) => formatSetLoad(shown, set));
+  const rest = sets.length - listed.length;
+  return `${exercise.name}: ${listed.join(', ')}${rest > 0 ? ` +${rest} more` : ''}`;
+}
+
+/** The lift lines after the totals line, in session order, capped at `SHARE_LIFT_LIMIT`. */
+export function workoutShareLiftLines(
+  workout: WorkoutRecord,
+  units: Record<string, 'kg' | 'lb'>,
+): string[] {
+  const lines = workout.exercises.flatMap((exercise) => {
+    const line = workoutShareLiftLine(exercise, units);
+    return line ? [line] : [];
+  });
+  return lines.length > SHARE_LIFT_LIMIT
+    ? [...lines.slice(0, SHARE_LIFT_LIMIT), `+${lines.length - SHARE_LIFT_LIMIT} more`]
+    : lines;
 }
