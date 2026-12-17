@@ -3,16 +3,17 @@ import { plural } from '@trainingai/shared/format/plural';
 import { MIN_WEAR_HOURS } from '@trainingai/shared/health/wear-confidence';
 
 /**
- * Wear and gaps (#4861): the hours the device was worn on each of the last 14 whole days, from the worn hours the
- * health trends read already carries. The window ends yesterday: today is still being worn, so its hours would read
- * as low wear only because the day is not over.
+ * Wear and gaps (#4861): the hours the device was worn on each of the last 13 whole days, from the worn hours the
+ * health trends read already carries. That read holds 14 days ending today (`app/api/health/trends/route.ts`), and
+ * the window ends yesterday: today is still being worn, so its hours would read as low wear only because the day is
+ * not over. So 13 whole days, never a 14th day the read does not hold, which would always show as "no reading".
  *
  * Two things are kept apart, and neither is guessed. A day with no reading at all (no row, or no worn hours in it) is
  * a gap. A day is "low wear" only from its worn hours, below the app's own low-wear line (`MIN_WEAR_HOURS`, the one
  * every baseline excludes days by). Whether such a day also lacks a resting heart rate or a sleep score is read from
  * that day's own row; no cause is claimed.
  */
-export const WEAR_DAYS = 14;
+export const WEAR_DAYS = 13;
 export const WEAR_LINE_HOURS = MIN_WEAR_HOURS;
 
 export type WearRow = {
@@ -48,7 +49,7 @@ export function wearWindow(today: string) {
   return { from: shiftDateStr(today, -WEAR_DAYS), to: shiftDateStr(today, -1) };
 }
 
-/** Each of the 14 days, newest first, with the reading its row holds or none. Days are local dates, stepped as dates. */
+/** Each of the 13 days, newest first, with the reading its row holds or none. Days are local dates, stepped as dates. */
 export function wearView(rows: readonly WearRow[], today: string): WearView {
   const { from, to } = wearWindow(today);
   const byDate = new Map<string, WearRow>();
@@ -78,7 +79,7 @@ export function wearView(rows: readonly WearRow[], today: string): WearView {
   };
 }
 
-/** Whether any day has a reading: with none, the screen says there is nothing yet instead of 14 empty rows. */
+/** Whether any day has a reading: with none, the screen says there is nothing yet instead of empty rows. */
 export const hasWearReading = (view: WearView) => view.days.some((d) => d.state !== 'none');
 
 const hoursText = (hours: number) => `${Number((Math.round(hours * 10) / 10).toFixed(1))} h`;

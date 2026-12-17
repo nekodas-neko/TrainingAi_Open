@@ -464,7 +464,7 @@ export const TRIALS = [
   {
     id: 'wear-gaps',
     name: 'Wear and gaps',
-    sentence: 'Hours the device was worn on each of the last 14 days, and which days were low wear.',
+    sentence: 'Hours the device was worn on each of the last 13 whole days, and which days were low wear.',
     screen: 'more-trial-wear-gaps',
   },
   {

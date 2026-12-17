@@ -12,7 +12,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { WEAR_DAYS, dayLabel, dayText, hasWearReading, summaryLines, wearView } from '../data/wear-gaps';
 
 /**
- * Trial: the hours the device was worn on each of the last 14 whole days, and which days are low wear. It reads the
+ * Trial: the hours the device was worn on each of the last 13 whole days, and which days are low wear. It reads the
  * health trends the app already reads, changes no score and claims no cause for a day with no reading.
  */
 export function WearGapsTrialScreen({ onBack }: { onBack: () => void }) {
@@ -54,7 +54,7 @@ export function WearGapsTrialScreen({ onBack }: { onBack: () => void }) {
             />
           ) : shown === 'empty' ? (
             <StateCard
-              title="No wear hours in the last 14 days"
+              title="No wear hours in the last 13 days"
               message="Once your device has recorded how long it was worn, each day shows here."
             />
           ) : (
