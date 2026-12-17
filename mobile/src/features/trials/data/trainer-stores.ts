@@ -5,8 +5,9 @@ import { TRAINER_NOTES_KEY, pruneNotes, readNotes, saveNotes, type NotesState } 
 
 /**
  * The trainer's own notes and kept sends are stored by relationship id (#4876). This is the one place they are
- * pruned, so a person who stops being accepted loses both whether or not either Trial's page is ever opened: when
- * `TrainerActions` ends a relationship, and whenever the relationships read lands. Every read-change-write of the
+ * pruned: when this phone ends a relationship through `TrainerActions`, whether or not either Trial's page is open.
+ * A relationships read never prunes (#4891): a saved or partial list is not proof a relationship ended, and pruning on
+ * it could delete notes of people still accepted. Every read-change-write of the
  * two keys goes through `queueStoreWork`, so a prune and a recorded send never overwrite each other. A value that
  * cannot be read or is damaged is left exactly as it is.
  */

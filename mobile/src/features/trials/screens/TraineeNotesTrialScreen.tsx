@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Avatar, Card, ConfirmationCard, DateField, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -13,9 +13,7 @@ import {
   NOTE_MAX_CHARS,
   NO_TRAINEES_NOTE,
   TRAINER_NOTES_KEY,
-  acceptedRelationshipIds,
   emptyNotes,
-  pruneNotes,
   readNotes,
   reviewLine,
   saveNotes,
@@ -99,7 +97,7 @@ function PersonCard({
 
 /**
  * Trial: your own note on each person you train, with an optional day to come back to it. Kept on this phone under
- * the account's key and never sent anywhere; a person who is no longer accepted loses their note. Reads only the
+ * the account's key and never sent anywhere; a note goes when you end that relationship here. Reads only the
  * list of people you train; nothing about how they train.
  */
 export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
@@ -114,13 +112,6 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
   const trainees = peopleGroups(relationships.data, userId).trainees.filter((row) => !!row.traineeId);
   const listed = !!relationships.data && !!userId;
   const notes = stored.value;
-  // A person who is no longer accepted loses their note; only once the list has actually been read.
-  useEffect(() => {
-    if (!listed || !stored.loaded || gate !== 'on') return;
-    const kept = pruneNotes(notes, acceptedRelationshipIds(trainees));
-    if (kept !== notes) stored.change(kept);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listed, stored.loaded, gate, relationships.data, notes]);
   const shown = trialView({
     gate,
     hasData: listed && stored.loaded,

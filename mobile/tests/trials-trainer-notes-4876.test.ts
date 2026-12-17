@@ -179,12 +179,13 @@ test('one person: the card is there; nobody: the plain empty page', async () => 
   assert.match(text(), /not training anyone yet/);
 });
 
-test('(a) a revoked relationship’s note is removed from the phone and not shown', async () => {
+test('(a) a relationship no longer listed: its note is not shown, and a read never deletes it (#4891)', async () => {
   phone.set(TRAINER_NOTES_KEY, JSON.stringify({ [A]: { note: 'Left off at week 3', reviewOn: null }, [B]: { note: 'Gone note', reviewOn: null } }));
   listOf(person(A, 'Aroha Test'), person(B, 'Sam Test', { status: 'revoked' }));
   await mount();
   assert.doesNotMatch(text(), /Gone note|Sam Test/);
-  assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), [A]);
+  assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), [A, B]);
+  assert.equal(control.sets, 0, 'a list that may be saved or partial is not proof a relationship ended');
 });
 
 test('the same person accepted again is a new relationship: their old note does not come back', async () => {
@@ -194,7 +195,7 @@ test('the same person accepted again is a new relationship: their old note does 
   await mount();
   assert.doesNotMatch(text(), /Old note from before/);
   assert.equal(doc().querySelector<HTMLInputElement>('input[aria-label="Note on Aroha Test"]')!.value, '');
-  assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), []);
+  assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), [OLD], 'kept, never shown under the new relationship');
 });
 
 test('a person whose list has not been read yet loses nothing', async () => {
