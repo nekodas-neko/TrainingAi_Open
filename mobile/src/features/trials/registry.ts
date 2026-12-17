@@ -473,6 +473,12 @@ export const TRIALS = [
     sentence: 'Average minutes in heart-rate zones over 12 weeks on lifting days, run days and other days.',
     screen: 'more-trial-zones-by-day',
   },
+  {
+    id: 'other-cardio',
+    name: 'Other cardio by type',
+    sentence: 'Walks, rides, swims and every other activity that is not a run, by type, for each of 12 weeks.',
+    screen: 'more-trial-other-cardio',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

@@ -31,8 +31,18 @@ test('Zones by kind of day is in the hub, holds its zone minutes in memory only 
   assert.equal((await forgot('zones-by-day', ['race-times'])).length, 0, 'and stay while Race times is on');
 });
 
+test('Other cardio by type is in the hub and shares the 90 days of activities with the run Trials', async () => {
+  const trial = trialById('other-cardio');
+  assert.ok(trial);
+  assert.equal(trial.name, 'Other cardio by type');
+  assert.equal(trial.screen, 'more-trial-other-cardio');
+  assert.deepEqual(TRIAL_VIEWS['other-cardio'](), [{ path: '/api/activity-logs', query: { days: '90' } }]);
+  assert.equal((await forgot('other-cardio', [])).length, 1);
+  for (const other of ['race-times', 'run-mileage', 'zones-by-day'] as const) assert.equal((await forgot('other-cardio', [other])).length, 0, other);
+});
+
 test('the new Trials sit in the hub with a sentence each in the hub’s style', () => {
-  for (const id of ['zone-anchors', 'zones-by-day']) {
+  for (const id of ['zone-anchors', 'zones-by-day', 'other-cardio']) {
     const sentence = trialById(id)!.sentence;
     assert.ok(sentence.length >= 60 && sentence.length <= 100, `${id}: ${sentence.length}`);
     assert.ok(sentence.endsWith('.'), id);

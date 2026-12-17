@@ -109,4 +109,5 @@ export type MoreDetail =
   | 'more-trial-trainee-pipeline'
   | 'more-trial-who-sees-what'
   | 'more-trial-zone-anchors'
-  | 'more-trial-zones-by-day';
+  | 'more-trial-zones-by-day'
+  | 'more-trial-other-cardio';
