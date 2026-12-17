@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { noHrDataCopy } from '@trainingai/shared/health/hr-source-copy';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { TrialOff } from '../components/TrialOff';
 import { raceRunsSpec } from '../data/race-trial';
@@ -22,7 +24,14 @@ export function ZonesByDayTrialScreen({ onBack }: { onBack: () => void }) {
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
   const gate = useTrialGate('zones-by-day', today);
-  const zones = useTrialResource(zonesByDaySpec(today), gate);
+  const zoneSpec = zonesByDaySpec(today);
+  const zones = useTrialResource(zoneSpec, gate);
+  const resources = useWorkoutResources();
+  // The zone minutes are held in memory only (never saved). Leaving the screen, or switching the Trial off, drops them,
+  // so the next visit reads again and never paints the last visit's figures first. Declared after the read so its reader
+  // is released before this runs, and synchronous (#4834).
+  const { path: zonePath, query: zoneQuery } = zoneSpec;
+  useEffect(() => () => resources?.dropUnread({ path: zonePath, query: zoneQuery }), [resources, zonePath, zoneQuery.from, zoneQuery.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const lifts = useTrialResource(trainingLiftsSpec, gate);
   const runs = useTrialResource(raceRunsSpec, gate);
   // Every kind of day needs its read: one that failed is a failed screen, never averages from fewer sources.
