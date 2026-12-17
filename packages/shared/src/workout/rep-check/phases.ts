@@ -1,0 +1,75 @@
+// The phases of one rep (plan section 5.5, brief item 4).
+//
+// An overhead press shape has four: dip, drive, lockout, lowering. Any other lift gets the generic
+// pair, up and down. The shape is named by the caller (a movement pattern), never guessed from a lift
+// name. Phases are read off the same smoothed driving signal the rep was found on.
+
+import type { DetectedRep } from '@trainingai/shared/workout/rep-check/detect'
+import type { SignalSample } from '@trainingai/shared/workout/rep-check/signal'
+import type { RepShape } from '@trainingai/shared/workout/rep-check/profile'
+
+export type PressPhaseName = 'dip' | 'drive' | 'lockout' | 'lowering'
+export type GenericPhaseName = 'up' | 'down'
+export type PhaseName = PressPhaseName | GenericPhaseName
+
+export interface RepPhase {
+  name: PhaseName
+  fromMs: number
+  toMs: number
+  durationMs: number
+  /** False when the clip does not say: a dip needs the hands to have been seen arriving at the
+   *  bottom, and in a clip that starts there the first rep has no such moment. Its length is 0. */
+  measured: boolean
+}
+
+function phase(name: PhaseName, fromMs: number, toMs: number, measured = true): RepPhase {
+  const to = Math.max(fromMs, toMs)
+  return { name, fromMs, toMs: to, durationMs: to - fromMs, measured }
+}
+
+function crossing(a: SignalSample, b: SignalSample, level: number): number {
+  const span = b.value - a.value
+  if (span === 0) return b.tMs
+  const u = (level - a.value) / span
+  return a.tMs + (b.tMs - a.tMs) * Math.min(1, Math.max(0, u))
+}
+
+/** When the signal first reaches the top band on the way up, between the start and the peak. */
+function reachTop(samples: readonly SignalSample[], rep: DetectedRep, level: number): number {
+  for (let i = rep.startTrough.sampleIndex + 1; i <= rep.peak.sampleIndex; i++) {
+    if (samples[i].tMs >= rep.startMs && samples[i].value >= level) {
+      return Math.max(rep.startMs, crossing(samples[i - 1], samples[i], level))
+    }
+  }
+  return rep.peak.tMs
+}
+
+/** When the signal first drops out of the top band after the peak. */
+function leaveTop(samples: readonly SignalSample[], rep: DetectedRep, level: number): number {
+  for (let i = rep.peak.sampleIndex + 1; i <= rep.endTrough.sampleIndex; i++) {
+    if (samples[i].value < level) return crossing(samples[i - 1], samples[i], level)
+  }
+  return rep.endMs
+}
+
+export function repPhases(
+  rep: DetectedRep,
+  samples: readonly SignalSample[],
+  bandPx: number,
+  shape: RepShape,
+): RepPhase[] {
+  if (shape === 'up_down') {
+    return [phase('up', rep.startMs, rep.peak.tMs), phase('down', rep.peak.tMs, rep.endMs)]
+  }
+
+  const topLevel = rep.peak.value - bandPx
+  const lockStart = Math.min(reachTop(samples, rep, topLevel), rep.endMs)
+  const lockEnd = Math.min(Math.max(leaveTop(samples, rep, topLevel), lockStart), rep.endMs)
+  const dipMeasured = rep.bottomStartMs != null
+  return [
+    phase('dip', dipMeasured ? (rep.bottomStartMs as number) : rep.startMs, rep.startMs, dipMeasured),
+    phase('drive', rep.startMs, lockStart),
+    phase('lockout', lockStart, lockEnd),
+    phase('lowering', lockEnd, rep.endMs),
+  ]
+}
