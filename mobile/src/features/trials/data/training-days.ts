@@ -9,6 +9,7 @@ import { liftingSessionsSpec } from './readiness-lifts';
 import { durationText } from './sleep-debt';
 import {
   finitePositive,
+  recordedSteps,
   perDay,
   usableNightsOf,
   windowRange,
@@ -77,7 +78,7 @@ export function trainingDays(
   // One value per local day. Intake and steps belong to the day; the night and the morning to the day before.
   const calories = byDate(perDay(complete, today, (d) => d.calories));
   const protein = byDate(perDay(complete, today, (d) => d.proteinG));
-  const steps = byDate(perDay(body, today, (r) => (finitePositive(r.steps) ? r.steps : null)));
+  const steps = byDate(perDay(body, today, (r) => recordedSteps(r.steps)));
   const afterBody = (field: 'hrvMs' | 'restingHeartRate') =>
     byDate(perDayReaching(body, today, (r) => (finitePositive(r[field]) ? (r[field] as number) : null)));
   const hrv = afterBody('hrvMs');

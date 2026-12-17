@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-wear-steps-stubs.ts';
-import { ZERO_STEPS_RULE, dayText, stepsView, summaryLine } from '../src/features/trials/data/steps-sources.ts';
+import { dayText, stepsView, summaryLine } from '../src/features/trials/data/steps-sources.ts';
+import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../src/features/trials/data/weekday-weekend.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
@@ -116,5 +117,5 @@ test('#4874: a stored zero is a recorded day of 0, a day with no row is not, and
   control.reads[BODY] = { data: { measuredOverview: [{ date: '2026-12-16', steps: 0 }] } };
   control.reads[LOGS] = { data: { activityLogs: [] } };
   await render();
-  assert.ok(text().includes(ZERO_STEPS_RULE), text());
+  assert.ok(text().includes(ZERO_STEPS_RULE_WITH_TREADMILL), text());
 });

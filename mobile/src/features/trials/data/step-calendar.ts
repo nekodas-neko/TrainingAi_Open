@@ -4,6 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { dayStepCount } from '@trainingai/shared/health/activity-steps';
 import { median, quantile } from '@trainingai/shared/stats';
 import { notEnough } from './not-enough';
+import { recordedSteps } from './weekday-weekend';
 import { stepLogsSpec, stepRowsSpec, type StepLog, type StepRow } from './steps-sources';
 
 /**
@@ -86,8 +87,7 @@ function dayTotals(rows: readonly StepRow[], logs: readonly StepLog[], today: st
   const totals = new Map<string, number>();
   for (const date of new Set([...device.keys(), ...byDate.keys()])) {
     if (date >= today) continue;
-    const steps = device.get(date);
-    const total = dayStepCount(typeof steps === 'number' && Number.isFinite(steps) ? steps : null, byDate.get(date) ?? []);
+    const total = dayStepCount(recordedSteps(device.get(date)), byDate.get(date) ?? []);
     if (total !== null) totals.set(date, total);
   }
   return totals;

@@ -6,8 +6,7 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { ZERO_STEPS_RULE } from '../data/steps-sources';
-import { MIN_DAYS, WEEK_NIGHTS_QUERY, metricLabel, sideText, weekCountedDaysSpec, weekdayWeekend } from '../data/weekday-weekend';
+import { MIN_DAYS, WEEK_NIGHTS_QUERY, ZERO_STEPS_RULE, metricLabel, sideText, weekCountedDaysSpec, weekdayWeekend } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
 import { TrialOff } from '../components/TrialOff';
 

@@ -12,7 +12,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
-import { WEEK_NIGHTS_QUERY, WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
+import { WEEK_NIGHTS_QUERY, WINDOW_DAYS, ZERO_STEPS_RULE, weekCountedDaysSpec } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
 
 /**
@@ -79,7 +79,7 @@ export function TrainingDaysTrialScreen({ onBack }: { onBack: () => void }) {
                 const b = dayLines(g);
                 return <GroupCard key={g.group} title={b.title} count={plural(g.days, 'day', 'days')} lines={b.lines} label={b.label} />;
               })}
-              <AppText variant="caption" tone="muted">{`${FLOOR_NOTE} ${HOW_DIFFERENT}`}</AppText>
+              <AppText variant="caption" tone="muted">{`${FLOOR_NOTE} ${ZERO_STEPS_RULE} ${HOW_DIFFERENT}`}</AppText>
             </>
           )}
         </Stack>

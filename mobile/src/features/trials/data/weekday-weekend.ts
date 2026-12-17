@@ -64,8 +64,17 @@ export type Metric = {
 
 export const finitePositive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
-/** A step count that was recorded: a stored 0 is a day of 0, never missing (#4874). Used with `finitePositive` for the rest. */
-const finiteCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+/**
+ * The one rule for whether a day has a step count (#4874): a stored count, 0 included, is a recorded day; no stored
+ * count (no row, null, not a finite number, negative) is not. Every steps screen decides through this; the two that
+ * also fold in logged treadmill steps (`dayStepCount`) then add the treadmill-only day, which has no stored count.
+ */
+export const recordedSteps = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+
+/** The sentence each screen says about it. Two, because the screens differ in whether treadmill steps are folded in. */
+export const ZERO_STEPS_RULE = 'A day stored as 0 steps counts as a recorded day of 0; a day with no stored step count is not recorded.';
+export const ZERO_STEPS_RULE_WITH_TREADMILL =
+  'A day stored as 0 steps counts as a recorded day of 0; a day with no stored step count is recorded only if it has logged treadmill steps.';
 
 export type Point = { date: string; value: number };
 function side(points: readonly Point[], group: Group): Side {
@@ -112,7 +121,7 @@ export function weekdayWeekend(
   const metrics = [
     metric('calories', 'Calories', 'days food logging was marked complete', perDay(complete, today, (d) => d.calories)),
     metric('protein', 'Protein', 'days food logging was marked complete', perDay(complete, today, (d) => d.proteinG)),
-    metric('steps', 'Steps', 'days with a step count', perDay(body, today, (r) => (finiteCount(r.steps) ? r.steps : null))),
+    metric('steps', 'Steps', 'days with a step count', perDay(body, today, (r) => recordedSteps(r.steps))),
     metric('sleep', 'Sleep', 'nights', perDay(usableNights, today, (n) => (finitePositive(n.durationHours) ? n.durationHours * 60 : null))),
     metric(
       'bedtime',

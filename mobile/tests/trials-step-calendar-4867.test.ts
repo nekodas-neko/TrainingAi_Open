@@ -3,7 +3,7 @@ import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-calendar-stubs.ts';
-import { ZERO_STEPS_RULE } from '../src/features/trials/data/steps-sources.ts';
+import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../src/features/trials/data/weekday-weekend.ts';
 import { BAND_MIN_DAYS, calendarMonth, compactSteps, dayText, daysInMonth, shiftMonth, stepCalendar } from '../src/features/trials/data/step-calendar.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
@@ -225,5 +225,5 @@ test('#4874: a stored zero is a recorded day of 0 on the grid, a day with no row
   control.reads[BODY] = { data: { measuredOverview: history(60) } };
   control.reads[LOGS] = { data: { activityLogs: [] } };
   await render();
-  assert.ok(text().includes(ZERO_STEPS_RULE), text());
+  assert.ok(text().includes(ZERO_STEPS_RULE_WITH_TREADMILL), text());
 });
