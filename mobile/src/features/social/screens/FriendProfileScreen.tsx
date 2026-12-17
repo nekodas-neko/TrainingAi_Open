@@ -23,6 +23,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
 import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
 import { CollectionCompareSection, LiftCompareSection, TogetherDaysSection } from '../../trials/components/FriendCompareSections';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
@@ -54,9 +55,12 @@ function Profile({
   onBack: () => void;
   openMeals: () => void;
 }) {
-  const state = useWorkoutResource(friendProfileSpec(userId)),
+  const profileSpec = friendProfileSpec(userId);
+  const state = useWorkoutResource(profileSpec),
     profile = state.data,
     { theme } = useTheme();
+  // Never saved, so leaving drops the copy held in memory: the next visit never paints the last one first (#4884).
+  useDropOnLeave(profileSpec);
   // #2218: the Meals row is there only when the server lets this friend's library be read, so a
   // friend who has not shared looks as they always did.
   const friends = useWorkoutResource(friendsSpec);
