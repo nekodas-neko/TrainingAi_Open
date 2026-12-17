@@ -3,12 +3,13 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { feedSpec } from '../../social/data/models';
+import { feedSpec, friendsSpec } from '../../social/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { challengesSpec } from '../data/friend-challenges';
 import { reactionsSpec, unseenSpec } from '../data/friend-reactions';
 import {
   SINCE_KEY,
+  acceptedFriendIds,
   seenKeys,
   SINCE_NOTE,
   friendEventCounts,
@@ -60,6 +61,8 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   const unseen = useTrialResource(unseenSpec(since), gate);
   const challenges = useTrialResource(challengesSpec, gate);
   const reactions = useTrialResource(reactionsSpec, gate);
+  // Only used to forget the seen ids of people no longer friends when the stamp is saved; the line never waits on it.
+  const friends = useTrialResource(friendsSpec, gate);
   const reads = [feed, unseen, challenges, reactions];
   const have = !!(feed.data && unseen.data && challenges.data && reactions.data);
   const counts =
@@ -73,12 +76,16 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   const advanced = useRef(false);
   useEffect(() => {
     if (gate !== 'on' || advanced.current || !stamp.loaded || !reads.every(readOk)) return;
+    // Wait for the friends list to settle, so the saved set is pruned against it when it can be read.
+    if (friends.loading || friends.refreshing) return;
     advanced.current = true;
     // The server's own time from the reactions read, and the feed events now seen: no phone clock.
-    stamp.change({ at: reactions.data!.asOf, seen: seenKeys(feed.data!.events) });
+    // Only current accepted friends' events are kept (#4854); a friends list that could not be read prunes nothing.
+    const friendIds = friends.data && !friends.error ? acceptedFriendIds(friends.data.friendships) : null;
+    stamp.change({ at: reactions.data!.asOf, seen: seenKeys(feed.data!.events, friendIds) });
     // `stamp.change` is stable for the account; the reads are what is waited on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gate, stamp.loaded, feed, unseen, challenges, reactions]);
+  }, [gate, stamp.loaded, feed, unseen, challenges, reactions, friends]);
   const refresh = () => reads.forEach((read) => read.refresh());
   const failed = !have && reads.some((read) => !!read.error);
   const shown = trialView({ gate, hasData: have, loading: reads.some((read) => read.loading) || !since, empty: false });
