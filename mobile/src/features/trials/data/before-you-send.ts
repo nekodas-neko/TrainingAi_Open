@@ -1,6 +1,7 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { ASSIGN_LIMITS, AssignedExerciseSchema } from '@trainingai/shared/validation/trainer';
 import type { SavedProgram } from '../../workouts/data/models.ts';
+import { assignable } from './trainer-assign.ts';
 
 /**
  * Before you send (#4840): what the assign route will change or drop from one of your own programs, listed
@@ -41,7 +42,7 @@ export const SWITCHED_OFF_LINE = 'The program arrives switched off.';
 export const NOTHING_DROPPED_LINE = 'Nothing is dropped on send.';
 
 /** What sending this program will change or drop, in words. */
-export function sendCheck(program: Pick<SavedProgram, 'sessions'>): SendCheck {
+export function sendCheck(program: SavedProgram): SendCheck {
   const sessions = program.sessions;
   const exercises = sessions.flatMap((session) => session.exercises ?? []);
   const lines: string[] = [];
@@ -95,7 +96,12 @@ export function sendCheck(program: Pick<SavedProgram, 'sessions'>): SendCheck {
   if (noBudget > 0) lines.push(`${plural(noBudget, 'session has', 'sessions have')} no time budget.`);
 
   const overLimit = refusedLists > 0 || sessions.length === 0 || over.sessions || over.exercises > 0 || over.budgets > 0;
-  if (dropped.length === 0 && !overLimit) lines.unshift(NOTHING_DROPPED_LINE);
+  // The limits above name the common causes; the route's whole schema (`assignable`, the one the assign
+  // screen uses) is the last word, so a blank or over-long name, too many schedule days or a position over
+  // the ceiling are caught too, and a program it refuses is never called fine.
+  const verdict = assignable(program);
+  if (!verdict.ok && !overLimit) lines.push(`The whole send would be refused: ${verdict.reason.charAt(0).toLowerCase()}${verdict.reason.slice(1)}`);
+  if (dropped.length === 0 && !overLimit && verdict.ok) lines.unshift(NOTHING_DROPPED_LINE);
   lines.push(SWITCHED_OFF_LINE);
   return { sessions: sessions.length, lines, droppedLabels: dropped };
 }

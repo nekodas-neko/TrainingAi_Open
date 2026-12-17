@@ -9,7 +9,7 @@ import { asked, gate, pull, reads, refreshed, userId } from './fixtures/trials-g
 type Program = Parameters<typeof sendCheck>[0];
 const ex = (name: string, over: Record<string, unknown> = {}) => ({ exerciseName: name, muscleGroups: ['quads'], exerciseRole: 'primary', ...over });
 const session = (name: string, exercises: unknown[], timeBudgetMinutes: number | null = 60) => ({ name, exercises, timeBudgetMinutes });
-const program = (...sessions: unknown[]) => ({ sessions }) as unknown as Program;
+const program = (...sessions: unknown[]) => ({ name: 'Test block', sessions }) as unknown as Program;
 
 // A full history: an unknown label, an empty session, exercises with no role, sessions with no time budget.
 const FULL = program(
@@ -70,6 +70,23 @@ test('a muscle list over the limit says the whole send would be refused, never "
   assert.equal(sendCheck(program(session('A', [ex('Fly', { muscleGroups: atLimit })]))).lines.includes(NOTHING_DROPPED_LINE), true);
 });
 
+test('a program the route refuses for any other reason is never called fine (blank name, long name, 8 days, position over 5000)', () => {
+  const base = program(session('A', [ex('Squat')]));
+  const days = Array.from({ length: 8 }, (_, i) => ({ dayOfWeek: i % 7, sessionId: undefined }));
+  const refused: Record<string, Program> = {
+    'blank name': { ...base, name: '   ' } as Program,
+    'name over 200': { ...base, name: 'n'.repeat(201) } as Program,
+    '8 schedule days': { ...base, schedule: { type: 'weekly', days } } as unknown as Program,
+    'position over 5000': program({ ...session('A', [ex('Squat')]), position: 5001 }),
+    'exercise position over 5000': program(session('A', [ex('Squat', { position: 5001 })])),
+  };
+  for (const [why, p] of Object.entries(refused)) {
+    const lines = sendCheck(p).lines;
+    assert.equal(lines.includes(NOTHING_DROPPED_LINE), false, `${why}: not called fine`);
+    assert.ok(lines.some((line) => /whole send would be refused/.test(line)), `${why}: ${lines.join(' | ')}`);
+  }
+});
+
 test('too many exercises in a session and a program with no sessions are listed, and no advice is given', () => {
   const crowded = program(session('Big', Array.from({ length: ASSIGN_LIMITS.maxExercisesPerSession + 1 }, () => ex('Squat'))));
   assert.ok(sendCheck(crowded).lines.includes(`1 session has more than ${ASSIGN_LIMITS.maxExercisesPerSession} exercises, the most one session can send.`));
@@ -96,7 +113,7 @@ const stops = () => [...doc().querySelectorAll('[data-stop]')].map((node) => nod
 const mount = () => dom.act(async () => dom.root.render(dom.h(BeforeYouSendTrialScreen, { onBack: () => {} })));
 const PROGRAMS = '/api/workout-templates';
 const RECEIVED = '/api/trainer/assigned-to-me';
-const saved = (id: string, name: string, built: Program) => ({ id, userId: 'user-1', name, ...built });
+const saved = (id: string, name: string, built: Program) => ({ id, userId: 'user-1', ...built, name });
 const give = (programs: unknown[], assignments: unknown[] = []) => {
   reads.set(PROGRAMS, { data: { programs } });
   reads.set(RECEIVED, { data: { assignments } });
