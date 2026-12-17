@@ -34,6 +34,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
 import { InlineRetry } from '../components/InlineRetry';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
 
 /**
@@ -153,6 +154,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                 {threshold.loaded && threshold.grams !== null && (
                   <AppButton title="Clear amount" accessibilityLabel="Clear protein amount per meal" variant="ghost" onPress={() => threshold.set(null)} />
                 )}
+                {threshold.saveFailed ? <SaveFailedNote /> : null}
               </Card>
               {shown === 'empty' ? (
                 <StateCard

@@ -61,7 +61,7 @@ export function useTrialStored<T>(
   const heldValue = accountKey ? (held.get(heldStoredKey(accountKey, storageKey)) as T | undefined) : undefined;
   const current = state && state.key === accountKey ? state.value : (heldValue ?? null);
   const change = useCallback(
-    (next: T) => {
+    (next: T, onSaved?: () => void) => {
       if (!scoped) return;
       // Nothing is written until a read has succeeded: an unread key may hold what the person typed.
       const known = state && state.key === accountKey ? state.value : accountKey ? held.get(heldStoredKey(accountKey, storageKey)) : undefined;
@@ -73,7 +73,11 @@ export function useTrialStored<T>(
       if (accountKey) held.set(heldStoredKey(accountKey, storageKey), next);
       setState({ key: accountKey, value: next });
       setSaveFailed(false);
-      void save(scoped, next).catch(() => setSaveFailed(true));
+      // `onSaved` runs only once the write has reached this phone (the reminder is announced then, never before).
+      void save(scoped, next).then(
+        () => onSaved?.(),
+        () => setSaveFailed(true),
+      );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [scoped, accountKey, storageKey, state],

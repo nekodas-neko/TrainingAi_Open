@@ -37,6 +37,7 @@ import { useStrengthSex } from '../data/useStrengthSex';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
 import { TrialOff } from '../components/TrialOff';
 
@@ -139,6 +140,7 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
               </AppText>
               <AppButton title="Men’s constants" variant="surface" onPress={() => phone.answer('male')} />
               <AppButton title="Women’s constants" variant="surface" onPress={() => phone.answer('female')} />
+              {phone.saveFailed ? <SaveFailedNote /> : null}
             </Card>
           ) : missing.length > 0 ? (
             <StateCard
@@ -214,6 +216,7 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
                 {BIG_THREE_BASIS}
               </AppText>
               {chosenOnPhone && <AppButton title="Change constants" variant="ghost" onPress={phone.clear} />}
+              {phone.saveFailed ? <SaveFailedNote /> : null}
             </>
           )}
           {names &&
