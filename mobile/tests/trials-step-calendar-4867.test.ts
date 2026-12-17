@@ -87,10 +87,11 @@ test('the logs reach back 30 days counting today (today-29), so the day before t
   const today = '2026-12-31';
   const rows = Array.from({ length: 30 }, (_, i) => ({ date: shiftDateStr(today, -(29 - i)), steps: 1000 + i }));
   assert.equal(rows[0].date, '2026-12-02');
-  const month = calendarMonth(stepCalendar(rows, [], today), '2026-12');
+  const older = { date: '2026-12-01', steps: 500 }; // the device's rows reach further back than the logs
+  const month = calendarMonth(stepCalendar([older, ...rows], [], today), '2026-12');
   assert.equal(month.beyondLogs, true, '1 Dec is the day before the oldest row, so it is beyond the logs');
   const edge = '2026-12-30';
-  const covered = calendarMonth(stepCalendar(rows.slice(1), [], edge), '2026-12');
+  const covered = calendarMonth(stepCalendar([older, ...rows.slice(1)], [], edge), '2026-12');
   assert.equal(covered.beyondLogs, false, '1 Dec is exactly today-29 here, the oldest day the logs reach');
 });
 
