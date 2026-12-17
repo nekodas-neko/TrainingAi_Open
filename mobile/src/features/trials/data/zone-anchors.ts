@@ -33,7 +33,8 @@ const OBSERVED_NOTE = 'in the last 90 days';
 /** One row per anchor, in the order the zones use them. A value the profile did not send says it is not available. */
 export function anchorRows(profile: Profile): AnchorRow[] {
   const source = maxHrSourceNote(profile.workingMaxSource as Parameters<typeof maxHrSourceNote>[0]);
-  const max = bpm(profile.workingMax ?? profile.maxHr);
+  const maxValue = profile.workingMax ?? profile.maxHr;
+  const max = bpm(maxValue);
   const observed = profile.observed;
   const recorded = bpm(observed.max);
   const age = bpm(profile.estimatedMax);
@@ -46,6 +47,8 @@ export function anchorRows(profile: Profile): AnchorRow[] {
       'Highest repeated reading',
       recorded ? `${recorded} ${OBSERVED_NOTE}.` : `None yet ${OBSERVED_NOTE}.`,
       recorded ? (observed.isReliable ? 'It is marked reliable.' : 'It is not marked reliable yet.') : null,
+      // The profile's own source says which max the zones use; nothing is recomputed here.
+      recorded && observed.isReliable && max && observed.max !== maxValue ? `The zones use the max above (${source.label}), not this reading.` : null,
     ),
     row('age', 'Age estimate', age ? `${age}, worked out from your age.` : 'Not available.'),
     row(

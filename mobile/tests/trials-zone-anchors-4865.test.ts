@@ -64,6 +64,22 @@ test('a reliable recorded max: each anchor says its source, the reliable mark an
   assert.ok(control.asked.every((a) => a.gate === 'on'));
 });
 
+test('a reliable recorded max that is not the one the zones use says which one the zones use, from the server’s source', async () => {
+  control.reads['/api/hr-profile'] = { data: profile({ maxHr: 185, workingMax: 185, workingMaxSource: 'cooper-blend' }, { max: 190, isReliable: true }) };
+  await render();
+  assert.match(text(), /185 bpm, from your Cooper test and age\./);
+  assert.match(text(), /190 bpm in the last 90 days\. It is marked reliable\. The zones use the max above \(from your Cooper test and age\), not this reading\./);
+});
+
+test('no such sentence when the recorded max is the one the zones use, or when it is not marked reliable', async () => {
+  control.reads['/api/hr-profile'] = { data: profile() };
+  await render();
+  assert.doesNotMatch(text(), /The zones use the max above/);
+  control.reads['/api/hr-profile'] = { data: profile({ workingMax: 181, workingMaxSource: 'estimated' }, { max: 176, isReliable: false }) };
+  await render();
+  assert.doesNotMatch(text(), /The zones use the max above/);
+});
+
 test('a max that is not marked reliable says so, and the age estimate stands as the source the server named', async () => {
   control.reads['/api/hr-profile'] = {
     data: profile({ maxHr: 181, workingMax: 181, workingMaxSource: 'estimated' }, { max: 176, isReliable: false, outOfBandRejected: 1 }),
