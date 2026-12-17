@@ -72,6 +72,18 @@ test('a day with no steps is no steps recorded, never zero and never a band', ()
   assert.equal(calendarMonth(nulls, '2026-12').days.find((d) => d.date === '2026-12-11')!.total, 900);
 });
 
+test('the logs reach back 30 days counting today (today-29), so the day before that is beyond them', () => {
+  // The way /api/activity-logs?days=30 builds its rows: today-29 through today, one per day.
+  const today = '2026-12-31';
+  const rows = Array.from({ length: 30 }, (_, i) => ({ date: shiftDateStr(today, -(29 - i)), steps: 1000 + i }));
+  assert.equal(rows[0].date, '2026-12-02');
+  const month = calendarMonth(stepCalendar(rows, [], today), '2026-12');
+  assert.equal(month.beyondLogs, true, '1 Dec is the day before the oldest row, so it is beyond the logs');
+  const edge = '2026-12-30';
+  const covered = calendarMonth(stepCalendar(rows.slice(1), [], edge), '2026-12');
+  assert.equal(covered.beyondLogs, false, '1 Dec is exactly today-29 here, the oldest day the logs reach');
+});
+
 test('months of 28, 30 and 31 days have exactly that many cells, Monday first', () => {
   const calendar = stepCalendar(history(30), [], '2026-12-17');
   assert.equal(daysInMonth('2026-02'), 28);

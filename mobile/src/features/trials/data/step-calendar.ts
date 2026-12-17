@@ -20,7 +20,7 @@ export const BAND_NAMES = ['Lowest', 'Lower', 'Middle', 'Higher', 'Highest'] as 
 export const BAND_COUNT = BAND_NAMES.length;
 /** Days with steps needed before the fifths mean anything; with fewer the grid shows the steps without bands. */
 export const BAND_MIN_DAYS = 10;
-/** Days of activity logs the app reads for Health. */
+/** Days of activity logs the app reads for Health: `?days=30` covers today minus 29 through today. */
 export const LOG_DAYS = 30;
 
 export const stepCalendarRowsSpec = stepRowsSpec;
@@ -122,7 +122,7 @@ export function calendarMonth(calendar: StepCalendar, month: string): CalendarMo
     else days.push({ date, state: 'steps', total, band: calendar.enough ? bandOf(total, calendar.cuts) : null });
   }
   const totals = days.flatMap((d) => (d.total === null ? [] : [d.total]));
-  const logsFrom = shiftDateStr(calendar.today, -LOG_DAYS);
+  const logsFrom = shiftDateStr(calendar.today, -(LOG_DAYS - 1));
   return {
     month,
     title: monthTitle(month),
