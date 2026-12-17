@@ -120,4 +120,5 @@ export type MoreDetail =
   | 'more-trial-who-recorded'
   | 'more-trial-sleep-strip'
   | 'more-trial-feel-score'
-  | 'more-trial-body-chapters';
+  | 'more-trial-body-chapters'
+  | 'more-trial-tagged-mornings';

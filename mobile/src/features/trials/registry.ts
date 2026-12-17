@@ -539,6 +539,12 @@ export const TRIALS = [
     sentence: 'Name the start of a stretch, like a new block, and see your first and last weigh-in in each.',
     screen: 'more-trial-body-chapters',
   },
+  {
+    id: 'tagged-mornings',
+    name: 'Mornings after a tag',
+    sentence: 'Resting heart rate, HRV and sleep on mornings you ticked alcohol or travel, beside the others.',
+    screen: 'more-trial-tagged-mornings',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
