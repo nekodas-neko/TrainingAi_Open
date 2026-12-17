@@ -1,3 +1,4 @@
+import { mean } from '@trainingai/shared/stats';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { notEnoughInline } from './not-enough';
 import { formatKcal } from '@trainingai/shared/format/number';
@@ -73,7 +74,7 @@ export function weekFigures(range: { from: string; to: string }, days: readonly 
   const inWeek = days.filter((d) => !d.isToday && d.date >= range.from && d.date <= range.to);
   const complete = inWeek.filter((d) => d.foodLoggingComplete);
   const counted = complete.filter((d) => d.calories !== null);
-  const avgIntakeKcal = counted.length > 0 ? counted.reduce((sum, d) => sum + (d.calories as number), 0) / counted.length : null;
+  const avgIntakeKcal = mean(counted.map((d) => d.calories as number));
   const points = body.flatMap((row) => {
     const date = normalizeDateParamIso(row.date);
     const weightKg = row.weightKg;
