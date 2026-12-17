@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer';
 import { ApiError } from '../src/features/account/api/client.ts';
-import { OUTCOME_TEXT, SEND_MAX_PEOPLE, classifyFailure, sendToSeveral, type SendResult } from '../src/features/trials/data/send-several.ts';
+import { OUTCOME_TEXT, SEND_MAX_PEOPLE, classifyFailure, locksPerson, sendToSeveral, type SendResult } from '../src/features/trials/data/send-several.ts';
 import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
 import { TrainerActions } from '../src/features/trials/data/trainer-actions.ts';
 import type { TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
@@ -115,9 +115,9 @@ test('(b) a 409 on one person does not stop the rest', async () => {
 
 test('any other refusal says so for that person and the rest still go', async () => {
   const people = [row(2, 'Aroha Test'), row(3, 'Sam Test')];
-  const out = await run({ people, reply: async (id) => (id === T(2) ? Promise.reject(new ApiError(429, 'Too many')) : ok()) });
+  const out = await run({ people, reply: async (id) => (id === T(2) ? Promise.reject(new ApiError(400, 'styleId is wrong')) : ok()) });
   assert.equal(out.results[T(2)]!.outcome, 'refused');
-  assert.match(out.results[T(2)]!.text, /Too many tries/);
+  assert.match(out.results[T(2)]!.text, /couldn’t take this program/);
   assert.equal(out.results[T(3)]!.outcome, 'sent');
 });
 
@@ -167,6 +167,17 @@ test('a failure while keeping the record never stops the rest or changes what ha
     },
   });
   assert.deepEqual([results[T(2)]!.outcome, results[T(3)]!.outcome], ['sent', 'sent']);
+});
+
+test('after “too many tries” nobody else is sent to: the rest are marked not sent and can be ticked again later', async () => {
+  const people = [row(2, 'Aroha Test'), row(3, 'Sam Test'), row(4, 'Kai Test')];
+  const { results, log } = await run({ people, reply: async (id) => (id === T(3) ? Promise.reject(new ApiError(429, 'x')) : ok()) });
+  assert.deepEqual(log, [T(2), T(3)], 'the third person was never sent to');
+  assert.equal(results[T(2)]!.outcome, 'sent');
+  assert.equal(results[T(3)]!.outcome, 'refused');
+  assert.match(results[T(3)]!.text, /Too many tries/);
+  assert.deepEqual(results[T(4)], { outcome: 'refused', text: 'Not sent: too many tries, try later' });
+  assert.equal(locksPerson(results[T(4)]), false, 'a person who was not sent to is not locked');
 });
 
 test('classifyFailure words each case the way the screen shows it', () => {

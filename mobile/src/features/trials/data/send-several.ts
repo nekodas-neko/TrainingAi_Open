@@ -21,6 +21,8 @@ export const OUTCOME_TEXT: Record<Exclude<SendOutcome, 'refused'>, string> = {
   'no-answer': 'No answer: check before sending again',
 };
 
+/** What a person is told when an earlier refusal said "too many tries" and nothing was sent to them. */
+export const THROTTLED_TEXT = 'Not sent: too many tries, try later';
 const NOT_ACCEPTED_REFUSAL = 'You can only send programs to someone who has accepted you.';
 const EARLIER_SEND_REFUSAL = 'Your earlier send looks to have gone through';
 
@@ -50,7 +52,8 @@ type Assigner = Pick<TrainerActions, 'assign'>;
  * Sends `body` to each of `recipients` in turn. `current` answers with the person's row as the relationship list
  * stands now, or null when they are not accepted any more (nothing is sent to them). A person who already has a
  * result that locks them (`prior`) is skipped, so a second tap never repeats a send that went through or got no
- * answer. `onSent` runs for each send that was answered with a success, and only for those.
+ * answer. After a 429 (too many tries) nobody else is sent to: the rest are marked not sent and may be tried
+ * again later. `onSent` runs for each send that was answered with a success, and only for those.
  */
 export async function sendToSeveral(args: {
   actions: Assigner;
@@ -62,9 +65,15 @@ export async function sendToSeveral(args: {
   onSent?: (row: TrainerRelationshipRow) => void;
 }): Promise<void> {
   const { actions, recipients, body, current, prior = {}, onResult, onSent } = args;
+  let throttled = false;
   for (const person of recipients.slice(0, SEND_MAX_PEOPLE)) {
     const id = person.traineeId;
     if (!id || locksPerson(prior[id])) continue;
+    // After "too many tries" the rest would only meet the same refusal: nothing more is sent this run.
+    if (throttled) {
+      onResult(id, { outcome: 'refused', text: THROTTLED_TEXT });
+      continue;
+    }
     const row = current(id);
     if (!row) {
       onResult(id, { outcome: 'not-accepted', text: OUTCOME_TEXT['not-accepted'] });
@@ -74,6 +83,7 @@ export async function sendToSeveral(args: {
       await actions.assign(row, body);
     } catch (error) {
       onResult(id, classifyFailure(error));
+      if (error instanceof ApiError && error.status === 429) throttled = true;
       continue;
     }
     try {
