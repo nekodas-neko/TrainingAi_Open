@@ -77,6 +77,7 @@ import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWall
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
 import { RestingHrReadingsTrialScreen } from '../features/trials/screens/RestingHrReadingsTrialScreen';
+import { StepCalendarTrialScreen } from '../features/trials/screens/StepCalendarTrialScreen';
 import { StepsSourcesTrialScreen } from '../features/trials/screens/StepsSourcesTrialScreen';
 import { WearGapsTrialScreen } from '../features/trials/screens/WearGapsTrialScreen';
 import { WhoSeesWhatTrialScreen } from '../features/trials/screens/WhoSeesWhatTrialScreen';
@@ -556,6 +557,8 @@ function AppShell() {
         return <RestingHrReadingsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-steps-sources':
         return <StepsSourcesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-step-calendar':
+        return <StepCalendarTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-wear-gaps':
         return <WearGapsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-who-sees-what':

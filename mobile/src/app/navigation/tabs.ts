@@ -110,4 +110,5 @@ export type MoreDetail =
   | 'more-trial-who-sees-what'
   | 'more-trial-wear-gaps'
   | 'more-trial-steps-sources'
-  | 'more-trial-resting-hr-readings';
+  | 'more-trial-resting-hr-readings'
+  | 'more-trial-step-calendar';

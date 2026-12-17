@@ -479,6 +479,12 @@ export const TRIALS = [
     sentence: 'Each week’s day resting heart rate, night lowest and night average side by side.',
     screen: 'more-trial-resting-hr-readings',
   },
+  {
+    id: 'step-calendar',
+    name: 'Step calendar',
+    sentence: 'A month grid of daily steps, each day shaded in five bands of your own range and named.',
+    screen: 'more-trial-step-calendar',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
