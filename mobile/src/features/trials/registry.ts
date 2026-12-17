@@ -521,6 +521,24 @@ export const TRIALS = [
     sentence: 'For sleep and workouts, which source recorded each over the last 30 days, with counts.',
     screen: 'more-trial-who-recorded',
   },
+  {
+    id: 'trainee-notes',
+    name: 'Notes on my trainees',
+    sentence: 'Trainers: your own note on each person you train, with a day to come back to it if you like.',
+    screen: 'more-trial-trainee-notes',
+  },
+  {
+    id: 'send-to-several',
+    name: 'Send one program to several',
+    sentence: 'Trainers: tick the people you train and send one of your programs to each, one at a time.',
+    screen: 'more-trial-send-to-several',
+  },
+  {
+    id: 'what-i-sent',
+    name: 'What I sent, and what changed',
+    sentence: 'For each person you train, the programs you sent and what you changed in your version since.',
+    screen: 'more-trial-what-i-sent',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
