@@ -6,7 +6,7 @@ export const Card = ({ children }: Props) => h('section', null, children);
 export const Stack = ({ children, accessible, accessibilityLabel }: Props) =>
   h('div', accessible ? { 'aria-label': accessibilityLabel, 'data-accessible': 'true' } : null, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
-export const TabPanel = ({ children }: Props) => h('div', null, children);
+export const TabPanel = ({ children, onRefresh }: Props) => h('div', null, onRefresh ? h('button', { onClick: () => onRefresh() }, 'Pull to refresh') : null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children }: Props) => h('main', null, children);
 export const StatusIndicator = () => null;
