@@ -1,7 +1,7 @@
 // #4876: plain-DOM stand-ins for the UI kit and the Trial providers, so the trainer Trials render under react-dom with their stored-value
 // hooks over a phone whose storage the test controls (trials-stored-stubs.ts), reads a test sets per route, and a resources object whose
 // writes the test answers.
-import { createElement as h, type ReactNode } from 'react';
+import { createElement as h, useState, type ReactNode } from 'react';
 
 type Props = Record<string, any>;
 export * from './trials-stored-stubs.ts';
@@ -64,4 +64,24 @@ export function useTrialResource(spec: { path: string }) {
     refresh: () => void refreshed.push(spec.path),
     resources: resourcesFor(),
   };
+}
+export const Notice = ({ title, message }: Props) => h('p', { role: 'alert' }, `${title}: ${message}`);
+// Runs the action the way the app's hook does: one at a time, and a failure becomes its message.
+export function useWorkoutAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      return true;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'failed');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, message: null, run };
 }

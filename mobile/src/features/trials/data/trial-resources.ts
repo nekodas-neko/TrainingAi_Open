@@ -186,6 +186,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'trainee-pipeline': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The notes themselves are typed text and stay, like the other typed values.
   'trainee-notes': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // The relationships list is Training others' saved view under the same key. Each trainee's sent summaries are held in memory only; what was sent is typed-like text kept under its own key and stays.
+  'what-i-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The friends list is the app's own, and the meal-sharing setting is never saved on the phone (its spec keeps no copy).
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // Reads the heart-rate profile, the app's own view (the zone cards and workouts read it too), so there is no saved copy of its own to forget.
