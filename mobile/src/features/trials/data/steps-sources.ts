@@ -18,6 +18,9 @@ import { yearRowsSpec } from './year-rows';
 export const STEPS_WEEKS = 4;
 export const STEPS_DAYS = STEPS_WEEKS * 7;
 
+/** One rule for every steps screen (#4874): said in each one's note line. */
+export const ZERO_STEPS_RULE = 'A day stored as 0 steps counts as a recorded day of 0; a day with no row is not recorded.';
+
 /** The year of body rows, the read Streaks and the other body Trials share. */
 export const stepRowsSpec = yearRowsSpec;
 /** The 30 days of activity logs the app reads for Health; the 28-day window sits inside it. */

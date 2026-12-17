@@ -64,6 +64,9 @@ export type Metric = {
 
 export const finitePositive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+/** A step count that was recorded: a stored 0 is a day of 0, never missing (#4874). Used with `finitePositive` for the rest. */
+const finiteCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
 export type Point = { date: string; value: number };
 function side(points: readonly Point[], group: Group): Side {
   const values = points.filter((p) => groupOf(p.date) === group).map((p) => p.value);
@@ -109,7 +112,7 @@ export function weekdayWeekend(
   const metrics = [
     metric('calories', 'Calories', 'days food logging was marked complete', perDay(complete, today, (d) => d.calories)),
     metric('protein', 'Protein', 'days food logging was marked complete', perDay(complete, today, (d) => d.proteinG)),
-    metric('steps', 'Steps', 'days with a step count', perDay(body, today, (r) => (finitePositive(r.steps) ? r.steps : null))),
+    metric('steps', 'Steps', 'days with a step count', perDay(body, today, (r) => (finiteCount(r.steps) ? r.steps : null))),
     metric('sleep', 'Sleep', 'nights', perDay(usableNights, today, (n) => (finitePositive(n.durationHours) ? n.durationHours * 60 : null))),
     metric(
       'bedtime',

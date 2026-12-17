@@ -6,6 +6,7 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { StepCalendarGrid } from '../components/StepCalendarGrid';
 import { TrialOff } from '../components/TrialOff';
 import { spokenCard } from '../data/spoken';
+import { ZERO_STEPS_RULE } from '../data/steps-sources';
 import {
   bandLine,
   bandsNote,
@@ -94,7 +95,7 @@ export function StepCalendarTrialScreen({ onBack }: { onBack: () => void }) {
                 </Stack>
                 <StepCalendarGrid month={month} />
                 <AppText variant="caption" tone="muted">
-                  Each day shows its steps and its band, 1 to 5. Today is left blank until it is over. A dash is a day with no steps recorded.
+                  Each day shows its steps and its band, 1 to 5. Today is left blank until it is over. A dash is a day with no steps recorded. {ZERO_STEPS_RULE}
                 </AppText>
                 {month.beyondLogs ? (
                   <AppText variant="caption" tone="muted">
