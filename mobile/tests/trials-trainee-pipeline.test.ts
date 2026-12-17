@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, beforeEach, test } from 'node:test';
+import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { NO_PIPELINE_LINE, PIPELINE_NOTE, pipelineRow, programsUnreadableLine, trainerRows, waitingRequests } from '../src/features/trials/data/trainee-pipeline.ts';
 import { sentProgramsSpec, type SentProgram } from '../src/features/trials/data/programs-sent.ts';
 import type { TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
@@ -122,12 +122,18 @@ const give = (asTrainer: unknown[], asTrainee: unknown[] = []) => reads.set(RELA
 const programsOf = (n: number) => sentProgramsSpec(UUID(n)).path;
 
 beforeEach(() => {
+  // The fixtures are days before TODAY, and the screen counts from the real clock (todayInTz): hold the clock at
+  // local midday of TODAY, so the ages do not move with the day or the time the suite runs (#4855).
+  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 2, 0, 0) });
   reads.clear();
   asked.length = 0;
   refreshed.length = 0;
   pull.current = null;
   gate.current = 'on';
   userId.current = ME;
+});
+afterEach(() => {
+  mock.timers.reset();
 });
 after(async () => {
   await dom.act(async () => dom.root.render(null));
