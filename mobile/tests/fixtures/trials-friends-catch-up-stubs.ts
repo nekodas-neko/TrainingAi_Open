@@ -69,3 +69,4 @@ export const useTrialLinks = () =>
   control.linksOffered
     ? { friends: () => control.opened.push('friends'), reactions: () => control.opened.push('reactions'), challenges: () => control.opened.push('challenges') }
     : null;
+export const SaveFailedNote = () => null;

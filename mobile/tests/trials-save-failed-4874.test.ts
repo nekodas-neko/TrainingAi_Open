@@ -119,8 +119,8 @@ test('useProteinThreshold: a late failure of an older save does not set the note
 });
 
 test('useTrialStored: a late failure of an older save does not set the note after a newer save worked', async () => {
-  const hook = () => useTrialStored(WEEKLY_REMINDER_KEY, readReminderState, saveReminderState, emptyReminderState);
-  await lateFailure(hook, (h) => (h as ReturnType<typeof hook>).change({ reminder: { weekday: 1, time: '07:00' } }), (h) => (h as ReturnType<typeof hook>).change({ reminder: { weekday: 2, time: '08:00' } }));
+  const useWeekly = () => useTrialStored(WEEKLY_REMINDER_KEY, readReminderState, saveReminderState, emptyReminderState);
+  await lateFailure(useWeekly, (h) => (h as ReturnType<typeof useWeekly>).change({ reminder: { weekday: 1, time: '07:00' } }), (h) => (h as ReturnType<typeof useWeekly>).change({ reminder: { weekday: 2, time: '08:00' } }));
 });
 
 test('a failure of the latest save still shows, even when an older one is still pending', async () => {
