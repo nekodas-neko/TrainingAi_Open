@@ -527,6 +527,12 @@ export const TRIALS = [
     sentence: 'Each of the last four weeks’ nights as a thin bar on one clock, so drift and weekend shifts show.',
     screen: 'more-trial-sleep-strip',
   },
+  {
+    id: 'feel-against-score',
+    name: 'Feel against score',
+    sentence: 'The mornings you tapped how recovered you felt, beside the readiness the app stored that day.',
+    screen: 'more-trial-feel-score',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

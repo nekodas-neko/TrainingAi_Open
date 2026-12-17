@@ -77,6 +77,7 @@ import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWall
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
 import { SleepStripTrialScreen } from '../features/trials/screens/SleepStripTrialScreen';
+import { FeelScoreTrialScreen } from '../features/trials/screens/FeelScoreTrialScreen';
 import { NightBreaksTrialScreen } from '../features/trials/screens/NightBreaksTrialScreen';
 import { RestingHrReadingsTrialScreen } from '../features/trials/screens/RestingHrReadingsTrialScreen';
 import { StepCalendarTrialScreen } from '../features/trials/screens/StepCalendarTrialScreen';
@@ -570,6 +571,8 @@ function AppShell() {
         return <WhoRecordedTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-sleep-strip':
         return <SleepStripTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-feel-score':
+        return <FeelScoreTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-night-breaks':
         return <NightBreaksTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-step-calendar':
