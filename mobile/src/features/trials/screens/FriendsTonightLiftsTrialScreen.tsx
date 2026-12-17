@@ -23,7 +23,7 @@ import {
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { useTrainingSync, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
@@ -114,7 +114,10 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
       return same ? held : { ...held, [id]: outcome };
     }),
   );
-  const programId = session.data?.session?.programId;
+  const sync = useTrainingSync();
+  // The route knows server ids only; a program made on the phone and not yet synced may carry a local id (#4846).
+  const rawProgramId = session.data?.session?.programId;
+  const programId = rawProgramId ? (sync.store?.resolveProgramId(rawProgramId) ?? rawProgramId) : undefined;
   const [idsRead, setIdsRead] = useState<{ programId: string; outcome: ProgramExerciseIds | 'failed' } | null>(null);
   const [reportIds] = useState(() => (id: string, outcome: ProgramExerciseIds | 'failed' | null) => setIdsRead((held) => (outcome === null ? (held?.programId === id ? null : held) : held?.programId === id && held.outcome === outcome ? held : { programId: id, outcome })));
   const idsOutcome = programId && idsRead?.programId === programId ? idsRead.outcome : null;

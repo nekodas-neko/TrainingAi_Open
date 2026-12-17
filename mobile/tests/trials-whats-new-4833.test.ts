@@ -267,3 +267,16 @@ test('#4835 rendered: nothing is read through the route while the Trial is off',
   await render();
   assert.equal(control.asked.filter((a) => a.path === IDS).length, 0);
 });
+
+// ── #4846: a program made on the phone and not yet synced carries a local id; the route is asked with the server id ──
+test('#4846 rendered: the ids are read under the server id of a phone-local program and still reach its rows', async () => {
+  control.localIds = { 'local-mine': 'server-mine' };
+  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
+  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', 3, placed(['Test row', 'Test hip thrust'])), program('local-mine', 4, placed(['Test row']), { isActive: true })] } };
+  control.reads[`${IDS}?programId=p1`] = { data: answer(['x1', 'x3']) };
+  control.reads[`${IDS}?programId=server-mine`] = { data: answer(['x1']) };
+  await render();
+  const asked = [...new Set(control.asked.filter((a) => a.path === IDS).map((a) => a.query?.programId))].sort();
+  assert.deepEqual(asked, ['p1', 'server-mine']);
+  assert.equal(doc().querySelector('[data-ui=GroupCard]')!.getAttribute('aria-label'), 'From Sam Test, Test 3-day. 3 sessions a week against 4 sessions a week in your active program. 1 of 2 exercises are in your active program already. New to you: Test hip thrust.');
+});
