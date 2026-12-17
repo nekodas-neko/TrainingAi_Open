@@ -1,4 +1,4 @@
-import { readStored } from './damaged';
+import { readStored, removeWithCopies } from './damaged';
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -49,7 +49,7 @@ export async function startExperiment(storage: ScopedStorage, experiment: Experi
 }
 
 export async function endExperiment(storage: ScopedStorage) {
-  await storage.remove(EXPERIMENT_KEY);
+  await removeWithCopies(storage, EXPERIMENT_KEY);
   return null;
 }
 

@@ -1,4 +1,4 @@
-import { readStored } from './damaged';
+import { readStored, removeWithCopies } from './damaged';
 import { z } from 'zod';
 import { notEnough } from './not-enough';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
@@ -43,7 +43,7 @@ export async function readNeed(storage: ScopedStorage): Promise<SleepNeedState> 
   return readStored(storage, SLEEP_NEED_KEY, parseNeed, undefined, (v) => JSON.stringify(v));
 }
 /** Removes the typed need and the pauses: only the person's own confirmed delete does this. Touches this key alone. */
-export const removeNeed = (storage: ScopedStorage) => storage.remove(SLEEP_NEED_KEY);
+export const removeNeed = (storage: ScopedStorage) => removeWithCopies(storage, SLEEP_NEED_KEY);
 
 export const DELETE_NEED_CONFIRM = {
   title: 'Delete your sleep need?',

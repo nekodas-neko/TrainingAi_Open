@@ -6,6 +6,8 @@ import type { TrialId } from '../registry';
 import { loadStored } from './stored-read';
 import { startAgain } from './damaged';
 import { forgetTrialViews } from './trial-resources';
+import { held as heldStored, heldStoredKey } from './held-stored';
+import { SINCE_KEY, forgetSeen, type SinceStamp } from './since-you-looked';
 import {
   TRIALS_KEY,
   heldTrialState,
@@ -102,6 +104,14 @@ export function useTrials() {
         const held = heldTrialState(accountKey);
         const stillOn = held ? (Object.keys(held) as TrialId[]).filter((other) => other !== id && held[other]?.on) : [];
         void forgetTrialViews(resources, id, stillOn).catch(() => undefined);
+        // Which friends' events were seen is not kept once the Trial is off (#4854); the server's time is.
+        if (id === 'since-you-looked') {
+          if (accountKey) {
+            const stamp = heldStored.get(heldStoredKey(accountKey, SINCE_KEY)) as SinceStamp | undefined;
+            if (stamp) heldStored.set(heldStoredKey(accountKey, SINCE_KEY), { ...stamp, seen: null });
+          }
+          void forgetSeen(scoped).catch(() => undefined);
+        }
       }
       // A write that fails puts back what is really on the phone, so a change never stays shown unsaved.
       // Only the newest write to this trial reports: a slow restore read from an older failure must not

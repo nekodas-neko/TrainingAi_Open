@@ -5,12 +5,9 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
 import { startAgain } from './damaged';
 import { loadStored, mayWriteStored } from './stored-read';
-import { registerAccountCache } from '../../../core/account-caches';
+import { held, heldStoredKey } from './held-stored';
 
-// The last value read or saved per account and key in this run, so a repeat visit never waits on storage.
-const held = new Map<string, unknown>();
-export const clearHeldTrialStored = registerAccountCache(() => held.clear());
-export const heldStoredKey = (accountKey: string, storageKey: string) => `${accountKey}|${storageKey}`;
+export { clearHeldTrialStored, heldStoredKey } from './held-stored';
 
 /**
  * A value the person typed in a Trial (a lift target, a warm-up ladder), kept on this phone under the
