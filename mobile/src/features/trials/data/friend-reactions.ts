@@ -35,7 +35,9 @@ export const unseenSpec = (since: string | null) => ({
   path: UNSEEN_PATH,
   ...(since ? { query: { since } } : {}),
   ttl: 60000,
-  schema: z.object({ count: z.number().int().nonnegative() }),
+  // `asOf` is the server's clock for this same read (#4851), so the cursor never skips a cheer made after the count. An
+  // older server sends none, and the reactions read's `asOf` is used; any other key is ignored, as before.
+  schema: z.object({ count: z.number().int().nonnegative(), asOf: z.string().optional() }),
 });
 
 /** The reaction the phone offers. The server knows more kinds; one tap is one cheer. */
