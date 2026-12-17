@@ -133,7 +133,7 @@ function LiftCompare({ userId, friendName }: { userId: string; friendName: strin
   const { timezone } = useWorkoutContext();
   const unitOfLift = useWeightUnitsByName();
   const mine = useTrialResource(recordsSpec, 'on');
-  const theirs = useTrialResource(friendLiftsSpec(userId), 'on');
+  const theirs = useTrialResource(friendLiftsSpec(userId), 'on', { dropOnLeave: true });
   // A friend who has been removed (or never was) answers 404: nothing of theirs is shown, even from a held copy.
   if (theirs.notFound) return null;
   if (!mine.data || !theirs.data) {
@@ -190,7 +190,7 @@ function TogetherDays({ userId, friendName }: { userId: string; friendName: stri
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const friends = useTrialResource(friendsSpec, 'on');
-  const feed = useTrialResource(togetherFeedSpec, 'on');
+  const feed = useTrialResource(togetherFeedSpec, 'on', { dropOnLeave: true });
   const mine = useTrialResource(streakDataSpec, 'on');
   // No longer (or never) an accepted friend: nothing is shown, even from a held copy of the feed.
   if (friends.data && !friendshipWith(friends.data.friendships, userId)) return null;

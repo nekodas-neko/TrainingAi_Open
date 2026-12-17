@@ -33,6 +33,7 @@ const dom = await loadDom([
       '../data/useTrialResource',
       '../data/useTrialStored',
       '../components/StoredFailedCard',
+      '../components/SaveFailedNote',
       '../components/TrialOff',
       '../components/TrialLinks',
     ],

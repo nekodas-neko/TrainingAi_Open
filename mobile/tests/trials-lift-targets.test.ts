@@ -122,7 +122,7 @@ test('the screen says where targets live, the hub says they stay, and nothing is
   assert.match(data, /kept on this phone only[\s\S]*lost if the app is reinstalled/);
   assert.match(screen, /TARGETS_LOCAL_NOTE/);
   assert.doesNotMatch(screen + data, /\.(post|put|patch)\(|fetch\(/, 'a target is never sent');
-  assert.match(screen, /useTrialResource\(friendLiftsSpec\(friendId\), gate\)/, 'the friend read goes through the Trial gate');
+  assert.match(screen, /useTrialResource\(friendLiftsSpec\(friendId\), gate, \{ dropOnLeave: true \}\)/, 'the friend read goes through the Trial gate');
   assert.match(screen, /friends\.some\(\(friend\) => friend\.id === target\.friendId\)/, 'and is made only for a friend who is still accepted');
   assert.equal(switchOffNoteFor('lift-targets'), 'Turning this off keeps the targets you set on this phone.');
   assert.equal(switchOffNoteFor('record-age'), SAVES_NOTHING_NOTE);

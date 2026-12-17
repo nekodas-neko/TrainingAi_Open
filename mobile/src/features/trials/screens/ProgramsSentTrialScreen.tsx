@@ -29,7 +29,7 @@ function TraineeBlock({
   round: number;
 }) {
   const { theme } = useTheme();
-  const programs = useTrialResource(sentProgramsSpec(row.traineeId ?? ''), gate);
+  const programs = useTrialResource(sentProgramsSpec(row.traineeId ?? ''), gate, { dropOnLeave: true });
   const refreshPrograms = useRef(programs.refresh);
   refreshPrograms.current = programs.refresh;
   useEffect(() => {

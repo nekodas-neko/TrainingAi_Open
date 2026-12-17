@@ -21,6 +21,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
 
@@ -117,6 +118,7 @@ export function FriendsMilestonesTrialScreen({ onBack }: { onBack: () => void })
               </AppText>
             </>
           )}
+          {gate === 'on' && seen.saveFailed ? <SaveFailedNote /> : null}
         </Stack>
       </TabPanel>
     </PageLayout>
