@@ -157,3 +157,12 @@ test('an unreliable line carries its reason beside the figure (#4713)', async ()
   assert.match(trendLine(figures), /^not reliable, not enough weigh-ins yet: 3 of at least 4$/);
   assert.match(intakeLine(figures), /^not reliable, not enough days yet: 3 of at least 4 with food logging finished$/);
 });
+
+test('#4874: a week with no logged intake has no average, and an uneven one is the plain mean, as the shared mean gives it', () => {
+  const none = steady.map((d) => ({ ...d, foodLoggingComplete: false }));
+  assert.equal(weekFigures(weekRanges(TODAY)[1], none, []).avgIntakeKcal, null);
+  const uneven = steady.map((d, i) => (i === 0 ? { ...d, calories: 1000 } : d));
+  const figures = weekFigures(weekRanges(TODAY)[1], uneven, []);
+  const eaten = uneven.filter((d) => !d.isToday && d.foodLoggingComplete && d.date >= weekRanges(TODAY)[1].from && d.date <= weekRanges(TODAY)[1].to).map((d) => d.calories as number);
+  assert.equal(figures.avgIntakeKcal, eaten.reduce((a, b) => a + b, 0) / eaten.length);
+});

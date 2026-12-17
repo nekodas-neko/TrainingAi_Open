@@ -168,3 +168,10 @@ test('the Trial is in the hub and keeps no saved view of its own', () => {
   assert.equal(trialById('program-sheet')?.screen, 'more-trial-program-sheet');
   assert.deepEqual(TRIAL_VIEWS['program-sheet'](), []);
 });
+
+test('#4874: the note names the programs a trainer sent you, since the list includes them, and no longer says "only your own"', async () => {
+  control.reads['/api/workout-templates'] = { data: { programs: [full()] } };
+  await render();
+  assert.match(text(), /Your own programs, and any a trainer sent you\./);
+  assert.doesNotMatch(text(), /Only your own programs/);
+});

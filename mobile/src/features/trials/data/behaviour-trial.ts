@@ -67,6 +67,13 @@ export const behaviourDaysSpec = {
           supplementsTaken: z.number().nullish(),
           readinessScore: z.number().nullish(),
           sleepScore: z.number().nullish(),
+          /** #4879: the morning check-in, 1 = best … 5 = worst as stored. An older server sends none of these. */
+          perceivedRecovery: z.number().nullish(),
+          perceivedRecoveryTouched: z.boolean().nullish(),
+          sleepQualityFeel: z.number().nullish(),
+          sleepQualityFeelTouched: z.boolean().nullish(),
+          illnessContext: z.enum(['sick', 'alcohol', 'poor_sleep']).nullish().catch(null),
+          hasMorningCheckin: z.boolean().nullish(),
         })
         .passthrough(),
     ),

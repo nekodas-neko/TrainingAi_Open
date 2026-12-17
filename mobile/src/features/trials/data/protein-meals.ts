@@ -1,3 +1,4 @@
+import { mean } from '@trainingai/shared/stats';
 import { readStored, removeWithCopies } from './damaged';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { parseDecimalInput } from '../../../shared/decimal-input.ts';
@@ -80,7 +81,7 @@ export function proteinView(
   for (const slot of order) {
     const mine = known.flatMap((day) => (day.grams.has(slot.id) ? [day.grams.get(slot.id) as number] : []));
     if (mine.length > 0) {
-      week.push({ id: slot.id, name: slot.name, grams: round1(mine.reduce((s, g) => s + g, 0) / mine.length), days: mine.length });
+      week.push({ id: slot.id, name: slot.name, grams: round1(mean(mine) as number), days: mine.length });
       weekMeals += mine.length;
       if (threshold !== null) weekReached += mine.filter((g) => g >= threshold).length;
     }

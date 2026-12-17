@@ -280,3 +280,20 @@ test('#4846 rendered: the ids are read under the server id of a phone-local prog
   assert.deepEqual(asked, ['p1', 'server-mine']);
   assert.equal(doc().querySelector('[data-ui=GroupCard]')!.getAttribute('aria-label'), 'From Sam Test, Test 3-day. 3 sessions a week against 4 sessions a week in your active program. 1 of 2 exercises are in your active program already. New to you: Test hip thrust.');
 });
+
+test('#4874 rendered: the status label is the screen title, and each Retry is named for what it retries; "0 of 1 exercise is"', async () => {
+  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
+  control.reads['/api/workout-templates'] = { data: { programs: [program('mine', 4, withIds([['Test row', 'x1']]), { isActive: true })] } };
+  await render();
+  assert.equal(doc().querySelector('main')!.getAttribute('data-title'), 'What’s new in the program I was sent');
+  assert.equal(doc().querySelector('[data-status]')!.getAttribute('data-status'), 'What’s new in the program I was sent');
+  const named = [...doc().querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+  assert.ok(named.every((label) => label && /^Retry .+/.test(label)), `every Retry has a name: ${named.join(' | ')}`);
+});
+
+test('#4874: a program with one exercise, none of it in your active program, says "0 of 1 exercise is"', async () => {
+  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
+  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', 3, withIds([['Test row', 'x1']])), program('mine', 4, withIds([['Test squat', 'x2']]), { isActive: true })] } };
+  await render();
+  assert.match(doc().querySelector('[data-ui=GroupCard]')!.getAttribute('aria-label')!, /0 of 1 exercise is in your active program already\./);
+});

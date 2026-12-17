@@ -506,7 +506,7 @@ export const TRIALS = [
   {
     id: 'night-breaks',
     name: 'When the night breaks',
-    sentence: 'Which hours after falling asleep your awake minutes fall in, over the last 30 nights.',
+    sentence: 'Which hours after falling asleep hold your awake periods during the night, over the last 30 nights.',
     screen: 'more-trial-night-breaks',
   },
   {
@@ -520,6 +520,48 @@ export const TRIALS = [
     name: 'Who recorded what',
     sentence: 'For sleep and workouts, which source recorded each over the last 30 days, with counts.',
     screen: 'more-trial-who-recorded',
+  },
+  {
+    id: 'sleep-strip',
+    name: 'Sleep strip',
+    sentence: 'Each of the last four weeks’ nights as a thin bar on one clock, so drift and weekend shifts show.',
+    screen: 'more-trial-sleep-strip',
+  },
+  {
+    id: 'feel-against-score',
+    name: 'Feel against score',
+    sentence: 'The mornings you tapped how recovered you felt, beside the readiness the app stored that day.',
+    screen: 'more-trial-feel-score',
+  },
+  {
+    id: 'body-chapters',
+    name: 'Body chapters',
+    sentence: 'Name the start of a stretch, like a new block, and see your first and last weigh-in in each.',
+    screen: 'more-trial-body-chapters',
+  },
+  {
+    id: 'tagged-mornings',
+    name: 'Mornings after a tag',
+    sentence: 'Resting heart rate, HRV and sleep on mornings you ticked alcohol or travel, beside the others.',
+    screen: 'more-trial-tagged-mornings',
+  },
+  {
+    id: 'trainee-notes',
+    name: 'Notes on my trainees',
+    sentence: 'Trainers: your own note on each person you train, with a day to come back to it if you like.',
+    screen: 'more-trial-trainee-notes',
+  },
+  {
+    id: 'send-to-several',
+    name: 'Send one program to several',
+    sentence: 'Trainers: tick the people you train and send one of your programs to each, one at a time.',
+    screen: 'more-trial-send-to-several',
+  },
+  {
+    id: 'what-i-sent',
+    name: 'What I sent, and what changed',
+    sentence: 'For each person you train, the programs you sent and what you changed in your version since.',
+    screen: 'more-trial-what-i-sent',
   },
 ] as const satisfies readonly TrialDef[];
 

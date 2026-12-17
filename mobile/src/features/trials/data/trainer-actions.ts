@@ -10,6 +10,7 @@ import {
   trainerRelationshipSchema,
   type TrainerRelationshipRow,
 } from './trainer-models.ts';
+import { announceEnded } from './trainer-stores.ts';
 
 export type TrainerAct = 'request' | 'accept' | 'decline' | 'revoke' | 'assign';
 
@@ -166,6 +167,8 @@ export class TrainerActions {
       );
       const changed = z.object({ relationship: trainerRelationshipSchema }).parse(answer).relationship;
       if (changed.id !== row.id) throw new Error('The answer was for a different request.');
+      // Ended on the server: whatever the trainer kept on this phone for it goes now, even if the re-read below fails.
+      if (act !== 'accept') announceEnded(row.id);
       await this.reread();
       return changed;
     });

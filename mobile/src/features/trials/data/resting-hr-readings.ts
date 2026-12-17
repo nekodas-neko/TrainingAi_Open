@@ -1,6 +1,5 @@
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatBpm } from '@trainingai/shared/format/units';
-import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { median } from '@trainingai/shared/stats';
 import { notEnough, notEnoughInline } from './not-enough';
 import { WEEK_NIGHTS_QUERY, windowRange } from './weekday-weekend';
@@ -13,7 +12,8 @@ import { WEEK_NIGHTS_QUERY, windowRange } from './weekday-weekend';
  * A week is 7 local days, the 8 blocks ending yesterday, so the 56-night read covers all of them. A reading needs at
  * least `READING_MIN` values in the week to give a middle value; with fewer it says "not enough" (`notEnough`) and gives
  * none. A series with no value that week is left out of the row, so a week missing one reading shows the other two.
- * A night still being recorded, or one marked partial, is left out: its lowest and average cover only part of the night.
+ * A night still being recorded is left out. A night marked partial, or whose recording was incomplete, keeps its heart rate: the
+ * shared partial-night rule (`partial-night.ts`) drops only the duration-style fields and says heart rate is a real measurement.
  */
 export const READING_WEEKS = 8;
 export const READING_MIN = 3;
@@ -55,7 +55,7 @@ export function readingWeeks(today: string, body: readonly BodyReadingRow[], nig
   }
   for (const night of nights) {
     const date = dateOf(night.date);
-    if (date < range.from || date > range.to || night.provisional || isPartialNight(night)) continue;
+    if (date < range.from || date > range.to || night.provisional) continue;
     const low = bpm(night.lowestHeartRate);
     const avg = bpm(night.avgHeartRate);
     if (low !== null) values.low.set(date, low);
@@ -120,4 +120,4 @@ export function movementLine(view: Readings): string | null {
   return `From the first week with a figure to the last: ${text.join(', ')}.`;
 }
 
-export const READING_NOTE = `Each figure is the middle value of that week’s stored readings, with at least ${READING_MIN} needed. Nights still being recorded or marked partial are left out.`;
+export const READING_NOTE = `Each figure is the middle value of that week’s stored readings, with at least ${READING_MIN} needed. Nights still being recorded are left out; nights marked partial keep their heart rate.`;

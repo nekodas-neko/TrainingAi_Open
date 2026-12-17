@@ -3,6 +3,7 @@ import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-calendar-stubs.ts';
+import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../src/features/trials/data/weekday-weekend.ts';
 import { BAND_MIN_DAYS, calendarMonth, compactSteps, dayText, daysInMonth, shiftMonth, stepCalendar } from '../src/features/trials/data/step-calendar.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
@@ -79,6 +80,19 @@ test('a day with no steps is no steps recorded, never zero and never a band', ()
   // A device count of null on a row is the same as no row; a treadmill-only day still counts.
   const nulls = stepCalendar([...rows, { date: '2026-12-11', steps: null }], [treadmill('2026-12-11', 900)], TODAY);
   assert.equal(calendarMonth(nulls, '2026-12').days.find((d) => d.date === '2026-12-11')!.total, 900);
+});
+
+test('the logs reach back 30 days counting today (today-29), so the day before that is beyond them', () => {
+  // The way /api/activity-logs?days=30 builds its rows: today-29 through today, one per day.
+  const today = '2026-12-31';
+  const rows = Array.from({ length: 30 }, (_, i) => ({ date: shiftDateStr(today, -(29 - i)), steps: 1000 + i }));
+  assert.equal(rows[0].date, '2026-12-02');
+  const older = { date: '2026-12-01', steps: 500 }; // the device's rows reach further back than the logs
+  const month = calendarMonth(stepCalendar([older, ...rows], [], today), '2026-12');
+  assert.equal(month.beyondLogs, true, '1 Dec is the day before the oldest row, so it is beyond the logs');
+  const edge = '2026-12-30';
+  const covered = calendarMonth(stepCalendar([older, ...rows.slice(1)], [], edge), '2026-12');
+  assert.equal(covered.beyondLogs, false, '1 Dec is exactly today-29 here, the oldest day the logs reach');
 });
 
 test('months of 28, 30 and 31 days have exactly that many cells, Monday first', () => {
@@ -200,4 +214,16 @@ test('Step calendar is in the hub with a sentence in the hub’s style, and its 
   assert.equal(trial.screen, 'more-trial-step-calendar');
   assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
   assert.deepEqual(TRIAL_VIEWS['step-calendar']().map((v) => v.path), ['/api/body-metadata']);
+});
+
+test('#4874: a stored zero is a recorded day of 0 on the grid, a day with no row is not, and the note says so', async () => {
+  const rows = history(40).filter((r) => r.date !== '2026-12-10').map((r) => (r.date === '2026-12-11' ? { ...r, steps: 0 } : r));
+  const month = calendarMonth(stepCalendar(rows, [], TODAY), '2026-12');
+  assert.deepEqual(month.days.find((d) => d.date === '2026-12-11')!.state, 'steps');
+  assert.equal(month.days.find((d) => d.date === '2026-12-11')!.total, 0);
+  assert.equal(month.days.find((d) => d.date === '2026-12-10')!.state, 'none');
+  control.reads[BODY] = { data: { measuredOverview: history(60) } };
+  control.reads[LOGS] = { data: { activityLogs: [] } };
+  await render();
+  assert.ok(text().includes(ZERO_STEPS_RULE_WITH_TREADMILL), text());
 });

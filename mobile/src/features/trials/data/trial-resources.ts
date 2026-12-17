@@ -184,6 +184,12 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'before-you-send': () => [{ path: assignedToMeSpec.path }],
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. Each trainee's sent programs are held in memory only.
   'trainee-pipeline': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The notes themselves are typed text and stay, like the other typed values.
+  'trainee-notes': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // The relationships list is Training others' saved view under the same key. The programs read for the list to pick from is the app's own, and nothing is saved by the send itself.
+  'send-to-several': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // The relationships list is Training others' saved view under the same key. Each trainee's sent summaries are held in memory only; what was sent is typed-like text kept under its own key and stays.
+  'what-i-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The friends list is the app's own, and the meal-sharing setting is never saved on the phone (its spec keeps no copy).
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // Reads the heart-rate profile, the app's own view (the zone cards and workouts read it too), so there is no saved copy of its own to forget.
@@ -206,6 +212,14 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'water-scale': yearRows,
   // The nights and the 30 days of activity logs are the app's own views (Health and the sleep Trials read them); nothing of this trial's own to forget.
   'who-recorded': () => [],
+  // The 56 nights are shared with Weekday versus weekend and the other night Trials, so they go with the last of them.
+  // The 90 days of check-in answers and scores are shared with the Behaviour trials, so they go with the last of them.
+  'feel-against-score': () => [behaviourDaysView()],
+  // The year of body rows is shared with the body Trials; the chapter names and dates are the person's and stay.
+  'body-chapters': yearRows,
+  // The 90 days of check-in answers, the year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
+  'tagged-mornings': () => [...yearRows(), behaviourDaysView(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'sleep-strip': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

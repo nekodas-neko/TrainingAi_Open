@@ -108,6 +108,9 @@ export type MoreDetail =
   | 'more-trial-before-you-send'
   | 'more-trial-trainee-pipeline'
   | 'more-trial-who-sees-what'
+  | 'more-trial-trainee-notes'
+  | 'more-trial-send-to-several'
+  | 'more-trial-what-i-sent'
   | 'more-trial-zone-anchors'
   | 'more-trial-zones-by-day'
   | 'more-trial-other-cardio'
@@ -117,4 +120,8 @@ export type MoreDetail =
   | 'more-trial-step-calendar'
   | 'more-trial-night-breaks'
   | 'more-trial-water-scale'
-  | 'more-trial-who-recorded';
+  | 'more-trial-who-recorded'
+  | 'more-trial-sleep-strip'
+  | 'more-trial-feel-score'
+  | 'more-trial-body-chapters'
+  | 'more-trial-tagged-mornings';

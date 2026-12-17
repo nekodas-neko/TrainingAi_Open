@@ -31,6 +31,7 @@ import { OpenAccountProvider } from '../features/account/OpenAccount';
 import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
 import { useMoreTabRequest } from './navigation/more-tab';
 import { TrialLinksProvider } from '../features/trials/components/TrialLinks';
+import { TrainerStoresPruner } from '../features/trials/data/useTrainerStoresPrune';
 import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
@@ -75,7 +76,14 @@ import { CollectionCompareTrialScreen } from '../features/trials/screens/Collect
 import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
+import { TraineeNotesTrialScreen } from '../features/trials/screens/TraineeNotesTrialScreen';
+import { SendToSeveralTrialScreen } from '../features/trials/screens/SendToSeveralTrialScreen';
+import { WhatISentTrialScreen } from '../features/trials/screens/WhatISentTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
+import { SleepStripTrialScreen } from '../features/trials/screens/SleepStripTrialScreen';
+import { FeelScoreTrialScreen } from '../features/trials/screens/FeelScoreTrialScreen';
+import { BodyChaptersTrialScreen } from '../features/trials/screens/BodyChaptersTrialScreen';
+import { TaggedMorningsTrialScreen } from '../features/trials/screens/TaggedMorningsTrialScreen';
 import { NightBreaksTrialScreen } from '../features/trials/screens/NightBreaksTrialScreen';
 import { RestingHrReadingsTrialScreen } from '../features/trials/screens/RestingHrReadingsTrialScreen';
 import { StepCalendarTrialScreen } from '../features/trials/screens/StepCalendarTrialScreen';
@@ -557,6 +565,12 @@ function AppShell() {
         return <FriendsMealsProteinTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-before-you-send':
         return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-trainee-notes':
+        return <TraineeNotesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-send-to-several':
+        return <SendToSeveralTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-what-i-sent':
+        return <WhatISentTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-pipeline':
         return <TraineePipelineTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-resting-hr-readings':
@@ -567,6 +581,14 @@ function AppShell() {
         return <WaterScaleTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-who-recorded':
         return <WhoRecordedTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-sleep-strip':
+        return <SleepStripTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-feel-score':
+        return <FeelScoreTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-body-chapters':
+        return <BodyChaptersTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-tagged-mornings':
+        return <TaggedMorningsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-night-breaks':
         return <NightBreaksTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-step-calendar':
@@ -888,6 +910,7 @@ function AppShell() {
             <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
               {/* The hub is returned to if it is already on the stack, not opened twice. */}
               <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>
+                <TrainerStoresPruner />
                 {/* Where a count on a Trial opens: Friends is More's Friends view; the other two are Trial lists. */}
                 <TrialLinksProvider
                   links={{

@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
-import { resourceKey, type ResourceSpec } from '../../workouts/data/WorkoutResources';
-import { useWorkoutResource, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import type { ResourceSpec } from '../../workouts/data/WorkoutResources';
+import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
 import { trialMayRead, type TrialGate } from './trial-state';
 
 /**
@@ -16,11 +16,6 @@ import { trialMayRead, type TrialGate } from './trial-state';
  */
 export function useTrialResource<T>(spec: ResourceSpec<T>, gate: TrialGate, options?: { dropOnLeave?: boolean }) {
   const read = useWorkoutResource(spec, trialMayRead(gate));
-  const resources = useWorkoutResources();
-  const key = resourceKey(spec);
-  const drop = options?.dropOnLeave === true;
-  // `spec` is described by `key`.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => (drop ? () => resources?.dropUnread(spec) : undefined), [resources, key, drop]);
+  useDropOnLeave(spec, options?.dropOnLeave === true);
   return read;
 }

@@ -201,3 +201,16 @@ test('copy says "usual (middle) amount", "out of 5", and the HRV chip carries a 
   assert.equal(hrv.accessibilityHint, 'HRV (beat-to-beat variation)');
   assert.equal(metricOption(MORNING_METRICS[0]).accessibilityHint, undefined);
 });
+
+test('the days read carries the morning check-in (#4879): keeps the morning answers and flags, and accepts a server that sends none', () => {
+  const withMorning = behaviourDaysSpec.schema.parse({
+    days: [{ date: '2026-10-09', perceivedRecovery: 2, perceivedRecoveryTouched: true, illnessContext: 'alcohol', hasMorningCheckin: true }],
+});
+  assert.equal(withMorning.days[0].perceivedRecovery, 2);
+  assert.equal(withMorning.days[0].perceivedRecoveryTouched, true);
+  assert.equal(withMorning.days[0].illnessContext, 'alcohol');
+  const older = behaviourDaysSpec.schema.parse({ days: [{ date: '2026-10-09' }] });
+  assert.equal(older.days[0].perceivedRecoveryTouched, undefined);
+  const odd = behaviourDaysSpec.schema.parse({ days: [{ date: '2026-10-09', illnessContext: 'unknown-tag' }] });
+  assert.equal(odd.days[0].illnessContext, null);
+});

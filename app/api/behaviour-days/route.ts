@@ -8,6 +8,7 @@ import { DEFAULT_TZ, todayInTz, shiftDateStr } from "@trainingai/shared/date-uti
 import { toCurrentReadinessScale } from "@trainingai/shared/health/readiness-scale";
 import { readinessModelVersionOf } from "@trainingai/shared/health/readiness-decision-thresholds";
 import { INSIGHT_WINDOW_DAYS } from "@trainingai/shared/health/behaviour-insights";
+import type { IllnessContext } from "@trainingai/shared/types/day-checkin";
 import { coverageWindow, type InputCoverageCounts } from "@trainingai/shared/health/input-coverage";
 
 const Query = z.object({
@@ -25,6 +26,16 @@ export interface BehaviourDay {
   /** The persisted daily scores, readiness on the current scale; null when the day has none. */
   readinessScore: number | null;
   sleepScore: number | null;
+  /** The morning check-in's answers (1 = best … 5 = worst, as stored); null when there is no morning row that day.
+   *  `touched` is true only when the person tapped the scale: an unedited prefill is not an answer. */
+  perceivedRecovery: number | null;
+  perceivedRecoveryTouched: boolean;
+  sleepQualityFeel: number | null;
+  sleepQualityFeelTouched: boolean;
+  /** The morning context tag: 'sick' | 'alcohol' | 'poor_sleep'; null when none was ticked or there is no morning row. */
+  illnessContext: IllnessContext | null;
+  /** True when a morning check-in row exists that day, so a day with no row is never read as "no tag". */
+  hasMorningCheckin: boolean;
 }
 export interface BehaviourDaysResponse {
   /** One row per local day, oldest first, the last being today. */
@@ -88,14 +99,16 @@ async function read(request: Request) {
       return null;
     },
   );
-  const [checkins, derived, dosesTaken, coverage] = await Promise.all([
+  const [checkins, mornings, derived, dosesTaken, coverage] = await Promise.all([
     repo.listDayCheckins(userId, from, today, "evening"),
+    repo.listDayCheckins(userId, from, today, "morning"),
     repo.getOuraDailyDerived(userId, from, today),
     repo.listSupplementDaysTakenInRange(userId, from, today),
     coverageRead,
   ]);
 
   const checkinByDate = new Map(checkins.map((c) => [c.logDate, c]));
+  const morningByDate = new Map(mornings.map((c) => [c.logDate, c]));
   const derivedByDate = new Map(derived.map((r) => [r.day, r]));
   // A supplement counts once a day however many doses were logged; a deleted log is no dose.
   const takenByDate = new Map<string, Set<string>>();
@@ -110,6 +123,7 @@ async function read(request: Request) {
     const date = shiftDateStr(today, -i);
     const checkin = checkinByDate.get(date);
     const score = derivedByDate.get(date);
+    const morning = morningByDate.get(date);
     days.push({
       date,
       lateHeavyMeal: checkin?.lateHeavyMeal ?? null,
@@ -121,6 +135,12 @@ async function read(request: Request) {
         ? toCurrentReadinessScale(score.readinessScore, readinessModelVersionOf(score.modelVersions), score.readinessContributors)
         : null,
       sleepScore: score?.sleepScore ?? null,
+      perceivedRecovery: morning?.perceivedRecovery ?? null,
+      perceivedRecoveryTouched: morning?.perceivedRecoveryTouched === true,
+      sleepQualityFeel: morning?.sleepQualityFeel ?? null,
+      sleepQualityFeelTouched: morning?.sleepQualityFeelTouched === true,
+      illnessContext: morning?.illnessContext ?? null,
+      hasMorningCheckin: !!morning,
     });
   }
   return NextResponse.json({ days, coverage } satisfies BehaviourDaysResponse, { headers: NO_STORE });

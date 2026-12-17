@@ -3,6 +3,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Card, Notice, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
+import type { AssignProgramBody } from '@trainingai/shared/validation/trainer';
 import type { SavedProgram } from '../../workouts/data/models';
 import { withRefusalText, type TrainerActions } from '../data/trainer-actions';
 import { NOT_SENT, assignable, ownPrograms, reviewLines, sessionLines } from '../data/trainer-assign';
@@ -23,6 +24,7 @@ export function TrainerBuild({
   onRetry,
   userId,
   actions,
+  onSent,
   onClose,
 }: {
   relationship: TrainerRelationshipRow;
@@ -35,6 +37,8 @@ export function TrainerBuild({
   onRetry: () => void;
   userId: string;
   actions: TrainerActions | null;
+  /** Told after a send was answered with a success, and only then. */
+  onSent?: (row: TrainerRelationshipRow, body: AssignProgramBody, programId: string) => void;
   onClose: () => void;
 }) {
   const { theme } = useTheme();
@@ -102,6 +106,11 @@ export function TrainerBuild({
             void action
               .run(async () => {
                 await withRefusalText('assign', () => actions!.assign(relationship, ready.body));
+                try {
+                  onSent?.(relationship, ready.body, chosen.id);
+                } catch {
+                  // A record that could not be kept never turns a send that went through into a failure.
+                }
                 setSent(chosen.name);
               })
           }
