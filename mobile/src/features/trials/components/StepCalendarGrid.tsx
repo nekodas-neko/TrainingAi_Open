@@ -41,8 +41,8 @@ export function StepCalendarGrid({ month }: { month: CalendarMonth }) {
                   flex: 1,
                   paddingVertical: theme.spacing.xs,
                   borderRadius: theme.radii.small,
-                  borderWidth: 1,
-                  borderColor: day.state === 'open' ? 'transparent' : theme.colors.border,
+                  borderWidth: theme.sizes.calendarCellBorder,
+                  borderColor: scaleAlpha(theme.colors.border, day.state === 'open' ? 0 : 1),
                   backgroundColor: day.band === null ? 'transparent' : scaleAlpha(theme.colors.brand, SHADE[day.band - 1]),
                 }}
               >

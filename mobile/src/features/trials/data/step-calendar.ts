@@ -46,7 +46,7 @@ export type CalendarMonth = {
   days: CalendarDay[];
   withSteps: number;
   middle: number | null;
-  /** True when a day of the month is older than the activity logs the app reads. */
+  /** True when a day of the month with steps is older than the activity logs the app reads, so its treadmill steps are not in its total. */
   beyondLogs: boolean;
 };
 
@@ -131,7 +131,7 @@ export function calendarMonth(calendar: StepCalendar, month: string): CalendarMo
     days,
     withSteps: totals.length,
     middle: median(totals),
-    beyondLogs: days.some((d) => d.date < logsFrom && d.date < calendar.today),
+    beyondLogs: days.some((d) => d.date < logsFrom && d.state === 'steps'),
   };
 }
 

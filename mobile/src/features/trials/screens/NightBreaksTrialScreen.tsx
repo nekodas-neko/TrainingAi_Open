@@ -5,7 +5,7 @@ import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { BreakHourRow } from '../components/BreakHourRow';
 import { TrialOff } from '../components/TrialOff';
-import { BREAK_NIGHTS, breaksState, breaksView, fewLine, summaryLines } from '../data/night-breaks';
+import { BREAK_NIGHTS, breaksState, breaksView, fewLine, noWindowLine, summaryLines } from '../data/night-breaks';
 import { spokenCard } from '../data/spoken';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
@@ -58,6 +58,8 @@ export function NightBreaksTrialScreen({ onBack }: { onBack: () => void }) {
               title="The stage sequence isn’t on this phone"
               message="These nights have no stage-by-stage record here, so there is nothing to show about when they broke."
             />
+          ) : state === 'no-window' ? (
+            <StateCard title="The night’s times aren’t on this phone" message={noWindowLine(view)} />
           ) : state === 'few' ? (
             <StateCard title="Not enough nights yet" message={fewLine(view)} />
           ) : (
