@@ -485,6 +485,12 @@ export const TRIALS = [
     sentence: 'A month grid of daily steps, each day shaded in five bands of your own range and named.',
     screen: 'more-trial-step-calendar',
   },
+  {
+    id: 'night-breaks',
+    name: 'When the night breaks',
+    sentence: 'Which hours after falling asleep your awake minutes fall in, over the last 30 nights.',
+    screen: 'more-trial-night-breaks',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

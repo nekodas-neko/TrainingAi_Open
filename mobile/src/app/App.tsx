@@ -76,6 +76,7 @@ import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTr
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
+import { NightBreaksTrialScreen } from '../features/trials/screens/NightBreaksTrialScreen';
 import { RestingHrReadingsTrialScreen } from '../features/trials/screens/RestingHrReadingsTrialScreen';
 import { StepCalendarTrialScreen } from '../features/trials/screens/StepCalendarTrialScreen';
 import { StepsSourcesTrialScreen } from '../features/trials/screens/StepsSourcesTrialScreen';
@@ -557,6 +558,8 @@ function AppShell() {
         return <RestingHrReadingsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-steps-sources':
         return <StepsSourcesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-night-breaks':
+        return <NightBreaksTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-step-calendar':
         return <StepCalendarTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-wear-gaps':
