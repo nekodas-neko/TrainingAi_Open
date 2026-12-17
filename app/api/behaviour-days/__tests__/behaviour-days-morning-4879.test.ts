@@ -63,4 +63,14 @@ describe('GET /api/behaviour-days morning answers (#4879)', () => {
     expect([...new Set(morningCalls.map((c) => c[0]))]).toEqual(['u-a', 'u-b'])
     expect(morningCalls.every((c, i) => c[0] === (i < morningCalls.length / 2 ? 'u-a' : 'u-b'))).toBe(true)
   })
+
+  it('reads the morning check-ins once, over a range that holds both the days and the coverage span (#4890)', async () => {
+    await get()
+    await get('?days=7')
+    const calls = listDayCheckins.mock.calls.filter((c) => c[3] === 'morning')
+    expect(calls).toHaveLength(2)
+    expect(calls[0].slice(1, 3)).toEqual(['2026-07-13', '2026-10-10'])
+    // 7 days is narrower than the 30-day coverage span, so the one read starts at the span's first day.
+    expect(calls[1].slice(1, 3)).toEqual(['2026-09-10', '2026-10-10'])
+  })
 })

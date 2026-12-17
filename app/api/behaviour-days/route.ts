@@ -53,7 +53,8 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
 /**
  * #4616 — the last N local days of what the Behaviour insights and Self-experiment trials compare that
  * no other read gives over a long range: evening check-in answers, supplements taken, and the
- * readiness and sleep scores. Read-only, owner from the session. The window is local days counted back
+ * readiness and sleep scores, plus the morning check-in answers (#4879) and the Data coverage counts (#4766).
+ * Read-only, owner from the session. The window is local days counted back
  * from the user's today, so no instant and no `now − N×86400000` decides a boundary.
  */
 export async function GET(request: Request) {
@@ -86,29 +87,30 @@ async function read(request: Request) {
   // supplement's past doses still count and no supplement is silently dropped. Bounded by the range.
   // #4766: the three counts Data coverage shows, over its own 30 days ending yesterday (`coverageWindow`).
   const span = coverageWindow(today);
-  // A failed coverage read never costs the Behaviour Trials their days: it answers null and is logged.
-  const coverageRead = Promise.all([
-    repo.listDayCheckins(userId, span.from, span.to, "morning"),
-    repo.countRatedSetAndFeltDays(userId, span.from, span.to, tz),
-  ]).then(
-    ([morning, sets]): InputCoverageCounts => ({
-      ...span,
-      morningCheckinDays: new Set(morning.map((c) => c.logDate)).size,
-      ratedSetDays: sets.ratedSetDays,
-      feltDays: sets.feltDays,
-    }),
+  // The morning check-ins are read once, over the wider of the route's range and the coverage span, and each use
+  // below takes its own days from that one list. The days need them, so a failed read is the route's 500 as before.
+  const morningFrom = span.from < from ? span.from : from;
+  // A failed coverage count never costs the Behaviour Trials their days: it answers null and is logged.
+  const setCounts = repo.countRatedSetAndFeltDays(userId, span.from, span.to, tz).then(
+    (sets) => sets,
     (error: unknown) => {
       logError("[behaviour-days] coverage counts", error);
       return null;
     },
   );
-  const [checkins, mornings, derived, dosesTaken, coverage] = await Promise.all([
+  const [checkins, mornings, derived, dosesTaken, sets] = await Promise.all([
     repo.listDayCheckins(userId, from, today, "evening"),
-    repo.listDayCheckins(userId, from, today, "morning"),
+    repo.listDayCheckins(userId, morningFrom, today, "morning"),
     repo.getOuraDailyDerived(userId, from, today),
     repo.listSupplementDaysTakenInRange(userId, from, today),
-    coverageRead,
+    setCounts,
   ]);
+  const coverage: InputCoverageCounts | null = sets && {
+    ...span,
+    morningCheckinDays: new Set(mornings.filter((c) => c.logDate >= span.from && c.logDate <= span.to).map((c) => c.logDate)).size,
+    ratedSetDays: sets.ratedSetDays,
+    feltDays: sets.feltDays,
+  };
 
   const checkinByDate = new Map(checkins.map((c) => [c.logDate, c]));
   const morningByDate = new Map(mornings.map((c) => [c.logDate, c]));
