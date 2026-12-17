@@ -5,7 +5,7 @@ import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-wear-steps-stubs.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
-import { kindText, sourceName, whoEmpty, whoView } from '../src/features/trials/data/who-recorded.ts';
+import { appName, kindText, sourceName, whoEmpty, whoView } from '../src/features/trials/data/who-recorded.ts';
 
 // #4871 item 2: Who recorded what. Made-up sources and dates; the clock is held at local midday of the fixture day (#4855).
 const stubs = here('./trials-wear-steps-stubs.ts');
@@ -58,7 +58,20 @@ test('an unknown source: a blank or "unknown" stamp is not named, and is counted
   const sleep = kind(whoView(rows, [], TODAY), 'Sleep');
   assert.equal(kindText(sleep), '5 nights from Health Connect, 3 nights from a source that isn’t named');
   assert.equal(sourceName('unknown'), null);
-  assert.equal(sourceName('band_two'), 'Band two', 'a stamp the app has no word for is shown as written');
+  assert.equal(sourceName('band_two'), 'a source that isn’t named', 'a stamp the app has no word for is never shown as written');
+  assert.equal(sourceName('oura_ble'), 'your ring');
+  assert.equal(sourceName('oura_cloud'), 'your ring');
+  assert.equal(sourceName('someone@example.com'), 'a source that isn’t named');
+  assert.equal(sourceName('strava_user_1234'), 'a source that isn’t named');
+  assert.equal(appName('Samsung Health'), 'Samsung Health', 'an app name the device reports is shown');
+  assert.equal(appName('someone@example.com'), 'a source that isn’t named');
+  assert.equal(appName('com.example.watch'), 'a source that isn’t named');
+  assert.equal(appName('device 123456'), 'a source that isn’t named');
+  // A night's label is a display name; one that is really an id or an address is never shown.
+  const view = whoView([{ date: day(1), sourceLabel: 'oura_ble' }, { date: day(2), sourceLabel: 'someone@example.com' }, { date: day(3), sourceLabel: 'Health Connect' }], [{ date: day(1), source: 'oura_cloud' }], TODAY);
+  const sleepLine = kindText(view.rows[0]);
+  assert.doesNotMatch(sleepLine, /oura|@|_/i);
+  assert.match(kindText(view.rows[1]), /your ring/);
   assert.equal(sourceName('manual'), 'typed by you');
 });
 

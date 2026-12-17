@@ -1,5 +1,4 @@
 import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { activityHistorySpec, sleepSpec } from '../../health/data/models';
 
@@ -41,24 +40,40 @@ export type KindRow = {
   counts: SourceCount[];
 };
 
-/** The plain label of a stamp the app writes; any other word is shown as written, spaced and capitalised. */
+/**
+ * The plain word for each source stamp the app writes (`HEALTH_SOURCES` in `@trainingai/shared/health/source-rank`).
+ * A stamp is an id, never shown as written: one outside this list reads as "a source that isn't named", so no raw id,
+ * account name or address can reach the screen (#4872 review).
+ */
 const KNOWN: Record<string, string> = {
   manual: TYPED,
   scale_ble: 'your scale',
   health_connect: 'Health Connect',
   health_connect_native: 'Health Connect',
   apple_health: 'Apple Health',
+  oura_cloud: 'your ring',
+  oura_ble: 'your ring',
 };
 const BLANK = new Set(['', 'unknown', 'null', 'undefined']);
 
-/** The label a source stamp reads as, or null for a stamp that names nothing. */
+/** The label a source stamp reads as: its plain word, "a source that isn't named" for any other stamp, or null for none. */
 export function sourceName(raw: string | null | undefined): string | null {
   const text = typeof raw === 'string' ? raw.trim() : '';
   if (BLANK.has(text.toLowerCase())) return null;
+  return KNOWN[text.toLowerCase()] ?? NOT_NAMED;
+}
+
+/**
+ * An app's own name as the device reports it ("Samsung Health"), shown as written; anything that looks like an id or an
+ * address rather than an app name reads as "a source that isn't named".
+ */
+export function appName(raw: string | null | undefined): string | null {
+  const text = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
+  if (BLANK.has(text.toLowerCase())) return null;
   const known = KNOWN[text.toLowerCase()];
   if (known) return known;
-  const spaced = text.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-  return capitalize(spaced);
+  const looksLikeId = /[@/\\:]|\d{4,}|^[\w.-]*[_.][\w.-]*$/.test(text) || text.length > 40;
+  return looksLikeId ? NOT_NAMED : text;
 }
 
 export const whoWindow = (today: string) => ({ from: shiftDateStr(today, -(WHO_DAYS - 1)), to: today });
@@ -83,9 +98,9 @@ function tally(labels: readonly (string | null)[], kind: string, noun: [string, 
 
 function nightLabel(night: Night): string | null {
   if (night.manualEntry === true) return TYPED;
-  const labelled = sourceName(night.sourceLabel);
+  const labelled = appName(night.sourceLabel);
   if (labelled) return labelled;
-  const names = [...new Set((night.sources ?? []).map((s) => sourceName(s.name)).filter((n): n is string => n !== null))];
+  const names = [...new Set((night.sources ?? []).map((s) => appName(s.name)).filter((n): n is string => n !== null))];
   return names.length > 0 ? names.join(' and ') : null;
 }
 
