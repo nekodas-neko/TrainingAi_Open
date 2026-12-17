@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { rateLimit } from "@/lib/rate-limit";
+import { singleValuedQuery } from "@/lib/api/query-params";
 import { logError } from "@/lib/observability/log-error";
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from "@trainingai/shared/date-utils";
 import { toCurrentReadinessScale } from "@trainingai/shared/health/readiness-scale";
@@ -71,8 +72,10 @@ async function read(request: Request) {
   if (!rateLimit(`${userId}:behaviour-days`, 20, 60_000)) {
     return fail("Too many requests", 429);
   }
-  const parsed = Query.safeParse(Object.fromEntries(new URL(request.url).searchParams));
-  if (!parsed.success) return fail("Invalid days", 400);
+  // A repeated key is refused, as the Trials routes do (#4891): `?days=7&days=30` is not read as 30.
+  const params = singleValuedQuery(request);
+  const parsed = params && Query.safeParse(params);
+  if (!parsed?.success) return fail("Invalid days", 400);
 
   const tz = session.user?.timezone ?? DEFAULT_TZ;
   const today = todayInTz(tz);
