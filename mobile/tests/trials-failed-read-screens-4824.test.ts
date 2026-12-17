@@ -32,14 +32,14 @@ const dom = await loadDom([
   {
     from: src('screens/FriendsMilestonesTrialScreen.tsx'),
     to: stubs,
-    specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
+    specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/SaveFailedNote'],
   },
   { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
   {
     from: src('components/WeeklyReminderCard.tsx'),
     to: stubs,
-    specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider'],
+    specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider', './SaveFailedNote'],
   },
 ]);
 const { SelfExperimentTrialScreen } = await import('../src/features/trials/screens/SelfExperimentTrialScreen.tsx');

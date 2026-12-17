@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { PROTEIN_THRESHOLD_KEY, readThreshold, saveThreshold } from './protein-meals';
@@ -22,6 +22,10 @@ export function useProteinThreshold() {
   const [readFailed, setReadFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refused, setRefused] = useState(false);
+  // The last save did not reach this phone; the screen says so (#4874).
+  const [saveFailed, setSaveFailed] = useState(false);
+  // A save that fails after a newer one began is ignored: only the latest save speaks for the note.
+  const saveSeq = useRef(0);
   const [damaged, setDamaged] = useState(false);
   useEffect(() => {
     let live = true;
@@ -52,7 +56,11 @@ export function useProteinThreshold() {
       }
       setRefused(false);
       setRead({ key: accountKey, grams });
-      void saveThreshold(scoped, grams).catch(() => undefined);
+      setSaveFailed(false);
+      const mine = ++saveSeq.current;
+      void saveThreshold(scoped, grams).catch(() => {
+        if (saveSeq.current === mine) setSaveFailed(true);
+      });
     },
     [scoped, accountKey, read],
   );
@@ -62,5 +70,5 @@ export function useProteinThreshold() {
   const startOver = useCallback(() => {
     if (scoped) void startAgain(scoped, PROTEIN_THRESHOLD_KEY).then(retry, () => undefined);
   }, [scoped, retry]);
-  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, grams: current?.grams ?? null, set };
+  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, saveFailed, grams: current?.grams ?? null, set };
 }

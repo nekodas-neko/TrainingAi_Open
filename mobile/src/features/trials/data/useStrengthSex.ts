@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { startAgain } from './damaged';
 import { loadStored } from './stored-read';
 import type { StandardsSex } from '@trainingai/shared/health/strength-standards';
@@ -45,6 +45,10 @@ export function useStrengthSex() {
     };
   }, [scoped, accountKey, attempt]);
   const [refused, setRefused] = useState(false);
+  // The last save of the answer (or of clearing it) did not reach this phone; the screen says so (#4874).
+  const [saveFailed, setSaveFailed] = useState(false);
+  // A save that fails after a newer one began is ignored: only the latest save speaks for the note.
+  const saveSeq = useRef(0);
   // Nothing is written until the answer has been read (or this run already saw it): an unread key may hold one.
   const answerKnown = !!scoped && ((!!read && read.key === accountKey) || heldSexAnswer(accountKey) !== undefined);
   const answer = useCallback(
@@ -57,7 +61,11 @@ export function useStrengthSex() {
       setRefused(false);
       holdSexAnswer(accountKey, sex);
       setRead({ key: accountKey, sex });
-      void saveSexAnswer(scoped, sex).catch(() => undefined);
+      setSaveFailed(false);
+      const mine = ++saveSeq.current;
+      void saveSexAnswer(scoped, sex).catch(() => {
+        if (saveSeq.current === mine) setSaveFailed(true);
+      });
     },
     [scoped, accountKey, answerKnown],
   );
@@ -71,7 +79,11 @@ export function useStrengthSex() {
     setRefused(false);
     holdSexAnswer(accountKey, null);
     setRead({ key: accountKey, sex: null });
-    void clearSexAnswer(scoped).catch(() => undefined);
+    setSaveFailed(false);
+    const mine = ++saveSeq.current;
+    void clearSexAnswer(scoped).catch(() => {
+      if (saveSeq.current === mine) setSaveFailed(true);
+    });
   }, [scoped, accountKey, answerKnown]);
   const held = heldSexAnswer(accountKey);
   const current = read && read.key === accountKey ? read : held !== undefined ? { key: accountKey, sex: held } : null;
@@ -80,5 +92,5 @@ export function useStrengthSex() {
   const startOver = useCallback(() => {
     if (scoped) void startAgain(scoped, STRENGTH_SEX_KEY).then(retry, () => undefined);
   }, [scoped, retry]);
-  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, sex: current?.sex ?? null, answer, clear };
+  return { loaded: !!current, failed, retry, startAgain: failed && damaged ? startOver : undefined, refused, saveFailed, sex: current?.sex ?? null, answer, clear };
 }

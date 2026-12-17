@@ -34,6 +34,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
 import { InlineRetry } from '../components/InlineRetry';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
 
 /**
@@ -207,6 +208,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
               )}
             </>
           )}
+          {shown !== 'off' && threshold.saveFailed ? <SaveFailedNote /> : null}
         </Stack>
       </TabPanel>
     </PageLayout>
