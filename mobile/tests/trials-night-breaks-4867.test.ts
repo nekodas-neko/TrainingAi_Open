@@ -178,3 +178,14 @@ test('When the night breaks is in the hub with a sentence in the hub’s style, 
   assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
   assert.deepEqual(TRIAL_VIEWS['night-breaks'](), []);
 });
+
+test('#4874: the hub sentence and the screen caption say awake periods during the night, never "awake minutes"', async () => {
+  const sentence = trialById('night-breaks')!.sentence;
+  assert.match(sentence, /awake periods during the night/);
+  assert.doesNotMatch(sentence, /awake minutes/i);
+  assert.ok(sentence.length >= 60 && sentence.length <= 100 && sentence.endsWith('.'), String(sentence.length));
+  control.reads[SLEEP] = { data: full() };
+  await render();
+  assert.match(text(), /Minutes in awake periods during the night/);
+  assert.doesNotMatch(text(), /awake minutes/i);
+});
