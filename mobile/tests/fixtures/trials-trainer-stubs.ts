@@ -1,0 +1,67 @@
+// #4876: plain-DOM stand-ins for the UI kit and the Trial providers, so the trainer Trials render under react-dom with their stored-value
+// hooks over a phone whose storage the test controls (trials-stored-stubs.ts), reads a test sets per route, and a resources object whose
+// writes the test answers.
+import { createElement as h, type ReactNode } from 'react';
+
+type Props = Record<string, any>;
+export * from './trials-stored-stubs.ts';
+
+export type Read = { data?: unknown; error?: string | null; loading?: boolean };
+export const reads = new Map<string, Read>();
+export const refreshed: string[] = [];
+export const userId = { current: 'user-1' };
+export const gateNow = { current: 'on' as 'on' | 'off' };
+export const gateQuiet = { current: 'on' as 'on' | 'off' };
+/** What a write to the server answers: a test sets it per call. Each call is logged in `writes`. */
+export const writes: { path: string; body: unknown }[] = [];
+export const answer = { current: (_path: string, _body: unknown): Promise<unknown> => Promise.resolve({ ok: true, assignmentId: 'a-1' }) };
+export const recorded: { traineeId: string | null; programId: string }[] = [];
+
+export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole === 'alert' ? 'alert' : undefined }, children);
+export const Card = ({ children }: Props) => h('section', null, children);
+export const Stack = ({ children, accessible, accessibilityLabel }: Props) => h('div', accessible ? { 'aria-label': accessibilityLabel, 'data-stop': 'true' } : null, children);
+export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
+export const TabPanel = ({ children }: Props) => h('div', null, children);
+export const AppButton = ({ title, onPress, disabled, accessibilityLabel }: Props) => h('button', { disabled, 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, title);
+export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
+export const StatusIndicator = () => null;
+export const Avatar = () => null;
+export const Sheet = ({ visible, children }: Props) => (visible ? h('div', null, children) : null);
+export const ConfirmationCard = ({ message, confirmLabel, cancelLabel, onConfirm, onCancel }: Props) =>
+  h('div', { 'data-ui': 'Confirm' }, h('p', null, message), h('button', { onClick: () => onConfirm() }, confirmLabel), h('button', { onClick: () => onCancel() }, cancelLabel));
+export const StateCard = ({ title, message, action, onAction }: Props): ReactNode =>
+  h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
+export const TextField = ({ label, value, onChangeText }: Props) => h('input', { 'aria-label': label, value, onChange: (e: any) => onChangeText?.(e.target.value) });
+export const DateField = ({ label, value, onChange }: Props) => h('input', { 'aria-label': label, 'data-date': 'true', value, onChange: (e: any) => onChange?.(e.target.value) });
+export const SwitchRow = ({ label, value, disabled, onValueChange }: Props) =>
+  h('button', { 'aria-pressed': value, disabled, onClick: () => onValueChange?.(!value) }, label);
+export const InlineRetry = ({ message, onRetry, label = 'Retry' }: Props) => h('div', { role: 'alert' }, h('p', null, message), h('button', { onClick: () => onRetry() }, label));
+export const SaveFailedNote = () => h('p', { role: 'alert' }, 'SAVE FAILED');
+export const TrialOff = () => h('p', null, 'off');
+export const useTheme = () => ({ theme: { spacing: { md: 12, lg: 16, xs: 4 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
+export const useWorkoutContext = () => ({ timezone: 'Australia/Sydney' });
+export const useTrialGate = () => gateNow.current;
+export const useTrialGateQuiet = () => gateQuiet.current;
+export const useSentRecorder = () => (row: { traineeId: string | null }, _body: unknown, programId: string) => void recorded.push({ traineeId: row.traineeId, programId });
+
+const resourcesFor = () => ({
+  connection: { userId: userId.current },
+  write: (_method: string, path: string, body: unknown) => {
+    writes.push({ path, body });
+    return answer.current(path, body);
+  },
+  invalidate: () => undefined,
+  load: () => Promise.resolve(undefined),
+});
+export function useTrialResource(spec: { path: string }) {
+  const read = reads.get(spec.path) ?? {};
+  return {
+    data: read.data ?? null,
+    error: read.error ?? null,
+    loading: read.loading ?? false,
+    notFound: false,
+    refreshing: false,
+    refresh: () => void refreshed.push(spec.path),
+    resources: resourcesFor(),
+  };
+}

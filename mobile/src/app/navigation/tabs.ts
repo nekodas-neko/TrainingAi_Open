@@ -108,6 +108,7 @@ export type MoreDetail =
   | 'more-trial-before-you-send'
   | 'more-trial-trainee-pipeline'
   | 'more-trial-who-sees-what'
+  | 'more-trial-trainee-notes'
   | 'more-trial-zone-anchors'
   | 'more-trial-zones-by-day'
   | 'more-trial-other-cardio'
