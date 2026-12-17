@@ -186,6 +186,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'trainee-pipeline': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The friends list is the app's own, and the meal-sharing setting is never saved on the phone (its spec keeps no copy).
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
+  // Reads the heart-rate profile, the app's own view (the zone cards and workouts read it too), so there is no saved copy of its own to forget.
+  'zone-anchors': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

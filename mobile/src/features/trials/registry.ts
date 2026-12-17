@@ -461,6 +461,12 @@ export const TRIALS = [
     sentence: 'Counts of who sees your figures: friends, your saved meals, your trainers and the people you train.',
     screen: 'more-trial-who-sees-what',
   },
+  {
+    id: 'zone-anchors',
+    name: 'Zone anchors, explained',
+    sentence: 'Where the max and resting heart rate behind your zones came from, and readings set aside.',
+    screen: 'more-trial-zone-anchors',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
