@@ -74,7 +74,7 @@ export function NightBreaksTrialScreen({ onBack }: { onBack: () => void }) {
               <Card>
                 <AppText variant="heading">By hour after falling asleep</AppText>
                 <AppText variant="caption" tone="muted">
-                  Awake minutes a night, over the {view.staged.length} nights with a stage sequence. The time before falling asleep and after the last sleep is left out, and so is a night with only part of the sleep recorded.
+                  Minutes in awake periods during the night, a night on average, over the {view.staged.length} nights with a stage sequence. The time before falling asleep and after the last sleep is left out, and so is a night with only part of the sleep recorded.
                 </AppText>
                 {view.hours.map((hour) => (
                   <BreakHourRow key={hour.hour} hour={hour} most={most} />

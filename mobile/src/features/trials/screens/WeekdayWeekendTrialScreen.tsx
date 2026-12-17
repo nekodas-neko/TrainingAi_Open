@@ -6,7 +6,7 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { MIN_DAYS, WEEK_NIGHTS_QUERY, metricLabel, sideText, weekCountedDaysSpec, weekdayWeekend } from '../data/weekday-weekend';
+import { MIN_DAYS, WEEK_NIGHTS_QUERY, ZERO_STEPS_RULE, metricLabel, sideText, weekCountedDaysSpec, weekdayWeekend } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
 import { TrialOff } from '../components/TrialOff';
 
@@ -87,7 +87,7 @@ export function WeekdayWeekendTrialScreen({ onBack }: { onBack: () => void }) {
                 </Card>
               ))}
               <AppText variant="caption" tone="muted">
-                {`A group needs at least ${MIN_DAYS} days before its average shows. Calories and protein use only days marked complete. A night counts on the day you woke, with naps and nights marked partial left out. Today is left out. A comparison, not a score. Nothing in the app reads it.`}
+                {`A group needs at least ${MIN_DAYS} days before its average shows. Calories and protein use only days marked complete. A night counts on the day you woke, with naps and nights marked partial left out. Today is left out. ${ZERO_STEPS_RULE} A comparison, not a score. Nothing in the app reads it.`}
               </AppText>
             </>
           )}

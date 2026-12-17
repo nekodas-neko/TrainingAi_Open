@@ -4,6 +4,7 @@ import { activityStepsForDayCount, dayStepCount } from '@trainingai/shared/healt
 import { plural } from '@trainingai/shared/format/plural';
 import { activityHistorySpec } from '../../health/data/models';
 import { yearRowsSpec } from './year-rows';
+import { recordedSteps } from './weekday-weekend';
 
 /**
  * Where your steps came from (#4861): for each of the last 4 weeks of whole days, the day's step count beside the part
@@ -17,6 +18,7 @@ import { yearRowsSpec } from './year-rows';
  */
 export const STEPS_WEEKS = 4;
 export const STEPS_DAYS = STEPS_WEEKS * 7;
+
 
 /** The year of body rows, the read Streaks and the other body Trials share. */
 export const stepRowsSpec = yearRowsSpec;
@@ -44,7 +46,6 @@ export type StepsView = {
 };
 
 const dateOf = (raw: string) => raw.replace(/\//g, '-');
-const count = (value: number | null | undefined) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 export function stepsWindow(today: string) {
   return { from: shiftDateStr(today, -STEPS_DAYS), to: shiftDateStr(today, -1) };
@@ -54,7 +55,7 @@ export function stepsWindow(today: string) {
 export function stepsView(rows: readonly StepRow[], logs: readonly StepLog[], today: string): StepsView {
   const { from, to } = stepsWindow(today);
   const device = new Map<string, number | null>();
-  for (const row of rows) device.set(dateOf(row.date), count(row.steps));
+  for (const row of rows) device.set(dateOf(row.date), recordedSteps(row.steps));
   const logsByDate = new Map<string, StepLog[]>();
   for (const log of logs) logsByDate.set(dateOf(log.date), [...(logsByDate.get(dateOf(log.date)) ?? []), log]);
   const days: StepDay[] = [];

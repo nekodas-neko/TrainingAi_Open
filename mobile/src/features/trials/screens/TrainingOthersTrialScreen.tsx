@@ -4,6 +4,7 @@ import { Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { trialView } from '../data/trial-state';
+import { useSentRecorder } from '../data/useSentRecorder';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { programSpec } from '../../workouts/data/models';
@@ -33,6 +34,7 @@ export function TrainingOthersTrialScreen({
   const relationships = useTrialResource(relationshipsSpec, gate);
   const programs = useTrialResource(programSpec, gate);
   const received = useTrialResource(assignedToMeSpec, gate);
+  const recordSent = useSentRecorder();
   const [building, setBuilding] = useState<TrainerRelationshipRow | null>(null);
   const resources = relationships.resources;
   const actions = useMemo(() => (resources ? new TrainerActions(resources) : null), [resources]);
@@ -95,6 +97,7 @@ export function TrainingOthersTrialScreen({
               onRetry={programs.refresh}
               userId={userId}
               actions={actions}
+              onSent={recordSent}
               onClose={() => setBuilding(null)}
             />
           ) : (

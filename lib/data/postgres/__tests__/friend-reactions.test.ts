@@ -368,6 +368,10 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
     it('since is a cursor: only reactions after it, and a bad one is 400', async () => {
       as(ADA)
       await react('pr', ids.benPr)
+      // `asOf` is the read's clock cut to milliseconds, and `created_at` keeps microseconds, so a
+      // reaction made in the same millisecond as the read is shown again (the safe side: a repeat,
+      // never a miss). Put this one a second back so a fast runner cannot land both in one millisecond.
+      await pool.query(`UPDATE friend_reactions SET created_at = created_at - interval '1 second' WHERE event_id = $1`, [ids.benPr])
       as(BEN)
       const first = await (await list()).json()
       expect(first.reactions).toHaveLength(1)

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-wear-steps-stubs.ts';
 import { dayText, stepsView, summaryLine } from '../src/features/trials/data/steps-sources.ts';
+import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../src/features/trials/data/weekday-weekend.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
@@ -106,4 +107,15 @@ test('Where your steps came from is in the hub with a sentence in the hub’s st
   assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'), String(trial.sentence.length));
   assert.equal(TRIAL_VIEWS['steps-sources']().length, 1);
   assert.equal(TRIAL_VIEWS['steps-sources']()[0].path, '/api/body-metadata');
+});
+
+test('#4874: a stored zero is a recorded day of 0, a day with no row is not, and the note says so', async () => {
+  const view = stepsView([{ date: '2026-12-16', steps: 0 }], [], TODAY);
+  assert.equal(view.days.find((d) => d.date === '2026-12-16')!.total, 0);
+  assert.equal(view.days.find((d) => d.date === '2026-12-15')!.total, null);
+  assert.equal(view.withSteps, 1);
+  control.reads[BODY] = { data: { measuredOverview: [{ date: '2026-12-16', steps: 0 }] } };
+  control.reads[LOGS] = { data: { activityLogs: [] } };
+  await render();
+  assert.ok(text().includes(ZERO_STEPS_RULE_WITH_TREADMILL), text());
 });

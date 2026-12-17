@@ -20,8 +20,8 @@ export const Stack = ({ children, accessible, accessibilityLabel }: Props) =>
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
-export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
-export const StatusIndicator = () => null;
+export const PageLayout = ({ children, title, actions }: Props) => h('main', { 'data-title': title }, actions, children);
+export const StatusIndicator = ({ label }: { label?: string }) => h('span', { 'data-status': label });
 export const StateCard = ({ title, message, action, onAction }: Props): ReactNode =>
   h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const TrialOff = () => h('p', null, 'off');
