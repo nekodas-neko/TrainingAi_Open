@@ -44,15 +44,20 @@ export const useTrialGate = () => gateNow.current;
 export const useTrialGateQuiet = () => gateQuiet.current;
 export const useSentRecorder = () => (row: { traineeId: string | null }, _body: unknown, programId: string) => void recorded.push({ traineeId: row.traineeId, programId });
 
-const resourcesFor = () => ({
-  connection: { userId: userId.current },
+// One object for every read, so a screen that builds a TrainerActions from it keeps it between renders.
+const sharedResources = {
+  connection: {
+    get userId() {
+      return userId.current;
+    },
+  },
   write: (_method: string, path: string, body: unknown) => {
     writes.push({ path, body });
     return answer.current(path, body);
   },
   invalidate: () => undefined,
   load: () => Promise.resolve(undefined),
-});
+};
 export function useTrialResource(spec: { path: string }) {
   const read = reads.get(spec.path) ?? {};
   return {
@@ -62,7 +67,7 @@ export function useTrialResource(spec: { path: string }) {
     notFound: false,
     refreshing: false,
     refresh: () => void refreshed.push(spec.path),
-    resources: resourcesFor(),
+    resources: sharedResources,
   };
 }
 export const Notice = ({ title, message }: Props) => h('p', { role: 'alert' }, `${title}: ${message}`);

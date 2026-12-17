@@ -528,6 +528,12 @@ export const TRIALS = [
     screen: 'more-trial-trainee-notes',
   },
   {
+    id: 'send-to-several',
+    name: 'Send one program to several',
+    sentence: 'Trainers: tick the people you train and send one of your programs to each, one at a time.',
+    screen: 'more-trial-send-to-several',
+  },
+  {
     id: 'what-i-sent',
     name: 'What I sent, and what changed',
     sentence: 'For each person you train, the programs you sent and what you changed in your version since.',

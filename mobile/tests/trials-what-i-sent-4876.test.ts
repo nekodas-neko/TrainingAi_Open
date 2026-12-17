@@ -300,7 +300,7 @@ test('(b) a send that succeeded is recorded once, with the trainer’s own progr
 
 test('(b) a refused send and a send with no answer are not recorded', async () => {
   await sendOne(async () => {
-    throw new ApiError(409, 'Conflict', { serverMessage: 'A program with that name already exists' } as never);
+    throw new ApiError(409, undefined, undefined, undefined, true, 'A program with that name already exists');
   });
   await sendOne(async () => {
     throw new TypeError('network down');

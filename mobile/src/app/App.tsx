@@ -76,6 +76,7 @@ import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTr
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSendTrialScreen';
 import { TraineeNotesTrialScreen } from '../features/trials/screens/TraineeNotesTrialScreen';
+import { SendToSeveralTrialScreen } from '../features/trials/screens/SendToSeveralTrialScreen';
 import { WhatISentTrialScreen } from '../features/trials/screens/WhatISentTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
 import { NightBreaksTrialScreen } from '../features/trials/screens/NightBreaksTrialScreen';
@@ -561,6 +562,8 @@ function AppShell() {
         return <BeforeYouSendTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-notes':
         return <TraineeNotesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-send-to-several':
+        return <SendToSeveralTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-what-i-sent':
         return <WhatISentTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-pipeline':
