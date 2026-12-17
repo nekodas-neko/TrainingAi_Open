@@ -192,6 +192,10 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'steps-sources': yearRows,
   // The year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
   'resting-hr-readings': () => [...yearRows(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
+  'step-calendar': yearRows,
+  // The sleep nights are the app's own view (Health and the other sleep Trials read them); there is nothing of this trial's own to forget.
+  'night-breaks': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
