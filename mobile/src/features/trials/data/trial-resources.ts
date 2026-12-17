@@ -196,6 +196,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'step-calendar': yearRows,
   // The sleep nights are the app's own view (Health and the other sleep Trials read them); there is nothing of this trial's own to forget.
   'night-breaks': () => [],
+  // The year of body rows is shared with the body Trials; it goes with the last of them.
+  'water-scale': yearRows,
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
