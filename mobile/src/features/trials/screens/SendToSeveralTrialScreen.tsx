@@ -41,16 +41,17 @@ export function SendToSeveralTrialScreen({ onBack }: { onBack: () => void }) {
   latest.current = trainees;
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [ticked, setTicked] = useState<readonly string[]>([]);
-  const [results, setResults] = useState<{ key: string; byId: Record<string, SendResult> }>({ key: '', byId: {} });
+  // Results per program (and name), kept for the life of the screen: going Back and picking another program never forgets that a send to someone got no answer.
+  const [results, setResults] = useState<Record<string, Record<string, SendResult>>>({});
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
   const mine = ownPrograms(programs.data?.programs, userId, received.data?.assignments.map((a) => a.programId) ?? []);
   const chosen: SavedProgram | null = mine.find((program) => program.id === chosenId) ?? null;
   const ready = chosen ? assignable(chosen) : null;
   const body = ready?.ok ? ready.body : null;
-  // Results belong to this program under this name: another program, or a rename, starts clean.
+  // Results belong to this program under this name: another program, or a rename, has its own.
   const resultKey = body ? `${chosen?.id}\u0000${body.program.name}` : '';
-  const byId = results.key === resultKey ? results.byId : {};
+  const byId = (resultKey && results[resultKey]) || {};
   const shown = trialView({ gate, hasData: !!relationships.data && !!userId, loading: relationships.loading || (!userId && !relationships.error), empty: trainees.length === 0 });
   const pick = trainees.filter((row) => ticked.includes(row.traineeId!) && !locksPerson(byId[row.traineeId!]));
   const tooMany = pick.length > SEND_MAX_PEOPLE;
@@ -72,7 +73,7 @@ export function SendToSeveralTrialScreen({ onBack }: { onBack: () => void }) {
         prior: byId,
         current: (id) => latest.current.find((row) => row.traineeId === id) ?? null,
         onResult: (id, result) => {
-          setResults((now) => ({ key, byId: { ...(now.key === key ? now.byId : {}), [id]: result } }));
+          setResults((now) => ({ ...now, [key]: { ...(now[key] ?? {}), [id]: result } }));
           // A person who has an answer is no longer ticked; one that was refused outright can be ticked again.
           if (result.outcome !== 'refused') setTicked((now) => now.filter((other) => other !== id));
         },

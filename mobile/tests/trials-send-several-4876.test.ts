@@ -29,15 +29,15 @@ const row = (n: number, name: string, over: Record<string, unknown> = {}) =>
     ...over,
   }) as unknown as TrainerRelationshipRow;
 const pid = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-function program(name = 'Strength 4-day'): SavedProgram {
+function program(name = 'Strength 4-day', n = 1): SavedProgram {
   return programSpec.schema.parse({
     programs: [
       {
-        id: pid(1),
+        id: pid(n),
         userId: ME,
         name,
         isActive: false,
-        sessions: [{ id: pid(10), programId: pid(1), name: 'Day A', position: 0, exercises: [{ id: pid(20), sessionId: pid(10), exerciseName: 'Squat', position: 0 }] }],
+        sessions: [{ id: pid(n * 100 + 10), programId: pid(n), name: 'Day A', position: 0, exercises: [{ id: pid(n * 100 + 20), sessionId: pid(n * 100 + 10), exerciseName: 'Squat', position: 0 }] }],
       },
     ],
   }).programs[0]!;
@@ -286,6 +286,40 @@ test('a second tap while the send is running does not send again, and no answer 
   assert.equal(aroha.disabled, true);
   await pressSend();
   assert.equal(writes.length, 2);
+});
+
+test('an unanswered send stays locked for its program after picking another program and coming back', async () => {
+  listOf(row(2, 'Aroha Test'), row(3, 'Sam Test'));
+  programsRead(program('Strength 4-day', 1), program('Shoulders 3-day', 2));
+  let down = true;
+  answer.current = async (path) => (path.includes(T(2)) && down ? Promise.reject(new TypeError('network down')) : ok());
+  await mount();
+  const back = () => dom.click('Back');
+  const press = async (...names: string[]) => {
+    for (const name of names) await dom.click(name);
+    await pressSend();
+    await settle();
+  };
+  // A: Aroha gets no answer, Sam is sent.
+  await dom.click('Choose Strength 4-day');
+  await press('Aroha Test', 'Sam Test');
+  assert.match(text(), /No answer: check before sending again/);
+  assert.equal(writes.length, 2);
+  await back();
+  // B: a different program, so Aroha is offered again and is sent it.
+  down = false;
+  await dom.click('Choose Shoulders 3-day');
+  assert.doesNotMatch(text(), /No answer: check before sending again/);
+  await press('Aroha Test');
+  assert.equal(writes.length, 3);
+  await back();
+  // Back to A: Aroha is still locked as no answer, and a tap sends nothing to them.
+  await dom.click('Choose Strength 4-day');
+  assert.match(text(), /No answer: check before sending again/);
+  const aroha = [...doc().querySelectorAll('button')].find((b) => b.textContent === 'Aroha Test') as HTMLButtonElement;
+  assert.equal(aroha.disabled, true);
+  await pressSend();
+  assert.equal(writes.length, 3, 'nothing was sent to the person whose send had no answer');
 });
 
 test('one person, and nobody', async () => {
