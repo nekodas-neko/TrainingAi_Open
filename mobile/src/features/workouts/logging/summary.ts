@@ -1,9 +1,9 @@
 import { formatKcal, formatVolumeKg } from '@trainingai/shared/format/number';
-import { beatsPersonalRecord, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
+import { beatsPersonalRecord, bestSetOneRm, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates';
 import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
 import { setValues, type WorkoutExercise, type WorkoutRecord } from './workout';
-import { weightUnitOf } from './preferences';
+import { loadLabel, weightUnitOf } from './preferences';
 import { formatSetLoad, isUnloadedSet } from './targets';
 
 /**
@@ -170,9 +170,60 @@ export function personalRecordNames(workout: WorkoutRecord): string[] {
   ];
 }
 
-/** The share line for one record, as the current app writes it (`done-screen.tsx`). */
-export function personalRecordShareText(name: string) {
-  return `🏆 New personal record on ${name}! #TrainingAI`;
+/**
+ * The share line for one record. The text the current app writes, plus (#4878) the figure when the
+ * set that set the record is known: "New personal record on Back squat, 100 kg × 5!". `lift` is a
+ * weight in kg and its reps; it is printed in the unit the person logs that lift in, and never
+ * relative to body weight.
+ */
+export function personalRecordShareText(
+  name: string,
+  lift?: { weightKg: number; reps: number; unit?: 'kg' | 'lb' } | null,
+) {
+  const figure =
+    lift && lift.weightKg > 0 && lift.reps > 0
+      ? `, ${loadLabel(lift.weightKg, lift.unit ?? 'kg')} × ${lift.reps}`
+      : '';
+  return `🏆 New personal record on ${name}${figure}! #TrainingAI`;
+}
+
+/** The recorded set with the best estimate: the one that set this exercise's record, or null. */
+export function personalRecordSet(exercise: WorkoutExercise): { weightKg: number; reps: number } | null {
+  let best: { weightKg: number; reps: number } | null = null;
+  let bestEstimate = 0;
+  for (const set of exercise.sets) {
+    if (set.completedAt === null) continue;
+    let values: { weight: number; reps: number };
+    try {
+      values = setValues(set);
+    } catch {
+      continue;
+    }
+    const candidate = { weightKg: values.weight, reps: values.reps };
+    const estimate = bestSetOneRm([candidate], { exerciseType: exercise.exerciseType });
+    if (estimate > bestEstimate) {
+      bestEstimate = estimate;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/** Each record's share text by exercise name, with the figure, in the person's unit for that lift. */
+export function personalRecordShareTexts(
+  workout: WorkoutRecord,
+  units: Record<string, 'kg' | 'lb'>,
+): Record<string, string> {
+  const texts: Record<string, string> = {};
+  for (const exercise of workout.exercises) {
+    if (exercise.name in texts || !newPersonalRecord(workout, exercise)) continue;
+    const set = personalRecordSet(exercise);
+    texts[exercise.name] = personalRecordShareText(
+      exercise.name,
+      set && { ...set, unit: weightUnitOf(units, exercise.id) },
+    );
+  }
+  return texts;
 }
 
 /** The line the workout's own share adds when it set records, as the current app writes it. */

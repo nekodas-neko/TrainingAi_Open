@@ -22,6 +22,7 @@ import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
 import { GuidedWorkoutScreen } from './GuidedWorkoutScreen';
 import {
   personalRecordNames,
+  personalRecordShareTexts,
   personalRecordsLine,
   workoutResult,
   workoutShareLiftLines,
@@ -231,7 +232,11 @@ export function WorkoutLogScreen({
       )}
       {workout.syncError && <Notice title="Upload pending" message={workout.syncError} />}
       <WorkoutSaveNotice />
-      <PersonalRecords names={records} shareWorkout={shareWorkout} />
+      <PersonalRecords
+        names={records}
+        shareWorkout={shareWorkout}
+        shareTexts={personalRecordShareTexts(workout, journal.data.preferences.units)}
+      />
       <WorkoutXp xp={xp} />
       <View style={{ width: '100%', maxWidth: theme.sizes.summaryWidth }}>
         <Grid>
