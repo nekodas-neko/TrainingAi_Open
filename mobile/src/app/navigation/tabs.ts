@@ -119,4 +119,5 @@ export type MoreDetail =
   | 'more-trial-water-scale'
   | 'more-trial-who-recorded'
   | 'more-trial-sleep-strip'
-  | 'more-trial-feel-score';
+  | 'more-trial-feel-score'
+  | 'more-trial-body-chapters';

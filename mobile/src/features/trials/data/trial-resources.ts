@@ -209,6 +209,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 56 nights are shared with Weekday versus weekend and the other night Trials, so they go with the last of them.
   // The 90 days of check-in answers and scores are shared with the Behaviour trials, so they go with the last of them.
   'feel-against-score': () => [behaviourDaysView()],
+  // The year of body rows is shared with the body Trials; the chapter names and dates are the person's and stay.
+  'body-chapters': yearRows,
   'sleep-strip': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
 };
 

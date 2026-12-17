@@ -20,7 +20,7 @@ export const FLAT_WEIGHT_KG = 0.5;
 /** A waist change smaller than this is not called a change. */
 export const WAIST_DROP_CM = 1;
 
-type Row = { date: string; [field: string]: unknown };
+export type Row = { date: string; [field: string]: unknown };
 type Reading = { date: string; value: number };
 
 export const FIGURES = [
@@ -34,16 +34,16 @@ type FigureKey = (typeof FIGURES)[number]['key'];
 export type Line = { key: FigureKey; label: string; text: string; change: number | null; readings: number };
 export type Window = { weeks: number; title: string; count: string; lines: Line[]; note: string | null; spoken: string };
 
-const valueText = (key: FigureKey, value: number) =>
+export const valueText = (key: FigureKey, value: number) =>
   key === 'weightKg' || key === 'fatFreeMassKg' ? formatKg(value) : key === 'waistCm' ? `${formatFixed(value, 1)} cm` : `${formatFixed(value, 1)}%`;
-const changeText = (key: FigureKey, diff: number) => {
+export const changeText = (key: FigureKey, diff: number) => {
   const text = valueText(key, Math.abs(diff)).replace(/^(.*)%$/, '$1 points');
   const shown = Number.parseFloat(text);
   return `${diff > 0 && shown !== 0 ? '+' : diff < 0 && shown !== 0 ? '−' : ''}${text}`;
 };
 
 /** One figure's readings inside the window: the last reading of each day, oldest first, leaving out an absent or impossible value. */
-function readingsOf(rows: readonly Row[], key: FigureKey, from: string, to: string): Reading[] {
+export function readingsOf(rows: readonly Row[], key: FigureKey, from: string, to: string): Reading[] {
   const byDay = new Map<string, number>();
   for (const row of rows) {
     const date = normalizeDateParamIso(row.date);
