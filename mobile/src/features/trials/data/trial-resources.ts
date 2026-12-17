@@ -212,6 +212,14 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'water-scale': yearRows,
   // The nights and the 30 days of activity logs are the app's own views (Health and the sleep Trials read them); nothing of this trial's own to forget.
   'who-recorded': () => [],
+  // The 56 nights are shared with Weekday versus weekend and the other night Trials, so they go with the last of them.
+  // The 90 days of check-in answers and scores are shared with the Behaviour trials, so they go with the last of them.
+  'feel-against-score': () => [behaviourDaysView()],
+  // The year of body rows is shared with the body Trials; the chapter names and dates are the person's and stay.
+  'body-chapters': yearRows,
+  // The 90 days of check-in answers, the year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
+  'tagged-mornings': () => [...yearRows(), behaviourDaysView(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'sleep-strip': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

@@ -522,6 +522,30 @@ export const TRIALS = [
     screen: 'more-trial-who-recorded',
   },
   {
+    id: 'sleep-strip',
+    name: 'Sleep strip',
+    sentence: 'Each of the last four weeks’ nights as a thin bar on one clock, so drift and weekend shifts show.',
+    screen: 'more-trial-sleep-strip',
+  },
+  {
+    id: 'feel-against-score',
+    name: 'Feel against score',
+    sentence: 'The mornings you tapped how recovered you felt, beside the readiness the app stored that day.',
+    screen: 'more-trial-feel-score',
+  },
+  {
+    id: 'body-chapters',
+    name: 'Body chapters',
+    sentence: 'Name the start of a stretch, like a new block, and see your first and last weigh-in in each.',
+    screen: 'more-trial-body-chapters',
+  },
+  {
+    id: 'tagged-mornings',
+    name: 'Mornings after a tag',
+    sentence: 'Resting heart rate, HRV and sleep on mornings you ticked alcohol or travel, beside the others.',
+    screen: 'more-trial-tagged-mornings',
+  },
+  {
     id: 'trainee-notes',
     name: 'Notes on my trainees',
     sentence: 'Trainers: your own note on each person you train, with a day to come back to it if you like.',
