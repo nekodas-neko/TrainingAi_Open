@@ -1,0 +1,249 @@
+// Rep detection as signal processing (plan section 5.2): peaks and troughs of the smoothed driving
+// signal, found with a hysteresis band, then kept only if they are big enough and slow enough to be
+// a rep. A rep is trough, peak, trough: a rise and a return.
+//
+// The rule that matters most: this never invents a rep. A rise that never returns is reported as an
+// incomplete tail; a rep that crosses a stretch nobody could read is reported as unreadable and
+// given no numbers; anything too small or too fast is dropped and named.
+
+import { median } from '@trainingai/shared/stats'
+import type { DrivingSignal, SignalSample, UnreadStretch } from '@trainingai/shared/workout/rep-check/signal'
+
+/** The smallest rise that counts, as a fraction of the picture's height. The hysteresis band. */
+export const MIN_RANGE_FRAC_OF_HEIGHT = 0.06
+/** The shortest a full rep can take. Anything quicker is jitter or a bounce, not a rep. */
+export const MIN_REP_MS = 600
+/** A clip that ends on a descent counts the last rep only if it came back this far. */
+export const END_RETURN_FRACTION = 0.85
+
+export interface TurningPoint {
+  kind: 'peak' | 'trough'
+  /** Position in `DrivingSignal.samples`. */
+  sampleIndex: number
+  tMs: number
+  value: number
+}
+
+export interface DetectedRep {
+  startTrough: TurningPoint
+  peak: TurningPoint
+  endTrough: TurningPoint
+  /** Rise from the lower of the two troughs to the peak, in pixels. */
+  rangePx: number
+  /** False when a stretch nobody could read lies inside the rep. */
+  readable: boolean
+  /** When the hands leave the bottom: the start of the movement. */
+  startMs: number
+  /** When the hands are back at the bottom: the end of the movement. */
+  endMs: number
+  /** When the hands first reached the bottom before this rep, or null when the clip began there
+   *  and so nothing says how long they had been waiting. */
+  bottomStartMs: number | null
+}
+
+export type SkipReason = 'too_fast'
+
+export interface SkippedCycle {
+  fromMs: number
+  toMs: number
+  reason: SkipReason
+}
+
+export interface DetectionOptions {
+  /** Minimum rise in pixels. Defaults to `MIN_RANGE_FRAC_OF_HEIGHT` of `heightPx`. */
+  minRangePx: number
+  minRepMs?: number
+}
+
+/** The bottom and top bands are this fraction of the clip's typical rep range wide. */
+export const BAND_FRACTION = 0.1
+
+export interface Detection {
+  /** Width in pixels of the bottom and top bands used to time the reps. */
+  bandPx: number
+  reps: DetectedRep[]
+  turning: TurningPoint[]
+  skipped: SkippedCycle[]
+  /** The clip ends part-way through a rep (a rise with no return, or a descent cut short). */
+  incompleteTail: { fromMs: number; toMs: number } | null
+}
+
+function turningPoints(
+  samples: readonly SignalSample[],
+  threshold: number,
+): { turning: TurningPoint[]; dir: 1 | -1 | 0; ext: number } {
+  const turning: TurningPoint[] = []
+  if (samples.length === 0) return { turning, dir: 0, ext: 0 }
+  const tp = (kind: TurningPoint['kind'], i: number): TurningPoint => ({
+    kind,
+    sampleIndex: i,
+    tMs: samples[i].tMs,
+    value: samples[i].value,
+  })
+
+  let dir: 1 | -1 | 0 = 0
+  let ext = 0
+  let lo = 0
+  let hi = 0
+  for (let i = 1; i < samples.length; i++) {
+    const v = samples[i].value
+    if (dir === 0) {
+      if (v < samples[lo].value) lo = i
+      if (v > samples[hi].value) hi = i
+      if (v - samples[lo].value >= threshold) {
+        turning.push(tp('trough', lo))
+        dir = 1
+        ext = i
+      } else if (samples[hi].value - v >= threshold) {
+        turning.push(tp('peak', hi))
+        dir = -1
+        ext = i
+      }
+    } else if (dir === 1) {
+      if (v > samples[ext].value) ext = i
+      else if (samples[ext].value - v >= threshold) {
+        turning.push(tp('peak', ext))
+        dir = -1
+        ext = i
+      }
+    } else {
+      if (v < samples[ext].value) ext = i
+      else if (v - samples[ext].value >= threshold) {
+        turning.push(tp('trough', ext))
+        dir = 1
+        ext = i
+      }
+    }
+  }
+  return { turning, dir, ext }
+}
+
+function overlapsUnread(fromMs: number, toMs: number, unread: readonly UnreadStretch[]): boolean {
+  return unread.some(u => u.fromMs < toMs && u.toMs > fromMs)
+}
+
+export function detectReps(signal: DrivingSignal, options: DetectionOptions): Detection {
+  const { samples, unread } = signal
+  const threshold = options.minRangePx
+  const minRepMs = options.minRepMs ?? MIN_REP_MS
+  const { turning: found, dir, ext } = turningPoints(samples, threshold)
+  const turning = found.slice()
+  let incompleteTail: Detection['incompleteTail'] = null
+
+  // End of the clip. A rise with no return is a partial rep. A descent that has come most of the
+  // way back closes the last rep; one cut short does not.
+  const last = turning[turning.length - 1]
+  if (last && samples.length > 0) {
+    const endMs = samples[samples.length - 1].tMs
+    if (last.kind === 'trough' && dir === 1) {
+      incompleteTail = { fromMs: last.tMs, toMs: endMs }
+    } else if (last.kind === 'peak' && dir === -1) {
+      const prev = turning[turning.length - 2]
+      const rise = prev ? last.value - prev.value : 0
+      const closing: TurningPoint = {
+        kind: 'trough',
+        sampleIndex: ext,
+        tMs: samples[ext].tMs,
+        value: samples[ext].value,
+      }
+      if (prev && prev.kind === 'trough' && last.value - closing.value >= END_RETURN_FRACTION * rise) {
+        turning.push(closing)
+      } else {
+        incompleteTail = { fromMs: (prev ?? last).tMs, toMs: endMs }
+      }
+    }
+  }
+
+  // Candidate reps: a trough, a peak and the next trough.
+  interface Candidate {
+    a: TurningPoint
+    b: TurningPoint
+    c: TurningPoint
+  }
+  const candidates: Candidate[] = []
+  for (let k = 0; k + 2 < turning.length; k++) {
+    const [a, b, c] = [turning[k], turning[k + 1], turning[k + 2]]
+    if (a.kind !== 'trough' || b.kind !== 'peak' || c.kind !== 'trough') continue
+    candidates.push({ a, b, c })
+    k += 1 // the end trough starts the next rep, and is looked at again on the next pass
+  }
+
+  const ranges = candidates.map(({ a, b, c }) => b.value - Math.max(a.value, c.value))
+  const typical = median(ranges)
+  const smallest = ranges.length > 0 ? Math.min(...ranges) : 0
+  const bandPx = typical == null ? 0 : Math.min(BAND_FRACTION * typical, 0.25 * smallest)
+
+  const reps: DetectedRep[] = []
+  const skipped: SkippedCycle[] = []
+  for (const { a, b, c } of candidates) {
+    const startMs = leaveBottom(samples, a, b, bandPx)
+    const endMs = reachBottom(samples, b, c, bandPx)
+    if (endMs - startMs < minRepMs) {
+      skipped.push({ fromMs: a.tMs, toMs: c.tMs, reason: 'too_fast' })
+      continue
+    }
+    reps.push({
+      startTrough: a,
+      peak: b,
+      endTrough: c,
+      rangePx: b.value - Math.max(a.value, c.value),
+      readable: !overlapsUnread(a.tMs, c.tMs, unread),
+      startMs,
+      endMs,
+      bottomStartMs: arriveAtBottom(samples, a, bandPx),
+    })
+  }
+
+  return { bandPx, reps, turning, skipped, incompleteTail }
+}
+
+/** Time the signal crosses `level` between two samples, by a straight line. */
+function crossingMs(from: SignalSample, to: SignalSample, level: number): number {
+  const span = to.value - from.value
+  if (span === 0) return to.tMs
+  const u = (level - from.value) / span
+  return from.tMs + (to.tMs - from.tMs) * Math.min(1, Math.max(0, u))
+}
+
+/** First time after the start trough that the signal is above the bottom band. */
+function leaveBottom(
+  samples: readonly SignalSample[],
+  trough: TurningPoint,
+  peak: TurningPoint,
+  band: number,
+): number {
+  const level = trough.value + band
+  for (let i = trough.sampleIndex + 1; i <= peak.sampleIndex; i++) {
+    if (samples[i].value > level) return crossingMs(samples[i - 1], samples[i], level)
+  }
+  return peak.tMs
+}
+
+/** First time after the peak that the signal is back inside the bottom band of the end trough. */
+function reachBottom(
+  samples: readonly SignalSample[],
+  peak: TurningPoint,
+  trough: TurningPoint,
+  band: number,
+): number {
+  const level = trough.value + band
+  for (let i = trough.sampleIndex; i > peak.sampleIndex; i--) {
+    if (samples[i].value > level) return crossingMs(samples[i + 1], samples[i], level)
+  }
+  return trough.tMs
+}
+
+/** When the signal last came down into the bottom band before this trough, or null when it was
+ *  already there at the start of its readable stretch. */
+function arriveAtBottom(
+  samples: readonly SignalSample[],
+  trough: TurningPoint,
+  band: number,
+): number | null {
+  const level = trough.value + band
+  const segment = samples[trough.sampleIndex].segment
+  for (let i = trough.sampleIndex - 1; i >= 0 && samples[i].segment === segment; i--) {
+    if (samples[i].value > level) return crossingMs(samples[i], samples[i + 1], level)
+  }
+  return null
+}
