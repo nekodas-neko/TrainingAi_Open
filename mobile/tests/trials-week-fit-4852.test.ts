@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { beforeEach, after, test } from 'node:test';
+import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-week-fit-stubs.ts';
 import { fitRows, fitWindow, scheduledWeekdays, trainedWeekdays } from '../src/features/trials/data/week-fit.ts';
@@ -65,7 +65,15 @@ const FULL = done(
   '2026-11-15', '2026-12-14', '2026-12-17',
 );
 
-beforeEach(() => reset());
+beforeEach(() => {
+  // The screen counts weeks from the real clock (todayInTz). Hold it at local midday of TODAY in Brisbane, so the
+  // window does not move with the day the suite runs (#4855).
+  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 2, 0, 0) });
+  reset();
+});
+afterEach(() => {
+  mock.timers.reset();
+});
 after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
