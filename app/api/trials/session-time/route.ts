@@ -6,6 +6,7 @@ import { DEFAULT_TZ, shiftDateStr, todayInTz, dateStrMidnightInTz } from '@train
 import { sessionTimeRollup } from '@trainingai/shared/workout/session-time-rollup'
 import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
+import { singleValuedQuery } from '@/lib/api/query-params'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 /** The window the latest sessions are taken from. A person who has not lifted in a year has no recent sessions to show. */
@@ -32,8 +33,9 @@ export async function GET(req: Request) {
     if (!rateLimit(`trials-session-time:${userId}`, 20, 60 * 1000)) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
     }
-    const parsed = query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid sessions' }, { status: 400, headers: NO_STORE })
+    const params = singleValuedQuery(req)
+    const parsed = params && query.safeParse(params)
+    if (!parsed?.success) return NextResponse.json({ error: 'Invalid sessions' }, { status: 400, headers: NO_STORE })
     const { sessions } = parsed.data
     const tz = session?.user?.timezone ?? DEFAULT_TZ
     const from = dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -WINDOW_DAYS), tz)

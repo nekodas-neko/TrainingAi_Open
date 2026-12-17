@@ -5,6 +5,7 @@ import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
+import { singleValuedQuery } from '@/lib/api/query-params'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const MAX_DAYS = 60
@@ -31,8 +32,9 @@ export async function GET(req: Request) {
     if (!rateLimit(`trials-eating-window:${userId}`, 20, 60 * 1000)) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
     }
-    const parsed = query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid days' }, { status: 400, headers: NO_STORE })
+    const params = singleValuedQuery(req)
+    const parsed = params && query.safeParse(params)
+    if (!parsed?.success) return NextResponse.json({ error: 'Invalid days' }, { status: 400, headers: NO_STORE })
     const { days } = parsed.data
     const tz = session?.user?.timezone ?? DEFAULT_TZ
     const today = todayInTz(tz)
