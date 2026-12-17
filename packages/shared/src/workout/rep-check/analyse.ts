@@ -118,7 +118,7 @@ export function analyseRepClip(track: LandmarkTrack, options: RepCheckOptions): 
       durationMs: rep.endMs - rep.startMs,
       driftPx: paths.driftPx,
     }
-    return { rep, paths, measure, speeds: upSpeeds(signal.samples, rep.startMs, rep.peak.tMs, rep.peak.value - rep.startTrough.value) }
+    return { rep, paths, measure, speeds: upSpeeds(signal.samples, rep.startMs, rep.peak.tMs, rep.peak.value - (rep.startTrough.value + detection.bandPx)) }
   })
   const relative = scoreAgainstBest(measured.map(m => m?.measure ?? null))
   const bestSpeeds = relative.bestIndex == null ? null : measured[relative.bestIndex]?.speeds ?? null

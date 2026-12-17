@@ -17,7 +17,7 @@ export const MIN_REP_MS = 600
 export const END_RETURN_FRACTION = 0.85
 /** A clip's first sample is a real bottom only if the hands are still this long, within this share
  *  of the minimum range. */
-export const START_REST_MS = 250
+export const START_REST_MS = 150
 export const START_REST_FRACTION = 0.25
 
 export interface TurningPoint {
@@ -77,8 +77,8 @@ export interface Detection {
  *  real bottom and not a point caught part-way up. */
 function startsAtRest(samples: readonly SignalSample[], threshold: number): boolean {
   const t0 = samples[0].tMs
-  const probe = samples.find(x => x.tMs - t0 >= START_REST_MS)
-  return probe != null && Math.abs(probe.value - samples[0].value) <= START_REST_FRACTION * threshold
+  const window = samples.filter(x => x.tMs - t0 <= START_REST_MS)
+  return window.length >= 2 && window.every(x => Math.abs(x.value - samples[0].value) <= START_REST_FRACTION * threshold)
 }
 
 function turningPoints(

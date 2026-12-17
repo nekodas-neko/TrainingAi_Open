@@ -185,4 +185,12 @@ describe('rep detection', () => {
     expect(detectReps(signal, { minRangePx: 0 }).reps).toHaveLength(0)
     expect(detectReps(signal, { minRangePx: -5 }).reps).toHaveLength(0)
   })
+
+  it('counts a first rep when the clip is trimmed to just 130 ms of rest before it', () => {
+    const full = cleanTrack(buildTrack({ shape: 'sine', leadMs: 130, tailMs: 600, reps: [
+      { periodMs: 2500, rangeFrac: 0.25 }, { periodMs: 2500, rangeFrac: 0.25 },
+    ] }))
+    const d = detectReps(buildDrivingSignal(full, FRAME), { minRangePx: MIN_RANGE_FRAC_OF_HEIGHT * FRAME.heightPx })
+    expect(d.reps).toHaveLength(2)
+  })
 })
