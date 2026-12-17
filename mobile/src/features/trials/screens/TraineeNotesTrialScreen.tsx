@@ -13,7 +13,7 @@ import {
   NOTE_MAX_CHARS,
   NO_TRAINEES_NOTE,
   TRAINER_NOTES_KEY,
-  acceptedTraineeIds,
+  acceptedRelationshipIds,
   emptyNotes,
   pruneNotes,
   readNotes,
@@ -117,7 +117,7 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
   // A person who is no longer accepted loses their note; only once the list has actually been read.
   useEffect(() => {
     if (!listed || !stored.loaded || gate !== 'on') return;
-    const kept = pruneNotes(notes, acceptedTraineeIds(trainees));
+    const kept = pruneNotes(notes, acceptedRelationshipIds(trainees));
     if (kept !== notes) stored.change(kept);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listed, stored.loaded, gate, relationships.data, notes]);
@@ -188,10 +188,10 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
                   <PersonCard
                     key={row.id}
                     row={row}
-                    saved={notes[row.traineeId!] ?? null}
+                    saved={notes[row.id] ?? null}
                     today={today}
                     timezone={timezone ?? 'UTC'}
-                    onSave={(patch) => stored.change(withPersonNote(notes, row.traineeId!, patch))}
+                    onSave={(patch) => stored.change(withPersonNote(notes, row.id, patch))}
                   />
                 ))
               )}

@@ -90,3 +90,18 @@ export function useWorkoutAction() {
   };
   return { busy, error, message: null, run };
 }
+
+// The relationships view as the host's resources hold it, for the hook that keeps the trainer's stores to the people still accepted.
+const prunedListeners = new Set<() => void>();
+let snapshot: { data: unknown } = { data: null };
+export const setLoadedRelationships = (data: unknown) => {
+  snapshot = { data };
+  prunedListeners.forEach((listener) => listener());
+};
+export const useWorkoutResources = () => ({
+  subscribe: (listener: () => void) => {
+    prunedListeners.add(listener);
+    return () => void prunedListeners.delete(listener);
+  },
+  state: () => snapshot,
+});

@@ -24,7 +24,7 @@ export type SentEntry = {
   /** Exactly what was sent. */
   body: AssignProgramBody;
 };
-/** By the trainee's account id, newest send first. */
+/** By the relationship's id (see the notes), newest send first. */
 export type RecordState = Record<string, SentEntry[]>;
 export const emptyRecord = (): RecordState => ({});
 
@@ -79,9 +79,9 @@ export const readRecord = (storage: ScopedStorage): Promise<RecordState> =>
 export const saveRecord = (storage: ScopedStorage, state: RecordState) => storage.set(SENT_RECORD_KEY, JSON.stringify(state));
 
 /** The record with one more send, newest first and at most 3 per person. The same object when the body is over the limit. */
-export function withSend(state: RecordState, traineeId: string, entry: SentEntry): RecordState {
+export function withSend(state: RecordState, relationshipId: string, entry: SentEntry): RecordState {
   if (bodyBytes(entry.body) > BODY_MAX_BYTES) return state;
-  return { ...state, [traineeId]: [entry, ...(state[traineeId] ?? [])].slice(0, SENT_PER_PERSON) };
+  return { ...state, [relationshipId]: [entry, ...(state[relationshipId] ?? [])].slice(0, SENT_PER_PERSON) };
 }
 
 /** The record without anyone who is no longer accepted. The same object when nobody is. */

@@ -18,6 +18,7 @@ import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, phone, reads, userId, gateNow } from './fixtures/trials-trainer-stubs.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
+// Stored entries are keyed by the relationship's id; the fixtures give each person a relationship id equal to the id used here.
 const A = '00000000-0000-4000-8000-000000000002';
 const B = '00000000-0000-4000-8000-000000000003';
 const C = '00000000-0000-4000-8000-000000000004';
@@ -125,7 +126,7 @@ const type = async (label: string, value: string) => {
   });
 };
 const person = (id: string, name: string, over: Record<string, unknown> = {}) => ({
-  id: `10000000-0000-4000-8000-${id.slice(-12)}`,
+  id,
   trainerId: 'user-1',
   traineeId: id,
   status: 'accepted',
@@ -184,6 +185,16 @@ test('(a) a revoked relationship’s note is removed from the phone and not show
   await mount();
   assert.doesNotMatch(text(), /Gone note|Sam Test/);
   assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), [A]);
+});
+
+test('the same person accepted again is a new relationship: their old note does not come back', async () => {
+  const OLD = '10000000-0000-4000-8000-0000000000aa';
+  phone.set(TRAINER_NOTES_KEY, JSON.stringify({ [OLD]: { note: 'Old note from before', reviewOn: null } }));
+  listOf(person(A, 'Aroha Test'));
+  await mount();
+  assert.doesNotMatch(text(), /Old note from before/);
+  assert.equal(doc().querySelector<HTMLInputElement>('input[aria-label="Note on Aroha Test"]')!.value, '');
+  assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), []);
 });
 
 test('a person whose list has not been read yet loses nothing', async () => {

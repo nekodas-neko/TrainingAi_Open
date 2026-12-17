@@ -15,7 +15,7 @@ export const TRAINER_NOTES_KEY = 'trials.trainer-notes.v1';
 export const NOTE_MAX_CHARS = 1000;
 
 export type PersonNote = { note: string; reviewOn: string | null };
-/** By the trainee's account id. */
+/** By the relationship's id, not the person's: a later new acceptance of the same person is a new relationship and starts empty. */
 export type NotesState = Record<string, PersonNote>;
 export const emptyNotes = (): NotesState => ({});
 
@@ -59,17 +59,16 @@ export const readNotes = (storage: ScopedStorage): Promise<NotesState> =>
 export const saveNotes = (storage: ScopedStorage, state: NotesState) => storage.set(TRAINER_NOTES_KEY, JSON.stringify(state));
 
 /** The state with one person's note or date changed; an entry left with neither is removed. */
-export function withPersonNote(state: NotesState, traineeId: string, patch: Partial<PersonNote>): NotesState {
+export function withPersonNote(state: NotesState, relationshipId: string, patch: Partial<PersonNote>): NotesState {
   const next = { ...state };
-  const entry: PersonNote = { note: state[traineeId]?.note ?? '', reviewOn: state[traineeId]?.reviewOn ?? null, ...patch };
-  if (isBlank(entry)) delete next[traineeId];
-  else next[traineeId] = { note: entry.note.slice(0, NOTE_MAX_CHARS), reviewOn: entry.reviewOn };
+  const entry: PersonNote = { note: state[relationshipId]?.note ?? '', reviewOn: state[relationshipId]?.reviewOn ?? null, ...patch };
+  if (isBlank(entry)) delete next[relationshipId];
+  else next[relationshipId] = { note: entry.note.slice(0, NOTE_MAX_CHARS), reviewOn: entry.reviewOn };
   return next;
 }
 
-/** The ids of the people you train now. */
-export const acceptedTraineeIds = (trainees: readonly Pick<TrainerRelationshipRow, 'traineeId'>[]) =>
-  new Set(trainees.map((row) => row.traineeId).filter((id): id is string => !!id));
+/** The ids of the relationships you train people through now. */
+export const acceptedRelationshipIds = (trainees: readonly Pick<TrainerRelationshipRow, 'id'>[]) => new Set(trainees.map((row) => row.id));
 
 /** The notes with every person who is no longer accepted taken out. The same object when nobody is. */
 export function pruneNotes(state: NotesState, accepted: ReadonlySet<string>): NotesState {

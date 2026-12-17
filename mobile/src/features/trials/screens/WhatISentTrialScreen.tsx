@@ -25,7 +25,7 @@ import {
 } from '../data/sent-record';
 import { NOT_READ_NOTE } from '../data/stored-read';
 import { assignBodyFor, ownPrograms } from '../data/trainer-assign';
-import { acceptedTraineeIds } from '../data/trainer-notes';
+import { acceptedRelationshipIds } from '../data/trainer-notes';
 import { assignedToMeSpec, relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-models';
 import { assignedDay, peopleGroups, personName } from '../data/trainer-view';
 import { trialView, type TrialGate } from '../data/trial-state';
@@ -114,12 +114,12 @@ export function WhatISentTrialScreen({ onBack }: { onBack: () => void }) {
   // A person who is no longer accepted loses what was kept for them; only once the list has actually been read.
   useEffect(() => {
     if (!listed || !stored.loaded || gate !== 'on') return;
-    const kept = pruneRecord(record, acceptedTraineeIds(trainees));
+    const kept = pruneRecord(record, acceptedRelationshipIds(trainees));
     if (kept !== record) stored.change(kept);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listed, stored.loaded, gate, relationships.data, record]);
   const mine = programs.data ? ownPrograms(programs.data.programs, userId, received.data?.assignments.map((a) => a.programId) ?? []) : undefined;
-  const withEntries = trainees.filter((row) => (record[row.traineeId!]?.length ?? 0) > 0);
+  const withEntries = trainees.filter((row) => (record[row.id]?.length ?? 0) > 0);
   const shown = trialView({
     gate,
     hasData: listed && stored.loaded,
@@ -192,7 +192,7 @@ export function WhatISentTrialScreen({ onBack }: { onBack: () => void }) {
                     <InlineRetry message="Your programs could not be loaded, so nothing can be compared yet." onRetry={programs.refresh} what="your programs" />
                   ) : null}
                   {withEntries.map((row) => (
-                    <PersonBlock key={row.id} row={row} entries={record[row.traineeId!] ?? []} programs={mine} gate={gate} timezone={timezone ?? undefined} />
+                    <PersonBlock key={row.id} row={row} entries={record[row.id] ?? []} programs={mine} gate={gate} timezone={timezone ?? undefined} />
                   ))}
                 </>
               )}

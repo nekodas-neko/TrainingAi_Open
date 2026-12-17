@@ -159,7 +159,7 @@ const mount = async (screen: unknown = WhatISentTrialScreen, props: Record<strin
   await settle();
 };
 const person = (id: string, name: string, over: Record<string, unknown> = {}) => ({
-  id: `10000000-0000-4000-8000-${id.slice(-12)}`,
+  id,
   trainerId: ME,
   traineeId: id,
   status: 'accepted',
