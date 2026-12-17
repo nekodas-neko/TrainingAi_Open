@@ -169,6 +169,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'program-sheet': () => [],
   // The received list is Training others', What's new's and Program follow-through's saved view under the same key, so it goes with the last of them. Your sessions are held in memory only and the programs list is the app's own.
   'program-week-fit': () => [assignedToMeSpec].map(({ path }) => ({ path })),
+  // Each friend's meals are held in memory only (the friend meal screen's own reader) and the friends list is the app's own: there is no saved copy to forget.
+  'friends-meals-protein': () => [],
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list, the new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the cursor and the seen feed events are kept on the phone, as a typed value is.
   'since-you-looked': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }, ...challengeViews()],

@@ -24,8 +24,17 @@ test('Week fit is in the hub, and forgets the received-list copy only when the o
   }
 });
 
+test('Friends’ meals by protein is in the hub and owns no saved view: each friend’s meals are held in memory only', async () => {
+  const trial = trialById('friends-meals-protein');
+  assert.ok(trial);
+  assert.equal(trial.name, 'Friends’ meals by protein');
+  assert.equal(trial.screen, 'more-trial-friends-meals-protein');
+  assert.deepEqual(TRIAL_VIEWS['friends-meals-protein'](), []);
+  assert.equal((await forgot('friends-meals-protein', [])).length, 0, 'switching it off removes no saved copy, and the friends list stays the app’s own');
+});
+
 test('the new Trials sit in the hub with a sentence each in the hub’s style', () => {
-  for (const id of ['program-week-fit']) {
+  for (const id of ['program-week-fit', 'friends-meals-protein']) {
     const sentence = trialById(id)!.sentence;
     assert.ok(sentence.length >= 60 && sentence.length <= 100, `${id}: ${sentence.length}`);
     assert.ok(sentence.endsWith('.'), id);

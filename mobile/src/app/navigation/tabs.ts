@@ -104,6 +104,7 @@ export type MoreDetail =
   | 'more-trial-team-week-result'
   | 'more-trial-friends-tonight-lifts'
   | 'more-trial-program-week-fit'
+  | 'more-trial-friends-meals-protein'
   | 'more-trial-before-you-send'
   | 'more-trial-trainee-pipeline'
   | 'more-trial-who-sees-what';
