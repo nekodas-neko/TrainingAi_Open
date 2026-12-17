@@ -6,6 +6,7 @@ import { DEFAULT_TZ, shiftDateStr, todayInTz, dateStrMidnightInTz } from '@train
 import { PRE_SESSION_FAR_MIN, PRE_SESSION_NEAR_MIN, PRE_SESSION_WORKOUTS, preSessionFoods } from '@trainingai/shared/nutrition/pre-session-foods'
 import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
+import { singleValuedQuery } from '@/lib/api/query-params'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 /** How far back a workout may be to count: a session not done for this long says nothing about what is eaten now. */
@@ -33,14 +34,9 @@ export async function GET(req: Request) {
     if (!rateLimit(`trials-pre-session-foods:${userId}`, 20, 60 * 1000)) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
     }
-    // A repeated key is ambiguous (`Object.fromEntries` would keep the last): refuse it rather than pick one.
-    const params = new URL(req.url).searchParams
-    const keys = [...params.keys()]
-    if (new Set(keys).size !== keys.length || params.getAll('sessionId').length !== 1) {
-      return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400, headers: NO_STORE })
-    }
-    const parsed = query.safeParse(Object.fromEntries(params))
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400, headers: NO_STORE })
+    const params = singleValuedQuery(req)
+    const parsed = params && query.safeParse(params)
+    if (!parsed?.success) return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400, headers: NO_STORE })
     const tz = session?.user?.timezone ?? DEFAULT_TZ
     const since = dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -LOOK_BACK_DAYS), tz)
     const repo = await getRepository()

@@ -2,7 +2,7 @@ import { DEFAULT_TZ, daysBetweenDateStrs, formatDateDisplay, midnightDaysAgoInTz
 import { plural } from '@trainingai/shared/format/plural';
 import { ReactionSinceSchema } from '@trainingai/shared/validation/friend-reactions';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
-import { readStored } from './damaged.ts';
+import { isJson, readStored } from './damaged.ts';
 
 /**
  * Since you last looked (#4845): one line on what arrived since the person last opened the page, from
@@ -54,9 +54,29 @@ export type SinceCounts = { records: number; sessions: number; cheers: number; i
 
 const eventKey = (event: FeedEvent) => `${event.eventKind}:${event.eventId}`;
 
-/** The seen set to keep: the feed's own events that carry an id, at most the feed's size. */
-export const seenKeys = (events: readonly FeedEvent[]): string[] =>
-  [...new Set(events.filter((e) => e.eventKind && e.eventId).map(eventKey))].slice(0, FEED_CAP);
+/**
+ * The seen set to keep: the feed's own events that carry an id, at most the feed's size. With `friendIds` (the
+ * person's current accepted friends), only those friends' events are kept, so an unfriended friend's ids do not
+ * stay on the phone (#4854).
+ */
+export const seenKeys = (events: readonly FeedEvent[], friendIds: ReadonlySet<string> | null = null): string[] =>
+  [...new Set(events.filter((e) => e.eventKind && e.eventId && (!friendIds || friendIds.has(e.userId))).map(eventKey))].slice(0, FEED_CAP);
+
+/** The ids of the people the person is currently friends with, from the friends list. */
+export const acceptedFriendIds = (friendships: readonly { status: string; otherUser: { id: string } }[]): Set<string> =>
+  new Set(friendships.filter((f) => f.status === 'accepted').map((f) => f.otherUser.id));
+
+/**
+ * Switching the Trial off forgets which friends' events were seen (#4854) and keeps the server's own time, which
+ * names no one. A value that is not JSON is left as it is: it is kept as a damaged value, never rewritten here.
+ */
+export async function forgetSeen(storage: ScopedStorage): Promise<void> {
+  const raw = await storage.get(SINCE_KEY);
+  if (!raw || !isJson(raw)) return;
+  const stamp = parseStamp(raw);
+  if (stamp.seen === null) return;
+  await saveStamp(storage, { ...stamp, seen: null });
+}
 
 /**
  * The friends' new records and finished sessions. An event is new when its id is not in the seen set; with no

@@ -72,7 +72,7 @@ test('every held Trial cache registers its clear', () => {
   const data = (name: string) =>
     readFileSync(new URL(`../src/features/trials/data/${name}`, import.meta.url), 'utf8');
   for (const [file, clear] of [
-    ['useTrialStored.ts', 'clearHeldTrialStored'],
+    ['held-stored.ts', 'clearHeldTrialStored'],
     ['experiment.ts', 'clearHeldExperiments'],
     ['useFriendReactions.ts', 'clearHeldReactionsSeen'],
     ['trial-state.ts', 'clearHeldTrialState'],

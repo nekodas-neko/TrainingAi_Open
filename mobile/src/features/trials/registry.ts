@@ -432,6 +432,18 @@ export const TRIALS = [
     screen: 'more-trial-team-week-result',
   },
   {
+    id: 'program-week-fit',
+    name: 'Week fit of a program I was sent',
+    sentence: 'A program a trainer sent you: its weekdays beside the weekdays you trained in the last 4 weeks.',
+    screen: 'more-trial-program-week-fit',
+  },
+  {
+    id: 'friends-meals-protein',
+    name: 'Friends’ meals by protein',
+    sentence: 'Meals your friends chose to share, in one list by grams of protein for each 100 kcal.',
+    screen: 'more-trial-friends-meals-protein',
+  },
+  {
     id: 'before-you-send',
     name: 'Before you send',
     sentence: 'Trainers: pick one of your programs and see what sending it to a trainee will change or drop.',

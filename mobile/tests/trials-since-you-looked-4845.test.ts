@@ -65,6 +65,9 @@ const ev = (userId: string, eventKind: 'pr' | 'session', eventId: string, occurr
   eventKind,
   eventId,
 });
+const friendsOf = (ids: string[]) => ({
+  data: { friendships: ids.map((id) => ({ id: `fs-${id}`, status: 'accepted', otherUser: { id } })) },
+});
 const feed = (events: unknown[]) => ({ data: { users: {}, events } });
 const challenge = (over: Record<string, unknown> = {}) => ({ id: '11111111-1111-4111-8111-111111111111', myState: 'accepted', finished: false, ...over });
 const fullFeed = () =>
@@ -81,6 +84,7 @@ beforeEach(async () => {
   reset();
   control.stored.value = { at: STAMP, seen: null };
   control.reads['/api/friends/reactions'] = { data: { reactions: [], asOf: SERVER_ASOF } };
+  control.reads['/api/friends'] = friendsOf(['friend-1', 'friend-2']);
 });
 after(async () => {
   await dom.act(async () => dom.root.render(null));
@@ -349,4 +353,37 @@ test('with no timezone the first-visit window uses the shared default zone, not 
   const now = new Date('2026-12-16T05:00:00.000Z');
   assert.equal(sinceInstant({ at: null, seen: null }, null, now), sinceInstant({ at: null, seen: null }, DEFAULT_TZ, now));
   assert.equal(sinceInstant({ at: null, seen: null }, undefined, now), sinceInstant({ at: null, seen: null }, DEFAULT_TZ, now));
+});
+
+// #4854: the seen set keeps only current accepted friends' events.
+test('an unfriended friend’s event ids are dropped when the stamp is saved', async () => {
+  control.stored.value = { at: STAMP, seen: ['pr:pr-gone'] };
+  withReads([ev('friend-1', 'pr', 'pr-a', after1), ev('friend-3', 'pr', 'pr-ex', after1), ev('friend-3', 'session', 's-ex', after1)]);
+  control.reads['/api/friends'] = friendsOf(['friend-1']);
+  await render();
+  assert.equal(control.changes.length, 1);
+  assert.deepEqual((control.changes[0] as { seen: string[] }).seen, ['pr:pr-a']);
+});
+
+test('a pending request is not a friend: its events are not kept', async () => {
+  withReads([ev('friend-1', 'pr', 'pr-a', after1), ev('friend-2', 'pr', 'pr-b', after1)]);
+  control.reads['/api/friends'] = {
+    data: { friendships: [{ id: 'f1', status: 'accepted', otherUser: { id: 'friend-1' } }, { id: 'f2', status: 'pending', otherUser: { id: 'friend-2' } }] },
+  };
+  await render();
+  assert.deepEqual((control.changes[0] as { seen: string[] }).seen, ['pr:pr-a']);
+});
+
+test('the stamp waits for the friends list, then saves once', async () => {
+  withReads([ev('friend-1', 'pr', 'pr-a', after1)]);
+  control.reads['/api/friends'] = { data: null, loading: true };
+  await render();
+  assert.equal(control.changes.length, 0, 'not saved while the friends list is still loading');
+});
+
+test('a friends list that cannot be read prunes nothing and still saves the stamp', async () => {
+  withReads([ev('friend-1', 'pr', 'pr-a', after1)]);
+  control.reads['/api/friends'] = { data: null, error: 'down' };
+  await render();
+  assert.deepEqual((control.changes[0] as { seen: string[] }).seen, ['pr:pr-a']);
 });
