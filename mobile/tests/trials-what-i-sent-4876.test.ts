@@ -238,7 +238,7 @@ test('a program no longer in your programs says there is nothing to compare, and
   assert.doesNotMatch(text(), /Still listed|No longer listed/);
 });
 
-test('a revoked relationship’s record is removed and not shown', async () => {
+test('a relationship no longer listed: its record is not shown, and a read never deletes it (#4891)', async () => {
   const base = program(1, 'Strength 4-day', BASE());
   phone.set(SENT_RECORD_KEY, JSON.stringify({ [A]: [entryFor(base)], [B]: [entryFor(base)] }));
   listOf(person(A, 'Aroha Test'), person(B, 'Sam Test', { status: 'revoked' }));
@@ -246,7 +246,7 @@ test('a revoked relationship’s record is removed and not shown', async () => {
   theirs(A, []);
   await mount();
   assert.doesNotMatch(text(), /Sam Test/);
-  assert.deepEqual(Object.keys(JSON.parse(phone.get(SENT_RECORD_KEY)!)), [A]);
+  assert.deepEqual(Object.keys(JSON.parse(phone.get(SENT_RECORD_KEY)!)), [A, B]);
 });
 
 test('a damaged stored value shows the failed-read card and is left alone', async () => {
