@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
+import { shiftDateStr } from '@trainingai/shared/date-utils';
 
 // #4865 review round 1: Zones by kind of day holds its zone minutes in memory only, so leaving the screen must drop
 // them. These run the real resource layer; trials-zones-by-day-4865.test.ts stubs the data hook. Made-up figures.
@@ -21,7 +22,7 @@ const text = () => doc().getElementById('root')!.textContent ?? '';
 const settle = () => dom.act(async () => dom.wait(30));
 const sec = (z12: number, z345: number) => [z12 * 30, z12 * 30, z345 * 20, z345 * 20, z345 * 20];
 // UTC, Thursday 17 Dec 2026: the window is 24 Sep to 16 Dec.
-const days = (z12: number) => Array.from({ length: 84 }, (_, i) => ({ day: new Date(Date.UTC(2026, 8, 24 + i)).toISOString().slice(0, 10), seconds: sec(z12, 10) }));
+const days = (z12: number) => Array.from({ length: 84 }, (_, i) => ({ day: shiftDateStr('2026-09-24', i), seconds: sec(z12, 10) }));
 const profile = { maxHr: 188, restingHr: 52 };
 
 beforeEach(() => {

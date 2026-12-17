@@ -12,7 +12,7 @@ const dom = await loadDom([
   {
     from: src('screens/ZonesByDayTrialScreen.tsx'),
     to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../../workouts/data/WorkoutDataProvider'],
   },
 ]);
 const { ZonesByDayTrialScreen } = await import('../src/features/trials/screens/ZonesByDayTrialScreen.tsx');
