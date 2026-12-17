@@ -37,7 +37,7 @@ const readOk = (read: { data: unknown; loading: boolean; refreshing: boolean; sa
  * Trial: one line on what arrived since the page was last opened: friends' new records and sessions, cheers
  * on you and challenge invites. It reads the friends feed, the new-reaction count, the reactions list (for the
  * server's own `asOf`) and the challenge list, and keeps what it last saw on this phone alone: the server's
- * `asOf` and the ids of the feed events seen. Never the phone's clock. Both move forward only after every read
+ * `asOf` (from the same read as the cheer count) and the ids of the feed events seen. Never the phone's clock. Both move forward only after every read
  * succeeds, so a failed read never hides what is new.
  */
 export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
@@ -74,8 +74,10 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (gate !== 'on' || advanced.current || !stamp.loaded || !reads.every(readOk)) return;
     advanced.current = true;
-    // The server's own time from the reactions read, and the feed events now seen: no phone clock.
-    stamp.change({ at: reactions.data!.asOf, seen: seenKeys(feed.data!.events) });
+    // The server's own time from the same read as the cheer count (#4851), so a cheer made between two reads is never
+    // behind the cursor; the reactions read's time only for a server that does not send one. The feed events now
+    // seen are kept too: no phone clock.
+    stamp.change({ at: unseen.data!.asOf ?? reactions.data!.asOf, seen: seenKeys(feed.data!.events) });
     // `stamp.change` is stable for the account; the reads are what is waited on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gate, stamp.loaded, feed, unseen, challenges, reactions]);

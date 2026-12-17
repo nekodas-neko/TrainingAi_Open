@@ -290,6 +290,21 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
       expect((await (await unseen(new Date(firstAt.getTime() + 1).toISOString())).json()).count).toBe(0)
     })
 
+    it('the unseen count carries its own asOf, so a cheer made just after the count is counted on the next visit (#4851)', async () => {
+      as(BEN)
+      const first = await (await unseen()).json()
+      expect(first.count).toBe(0)
+      expect(new Date(first.asOf).toISOString()).toBe(first.asOf)
+      // A cheer lands after that read, before the next one. The cursor is the count's own asOf, not another read's.
+      as(ADA)
+      await react('pr', ids.benPr)
+      as(BEN)
+      const next = await (await unseen(first.asOf)).json()
+      expect(next.count).toBe(1)
+      // And once that visit's cursor is used, the same cheer is not counted again.
+      expect((await (await unseen(next.asOf)).json()).count).toBe(0)
+    })
+
     it('nobody can remove someone else’s reaction, and a malformed id is 404', async () => {
       as(ADA)
       const made = await (await react('pr', ids.benPr)).json()

@@ -216,12 +216,17 @@ export async function listFriendReactions(db: Db, viewerId: string, since: strin
   return { reactions, asOf: new Date((rows[0]?.as_of as string | Date | undefined) ?? Date.now()).toISOString() }
 }
 
-/** How many reactions on the caller's own events were made after `since` (all of them when null). */
-export async function countUnseenFriendReactions(db: Db, viewerId: string, since: string | null): Promise<number> {
+/**
+ * How many reactions on the caller's own events were made after `since` (all of them when null), and the server's clock
+ * for the same read: the cursor for the next `since`. One statement answers both, so a cheer made after the count is
+ * never behind the cursor (#4851).
+ */
+export async function countUnseenFriendReactions(db: Db, viewerId: string, since: string | null): Promise<{ count: number; asOf: string }> {
   const res = await db.execute(sql`
-    SELECT count(*)::int AS n FROM friend_reactions r
+    SELECT count(*)::int AS n, now() AS as_of FROM friend_reactions r
     WHERE r.to_user_id = ${viewerId}::uuid AND ${visibleReaction}
       ${since ? sql`AND r.created_at > ${since}::timestamptz` : sql``}
   `)
-  return (res.rows[0]?.n as number | undefined) ?? 0
+  const row = res.rows[0]
+  return { count: (row?.n as number | undefined) ?? 0, asOf: new Date((row?.as_of as string | Date | undefined) ?? Date.now()).toISOString() }
 }

@@ -15,6 +15,7 @@ import {
 } from '../src/features/trials/data/since-you-looked.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
+import { unseenSpec } from '../src/features/trials/data/friend-reactions.ts';
 
 const stubs = here('./trials-friends-catch-up-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
@@ -118,6 +119,25 @@ test('a read of every count moves the stamp forward, once', async () => {
   assert.equal(kept.at, SERVER_ASOF, 'the server’s own time, never the phone’s');
   assert.ok(kept.seen.includes('pr:pr-a') && kept.seen.includes('session:s-a'), 'the feed events seen, by kind and id');
   assert.ok(kept.seen.every((k) => !k.includes('friend-') && !k.includes('acct-')), 'no account id is kept');
+});
+
+test('#4851: the cursor kept is the cheer count’s own asOf, so a cheer made between two reads is counted next visit', async () => {
+  control.reads['/api/friends/feed'] = fullFeed();
+  // The count was read first; the reactions read ran after it and its clock is later (a cheer landed in between).
+  const COUNT_ASOF = '2026-12-05T01:00:00.000Z';
+  control.reads['/api/friends/reactions'] = { data: { reactions: [], asOf: '2026-12-05T01:00:00.050Z' } };
+  control.reads['/api/friends/reactions/unseen'] = { data: { count: 0, asOf: COUNT_ASOF } };
+  control.reads['/api/friends/challenges'] = { data: { challenges: [], asOf: after1 } };
+  await render();
+  assert.equal(control.changes.length, 1);
+  assert.equal((control.changes[0] as { at: string }).at, COUNT_ASOF, 'the next visit counts from the count’s own clock');
+});
+
+test('#4851: the count’s schema reads an answer with or without asOf, and ignores a key it does not know', () => {
+  const { schema } = unseenSpec(null);
+  assert.equal(schema.parse({ count: 2 }).asOf, undefined, 'a server that sends no asOf');
+  assert.equal(schema.parse({ count: 2, asOf: '2026-12-05T01:00:00.000Z', later: true }).asOf, '2026-12-05T01:00:00.000Z');
+  assert.throws(() => schema.parse({ count: -1 }));
 });
 
 // The three cases the review found: the phone's clock, a late sync, and a second visit.
