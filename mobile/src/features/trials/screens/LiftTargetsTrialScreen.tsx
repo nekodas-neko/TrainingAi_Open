@@ -43,7 +43,7 @@ type FriendLifts = { exerciseName: string; estimated1rm: number }[] | null;
  * mounts this for no one else); the answer is held in memory only. Nothing about the target is ever sent.
  */
 function WithFriendLifts({ friendId, gate, children }: { friendId: string; gate: TrialGate; children: (lifts: FriendLifts, reading: boolean) => ReactNode }) {
-  const theirs = useTrialResource(friendLiftsSpec(friendId), gate);
+  const theirs = useTrialResource(friendLiftsSpec(friendId), gate, { dropOnLeave: true });
   // A number from a read that has since failed is not shown as their current best (#4794): the card says
   // it could not be read until a read succeeds. While the first read runs, it says so.
   const failed = theirs.notFound || theirs.error !== null;

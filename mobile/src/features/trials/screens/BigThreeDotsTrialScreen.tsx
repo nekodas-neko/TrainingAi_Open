@@ -37,6 +37,7 @@ import { useStrengthSex } from '../data/useStrengthSex';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
 import { TrialOff } from '../components/TrialOff';
 
@@ -216,6 +217,7 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
               {chosenOnPhone && <AppButton title="Change constants" variant="ghost" onPress={phone.clear} />}
             </>
           )}
+          {shown !== 'off' && phone.saveFailed ? <SaveFailedNote /> : null}
           {names &&
             BIG_THREE.map((lift) =>
               names[lift] ? (

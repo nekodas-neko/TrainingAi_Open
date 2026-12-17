@@ -16,6 +16,7 @@ import {
   type ReminderState,
 } from '../data/weekly-reminder';
 import { useTrialStored } from '../data/useTrialStored';
+import { SaveFailedNote } from './SaveFailedNote';
 import { StoredFailedCard } from './StoredFailedCard';
 
 /** The optional reminder: a day and a time, set or cleared here; the alert plan follows the saved choice. */
@@ -29,8 +30,8 @@ export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate:
   const [permissionNote, setPermissionNote] = useState<string | null>(null);
   const current = stored.value.reminder;
   const apply = (reminder: ReminderState['reminder']) => {
-    stored.change({ reminder });
-    announceWeeklyReminder(accountKey, reminder);
+    // The alert plan follows the saved choice, so it is told only once the save has worked.
+    stored.change({ reminder }, () => announceWeeklyReminder(accountKey, reminder));
   };
   if (stored.failed) return <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />;
   return (
@@ -59,6 +60,7 @@ export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate:
         }}
       />
       {current ? <AppButton title="Clear reminder" variant="surface" onPress={() => apply(null)} /> : null}
+      {stored.saveFailed ? <SaveFailedNote /> : null}
       {permissionNote ? <AppText variant="caption" tone="danger" accessibilityRole="alert">{permissionNote}</AppText> : null}
       <AppText variant="caption" tone="muted">{REMINDER_NOTE}</AppText>
     </Card>
