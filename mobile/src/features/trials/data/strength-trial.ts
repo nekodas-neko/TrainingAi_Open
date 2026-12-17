@@ -1,4 +1,4 @@
-import { readStored } from './damaged';
+import { readStored, removeWithCopies } from './damaged';
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
@@ -89,7 +89,7 @@ export async function readSexAnswer(storage: ScopedStorage): Promise<StandardsSe
 }
 
 export async function clearSexAnswer(storage: ScopedStorage) {
-  await storage.remove(STRENGTH_SEX_KEY);
+  await removeWithCopies(storage, STRENGTH_SEX_KEY);
 }
 
 // The answer last read or given for each account in this run, so a repeat visit never waits on storage.

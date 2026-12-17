@@ -1,4 +1,4 @@
-import { readStored } from './damaged';
+import { readStored, removeWithCopies } from './damaged';
 import { z } from 'zod';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import { notEnough, notEnoughInline } from './not-enough';
@@ -96,7 +96,7 @@ export async function readNotes(storage: ScopedStorage): Promise<NotesState> {
 /** Saves the notes; an empty set removes the key, which is what "Delete my notes" does. Only this key is touched. */
 export async function saveNotes(storage: ScopedStorage, state: NotesState): Promise<void> {
   const empty = state.tags.length === 0 && Object.keys(state.days).length === 0 && Object.keys(state.sessions).length === 0;
-  if (empty) await storage.remove(NOTES_KEY);
+  if (empty) await removeWithCopies(storage, NOTES_KEY);
   else await storage.set(NOTES_KEY, JSON.stringify(state));
 }
 

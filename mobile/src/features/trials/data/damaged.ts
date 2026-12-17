@@ -111,5 +111,15 @@ export async function readStored<T>(
   return value;
 }
 
-/** Starts again after a damaged value: removes that key only. The `.damaged` copy stays. */
+/**
+ * Removes a key together with its `.damaged` copies (#4854). A person's own delete or clear means the value is
+ * gone, so the raw copies kept for it go too; they would otherwise sit in the store with no expiry. The key goes
+ * first, so a failure on the copies never leaves the value behind, and it throws like any other storage failure.
+ */
+export async function removeWithCopies(storage: ScopedStorage, key: string): Promise<void> {
+  await storage.remove(key);
+  await storage.remove(damagedKey(key));
+}
+
+/** Starts again after a damaged value: removes that key only. The `.damaged` copy stays (#4828). */
 export const startAgain = (storage: ScopedStorage, key: string) => storage.remove(key);

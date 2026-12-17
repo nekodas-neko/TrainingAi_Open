@@ -1,4 +1,4 @@
-import { readStored } from './damaged';
+import { readStored, removeWithCopies } from './damaged';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { parseDecimalInput } from '../../../shared/decimal-input.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -120,7 +120,7 @@ export async function readThreshold(storage: ScopedStorage): Promise<number | nu
 
 /** A threshold of null clears it. Kept on this phone only. */
 export async function saveThreshold(storage: ScopedStorage, grams: number | null) {
-  if (grams === null) await storage.remove(PROTEIN_THRESHOLD_KEY);
+  if (grams === null) await removeWithCopies(storage, PROTEIN_THRESHOLD_KEY);
   else await storage.set(PROTEIN_THRESHOLD_KEY, String(grams));
 }
 

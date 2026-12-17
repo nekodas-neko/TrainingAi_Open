@@ -1,4 +1,4 @@
-import { readStored } from './damaged';
+import { readStored, removeWithCopies } from './damaged';
 import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 
@@ -49,7 +49,7 @@ export const readReminderState = async (storage: ScopedStorage): Promise<Reminde
 export const saveReminderState = (storage: ScopedStorage, state: ReminderState) => saveWeeklyReminder(storage, state.reminder);
 
 export async function saveWeeklyReminder(storage: ScopedStorage, reminder: WeeklyReminder | null): Promise<void> {
-  if (reminder === null) await storage.remove(WEEKLY_REMINDER_KEY);
+  if (reminder === null) await removeWithCopies(storage, WEEKLY_REMINDER_KEY);
   else await storage.set(WEEKLY_REMINDER_KEY, JSON.stringify(reminder));
 }
 
