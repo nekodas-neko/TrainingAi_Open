@@ -88,6 +88,17 @@ export const FEED_EVENT_FIELDS = {
   eventId: null,
 } as const satisfies Record<string, Label>
 
+/**
+ * The event kinds `loadFriendFeed` emits today and the payload keys each one fills. `level_up` and `season_badge` are in
+ * the feed type but nothing emits them, so their payload fields below say null. `lib/data/postgres/__tests__/friend-feed-kinds-4848.test.ts`
+ * calls the real loader and fails when it emits another kind or fills another key, so adding an emitter means updating
+ * this list and the labels below together (#4848).
+ */
+export const FEED_KINDS_SENT = {
+  pr: ['exerciseName', 'weightKg'],
+  session: ['achievementName'],
+} as const satisfies Record<string, readonly (keyof typeof FEED_PAYLOAD_FIELDS)[]>
+
 export const FEED_PAYLOAD_FIELDS = {
   exerciseName: 'records',
   weightKg: 'records',
