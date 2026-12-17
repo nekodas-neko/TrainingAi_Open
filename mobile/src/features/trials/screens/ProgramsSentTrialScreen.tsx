@@ -9,7 +9,6 @@ import { personName, peopleGroups } from '../data/trainer-view';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { useDropUnreadOnLeave } from '../data/useDropUnread';
 import { TrialOff } from '../components/TrialOff';
 
 /** One trainee's block. Its own read, so one that fails says so for that person alone and leaves the others shown. */
@@ -30,9 +29,7 @@ function TraineeBlock({
   round: number;
 }) {
   const { theme } = useTheme();
-  const spec = sentProgramsSpec(row.traineeId ?? '');
-  const programs = useTrialResource(spec, gate);
-  useDropUnreadOnLeave(spec);
+  const programs = useTrialResource(sentProgramsSpec(row.traineeId ?? ''), gate, { dropOnLeave: true });
   const refreshPrograms = useRef(programs.refresh);
   refreshPrograms.current = programs.refresh;
   useEffect(() => {

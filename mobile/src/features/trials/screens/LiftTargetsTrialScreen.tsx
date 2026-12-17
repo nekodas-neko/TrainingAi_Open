@@ -32,7 +32,6 @@ import { liftBests, type LiftBest } from '../data/record-age';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { useDropUnreadOnLeave } from '../data/useDropUnread';
 import { useTrialStored } from '../data/useTrialStored';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
@@ -44,9 +43,7 @@ type FriendLifts = { exerciseName: string; estimated1rm: number }[] | null;
  * mounts this for no one else); the answer is held in memory only. Nothing about the target is ever sent.
  */
 function WithFriendLifts({ friendId, gate, children }: { friendId: string; gate: TrialGate; children: (lifts: FriendLifts, reading: boolean) => ReactNode }) {
-  const spec = friendLiftsSpec(friendId);
-  const theirs = useTrialResource(spec, gate);
-  useDropUnreadOnLeave(spec);
+  const theirs = useTrialResource(friendLiftsSpec(friendId), gate, { dropOnLeave: true });
   // A number from a read that has since failed is not shown as their current best (#4794): the card says
   // it could not be read until a read succeeds. While the first read runs, it says so.
   const failed = theirs.notFound || theirs.error !== null;

@@ -16,7 +16,6 @@ import { COMPARE_FAILED, collectionCompare, friendLiftsSpec, liftPairs, type Col
 import { TOGETHER_WEEKS, friendDays, ownDays, together, togetherFeedSpec } from '../data/together-days';
 import { useTrialGateQuiet } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { useDropUnreadOnLeave } from '../data/useDropUnread';
 
 type Achievement = { id: string; name: string; category: string; unlocked: boolean; xpReward: number };
 
@@ -134,9 +133,7 @@ function LiftCompare({ userId, friendName }: { userId: string; friendName: strin
   const { timezone } = useWorkoutContext();
   const unitOfLift = useWeightUnitsByName();
   const mine = useTrialResource(recordsSpec, 'on');
-  const theirsSpec = friendLiftsSpec(userId);
-  const theirs = useTrialResource(theirsSpec, 'on');
-  useDropUnreadOnLeave(theirsSpec);
+  const theirs = useTrialResource(friendLiftsSpec(userId), 'on', { dropOnLeave: true });
   // A friend who has been removed (or never was) answers 404: nothing of theirs is shown, even from a held copy.
   if (theirs.notFound) return null;
   if (!mine.data || !theirs.data) {
@@ -193,8 +190,7 @@ function TogetherDays({ userId, friendName }: { userId: string; friendName: stri
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const friends = useTrialResource(friendsSpec, 'on');
-  const feed = useTrialResource(togetherFeedSpec, 'on');
-  useDropUnreadOnLeave(togetherFeedSpec);
+  const feed = useTrialResource(togetherFeedSpec, 'on', { dropOnLeave: true });
   const mine = useTrialResource(streakDataSpec, 'on');
   // No longer (or never) an accepted friend: nothing is shown, even from a held copy of the feed.
   if (friends.data && !friendshipWith(friends.data.friendships, userId)) return null;

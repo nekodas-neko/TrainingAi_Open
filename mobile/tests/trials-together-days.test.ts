@@ -87,7 +87,7 @@ test('the profile section is read only, behind the gate and the friendship, and 
   const body = section.slice(section.indexOf('export function TogetherDaysSection'));
   assert.match(body, /useTrialGateQuiet\('together-days'\) === 'on'/);
   assert.match(body, /friendshipWith\(friends\.data\.friendships, userId\)\)\s*return null/, 'gone the moment you are not accepted friends');
-  assert.match(body, /useTrialResource\(togetherFeedSpec, 'on'\)/);
+  assert.match(body, /useTrialResource\(togetherFeedSpec, 'on', \{ dropOnLeave: true \}\)/);
   assert.match(body, /<Card accessible accessibilityLabel=\{result\.spoken\}>/);
   assert.doesNotMatch(body, /fetch\(|\.post\(|\.put\(|you should|try to|recommend/i);
   assert.match(src('social/screens/FriendProfileScreen.tsx'), /<TogetherDaysSection userId=\{userId\}/);
