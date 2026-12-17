@@ -66,13 +66,30 @@ export const seenKeys = (events: readonly FeedEvent[], friendIds: ReadonlySet<st
 export const acceptedFriendIds = (friendships: readonly { status: string; otherUser: { id: string } }[]): Set<string> =>
   new Set(friendships.filter((f) => f.status === 'accepted').map((f) => f.otherUser.id));
 
+/** The stamp's own shape: an object of only `at` (text or null) and `seen` (a list of text or null), both optional. */
+function isStampShape(raw: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const { at, seen, ...rest } = parsed as Record<string, unknown>;
+    return (
+      Object.keys(rest).length === 0 &&
+      (at === undefined || at === null || typeof at === 'string') &&
+      (seen === undefined || seen === null || (Array.isArray(seen) && seen.every((k) => typeof k === 'string')))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Switching the Trial off forgets which friends' events were seen (#4854) and keeps the server's own time, which
- * names no one. Its `.damaged` copies go with it (#4854). A value that is not JSON is left as it is, never rewritten here.
+ * names no one. Its `.damaged` copies go with it (#4854). A value that is not JSON, or not this stamp's shape, is left as it is, never rewritten or deleted here.
  */
 export async function forgetSeen(storage: ScopedStorage): Promise<void> {
   const raw = await storage.get(SINCE_KEY);
-  if (raw && isJson(raw)) {
+  // A value whose shape this does not recognise may be a newer app's stamp: it is kept as it is, never deleted.
+  if (raw && isJson(raw) && isStampShape(raw)) {
     const stamp = parseStamp(raw);
     if (stamp.at === null) {
       // Nothing worth keeping: the stamp goes with its damaged copies.
@@ -81,7 +98,7 @@ export async function forgetSeen(storage: ScopedStorage): Promise<void> {
     }
     if (stamp.seen !== null) await saveStamp(storage, { ...stamp, seen: null });
   }
-  // A damaged copy of the stamp holds the raw seen ids, so it goes too; a stamp that is not JSON stays as it is.
+  // A damaged copy of the stamp holds the raw seen ids, so it goes too; a stamp that is not JSON, or not its shape, stays as it is.
   await storage.remove(damagedKey(SINCE_KEY));
 }
 
