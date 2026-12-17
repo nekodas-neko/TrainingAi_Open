@@ -107,4 +107,5 @@ export type MoreDetail =
   | 'more-trial-friends-meals-protein'
   | 'more-trial-before-you-send'
   | 'more-trial-trainee-pipeline'
-  | 'more-trial-who-sees-what';
+  | 'more-trial-who-sees-what'
+  | 'more-trial-wear-gaps';

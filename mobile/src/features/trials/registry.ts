@@ -461,6 +461,12 @@ export const TRIALS = [
     sentence: 'Counts of who sees your figures: friends, your saved meals, your trainers and the people you train.',
     screen: 'more-trial-who-sees-what',
   },
+  {
+    id: 'wear-gaps',
+    name: 'Wear and gaps',
+    sentence: 'Hours the device was worn on each of the last 14 days, and which days were low wear.',
+    screen: 'more-trial-wear-gaps',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
