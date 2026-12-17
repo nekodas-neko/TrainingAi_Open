@@ -1,4 +1,5 @@
 import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { activityHistorySpec, sleepSpec } from '../../health/data/models';
 
@@ -57,7 +58,7 @@ export function sourceName(raw: string | null | undefined): string | null {
   const known = KNOWN[text.toLowerCase()];
   if (known) return known;
   const spaced = text.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return capitalize(spaced);
 }
 
 export const whoWindow = (today: string) => ({ from: shiftDateStr(today, -(WHO_DAYS - 1)), to: today });
