@@ -5,7 +5,7 @@ export const useTheme = () => ({
   theme: {
     spacing: { xs: 4, lg: 16 },
     radii: { small: 8 },
-    sizes: { weekVolumeChart: 100 },
+    sizes: { weekVolumeChart: 100, calendarCellBorder: 3 },
     colors: { border: '#333333', brand: '#3366ff' },
   },
 });

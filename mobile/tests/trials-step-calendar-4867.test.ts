@@ -131,6 +131,19 @@ test('rendered: a full history shows the month, one stop per day with its date, 
   assert.ok(all.every((l) => !/band$/.test(l) || /(Lowest|Lower|Middle|Higher|Highest) band$/.test(l)));
 });
 
+test('rendered: a day’s outline comes from the theme’s border width and colour, and an open day keeps the width with no opacity', async () => {
+  control.reads[BODY] = { data: { measuredOverview: history(60) } };
+  control.reads[LOGS] = { data: { activityLogs: [] } };
+  await render();
+  const style = (label: string) => JSON.parse(doc().querySelector(`[aria-label="${label}"]`)!.getAttribute('data-style')!);
+  const counted = style('Wed, 16 Dec: 60,000 steps, Highest band');
+  const open = style('Thu, 17 Dec: Not counted yet');
+  assert.equal(counted.borderWidth, 3, 'the width is the theme’s token, not a literal 1');
+  assert.equal(open.borderWidth, 3, 'an open day keeps the width, so no cell shifts');
+  assert.equal(counted.borderColor, '#333333ff');
+  assert.equal(open.borderColor, '#33333300', 'drawn with no opacity, not the literal "transparent"');
+});
+
 test('rendered: Earlier month and Later month step the grid and stop at the ends', async () => {
   control.reads[BODY] = { data: { measuredOverview: history(60) } };
   control.reads[LOGS] = { data: { activityLogs: [] } };
