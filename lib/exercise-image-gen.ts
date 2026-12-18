@@ -2,6 +2,7 @@ import { GoogleGenAI, Modality } from '@google/genai';
 import sharp from 'sharp';
 import { takeDevAiCall } from '@/lib/ai/dev-call-budget';
 import { AI_SECTIONS, IMAGE_MODEL_ID, logAiCall } from '@/lib/ai/instrument';
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text';
 
 // Preview gives better consistency than stable release for now. The id lives in the AI call
 // settings table (lib/ai/instrument.ts) with every other model the app spends on.
@@ -193,13 +194,13 @@ export function buildStartPrompt(
   muscles: MuscleGroup[],
 ): string {
   const person = gender === 'female' ? 'female' : 'male';
-  const primary = muscles.filter((m) => m.role === 'main').map((m) => m.muscle);
-  const secondary = muscles.filter((m) => m.role === 'secondary').map((m) => m.muscle);
+  const primary = muscles.filter((m) => m.role === 'main').map((m) => promptSafeLine(m.muscle));
+  const secondary = muscles.filter((m) => m.role === 'secondary').map((m) => promptSafeLine(m.muscle));
   const equipment = detectEquipment(exerciseName);
   const hint = getPositionHint(exerciseName);
 
   return [
-    `Anatomical fitness illustration of a ${person}, at the STARTING POSITION of a ${exerciseName}.`,
+    `Anatomical fitness illustration of a ${person}, at the STARTING POSITION of a ${promptSafeLine(exerciseName)}.`,
     hint ? `Starting position: ${hint.start}.` : '',
     'Full anatomical muscle visualization, skin and fat layers removed to show musculature clearly.',
     'Natural pinkish-beige muscle tone base. Side view, full body visible, centred.',
@@ -217,13 +218,13 @@ export function buildEndPrompt(
   muscles: MuscleGroup[],
 ): string {
   const person = gender === 'female' ? 'female' : 'male';
-  const primary = muscles.filter((m) => m.role === 'main').map((m) => m.muscle);
-  const secondary = muscles.filter((m) => m.role === 'secondary').map((m) => m.muscle);
+  const primary = muscles.filter((m) => m.role === 'main').map((m) => promptSafeLine(m.muscle));
+  const secondary = muscles.filter((m) => m.role === 'secondary').map((m) => promptSafeLine(m.muscle));
   const equipment = detectEquipment(exerciseName);
   const hint = getPositionHint(exerciseName);
 
   return [
-    `The SAME anatomical ${person} figure as in the previous image, now showing the PEAK CONTRACTION / END POSITION of a ${exerciseName}.`,
+    `The SAME anatomical ${person} figure as in the previous image, now showing the PEAK CONTRACTION / END POSITION of a ${promptSafeLine(exerciseName)}.`,
     hint
       ? `End position: ${hint.end}. The body MUST be in a CLEARLY DIFFERENT pose from the starting image.`
       : `The body MUST be in a CLEARLY DIFFERENT pose from the starting image — fully contracted, maximum range of motion reached.`,
