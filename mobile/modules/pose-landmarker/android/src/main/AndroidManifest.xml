@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- No permissions on purpose. A clip the person picked arrives as a content or file URI they
+       have already granted; nothing is sent anywhere, so there is no INTERNET permission either
+       (checked by tests/pose-landmarker-privacy.test.ts). -->
+</manifest>
