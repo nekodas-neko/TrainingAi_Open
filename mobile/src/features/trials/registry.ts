@@ -587,6 +587,12 @@ export const TRIALS = [
     sentence: 'Each weighted lift’s best estimated one-rep maxes added up over you and friends who share lifts.',
     screen: 'more-trial-crew-totals',
   },
+  {
+    id: 'rep-check',
+    name: 'Rep check',
+    sentence: 'Pick a video of one set and see its reps counted, each set beside your best rep in the clip.',
+    screen: 'more-trial-rep-check',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

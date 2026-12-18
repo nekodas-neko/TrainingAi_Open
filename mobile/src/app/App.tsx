@@ -79,6 +79,7 @@ import { BeforeYouSendTrialScreen } from '../features/trials/screens/BeforeYouSe
 import { TraineeNotesTrialScreen } from '../features/trials/screens/TraineeNotesTrialScreen';
 import { SendToSeveralTrialScreen } from '../features/trials/screens/SendToSeveralTrialScreen';
 import { WhatISentTrialScreen } from '../features/trials/screens/WhatISentTrialScreen';
+import { RepCheckTrialScreen } from '../features/trials/screens/RepCheckTrialScreen';
 import { TraineePipelineTrialScreen } from '../features/trials/screens/TraineePipelineTrialScreen';
 import { SleepStripTrialScreen } from '../features/trials/screens/SleepStripTrialScreen';
 import { FeelScoreTrialScreen } from '../features/trials/screens/FeelScoreTrialScreen';
@@ -575,6 +576,8 @@ function AppShell() {
         return <SendToSeveralTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-what-i-sent':
         return <WhatISentTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-rep-check':
+        return <RepCheckTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainee-pipeline':
         return <TraineePipelineTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-resting-hr-readings':

@@ -111,6 +111,7 @@ export type MoreDetail =
   | 'more-trial-trainee-notes'
   | 'more-trial-send-to-several'
   | 'more-trial-what-i-sent'
+  | 'more-trial-rep-check'
   | 'more-trial-zone-anchors'
   | 'more-trial-zones-by-day'
   | 'more-trial-other-cardio'

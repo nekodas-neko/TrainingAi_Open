@@ -227,6 +227,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'body-chapters': yearRows,
   // The 90 days of check-in answers, the year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
   'tagged-mornings': () => [...yearRows(), behaviourDaysView(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  // Reads a video the person picks and keeps nothing: the track is held in memory for the visit and dropped with it.
+  'rep-check': () => [],
   'sleep-strip': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
 };
 
