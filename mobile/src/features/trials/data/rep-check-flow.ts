@@ -17,6 +17,10 @@ export const TIPS = [
 ] as const;
 /** Worded as the owner's mockup words it. */
 export const PRIVACY_NOTE = 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.';
+/** What stands where the result will be, until the owner picks its layout (#4906). */
+export const RESULT_WAITING = 'The result screen is waiting for a choice (#4906).';
+export const NO_BODY_LINE = 'No body was found in the clip. Film side-on with your whole body in the picture.';
+export const NO_REPS_LINE = 'No clear reps were found in the clip.';
 export const PICK_LABEL = 'Pick a clip';
 export const LIFT_LABEL = 'Which lift';
 

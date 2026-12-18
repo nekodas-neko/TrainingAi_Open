@@ -6,7 +6,7 @@ import { SAVES_NOTHING_NOTE, switchOffNoteFor } from '../src/features/trials/dat
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { discarded, gateNow, nativeFake, picker, pickedClip, reads } from './fixtures/rep-check-stubs.ts';
-import { createFakePoseLandmarker, fakeAnalysis } from '../src/integrations/pose-landmarker/fake.ts';
+import { createFakePoseLandmarker, fakeAnalysis, fakeFrame } from '../src/integrations/pose-landmarker/fake.ts';
 import { OTHER_LIFT, PRIVACY_NOTE, TIPS, liftChoices, clipTooLongLine } from '../src/features/trials/data/rep-check-flow.ts';
 import { isPickerCopy, pickClip as realPickClip } from '../src/integrations/pose-landmarker/pick-clip.ts';
 
@@ -50,7 +50,9 @@ const redirects = [
 ];
 const dom = await loadDom(redirects);
 mockUnmount = () => dom.act(async () => dom.root.render(null));
+// Imported after the redirects are in place, so the screen and the pipeline both reach the test's native module.
 const { RepCheckTrialScreen } = await import('../src/features/trials/screens/RepCheckTrialScreen.tsx');
+const { runRepCheck } = await import('../src/features/trials/data/rep-check-run.ts');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 let mounts = 0;
@@ -366,4 +368,120 @@ test('nothing is saved by reading: no write goes to the phone or the server', as
   await dom.act(async () => (slow.finish(), dom.wait(10)));
   assert.equal(writes.length, 0);
   assert.equal(phone.size, before);
+});
+
+// ---- item 4: the pipeline ----
+/** Made-up wrists going up and down `reps` times, two seconds a rep, at 15 frames a second. */
+function pressTrack(reps: number, jitter = 0) {
+  const fps = 15;
+  const period = 2;
+  return Array.from({ length: Math.round(fps * period * reps) + 1 }, (_, i) => {
+    const t = i / fps;
+    const frame = fakeFrame(Math.round(t * 1000));
+    const noise = jitter ? Math.sin(i * 12.9898) * jitter : 0;
+    const y = 0.7 - 0.25 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / period)) + noise;
+    frame.points.left_wrist = { x: 0.5, y, visibility: 0.95 };
+    frame.points.right_wrist = { x: 0.5, y, visibility: 0.95 };
+    return frame;
+  });
+}
+const clipOf = (reps: number) => fakeAnalysis({ track: pressTrack(reps), framesWithPose: pressTrack(reps).length });
+
+test('the pipeline counts the reps of the track the wrapper gave, and reads the clip as the lift\u2019s own equipment', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  const barbell = await runRepCheck(CLIP, { equipment: ['barbell'] }, new AbortController().signal);
+  assert.equal(barbell.reps, 5);
+  assert.equal(barbell.bodyFound, true);
+  assert.equal(barbell.result.profile.equipmentClass, 'barbell');
+  assert.equal(barbell.result.profile.path, 'wrist_midpoint');
+  const dumbbell = await runRepCheck(CLIP, { equipment: ['dumbbell'] }, new AbortController().signal);
+  assert.equal(dumbbell.result.profile.equipmentClass, 'dumbbell');
+  assert.equal(dumbbell.result.profile.path, 'each_wrist', 'the lift\u2019s equipment is what changes the reading');
+  const other = await runRepCheck(CLIP, OTHER_LIFT, new AbortController().signal);
+  assert.equal(other.result.profile.equipmentClass, 'unknown');
+  assert.equal(other.result.profile.shape, 'up_down');
+});
+
+test('a clip with no body in it is its own answer, not a count of zero reps by itself', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis({ track: [], framesWithPose: 0 }) });
+  const out = await runRepCheck(CLIP, { equipment: [] }, new AbortController().signal);
+  assert.deepEqual([out.reps, out.bodyFound, out.result.noClearReps], [0, false, true]);
+});
+
+test('a wrapper that rejects stays a rejection: nothing is counted from it', async () => {
+  nativeFake.current = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_UNREADABLE' } });
+  await assert.rejects(runRepCheck(CLIP, { equipment: [] }, new AbortController().signal), { code: 'unreadable' });
+});
+
+test('the placeholder result shows only the rep count and that the result screen is waiting for a choice', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  assert.match(text(), /5 reps counted/);
+  assert.match(text(), /The result screen is waiting for a choice \(#4906\)\./);
+  assert.doesNotMatch(text(), /score|best rep|m\/s|degrees|Reading the clip/i);
+  assert.equal(stops().at(-1), '5 reps counted. The result screen is waiting for a choice (#4906).');
+  assert.deepEqual(discarded, [CLIP], 'the video is removed as soon as it has been read');
+  assert.ok(buttonWith('Pick another clip'));
+});
+
+test('one rep reads as "1 rep counted"; a body with no clear reps and a clip with no body each get one plain line', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(1) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  assert.match(text(), /1 rep counted/);
+  await tap('Pick another clip');
+  nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis() });
+  await press();
+  await dom.act(async () => dom.wait(20));
+  assert.match(text(), /0 reps counted/);
+  assert.match(text(), /No clear reps were found in the clip\./);
+  await tap('Pick another clip');
+  nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis({ track: [], framesWithPose: 0 }) });
+  await press();
+  await dom.act(async () => dom.wait(20));
+  assert.match(text(), /0 reps counted/);
+  assert.match(text(), /No body was found in the clip\. Film side-on with your whole body in the picture\./);
+});
+
+test('the result is held in memory only: leaving the screen drops it, and nothing was written', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  const { phone, writes } = await import('./fixtures/rep-check-stubs.ts');
+  const before = phone.size;
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  assert.match(text(), /5 reps counted/);
+  await dom.act(async () => dom.root.render(null));
+  await mount();
+  assert.doesNotMatch(text(), /reps counted/);
+  assert.ok(pickButton(), 'the next visit starts at choosing a clip');
+  assert.equal(writes.length, 0);
+  assert.equal(phone.size, before);
+});
+
+test('one read at a time: a second Pick a clip while one is being read is not offered', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  await startReading();
+  assert.equal(pickButton(), undefined);
+  assert.equal(slow.log.calls.length, 1);
+});
+
+// The promises of this step, held as checks over our own source: this reads only the JavaScript we wrote.
+test('the Rep check\u2019s own code opens no camera, makes no request and writes no file', async () => {
+  const { readFileSync } = await import('node:fs');
+  const files = [
+    '../src/features/trials/screens/RepCheckTrialScreen.tsx',
+    '../src/features/trials/data/rep-check-run.ts',
+    '../src/features/trials/data/rep-check-flow.ts',
+    '../src/integrations/pose-landmarker/pick-clip.ts',
+  ];
+  const forbidden = /launchCameraAsync|requestCameraPermissions|expo-camera|fetch\(|XMLHttpRequest|WebSocket|writeAsStringAsync|\.write\(|createFile|copyAsync|moveAsync|saveToLibrary|useLocalStorage|resources\.write|AsyncStorage|\.set\(/;
+  for (const file of files) {
+    const code = readFileSync(new URL(file, import.meta.url), 'utf8')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('//') && !line.trim().startsWith('*') && !line.trim().startsWith('/*'))
+      .join('\n');
+    assert.doesNotMatch(code, forbidden, file);
+  }
 });

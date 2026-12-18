@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Card, Icon, LoadingIndicator, PageLayout, Picker, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { pickClip, type PickedClip } from '../../../integrations/pose-landmarker/pick-clip';
@@ -9,10 +10,13 @@ import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
 import {
   LIFT_LABEL,
+  NO_BODY_LINE,
+  NO_REPS_LINE,
   PICK_LABEL,
   PRIVACY_NOTE,
   REP_CHECK_INTRO,
   REP_CHECK_SUBTITLE,
+  RESULT_WAITING,
   TIPS,
   TIPS_TITLE,
   TODAY_SUBTITLE,
@@ -21,7 +25,7 @@ import {
   liftChoices,
   type LiftChoice,
 } from '../data/rep-check-flow';
-import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, readClip, readErrorLine, wasStopped } from '../data/rep-check-run';
+import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
 import { tonightSessionSpec } from '../data/tonight-lifts';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -49,7 +53,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   // The clip being read (or that failed to read), and what its read ended in. The clip is kept until the read
   // finishes, is stopped, or the person leaves, so Retry reads the same video again.
-  const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; frames?: number } | null>(null);
+  const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; outcome?: RepCheckOutcome } | null>(null);
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
   // Stops any read and removes the picker's copy of the video.
@@ -81,11 +85,11 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     current.current = { clip, abort };
     setJob({ clip, lift: chosen, status: 'reading' });
     try {
-      const analysis = await readClip(clip.uri, abort.signal);
+      const outcome = await runRepCheck(clip.uri, chosen, abort.signal);
       if (!alive.current || current.current?.abort !== abort) return;
       current.current = null;
       clip.discard();
-      setJob({ clip, lift: chosen, status: 'done', frames: analysis.framesWithPose });
+      setJob({ clip, lift: chosen, status: 'done', outcome });
     } catch (error) {
       if (!alive.current || current.current?.abort !== abort) return;
       if (wasStopped(error)) return;
@@ -140,8 +144,8 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         ) : undefined
       }
       footer={
-        !on ? undefined : !job ? (
-          <AppButton title={PICK_LABEL} busy={picking} onPress={() => void choose()} />
+        !on ? undefined : !job || job.status === 'done' ? (
+          <AppButton title={job ? 'Pick another clip' : PICK_LABEL} busy={picking} onPress={() => (job ? stop() : void choose())} />
         ) : job.status === 'reading' ? (
           <AppButton title={STOP_LABEL} variant="surface" onPress={stop} />
         ) : undefined
@@ -171,8 +175,12 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
               />
               <AppButton title="Pick another clip" variant="surface" onPress={stop} />
             </Stack>
-          ) : job?.status === 'done' ? (
-            <AppText>{`Read ${job.frames ?? 0} frames with a body in them.`}</AppText>
+          ) : job?.status === 'done' && job.outcome ? (
+            <Stack gap="md" accessible accessibilityLabel={`${plural(job.outcome.reps, 'rep', 'reps')} counted. ${RESULT_WAITING}`}>
+              <AppText variant="hero">{`${plural(job.outcome.reps, 'rep', 'reps')} counted`}</AppText>
+              {!job.outcome.bodyFound ? <AppText tone="muted">{NO_BODY_LINE}</AppText> : job.outcome.reps === 0 ? <AppText tone="muted">{NO_REPS_LINE}</AppText> : null}
+              <AppText tone="muted">{RESULT_WAITING}</AppText>
+            </Stack>
           ) : (
             <>
               <AppText>{REP_CHECK_INTRO}</AppText>
