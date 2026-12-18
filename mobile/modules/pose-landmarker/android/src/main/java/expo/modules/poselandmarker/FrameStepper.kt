@@ -5,6 +5,12 @@ package expo.modules.poselandmarker
 object FrameStepper {
   /** A longer clip is refused before any frame is read. */
   const val MAX_CLIP_MS = 30_000L
+
+  /** A phone's "30 second" recording often reports a few tens of ms over (about 30,033), so the
+   *  refusal starts half a second past the limit. */
+  const val CLIP_SLACK_MS = 500L
+
+  fun isTooLong(durationMs: Long): Boolean = durationMs > MAX_CLIP_MS + CLIP_SLACK_MS
   const val MIN_FPS = 1.0
   const val MAX_FPS = 30.0
   const val DEFAULT_FPS = 15.0

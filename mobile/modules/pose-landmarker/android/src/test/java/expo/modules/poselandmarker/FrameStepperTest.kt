@@ -2,6 +2,7 @@ package expo.modules.poselandmarker
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -50,5 +51,12 @@ class FrameStepperTest {
 
   @Test fun `the longest clip is 30 seconds`() {
     assertEquals(30_000L, FrameStepper.MAX_CLIP_MS)
+  }
+
+  @Test fun `a clip reported a few ms over 30 seconds is accepted, one clearly over is refused`() {
+    assertFalse(FrameStepper.isTooLong(30_000L))
+    assertFalse(FrameStepper.isTooLong(30_033L))
+    assertFalse(FrameStepper.isTooLong(30_500L))
+    assertTrue(FrameStepper.isTooLong(31_000L))
   }
 }

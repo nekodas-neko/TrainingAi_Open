@@ -93,7 +93,7 @@ class PoseLandmarkerModule : Module() {
       if (durationMs == null || durationMs <= 0L) {
         throw PoseFailure("ERR_POSE_UNREADABLE", "That video's length could not be read.")
       }
-      if (durationMs > FrameStepper.MAX_CLIP_MS) {
+      if (FrameStepper.isTooLong(durationMs)) {
         throw PoseFailure("ERR_POSE_TOO_LONG", "Pick a clip of 30 seconds or less.")
       }
       val rawWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
