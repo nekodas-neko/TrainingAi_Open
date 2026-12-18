@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { cleanTrack } from '@trainingai/shared/workout/rep-check/landmarks'
 import { buildDrivingSignal } from '@trainingai/shared/workout/rep-check/signal'
 import { detectReps, MIN_RANGE_FRAC_OF_HEIGHT } from '@trainingai/shared/workout/rep-check/detect'
-import { repPhases } from '@trainingai/shared/workout/rep-check/phases'
+import { DIP_MAX_PAUSE_MS, repPhases } from '@trainingai/shared/workout/rep-check/phases'
 import type { RepShape } from '@trainingai/shared/workout/rep-check/profile'
 import { buildTrack, CLEAN_PRESS, FRAME, type TrackSpec } from './rep-check-fixtures'
 
@@ -41,10 +41,28 @@ describe('press phases', () => {
   })
 
   it('does not measure the dip of a first rep in a clip that starts at rest, and says so', () => {
-    const [first, second] = phasesOf(CLEAN_PRESS, 'overhead_press')
+    const [first] = phasesOf(CLEAN_PRESS, 'overhead_press')
     expect(first[0]).toMatchObject({ name: 'dip', measured: false, durationMs: 0 })
+  })
+
+  it('treats the 978 ms pause at the bottom of the clean set as rest, not as the next rep\'s dip', () => {
+    // The clean fixture sits at the bottom for 978 ms before each later rep, over the 600 ms limit.
+    const [, second, third] = phasesOf(CLEAN_PRESS, 'overhead_press')
+    for (const phases of [second, third]) {
+      expect(phases[0]).toMatchObject({ name: 'dip', measured: false, durationMs: 0 })
+    }
+    expect(DIP_MAX_PAUSE_MS).toBe(600)
+  })
+
+  it('measures the dip when the pause before the drive is short enough to be the dip itself', () => {
+    const quick: TrackSpec = {
+      shape: 'press',
+      reps: Array.from({ length: 3 }, () => ({ periodMs: 1600, rangeFrac: 0.3 })),
+    }
+    const [, second] = phasesOf(quick, 'overhead_press')
     expect(second[0].measured).toBe(true)
     expect(second[0].durationMs).toBeGreaterThan(0)
+    expect(second[0].durationMs).toBeLessThanOrEqual(DIP_MAX_PAUSE_MS)
   })
 })
 

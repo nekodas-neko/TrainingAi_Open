@@ -22,6 +22,11 @@ export interface RepPhase {
   measured: boolean
 }
 
+/** The longest pause at the bottom that still counts as the dip before a drive. A longer one is the
+ *  lifter resting between reps: the signal cannot say where the rest ends and the dip begins, so the
+ *  dip is left unmeasured rather than stretched over the rest. */
+export const DIP_MAX_PAUSE_MS = 600
+
 function phase(name: PhaseName, fromMs: number, toMs: number, measured = true): RepPhase {
   const to = Math.max(fromMs, toMs)
   return { name, fromMs, toMs: to, durationMs: to - fromMs, measured }
@@ -65,7 +70,7 @@ export function repPhases(
   const topLevel = rep.peak.value - bandPx
   const lockStart = Math.min(reachTop(samples, rep, topLevel), rep.endMs)
   const lockEnd = Math.min(Math.max(leaveTop(samples, rep, topLevel), lockStart), rep.endMs)
-  const dipMeasured = rep.bottomStartMs != null
+  const dipMeasured = rep.bottomStartMs != null && rep.startMs - rep.bottomStartMs <= DIP_MAX_PAUSE_MS
   return [
     phase('dip', dipMeasured ? (rep.bottomStartMs as number) : rep.startMs, rep.startMs, dipMeasured),
     phase('drive', rep.startMs, lockStart),
