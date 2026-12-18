@@ -3,6 +3,7 @@
 //
 // Pure and deterministic. Time is each frame's `tMs`; there is no clock read here.
 
+import { median } from '@trainingai/shared/stats'
 import {
   isVisible,
   pointPx,
@@ -44,6 +45,10 @@ export interface SignalSample {
 }
 
 export interface DrivingSignal {
+  /** The clip's frame-to-frame jitter in pixels (one standard deviation, robust to the real reps).
+   *  Rep detection widens its minimum rise to a multiple of this, so a still clip's wobble is
+   *  never read as reps. */
+  noisePx: number
   samples: SignalSample[]
   /** Stretches of the clip with no readable driving points that were too long to bridge. */
   unread: UnreadStretch[]
@@ -70,6 +75,25 @@ export function driverHeightPx(
   const ya = pointPx(pa, size).y
   const yb = pointPx(pb, size).y
   return size.heightPx - (ya + yb) / 2
+}
+
+/**
+ * Jitter of the raw driving signal, in pixels. Second differences of three consecutive readable
+ * frames cancel a smooth movement (a rep changes slowly from frame to frame) and keep the noise;
+ * their median absolute value ignores the few frames where a rep really does turn. For independent
+ * noise of spread s the second difference has spread s * sqrt(6).
+ */
+export function jitterPx(raw: ReadonlyArray<number | null>): number {
+  const d2: number[] = []
+  for (let i = 1; i + 1 < raw.length; i++) {
+    const a = raw[i - 1]
+    const b = raw[i]
+    const c = raw[i + 1]
+    if (a == null || b == null || c == null) continue
+    d2.push(Math.abs(a - 2 * b + c))
+  }
+  const m = median(d2)
+  return m == null ? 0 : (1.4826 * m) / Math.sqrt(6)
 }
 
 export function buildDrivingSignal(
@@ -140,5 +164,5 @@ export function buildDrivingSignal(
     samples.push({ index: i, tMs: frames[i].tMs, value: sum / n, segment: segment[i] })
   }
 
-  return { samples, unread }
+  return { noisePx: jitterPx(raw), samples, unread }
 }

@@ -157,3 +157,34 @@ describe('scale: metres only from a known length', () => {
     expect(upSpeeds([], 1000, 1000, 500)).toBeNull()
   })
 })
+
+describe('the clip noise floor', () => {
+  const still = (noise: number, seed: number): TrackSpec => ({
+    shape: 'sine',
+    reps: Array.from({ length: 6 }, () => ({ periodMs: 2000, rangeFrac: 0 })),
+    noise,
+    seed,
+  })
+
+  it.each([0.01, 0.02, 0.03, 0.05])(
+    'finds no reps in a still clip with wrist jitter at %s of the picture height',
+    noise => {
+      for (const seed of [1, 2, 3]) {
+        const r = analyseRepClip(buildTrack(still(noise, seed)), opts)
+        expect(r.reps).toHaveLength(0)
+        expect(r.noClearReps).toBe(true)
+      }
+    },
+  )
+
+  it('still counts all five reps of a clean clip carrying 2% jitter', () => {
+    const spec: TrackSpec = {
+      shape: 'press',
+      reps: Array.from({ length: 5 }, () => ({ periodMs: 3000, rangeFrac: 0.3 })),
+      noise: 0.02,
+      seed: 5,
+    }
+    const r = analyseRepClip(buildTrack(spec), opts)
+    expect(r.readableRepCount).toBe(5)
+  })
+})

@@ -11,6 +11,9 @@ import type { DrivingSignal, SignalSample, UnreadStretch } from '@trainingai/sha
 
 /** The smallest rise that counts, as a fraction of the picture's height. The hysteresis band. */
 export const MIN_RANGE_FRAC_OF_HEIGHT = 0.06
+/** The minimum rise is also at least this many times the clip's own jitter (`DrivingSignal.noisePx`),
+ *  so a still clip's wobble stays under the band at any camera noise. Found on made-up tracks. */
+export const NOISE_BAND_FACTOR = 8
 /** The shortest a full rep can take. Anything quicker is jitter or a bounce, not a rep. */
 export const MIN_REP_MS = 600
 /** A clip that ends on a descent counts the last rep only if it came back this far. */
@@ -55,7 +58,7 @@ export interface SkippedCycle {
 }
 
 export interface DetectionOptions {
-  /** Minimum rise in pixels. Defaults to `MIN_RANGE_FRAC_OF_HEIGHT` of `heightPx`. */
+  /** Minimum rise in pixels (the floor: a noisy clip raises it, see `NOISE_BAND_FACTOR`). */
   minRangePx: number
   minRepMs?: number
 }
@@ -139,7 +142,8 @@ function overlapsUnread(fromMs: number, toMs: number, unread: readonly UnreadStr
 
 export function detectReps(signal: DrivingSignal, options: DetectionOptions): Detection {
   const { samples, unread } = signal
-  const threshold = options.minRangePx
+  if (!(options.minRangePx > 0)) return { bandPx: 0, reps: [], turning: [], skipped: [], incompleteTail: null }
+  const threshold = Math.max(options.minRangePx, NOISE_BAND_FACTOR * signal.noisePx)
   const minRepMs = options.minRepMs ?? MIN_REP_MS
   if (!(threshold > 0)) return { bandPx: 0, reps: [], turning: [], skipped: [], incompleteTail: null }
   const { turning: found, dir, ext } = turningPoints(samples, threshold)
