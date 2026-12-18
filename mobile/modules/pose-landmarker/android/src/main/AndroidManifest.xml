@@ -1,5 +1,22 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
   <!-- No permissions on purpose. A clip the person picked arrives as a content or file URI they
        have already granted; nothing is sent anywhere, so there is no INTERNET permission either
        (checked by tests/pose-landmarker-privacy.test.ts). -->
+
+  <application>
+    <!-- MediaPipe's tasks-core carries Google's datatransport runtime, which would queue usage
+         statistics (app id, version, call counts, timings, start-up errors) for upload to Google.
+         The CCT backend is excluded in build.gradle; these removals stop the runtime registering
+         its discovery service, job and alarm for it even if another library pulls it back in. -->
+    <service
+        android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+        tools:node="remove" />
+    <service
+        android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"
+        tools:node="remove" />
+    <receiver
+        android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
+        tools:node="remove" />
+  </application>
 </manifest>

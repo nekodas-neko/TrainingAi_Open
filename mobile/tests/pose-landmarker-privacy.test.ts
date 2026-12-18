@@ -22,6 +22,8 @@ test('the module asks Android for no permission at all', () => {
   assert.doesNotMatch(manifest, /uses-permission/);
 });
 
+// This reads only our own Kotlin: it cannot see what a library does. The library's telemetry is
+// held out by pose-landmarker-telemetry.test.ts and the Gradle graph check in CI.
 test('no Kotlin source can open a network connection or write a file', () => {
   assert.ok(kotlinMain.length > 0);
   const forbidden = /HttpURLConnection|HttpsURLConnection|java\.net\.|okhttp|OkHttp|URL\(|Socket|FileOutputStream|FileWriter|openFileOutput|createTempFile|writeBytes|writeText|\.compress\(|MediaStore|openOutputStream|getExternalFilesDir|cacheDir|filesDir/;
