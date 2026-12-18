@@ -27,6 +27,7 @@ import { resolveCoachContext } from '@/lib/coach/context'
 import { CoachIntentSchema, intentAllowed } from '@trainingai/shared/coach/chips'
 import { CoachDeltaSchema, COACH_TURN_MAX_MESSAGES, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { resolveTurnMessages } from '@/lib/coach/turn-messages'
+import { stubEarlierReads } from '@/lib/coach/stub-earlier-reads'
 import { sortKeys } from '@/lib/coach/threads'
 import { intentBlock, intentReadsPreference } from '@/lib/coach/intents'
 import { whyThisWeightFor } from '@/lib/coach/about'
@@ -245,7 +246,7 @@ export async function POST(req: Request) {
     // and the same message read back from the saved thread has jsonb's, and a reorder anywhere in the
     // prefix defeats the provider's cache for everything after it (#4408 review).
     const modelMessages = await convertToModelMessages(
-      resolveDanglingWidgetCalls(sortKeys(turnMessages) as UIMessage[]),
+      stubEarlierReads(resolveDanglingWidgetCalls(sortKeys(turnMessages) as UIMessage[])),
     )
 
     // The context block joins the same system prompt as everything else, so the prose guards in

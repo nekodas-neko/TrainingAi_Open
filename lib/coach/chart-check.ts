@@ -3,6 +3,7 @@ import type { ChartArgs, ChartOutput } from '@trainingai/shared/coach/widgets'
 import { CHART_CHECK_NAME_MAX } from '@trainingai/shared/coach/widgets'
 import { capitalize } from '@trainingai/shared/format/capitalize'
 import { WIDGET_TOOL_NAMES } from '@trainingai/shared/coach/widgets'
+import { isOmittedRead } from '@/lib/coach/stub-earlier-reads'
 import { formatDateDisplay, isCalendarDate } from '@trainingai/shared/date-utils'
 import {
   dateParts, labelNamesDay, labelNamesMonth, labelNamesWeekdayOf, monthYear, readLabel, tidy,
@@ -1090,6 +1091,17 @@ function numbersReadEarlier(messages: ModelMessage[]): Leaf[] {
   return out
 }
 
+/** Is there a stubbed read (#4449) before the last user message? */
+function earlierReadsOmitted(messages: ModelMessage[]): boolean {
+  let to = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') { to = i; break }
+  }
+  return messages.slice(0, to).some(m => m.role === 'tool' && Array.isArray(m.content) &&
+    m.content.some(part => part.type === 'tool-result' && !NOT_A_SOURCE.has(part.toolName) &&
+      isOmittedRead((part.output as { value?: unknown } | undefined)?.value)))
+}
+
 /** Runs the check. `ok: false` carries the plain-words refusal the model reads. */
 export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVerdict {
   // The tool's schema caps a title at 60 and a series name at 40, but the checker is safe whoever calls
@@ -1146,6 +1158,15 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     const shown = missing.slice(0, SHOWN_LIMIT).join(', ') + (missing.length > SHOWN_LIMIT ? `, and ${missing.length - SHOWN_LIMIT} more` : '')
     // A value that is in the conversation, but in a read from before the question that started this reply.
     const earlier = numbersReadEarlier(messages)
+    // #4449: an earlier turn's read is sent as a stub, with no numbers in it, so the match above can no
+    // longer say "it was in an earlier read". When a stub is there the refusal says what is true: the read
+    // is no longer shown, and the way out is the same.
+    if (missingValues.length === missing.length && earlierReadsOmitted(messages)) {
+      return {
+        ok: false,
+        message: `These values (${shown}) are not in a read from this turn; reads from earlier turns are no longer shown to you. Read the tool again this turn, then chart what it returns, or answer in words.`,
+      }
+    }
     if (missingValues.length === missing.length && missingValues.every(v => earlier.some(l => sameAtPrecision(v, l.value)))) {
       return {
         ok: false,
