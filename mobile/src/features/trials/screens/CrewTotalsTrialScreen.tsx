@@ -9,6 +9,7 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
 import { CREW_NOTE, NO_CREW_LINE, NO_SHARED_LIFT_LINE, crewCounts, crewIntro, crewLine, crewRows } from '../data/crew-totals';
+import { CREW_FRIEND_LIFTS_OPTIONS } from '../data/crew-friend-lifts-options';
 import { acceptedFriends, friendLiftsSpec } from '../data/friend-compare';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
@@ -27,7 +28,7 @@ const NOTHING: Lifts = [];
  * been removed answers "not found" and counts as having nothing to show.
  */
 function FriendReader({ friend, gate, report, again }: { friend: Friend; gate: TrialGate; report: (id: string, outcome: Outcome | null) => void; again: number }) {
-  const lifts = useTrialResource(friendLiftsSpec(friend.id), gate, { dropOnLeave: true });
+  const lifts = useTrialResource(friendLiftsSpec(friend.id), gate, CREW_FRIEND_LIFTS_OPTIONS);
   const failed = !lifts.notFound && lifts.error !== null;
   const answer = lifts.notFound ? NOTHING : failed ? null : (lifts.data?.lifts ?? null);
   useEffect(() => {

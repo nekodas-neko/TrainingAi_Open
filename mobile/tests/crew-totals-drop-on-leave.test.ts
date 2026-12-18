@@ -23,7 +23,7 @@ beforeEach(() => mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 17
 afterEach(() => mock.timers.reset());
 after(async () => { await dom.act(async () => dom.root.render(null)); });
 
-async function revisit(dropOnLeave: boolean) {
+async function revisit(options?: { dropOnLeave?: boolean }) {
   let answer: unknown = lifts(160);
   let hold: ((v: unknown) => void) | null = null;
   let reads = 0;
@@ -46,7 +46,7 @@ async function revisit(dropOnLeave: boolean) {
     keys: async (prefix: string) => [...disk.keys()].filter((k) => k.startsWith(prefix)),
   };
   const res = new WorkoutResources(storage as any, connection, () => Date.now(), () => 'x');
-  const el = (show: boolean) => dom.h(WorkoutResourcesProvider as any, { resources: res }, show ? dom.h(CrewLiftsProbe as any, { userId: ID, dropOnLeave }) : null);
+  const el = (show: boolean) => dom.h(WorkoutResourcesProvider as any, { resources: res }, show ? dom.h(CrewLiftsProbe as any, options ? { userId: ID, options } : { userId: ID }) : null);
   await dom.act(async () => dom.root.render(el(true))); await settle();
   assert.equal(text(), 'Squat 160', 'the first visit paints the friend’s lifts');
   await dom.act(async () => dom.root.render(el(false))); await settle();
@@ -60,7 +60,7 @@ async function revisit(dropOnLeave: boolean) {
 }
 
 test('leaving Crew totals and coming back paints no old friend figure while the new read is pending, and nothing is saved', async () => {
-  const seen = await revisit(true);
+  const seen = await revisit();
   assert.equal(seen.reads, 2, 'the friend’s lifts are read again');
   assert.equal(seen.whilePending, 'empty', 'the last visit’s friend figure does not paint first');
   assert.equal(seen.after, 'Squat 175');
@@ -68,6 +68,12 @@ test('leaving Crew totals and coming back paints no old friend figure while the 
 });
 
 test('without the drop-on-leave option the old figure would paint first (the option is what keeps it out)', async () => {
-  const seen = await revisit(false);
+  const seen = await revisit({ dropOnLeave: false });
   assert.equal(seen.whilePending, 'Squat 160');
+});
+
+test('the screen reads each friend with the same options constant the revisit test uses', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL(here('../../src/features/trials/screens/CrewTotalsTrialScreen.tsx')), 'utf8');
+  assert.match(source, /useTrialResource\(friendLiftsSpec\(friend\.id\), gate, CREW_FRIEND_LIFTS_OPTIONS\)/);
 });

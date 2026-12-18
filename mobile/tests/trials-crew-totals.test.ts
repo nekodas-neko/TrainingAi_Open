@@ -169,6 +169,6 @@ test('it is in the hub, saves nothing, and the screen never saves a friend’s f
   assert.equal(trial.screen, 'more-trial-crew-totals');
   assert.deepEqual(TRIAL_VIEWS['crew-totals'](), []);
   const screen = readFileSync(new URL('../src/features/trials/screens/CrewTotalsTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /useTrialResource\(friendLiftsSpec\(friend\.id\), gate, \{ dropOnLeave: true \}\)/);
+  assert.match(screen, /useTrialResource\(friendLiftsSpec\(friend\.id\), gate, CREW_FRIEND_LIFTS_OPTIONS\)/);
   assert.doesNotMatch(screen, /useTrialStored|storage\.|dropUnread/);
 });
