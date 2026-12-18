@@ -153,7 +153,7 @@ test('rendered: refresh and Retry read each friend’s lifts again, not only the
   theirs(2, { data: SAM });
   theirs(3, { data: PRIYA });
   await mount();
-  assert.deepEqual(refreshed, [], 'the first visit reads once and asks for no second read');
+  assert.equal(refreshed.length, 0, 'the first visit reads once and asks for no second read');
   await dom.act(async () => pull.current!());
   await dom.act(async () => dom.wait(10));
   for (const path of [recordsSpec.path, librarySpec.path, friendsSpec.path, friendLiftsSpec(U(2)).path, friendLiftsSpec(U(3)).path]) assert.ok(refreshed.includes(path), `${path} is read again`);
