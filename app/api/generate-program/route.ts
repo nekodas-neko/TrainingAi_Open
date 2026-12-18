@@ -12,6 +12,7 @@ import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
 import type { GeneratedProgram } from '@trainingai/shared/types/builder'
 import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known-styles'
+import { EQUIPMENT_LABEL, exerciseMenuLine } from '@trainingai/shared/workout/exercise-menu-line'
 import { buildEquipmentSet, equipmentEligible } from '@trainingai/shared/workout/equipment'
 import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
 import { cleanModelProgram } from '@trainingai/shared/workout/model-program'
@@ -66,11 +67,6 @@ const RequestSchema = z.object({
  */
 const REFERENCE_MAX_SESSIONS = 10
 const REFERENCE_MAX_EXERCISES_PER_SESSION = 20
-
-const EQUIPMENT_LABEL: Record<string, string> = {
-  barbell: 'Barbell', dumbbell: 'Dumbbells', cable: 'Cables',
-  kettlebell: 'Kettlebells', machine: 'Machines', bodyweight: 'Bodyweight',
-}
 
 
 // Work+rest minutes per exercise for a style's set shape — transition overhead is
@@ -169,8 +165,7 @@ export async function POST(req: Request) {
 
   const split = splitForDays(inputs.sessionsPerWeek)
 
-  const exerciseList = filteredExercises.map(ex =>
-    `${ex.name}|${ex.muscles.map(m => `${m.muscle}(${m.role})`).join(',')}|${ex.equipment.map(e => EQUIPMENT_LABEL[e.toLowerCase()] ?? e).join(',')}`)
+  const exerciseList = filteredExercises.map(exerciseMenuLine)
     .join('\n')
 
   // The AI regularly misattributes muscles (e.g. lists Glutes as main for squats), so its

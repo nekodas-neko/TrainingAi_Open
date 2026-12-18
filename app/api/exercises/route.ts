@@ -8,6 +8,7 @@ import { reportServerError } from '@/lib/observability'
 import { refusalResponse, isRefusal, isLockWaitTimeout, renameBusyResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { exerciseEquipmentList, exerciseMuscleList, EXERCISE_TAG_MESSAGE } from '@trainingai/shared/validation/exercise-tags'
 import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
 import { rateLimit } from '@/lib/rate-limit'
 
@@ -22,8 +23,9 @@ const CreateBody = z.object({
   // refine asks the shared visible-character test, which covers both.
   name:         z.string().min(1, BLANK_EXERCISE_NAME_MESSAGE).max(120).transform(promptSafeLine)
                   .refine(hasVisibleCharacter, { message: BLANK_EXERCISE_NAME_MESSAGE }),
-  muscles:      z.array(z.object({ muscle: z.string(), role: z.enum(['main', 'secondary']) }).strict()).default([]),
-  equipment:    z.array(z.string()).default([]),
+  // Both reach the program-builder prompt: short cleaned labels only (exercise-tags.ts).
+  muscles:      exerciseMuscleList.default([]),
+  equipment:    exerciseEquipmentList.default([]),
   instructions: z.string().max(2000).optional(),
   exerciseType: z.enum(['weighted', 'bodyweight']).default('weighted'),
   mergeWithId:  z.string().uuid().optional(),
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
     // sheet renders `error` straight into its toast — so say what to do rather than "Invalid body".
     // #4129: the same for the name. Only these two issues' own messages are surfaced; every other
     // shape stays generic.
-    const actionable = body.error.issues.find(i => i.path[0] === 'equipment' || (i.path[0] === 'name' && (i.code === 'custom' || i.code === 'too_small')))
+    const actionable = body.error.issues.find(i => i.path[0] === 'equipment' || ((i.path[0] === 'muscles') && i.message === EXERCISE_TAG_MESSAGE) || (i.path[0] === 'name' && (i.code === 'custom' || i.code === 'too_small')))
     return NextResponse.json(
       { error: actionable?.message ?? 'Invalid body' },
       { status: 400 },
