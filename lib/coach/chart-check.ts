@@ -1164,7 +1164,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     if (missingValues.length === missing.length && earlierReadsOmitted(messages)) {
       return {
         ok: false,
-        message: `These values (${shown}) are not in a read from this turn; reads from earlier turns are no longer shown to you. Read the tool again this turn, then chart what it returns, or answer in words.`,
+        message: `These values (${shown}) are not in a read from this turn; reads from earlier turns are no longer shown to you. Read the tool again this turn, then chart what it returns, exactly as returned, never a sum, average or percentage you worked out; or answer in words.`,
       }
     }
     if (missingValues.length === missing.length && missingValues.every(v => earlier.some(l => sameAtPrecision(v, l.value)))) {

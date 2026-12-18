@@ -98,6 +98,12 @@ describe('the chart check after the stubs', () => {
     expect(v.ok).toBe(false)
     expect(!v.ok && v.message).toMatch(/Read the tool again this turn/)
   })
+  it('refusing a worked-out number after the stubs still says never to chart a sum or average (review of #4914)', async () => {
+    const derived = { chartType: 'bar' as const, labels: ['Average'], datasets: [{ label: 'Weight', data: [71.234] }] }
+    const v = checkChart(derived as never, await toModel(thread()))
+    expect(v.ok).toBe(false)
+    expect(!v.ok && v.message).toMatch(/never a sum, average or percentage you worked out/)
+  })
   it('accepts the same values once they are read this turn', async () => {
     const t = thread(); t.push({ id: 'a3', role: 'assistant', parts: [read(0)] })
     expect(checkChart(chart as never, await toModel(t)).ok).toBe(true)
