@@ -544,7 +544,19 @@ or changes a score, plan or existing screen.
   `{ x, y, visibility }` in normalised image coordinates. The caller also passes the frame size in
   pixels, because an angle computed in a non-square normalised space is wrong.
 - **Profile (§5.5):** from the logged equipment through `equipmentClassOf`'s tag vocabulary, plus a
-  caller-named shape (`overhead_press` or `up_down`). Lift names are never matched.
+  caller-named shape (`overhead_press` or `up_down`). Lift names are never matched. **The shape is
+  not derived from the exercise yet, because nothing in the library says which lifts are vertical
+  pushes:** `exercise_library` holds only muscles, equipment and `exercise_type`, and
+  `movementPattern(muscle)` (`packages/shared/src/muscles.ts`) is push / pull / legs / other, so a
+  bench press and an overhead press look the same to it, and a press-shaped bench would be wrong. So
+  the screen asks which lift this is (overhead press or any other) before the analysis runs, and
+  passes the answer as the shape; with no answer the generic up and down is used. If a vertical-push
+  tag is ever added to the library, the default shape should come from it, with the caller's answer
+  kept as an override.
+- **Noise and rests:** the minimum rise is the larger of 6% of the picture height and 8 times the
+  clip's own jitter, so a still clip never yields reps. A pause at the bottom over 600 ms is rest, not
+  part of the next rep's dip (the dip is then reported as not measured). A last rep the hands did not
+  finish lowering (not back to the bottom band) is reported as a partial return and not counted.
 - **Reps (§5.2):** the driving signal is the wrist midpoint's height, smoothed, then a hysteresis
   zig-zag finds peaks and troughs under a minimum range and a minimum duration. A rep is trough →
   peak → trough. Low-visibility frames are bridged only across short gaps (400 ms); a longer gap is
