@@ -71,6 +71,12 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     };
   }, []);
   const on = gate === 'on';
+  // Switched off from the hub while a clip is open: nothing it read is kept, and the video goes.
+  useEffect(() => {
+    if (gate !== 'off') return;
+    release();
+    setJob(null);
+  }, [gate]);
   const readFailed = on && (library.error !== null || records.error !== null || tonight.error !== null);
   const refresh = () => {
     library.refresh();

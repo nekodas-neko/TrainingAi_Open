@@ -302,6 +302,18 @@ test('leaving the screen any other way (the Trial switched off, the app moved on
   assert.deepEqual(discarded, [CLIP]);
 });
 
+test('the Trial switched off while a clip is being read stops the read and removes the video', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  await startReading();
+  gateNow.current = 'off';
+  // The same screen, rendered again with the Trial now off (not a new one).
+  await dom.act(async () => dom.root.render(dom.h(RepCheckTrialScreen, { key: mounts, onBack: () => {} })));
+  assert.equal(slow.log.cancelled.length, 1);
+  assert.deepEqual(discarded, [CLIP]);
+  assert.match(text(), /off$/);
+});
+
 const CODES: [string, RegExp][] = [
   ['ERR_POSE_UNSUPPORTED_URI', /Pick a video that is stored on this phone\./],
   ['ERR_POSE_TOO_LONG', /Pick a clip of 30 seconds or less\./],
