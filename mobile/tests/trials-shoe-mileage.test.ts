@@ -31,6 +31,12 @@ const SHOES = [
   { date: '2026-10-01', name: 'Trail shoes' },
 ];
 
+test('runs since the start day with no distance saved say so, not "No runs"', () => {
+  const [card] = shoeCards([run('2026-12-12', null), run('2026-12-13', 0)], [{ date: '2026-12-01', name: 'Road shoes' }], TODAY);
+  assert.deepEqual(card.lines, ['Runs since then have no distance saved']);
+  assert.deepEqual(shoeCards([run('2026-11-01', null)], [{ date: '2026-12-01', name: 'Road shoes' }], TODAY)[0].lines, ['No runs since that day'], 'a run before the start day is not since it');
+});
+
 test('a full history: the distance is the runs from the start day to today, each shoe its own', () => {
   const [road, trail] = shoeCards(LOGS, SHOES, TODAY);
   assert.equal(road.title, 'Road shoes');

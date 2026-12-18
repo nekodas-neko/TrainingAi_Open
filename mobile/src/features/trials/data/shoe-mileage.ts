@@ -99,16 +99,18 @@ export function shoeCards(logs: readonly Log[], shoes: readonly Shoe[], today: s
   const runs = logs.flatMap((log) => {
     const km = log.distanceKm;
     const date = normalizeDateParamIso(log.date);
-    if (log.activityType !== 'run' || typeof km !== 'number' || !Number.isFinite(km) || km <= 0 || !date || date > today) return [];
-    return [{ date, km }];
+    if (log.activityType !== 'run' || !date || date > today) return [];
+    return [{ date, km: typeof km === 'number' && Number.isFinite(km) && km > 0 ? km : null }];
   });
   return sorted(shoes).map((shoe) => {
     const from = shoe.date < listStart ? listStart : shoe.date;
-    const counted = runs.filter((run) => run.date >= from);
+    const since = runs.filter((run) => run.date >= from);
+    const counted = since.flatMap((run) => (run.km === null ? [] : [{ km: run.km }]));
     const total = counted.reduce((sum, run) => sum + run.km, 0);
     const title = shoe.name;
     const count = `Since ${formatDateDisplay(shoe.date, 'short')}`;
-    const figure = counted.length === 0 ? 'No runs since that day' : `${formatDistanceKm(total)} in ${plural(counted.length, 'run', 'runs')}`;
+    const figure =
+      counted.length === 0 ? (since.length === 0 ? 'No runs since that day' : 'Runs since then have no distance saved') : `${formatDistanceKm(total)} in ${plural(counted.length, 'run', 'runs')}`;
     const lines = shoe.date < listStart ? [figure, `Your start date is before ${formatDateDisplay(listStart, 'short')}, the first day the run list reaches, so earlier runs are not counted.`] : [figure];
     return { name: shoe.name, title, count, lines, spoken: `${title}. ${count}. ${lines.join(' ')}` };
   });
