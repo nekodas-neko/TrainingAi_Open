@@ -1,0 +1,28 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.trainingai'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.poselandmarker"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Google's on-device pose model runtime (Apache-2.0), pinned exact. Published on Google's Maven
+  // repository, which the app already uses. Runs on the CPU, offline; it asks for no permission.
+  implementation 'com.google.mediapipe:tasks-vision:0.10.26'
+  testImplementation 'junit:junit:4.13.2'
+}
+
+// tasks-core ships Google's datatransport runtime and its CCT backend, which uploads usage
+// statistics to Google. Nothing may leave the phone, so the backend never enters the build.
+configurations.all {
+  exclude group: 'com.google.android.datatransport', module: 'transport-backend-cct'
+}
