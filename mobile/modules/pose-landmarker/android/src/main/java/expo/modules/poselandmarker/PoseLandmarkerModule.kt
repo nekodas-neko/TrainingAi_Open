@@ -44,22 +44,29 @@ class PoseLandmarkerModule : Module() {
     // The work runs on its own thread: it can take tens of seconds and must not hold the module
     // queue, or a cancel could not get through.
     AsyncFunction("analyseClip") { uri: String, fps: Double, jobId: String, promise: Promise ->
-      if (!busy.compareAndSet(false, true)) {
-        return@AsyncFunction promise.reject("ERR_POSE_BUSY", "A clip is already being analysed.", null)
+      // The context is read before the flag is taken, so a missing context cannot leave it set.
+      val ctx = try {
+        context
+      } catch (e: Throwable) {
+        return@AsyncFunction promise.reject("ERR_POSE_FAILED", "The clip could not be analysed: ${e.javaClass.simpleName}", e)
       }
-      val ctx = context
-      Thread({
+      val started = SingleRun.launch(
+        busy,
+        start = { work -> Thread(work, "pose-landmarker").start() },
+        onStartFailure = { e ->
+          promise.reject("ERR_POSE_FAILED", "The clip could not be analysed: ${e.javaClass.simpleName}", e)
+        },
+        onFinish = { cancelRequested.remove(jobId) },
+      ) {
         try {
           promise.resolve(analyse(ctx, uri, fps, jobId))
         } catch (e: PoseFailure) {
           promise.reject(e.code, e.message, e)
         } catch (e: Throwable) {
           promise.reject("ERR_POSE_FAILED", "The clip could not be analysed: ${e.javaClass.simpleName}", e)
-        } finally {
-          cancelRequested.remove(jobId)
-          busy.set(false)
         }
-      }, "pose-landmarker").start()
+      }
+      if (!started) promise.reject("ERR_POSE_BUSY", "A clip is already being analysed.", null)
     }
   }
 
