@@ -230,9 +230,9 @@ export function buildWidgetTools(
           avoidingInjuries: injured,
           candidates: filtered.slice(0, 12).map(e => ({
             id: e.id,
-            name: e.name,
-            mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => m.muscle),
-            equipment: e.equipment,
+            name: promptSafeLine(e.name),
+            mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => promptSafeLine(m.muscle)),
+            equipment: e.equipment.map(promptSafeLine),
           })),
         }
       },

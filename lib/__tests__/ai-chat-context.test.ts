@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { build1RmTargets, buildWeekSchedule } from '@/lib/ai-chat/context'
+import { buildWeekSchedule } from '@/lib/ai-chat/context'
 import type { WorkoutSession } from '@trainingai/shared/types'
 
 function ws(startedAt: string, exercises: { name: string; orm: number | null }[]): WorkoutSession {
@@ -10,21 +10,6 @@ function ws(startedAt: string, exercises: { name: string; orm: number | null }[]
     })),
   } as unknown as WorkoutSession
 }
-
-describe('build1RmTargets', () => {
-  it('uses the most recent est 1RM per exercise and rounds targets to 0.25kg', () => {
-    const out = build1RmTargets([
-      ws('2026-06-01T10:00:00Z', [{ name: 'Bench Press', orm: 78 }]),
-      ws('2026-06-20T10:00:00Z', [{ name: 'Bench Press', orm: 80 }]),
-    ])
-    expect(out).toContain('Bench Press: est 1RM 80kg → target working weight 64kg')
-    expect(out).toContain('quote, never recompute')
-  })
-  it('skips null/zero estimates and handles empty history', () => {
-    expect(build1RmTargets([ws('2026-06-01T10:00:00Z', [{ name: 'Plank', orm: null }])]))
-      .toContain('(no 1RM estimates yet)')
-  })
-})
 
 describe('buildWeekSchedule', () => {
   // '2026-07-05' is a Sunday. date-fns' 'e' token is locale-dependent (en-US
@@ -71,5 +56,13 @@ describe('buildWeekSchedule counts back in local days (#4256)', () => {
   it('does not move for Brisbane', () => {
     const out = buildWeekSchedule([], 'Australia/Brisbane', '2026-04-26')
     expect(out.split('\n')[1].slice(0, 14)).toBe('2026/04/20 Mon')
+  })
+})
+
+// #4903: the 1RM-target prompt builder had no caller and put exercise names in a prompt unguarded.
+describe('ai-chat context exports', () => {
+  it('no longer carries the unused 1RM-target builder', async () => {
+    const mod = await import('@/lib/ai-chat/context')
+    expect('build1RmTargets' in mod).toBe(false)
   })
 })
