@@ -125,6 +125,7 @@ import { TrainingDaysTrialScreen } from '../features/trials/screens/TrainingDays
 import { RepsLostTrialScreen } from '../features/trials/screens/RepsLostTrialScreen';
 import { BigThreeDotsTrialScreen } from '../features/trials/screens/BigThreeDotsTrialScreen';
 import { NutrientDaysTrialScreen } from '../features/trials/screens/NutrientDaysTrialScreen';
+import { MealSlotsTrialScreen } from '../features/trials/screens/MealSlotsTrialScreen';
 import { FoodSourcesTrialScreen } from '../features/trials/screens/FoodSourcesTrialScreen';
 import { RouteRepeatsTrialScreen } from '../features/trials/screens/RouteRepeatsTrialScreen';
 import { LiftTargetsTrialScreen } from '../features/trials/screens/LiftTargetsTrialScreen';
@@ -534,6 +535,8 @@ function AppShell() {
         return <FoodSourcesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-nutrient-days':
         return <NutrientDaysTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-meal-slots':
+        return <MealSlotsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-route-repeats':
         return <RouteRepeatsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-lift-targets':
