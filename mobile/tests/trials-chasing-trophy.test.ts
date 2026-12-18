@@ -115,6 +115,14 @@ test('rendered: nothing in common says so; the Trial off draws nothing; a loadin
   assert.ok(doc().querySelector('[data-ui="Skeleton"]'));
 });
 
+test('rendered: a friend with no achievements showing gets one plain line, not "nothing in common"', async () => {
+  reads.set('/api/achievements', { data: { achievements: MINE } });
+  await mount({ achievements: [] });
+  assert.match(text(), /Sam Test has no achievements showing yet/);
+  assert.ok(!text().includes(CHASED_NONE) && !text().includes(CHASED_NOTE));
+  assert.deepEqual(stops(), []);
+});
+
 test('rendered: a failed read shows the shared Retry for it, named', async () => {
   reads.set('/api/achievements', { error: 'down' });
   await mount();

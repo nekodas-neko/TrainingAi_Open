@@ -2,7 +2,7 @@ import { AppText, Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { achievementsSpec } from '../../rewards/data/models';
 import { InlineRetry } from './InlineRetry';
-import { CHASED_JUDGED_LINE, CHASED_NONE, CHASED_NOTE, chasedCount, chasedLead, chasedTogether } from '../data/chasing-trophy';
+import { CHASED_JUDGED_LINE, CHASED_NONE, CHASED_NOTE, chasedCount, chasedFriendNone, chasedLead, chasedTogether } from '../data/chasing-trophy';
 import { COMPARE_FAILED } from '../data/friend-compare';
 import { spokenCard } from '../data/spoken';
 import { useTrialGateQuiet } from '../data/useTrials';
@@ -60,6 +60,14 @@ function ChasingTrophy({ friendName, achievements, judgedWithoutRead, onRetry }:
           }}
           what="the shared achievements"
         />
+      </Card>
+    );
+  }
+  if (achievements.length === 0) {
+    return (
+      <Card>
+        {heading}
+        <AppText tone="muted">{chasedFriendNone(friendName)}</AppText>
       </Card>
     );
   }

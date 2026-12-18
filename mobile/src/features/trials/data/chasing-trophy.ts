@@ -43,3 +43,4 @@ export const CHASED_NOTE =
   'These are the achievements neither of you has unlocked yet. The figure beside each is your own progress; nothing of your friend’s progress is shown. It is a list, not a race.';
 export const CHASED_JUDGED_LINE = 'The achievements could not all be judged just now, so this is not shown.';
 export const chasedLead = (n: number) => `${plural(n, 'achievement', 'achievements')} neither of you has unlocked yet.`;
+export const chasedFriendNone = (name: string) => `${name} has no achievements showing yet, so there is nothing to compare.`;
