@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatKcal } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import type { NutrientDaysAnswer, Slot } from './nutrient-days.ts';
 
@@ -9,8 +9,6 @@ import type { NutrientDaysAnswer, Slot } from './nutrient-days.ts';
  */
 export type SlotRow = { key: string; name: string; text: string; spoken: string };
 
-const kcal = (n: number) => `${formatCount(n)} kcal`;
-
 /** One slot as it shows and as TalkBack reads it, in the person's own slot order. */
 export function slotRows(slots: readonly Slot[]): SlotRow[] {
   return slots.map((slot, index) => {
@@ -18,8 +16,8 @@ export function slotRows(slots: readonly Slot[]): SlotRow[] {
     return {
       key: `${index}:${slot.name}`,
       name: slot.name,
-      text: `${kcal(slot.avgKcal)} · ${days}`,
-      spoken: `${slot.name}: ${kcal(slot.avgKcal)} on average, over ${days} it was logged`,
+      text: `${formatKcal(slot.avgKcal)} · ${days}`,
+      spoken: `${slot.name}: ${formatKcal(slot.avgKcal)} on average, over ${days} it was logged`,
     };
   });
 }
