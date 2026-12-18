@@ -331,7 +331,7 @@ for (const [code, line] of CODES) {
     const retry = buttonWith('Try again')!;
     assert.equal(retry.getAttribute('aria-label'), 'Retry reading the clip');
     assert.ok(buttonWith('Pick another clip'));
-    assert.deepEqual(discarded, [], 'kept so Try again can read it again');
+    assert.deepEqual(discarded, [CLIP], 'the picker\u2019s copy goes as soon as the read fails');
   });
 }
 
@@ -340,25 +340,40 @@ test('an app build without the pose module says to update the app, and a crash t
   await startReading();
   assert.match(text(), /This app build cannot analyse a video\. Update the app\./);
   nativeFake.current = { isAvailable: () => true, analyseClip: () => Promise.reject(new TypeError('undefined is not a function (stack...)')), cancelClip: () => {} };
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
   await tap('Try again');
   await dom.act(async () => dom.wait(10));
   assert.match(text(), /The clip could not be analysed\./);
   assert.doesNotMatch(text(), /undefined is not a function/);
 });
 
-test('Try again reads the same video again and the video is removed once a read finishes', async () => {
-  const first = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_UNREADABLE' } });
-  nativeFake.current = first;
+test('Try again opens the picker again on the same lift, because the failed read already removed its copy of the video', async () => {
+  nativeFake.current = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_UNREADABLE' } });
   await startReading();
   assert.match(text(), /That video could not be read\./);
+  assert.deepEqual(discarded, [CLIP], 'removed the moment the read failed, before anything is tapped');
   const second = createFakePoseLandmarker({ result: fakeAnalysis({}, 7) });
   nativeFake.current = second;
+  const NEXT = 'file:///cache/ImagePicker/next.mp4';
+  picker.next = () => Promise.resolve(pickedClip(NEXT, 14_000));
   await tap('Try again');
   await dom.act(async () => dom.wait(10));
-  assert.deepEqual(second.calls.map((c) => c.uri), [CLIP], 'the same video, not a new pick');
-  assert.equal(picker.calls, 1);
-  assert.deepEqual(discarded, [CLIP]);
+  assert.equal(picker.calls, 2, 'a new pick, not a read of the removed file');
+  assert.deepEqual(second.calls.map((c) => c.uri), [NEXT]);
+  assert.deepEqual(discarded, [CLIP, NEXT]);
   assert.doesNotMatch(text(), /could not be read/);
+});
+
+test('a read that fails removes the picker\u2019s copy at once, and a stop removes it once', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  await startReading();
+  assert.deepEqual(discarded, []);
+  await dom.act(async () => (slow.fail(Object.assign(new Error('native'), { code: 'ERR_POSE_UNREADABLE' })), dom.wait(10)));
+  assert.match(text(), /That video could not be read\./);
+  assert.deepEqual(discarded, [CLIP]);
+  await tap('Pick another clip');
+  assert.deepEqual(discarded, [CLIP], 'not removed twice');
 });
 
 test('Pick another clip after a failed read removes the video and goes back to choosing', async () => {

@@ -52,8 +52,8 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const lift: LiftChoice = choices.find((choice) => choice.id === liftId) ?? choices[0]!;
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // The clip being read (or that failed to read), and what its read ended in. The clip is kept until the read
-  // finishes, is stopped, or the person leaves, so Retry reads the same video again.
+  // The clip being read (or that failed to read), and what its read ended in. The picker's copy of the video is
+  // removed the moment the read finishes, fails or is stopped, so Try again picks a clip afresh.
   const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; tooLong?: boolean; outcome?: RepCheckOutcome } | null>(null);
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
@@ -115,6 +115,9 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         setJob({ clip, lift: chosen, status: 'failed', line: clipRefusedLine(clip.durationMs), tooLong: true });
         return;
       }
+      // The copy goes as soon as the read fails; Try again picks a clip afresh.
+      current.current = null;
+      clip.discard();
       setJob({ clip, lift: chosen, status: 'failed', line: readErrorLine(error) });
     }
   }
@@ -197,7 +200,11 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
               ) : (
                 <InlineRetry
                   message={job.line ?? READ_FAILED_LINE}
-                  onRetry={() => void read(job.clip, job.lift)}
+                  onRetry={() => {
+                    release();
+                    setJob(null);
+                    void choose();
+                  }}
                   label="Try again"
                   what="reading the clip"
                 />
