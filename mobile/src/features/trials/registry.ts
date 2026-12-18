@@ -575,6 +575,12 @@ export const TRIALS = [
     sentence: 'Name a shoe and the day you started it, and see the distance of your runs since then.',
     screen: 'more-trial-shoe-mileage',
   },
+  {
+    id: 'chasing-trophy',
+    name: 'Chasing the same trophy',
+    sentence: 'On a friend’s profile: the achievements neither of you has unlocked yet, with your own progress.',
+    screen: 'more-trial-chasing-trophy',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

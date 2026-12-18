@@ -148,6 +148,7 @@ import { OtherCardioTrialScreen } from '../features/trials/screens/OtherCardioTr
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { RunTimeClimbTrialScreen } from '../features/trials/screens/RunTimeClimbTrialScreen';
 import { ShoeMileageTrialScreen } from '../features/trials/screens/ShoeMileageTrialScreen';
+import { ChasingTrophyTrialScreen } from '../features/trials/screens/ChasingTrophyTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
@@ -621,6 +622,14 @@ function AppShell() {
         return <RunTimeClimbTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-shoe-mileage':
         return <ShoeMileageTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-chasing-trophy':
+        return (
+          <ChasingTrophyTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
       case 'more-trial-weigh-in-rhythm':
         return <WeighInRhythmTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-reps-lost':
