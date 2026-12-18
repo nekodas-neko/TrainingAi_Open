@@ -1,7 +1,12 @@
 {
   "app/mobile-signin/ios/login-form.tsx": "Re-exports nothing and nothing renders it; the iOS sign-in wrapper outlived the iOS build. Left for its own cleanup, not part of the unused-file sweep.",
+  "mobile/src/integrations/pose-landmarker/clip.ts": "The on-device pose module's JS side (#4893 step 2). Its first caller is the rep check Trial screen, a later step of the same issue; remove this line in the PR that imports it.",
+  "mobile/src/integrations/pose-landmarker/fake.ts": "The on-device pose module's JS side (#4893 step 2). Its first caller is the rep check Trial screen, a later step of the same issue; remove this line in the PR that imports it.",
+  "mobile/src/integrations/pose-landmarker/platform.native.ts": "The on-device pose module's JS side (#4893 step 2). Its first caller is the rep check Trial screen, a later step of the same issue; remove this line in the PR that imports it.",
+  "mobile/src/integrations/pose-landmarker/platform.ts": "The on-device pose module's JS side (#4893 step 2). Its first caller is the rep check Trial screen, a later step of the same issue; remove this line in the PR that imports it.",
   "components/ui/avatar.tsx": "Found by #3790 with no importer. Its package (@radix-ui/react-avatar) goes with it in a dependency PR, which this sweep may not make.",
   "components/ui/scroll-area.tsx": "Found by #3790 with no importer. Its package (@radix-ui/react-scroll-area) goes with it in a dependency PR, which this sweep may not make.",
   "components/ui/weight-dial-modal.tsx": "Found by #3790 with no importer. A UI kit primitive; the owner's call whether the kit keeps it.",
-  "packages/shared/src/sync/vectors/schema.ts": "The parity-vector schema is read by the local-store parity tests only, by design (lib/local-store/__tests__/parity)."
+  "packages/shared/src/sync/vectors/schema.ts": "The parity-vector schema is read by the local-store parity tests only, by design (lib/local-store/__tests__/parity).",
+  "packages/shared/src/workout/rep-check/analyse.ts": "The rep check engine (#4893 step 3). Its first caller is the native module's result handler and the Trial screen, which are later steps of the same issue; remove this line in the PR that imports it."
 }

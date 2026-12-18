@@ -6,6 +6,12 @@ answered by the owner the same day** (§10). Nothing implemented, nothing measur
 **Backlog entry:** PS-7 (Phase 0 spike only — later phases are not queued yet, on purpose).
 **Domain:** [`workouts`](../../domains/workouts/README.md) · [`devices`](../../domains/devices/README.md)
 
+> **Update 2026-12-17 — the native app changes how this is built, not what it does.** The app is
+> moving from the WebView to `mobile/`, so §4.1's WebView-first recommendation is superseded by
+> §12 below: a native module, a recorded 15-second clip first, live capture later. §§1–3, 5–10
+> stand as written, **including the owner's four answers in §10, which are unchanged.**
+> Tracked in #4893.
+
 Point the phone at yourself from a tripod, and the app turns the set into a stick-figure animation
 plus a set of numbers about how you moved. The camera frames never leave the device and are never
 written to disk. The animation lives on the phone for a rolling window; only a small numeric summary
@@ -488,3 +494,94 @@ exercises are untagged and **16** carry multiple tags, and that `equipmentClassO
 S25, MediaPipe under this app's CSP, sustained inference frame rate or thermals on the device,
 the compression ratio estimated in §4.4, or rep-detection accuracy against any real lift. Phase 0
 exists to replace the first four of those with measurements.
+
+---
+
+## 12. The native app and the 15-second clip (2026-12-17, #4893)
+
+The owner shared a post that grades each rep of a push press from a 15-second video (bar height,
+bar speed, dip, press and lockout phases, a per-rep score) and said: *"This was essentially the
+feature I wanted added eventually."* This is the same feature as §§1–10. Only the delivery
+changes.
+
+### 12.1 What changes from the plan above
+
+| Topic | This plan (WebView) | Native app |
+|---|---|---|
+| Where the model runs | `@mediapipe/tasks-vision` in the WebView (§4.1, §4.2) | Google's MediaPipe Pose Landmarker in a small Kotlin module of our own under `mobile/modules/`, the same pattern as the four there now. No new npm package; one Android library and a bundled model file. The CSP and `worker-src` questions in §4.2 stop applying. |
+| Where frames go | Live `MediaStream`, in RAM | Frames are decoded and given to the landmarker inside the native module. **They never reach JavaScript, and nothing is written to disk.** Only landmark numbers cross to the app. |
+| First shape | Live tripod capture with the §4.3 state machine | **A recorded or picked clip of about 15 seconds, analysed after it ends.** Live capture with cues (§4.3) comes later, once the clip flow has earned trust. |
+| Frame rate | "~15 fps" from the live preview | About **15 frames per second sampled from the clip** (about 225 for a 15-second set), whatever the clip's own rate. Start with Android's frame retriever and move to the hardware decoder only if the phone check finds it too slow. |
+| Landmarks kept | The 17-landmark keep-list in §4.4 | The analysis takes all 33 points MediaPipe gives, with each one's visibility, as a landmark track. What is stored is still a §4.4 decision, made at the storage step, not here. |
+| Bar speed | Not specified | **m/s only when a known length is in the picture** (a standard 45 cm plate seen face-on, with its length measured in pixels). Otherwise speeds are shown relative to the lifter's own best rep, and the m/s figure is empty. The app never guesses a figure. |
+| Fallback engine | None named | ML Kit Pose: the same 33 points, a bigger APK, closed terms. |
+
+**Rejected for the native app:** VisionCamera with TFLite (built for the live camera, needs its own
+pose pre- and post-processing, and its v5 is a breaking rewrite), and ready-made React Native
+wrappers (no pose support on Android).
+
+### 12.2 What the clip flow shows
+
+Record or pick a short clip of one set. When it ends the app shows:
+
+- the rep count, and how many stretches could not be read (§12.4);
+- each rep's phases: **dip, drive, lockout, lowering** for an overhead press shape, and **up and
+  down** for any other lift;
+- range of motion, tempo, and the bar path drawn from the wrist midpoint (§5.1);
+- joint angles per rep where the points were visible (§5.3);
+- each rep **scored against the lifter's own best rep in that clip** — relative, never against a
+  standard (§5.4). The best rep scores 100. Labels say how a rep differs ("a little slower than your
+  best rep"); they never say good or bad, and never use injury or medical words.
+
+### 12.3 The analysis lives once, in `packages/shared/`
+
+`packages/shared/src/workout/rep-check/` is the engine for both the clip flow and live capture
+later. It is pure: a landmark track in, numbers out, no model call, no clock read (time comes from
+each frame's `tMs`), no I/O. It has no UI, route, migration or dependency, and nothing in it reads
+or changes a score, plan or existing screen.
+
+- **Track:** frames of `{ tMs, points }`, 33 points named as MediaPipe names them, each
+  `{ x, y, visibility }` in normalised image coordinates. The caller also passes the frame size in
+  pixels, because an angle computed in a non-square normalised space is wrong.
+- **Profile (§5.5):** from the logged equipment through `equipmentClassOf`'s tag vocabulary, plus a
+  caller-named shape (`overhead_press` or `up_down`). Lift names are never matched. **The shape is
+  not derived from the exercise yet, because nothing in the library says which lifts are vertical
+  pushes:** `exercise_library` holds only muscles, equipment and `exercise_type`, and
+  `movementPattern(muscle)` (`packages/shared/src/muscles.ts`) is push / pull / legs / other, so a
+  bench press and an overhead press look the same to it, and a press-shaped bench would be wrong. So
+  the screen asks which lift this is (overhead press or any other) before the analysis runs, and
+  passes the answer as the shape; with no answer the generic up and down is used. If a vertical-push
+  tag is ever added to the library, the default shape should come from it, with the caller's answer
+  kept as an override.
+- **Noise and rests:** the minimum rise is the larger of 6% of the picture height and 8 times the
+  clip's own jitter, so a still clip never yields reps. A pause at the bottom over 600 ms is rest, not
+  part of the next rep's dip (the dip is then reported as not measured). A last rep the hands did not
+  finish lowering (not back to the bottom band) is reported as a partial return and not counted.
+- **Reps (§5.2):** the driving signal is the wrist midpoint's height, smoothed, then a hysteresis
+  zig-zag finds peaks and troughs under a minimum range and a minimum duration. A rep is trough →
+  peak → trough. Low-visibility frames are bridged only across short gaps (400 ms); a longer gap is
+  reported as an unread stretch, and a rep that spans one is marked unreadable and given no numbers.
+  A rise that never returns (the clip ends mid-rep) is reported as an incomplete tail, not a rep.
+  **The code never invents a rep.**
+- **Scale:** pixels to metres only through a `{ lengthPx, lengthM }` pair the caller measured.
+
+### 12.4 What the clip flow must still show honestly
+
+- A clip with no clear reps says so (zero reps), rather than finding the nearest thing.
+- Unread stretches and an incomplete last rep are shown as such.
+- With fewer than two readable reps there is nothing to compare against, so no score is shown.
+- The analysis cannot see whether a plate is face-on or in the same plane as the bar; a speed in
+  m/s is only as good as the length the caller measured, and the screen that offers it has to say
+  how it was measured.
+
+### 12.5 Steps (issue #4893)
+
+1. This update. 2. Spike: add the on-device pose model, prove it builds in CI and runs on a
+recorded test clip off-device, and measure frames per second (a dependency PR, merged alone).
+3. The analysis in `packages/shared/` (§12.3). 4. A Trial, "Rep check from a video", off until
+switched on, with a mockup at 384 px dark for the owner's yes first. 5. The phone check on the
+S25: analysis time, heat and battery, clip formats (HEVC, 60 fps, rotation), rep-count accuracy on
+10 or more real sets, angle and path accuracy, and a run in airplane mode to confirm nothing leaves
+the phone.
+
+Everything in §11 still applies: nothing here has been measured on a device.

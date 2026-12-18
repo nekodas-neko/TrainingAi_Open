@@ -195,6 +195,13 @@ jobs:
       - name: Compile unpublished development APK
         run: $RUNNER_TEMP/gradle-retry.sh ./gradlew :app:assembleDebug --no-daemon
         working-directory: mobile/android
+      # Nothing may leave the phone: the pose library's usage-statistics backend must not be in the
+      # release classpath (#4893, tests/pose-landmarker-telemetry.test.ts).
+      - name: No telemetry backend in the release classpath
+        run: |
+          "$RUNNER_TEMP/gradle-retry.sh" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > "$RUNNER_TEMP/release-deps.txt"
+          node ../scripts/check-no-telemetry-backend.mjs "$RUNNER_TEMP/release-deps.txt"
+        working-directory: mobile/android
       # The local modules' JVM unit tests (PipStateTest and any that follow). Every module under
       # mobile/modules is listed, so a module that adds tests is covered without editing this.
       - name: Native module unit tests
