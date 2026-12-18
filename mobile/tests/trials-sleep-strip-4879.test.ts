@@ -133,3 +133,19 @@ test('the Sleep strip is in the hub in the hub’s style and forgets the 56-nigh
   assert.equal(views[0].queryMatches?.({ days: '56' }), true);
   assert.equal(views[0].queryMatches?.({ days: '30' }), false);
 });
+
+test('a 2 pm to 4 pm sleep is left off and named, not drawn as a 1-minute bar (#4890)', () => {
+  const nap = { date: '2026-12-16', sleepStart: new Date('2026-12-16T14:00:00+10:00').toISOString(), sleepEnd: new Date('2026-12-16T16:00:00+10:00').toISOString() };
+  const view = stripView([nap, night('2026-12-15'), night('2026-12-14'), night('2026-12-13')], TODAY, BRISBANE);
+  assert.equal(view.bars.length, 3);
+  assert.ok(!view.bars.some((b) => b.date === '2026-12-16'));
+  assert.equal(view.afternoon, 1);
+  assert.deepEqual(leftOutLines(view), ['1 sleep left off: started between midday and 6 pm, which this clock does not cover.']);
+});
+
+test('a sleep starting exactly at midday is left off: the clock ends there, so it is never drawn past the right edge', () => {
+  const noon = { date: '2026-12-16', sleepStart: new Date('2026-12-16T12:00:00+10:00').toISOString(), sleepEnd: new Date('2026-12-16T13:00:00+10:00').toISOString() };
+  const view = stripView([noon, night('2026-12-15'), night('2026-12-14'), night('2026-12-13')], TODAY, BRISBANE);
+  assert.ok(!view.bars.some((b) => b.date === '2026-12-16'));
+  assert.equal(view.afternoon, 1);
+});
