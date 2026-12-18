@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, after, afterEach, mock } from 'node:test';
+import { test, after, afterEach, beforeEach, mock } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // #4874 item 2: friends' and trainees' figures are held in memory only, and are dropped on leaving, so a repeat visit
@@ -27,7 +27,8 @@ const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const ME = U(1), FRIEND = U(2), SQ = U(901);
 // Local midday of the fixture day (#4855); never setTimeout.
 const NOW = new Date(2026, 11, 16, 12, 0, 0).getTime();
-mock.timers.enable({ apis: ['Date'], now: NOW });
+// Held before every test, not once: the reset after each test would otherwise leave later tests on the wall clock.
+beforeEach(() => mock.timers.enable({ apis: ['Date'], now: NOW }));
 afterEach(() => mock.timers.reset());
 after(async () => { await dom.act(async () => dom.root.render(null)); });
 
@@ -92,7 +93,7 @@ test('Programs I have sent: a second visit does not paint the last visit\'s prog
 test('Trainee pipeline: a second visit does not paint the last visit\'s programs for a trainee', async () => {
   const w = world(); ctl.gate = 'on';
   w.answers['/api/trainer/relationships'] = { asTrainer: [rel({})], asTrainee: [] };
-  await revisit(w, () => dom.h(TraineePipelineTrialScreen as any, { onBack: () => {} }), `/api/trainer/trainees/${FRIEND}/programs`, programs('x', '2026-12-09T02:00:00.000Z'), /program sent 8 days ago/, programs('x', '2026-12-13T02:00:00.000Z'), /program sent 4 days ago/);
+  await revisit(w, () => dom.h(TraineePipelineTrialScreen as any, { onBack: () => {} }), `/api/trainer/trainees/${FRIEND}/programs`, programs('x', '2026-12-09T02:00:00.000Z'), /program sent 7 days ago/, programs('x', '2026-12-13T02:00:00.000Z'), /program sent 3 days ago/);
 });
 
 test('Lift targets: a second visit does not paint the last visit\'s figures for a friend\'s target', async () => {

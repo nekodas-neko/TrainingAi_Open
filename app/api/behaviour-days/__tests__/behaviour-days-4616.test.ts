@@ -68,6 +68,16 @@ describe('GET /api/behaviour-days (#4616)', () => {
     expect((await get('?days=91&_=123')).status).toBe(400)
   })
 
+  it('refuses a repeated query key and reads nothing (#4891)', async () => {
+    for (const qs of ['?days=7&days=30', '?days=7&days=7', '?days=7&_=1&_=2']) {
+      const res = await get(qs)
+      expect(res.status, qs).toBe(400)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    }
+    expect(listDayCheckins).not.toHaveBeenCalled()
+    expect(getOuraDailyDerived).not.toHaveBeenCalled()
+  })
+
   it('counts every supplement, with no cap at 40 (#4648)', async () => {
     listSupplementDaysTakenInRange.mockResolvedValue(
       Array.from({ length: 55 }, (_, i) => ({ supplementId: `s-${i}`, logDate: '2026-10-09' })),

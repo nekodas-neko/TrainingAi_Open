@@ -35,11 +35,12 @@ afterEach(() => vi.useRealTimers())
 describe('GET /api/behaviour-days coverage counts (#4766)', () => {
   it('counts the 30 local days ending yesterday, one morning check-in per day, for the session user', async () => {
     listDayCheckins.mockImplementation(async (...a: unknown[]) =>
-      a[3] === 'morning' ? [{ logDate: '2026-10-08' }, { logDate: '2026-10-08' }, { logDate: '2026-10-09' }] : [])
+      a[3] === 'morning' ? [{ logDate: '2026-10-08' }, { logDate: '2026-10-08' }, { logDate: '2026-10-09' }, { logDate: '2026-10-10' }, { logDate: '2026-09-09' }] : [])
     countRatedSetAndFeltDays.mockResolvedValue({ ratedSetDays: 4, feltDays: 2 })
     const body = await (await get()).json()
     expect(body.coverage).toEqual({ from: '2026-09-10', to: '2026-10-09', morningCheckinDays: 2, ratedSetDays: 4, feltDays: 2 })
-    expect(listDayCheckins).toHaveBeenCalledWith('u-1', '2026-09-10', '2026-10-09', 'morning')
+    // One morning read serves the days and the coverage; today and days before the span are not counted.
+    expect(listDayCheckins).toHaveBeenCalledWith('u-1', '2026-07-13', '2026-10-10', 'morning')
     expect(countRatedSetAndFeltDays).toHaveBeenCalledWith('u-1', '2026-09-10', '2026-10-09', 'Pacific/Auckland')
   })
 
