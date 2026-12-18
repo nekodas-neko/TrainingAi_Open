@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { MuscleAssignment } from "@trainingai/shared/types/program";
 import { invalidateExerciseMuscleMap } from "@/lib/data/exercise-muscle-map-cache";
 import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
+import { exerciseEquipmentList, exerciseMuscleList } from '@trainingai/shared/validation/exercise-tags'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // One exercise: a name, muscles, equipment and 2,000 chars of instructions.
@@ -18,8 +19,8 @@ const MAX_BODY_BYTES = 32 * 1024;
 
 const ExerciseBody = z.object({
   name:         visibleExerciseName(z.string().min(1).max(120)),
-  equipment:    z.array(z.string()).default([]),
-  muscles:      z.array(z.object({ muscle: z.string(), role: z.enum(['main', 'secondary']) })).default([]),
+  equipment:    exerciseEquipmentList.default([]),
+  muscles:      exerciseMuscleList.default([]),
   instructions: z.string().max(2000).optional(),
   exerciseType: z.enum(['weighted', 'bodyweight']).default('weighted'),
   gifUrl:       z.string().url().or(z.literal('')).nullable().optional(),

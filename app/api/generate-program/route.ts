@@ -4,7 +4,7 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE, promptSafeLine, userTextBlock } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine, sanitiseUserText, userTextBlock } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
@@ -170,7 +170,7 @@ export async function POST(req: Request) {
   const split = splitForDays(inputs.sessionsPerWeek)
 
   const exerciseList = filteredExercises.map(ex =>
-    `${ex.name}|${ex.muscles.map(m => `${m.muscle}(${m.role})`).join(',')}|${ex.equipment.map(e => EQUIPMENT_LABEL[e.toLowerCase()] ?? e).join(',')}`)
+    `${ex.name}|${ex.muscles.map(m => `${sanitiseUserText(m.muscle)}(${m.role})`).join(',')}|${ex.equipment.map(e => sanitiseUserText(EQUIPMENT_LABEL[e.toLowerCase()] ?? e)).join(',')}`)
     .join('\n')
 
   // The AI regularly misattributes muscles (e.g. lists Glutes as main for squats), so its
