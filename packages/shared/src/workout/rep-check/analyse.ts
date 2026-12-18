@@ -19,6 +19,7 @@ import {
 import {
   detectReps,
   MIN_RANGE_FRAC_OF_HEIGHT,
+  type Detection,
   type SkippedCycle,
 } from '@trainingai/shared/workout/rep-check/detect'
 import { repPhases, type RepPhase } from '@trainingai/shared/workout/rep-check/phases'
@@ -91,7 +92,7 @@ export interface RepCheckResult {
   unread: UnreadStretch[]
   skipped: SkippedCycle[]
   /** The clip ends part-way through a rep. It is not counted. */
-  incompleteTail: { fromMs: number; toMs: number } | null
+  incompleteTail: Detection['incompleteTail']
   noClearReps: boolean
   /** Metres per pixel, or null when no known length was given. */
   metersPerPixel: number | null

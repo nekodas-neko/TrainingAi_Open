@@ -12,8 +12,9 @@ import type { DrivingSignal, SignalSample, UnreadStretch } from '@trainingai/sha
 /** The smallest rise that counts, as a fraction of the picture's height. The hysteresis band. */
 export const MIN_RANGE_FRAC_OF_HEIGHT = 0.06
 /** The minimum rise is also at least this many times the clip's own jitter (`DrivingSignal.noisePx`),
- *  so a still clip's wobble stays under the band at any camera noise. Found on made-up tracks. */
-export const NOISE_BAND_FACTOR = 8
+ *  so a still clip's wobble stays under the band at any camera noise. Found on made-up tracks: 3 invents reps
+ *  in still clips, 8 loses reps of a slow lift with an 8% range at 1% jitter; 5 does neither (tests cover both). */
+export const NOISE_BAND_FACTOR = 5
 /** The shortest a full rep can take. Anything quicker is jitter or a bounce, not a rep. */
 export const MIN_REP_MS = 600
 /** A clip that ends on a descent counts the last rep only if it came back this far. */

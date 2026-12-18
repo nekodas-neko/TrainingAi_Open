@@ -187,4 +187,32 @@ describe('the clip noise floor', () => {
     const r = analyseRepClip(buildTrack(spec), opts)
     expect(r.readableRepCount).toBe(5)
   })
+
+  it.each([1, 2, 3, 4, 5])('still counts a slow, small lift (8 percent of the height, 1 percent jitter), seed %s', seed => {
+    for (const periodMs of [4000, 6000]) {
+      const spec: TrackSpec = {
+        shape: 'sine',
+        reps: Array.from({ length: 5 }, () => ({ periodMs, rangeFrac: 0.08 })),
+        noise: 0.01,
+        seed,
+      }
+      expect(analyseRepClip(buildTrack(spec), opts).readableRepCount).toBe(5)
+    }
+  })
+
+  it('counts nearly every rep of a clean press carrying 4% jitter', () => {
+    const counts = [1, 2, 3, 4, 5].map(seed =>
+      analyseRepClip(buildTrack({ shape: 'press', reps: Array.from({ length: 5 }, () => ({ periodMs: 3000, rangeFrac: 0.3 })), noise: 0.04, seed }), opts)
+        .readableRepCount,
+    )
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(4)
+    expect(Math.max(...counts)).toBe(5)
+  })
+
+  it.each([0.08, 0.12])('finds no reps in a 20-second still clip with %s jitter, over ten seeds', noise => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const spec: TrackSpec = { shape: 'sine', reps: Array.from({ length: 10 }, () => ({ periodMs: 2000, rangeFrac: 0 })), noise, seed }
+      expect(analyseRepClip(buildTrack(spec), opts).reps).toHaveLength(0)
+    }
+  })
 })
