@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { findTelemetryBackend } from '../scripts/check-no-telemetry-backend.mjs';
+import { findTelemetryBackend, parentChains } from '../scripts/check-no-telemetry-backend.mjs';
 
 // The pose library (tasks-core) carries Google's datatransport runtime, whose CCT backend uploads
 // usage statistics. These checks hold it out of the build. The source-grep test in
@@ -10,7 +10,7 @@ import { findTelemetryBackend } from '../scripts/check-no-telemetry-backend.mjs'
 // not enough on its own; the real graph check runs in the Native Android job on Gradle's output.
 const android = join(import.meta.dirname, '..', 'modules', 'pose-landmarker', 'android');
 
-test('the graph check fails on a classpath that holds the CCT backend and passes without it', () => {
+test('the graph check fails on a pose-library chain that holds the CCT backend and passes without it', () => {
   const bad = [
     '+--- com.google.mediapipe:tasks-vision:0.10.26',
     '|    \\--- com.google.mediapipe:tasks-core:0.10.26',
@@ -19,6 +19,16 @@ test('the graph check fails on a classpath that holds the CCT backend and passes
   assert.equal(findTelemetryBackend(bad).length, 1);
   const good = bad.split('\n').slice(0, 2).join('\n');
   assert.equal(findTelemetryBackend(good).length, 0);
+});
+
+test('a chain through another library (the barcode scanner) is reported but is not this module\'s failure', () => {
+  const other = [
+    '+--- com.google.mediapipe:tasks-vision:0.10.26',
+    '+--- com.google.mlkit:barcode-scanning:17.3.0',
+    '|    \\--- com.google.android.datatransport:transport-backend-cct:2.3.3 -> 3.1.9',
+  ].join('\n');
+  assert.equal(parentChains(other).length, 1);
+  assert.equal(findTelemetryBackend(other).length, 0);
 });
 
 test('the module build excludes the CCT backend from every configuration', () => {
