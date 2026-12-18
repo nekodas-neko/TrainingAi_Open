@@ -64,7 +64,7 @@ const instant = (value: string | null | undefined) => {
 function axisMinute(at: number, tz: string): number | null {
   const [h, m] = msToHHMMInTz(at, tz).split(':').map(Number);
   const sinceStart = (((h * 60 + m - AXIS_START_MIN) % 1440) + 1440) % 1440;
-  return sinceStart > AXIS_MINUTES ? null : sinceStart;
+  return sinceStart >= AXIS_MINUTES ? null : sinceStart;
 }
 
 /** One night's words, said the way a tap shows it: "Tue, 9 Dec, fell asleep 11:40 pm, woke 7:05 am". */
