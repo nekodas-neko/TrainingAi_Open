@@ -125,4 +125,5 @@ export type MoreDetail =
   | 'more-trial-feel-score'
   | 'more-trial-body-chapters'
   | 'more-trial-tagged-mornings'
-  | 'more-trial-run-time-climb';
+  | 'more-trial-run-time-climb'
+  | 'more-trial-shoe-mileage';

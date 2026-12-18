@@ -147,6 +147,7 @@ import { ZonesByDayTrialScreen } from '../features/trials/screens/ZonesByDayTria
 import { OtherCardioTrialScreen } from '../features/trials/screens/OtherCardioTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
 import { RunTimeClimbTrialScreen } from '../features/trials/screens/RunTimeClimbTrialScreen';
+import { ShoeMileageTrialScreen } from '../features/trials/screens/ShoeMileageTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
@@ -618,6 +619,8 @@ function AppShell() {
         return <RunMileageTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-time-climb':
         return <RunTimeClimbTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-shoe-mileage':
+        return <ShoeMileageTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-weigh-in-rhythm':
         return <WeighInRhythmTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-reps-lost':

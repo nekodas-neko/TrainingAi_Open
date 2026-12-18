@@ -134,6 +134,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'run-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The same 90 days of runs; the saved view goes with the last of the run Trials.
   'run-time-climb': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The same 90 days of runs. The shoe names and start dates are the person's and stay when it is off (#4824).
+  'shoe-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Reads the records list and the friends list, both the app's own; a friend's lifts are held in memory only. The targets the person typed are theirs and stay.
   'lift-targets': () => [],
   // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.
