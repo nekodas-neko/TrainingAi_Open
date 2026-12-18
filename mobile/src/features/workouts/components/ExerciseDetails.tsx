@@ -1,8 +1,8 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Card, Stack } from '../../../shared/ui';
 import { loadLabel } from '../logging/preferences';
+import { platesCaption } from '../logging/plates';
 import { barShareOfOneRm } from '@trainingai/shared/1rm';
-import { plateBreakdown } from '@trainingai/shared/workout/plate-loading';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
 import {
   cappedTarget,
@@ -34,7 +34,7 @@ export function ExerciseDetails({
       : null;
   const plates =
     exercise.exerciseType === 'weighted' && exercise.equipment.includes('barbell')
-      ? plateBreakdown(weight)
+      ? platesCaption(weight, exercise.weightUnit)
       : null;
   const cap = set ? cappedTarget(exercise, set) : null;
   const ramp =
@@ -57,10 +57,7 @@ export function ExerciseDetails({
           </AppText>
           {plates && (
             <AppText variant="caption" tone="muted">
-              {plates.perSide.length
-                ? `${plates.perSide.join(' + ')} kg per side`
-                : 'Empty bar'}
-              {plates.exact ? '' : ` · closest ${plates.achievableKg} kg`}
+              {plates}
             </AppText>
           )}
           {cap !== null && (
