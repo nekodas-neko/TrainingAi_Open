@@ -157,7 +157,7 @@ test('rendered: refresh and Retry read each friend’s lifts again, not only the
   await dom.act(async () => pull.current!());
   await dom.act(async () => dom.wait(10));
   for (const path of [recordsSpec.path, librarySpec.path, friendsSpec.path, friendLiftsSpec(U(2)).path, friendLiftsSpec(U(3)).path]) assert.ok(refreshed.includes(path), `${path} is read again`);
-  refreshed.length = 0;
+  refreshed.splice(0);
   await dom.click('Status retry');
   await dom.act(async () => dom.wait(10));
   assert.ok(refreshed.includes(friendLiftsSpec(U(2)).path) && refreshed.includes(friendLiftsSpec(U(3)).path), 'the status Retry reads the friends’ lifts too');
