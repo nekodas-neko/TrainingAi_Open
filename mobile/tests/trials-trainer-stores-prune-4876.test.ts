@@ -94,32 +94,28 @@ test('(a) revoking through TrainerActions takes the person’s note and kept sen
   assert.deepEqual(keys(SENT_RECORD_KEY), [R2]);
 });
 
-test('(b) ended by the other person: the next relationships read that lands takes their note and kept sends off', async () => {
+test('(b) a relationships read never deletes: ended by the other person, a saved list, or a partial one (#4891)', async () => {
   seed();
-  setLoadedRelationships({ asTrainer: [rel(R2, ARO), rel(R1, SAM, 'revoked')], asTrainee: [] });
+  setLoadedRelationships({ asTrainer: [rel(R2, ARO)], asTrainee: [] });
   await settle();
-  assert.deepEqual(keys(TRAINER_NOTES_KEY), [R2]);
-  assert.deepEqual(keys(SENT_RECORD_KEY), [R2]);
+  setLoadedRelationships({ asTrainer: [], asTrainee: [] });
+  await settle();
+  assert.deepEqual(keys(TRAINER_NOTES_KEY), [R1, R2], 'a list that may be saved or partial is not proof a relationship ended');
+  assert.deepEqual(keys(SENT_RECORD_KEY), [R1, R2]);
 });
 
-test('(c) the same person accepted again is a new relationship and starts empty; the old note never comes back', async () => {
+test('(c) the same person accepted again is a new relationship: nothing is kept under the new id', async () => {
   seed();
   setLoadedRelationships({ asTrainer: [rel(R3, SAM), rel(R2, ARO)], asTrainee: [] });
   await settle();
-  assert.deepEqual(keys(TRAINER_NOTES_KEY), [R2], 'the old relationship’s note went; the new one has none');
-  assert.deepEqual(keys(SENT_RECORD_KEY), [R2]);
+  assert.ok(!keys(TRAINER_NOTES_KEY).includes(R3));
+  assert.ok(!keys(SENT_RECORD_KEY).includes(R3));
 });
 
-test('both Trials off: a read that lands prunes nothing; and a value that cannot be read is left as it is', async () => {
+test('a value that cannot be read is left as it is when a relationship ends', async () => {
   seed();
-  gateQuiet.current = 'off';
-  await dom.act(async () => dom.root.render(dom.h(TrainerStoresPruner, { key: 'off' })));
-  setLoadedRelationships({ asTrainer: [rel(R2, ARO)], asTrainee: [] });
-  await settle();
-  assert.deepEqual(keys(TRAINER_NOTES_KEY), [R1, R2]);
-  gateQuiet.current = 'on';
   phone.set(TRAINER_NOTES_KEY, '{"half');
-  await dom.act(async () => dom.root.render(dom.h(TrainerStoresPruner, { key: 'on' })));
+  await actionsFor(rel(R1, SAM, 'revoked')).respond('revoke', rel(R1, SAM) as never);
   await settle();
   assert.equal(phone.get(TRAINER_NOTES_KEY), '{"half', 'a damaged value is never written over');
   assert.deepEqual(keys(SENT_RECORD_KEY), [R2], 'the other key is still pruned');

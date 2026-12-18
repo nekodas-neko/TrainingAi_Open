@@ -49,6 +49,8 @@ export type StripView = {
   recording: number;
   /** Whole nights with no usable start and end. */
   noTimes: number;
+  /** Sleeps that start between midday and 6 pm: the axis has no place for them, so they are counted, not drawn. */
+  afternoon: number;
 };
 
 export const stripWindow = (today: string) => ({ from: shiftDateStr(today, -(STRIP_NIGHTS - 1)), to: today });
@@ -58,11 +60,11 @@ const instant = (value: string | null | undefined) => {
   return new Date(value).getTime();
 };
 
-/** Minutes after the axis start for a local clock time; a time between midday and 6 pm sits at the far end. */
-function axisMinute(at: number, tz: string): number {
+/** Minutes after the axis start for a local clock time; null for a time between midday and 6 pm, which the axis cannot hold. */
+function axisMinute(at: number, tz: string): number | null {
   const [h, m] = msToHHMMInTz(at, tz).split(':').map(Number);
   const sinceStart = (((h * 60 + m - AXIS_START_MIN) % 1440) + 1440) % 1440;
-  return Math.min(sinceStart, AXIS_MINUTES);
+  return sinceStart >= AXIS_MINUTES ? null : sinceStart;
 }
 
 /** One night's words, said the way a tap shows it: "Tue, 9 Dec, fell asleep 11:40 pm, woke 7:05 am". */
@@ -77,6 +79,7 @@ export function stripView(rows: readonly StripNight[], today: string, timezone?:
   let partial = 0;
   let recording = 0;
   let noTimes = 0;
+  let afternoon = 0;
   for (const night of rows) {
     const date = normalizeDateParamIso(night.date);
     if (!date || date < from || date > to || seen.has(date)) continue;
@@ -97,16 +100,20 @@ export function stripView(rows: readonly StripNight[], today: string, timezone?:
       continue;
     }
     const left = axisMinute(start, tz);
+    if (left === null) {
+      afternoon += 1;
+      continue;
+    }
     const length = Math.min((end - start) / 60_000, AXIS_MINUTES - left);
     bars.push({ date, left: left / AXIS_MINUTES, width: Math.max(length, 1) / AXIS_MINUTES, label: barLabel(date, start, end, tz) });
   }
   bars.sort((a, b) => (a.date < b.date ? 1 : -1));
-  return { from, to, bars, partial, recording, noTimes };
+  return { from, to, bars, partial, recording, noTimes, afternoon };
 }
 
 export type StripState = 'empty' | 'few' | 'ready';
 export const stripState = (view: StripView): StripState =>
-  view.bars.length >= STRIP_MIN_NIGHTS ? 'ready' : view.bars.length + view.partial + view.recording + view.noTimes === 0 ? 'empty' : 'few';
+  view.bars.length >= STRIP_MIN_NIGHTS ? 'ready' : view.bars.length + view.partial + view.recording + view.noTimes + view.afternoon === 0 ? 'empty' : 'few';
 
 export const fewLine = (view: StripView) => `${notEnough('nights', view.bars.length, STRIP_MIN_NIGHTS, `in the last ${STRIP_NIGHTS}`)}.`;
 
@@ -117,6 +124,7 @@ export function leftOutLines(view: StripView): string[] {
   if (view.partial > 0) out.push(`${nights(view.partial)} left off: only part of the night was recorded.`);
   if (view.recording > 0) out.push(`${nights(view.recording)} left off: still being recorded.`);
   if (view.noTimes > 0) out.push(`${nights(view.noTimes)} left off: no start and end time on this phone.`);
+  if (view.afternoon > 0) out.push(`${plural(view.afternoon, 'sleep', 'sleeps')} left off: started between midday and 6 pm, which this clock does not cover.`);
   return out;
 }
 
