@@ -519,3 +519,13 @@ test('a clip whose length is known and refused as too long by the reader says ho
   assert.match(text(), /That clip is 30 seconds long\. Pick a clip of 30 seconds or less\./);
   assert.equal(buttonWith('Try again'), undefined);
 });
+
+// ---- fix round 1, item 2: no length is invented ----
+test('a clip whose length is not known has no length in the subtitle', async () => {
+  nativeFake.current = slowNative().native;
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, null));
+  await mount();
+  await press();
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press');
+});

@@ -142,7 +142,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Rep check"
-      subtitle={job ? `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs ?? 0)}` : REP_CHECK_SUBTITLE}
+      subtitle={job ? (job.clip.durationMs === null ? job.lift.name : `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs)}`) : REP_CHECK_SUBTITLE}
       onBack={() => {
         release();
         onBack();
