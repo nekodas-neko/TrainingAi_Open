@@ -5,7 +5,9 @@ import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial
 import { SAVES_NOTHING_NOTE, switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { gateNow, reads } from './fixtures/rep-check-stubs.ts';
+import { discarded, gateNow, picker, pickedClip, reads } from './fixtures/rep-check-stubs.ts';
+import { OTHER_LIFT, PRIVACY_NOTE, TIPS, liftChoices, clipTooLongLine } from '../src/features/trials/data/rep-check-flow.ts';
+import { isPickerCopy, pickClip as realPickClip } from '../src/integrations/pose-landmarker/pick-clip.ts';
 
 // Local midday in Sydney on a made-up day. Held for every test, and released after each (#4855, #4901).
 const NOW = Date.UTC(2026, 11, 17, 2, 0, 0);
@@ -36,7 +38,7 @@ const dom = await loadDom([
   {
     from: src('screens/RepCheckTrialScreen.tsx'),
     to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/InlineRetry'],
+    specifiers: ['../../../integrations/pose-landmarker/pick-clip', '../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/InlineRetry'],
   },
 ]);
 const { RepCheckTrialScreen } = await import('../src/features/trials/screens/RepCheckTrialScreen.tsx');
@@ -46,6 +48,9 @@ let mounts = 0;
 const mount = () => dom.act(async () => dom.root.render(dom.h(RepCheckTrialScreen, { key: (mounts += 1), onBack: () => {} })));
 beforeEach(() => {
   reads.clear();
+  discarded.length = 0;
+  picker.calls = 0;
+  picker.next = () => Promise.resolve(null);
   gateNow.current = 'on';
 });
 after(async () => {
@@ -55,11 +60,146 @@ after(async () => {
 test('opened while off it shows only the way to switch it on', async () => {
   gateNow.current = 'off';
   await mount();
-  assert.match(text(), /^off$/);
+  assert.match(text(), /off$/);
+  assert.doesNotMatch(text(), /Film one set/);
+  assert.equal(picker.calls, 0);
+  assert.equal(doc().querySelector('footer'), null, 'no Pick a clip button while off');
   assert.equal(doc().querySelector('main')?.getAttribute('data-title'), 'Rep check');
 });
 
-test('opened while on it shows the screen', async () => {
+// ---- item 2: pick a clip ----
+const lib = (id: string, name: string, equipment: string[] = []) => ({ id, name, equipment, muscles: [], exerciseType: 'weighted' });
+const LIBRARY = [lib('e-press', 'Test Press', ['barbell']), lib('e-squat', 'Test Squat', ['barbell']), lib('e-curl', 'Test Curl', ['dumbbell']), lib('e-old', 'Old Row', ['cable'])];
+const rec = (exerciseId: string | null, exerciseName: string, achievedAt: string) => ({ exerciseId, exerciseName, estimated1rm: 100, achievedAt });
+const session = (...names: string[]) => ({ isRestDay: false, session: { name: 'Day A', exercises: names.map((exerciseName, position) => ({ exerciseName, position })) } });
+const setReads = (tonight: unknown, records: unknown[] = []) => {
+  reads.set('/api/exercise-library', { data: { exercises: LIBRARY } });
+  reads.set('/api/personal-records', { data: { records } });
+  reads.set('/api/next-session', { data: tonight });
+};
+const stops = () => [...doc().querySelectorAll('[data-stop]')].map((n) => n.getAttribute('aria-label'));
+const pickButton = () => [...doc().querySelectorAll('button')].find((b) => b.textContent === 'Pick a clip') as HTMLButtonElement;
+const liftSelect = () => doc().querySelector('select[aria-label="Which lift"]') as HTMLSelectElement;
+const press = () => dom.act(async () => (pickButton().click(), dom.wait(10)));
+
+test('lift choices: today\u2019s session first, then the person\u2019s other exercises newest first, then another lift', () => {
+  const choices = liftChoices(
+    session('Test Press', 'Test Squat') as never,
+    LIBRARY,
+    [rec('e-old', 'Old Row', '2026-10-01'), rec('e-curl', 'Test Curl', '2026-12-01'), rec('e-squat', 'Test Squat', '2026-12-10')],
+  );
+  assert.deepEqual(choices.map((c) => [c.id, c.today]), [['e-press', true], ['e-squat', true], ['e-curl', false], ['e-old', false], ['other', false]]);
+  assert.deepEqual(choices[2]!.equipment, ['dumbbell'], 'equipment comes from the library entry');
+});
+
+test('lift choices: a rest day has no today\u2019s lifts; an exercise with no library entry is not offered; nothing at all still offers another lift', () => {
+  assert.deepEqual(
+    liftChoices({ isRestDay: true, session: { exercises: [{ exerciseName: 'Test Press' }] } } as never, LIBRARY, []).map((c) => c.id),
+    ['other'],
+  );
+  assert.deepEqual(liftChoices(session('Nothing Like It') as never, LIBRARY, [rec(null, 'Custom', '2026-12-01'), rec('missing', 'Gone', '2026-12-02')]).map((c) => c.id), ['other']);
+  assert.deepEqual(liftChoices(null, [], []), [OTHER_LIFT]);
+});
+
+test('a clip over 30 seconds is refused in plain words; 30 seconds and the container\u2019s half-second of slack are not', () => {
+  assert.equal(clipTooLongLine(30_000), null);
+  assert.equal(clipTooLongLine(30_500), null);
+  assert.equal(clipTooLongLine(null), null, 'a length the picker did not give is left to the reader');
+  assert.equal(clipTooLongLine(41_000), 'That clip is 41 seconds long. Pick a clip of 30 seconds or less.');
+});
+
+test('pick a clip: the intro, three tips as three stops, the lift picker and the privacy note exactly as the mockup words it', async () => {
+  setReads(session('Test Press'), [rec('e-curl', 'Test Curl', '2026-12-01')]);
   await mount();
-  assert.match(text(), /Film one set side-on/);
+  assert.match(text(), /Film one set side-on, then pick the clip here\./);
+  assert.deepEqual(stops().slice(0, 3), TIPS.map((t) => t.text));
+  assert.equal(stops()[3], PRIVACY_NOTE);
+  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.');
+  assert.equal(liftSelect().value, 'e-press', 'opens on today\u2019s first lift');
+  assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Test Press (From today\u2019s session)', 'Test Curl', 'Another lift']);
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Trial \u00b7 workouts \u00b7 stays on this phone');
+});
+
+test('a clip within the limit is taken and the picker was asked for one video', async () => {
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip('file:///cache/ImagePicker/a.mp4', 14_000));
+  await mount();
+  await press();
+  assert.equal(picker.calls, 1);
+  assert.match(text(), /Clip of 14 s picked/);
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press \u00b7 clip of 14 s');
+  assert.deepEqual(discarded, [], 'a clip that is going to be read is kept until it has been');
+});
+
+test('a clip over 30 seconds is refused before anything is read, and its cached copy is removed', async () => {
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip('file:///cache/ImagePicker/long.mp4', 41_000));
+  await mount();
+  await press();
+  assert.match(text(), /That clip is 41 seconds long\. Pick a clip of 30 seconds or less\./);
+  assert.doesNotMatch(text(), /picked/);
+  assert.deepEqual(discarded, ['file:///cache/ImagePicker/long.mp4']);
+  assert.ok(pickButton(), 'the person can pick another');
+});
+
+test('backing out of the picker changes nothing, and a picker that fails says so in plain words', async () => {
+  setReads(session('Test Press'));
+  await mount();
+  await press();
+  assert.doesNotMatch(text(), /picked|could not be opened/);
+  picker.next = () => Promise.reject(new Error('ERR_RAW_NATIVE_FAILURE'));
+  await press();
+  assert.match(text(), /The video picker could not be opened\. Try again\./);
+  assert.doesNotMatch(text(), /ERR_RAW_NATIVE_FAILURE/);
+});
+
+test('the lift that was chosen is the one the clip is read as', async () => {
+  setReads(session('Test Press'), [rec('e-curl', 'Test Curl', '2026-12-01')]);
+  picker.next = () => Promise.resolve(pickedClip('file:///cache/ImagePicker/b.mp4', 9_000));
+  await mount();
+  await dom.act(async () => {
+    liftSelect().value = 'e-curl';
+    liftSelect().dispatchEvent(new (globalThis as any).window.Event('change', { bubbles: true }));
+  });
+  await press();
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Curl \u00b7 clip of 9 s');
+});
+
+test('a failed read of the lifts says so with its own named Retry, and another lift still works', async () => {
+  reads.set('/api/exercise-library', { error: 'offline' });
+  reads.set('/api/personal-records', { data: { records: [] } });
+  reads.set('/api/next-session', { data: null });
+  await mount();
+  assert.match(text(), /Couldn\u2019t load your lifts\. Another lift still works\./);
+  assert.ok([...doc().querySelectorAll('button')].some((b) => b.textContent === 'Try again'));
+  assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Another lift']);
+});
+
+// ---- the picker module ----
+test('only a copy the picker made in its own cache folder is deleted', () => {
+  assert.equal(isPickerCopy('file:///cache/ImagePicker/a.mp4', 'file:///cache/ImagePicker/'), true);
+  assert.equal(isPickerCopy('file:///cache/ImagePicker/a.mp4', 'file:///cache/ImagePicker'), true);
+  assert.equal(isPickerCopy('content://media/external/video/7', 'file:///cache/ImagePicker/'), false, 'the person\u2019s own video is never touched');
+  assert.equal(isPickerCopy('file:///elsewhere/a.mp4', null), false);
+});
+
+test('pickClip: nothing when cancelled, the length when given, and discard removes the cache copy once and never a gallery file', async () => {
+  const deleted: string[] = [];
+  const deps = (asset: { uri: string; duration?: number | null } | null) => ({
+    launch: async () => ({ canceled: asset === null, assets: asset ? [asset] : [] }),
+    pickerCacheDir: () => 'file:///cache/ImagePicker/',
+    deleteFile: (uri: string) => void deleted.push(uri),
+  });
+  assert.equal(await realPickClip(deps(null)), null);
+  const own = await realPickClip(deps({ uri: 'file:///cache/ImagePicker/a.mp4', duration: 12_345 }));
+  assert.equal(own?.durationMs, 12_345);
+  own?.discard();
+  own?.discard();
+  assert.deepEqual(deleted, ['file:///cache/ImagePicker/a.mp4']);
+  const gallery = await realPickClip(deps({ uri: 'content://media/external/video/7' }));
+  assert.equal(gallery?.durationMs, null);
+  gallery?.discard();
+  assert.equal(deleted.length, 1, 'the gallery video is not deleted');
+  const failing = await realPickClip({ ...deps({ uri: 'file:///cache/ImagePicker/b.mp4' }), deleteFile: () => { throw new Error('busy'); } });
+  assert.doesNotThrow(() => failing?.discard());
 });
