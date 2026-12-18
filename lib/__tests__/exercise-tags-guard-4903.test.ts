@@ -49,6 +49,6 @@ describe.each([
   })
   it('cleans stray whitespace the way a name is cleaned', async () => {
     await route(json(url, { ...ok, equipment: ['  smith   machine '] }))
-    expect((writer.mock.calls[0][0] as { equipment: string[] }).equipment).toEqual(['smith machine'])
+    expect((writer.mock.calls[0][0] as unknown as { equipment: string[] }).equipment).toEqual(['smith machine'])
   })
 })

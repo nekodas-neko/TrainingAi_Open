@@ -22,5 +22,5 @@ export const exerciseTag = z.string().max(MAX_EXERCISE_TAG_LENGTH, EXERCISE_TAG_
 export const exerciseEquipmentList = z.array(exerciseTag).max(MAX_EXERCISE_TAGS)
 
 export const exerciseMuscleList = z.array(
-  z.object({ muscle: exerciseTag, role: z.enum(['main', 'secondary']) }),
+  z.object({ muscle: exerciseTag, role: z.enum(['main', 'secondary']) }).strict(),
 ).max(MAX_EXERCISE_TAGS)
