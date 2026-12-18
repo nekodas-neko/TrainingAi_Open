@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, Icon, PageLayout, Picker, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppButton, AppText, Card, Icon, LoadingIndicator, PageLayout, Picker, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { pickClip, type PickedClip } from '../../../integrations/pose-landmarker/pick-clip';
 import { librarySpec, recordsSpec } from '../../workouts/data/models';
@@ -21,6 +21,7 @@ import {
   liftChoices,
   type LiftChoice,
 } from '../data/rep-check-flow';
+import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, readClip, readErrorLine, wasStopped } from '../data/rep-check-run';
 import { tonightSessionSpec } from '../data/tonight-lifts';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -46,12 +47,23 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const lift: LiftChoice = choices.find((choice) => choice.id === liftId) ?? choices[0]!;
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [ready, setReady] = useState<{ clip: PickedClip; lift: LiftChoice } | null>(null);
+  // The clip being read (or that failed to read), and what its read ended in. The clip is kept until the read
+  // finishes, is stopped, or the person leaves, so Retry reads the same video again.
+  const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; frames?: number } | null>(null);
   const alive = useRef(true);
+  const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
+  // Stops any read and removes the picker's copy of the video.
+  const release = () => {
+    const held = current.current;
+    current.current = null;
+    held?.abort.abort();
+    held?.clip.discard();
+  };
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      release();
     };
   }, []);
   const on = gate === 'on';
@@ -60,6 +72,31 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     library.refresh();
     records.refresh();
     tonight.refresh();
+  };
+
+  // Reads the clip from its first frame. A new read replaces any earlier one for this clip.
+  async function read(clip: PickedClip, chosen: LiftChoice) {
+    current.current?.abort.abort();
+    const abort = new AbortController();
+    current.current = { clip, abort };
+    setJob({ clip, lift: chosen, status: 'reading' });
+    try {
+      const analysis = await readClip(clip.uri, abort.signal);
+      if (!alive.current || current.current?.abort !== abort) return;
+      current.current = null;
+      clip.discard();
+      setJob({ clip, lift: chosen, status: 'done', frames: analysis.framesWithPose });
+    } catch (error) {
+      if (!alive.current || current.current?.abort !== abort) return;
+      if (wasStopped(error)) return;
+      setJob({ clip, lift: chosen, status: 'failed', line: readErrorLine(error) });
+    }
+  }
+  // Stop, or Back out of a read: the read ends at its next frame, the copy of the video goes, and the person is
+  // back where they chose the clip with the lift they had.
+  const stop = () => {
+    release();
+    setJob(null);
   };
 
   async function choose() {
@@ -76,7 +113,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         setProblem(tooLong);
         return;
       }
-      setReady({ clip, lift });
+      void read(clip, lift);
     } catch {
       if (alive.current) setProblem(PICKER_FAILED);
     } finally {
@@ -87,8 +124,11 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Rep check"
-      subtitle={ready ? `${ready.lift.name} · clip of ${clipSeconds(ready.clip.durationMs ?? 0)}` : REP_CHECK_SUBTITLE}
-      onBack={onBack}
+      subtitle={job ? `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs ?? 0)}` : REP_CHECK_SUBTITLE}
+      onBack={() => {
+        release();
+        onBack();
+      }}
       actions={
         on ? (
           <StatusIndicator
@@ -100,8 +140,10 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         ) : undefined
       }
       footer={
-        on && !ready ? (
+        !on ? undefined : !job ? (
           <AppButton title={PICK_LABEL} busy={picking} onPress={() => void choose()} />
+        ) : job.status === 'reading' ? (
+          <AppButton title={STOP_LABEL} variant="surface" onPress={stop} />
         ) : undefined
       }
     >
@@ -111,8 +153,26 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
             <TrialOff />
           ) : !on ? (
             <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
-          ) : ready ? (
-            <AppText>{`Clip of ${clipSeconds(ready.clip.durationMs ?? 0)} picked.`}</AppText>
+          ) : job?.status === 'reading' ? (
+            <Stack gap="lg" align="center" accessible accessibilityLabel={`${READING_TITLE}. ${READING_NOTE}`}>
+              <LoadingIndicator size="large" />
+              <AppText variant="heading">{READING_TITLE}</AppText>
+              <AppText tone="muted" variant="caption" style={{ textAlign: 'center' }}>
+                {READING_NOTE}
+              </AppText>
+            </Stack>
+          ) : job?.status === 'failed' ? (
+            <Stack gap="lg">
+              <InlineRetry
+                message={job.line ?? READ_FAILED_LINE}
+                onRetry={() => void read(job.clip, job.lift)}
+                label="Try again"
+                what="reading the clip"
+              />
+              <AppButton title="Pick another clip" variant="surface" onPress={stop} />
+            </Stack>
+          ) : job?.status === 'done' ? (
+            <AppText>{`Read ${job.frames ?? 0} frames with a body in them.`}</AppText>
           ) : (
             <>
               <AppText>{REP_CHECK_INTRO}</AppText>

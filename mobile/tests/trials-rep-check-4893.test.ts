@@ -5,14 +5,19 @@ import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial
 import { SAVES_NOTHING_NOTE, switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { discarded, gateNow, picker, pickedClip, reads } from './fixtures/rep-check-stubs.ts';
+import { discarded, gateNow, nativeFake, picker, pickedClip, reads } from './fixtures/rep-check-stubs.ts';
+import { createFakePoseLandmarker, fakeAnalysis } from '../src/integrations/pose-landmarker/fake.ts';
 import { OTHER_LIFT, PRIVACY_NOTE, TIPS, liftChoices, clipTooLongLine } from '../src/features/trials/data/rep-check-flow.ts';
 import { isPickerCopy, pickClip as realPickClip } from '../src/integrations/pose-landmarker/pick-clip.ts';
 
 // Local midday in Sydney on a made-up day. Held for every test, and released after each (#4855, #4901).
 const NOW = Date.UTC(2026, 11, 17, 2, 0, 0);
 beforeEach(() => mock.timers.enable({ apis: ['Date'], now: NOW }));
-afterEach(() => mock.timers.reset());
+afterEach(async () => {
+  // Leaving the screen ends any read it still has, before the next test's phone is put in place.
+  await mockUnmount();
+  mock.timers.reset();
+});
 
 test('Rep check is a Trial: in the registry with one plain sentence, off until switched on', () => {
   const trial = trialById('rep-check');
@@ -32,15 +37,19 @@ test('switched off, it forgets its views (it keeps none) and says it saves nothi
   assert.equal(forgotten, 0, 'nothing to forget, so nothing is asked of the phone');
 });
 
+let mockUnmount = async () => {};
 const stubs = here('./rep-check-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
-const dom = await loadDom([
+const redirects = [
   {
     from: src('screens/RepCheckTrialScreen.tsx'),
     to: stubs,
     specifiers: ['../../../integrations/pose-landmarker/pick-clip', '../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/InlineRetry'],
   },
-]);
+  { from: src('data/rep-check-run.ts'), to: stubs, specifiers: ['../../../integrations/pose-landmarker/platform'] },
+];
+const dom = await loadDom(redirects);
+mockUnmount = () => dom.act(async () => dom.root.render(null));
 const { RepCheckTrialScreen } = await import('../src/features/trials/screens/RepCheckTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
@@ -51,6 +60,7 @@ beforeEach(() => {
   discarded.length = 0;
   picker.calls = 0;
   picker.next = () => Promise.resolve(null);
+  nativeFake.current = createFakePoseLandmarker();
   gateNow.current = 'on';
 });
 after(async () => {
@@ -126,9 +136,7 @@ test('a clip within the limit is taken and the picker was asked for one video', 
   await mount();
   await press();
   assert.equal(picker.calls, 1);
-  assert.match(text(), /Clip of 14 s picked/);
   assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press \u00b7 clip of 14 s');
-  assert.deepEqual(discarded, [], 'a clip that is going to be read is kept until it has been');
 });
 
 test('a clip over 30 seconds is refused before anything is read, and its cached copy is removed', async () => {
@@ -137,7 +145,7 @@ test('a clip over 30 seconds is refused before anything is read, and its cached 
   await mount();
   await press();
   assert.match(text(), /That clip is 41 seconds long\. Pick a clip of 30 seconds or less\./);
-  assert.doesNotMatch(text(), /picked/);
+  assert.doesNotMatch(text(), /Reading the clip/);
   assert.deepEqual(discarded, ['file:///cache/ImagePicker/long.mp4']);
   assert.ok(pickButton(), 'the person can pick another');
 });
@@ -146,7 +154,7 @@ test('backing out of the picker changes nothing, and a picker that fails says so
   setReads(session('Test Press'));
   await mount();
   await press();
-  assert.doesNotMatch(text(), /picked|could not be opened/);
+  assert.doesNotMatch(text(), /Reading the clip|could not be opened/);
   picker.next = () => Promise.reject(new Error('ERR_RAW_NATIVE_FAILURE'));
   await press();
   assert.match(text(), /The video picker could not be opened\. Try again\./);
@@ -202,4 +210,160 @@ test('pickClip: nothing when cancelled, the length when given, and discard remov
   assert.equal(deleted.length, 1, 'the gallery video is not deleted');
   const failing = await realPickClip({ ...deps({ uri: 'file:///cache/ImagePicker/b.mp4' }), deleteFile: () => { throw new Error('busy'); } });
   assert.doesNotThrow(() => failing?.discard());
+});
+
+// ---- item 3: reading the clip ----
+type Native = NonNullable<typeof nativeFake.current>;
+/** A native reader that waits until the test finishes it, and ends with the plain cancelled code when told to stop. */
+function slowNative() {
+  const log = { calls: [] as { uri: string; fps: number; jobId: string }[], cancelled: [] as string[] };
+  let finish: (value: unknown) => void = () => {};
+  let fail: (error: unknown) => void = () => {};
+  const native: Native = {
+    isAvailable: () => true,
+    analyseClip: (uri, fps, jobId) => {
+      log.calls.push({ uri, fps, jobId });
+      return new Promise((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      });
+    },
+    cancelClip: (jobId) => {
+      log.cancelled.push(jobId);
+      fail(Object.assign(new Error('native'), { code: 'ERR_POSE_CANCELLED' }));
+    },
+  };
+  return { native, log, finish: (value: unknown = fakeAnalysis()) => finish(value), fail: (error: unknown) => fail(error) };
+}
+const buttonWith = (label: string) => [...doc().querySelectorAll('button')].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
+const tap = (label: string) => dom.act(async () => (buttonWith(label)!.click(), dom.wait(10)));
+const CLIP = 'file:///cache/ImagePicker/set.mp4';
+async function startReading() {
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await mount();
+  await press();
+}
+
+test('picking a clip starts reading it: a title, the note, Stop, and the wrapper is given the picked video', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  await startReading();
+  assert.match(text(), /Reading the clip/);
+  assert.match(text(), /On this phone only\. Keep the app open; it takes about as long as the clip\./);
+  assert.ok(buttonWith('Stop'));
+  assert.equal(buttonWith('Pick a clip'), undefined);
+  assert.deepEqual(slow.log.calls.map((c) => [c.uri, c.fps]), [[CLIP, 15]], 'one read, of the picked video, at the default rate');
+  assert.deepEqual(stops().includes(`Reading the clip. On this phone only. Keep the app open; it takes about as long as the clip.`), true, 'one stop, named as the screen says');
+  assert.deepEqual(discarded, [], 'the video is kept only while it is being read');
+});
+
+test('Stop ends the read, takes the person back to choosing a clip on the lift they had, with no error and the video removed', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  setReads(session('Test Press'), [rec('e-curl', 'Test Curl', '2026-12-01')]);
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await mount();
+  await dom.act(async () => {
+    liftSelect().value = 'e-curl';
+    liftSelect().dispatchEvent(new (globalThis as any).window.Event('change', { bubbles: true }));
+  });
+  await press();
+  await tap('Stop');
+  assert.deepEqual(slow.log.cancelled, [slow.log.calls[0]!.jobId], 'the native read was told to stop');
+  assert.ok(pickButton(), 'back where a clip is picked');
+  assert.equal(liftSelect().value, 'e-curl');
+  assert.doesNotMatch(text(), /Reading the clip|could not|cancelled|Analysis/);
+  assert.deepEqual(discarded, [CLIP]);
+});
+
+test('Back during a read stops it, removes the video, and goes back', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  let backed = 0;
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await dom.act(async () => dom.root.render(dom.h(RepCheckTrialScreen, { key: (mounts += 1), onBack: () => void (backed += 1) })));
+  await press();
+  await dom.act(async () => ((doc().querySelector('button[aria-label="Back"]') as HTMLButtonElement).click(), dom.wait(10)));
+  assert.equal(slow.log.cancelled.length, 1, 'the read was told to stop');
+  assert.deepEqual(discarded, [CLIP]);
+  assert.equal(backed, 1);
+});
+
+test('leaving the screen any other way (the Trial switched off, the app moved on) also stops the read and removes the video', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  await startReading();
+  await dom.act(async () => dom.root.render(null));
+  assert.equal(slow.log.cancelled.length, 1);
+  assert.deepEqual(discarded, [CLIP]);
+});
+
+const CODES: [string, RegExp][] = [
+  ['ERR_POSE_UNSUPPORTED_URI', /Pick a video that is stored on this phone\./],
+  ['ERR_POSE_TOO_LONG', /Pick a clip of 30 seconds or less\./],
+  ['ERR_POSE_UNREADABLE', /That video could not be read\./],
+  ['ERR_POSE_BUSY', /A clip is already being analysed\./],
+  ['ERR_POSE_MODEL', /The pose model could not be loaded\./],
+  ['ERR_POSE_FAILED', /The clip could not be analysed\./],
+  ['ERR_SOMETHING_NEW', /The clip could not be analysed\./],
+];
+for (const [code, line] of CODES) {
+  test(`${code} reads as a plain line with a named Try again, never the code`, async () => {
+    nativeFake.current = createFakePoseLandmarker({ reject: { code, message: `raw ${code} text from the phone` } });
+    await startReading();
+    assert.match(text(), line);
+    assert.doesNotMatch(text(), /ERR_|raw /);
+    const retry = buttonWith('Try again')!;
+    assert.equal(retry.getAttribute('aria-label'), 'Retry reading the clip');
+    assert.ok(buttonWith('Pick another clip'));
+    assert.deepEqual(discarded, [], 'kept so Try again can read it again');
+  });
+}
+
+test('an app build without the pose module says to update the app, and a crash that is not a pose error gets the general line', async () => {
+  nativeFake.current = null;
+  await startReading();
+  assert.match(text(), /This app build cannot analyse a video\. Update the app\./);
+  nativeFake.current = { isAvailable: () => true, analyseClip: () => Promise.reject(new TypeError('undefined is not a function (stack...)')), cancelClip: () => {} };
+  await tap('Try again');
+  await dom.act(async () => dom.wait(10));
+  assert.match(text(), /The clip could not be analysed\./);
+  assert.doesNotMatch(text(), /undefined is not a function/);
+});
+
+test('Try again reads the same video again and the video is removed once a read finishes', async () => {
+  const first = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_UNREADABLE' } });
+  nativeFake.current = first;
+  await startReading();
+  assert.match(text(), /That video could not be read\./);
+  const second = createFakePoseLandmarker({ result: fakeAnalysis({}, 7) });
+  nativeFake.current = second;
+  await tap('Try again');
+  await dom.act(async () => dom.wait(10));
+  assert.deepEqual(second.calls.map((c) => c.uri), [CLIP], 'the same video, not a new pick');
+  assert.equal(picker.calls, 1);
+  assert.deepEqual(discarded, [CLIP]);
+  assert.doesNotMatch(text(), /could not be read/);
+});
+
+test('Pick another clip after a failed read removes the video and goes back to choosing', async () => {
+  nativeFake.current = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_UNREADABLE' } });
+  await startReading();
+  await tap('Pick another clip');
+  assert.deepEqual(discarded, [CLIP]);
+  assert.ok(pickButton());
+  assert.doesNotMatch(text(), /could not be read/);
+});
+
+test('nothing is saved by reading: no write goes to the phone or the server', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  const { phone, writes } = await import('./fixtures/rep-check-stubs.ts');
+  const before = phone.size;
+  await startReading();
+  await dom.act(async () => (slow.finish(), dom.wait(10)));
+  assert.equal(writes.length, 0);
+  assert.equal(phone.size, before);
 });
