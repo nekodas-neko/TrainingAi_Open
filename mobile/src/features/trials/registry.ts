@@ -563,6 +563,30 @@ export const TRIALS = [
     sentence: 'For each person you train, the programs you sent and what you changed in your version since.',
     screen: 'more-trial-what-i-sent',
   },
+  {
+    id: 'run-time-climb',
+    name: 'Weekly time and climb',
+    sentence: 'Time on the run and metres climbed for each of your last 12 weeks, as your runs saved them.',
+    screen: 'more-trial-run-time-climb',
+  },
+  {
+    id: 'shoe-mileage',
+    name: 'Shoe mileage',
+    sentence: 'Name a shoe and the day you started it, and see the distance of your runs since then.',
+    screen: 'more-trial-shoe-mileage',
+  },
+  {
+    id: 'chasing-trophy',
+    name: 'Chasing the same trophy',
+    sentence: 'On a friend’s profile: the achievements neither of you has unlocked yet, with your own progress.',
+    screen: 'more-trial-chasing-trophy',
+  },
+  {
+    id: 'crew-totals',
+    name: 'Crew totals',
+    sentence: 'Each weighted lift’s best estimated one-rep maxes added up over you and friends who share lifts.',
+    screen: 'more-trial-crew-totals',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

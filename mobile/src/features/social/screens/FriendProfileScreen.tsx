@@ -26,6 +26,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
 import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
 import { CollectionCompareSection, LiftCompareSection, TogetherDaysSection } from '../../trials/components/FriendCompareSections';
+import { ChasingTrophySection } from '../../trials/components/ChasingTrophySection';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
 import { useFriendMeals } from '../data/useFriendMeals';
 export function FriendProfileScreen({
@@ -222,6 +223,12 @@ function Profile({
               friendName={profile.displayName ?? profile.name ?? 'Friend'}
               achievements={profile.achievements}
               trophyCase={profile.trophyCase}
+            />
+            <ChasingTrophySection
+              friendName={profile.displayName ?? profile.name ?? 'Friend'}
+              achievements={profile.achievements}
+              judgedWithoutRead={(profile.degraded?.length ?? 0) > 0}
+              onRetry={state.refresh}
             />
             <LiftCompareSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />
             <TogetherDaysSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />

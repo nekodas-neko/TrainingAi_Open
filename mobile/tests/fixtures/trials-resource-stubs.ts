@@ -12,7 +12,8 @@ export const userId = { current: 'user-1' };
 export const keyOf = (spec: { path: string; query?: Record<string, string> }) => `${spec.path}${spec.query?.from ? `?${spec.query.from}` : ''}`;
 
 export const AppText = ({ children }: Props) => h('p', null, children);
-export const Card = ({ children }: Props) => h('section', null, children);
+// A Card that is one TalkBack stop carries its spoken label too, so a test can read what TalkBack would say.
+export const Card = ({ children, accessible, accessibilityLabel }: Props) => h('section', accessible ? { 'aria-label': accessibilityLabel, 'data-stop': 'true' } : null, children);
 // A Stack that is one TalkBack stop carries its spoken label, so a test can read what TalkBack would say (#4840).
 export const Stack = ({ children, accessible, accessibilityLabel }: Props) => h('div', accessible ? { 'aria-label': accessibilityLabel, 'data-stop': 'true' } : null, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
