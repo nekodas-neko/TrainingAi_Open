@@ -8,6 +8,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { ExercisePreview } from '../catalog';
 import { ExerciseThumbnail } from './ExerciseHeading';
 import { formatLastSets } from '../logging/targets';
+import { supersetBadgeLabel, supersetPartners } from '../logging/superset-label';
 import { weightUnitOf } from '../logging/preferences';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
@@ -83,7 +84,7 @@ export function SessionExerciseList({
                     {(injured || exercise.supersetGroup != null) && (
                       <Stack direction="row" wrap gap="xs">
                         {injured && <Badge label="Injury" tone="heart" />}
-                        {exercise.supersetGroup != null && <Badge label="Superset" />}
+                        {exercise.supersetGroup != null && <Badge label={supersetBadgeLabel(supersetPartners(exercise, exercises))} />}
                       </Stack>
                     )}
                   </View>

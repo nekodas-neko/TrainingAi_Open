@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { supersetBadgeLabel } from '../logging/superset-label';
 import { View } from 'react-native';
 import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Badge, Card, Icon, Stack } from '../../../shared/ui';
@@ -81,7 +82,7 @@ export function PlanStartCard({
                   <Stack direction="row" wrap gap="xs">
                     {row.deloaded && <Badge label="Deload" />}
                     {row.injured && <Badge label="Injury" tone="heart" />}
-                    {row.superset && <Badge label="Superset" />}
+                    {row.superset && <Badge label={supersetBadgeLabel(row.supersetPartners)} />}
                   </Stack>
                 )}
                 {row.note && (
