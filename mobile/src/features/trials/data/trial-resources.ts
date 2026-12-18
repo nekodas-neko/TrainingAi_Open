@@ -138,6 +138,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'shoe-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Your own achievements are the app's view and the friend's profile is held in memory only, so there is nothing of its own to forget.
   'chasing-trophy': () => [],
+  // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
+  'crew-totals': () => [],
   // Reads the records list and the friends list, both the app's own; a friend's lifts are held in memory only. The targets the person typed are theirs and stay.
   'lift-targets': () => [],
   // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.

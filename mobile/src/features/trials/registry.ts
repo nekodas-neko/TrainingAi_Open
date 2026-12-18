@@ -581,6 +581,12 @@ export const TRIALS = [
     sentence: 'On a friend’s profile: the achievements neither of you has unlocked yet, with your own progress.',
     screen: 'more-trial-chasing-trophy',
   },
+  {
+    id: 'crew-totals',
+    name: 'Crew totals',
+    sentence: 'Each weighted lift’s best estimated one-rep maxes added up over you and friends who share lifts.',
+    screen: 'more-trial-crew-totals',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

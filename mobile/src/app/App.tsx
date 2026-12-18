@@ -149,6 +149,7 @@ import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTria
 import { RunTimeClimbTrialScreen } from '../features/trials/screens/RunTimeClimbTrialScreen';
 import { ShoeMileageTrialScreen } from '../features/trials/screens/ShoeMileageTrialScreen';
 import { ChasingTrophyTrialScreen } from '../features/trials/screens/ChasingTrophyTrialScreen';
+import { CrewTotalsTrialScreen } from '../features/trials/screens/CrewTotalsTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
@@ -622,6 +623,8 @@ function AppShell() {
         return <RunTimeClimbTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-shoe-mileage':
         return <ShoeMileageTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-crew-totals':
+        return <CrewTotalsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-chasing-trophy':
         return (
           <ChasingTrophyTrialScreen

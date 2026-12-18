@@ -127,4 +127,5 @@ export type MoreDetail =
   | 'more-trial-tagged-mornings'
   | 'more-trial-run-time-climb'
   | 'more-trial-shoe-mileage'
-  | 'more-trial-chasing-trophy';
+  | 'more-trial-chasing-trophy'
+  | 'more-trial-crew-totals';
