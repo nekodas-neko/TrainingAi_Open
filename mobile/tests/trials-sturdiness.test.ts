@@ -144,7 +144,7 @@ test('every trial screen passes its own gate, and every trial is remounted for a
     const source = read(`screens/${name}`);
     const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
-    for (const args of calls) assert.match(args, /,\s*gate\s*(,\s*\{\s*dropOnLeave: true\s*\}\s*)?$/, `${name} passes its gate, not a fixed value: ${args}`);
+    for (const args of calls) assert.match(args, /,\s*gate\s*(,\s*(\{\s*dropOnLeave: true\s*\}|CREW_FRIEND_LIFTS_OPTIONS)\s*)?$/, `${name} passes its gate, not a fixed value: ${args}`);
     // A failed history read (null) is a failure, never an empty history.
     assert.doesNotMatch(source, /measuredOverview \?\? \[\]/, `${name} does not read a failed history as no days`);
   }

@@ -147,6 +147,10 @@ import { ZoneAnchorsTrialScreen } from '../features/trials/screens/ZoneAnchorsTr
 import { ZonesByDayTrialScreen } from '../features/trials/screens/ZonesByDayTrialScreen';
 import { OtherCardioTrialScreen } from '../features/trials/screens/OtherCardioTrialScreen';
 import { RunMileageTrialScreen } from '../features/trials/screens/RunMileageTrialScreen';
+import { RunTimeClimbTrialScreen } from '../features/trials/screens/RunTimeClimbTrialScreen';
+import { ShoeMileageTrialScreen } from '../features/trials/screens/ShoeMileageTrialScreen';
+import { ChasingTrophyTrialScreen } from '../features/trials/screens/ChasingTrophyTrialScreen';
+import { CrewTotalsTrialScreen } from '../features/trials/screens/CrewTotalsTrialScreen';
 import { WeighInRhythmTrialScreen } from '../features/trials/screens/WeighInRhythmTrialScreen';
 import { VolumeRecordsTrialScreen } from '../features/trials/screens/VolumeRecordsTrialScreen';
 import { DataCoverageTrialScreen } from '../features/trials/screens/DataCoverageTrialScreen';
@@ -618,6 +622,20 @@ function AppShell() {
         return <OtherCardioTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-run-mileage':
         return <RunMileageTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-run-time-climb':
+        return <RunTimeClimbTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-shoe-mileage':
+        return <ShoeMileageTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-crew-totals':
+        return <CrewTotalsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-chasing-trophy':
+        return (
+          <ChasingTrophyTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
       case 'more-trial-weigh-in-rhythm':
         return <WeighInRhythmTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-reps-lost':
