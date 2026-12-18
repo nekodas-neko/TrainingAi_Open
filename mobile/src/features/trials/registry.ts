@@ -264,6 +264,12 @@ export const TRIALS = [
     screen: 'more-trial-food-sources',
   },
   {
+    id: 'nutrient-days',
+    name: 'Other nutrients by day',
+    sentence: 'Fibre, sugar, sodium and saturated fat in what you logged each day, and how many foods had a value.',
+    screen: 'more-trial-nutrient-days',
+  },
+  {
     id: 'route-repeats',
     name: 'Same-route repeats',
     sentence: 'Runs you repeat over the same route, grouped, with each run’s pace and average heart rate.',

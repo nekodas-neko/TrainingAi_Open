@@ -72,6 +72,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'big-three-dots': yearRows,
   // The 30-day food totals are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'food-sources': () => [],
+  // The 30-day nutrient sums are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
+  'nutrient-days': () => [],
   // The sleep nights are the app's own. The typed need and the pauses are the person's and stay when the Trial is off, under the trial's own key; only “Delete my sleep need” on the screen removes them (#4824).
   'sleep-debt': () => [],
   // The 56-day counted days and the 56-night read are this trial's alone (their own queries); the year of body rows is shared.

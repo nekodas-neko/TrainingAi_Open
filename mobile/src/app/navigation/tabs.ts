@@ -86,6 +86,7 @@ export type MoreDetail =
   | 'more-trial-reps-lost'
   | 'more-trial-big-three-dots'
   | 'more-trial-food-sources'
+  | 'more-trial-nutrient-days'
   | 'more-trial-route-repeats'
   | 'more-trial-weigh-in-rhythm'
   | 'more-trial-run-mileage'
