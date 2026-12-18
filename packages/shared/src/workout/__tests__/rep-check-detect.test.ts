@@ -93,6 +93,22 @@ describe('rep detection', () => {
     expect(detection.incompleteTail).not.toBeNull()
   })
 
+  it('leaves out a last rep that came back most of the way but not to the bottom, and names it partial', () => {
+    // 0.81 through the rep the hands are about 20% of the range short of rest: past the 85% return,
+    // short of the bottom band. Counting it would give the rep a cut range.
+    const { detection } = run({
+      shape: 'press',
+      reps: [
+        { periodMs: 3000, rangeFrac: 0.3 },
+        { periodMs: 3000, rangeFrac: 0.3 },
+      ],
+      partialRep: { periodMs: 3000, rangeFrac: 0.3, fraction: 0.81 },
+    })
+    expect(detection.reps).toHaveLength(2)
+    expect(detection.incompleteTail).not.toBeNull()
+    expect(detection.incompleteTail?.kind).toBe('partial_return')
+  })
+
   it('counts a last rep that came all the way back before the clip ended', () => {
     const { detection } = run({ ...CLEAN_PRESS, tailMs: 0 })
     expect(detection.reps).toHaveLength(3)

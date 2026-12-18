@@ -73,7 +73,9 @@ export interface Detection {
   turning: TurningPoint[]
   skipped: SkippedCycle[]
   /** The clip ends part-way through a rep (a rise with no return, or a descent cut short). */
-  incompleteTail: { fromMs: number; toMs: number } | null
+  /** `no_return`: a rise the clip ended before it came back. `partial_return`: the hands came most of
+   *  the way down but not back to the bottom, so the rep has no real end. Neither is counted. */
+  incompleteTail: { fromMs: number; toMs: number; kind: 'no_return' | 'partial_return' } | null
 }
 
 /** True when the signal holds still for the first moments of the clip, so its first sample is a
@@ -149,6 +151,8 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
   const { turning: found, dir, ext } = turningPoints(samples, threshold)
   const turning = found.slice()
   let incompleteTail: Detection['incompleteTail'] = null
+  /** The trough made up from the clip's last samples, when the last rep is closed by the clip's end. */
+  let closedByClipEnd: TurningPoint | null = null
 
   // End of the clip. A rise with no return is a partial rep. A descent that has come most of the
   // way back closes the last rep; one cut short does not.
@@ -156,7 +160,7 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
   if (last && samples.length > 0) {
     const endMs = samples[samples.length - 1].tMs
     if (last.kind === 'trough' && dir === 1) {
-      incompleteTail = { fromMs: last.tMs, toMs: endMs }
+      incompleteTail = { fromMs: last.tMs, toMs: endMs, kind: 'no_return' }
     } else if (last.kind === 'peak' && dir === -1) {
       const prev = turning[turning.length - 2]
       const rise = prev ? last.value - prev.value : 0
@@ -168,8 +172,9 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
       }
       if (prev && prev.kind === 'trough' && last.value - closing.value >= END_RETURN_FRACTION * rise) {
         turning.push(closing)
+        closedByClipEnd = closing
       } else {
-        incompleteTail = { fromMs: (prev ?? last).tMs, toMs: endMs }
+        incompleteTail = { fromMs: (prev ?? last).tMs, toMs: endMs, kind: 'no_return' }
       }
     }
   }
@@ -192,6 +197,17 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
   const typical = median(ranges)
   const smallest = ranges.length > 0 ? Math.min(...ranges) : 0
   const bandPx = typical == null ? 0 : Math.min(BAND_FRACTION * typical, 0.25 * smallest)
+
+  // A last rep closed only by the clip's end must really have come back to the bottom (within the
+  // band of where it started). Short of that the hands were still coming down: the rep has no end,
+  // so it is reported as partial and left out, never counted with a cut range.
+  if (closedByClipEnd) {
+    const cut = candidates[candidates.length - 1]
+    if (cut && cut.c === closedByClipEnd && closedByClipEnd.value - cut.a.value > bandPx) {
+      candidates.pop()
+      incompleteTail = { fromMs: cut.a.tMs, toMs: samples[samples.length - 1].tMs, kind: 'partial_return' }
+    }
+  }
 
   const reps: DetectedRep[] = []
   const skipped: SkippedCycle[] = []
