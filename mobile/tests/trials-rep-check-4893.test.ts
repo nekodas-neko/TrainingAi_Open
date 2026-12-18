@@ -316,7 +316,6 @@ test('the Trial switched off while a clip is being read stops the read and remov
 
 const CODES: [string, RegExp][] = [
   ['ERR_POSE_UNSUPPORTED_URI', /Pick a video that is stored on this phone\./],
-  ['ERR_POSE_TOO_LONG', /Pick a clip of 30 seconds or less\./],
   ['ERR_POSE_UNREADABLE', /That video could not be read\./],
   ['ERR_POSE_BUSY', /A clip is already being analysed\./],
   ['ERR_POSE_MODEL', /The pose model could not be loaded\./],
@@ -496,4 +495,27 @@ test('the Rep check\u2019s own code opens no camera, makes no request and writes
       .join('\n');
     assert.doesNotMatch(code, forbidden, file);
   }
+});
+
+// ---- fix round 1, item 1: a clip with no known length that the reader refuses as too long ----
+test('a clip of unknown length the reader refuses as too long gets the up-front line and Pick another clip, never a Try again', async () => {
+  nativeFake.current = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_TOO_LONG' } });
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, null));
+  await mount();
+  await press();
+  assert.match(text(), /That clip is longer than 30 seconds\. Pick a clip of 30 seconds or less\./);
+  assert.equal(buttonWith('Try again'), undefined, 'a retry of the same clip cannot work');
+  assert.ok(buttonWith('Pick another clip'));
+  assert.deepEqual(discarded, [CLIP]);
+});
+
+test('a clip whose length is known and refused as too long by the reader says how long it is', async () => {
+  nativeFake.current = createFakePoseLandmarker({ reject: { code: 'ERR_POSE_TOO_LONG' } });
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 30_000));
+  await mount();
+  await press();
+  assert.match(text(), /That clip is 30 seconds long\. Pick a clip of 30 seconds or less\./);
+  assert.equal(buttonWith('Try again'), undefined);
 });

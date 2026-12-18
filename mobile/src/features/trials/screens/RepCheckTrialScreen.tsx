@@ -20,12 +20,13 @@ import {
   TIPS,
   TIPS_TITLE,
   TODAY_SUBTITLE,
+  clipRefusedLine,
   clipSeconds,
   clipTooLongLine,
   liftChoices,
   type LiftChoice,
 } from '../data/rep-check-flow';
-import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
+import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, isTooLong, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
 import { tonightSessionSpec } from '../data/tonight-lifts';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -53,7 +54,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   // The clip being read (or that failed to read), and what its read ended in. The clip is kept until the read
   // finishes, is stopped, or the person leaves, so Retry reads the same video again.
-  const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; outcome?: RepCheckOutcome } | null>(null);
+  const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; tooLong?: boolean; outcome?: RepCheckOutcome } | null>(null);
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
   // Stops any read and removes the picker's copy of the video.
@@ -99,6 +100,13 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     } catch (error) {
       if (!alive.current || current.current?.abort !== abort) return;
       if (wasStopped(error)) return;
+      if (isTooLong(error)) {
+        // The same clip would be refused again, so it goes and the person picks another.
+        current.current = null;
+        clip.discard();
+        setJob({ clip, lift: chosen, status: 'failed', line: clipRefusedLine(clip.durationMs), tooLong: true });
+        return;
+      }
       setJob({ clip, lift: chosen, status: 'failed', line: readErrorLine(error) });
     }
   }
@@ -173,12 +181,18 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
             </Stack>
           ) : job?.status === 'failed' ? (
             <Stack gap="lg">
-              <InlineRetry
-                message={job.line ?? READ_FAILED_LINE}
-                onRetry={() => void read(job.clip, job.lift)}
-                label="Try again"
-                what="reading the clip"
-              />
+              {job.tooLong ? (
+                <AppText tone="danger" accessibilityRole="alert">
+                  {job.line}
+                </AppText>
+              ) : (
+                <InlineRetry
+                  message={job.line ?? READ_FAILED_LINE}
+                  onRetry={() => void read(job.clip, job.lift)}
+                  label="Try again"
+                  what="reading the clip"
+                />
+              )}
               <AppButton title="Pick another clip" variant="surface" onPress={stop} />
             </Stack>
           ) : job?.status === 'done' && job.outcome ? (

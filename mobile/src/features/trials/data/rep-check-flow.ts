@@ -27,10 +27,18 @@ export const LIFT_LABEL = 'Which lift';
 /** The native reader allows 500 ms past the limit for containers that round up (FrameStepper.isTooLong). */
 export const MAX_CLIP_MS = MAX_CLIP_SECONDS * 1000 + 500;
 
+const PICK_SHORTER = `Pick a clip of ${MAX_CLIP_SECONDS} seconds or less.`;
+
 /** The line for a clip over the limit, or null when it is within it (or its length is not known yet). */
 export function clipTooLongLine(durationMs: number | null): string | null {
   if (durationMs === null || durationMs <= MAX_CLIP_MS) return null;
-  return `That clip is ${Math.round(durationMs / 1000)} seconds long. Pick a clip of ${MAX_CLIP_SECONDS} seconds or less.`;
+  return `That clip is ${Math.round(durationMs / 1000)} seconds long. ${PICK_SHORTER}`;
+}
+
+/** The same line once the reader has refused a clip as too long: with its length when known, without a figure when not. */
+export function clipRefusedLine(durationMs: number | null): string {
+  if (durationMs === null) return `That clip is longer than ${MAX_CLIP_SECONDS} seconds. ${PICK_SHORTER}`;
+  return `That clip is ${Math.round(durationMs / 1000)} seconds long. ${PICK_SHORTER}`;
 }
 
 /** "14 s" for a length in milliseconds, rounded to the nearest second, never below 1. */

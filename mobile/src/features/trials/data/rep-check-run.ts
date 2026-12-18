@@ -46,6 +46,9 @@ export async function runRepCheck(
 /** True when the person stopped it: that is a choice, not a failure, and gets no error line. */
 export const wasStopped = (error: unknown): boolean => error instanceof PoseClipError && error.code === 'cancelled';
 
+/** True when the reader refused the clip as longer than the limit: retrying the same clip cannot work. */
+export const isTooLong = (error: unknown): boolean => error instanceof PoseClipError && error.code === 'too_long';
+
 /**
  * What a person reads when reading failed. A `PoseClipError` carries a plain sentence of its own; anything else
  * (a bug, a native crash) gets the general line, never its raw text or code.
