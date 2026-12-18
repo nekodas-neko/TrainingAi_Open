@@ -148,6 +148,21 @@ test('rendered: a removed friend counts as nothing to show, no shared lift says 
   assert.ok(refreshed.includes(recordsSpec.path) && refreshed.includes(librarySpec.path) && refreshed.includes(friendsSpec.path));
 });
 
+test('rendered: refresh and Retry read each friend’s lifts again, not only the lists', async () => {
+  own([friend(2, 'Sam Test'), friend(3, 'Priya Test')]);
+  theirs(2, { data: SAM });
+  theirs(3, { data: PRIYA });
+  await mount();
+  assert.deepEqual(refreshed, [], 'the first visit reads once and asks for no second read');
+  await dom.act(async () => pull.current!());
+  await dom.act(async () => dom.wait(10));
+  for (const path of [recordsSpec.path, librarySpec.path, friendsSpec.path, friendLiftsSpec(U(2)).path, friendLiftsSpec(U(3)).path]) assert.ok(refreshed.includes(path), `${path} is read again`);
+  refreshed.length = 0;
+  await dom.click('Status retry');
+  await dom.act(async () => dom.wait(10));
+  assert.ok(refreshed.includes(friendLiftsSpec(U(2)).path) && refreshed.includes(friendLiftsSpec(U(3)).path), 'the status Retry reads the friends’ lifts too');
+});
+
 test('it is in the hub, saves nothing, and the screen never saves a friend’s figure', () => {
   const trial = trialById('crew-totals');
   assert.ok(trial);

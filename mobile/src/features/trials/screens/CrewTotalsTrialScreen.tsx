@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, AppText } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -26,13 +26,21 @@ const NOTHING: Lifts = [];
  * in memory only: the shared hook drops it when the screen is left, so the next visit reads afresh. A friend who has
  * been removed answers "not found" and counts as having nothing to show.
  */
-function FriendReader({ friend, gate, report }: { friend: Friend; gate: TrialGate; report: (id: string, outcome: Outcome | null) => void }) {
+function FriendReader({ friend, gate, report, again }: { friend: Friend; gate: TrialGate; report: (id: string, outcome: Outcome | null) => void; again: number }) {
   const lifts = useTrialResource(friendLiftsSpec(friend.id), gate, { dropOnLeave: true });
   const failed = !lifts.notFound && lifts.error !== null;
   const answer = lifts.notFound ? NOTHING : failed ? null : (lifts.data?.lifts ?? null);
   useEffect(() => {
     report(friend.id, failed ? 'failed' : answer ? { lifts: answer } : null);
   }, [failed, answer, friend.id, report]);
+  // The screen's refresh and Retry bump `again`; each friend's lifts are read again (not on mount, which already read them).
+  const seen = useRef(again);
+  const readAgain = lifts.refresh;
+  useEffect(() => {
+    if (seen.current === again) return;
+    seen.current = again;
+    readAgain();
+  }, [again, readAgain]);
   if (!failed) return null;
   return <InlineRetry message={`Couldn’t load ${friend.name}’s lifts.`} onRetry={lifts.refresh} what={`${friend.name}’s lifts`} />;
 }
@@ -70,7 +78,9 @@ export function CrewTotalsTrialScreen({ onBack }: { onBack: () => void }) {
   const crew = answers.flatMap((answer) => (answer && answer !== 'failed' ? [answer] : []));
   const rows = haveOwn ? crewRows(library.data!.exercises, records.data!.records, crew) : [];
   const waiting = answers.some((answer) => answer === null);
+  const [again, setAgain] = useState(0);
   const refresh = () => {
+    setAgain((n) => n + 1);
     records.refresh();
     library.refresh();
     friends.refresh();
@@ -95,7 +105,7 @@ export function CrewTotalsTrialScreen({ onBack }: { onBack: () => void }) {
           ) : (
             <>
               {mounted.map((friend) => (
-                <FriendReader key={friend.id} friend={friend} gate={gate} report={report} />
+                <FriendReader key={friend.id} friend={friend} gate={gate} report={report} again={again} />
               ))}
               {accepted.length === 0 ? (
                 <StateCard title="No crew yet" message={NO_CREW_LINE} />
