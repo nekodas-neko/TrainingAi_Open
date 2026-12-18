@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program'
 import type { GeneratedProgram, ChatMessage } from '@trainingai/shared/types/builder'
 import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known-styles'
+import { exerciseMenuLine } from '@trainingai/shared/workout/exercise-menu-line'
 import { buildEquipmentSet, equipmentEligible } from '@trainingai/shared/workout/equipment'
 import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
 import { cleanModelProgram } from '@trainingai/shared/workout/model-program'
@@ -44,11 +45,6 @@ const RequestSchema = z.object({
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']).optional(),
   timePerSessionMinutes: z.number().int().min(20).max(180).nullable().optional(),
 }).strict()
-
-const EQUIPMENT_LABEL: Record<string, string> = {
-  barbell: 'Barbell', dumbbell: 'Dumbbells', cable: 'Cables',
-  kettlebell: 'Kettlebells', machine: 'Machines', bodyweight: 'Bodyweight',
-}
 
 
 export async function POST(req: Request) {
@@ -91,8 +87,7 @@ export async function POST(req: Request) {
     allExercises.filter(ex => !ex.mergedInto && equipmentEligible(ex.equipment, equipmentSet)),
     injuredMuscles,
   )
-    .map(ex =>
-      `${ex.name}|${ex.muscles.map(m => `${m.muscle}(${m.role})`).join(',')}|${ex.equipment.map(e => EQUIPMENT_LABEL[e.toLowerCase()] ?? e).join(',')}`)
+    .map(exerciseMenuLine)
     .join('\n')
 
   const styleMenu = userStyles.map(s => `  - "${s.name}"`).join('\n')

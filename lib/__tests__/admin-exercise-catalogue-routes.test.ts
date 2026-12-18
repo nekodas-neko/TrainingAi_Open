@@ -165,6 +165,25 @@ describe('POST /api/admin/exercises', () => {
 })
 
 describe('PATCH /api/admin/exercises', () => {
+  it('names the field, the entry and the rule when a stored label fails the label check (#4903)', async () => {
+    // A row saved before the label rules can fail them on a plain edit; the admin must be told which
+    // field to fix, not given a bare 400.
+    const long = await patch({ id: ID, ...VALID, muscles: [{ muscle: 'quads', role: 'main' }, { muscle: 'x'.repeat(41), role: 'main' }] })
+    expect(long.status).toBe(400)
+    const msg = (await long.json()).error as string
+    expect(msg).toContain('Muscle #2')
+    expect(msg).toContain('short labels')
+
+    const equip = await patch({ id: ID, ...VALID, equipment: ['barbell', 'rig<b>'] })
+    const equipMsg = (await equip.json()).error as string
+    expect(equipMsg).toContain('Equipment #2')
+    expect(equipMsg).toContain('short labels')
+
+    const many = await patch({ id: ID, ...VALID, equipment: Array.from({ length: 21 }, (_, i) => `rig ${i}`) })
+    expect((await many.json()).error).toContain('at most 20')
+    expect(adminUpdateExercise).not.toHaveBeenCalled()
+  })
+
   it('refuses a malformed id as 400 before it can reach the driver (RV-47)', async () => {
     // The defect: a well-formed missing id answered 404 while a malformed one 500'd and filed its
     // own SELECT into `error_events` — one payload, one field, differing only in format.

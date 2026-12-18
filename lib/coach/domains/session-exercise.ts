@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
+import { exerciseEquipmentList, exerciseMuscleList, EXERCISE_TAG_MESSAGE } from '@trainingai/shared/validation/exercise-tags'
 import { recommendExerciseRole } from '@trainingai/shared/workout/exercise-role'
 import { isLighterRole } from '@trainingai/shared/ai-periodization/role-plausibility'
 import type { ExerciseRole } from '@trainingai/shared/types/program'
@@ -262,7 +263,7 @@ function splitList(raw: string): string[] {
  * the existing route gates it, and Coach must not become the way around a policy it did not set.
  * Widening it to all users is an owner decision, not a side effect of adding a widget.
  */
-async function createMissingExercise(
+export async function createMissingExercise(
   db: Db,
   userId: string,
   name: string,
@@ -280,13 +281,20 @@ async function createMissingExercise(
     return { error: `Adding "${name}" to the shared exercise library needs an admin account` }
   }
 
-  const muscles = parseMuscleList(musclesChange.to as string)
-  if (muscles.length === 0) return { error: `No muscles given for "${name}"` }
+  const rawMuscles = parseMuscleList(musclesChange.to as string)
+  if (rawMuscles.length === 0) return { error: `No muscles given for "${name}"` }
+  // #4903: the model wrote these lists, and they are stored on the shared catalogue and printed into
+  // the program prompt, so they meet the same label rules as the routes that write the same columns.
+  const musclesParsed = exerciseMuscleList.safeParse(rawMuscles)
+  if (!musclesParsed.success) return { error: `${EXERCISE_TAG_MESSAGE} (muscles for "${name}")` }
+  const muscles = musclesParsed.data as { muscle: string; role: 'main' }[]
 
   const equipmentChange = accepted.find(c => c.field === 'newExerciseEquipment')
-  const equipment = equipmentChange
-    ? splitList(equipmentChange.to as string)
-    : []
+  const equipmentParsed = exerciseEquipmentList.safeParse(
+    equipmentChange ? splitList(equipmentChange.to as string) : [],
+  )
+  if (!equipmentParsed.success) return { error: `${EXERCISE_TAG_MESSAGE} (equipment for "${name}")` }
+  const equipment = equipmentParsed.data
 
   // #4076: the caller read the library, found no `name`, and inserts here. A second apply landing in
   // between (an admin's double tap) used to fail this insert on the unique name as a raw 500. The
