@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { MuscleAssignment } from "@trainingai/shared/types/program";
 import { invalidateExerciseMuscleMap } from "@/lib/data/exercise-muscle-map-cache";
 import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
-import { exerciseEquipmentList, exerciseMuscleList } from '@trainingai/shared/validation/exercise-tags'
+import { exerciseEquipmentList, exerciseMuscleList, MAX_EXERCISE_TAGS } from '@trainingai/shared/validation/exercise-tags'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // One exercise: a name, muscles, equipment and 2,000 chars of instructions.
@@ -26,6 +26,25 @@ const ExerciseBody = z.object({
   gifUrl:       z.string().url().or(z.literal('')).nullable().optional(),
   imageUrl:     z.string().url().or(z.literal('')).nullable().optional(),
 }).strict();
+
+// A 400 the admin can act on: a stored row from before the label rules can fail them on a plain edit,
+// so the refusal names the field, the entry and the rule instead of a bare "Invalid body". #4903.
+function bodyError(issues: z.ZodIssue[]): string {
+  const nameIssue = issues.find(i => i.path[0] === 'name' && i.code === 'custom');
+  if (nameIssue) return nameIssue.message;
+  for (const i of issues) {
+    const field = i.path[0];
+    if (field !== 'equipment' && field !== 'muscles') continue;
+    const label = field === 'muscles' ? 'Muscle' : 'Equipment';
+    if (i.code === 'too_big' && i.path.length === 1) {
+      return `${label} list is too long: at most ${MAX_EXERCISE_TAGS} entries.`;
+    }
+    if (typeof i.path[1] === 'number') {
+      return `${label} #${i.path[1] + 1}: ${i.message}`;
+    }
+  }
+  return 'Invalid body';
+}
 
 export async function GET() {
   const session = await auth();
@@ -72,9 +91,8 @@ export async function POST(req: NextRequest) {
   }
   const body = ExerciseBody.safeParse(read.body);
   if (!body.success) {
-    // #4129: a name with nothing visible in it is the one failure worth saying in words.
-    const nameIssue = body.error.issues.find(i => i.path[0] === 'name' && i.code === 'custom');
-    return NextResponse.json({ error: nameIssue?.message ?? "Invalid body" }, { status: 400 });
+    // #4129: a name with nothing visible in it is worth saying in words; #4903: so is a bad label.
+    return NextResponse.json({ error: bodyError(body.error.issues) }, { status: 400 });
   }
 
   const repo = await getRepository();
@@ -126,8 +144,7 @@ export async function PATCH(req: NextRequest) {
 
   const body = ExerciseBody.safeParse(rest);
   if (!body.success) {
-    const nameIssue = body.error.issues.find(i => i.path[0] === 'name' && i.code === 'custom');
-    return NextResponse.json({ error: nameIssue?.message ?? "Invalid body" }, { status: 400 });
+    return NextResponse.json({ error: bodyError(body.error.issues) }, { status: 400 });
   }
 
   const repo = await getRepository();
