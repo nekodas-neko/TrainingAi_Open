@@ -529,3 +529,21 @@ test('a clip whose length is not known has no length in the subtitle', async () 
   await press();
   assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press');
 });
+
+// ---- fix round 1, item 3: switched off while the picker is open ----
+test('the Trial switched off while the system picker is open: the chosen clip is never read and its copy goes', async () => {
+  const slow = slowNative();
+  nativeFake.current = slow.native;
+  setReads(session('Test Press'));
+  let choose: (clip: ReturnType<typeof pickedClip>) => void = () => {};
+  picker.next = () => new Promise((resolve) => (choose = resolve));
+  await mount();
+  await press();
+  gateNow.current = 'off';
+  await dom.act(async () => dom.root.render(dom.h(RepCheckTrialScreen, { key: mounts, onBack: () => {} })));
+  await dom.act(async () => (choose(pickedClip(CLIP, 14_000)), dom.wait(10)));
+  assert.equal(slow.log.calls.length, 0, 'no read was started');
+  assert.deepEqual(discarded, [CLIP]);
+  assert.match(text(), /off$/);
+  assert.doesNotMatch(text(), /Reading the clip/);
+});

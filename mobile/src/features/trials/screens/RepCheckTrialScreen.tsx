@@ -72,6 +72,9 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     };
   }, []);
   const on = gate === 'on';
+  // What the Trial's switch is right now, for work that finishes after the screen last rendered.
+  const trialOn = useRef(on);
+  trialOn.current = on;
   // Switched off from the hub while a clip is open: nothing it read is kept, and the video goes.
   useEffect(() => {
     if (gate !== 'off') return;
@@ -87,6 +90,11 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
 
   // Reads the clip from its first frame. A new read replaces any earlier one for this clip.
   async function read(clip: PickedClip, chosen: LiftChoice) {
+    // Switched off (or not yet known) while the picker was open: nothing is read and the copy goes.
+    if (!trialOn.current) {
+      clip.discard();
+      return;
+    }
     current.current?.abort.abort();
     const abort = new AbortController();
     current.current = { clip, abort };
@@ -125,6 +133,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
       const clip = await pickClip();
       if (!alive.current) return clip?.discard();
       if (!clip) return;
+      if (!trialOn.current) return clip.discard();
       const tooLong = clipTooLongLine(clip.durationMs);
       if (tooLong) {
         clip.discard();
