@@ -1,6 +1,7 @@
 import type { AuthProvider, AppleAuthAttempt } from '@/lib/auth/identity'
 import type { SyncedMutationDomain } from '@trainingai/shared/sync/mutation-schema'
 import type { EditStamp } from '@trainingai/shared/sync/edited-at'
+import type { DayNutrientRow, SlotDayRow } from '@trainingai/shared/nutrition/nutrient-days'
 import type { UserPreferences } from '@trainingai/shared/user/preferences'
 import type {
   User, Program, ProgressionStyle,
@@ -1228,6 +1229,8 @@ export interface WorkoutRepository {
   foodsBeforeSessions(userId: string, programSessionId: string, since: Date, count: number, tz: string, nearMs: number, farMs: number): Promise<{ workouts: number; logs: { workout: number; minutesBefore: number; quantity: number; backfilled: boolean; name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number }[] }>
   eatingWindowDays(userId: string, from: string, to: string, tz: string): Promise<{ date: string; firstAt: Date; lastAt: Date; meals: number; backfilled: number }[]>
   /** #4782. Per food item logged in the window: identity fields, fibre, summed quantity multiplier and live log count; plus the days with a live log. */
+  /** #4913. Per local day the fibre, sugar, sodium and saturated-fat sums (NULL when no log had a value) with their value counts, and per day and meal slot the calories. Live logs of this user only. */
+  nutrientDaysAndSlots(userId: string, from: string, to: string): Promise<{ days: DayNutrientRow[]; slots: SlotDayRow[] }>
   foodItemTotals(userId: string, from: string, to: string, onlyDates?: readonly string[]): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }>
   usualFoodLogs(userId: string, from: string, to: string, limit?: number): Promise<{ foods: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; quantities: number[] }[]; meals: { name: string; proteins: number[] }[] }>
   // Per-day count of distinct *required* meal types logged, for the nutrition

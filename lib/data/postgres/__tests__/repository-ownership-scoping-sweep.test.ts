@@ -432,6 +432,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['programExerciseIds', r => r.programExerciseIds(USER_A, bId('programs')), v => { expect(v).toBeNull() }],
     ['foodsBeforeSessions', r => r.foodsBeforeSessions(USER_A, bId('program_sessions'), new Date(`${FROM}T00:00:00Z`), 5, 'Australia/Brisbane', 3_600_000, 14_400_000), v => { expect(v).toEqual({ workouts: 0, logs: [] }) }],
     ['eatingWindowDays', r => r.eatingWindowDays(USER_A, FROM, TO, 'Australia/Brisbane'), v => { expect(v).toEqual([]) }],
+    ['nutrientDaysAndSlots', r => r.nutrientDaysAndSlots(USER_A, FROM, TO), v => { expect(v).toEqual({ days: [], slots: [] }) }],
     ['foodItemTotals', r => r.foodItemTotals(USER_A, FROM, TO), v => { expect(v).toEqual({ days: 0, items: [] }) }],
     ['usualFoodLogs', r => r.usualFoodLogs(USER_A, FROM, TO), v => { expect(v).toEqual({ foods: [], meals: [] }) }],
     ['getRequiredMealTypeLogDays', r => r.getRequiredMealTypeLogDays(USER_A, FROM, TO)],
