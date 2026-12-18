@@ -6,6 +6,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.549.0",
+    date: "2026-12-18",
+    changes: [
+      "TrainingAi Preview: the groundwork for checking your reps from a short video. The phone can now read a clip of one set on its own, find your body points and work out each rep's phases, bar path and speed against your best rep in the clip. Nothing is sent anywhere and the video is not kept. The screen to use it comes in a later release. This needs the new Preview build.",
+      "TrainingAi Preview: Google's libraries in the app no longer send usage statistics (the pose library and the barcode scanner's library both carried them). Nothing you see changes. This needs the new Preview build.",
+      "TrainingAi Preview: the Sleep strip Trial leaves out a sleep that starts between midday and 6 pm and says so, instead of drawing it as a thin sliver. This needs the new Preview build and this server release.",
+      "Both apps: the Coach sends less with each reply. Results it read in earlier turns are sent as a short note instead of in full, so a long chat costs less; it reads again when it needs an older figure. Nothing you see changes.",
+      "Behind the scenes: fixes from the daily security review. Exercise muscle and equipment names are checked and cleaned wherever they are saved and wherever they reach the Coach or the program builder, and one more read refuses a repeated setting. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.548.0",
     date: "2026-12-17",
     changes: [
