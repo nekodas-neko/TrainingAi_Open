@@ -8,6 +8,7 @@ const root = join(import.meta.dirname, '..', 'modules', 'pose-landmarker');
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
+    if (name === '__check_fixture__') continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p, out);
     else out.push(p);
