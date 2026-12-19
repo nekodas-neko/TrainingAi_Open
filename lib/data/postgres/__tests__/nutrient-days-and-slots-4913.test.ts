@@ -64,6 +64,18 @@ describe.skipIf(!canRun)('nutrientDaysAndSlots (#4913)', () => {
     expect(view).toEqual(['2026-11-10 Test evening 80', '2026-11-10 Test morning 200', '2026-11-11 Test morning 80'])
   })
 
+  it('leaves out a meal slot the person deleted, even with a live log in it (review of #4920)', async () => {
+    const removed = (await pool.query(`INSERT INTO meal_types (user_id, name, sort_order, deleted_at) VALUES ($1, 'Removed slot', 2, now()) RETURNING id`, [USER])).rows[0].id
+    await log(USER, removed, oats, '2026-11-20', 1)
+    try {
+      const { slots } = await repo.nutrientDaysAndSlots(USER, '2026-11-01', '2026-11-30')
+      expect(slots.map(s => s.name)).not.toContain('Removed slot')
+    } finally {
+      await pool.query('DELETE FROM food_logs WHERE meal_type_id = $1', [removed])
+      await pool.query('DELETE FROM meal_types WHERE id = $1', [removed])
+    }
+  })
+
   it('shows the other account nothing of it', async () => {
     const { days, slots } = await repo.nutrientDaysAndSlots(OTHER, '2026-11-01', '2026-11-30')
     expect(days).toHaveLength(1)

@@ -865,7 +865,7 @@ export async function nutrientDaysAndSlots(
     SELECT f.date, m.id AS slot_id, m.name, m.sort_order, sum(i.calories * f.quantity_multiplier) AS kcal
     FROM food_logs f
     JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
-    JOIN meal_types m ON m.id = f.meal_type_id AND m.user_id = f.user_id
+    JOIN meal_types m ON m.id = f.meal_type_id AND m.user_id = f.user_id AND m.deleted_at IS NULL
     WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
     GROUP BY f.date, m.id, m.name, m.sort_order ORDER BY f.date`)
   type D = { date: string; logs: number; fibre_g: number | string | null; fibre_logs: number; sugar_g: number | string | null; sugar_logs: number
