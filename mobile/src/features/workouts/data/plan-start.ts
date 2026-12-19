@@ -1,4 +1,5 @@
 import { effortNoteBesideArrow } from '@trainingai/shared/ai-periodization/autoregulation';
+import { supersetPartners } from '../logging/superset-label';
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
@@ -86,6 +87,8 @@ export type PlanRow = {
   injured: boolean;
   deloaded: boolean;
   superset: boolean;
+  /** The names of its superset partners in the same group; empty when it has none. */
+  supersetPartners: string[];
 };
 
 export type PlanSuggestion = {
@@ -338,6 +341,7 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
       ].some((muscle) => (input.injuredMuscles ?? []).includes(normalizeMuscle(muscle))),
       deloaded: exercise.deloaded,
       superset: exercise.supersetGroup != null,
+      supersetPartners: supersetPartners(exercise, input.exercises),
     };
   });
   const phase = input.phaseDetail ?? (prescription ? capitalize(prescription.phase) : null);

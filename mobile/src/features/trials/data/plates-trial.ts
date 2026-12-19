@@ -1,20 +1,16 @@
 import { repFactor } from '@trainingai/shared/1rm';
-import { PLATE_PAIRS_LB, plateBreakdown } from '@trainingai/shared/workout/plate-loading';
+import {
+  PLATE_SET_KG,
+  PLATE_SETS,
+  plateLoad,
+  platesLine,
+  type PlateLoad,
+  type PlateUnit,
+} from '@trainingai/shared/workout/plate-loading';
 
 import { parseDecimalInput } from '../../../shared/decimal-input';
 
-export type PlateUnit = 'kg' | 'lb';
-
-/**
- * The app keeps no plate set of its own: the set card's plate line assumes a 20 kg bar and the common
- * kilogram plates. This trial uses the same kilogram set (`plateBreakdown`'s default) and the common
- * pound set, and says on screen that it is a default.
- */
-export const PLATE_SET_KG = [25, 20, 15, 10, 5, 2.5, 1.25] as const;
-export const PLATE_SETS: Record<PlateUnit, { plates: readonly number[]; bars: readonly number[] }> = {
-  kg: { plates: PLATE_SET_KG, bars: [20, 15] },
-  lb: { plates: PLATE_PAIRS_LB, bars: [45, 35] },
-};
+export { PLATE_SET_KG, PLATE_SETS, plateLoad, platesLine, type PlateLoad, type PlateUnit };
 export const PLATES_DEFAULT_NOTE =
   'The plate set is a common default, not something saved in the app. Kilograms: 25, 20, 15, 10, 5, 2.5 and 1.25 on a 20 kg bar. Pounds: 45, 35, 25, 10, 5 and 2.5 on a 45 lb bar.';
 
@@ -53,34 +49,6 @@ export function weightedRecords<T extends { exerciseId?: string | null; exercise
 
 const trim = (value: number) => String(Math.round(value * 100) / 100);
 export const weightText = (value: number, unit: PlateUnit) => `${trim(value)} ${unit}`;
-
-export type PlateLoad = {
-  /** Plates on each side as [weight, count], heaviest first. */
-  perSide: { plate: number; count: number }[];
-  achieved: number;
-  exact: boolean;
-};
-
-/** The plates on each side for a target in `unit`, on a bar of `bar` in the same unit. Null below the empty bar. */
-export function plateLoad(target: number, unit: PlateUnit, bar: number): PlateLoad | null {
-  const result = plateBreakdown(target, bar, PLATE_SETS[unit].plates, true);
-  if (!result) return null;
-  const perSide: PlateLoad['perSide'] = [];
-  for (const plate of result.perSide) {
-    const last = perSide[perSide.length - 1];
-    if (last && last.plate === plate) last.count += 1;
-    else perSide.push({ plate, count: 1 });
-  }
-  return { perSide, achieved: result.achievableKg, exact: result.exact };
-}
-
-/** "2 × 25 kg + 10 kg", with the unit on every plate so it is spoken whole; "No plates" for the empty bar. */
-export function platesLine(load: PlateLoad, unit: PlateUnit): string {
-  if (load.perSide.length === 0) return 'No plates, the bar alone';
-  return load.perSide
-    .map((p) => (p.count > 1 ? `${p.count} × ${p.plate} ${unit}` : `${p.plate} ${unit}`))
-    .join(' + ');
-}
 
 /**
  * The unit to open on: the one most of the person's top lifts are logged in (the app keeps a unit per

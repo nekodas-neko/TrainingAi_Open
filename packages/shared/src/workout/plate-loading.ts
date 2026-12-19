@@ -33,3 +33,40 @@ export function plateBreakdown(
   const achievableKg = barKg + 2 * perSide.reduce((sum, p) => sum + p, 0);
   return { perSide, achievableKg, exact: Math.abs(achievableKg - targetKg) < 1e-9 };
 }
+
+export type PlateUnit = 'kg' | 'lb';
+
+/** The common plate sets and the bars they usually go with, per unit. The app stores neither: the first bar is the default. */
+export const PLATE_SET_KG = PLATE_PAIRS_KG;
+export const PLATE_SETS: Record<PlateUnit, { plates: readonly number[]; bars: readonly number[] }> = {
+  kg: { plates: PLATE_SET_KG, bars: [20, 15] },
+  lb: { plates: PLATE_PAIRS_LB, bars: [45, 35] },
+};
+
+export type PlateLoad = {
+  /** Plates on each side as [weight, count], heaviest first. */
+  perSide: { plate: number; count: number }[];
+  achieved: number;
+  exact: boolean;
+};
+
+/** The plates on each side for a target in `unit`, on a bar of `bar` in the same unit. Null below the empty bar. */
+export function plateLoad(target: number, unit: PlateUnit, bar: number): PlateLoad | null {
+  const result = plateBreakdown(target, bar, PLATE_SETS[unit].plates, true);
+  if (!result) return null;
+  const perSide: PlateLoad['perSide'] = [];
+  for (const plate of result.perSide) {
+    const last = perSide[perSide.length - 1];
+    if (last && last.plate === plate) last.count += 1;
+    else perSide.push({ plate, count: 1 });
+  }
+  return { perSide, achieved: result.achievableKg, exact: result.exact };
+}
+
+/** "2 × 25 kg + 10 kg", with the unit on every plate so it is spoken whole; "No plates" for the empty bar. */
+export function platesLine(load: PlateLoad, unit: PlateUnit): string {
+  if (load.perSide.length === 0) return 'No plates, the bar alone';
+  return load.perSide
+    .map((p) => (p.count > 1 ? `${p.count} × ${p.plate} ${unit}` : `${p.plate} ${unit}`))
+    .join(' + ');
+}
