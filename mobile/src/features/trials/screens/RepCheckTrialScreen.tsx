@@ -53,7 +53,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The clip being read (or that failed to read), and what its read ended in. The picker's copy of the video is
-  // removed the moment the read finishes, fails or is stopped, so Try again picks a clip afresh.
+  // removed the moment the read finishes, fails or is stopped, so Retry picks a clip afresh.
   const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; tooLong?: boolean; outcome?: RepCheckOutcome } | null>(null);
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
@@ -115,7 +115,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         setJob({ clip, lift: chosen, status: 'failed', line: clipRefusedLine(clip.durationMs), tooLong: true });
         return;
       }
-      // The copy goes as soon as the read fails; Try again picks a clip afresh.
+      // The copy goes as soon as the read fails; Retry picks a clip afresh.
       current.current = null;
       clip.discard();
       setJob({ clip, lift: chosen, status: 'failed', line: readErrorLine(error) });
@@ -205,7 +205,6 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
                     setJob(null);
                     void choose();
                   }}
-                  label="Try again"
                   what="reading the clip"
                 />
               )}
@@ -244,7 +243,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
                 }))}
               />
               {readFailed ? (
-                <InlineRetry message="Couldn’t load your lifts. Another lift still works." onRetry={refresh} label="Try again" what="loading your lifts" />
+                <InlineRetry message="Couldn’t load your lifts. Another lift still works." onRetry={refresh} what="loading your lifts" />
               ) : null}
               <Card tone="brand">
                 <Stack direction="row" gap="md" align="flex-start" accessible accessibilityLabel={PRIVACY_NOTE}>
