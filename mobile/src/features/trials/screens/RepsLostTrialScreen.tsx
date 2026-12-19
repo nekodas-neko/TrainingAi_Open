@@ -14,6 +14,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { notEnough } from '../data/not-enough';
 
 /**
  * Trial: for one main lift, the reps of each working set at a session's heaviest weight and how many were lost from
@@ -111,7 +112,7 @@ function LiftSessions({ lift, gate, today, refreshToken }: { lift: LiftBest; gat
   const unit = unitOfLift(lift.exerciseName);
   const sessions = repsLostSessions(history.data.entries, today);
   if (sessions.length === 0) {
-    return <StateCard title="Not enough data yet" message={`No logged set of ${lift.label.toLowerCase()} to read yet. Deload sessions are left out.`} />;
+    return <StateCard title={notEnough('sessions', 0, 1, `of ${lift.label.toLowerCase()}`)} message="Deload sessions are left out." />;
   }
   const summary = summarise(sessions);
   return (

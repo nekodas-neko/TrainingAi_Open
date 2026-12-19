@@ -32,6 +32,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { notEnough } from '../data/not-enough';
 
 /**
  * Trial: for one main lift, the heaviest weight lifted at 1 to 12 reps, with the date, and which of
@@ -157,8 +158,8 @@ function Ladder({
         )
       ) : filledRungs(rungs).length === 0 ? (
         <StateCard
-          title="Not enough data yet"
-          message={`No logged set of ${chosen?.label.toLowerCase() ?? 'this lift'} at 1 to ${LADDER_MAX_REPS} reps so far. Deload sessions are left out.`}
+          title={notEnough('sets', 0, 1, `of ${chosen?.label.toLowerCase() ?? 'this lift'} at 1 to ${LADDER_MAX_REPS} reps`)}
+          message="Deload sessions are left out."
         />
       ) : (
         <Card>

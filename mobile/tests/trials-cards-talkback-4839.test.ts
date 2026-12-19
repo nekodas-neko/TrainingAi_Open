@@ -157,19 +157,19 @@ test('Your month: the card is one stop that includes the longest-streak sentence
   assert.match(cards().map((c) => c.label).join(' '), /Longest streak counts the days from first to last session/);
 });
 
-// #4839 item 4, round 1 review: these two empty states keep their plain title; "of at least" is for lines where a count means something.
+// #4839 item 4 kept these two empty states on a plain title; the second Trials hub review (#4924) moved them onto the shared notEnough line.
 const SQUAT = [{ exerciseName: 'Back Squat', estimated1rm: 140, achievedAt: `${day(3)}T12:00:00.000Z` }];
-test('Reps lost: a lift with no logged set keeps the plain title', async () => {
+test('Reps lost: a lift with no logged set says it with the shared not-enough line', async () => {
   put(recordsSpec, { records: SQUAT });
   put(exerciseHistorySpec('Back Squat'), { entries: [] });
   await mount(screens.RepsLost);
-  assert.match(doc().body.textContent ?? '', /Not enough data yet/);
-  assert.doesNotMatch(doc().body.textContent ?? '', /of at least/, 'a count of zero of one means nothing here');
+  assert.match(doc().body.textContent ?? '', /Not enough sessions yet: 0 of at least 1 of squat/);
+  assert.doesNotMatch(doc().body.textContent ?? '', /Not enough data yet/);
 });
-test('Rep range records: a lift with no logged rung keeps the plain title', async () => {
+test('Rep range records: a lift with no logged rung says it with the shared not-enough line', async () => {
   put(recordsSpec, { records: SQUAT });
   put(exerciseHistorySpec('Back Squat'), { entries: [] });
   await mount(screens.RepRangeRecords);
-  assert.match(doc().body.textContent ?? '', /Not enough data yet/);
-  assert.doesNotMatch(doc().body.textContent ?? '', /of at least/, 'a count of zero of one means nothing here');
+  assert.match(doc().body.textContent ?? '', /Not enough sets yet: 0 of at least 1 of squat at 1 to \d+ reps/);
+  assert.doesNotMatch(doc().body.textContent ?? '', /Not enough data yet/);
 });
