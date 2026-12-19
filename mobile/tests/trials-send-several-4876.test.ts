@@ -186,7 +186,7 @@ test('classifyFailure words each case the way the screen shows it', () => {
   assert.equal(classifyFailure(new Error('boom')).outcome, 'no-answer');
 });
 
-test('the Trial's saved views are the relationships list and the received list', () => {
+test('the Trial saved views are the relationships list and the received list', () => {
   assert.deepEqual(TRIAL_VIEWS['send-to-several']().map((view) => view.path), ['/api/trainer/relationships', assignedToMeSpec.path]);
 });
 
