@@ -5,7 +5,7 @@ import { ApiError } from '../src/features/account/api/client.ts';
 import { OUTCOME_TEXT, SEND_MAX_PEOPLE, classifyFailure, locksPerson, sendToSeveral, type SendResult } from '../src/features/trials/data/send-several.ts';
 import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
 import { TrainerActions } from '../src/features/trials/data/trainer-actions.ts';
-import type { TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
+import { assignedToMeSpec, type TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { programSpec, type SavedProgram } from '../src/features/workouts/data/models.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
@@ -186,8 +186,8 @@ test('classifyFailure words each case the way the screen shows it', () => {
   assert.equal(classifyFailure(new Error('boom')).outcome, 'no-answer');
 });
 
-test('the Trial saves nothing of its own: its views are the relationships list alone', () => {
-  assert.deepEqual(TRIAL_VIEWS['send-to-several']().map((view) => view.path), ['/api/trainer/relationships']);
+test('the Trial's saved views are the relationships list and the received list', () => {
+  assert.deepEqual(TRIAL_VIEWS['send-to-several']().map((view) => view.path), ['/api/trainer/relationships', assignedToMeSpec.path]);
 });
 
 // ---- rendered ----

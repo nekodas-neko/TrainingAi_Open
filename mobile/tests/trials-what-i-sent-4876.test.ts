@@ -20,6 +20,7 @@ import {
 import { assignBodyFor } from '../src/features/trials/data/trainer-assign.ts';
 import { TrainerActions, TrainerRefusal } from '../src/features/trials/data/trainer-actions.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
+import { assignedToMeSpec } from '../src/features/trials/data/trainer-models.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { programSpec, type SavedProgram } from '../src/features/workouts/data/models.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
@@ -129,7 +130,7 @@ test('a damaged stored value throws, is copied, and is never written over', asyn
 
 test('the Trial forgets nothing it typed on switch-off, and says so; its relationships view goes with it', () => {
   assert.match(switchOffNoteFor('what-i-sent'), /^Turning this off keeps /);
-  assert.deepEqual(TRIAL_VIEWS['what-i-sent']().map((view) => view.path), ['/api/trainer/relationships']);
+  assert.deepEqual(TRIAL_VIEWS['what-i-sent']().map((view) => view.path), ['/api/trainer/relationships', assignedToMeSpec.path]);
 });
 
 // ---- rendered ----
