@@ -5,6 +5,10 @@
 // becomes, so `discard` removes it, and the screen calls `discard` as soon as the clip has been read, stopped
 // or failed (#4893: no video, frame or file is kept).
 
+import { isPickerCopy } from '../picker-copy';
+
+export { isPickerCopy };
+
 export type PickedClip = {
   uri: string;
   /** The picker's own figure for the video's length, in milliseconds. Null when it gave none. */
@@ -22,13 +26,6 @@ export type PickClipDeps = {
   pickerCacheDir: () => string | null;
   deleteFile: (uri: string) => void;
 };
-
-/** True for a file the picker copied into its own cache folder: the only kind this module deletes. */
-export function isPickerCopy(uri: string, cacheDir: string | null): boolean {
-  if (!cacheDir) return false;
-  const prefix = cacheDir.endsWith('/') ? cacheDir : `${cacheDir}/`;
-  return uri.startsWith(prefix);
-}
 
 function realDeps(): PickClipDeps {
   // Native modules are required when a clip is picked, not when the app starts.

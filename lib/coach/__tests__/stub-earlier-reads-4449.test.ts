@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { convertToModelMessages, streamText, stepCountIs, tool, type UIMessage } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { z } from 'zod'
-import { stubEarlierReads } from '../stub-earlier-reads'
+import { stubEarlierReads, OMITTED_NOTE } from '../stub-earlier-reads'
 import { resolveDanglingWidgetCalls } from '../dangling-widgets'
 import { checkChart } from '../chart-check'
 
@@ -34,7 +34,7 @@ describe('stubEarlierReads', () => {
     const sent = JSON.stringify(await toModel(thread()))
     expect(sent).not.toContain('made-up note 1-0')
     expect(sent).not.toContain('made-up note 2-0')
-    expect(sent).toContain('getRecoveryData(')
+    expect(sent).toContain('getRecoveryData: result omitted')
     expect(sent).toContain('result omitted from an earlier turn')
     expect(sent.length).toBeLessThan(JSON.stringify(await convertToModelMessages(thread())).length / 3)
   })
@@ -107,5 +107,38 @@ describe('the chart check after the stubs', () => {
   it('accepts the same values once they are read this turn', async () => {
     const t = thread(); t.push({ id: 'a3', role: 'assistant', parts: [read(0)] })
     expect(checkChart(chart as never, await toModel(t)).ok).toBe(true)
+  })
+})
+
+describe('only known read tools are stubbed, and the stub echoes no input (#4916, #4921)', () => {
+  const withTool = (type: string, input: unknown): UIMessage[] => [
+    { id: 'u1', role: 'user', parts: [text('first')] },
+    { id: 'a1', role: 'assistant', parts: [{ type, toolCallId: 'x1', state: 'output-available', input, output: BODY(5) } as never] },
+    { id: 'u2', role: 'user', parts: [text('second')] },
+  ]
+  it('leaves a tool name the app does not know whole', () => {
+    const t = withTool('tool-someOtherTool', { a: 1 })
+    const out = stubEarlierReads(t)
+    expect(out).toEqual(t)
+    expect(JSON.stringify(out)).toContain('made-up note 5-0')
+  })
+  it('lists exactly the read tools the route builds', async () => {
+    const { KNOWN_READ_TOOLS } = await import('../stub-earlier-reads')
+    const { buildChatTools } = await import('@/lib/ai-chat/tools')
+    const { buildWidgetTools } = await import('../tools')
+    const repo = {} as never
+    const chat = Object.keys(buildChatTools(repo, 'u', 'Australia/Sydney', '2026-01-10'))
+    const widgets = Object.keys(buildWidgetTools(repo, 'u'))
+    for (const name of KNOWN_READ_TOOLS) expect([...chat, ...widgets], name).toContain(name)
+    for (const name of chat) expect(KNOWN_READ_TOOLS, name).toContain(name)
+  })
+  it('carries the tool name and the note only, with no half of an emoji from a long input', () => {
+    const input = { q: `${'a'.repeat(190)}😀` } // the cut at 200 characters fell inside the emoji's pair
+    const out = JSON.stringify(stubEarlierReads(withTool('tool-getRecoveryData', input))[1])
+    expect(out).toContain('getRecoveryData: result omitted')
+    expect(out).not.toContain('aaaaaaaaaa"') // no echoed input
+    expect(out).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
+    const parts = (stubEarlierReads(withTool('tool-getRecoveryData', input))[1].parts[0] as { output: { note: string } })
+    expect(parts.output.note).toBe(`getRecoveryData: ${OMITTED_NOTE}`)
   })
 })

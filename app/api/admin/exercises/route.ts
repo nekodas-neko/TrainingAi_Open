@@ -10,7 +10,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { MuscleAssignment } from "@trainingai/shared/types/program";
 import { invalidateExerciseMuscleMap } from "@/lib/data/exercise-muscle-map-cache";
-import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
+import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { exerciseEquipmentList, exerciseMuscleList, MAX_EXERCISE_TAGS } from '@trainingai/shared/validation/exercise-tags'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
@@ -18,7 +19,11 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 const MAX_BODY_BYTES = 32 * 1024;
 
 const ExerciseBody = z.object({
-  name:         visibleExerciseName(z.string().min(1).max(120)),
+  // Cleaned at the write exactly as the user route does: a name is a menu item the program-builder prompt
+  // quotes back, so control characters and invisible formatting go before it is stored. The visible-character
+  // test runs after the clean, so a name that was only invisible characters is refused.
+  name:         z.string().min(1, BLANK_EXERCISE_NAME_MESSAGE).max(120).transform(promptSafeLine)
+                  .refine(hasVisibleCharacter, { message: BLANK_EXERCISE_NAME_MESSAGE }),
   equipment:    exerciseEquipmentList.default([]),
   muscles:      exerciseMuscleList.default([]),
   instructions: z.string().max(2000).optional(),
