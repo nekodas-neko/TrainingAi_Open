@@ -6,6 +6,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.550.0",
+    date: "2026-12-19",
+    changes: [
+      "TrainingAi Preview: a new Rep check Trial. Pick a video of one set and the phone counts the reps and sets each one beside your best rep in the clip. The video is read on the phone, never sent anywhere and not kept. The full result screen comes after your choice on the layout. This needs the new Preview build.",
+      "TrainingAi Preview: six new Trials, each off until you switch it on: weekly time and climb, shoe mileage, chasing the same trophy, crew totals, other nutrients by day, and calories by meal slot. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: the workout Ready card and details sheet show plates in the lift's own unit, using the Plate loader's maths, and say when a weight can't be made exactly. A superset badge now names the lift it is paired with. This needs the new Preview build.",
+      "TrainingAi Preview: Trials tidy-up. Two trainer Trials forget the list of programs you were sent when switched off, typing a Trial note no longer redraws the More tab on every key, and every Trial shows the same card when a read fails. This needs the new Preview build.",
+      "Behind the scenes: fixes from the daily security review. The app deletes only its own copies of a picked video or photo, map tiles are cleared when a different account signs in, and exercise names from the admin screen are cleaned before they reach the Coach. Nothing you see changes.",
+    ],
+  },
+  {
     version: "1.549.0",
     date: "2026-12-18",
     changes: [
