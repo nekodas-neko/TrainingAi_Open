@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { NO_TRAINEES_LINE, SENT_NOTE, askableTrainees, sentBlock, sentProgramsSpec, unreadableTraineesLine } from '../data/programs-sent';
@@ -11,6 +11,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { InlineRetry } from '../components/InlineRetry';
 
 /** One trainee's block. Its own read, so one that fails says so for that person alone and leaves the others shown. */
 function TraineeBlock({
@@ -50,12 +51,11 @@ function TraineeBlock({
       <Stack gap="xs" style={frame}>
         <AppText variant="label">{name}</AppText>
         {failed ? (
-          <>
-            <AppText variant="caption" tone="danger" accessibilityRole="alert">
-              {`Couldn’t load the programs sent to ${name}. Check your connection and try again.`}
-            </AppText>
-            <AppButton title={`Retry ${name}`} variant="surface" onPress={programs.refresh} />
-          </>
+          <InlineRetry
+            message={`Couldn’t load the programs sent to ${name}. Check your connection and try again.`}
+            label={`Retry ${name}`}
+            onRetry={programs.refresh}
+          />
         ) : (
           <Skeleton style={{ height: theme.sizes.touchTarget }} />
         )}
