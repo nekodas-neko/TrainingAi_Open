@@ -202,6 +202,11 @@ jobs:
           "$RUNNER_TEMP/gradle-retry.sh" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > "$RUNNER_TEMP/release-deps.txt"
           node ../scripts/check-no-telemetry-backend.mjs "$RUNNER_TEMP/release-deps.txt"
         working-directory: mobile/android
+      # The removal of those components must also hold in the app's merged manifest, whatever library
+      # brings them (#4908). Lists exported components so a change shows in this log.
+      - name: No usage-statistics components in the merged manifest
+        run: node scripts/check-merged-manifest.mjs
+        working-directory: mobile
       # The local modules' JVM unit tests (PipStateTest and any that follow). Every module under
       # mobile/modules is listed, so a module that adds tests is covered without editing this.
       - name: Native module unit tests
