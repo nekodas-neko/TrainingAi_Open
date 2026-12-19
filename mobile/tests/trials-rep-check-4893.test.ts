@@ -126,7 +126,8 @@ test('pick a clip: the intro, three tips as three stops, the lift picker and the
   assert.match(text(), /Film one set side-on, then pick the clip here\./);
   assert.deepEqual(stops().slice(0, 3), TIPS.map((t) => t.text));
   assert.equal(stops()[3], PRIVACY_NOTE);
-  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.');
+  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Nothing is kept yet.');
+  assert.doesNotMatch(PRIVACY_NOTE, /14 days/, 'nothing is kept in this step, so no retention is promised');
   assert.equal(liftSelect().value, 'e-press', 'opens on today\u2019s first lift');
   assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Test Press (From today\u2019s session)', 'Test Curl', 'Another lift']);
   assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Trial \u00b7 workouts \u00b7 stays on this phone');

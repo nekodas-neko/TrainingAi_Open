@@ -15,8 +15,11 @@ export const TIPS = [
   { icon: 'target', text: 'A 45 cm plate seen face-on lets it show bar speed in m/s' },
   { icon: 'clock', text: `One set, up to ${MAX_CLIP_SECONDS} seconds` },
 ] as const;
-/** Worded as the owner's mockup words it. */
-export const PRIVACY_NOTE = 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.';
+/**
+ * Says only what holds today: this step keeps nothing. The owner's mockup line ("Only the numbers are kept,
+ * for 14 days.") returns with the result screen (#4906), once the numbers are actually saved.
+ */
+export const PRIVACY_NOTE = 'The video never leaves this phone and is not saved. Nothing is kept yet.';
 /** What stands where the result will be, until the owner picks its layout (#4906). */
 export const RESULT_WAITING = 'The result screen is waiting for a choice (#4906).';
 export const NO_BODY_LINE = 'No body was found in the clip. Film side-on with your whole body in the picture.';
