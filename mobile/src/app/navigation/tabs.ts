@@ -113,6 +113,7 @@ export type MoreDetail =
   | 'more-trial-trainee-notes'
   | 'more-trial-send-to-several'
   | 'more-trial-what-i-sent'
+  | 'more-trial-rep-check'
   | 'more-trial-zone-anchors'
   | 'more-trial-zones-by-day'
   | 'more-trial-other-cardio'
@@ -126,4 +127,8 @@ export type MoreDetail =
   | 'more-trial-sleep-strip'
   | 'more-trial-feel-score'
   | 'more-trial-body-chapters'
-  | 'more-trial-tagged-mornings';
+  | 'more-trial-tagged-mornings'
+  | 'more-trial-run-time-climb'
+  | 'more-trial-shoe-mileage'
+  | 'more-trial-chasing-trophy'
+  | 'more-trial-crew-totals';

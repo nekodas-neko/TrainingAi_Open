@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { todayInTz } from '@trainingai/shared/date-utils';
+import { plural } from '@trainingai/shared/format/plural';
+import { AppButton, AppText, Card, Icon, LoadingIndicator, PageLayout, Picker, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { pickClip, type PickedClip } from '../../../integrations/pose-landmarker/pick-clip';
+import { librarySpec, recordsSpec } from '../../workouts/data/models';
+import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { InlineRetry } from '../components/InlineRetry';
+import { TrialOff } from '../components/TrialOff';
+import {
+  LIFT_LABEL,
+  NO_BODY_LINE,
+  NO_REPS_LINE,
+  PICK_LABEL,
+  PRIVACY_NOTE,
+  REP_CHECK_INTRO,
+  REP_CHECK_SUBTITLE,
+  RESULT_WAITING,
+  TIPS,
+  TIPS_TITLE,
+  TODAY_SUBTITLE,
+  clipRefusedLine,
+  clipSeconds,
+  clipTooLongLine,
+  liftChoices,
+  type LiftChoice,
+} from '../data/rep-check-flow';
+import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, isTooLong, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
+import { tonightSessionSpec } from '../data/tonight-lifts';
+import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
+
+const PICKER_FAILED = 'The video picker could not be opened. Try again.';
+
+/**
+ * Trial: pick a video of one set and have the phone count its reps (#4893). It reads only what the person
+ * picks, keeps nothing, and sends nothing: the video stays on the phone. The camera is not used.
+ */
+export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
+  const { theme } = useTheme();
+  const { timezone } = useWorkoutContext();
+  const gate = useTrialGate('rep-check', todayInTz(timezone));
+  const library = useTrialResource(librarySpec, gate);
+  const records = useTrialResource(recordsSpec, gate);
+  const tonight = useTrialResource(tonightSessionSpec, gate);
+  const choices = useMemo(
+    () => liftChoices(tonight.data, library.data?.exercises ?? [], records.data?.records ?? []),
+    [tonight.data, library.data, records.data],
+  );
+  const [liftId, setLiftId] = useState<string | null>(null);
+  const lift: LiftChoice = choices.find((choice) => choice.id === liftId) ?? choices[0]!;
+  const [picking, setPicking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // The clip being read (or that failed to read), and what its read ended in. The picker's copy of the video is
+  // removed the moment the read finishes, fails or is stopped, so Try again picks a clip afresh.
+  const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; tooLong?: boolean; outcome?: RepCheckOutcome } | null>(null);
+  const alive = useRef(true);
+  const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
+  // Stops any read and removes the picker's copy of the video.
+  const release = () => {
+    const held = current.current;
+    current.current = null;
+    held?.abort.abort();
+    held?.clip.discard();
+  };
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      release();
+    };
+  }, []);
+  const on = gate === 'on';
+  // What the Trial's switch is right now, for work that finishes after the screen last rendered.
+  const trialOn = useRef(on);
+  trialOn.current = on;
+  // Switched off from the hub while a clip is open: nothing it read is kept, and the video goes.
+  useEffect(() => {
+    if (gate !== 'off') return;
+    release();
+    setJob(null);
+  }, [gate]);
+  const readFailed = on && (library.error !== null || records.error !== null || tonight.error !== null);
+  const refresh = () => {
+    library.refresh();
+    records.refresh();
+    tonight.refresh();
+  };
+
+  // Reads the clip from its first frame. A new read replaces any earlier one for this clip.
+  async function read(clip: PickedClip, chosen: LiftChoice) {
+    // Switched off (or not yet known) while the picker was open: nothing is read and the copy goes.
+    if (!trialOn.current) {
+      clip.discard();
+      return;
+    }
+    current.current?.abort.abort();
+    const abort = new AbortController();
+    current.current = { clip, abort };
+    setJob({ clip, lift: chosen, status: 'reading' });
+    try {
+      const outcome = await runRepCheck(clip.uri, chosen, abort.signal);
+      if (!alive.current || current.current?.abort !== abort) return;
+      current.current = null;
+      clip.discard();
+      setJob({ clip, lift: chosen, status: 'done', outcome });
+    } catch (error) {
+      if (!alive.current || current.current?.abort !== abort) return;
+      if (wasStopped(error)) return;
+      if (isTooLong(error)) {
+        // The same clip would be refused again, so it goes and the person picks another.
+        current.current = null;
+        clip.discard();
+        setJob({ clip, lift: chosen, status: 'failed', line: clipRefusedLine(clip.durationMs), tooLong: true });
+        return;
+      }
+      // The copy goes as soon as the read fails; Try again picks a clip afresh.
+      current.current = null;
+      clip.discard();
+      setJob({ clip, lift: chosen, status: 'failed', line: readErrorLine(error) });
+    }
+  }
+  // Stop, or Back out of a read: the read ends at its next frame, the copy of the video goes, and the person is
+  // back where they chose the clip with the lift they had.
+  const stop = () => {
+    release();
+    setJob(null);
+  };
+
+  async function choose() {
+    if (picking) return;
+    setPicking(true);
+    setProblem(null);
+    try {
+      const clip = await pickClip();
+      if (!alive.current) return clip?.discard();
+      if (!clip) return;
+      if (!trialOn.current) return clip.discard();
+      const tooLong = clipTooLongLine(clip.durationMs);
+      if (tooLong) {
+        clip.discard();
+        setProblem(tooLong);
+        return;
+      }
+      void read(clip, lift);
+    } catch {
+      if (alive.current) setProblem(PICKER_FAILED);
+    } finally {
+      if (alive.current) setPicking(false);
+    }
+  }
+
+  return (
+    <PageLayout
+      title="Rep check"
+      subtitle={job ? (job.clip.durationMs === null ? job.lift.name : `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs)}`) : REP_CHECK_SUBTITLE}
+      onBack={() => {
+        release();
+        onBack();
+      }}
+      actions={
+        on ? (
+          <StatusIndicator
+            label="Rep check"
+            busy={library.loading || records.loading || tonight.loading}
+            error={library.data ? library.error : null}
+            onRetry={refresh}
+          />
+        ) : undefined
+      }
+      footer={
+        !on ? undefined : !job || job.status === 'done' ? (
+          <AppButton title={job ? 'Pick another clip' : PICK_LABEL} busy={picking} onPress={() => (job ? stop() : void choose())} />
+        ) : job.status === 'reading' ? (
+          <AppButton title={STOP_LABEL} variant="surface" onPress={stop} />
+        ) : undefined
+      }
+    >
+      <TabPanel refreshing={library.refreshing} onRefresh={on ? refresh : undefined}>
+        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
+          {gate === 'off' ? (
+            <TrialOff />
+          ) : !on ? (
+            <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+          ) : job?.status === 'reading' ? (
+            <Stack gap="lg" align="center" accessible accessibilityLabel={`${READING_TITLE}. ${READING_NOTE}`}>
+              <LoadingIndicator size="large" />
+              <AppText variant="heading">{READING_TITLE}</AppText>
+              <AppText tone="muted" variant="caption" style={{ textAlign: 'center' }}>
+                {READING_NOTE}
+              </AppText>
+            </Stack>
+          ) : job?.status === 'failed' ? (
+            <Stack gap="lg">
+              {job.tooLong ? (
+                <AppText tone="danger" accessibilityRole="alert">
+                  {job.line}
+                </AppText>
+              ) : (
+                <InlineRetry
+                  message={job.line ?? READ_FAILED_LINE}
+                  onRetry={() => {
+                    release();
+                    setJob(null);
+                    void choose();
+                  }}
+                  label="Try again"
+                  what="reading the clip"
+                />
+              )}
+              <AppButton title="Pick another clip" variant="surface" onPress={stop} />
+            </Stack>
+          ) : job?.status === 'done' && job.outcome ? (
+            <Stack gap="md" accessible accessibilityLabel={`${plural(job.outcome.reps, 'rep', 'reps')} counted. ${RESULT_WAITING}`}>
+              <AppText variant="hero">{`${plural(job.outcome.reps, 'rep', 'reps')} counted`}</AppText>
+              {!job.outcome.bodyFound ? <AppText tone="muted">{NO_BODY_LINE}</AppText> : job.outcome.reps === 0 ? <AppText tone="muted">{NO_REPS_LINE}</AppText> : null}
+              <AppText tone="muted">{RESULT_WAITING}</AppText>
+            </Stack>
+          ) : (
+            <>
+              <AppText>{REP_CHECK_INTRO}</AppText>
+              <Card>
+                <Stack gap="md">
+                  <AppText variant="cardTitle" tone="muted" accessibilityRole="header">
+                    {TIPS_TITLE}
+                  </AppText>
+                  {TIPS.map((tip) => (
+                    <Stack key={tip.text} direction="row" gap="md" align="flex-start" accessible accessibilityLabel={tip.text}>
+                      <Icon name={tip.icon} size={20} color={theme.colors.brand} />
+                      <AppText style={{ flex: 1 }}>{tip.text}</AppText>
+                    </Stack>
+                  ))}
+                </Stack>
+              </Card>
+              <Picker
+                label={LIFT_LABEL}
+                value={lift.id}
+                onChange={setLiftId}
+                options={choices.map((choice) => ({
+                  value: choice.id,
+                  label: choice.name,
+                  subtitle: choice.today ? TODAY_SUBTITLE : undefined,
+                }))}
+              />
+              {readFailed ? (
+                <InlineRetry message="Couldn’t load your lifts. Another lift still works." onRetry={refresh} label="Try again" what="loading your lifts" />
+              ) : null}
+              <Card tone="brand">
+                <Stack direction="row" gap="md" align="flex-start" accessible accessibilityLabel={PRIVACY_NOTE}>
+                  <Icon name="lock" size={18} color={theme.colors.brand} />
+                  <AppText variant="caption" style={{ flex: 1 }}>
+                    {PRIVACY_NOTE}
+                  </AppText>
+                </Stack>
+              </Card>
+              {problem ? (
+                <AppText tone="danger" accessibilityRole="alert">
+                  {problem}
+                </AppText>
+              ) : null}
+            </>
+          )}
+        </Stack>
+      </TabPanel>
+    </PageLayout>
+  );
+}
