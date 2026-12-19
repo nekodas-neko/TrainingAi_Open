@@ -33,6 +33,7 @@ import { useProteinThreshold } from '../data/useProteinThreshold';
 import { useTrialGate } from '../data/useTrials';
 import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 import { InlineRetry } from '../components/InlineRetry';
 import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
@@ -111,14 +112,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
-              title="Couldn’t load your meals"
-              message="Check your connection and try again."
-              action={PROTEIN_RETRY.meals}
-              loading={loading}
-              onAction={refresh}
-            />
+            <ReadFailedCard title="Couldn’t load your meals" action={PROTEIN_RETRY.meals} loading={loading} onRetry={refresh} />
           ) : (
             <>
               <Card>

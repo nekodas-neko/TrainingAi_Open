@@ -14,6 +14,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: each personal record of the last 90 days with what came before it: that night's sleep, that morning's HRV
@@ -77,13 +78,10 @@ export function BeforeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !rows ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your records"
-              message="Check your connection and try again."
-              action="Retry"
               loading={records.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No record in the last 90 days" message="When you set a personal record, it shows here with what came before it." />

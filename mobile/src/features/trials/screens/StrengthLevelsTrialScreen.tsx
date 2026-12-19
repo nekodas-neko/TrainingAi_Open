@@ -28,6 +28,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: each main lift's level, Beginner to Elite, from the best estimated one-rep max in the last 12
@@ -88,13 +89,10 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your lifts"
-              message="Check your connection and try again."
-              action="Retry"
               loading={records.refreshing || body.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : bodyweightKg === null || bodyweightKg <= 0 ? (
             <StateCard
@@ -103,13 +101,11 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
             />
           ) : !sex && (phone.failed || (!!profile.error && !profile.data)) ? (
             <Stack gap="md">
-              <StateCard
-                error
+              <ReadFailedCard
                 title="Couldn’t read which table to use"
                 message="Your profile or your saved answer could not be read, so no table is picked for you. Try again."
-                action="Retry"
                 loading={profile.refreshing}
-                onAction={() => {
+                onRetry={() => {
                   profile.refresh();
                   phone.retry();
                 }}

@@ -12,7 +12,6 @@ import {
   SegmentedControl,
   Skeleton,
   Stack,
-  StateCard,
   StatusIndicator,
   SwitchRow,
   TabPanel,
@@ -54,6 +53,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 type Target = { kind: 'day'; date: string } | { kind: 'session'; id: string; date: string };
 
@@ -253,7 +253,12 @@ export function DayNotesTrialScreen({ onBack }: { onBack: () => void }) {
                     return <GroupCard key={c.tag} title={b.title} count={days.length ? `Latest: ${days.join(', ')}` : 'No days yet'} lines={b.lines} label={`${b.label}${days.length ? ` Latest days: ${days.join(', ')}.` : ''}`} />;
                   })
                 ) : lifts.error || sleep.error ? (
-                  <StateCard error title="Couldn’t load your sleep and lifts" message="Check your connection and try again. Your notes are safe on this phone." action="Retry" loading={lifts.refreshing || sleep.refreshing} onAction={refresh} />
+                  <ReadFailedCard
+                    title="Couldn’t load your sleep and lifts"
+                    message="Check your connection and try again. Your notes are safe on this phone."
+                    loading={lifts.refreshing || sleep.refreshing}
+                    onRetry={refresh}
+                  />
                 ) : (
                   <Card>
                     <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

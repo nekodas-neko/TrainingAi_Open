@@ -14,6 +14,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the mornings you ticked "Alcohol last night" or "Travel / poor sleep environment", set beside the other
@@ -52,13 +53,10 @@ export function TaggedMorningsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your mornings"
-              message="Check your connection and try again."
-              action="Retry"
               loading={days.refreshing || body.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : none ? (
             <>

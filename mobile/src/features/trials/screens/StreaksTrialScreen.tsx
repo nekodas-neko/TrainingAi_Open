@@ -1,7 +1,7 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { spokenCard } from '../data/spoken';
 import { plural } from '@trainingai/shared/format/plural';
-import { AppText, Badge, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Badge, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { activityHistorySpec, goalsSpec, sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -13,6 +13,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: streak chips for hitting the protein target, sleeping 7 hours or more and hitting the steps
@@ -86,13 +87,10 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your streaks"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

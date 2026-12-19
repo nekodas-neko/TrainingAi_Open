@@ -12,6 +12,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { countLine, hasRecords, recordRows, volumeRecords, volumeText } from '../data/volume-records';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for each main lift, its best single set, best session by total volume and most reps in one set, each
@@ -45,14 +46,11 @@ export function VolumeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your lifts"
-              message="Check your connection and try again."
-              action="Retry"
               actionLabel="Retry volume records"
               loading={records.refreshing}
-              onAction={records.refresh}
+              onRetry={records.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard
@@ -83,14 +81,11 @@ function LiftCard({ lift, gate, today }: { lift: LiftBest; gate: TrialGate; toda
   const unit = unitOfLift(lift.exerciseName);
   if (!history.data) {
     return history.error ? (
-      <StateCard
-        error
+      <ReadFailedCard
         title={`Couldn’t load ${lift.label.toLowerCase()}`}
-        message="Check your connection and try again."
-        action="Retry"
         actionLabel={`Retry ${lift.label.toLowerCase()} history`}
         loading={history.refreshing}
-        onAction={history.refresh}
+        onRetry={history.refresh}
       />
     ) : (
       <Card>

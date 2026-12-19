@@ -7,6 +7,7 @@ import { NUTRIENT_DAYS_BASIS, dayRows, emptyDays, emptyDaysLine, hasNutrientDays
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: per day, the fibre, sugar, sodium and saturated fat in what you logged, with how many foods had a value.
@@ -40,13 +41,10 @@ export function NutrientDaysTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your foods"
-              message="Check your connection and try again."
-              action="Retry"
               loading={days.refreshing}
-              onAction={days.refresh}
+              onRetry={days.refresh}
             />
           ) : shown === 'empty' || !answer ? (
             <StateCard title="No food logged in the last 30 days" message="Log food and each day’s fibre, sugar, sodium and saturated fat show here." />

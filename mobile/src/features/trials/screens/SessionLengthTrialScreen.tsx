@@ -9,6 +9,7 @@ import { liftingReadSpec } from '../data/shared-reads';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: how long each program session has taken (median and range of the last 8 finished workouts of that
@@ -46,13 +47,10 @@ export function SessionLengthTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !read.data ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sessions"
-              message="Check your connection and try again."
-              action="Retry"
               loading={read.refreshing}
-              onAction={read.refresh}
+              onRetry={read.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No program yet" message="Once your program has sessions, how long each one runs shows here." />

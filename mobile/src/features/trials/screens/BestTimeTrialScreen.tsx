@@ -1,6 +1,6 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from '../components/GroupCard';
@@ -10,6 +10,7 @@ import { liftingSessionsSpec } from '../data/readiness-lifts';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the completed sessions of the last 180 days grouped by time of day, then by weekday, with each group's
@@ -43,13 +44,10 @@ export function BestTimeTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sessions"
-              message="Check your connection and try again."
-              action="Retry"
               loading={read.refreshing}
-              onAction={read.refresh}
+              onRetry={read.refresh}
             />
           ) : (
             <>

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { energySpec } from '../../health/data/models';
 import { useNutritionSelector, useNutritionStore } from '../../nutrition/data/NutritionProvider';
@@ -10,6 +10,7 @@ import { FOOD_GAP_NOTE, GAP_DAYS, gapLine, gapRows, proteinGap, usualFoodsSpec }
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the protein still to go today against your target, and below it the foods and saved meals you have logged
@@ -57,13 +58,10 @@ export function FoodGapTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !usual.data ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your foods"
-              message="Check your connection and try again."
-              action="Retry"
               loading={usual.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

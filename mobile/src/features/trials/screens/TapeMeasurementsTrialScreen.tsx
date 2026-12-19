@@ -18,6 +18,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** Trial: one chart per tape measurement saved on the account. Read only; there is nothing to enter here. */
 export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) {
@@ -60,13 +61,10 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !charts ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your measurements"
-              message="Check your connection and try again."
-              action="Retry"
               loading={state.refreshing}
-              onAction={state.refresh}
+              onRetry={state.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

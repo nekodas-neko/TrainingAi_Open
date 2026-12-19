@@ -9,6 +9,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: on a running team week, what is left to the target and about how much a day that takes, as plain
@@ -43,13 +44,10 @@ export function TeamWeekCatchUpTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your team weeks"
-              message="Check your connection and try again."
-              action="Retry"
               loading={list.refreshing}
-              onAction={list.refresh}
+              onRetry={list.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

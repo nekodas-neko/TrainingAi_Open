@@ -22,6 +22,7 @@ import {
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: a month grid of daily step totals, each day shaded into one of five bands of your own range and named in words.
@@ -62,13 +63,10 @@ export function StepCalendarTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !calendar || !month ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your steps"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No steps recorded yet" message="Once steps are recorded, each day is shaded on a month grid here." />

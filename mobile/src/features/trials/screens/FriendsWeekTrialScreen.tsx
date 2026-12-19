@@ -9,6 +9,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: this week among your friends, from the leaderboard and feed as they are sent today. Nothing
@@ -59,13 +60,10 @@ export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your friends’ week"
-              message="Check your connection and try again."
-              action="Retry"
               loading={board.refreshing || feed.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' || !card ? (
             <StateCard title="No friends yet" message="Add friends and their week will show here." />

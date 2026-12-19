@@ -8,6 +8,7 @@ import { BEST_EFFORT_DAYS, BEST_EFFORT_NOTE, NO_EFFORT_MESSAGE, bestEffortRunsSp
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: your fastest 1 km and 5 km inside a run, as the bests set over the last 90 days, each with its date and
@@ -42,13 +43,10 @@ export function BestEffortsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !rungs ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your runs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={runs.refreshing}
-              onAction={runs.refresh}
+              onRetry={runs.refresh}
             />
           ) : none ? (
             <StateCard title="No recorded efforts" message={NO_EFFORT_MESSAGE} />

@@ -8,6 +8,7 @@ import { RECOMP_EMPTY, RECOMP_NOTE, recomp, recompRowsSpec } from '../data/recom
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: weight, waist and (from a scale) fat-free mass and skeletal muscle over 8 and 12 weeks, side by side.
@@ -44,13 +45,10 @@ export function RecompLensTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !windows ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your readings"
-              message="Check your connection and try again."
-              action="Retry"
               loading={state.refreshing}
-              onAction={state.refresh}
+              onRetry={state.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No readings yet" message={RECOMP_EMPTY} />

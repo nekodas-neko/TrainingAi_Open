@@ -13,6 +13,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for one main lift, the reps of each working set at a session's heaviest weight and how many were lost from
@@ -53,13 +54,10 @@ export function RepsLostTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your lifts"
-              message="Check your connection and try again."
-              action="Retry"
               loading={records.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard
@@ -99,13 +97,10 @@ function LiftSessions({ lift, gate, today, refreshToken }: { lift: LiftBest; gat
   }, [refreshToken]);
   if (!history.data) {
     return history.error ? (
-      <StateCard
-        error
+      <ReadFailedCard
         title="Couldn’t load this lift"
-        message="Check your connection and try again."
-        action="Retry"
         loading={history.refreshing}
-        onAction={history.refresh}
+        onRetry={history.refresh}
       />
     ) : (
       <Card>

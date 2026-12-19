@@ -27,6 +27,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 const LONGEST_STREAK_NOTE =
   'Longest streak counts the days from first to last session inside the month, with the rest days your schedule allows between them, as Home counts.';
@@ -114,13 +115,10 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
                   <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
                 </Card>
               ) : shown === 'failed' || !figures ? (
-                <StateCard
-                  error
+                <ReadFailedCard
                   title="Couldn’t load your month"
-                  message="Check your connection and try again."
-                  action="Retry"
                   loading={calendar.refreshing}
-                  onAction={refresh}
+                  onRetry={refresh}
                 />
               ) : shown === 'empty' ? (
                 <StateCard

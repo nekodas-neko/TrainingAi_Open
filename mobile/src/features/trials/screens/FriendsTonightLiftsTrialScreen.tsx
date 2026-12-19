@@ -24,6 +24,7 @@ import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrainingSync, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
@@ -167,7 +168,11 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard error title="Couldn’t load tonight’s session" message="Check your connection and try again." action="Retry" loading={session.refreshing} onAction={refresh} />
+            <ReadFailedCard
+              title="Couldn’t load tonight’s session"
+              loading={session.refreshing}
+              onRetry={refresh}
+            />
           ) : shown === 'empty' ? (
             <StateCard title="Nothing planned" message={NO_SESSION_LINE} />
           ) : (

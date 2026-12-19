@@ -9,6 +9,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WATER_DAYS, WATER_NOTE, groupText, leftOutLine, waterEmpty, waterRowsSpec, waterView } from '../data/water-scale';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the change in the next morning's weigh-in after days with 2.5 litres of water or more, beside days under
@@ -41,14 +42,11 @@ export function WaterScaleTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your weigh-ins and water"
-              message="Check your connection and try again."
-              action="Retry"
               actionLabel="Retry water and the scale"
               loading={body.refreshing}
-              onAction={body.refresh}
+              onRetry={body.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

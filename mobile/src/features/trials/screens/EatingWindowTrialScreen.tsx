@@ -1,5 +1,5 @@
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { EatingWindowStrip } from '../components/EatingWindowStrip';
@@ -12,6 +12,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
 import { WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
@@ -52,13 +53,10 @@ export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your meal times"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

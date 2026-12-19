@@ -10,6 +10,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the last 4 weeks of nights as thin bars on one clock axis, from the 56-night read the other night Trials share.
@@ -41,13 +42,10 @@ export function SleepStripTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sleep"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sleep.refreshing}
-              onAction={sleep.refresh}
+              onRetry={sleep.refresh}
             />
           ) : state === 'empty' ? (
             <StateCard title={`No nights in the last ${STRIP_NIGHTS} days`} message="Once your sleep has been recorded for a few nights, they are drawn here." />

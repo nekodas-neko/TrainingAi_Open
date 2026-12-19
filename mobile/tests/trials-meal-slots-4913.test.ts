@@ -39,8 +39,7 @@ test('it is registered, off by default, owns no saved view, reads through its ga
   assert.deepEqual(TRIAL_VIEWS['meal-slots'](), []);
   const screen = src('features/trials/screens/MealSlotsTrialScreen.tsx');
   assert.match(screen, /useTrialGate\('meal-slots'/);
-  assert.match(screen, /Check your connection and try again\./);
-  assert.match(screen, /action="Retry"/);
+  assert.match(screen, /<ReadFailedCard/, 'a failed read shows the shared card, with its Retry');
   assert.match(screen, /accessibilityLabel=\{row\.spoken\}/);
   assert.match(src('app/App.tsx'), /more-trial-meal-slots/);
   const words = src('features/trials/data/meal-slots.ts') + screen;

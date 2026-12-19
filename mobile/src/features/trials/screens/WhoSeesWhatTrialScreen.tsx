@@ -1,5 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { friendsSpec } from '../../social/data/models';
 import { isSharing, mealSharingSpec } from '../../nutrition/data/meal-sharing';
@@ -23,6 +23,7 @@ import {
 } from '../data/who-sees-what';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One statement: one TalkBack stop for the sentence, and the button to the screen where it is managed. */
 function StatementRow({ statement, last, open }: { statement: Statement; last: boolean; open: Record<ManageScreen, () => void> }) {
@@ -161,13 +162,10 @@ export function WhoSeesWhatTrialScreen({
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load who sees what"
-              message="Check your connection and try again."
-              action="Retry"
               loading={reads.some((read) => read.refreshing)}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

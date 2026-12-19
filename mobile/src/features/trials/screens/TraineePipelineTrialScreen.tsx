@@ -11,6 +11,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** What one row looks like: the name, what stage it has reached, and one TalkBack stop for both. */
 function RowFrame({ last, children }: { last: boolean; children: ReactNode }) {
@@ -137,13 +138,10 @@ export function TraineePipelineTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your trainees and requests"
-              message="Check your connection and try again."
-              action="Retry"
               loading={relationships.refreshing}
-              onAction={refreshAll}
+              onRetry={refreshAll}
             />
           ) : shown === 'empty' ? (
             <StateCard title="Nobody yet" message={NO_PIPELINE_LINE} />

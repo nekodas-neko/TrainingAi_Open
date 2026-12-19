@@ -71,8 +71,7 @@ test('it is registered, off by default, owns no saved view and reads through its
   assert.deepEqual(TRIAL_VIEWS['nutrient-days'](), []);
   const screen = src('features/trials/screens/NutrientDaysTrialScreen.tsx');
   assert.match(screen, /useTrialGate\('nutrient-days'/);
-  assert.match(screen, /Check your connection and try again\./);
-  assert.match(screen, /action="Retry"/);
+  assert.match(screen, /<ReadFailedCard/, 'a failed read shows the shared card, with its Retry');
   assert.match(screen, /accessibilityLabel=\{row\.spoken\}/);
   assert.match(src('app/App.tsx'), /more-trial-nutrient-days/);
 });

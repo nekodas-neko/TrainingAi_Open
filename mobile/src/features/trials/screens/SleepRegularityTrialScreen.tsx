@@ -18,6 +18,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: how much bed and wake times vary over the last 14 nights, from the sleep the phone already reads.
@@ -58,13 +59,10 @@ export function SleepRegularityTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sleep"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sleep.refreshing}
-              onAction={sleep.refresh}
+              onRetry={sleep.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

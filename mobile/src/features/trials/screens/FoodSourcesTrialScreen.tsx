@@ -8,6 +8,7 @@ import { FOOD_SOURCES_BASIS, NUTRIENT_LABEL, fibreGapLine, foodRows, foodSources
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the foods that gave the most protein and fibre over the last 30 days, with each one's share of the total.
@@ -45,13 +46,10 @@ export function FoodSourcesTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your foods"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sources.refreshing}
-              onAction={sources.refresh}
+              onRetry={sources.refresh}
             />
           ) : shown === 'empty' || !answer || !block ? (
             <StateCard

@@ -31,6 +31,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
 import type { SavedProgram } from '../../workouts/data/models';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One person's block: each kept send, what differs in your version now, and whether it is still listed in their account. */
 function PersonBlock({
@@ -165,13 +166,10 @@ export function WhatISentTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your trainees"
-              message="Check your connection and try again."
-              action="Retry"
               loading={relationships.refreshing}
-              onAction={relationships.refresh}
+              onRetry={relationships.refresh}
             />
           ) : (
             <>

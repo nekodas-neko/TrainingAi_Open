@@ -7,6 +7,7 @@ import { ROUTE_NOTE, groupTitle, leftOutLines, repeatLine, routeRepeats, routeRe
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: your runs of the last 90 days grouped by where they start and finish and by distance, with each group's
@@ -40,13 +41,10 @@ export function RouteRepeatsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your runs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={runs.refreshing}
-              onAction={runs.refresh}
+              onRetry={runs.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No run in the last 90 days" message="Record runs with a route and the ones you repeat are grouped here." />

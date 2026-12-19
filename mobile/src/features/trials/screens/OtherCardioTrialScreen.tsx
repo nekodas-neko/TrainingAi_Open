@@ -7,6 +7,7 @@ import { CARDIO_NOTE, CARDIO_WEEKS, otherCardio, otherCardioSpec, totalCard, wee
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: every recorded activity that is not a run, by its stored type, for each of the last 12 weeks (Monday to
@@ -41,13 +42,10 @@ export function OtherCardioTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result || !total ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your activities"
-              message="Check your connection and try again."
-              action="Retry"
               loading={logs.refreshing}
-              onAction={logs.refresh}
+              onRetry={logs.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No other cardio in the last 12 weeks" message="Record a walk, ride or swim, or let one sync in, and each week’s sessions show here by type." />

@@ -183,8 +183,8 @@ test('the days read is one saved view with no date in its key, held within the l
 test('when the days read failed, the screen shows its error with Retry instead of the "not in what the phone reads" caption', () => {
   const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/BehaviourInsightsTrialScreen.tsx'), 'utf8');
   assert.match(screen, /const daysFailed = !days\.data && !!days\.error/);
-  assert.match(screen, /daysFailed \? \(\s*<StateCard[\s\S]*message=\{days\.error/);
-  assert.match(screen, /onAction=\{days\.refresh\}/);
+  assert.match(screen, /daysFailed \? \(\s*<ReadFailedCard[\s\S]*message=\{days\.error/);
+  assert.match(screen, /onRetry=\{days\.refresh\}/);
 });
 
 test('Retry on a failed readings card refreshes the body rows and the days read (#4713)', async () => {

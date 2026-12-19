@@ -8,6 +8,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WHO_DAYS, WHO_NOTE, kindText, whoActivitySpec, whoEmpty, whoSleepSpec, whoView } from '../data/who-recorded';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for sleep and workouts, which source recorded each over the last 30 days, with counts; for heart rate, steps
@@ -44,14 +45,11 @@ export function WhoRecordedTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sleep and workouts"
-              message="Check your connection and try again."
-              action="Retry"
               actionLabel="Retry who recorded what"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title={`No sleep or workouts in the last ${WHO_DAYS} days`} message="Once some are recorded, the source of each shows here." />

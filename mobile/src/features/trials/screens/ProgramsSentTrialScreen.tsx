@@ -10,6 +10,7 @@ import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One trainee's block. Its own read, so one that fails says so for that person alone and leaves the others shown. */
 function TraineeBlock({
@@ -120,13 +121,10 @@ export function ProgramsSentTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your trainees"
-              message="Check your connection and try again."
-              action="Retry"
               loading={relationships.refreshing}
-              onAction={refreshAll}
+              onRetry={refreshAll}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No trainees" message={NO_TRAINEES_LINE} />

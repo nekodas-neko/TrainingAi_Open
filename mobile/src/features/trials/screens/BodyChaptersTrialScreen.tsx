@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from '../components/GroupCard';
@@ -27,6 +27,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: your own start dates for stretches of time, and the first and last weight, waist and (from a scale) fat-free mass
@@ -76,13 +77,10 @@ export function BodyChaptersTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !cards ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your readings"
-              message="Check your connection and try again."
-              action="Retry"
               loading={state.refreshing}
-              onAction={state.refresh}
+              onRetry={state.refresh}
             />
           ) : (
             <>

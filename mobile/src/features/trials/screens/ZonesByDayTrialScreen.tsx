@@ -13,6 +13,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { ZONES_NOTE, ZONE_DAYS, ZONE_WEEKS, zonesByDay, zonesByDaySpec } from '../data/zones-by-day';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the average minutes in zones 1 to 2 and zones 3 to 5 on days you lifted, days you logged a run and every other
@@ -64,13 +65,10 @@ export function ZonesByDayTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your zone minutes"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

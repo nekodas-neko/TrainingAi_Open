@@ -1,5 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { TrialOff } from '../components/TrialOff';
@@ -7,6 +7,7 @@ import { ANCHORS_NOTE, anchorRows, anchorsSpec } from '../data/zone-anchors';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: where the max and resting heart rate your zones are built on came from, in plain words, from the heart-rate
@@ -39,13 +40,10 @@ export function ZoneAnchorsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !rows ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your heart-rate profile"
-              message="Check your connection and try again."
-              action="Retry"
               loading={profile.refreshing}
-              onAction={profile.refresh}
+              onRetry={profile.refresh}
             />
           ) : (
             <>

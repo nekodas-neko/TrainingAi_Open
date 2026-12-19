@@ -16,6 +16,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { programExerciseIdsSpec, type ProgramExerciseIds } from '../data/program-exercise-ids';
 import { NEWS_NOTE, idReadTargets, newsRows, type IdsByProgram } from '../data/whats-new';
 import type { TrialGate } from '../data/trial-state';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** An answer, a failed read, or nothing yet (still reading, or no longer read). */
 type IdsOutcome = ProgramExerciseIds | 'failed' | null;
@@ -101,13 +102,10 @@ export function WhatsNewTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your programs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={received.refreshing || programs.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="Nothing sent yet" message="When a trainer sends you a program, what is new in it shows here." />
