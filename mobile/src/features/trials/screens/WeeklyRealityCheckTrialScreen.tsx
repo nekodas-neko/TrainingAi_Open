@@ -1,6 +1,6 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { MIN_WEIGH_INS } from '@trainingai/shared/nutrition/adaptive-tdee';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
@@ -21,6 +21,7 @@ import { countedWithin } from '../data/shared-reads';
 import { yearRowsSpec } from '../data/year-rows';
 import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 function WeekCard({ title, week }: { title: string; week: WeekFigures }) {
   const lines = [
@@ -93,13 +94,10 @@ export function WeeklyRealityCheckTrialScreen({ onBack }: { onBack: () => void }
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !check ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your weeks"
-              message="Check your connection and try again."
-              action="Retry"
               loading={days.refreshing || body.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

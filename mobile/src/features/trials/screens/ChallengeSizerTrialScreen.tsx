@@ -1,5 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { leaderboardSpec } from '../../social/data/models';
@@ -8,6 +8,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: figures for choosing a team week's target. Your last four finished weeks and each friend's week so far.
@@ -55,13 +56,10 @@ export function ChallengeSizerTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load the figures"
-              message="Check your connection and try again."
-              action="Retry"
               loading={board.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

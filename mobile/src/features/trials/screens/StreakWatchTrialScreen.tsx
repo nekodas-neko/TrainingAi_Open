@@ -9,6 +9,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: each friend's best streak and when they last trained. The leaderboard has a best streak and no
@@ -66,13 +67,10 @@ export function StreakWatchTrialScreen({
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your friends"
-              message="Check your connection and try again."
-              action="Retry"
               loading={board.refreshing || feed.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No friends yet" message="Add friends and their streaks will show here." />

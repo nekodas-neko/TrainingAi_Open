@@ -8,6 +8,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: predicted 5 km, 10 km and half-marathon times and the pace for each training zone, from the
@@ -41,13 +42,10 @@ export function RaceTimesTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your runs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={runs.refreshing}
-              onAction={runs.refresh}
+              onRetry={runs.refresh}
             />
           ) : result.kind === 'none' ? (
             <StateCard title="No recent run" message={result.message} />

@@ -8,6 +8,7 @@ import { MIN_PACING_KM, PACING_NOTE, PACING_RUNS, leftOutLines, pacingRunsSpec, 
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the pace of the first and the second half of each of your last 20 runs of 3 km or more, the difference,
@@ -43,13 +44,10 @@ export function RunPacingTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result || !total ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your runs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={runs.refreshing}
-              onAction={runs.refresh}
+              onRetry={runs.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No run of 3 km or more yet" message="Record a run of at least 3 km in the last 90 days and the pace of its two halves shows here." />

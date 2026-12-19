@@ -16,6 +16,7 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'pace-planner': 'Turning this off keeps your last distance on this phone.',
   'bedtime-plan': 'Turning this off keeps your wake time on this phone.',
   'warm-up-ladder': 'Turning this off keeps your warm-up ladder on this phone.',
+  'friends-reactions': 'Turning this off clears the cheers it saved on this phone and keeps the time you last looked.',
   'friends-milestones': 'Turning this off keeps the totals it last saw on this phone.',
   'self-experiments': 'Turning this off keeps your running experiment on this phone.',
   'protein-by-meal': 'Turning this off keeps your protein amount on this phone.',

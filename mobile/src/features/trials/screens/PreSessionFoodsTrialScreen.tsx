@@ -8,6 +8,7 @@ import { PRE_SESSION_EMPTY, PRE_SESSION_NOTE, foodLine, preSessionFoodsSpec, pre
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for the next planned program session, the foods logged 1 to 4 hours before the start of its last 5
@@ -69,13 +70,10 @@ function PreSessionBody({ onBack, gate, sessionId, sessionName }: { onBack: () =
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !answer ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your foods"
-              message="Check your connection and try again."
-              action="Retry"
               loading={read.refreshing}
-              onAction={read.refresh}
+              onRetry={read.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No finished workout yet" message={PRE_SESSION_EMPTY(sessionName)} />

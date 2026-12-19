@@ -7,6 +7,7 @@ import { MILEAGE_NOTE, MILEAGE_WEEKS, mileageRunsSpec, mileageSummary, weekRow, 
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: kilometres, runs and longest run for each of the last 12 weeks, Monday to Sunday, with the change
@@ -41,13 +42,10 @@ export function RunMileageTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !weeks ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your runs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={runs.refreshing}
-              onAction={runs.refresh}
+              onRetry={runs.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No run in the last 12 weeks" message="Record a run, or let one sync in, and each week’s distance shows here." />

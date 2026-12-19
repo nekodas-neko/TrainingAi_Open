@@ -9,6 +9,7 @@ import { useReactionsSeen } from '../data/useFriendReactions';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: who cheered your records and finished workouts. Opening it with the list in view marks what is
@@ -52,13 +53,10 @@ export function FriendReactionsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your reactions"
-              message="Check your connection and try again."
-              action="Retry"
               loading={list.refreshing}
-              onAction={list.refresh}
+              onRetry={list.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

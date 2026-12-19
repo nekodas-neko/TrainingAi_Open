@@ -12,6 +12,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import type { TrialGate } from '../data/trial-state';
 import type { Supplement } from '../../nutrition/data/models';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for each supplement in use, the last 30 days as a grid of taken, missed and not scheduled days. The
@@ -50,13 +51,10 @@ export function SupplementAdherenceTrialScreen({ onBack }: { onBack: () => void 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your supplements"
-              message="Check your connection and try again."
-              action="Retry"
               loading={supplements.refreshing}
-              onAction={supplements.refresh}
+              onRetry={supplements.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No supplements yet" message="Add a supplement in Nutrition, and its 30 days show here." />

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from '../components/GroupCard';
@@ -27,6 +27,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the distance of your runs since the day you started wearing a shoe you named. The names and dates are kept on
@@ -69,13 +70,10 @@ export function ShoeMileageTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !cards ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your runs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={runs.refreshing}
-              onAction={runs.refresh}
+              onRetry={runs.refresh}
             />
           ) : (
             <>

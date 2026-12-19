@@ -10,6 +10,7 @@ import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../data/weekday-weekend';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: each of the last 28 whole days' steps, split into what the device counted and what logged treadmill sessions
@@ -49,13 +50,10 @@ export function StepsSourcesTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your steps"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No steps in the last 28 days" message="Once steps are recorded, each day is split by where it came from here." />

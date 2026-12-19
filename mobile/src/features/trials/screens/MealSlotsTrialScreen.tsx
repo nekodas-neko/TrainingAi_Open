@@ -8,6 +8,7 @@ import { nutrientDaysSpec } from '../data/nutrient-days';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the average calories of each of your meal slots over the days you logged that slot, with the day count.
@@ -40,13 +41,10 @@ export function MealSlotsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your foods"
-              message="Check your connection and try again."
-              action="Retry"
               loading={read.refreshing}
-              onAction={read.refresh}
+              onRetry={read.refresh}
             />
           ) : shown === 'empty' || !answer ? (
             <StateCard title="No food logged in the last 30 days" message="Log food in your meal slots and the average for each slot shows here." />

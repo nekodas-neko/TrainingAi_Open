@@ -1,6 +1,6 @@
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -14,6 +14,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
 import { WEEK_NIGHTS_QUERY, WINDOW_DAYS, ZERO_STEPS_RULE, weekCountedDaysSpec } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the last 8 weeks split into days you lifted or logged a run and days you did neither, with each group's
@@ -61,13 +62,10 @@ export function TrainingDaysTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your weeks"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

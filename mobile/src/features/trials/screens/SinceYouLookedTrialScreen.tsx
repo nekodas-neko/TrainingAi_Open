@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { SaveFailedNote } from '../components/SaveFailedNote';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useAccountContext } from '../../account/AccountProvider';
@@ -30,6 +30,7 @@ import { useTrialStored } from '../data/useTrialStored';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import { useTrialLinks } from '../components/TrialLinks';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 const emptyStamp = (): SinceStamp => ({ at: null, seen: null });
 const readOk = (read: { data: unknown; loading: boolean; refreshing: boolean; saved: boolean; error: string | null }) =>
@@ -117,13 +118,10 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
           ) : stamp.failed ? (
             <StoredFailedCard onRetry={stamp.retry} onStartAgain={stamp.startAgain} />
           ) : failed || shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load what’s new"
-              message="Check your connection and try again."
-              action="Retry"
               loading={reads.some((read) => read.refreshing)}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'loading' || !counts ? (
             <Card>

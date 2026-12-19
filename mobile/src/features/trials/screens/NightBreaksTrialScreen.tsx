@@ -10,6 +10,7 @@ import { spokenCard } from '../data/spoken';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: when in the night the awake time falls, by the hour after falling asleep, over the last 30 nights, from the stage
@@ -43,13 +44,10 @@ export function NightBreaksTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sleep"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sleep.refreshing}
-              onAction={sleep.refresh}
+              onRetry={sleep.refresh}
             />
           ) : state === 'empty' ? (
             <StateCard title={`No nights in the last ${BREAK_NIGHTS} days`} message="Once your sleep has been recorded for a few nights, when it breaks shows here." />

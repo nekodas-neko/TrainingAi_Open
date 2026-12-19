@@ -33,6 +33,7 @@ import { useProteinThreshold } from '../data/useProteinThreshold';
 import { useTrialGate } from '../data/useTrials';
 import { useProteinReads } from '../data/protein-reads';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 import { InlineRetry } from '../components/InlineRetry';
 import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
@@ -111,14 +112,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
-              title="Couldn’t load your meals"
-              message="Check your connection and try again."
-              action={PROTEIN_RETRY.meals}
-              loading={loading}
-              onAction={refresh}
-            />
+            <ReadFailedCard title="Couldn’t load your meals" action={PROTEIN_RETRY.meals} loading={loading} onRetry={refresh} />
           ) : (
             <>
               <Card>
@@ -165,10 +159,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                   <Card>
                     <AppText variant="heading">Today</AppText>
                     {!todayLogs ? (
-                      <>
-                        <AppText tone="muted">Today could not be read.</AppText>
-                        <AppButton title={PROTEIN_RETRY.today} variant="surface" onPress={refresh} />
-                      </>
+                      <InlineRetry message="Today could not be read." label={PROTEIN_RETRY.today} onRetry={refresh} />
                     ) : view.today.length === 0 ? (
                       <AppText tone="muted">Nothing logged today yet.</AppText>
                     ) : (
@@ -196,12 +187,11 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                       <AppText variant="label">{reachedText(view.weekReached, threshold.grams)} this week</AppText>
                     )}
                     {view.missingDays > 0 && (
-                      <>
-                        <AppText variant="caption" tone="muted">
-                          {view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.
-                        </AppText>
-                        <AppButton title={PROTEIN_RETRY.days} variant="surface" onPress={refresh} />
-                      </>
+                      <InlineRetry
+                        message={`${view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.`}
+                        label={PROTEIN_RETRY.days}
+                        onRetry={refresh}
+                      />
                     )}
                   </Card>
                 </>

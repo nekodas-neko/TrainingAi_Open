@@ -19,6 +19,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** Trial: hard sets by movement pattern over the last four weeks. Reads `/api/muscle-sets`, as Training does. */
 export function MovementBalanceTrialScreen({ onBack }: { onBack: () => void }) {
@@ -61,13 +62,10 @@ export function MovementBalanceTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sets"
-              message="Check your connection and try again."
-              action="Retry"
               loading={state.refreshing}
-              onAction={state.refresh}
+              onRetry={state.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

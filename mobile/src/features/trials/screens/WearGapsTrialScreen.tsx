@@ -10,6 +10,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEAR_DAYS, dayLabel, dayText, hasWearReading, summaryLines, wearView } from '../data/wear-gaps';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the hours the device was worn on each of the last 13 whole days, and which days are low wear. It reads the
@@ -44,13 +45,10 @@ export function WearGapsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your wear hours"
-              message="Check your connection and try again."
-              action="Retry"
               loading={trends.refreshing}
-              onAction={trends.refresh}
+              onRetry={trends.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

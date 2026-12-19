@@ -3,7 +3,7 @@ import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { STRENGTH_LIFTS, STRENGTH_STANDARDS, type StrengthLift } from '@trainingai/shared/health/strength-standards';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { friendsSpec } from '../../social/data/models';
 import { recordsSpec } from '../../workouts/data/models';
@@ -33,6 +33,7 @@ import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 
@@ -205,13 +206,10 @@ export function LiftTargetsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your records"
-              message="Check your connection and try again."
-              action="Retry"
               loading={records.refreshing}
-              onAction={records.refresh}
+              onRetry={records.refresh}
             />
           ) : (
             <>

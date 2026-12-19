@@ -8,7 +8,6 @@ import {
   PageLayout,
   Skeleton,
   Stack,
-  StateCard,
   StatusIndicator,
   TabPanel,
 } from '../../../shared/ui';
@@ -32,6 +31,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: how the mornings after days with more steps, water or protein than your own usual compare
@@ -89,14 +89,11 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !rows ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your readings"
-              message='Check your connection and try again.'
-              action="Retry"
               actionLabel="Retry behaviour insights"
               loading={state.refreshing || days.refreshing}
-              onAction={refreshAll(state, days)}
+              onRetry={refreshAll(state, days)}
             />
           ) : (
             <>
@@ -125,14 +122,12 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
                 </Card>
               ))}
               {daysFailed ? (
-                <StateCard
-                  error
+                <ReadFailedCard
                   title="Couldn’t load check-ins and supplements"
                   message={days.error ?? 'Check your connection and try again.'}
-                  action="Retry"
                   actionLabel="Retry check-ins and supplements"
                   loading={days.refreshing}
-                  onAction={days.refresh}
+                  onRetry={days.refresh}
                 />
               ) : (
                 <AppText variant="caption" tone="muted">

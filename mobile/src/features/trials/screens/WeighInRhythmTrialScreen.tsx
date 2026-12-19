@@ -11,6 +11,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: each weigh-in of the last 8 whole weeks as its difference from that week's average, by weekday and by whether
@@ -51,13 +52,10 @@ export function WeighInRhythmTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your weigh-ins"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No weigh-ins in these weeks" message="Weigh in on a few days a week and how each day sits against your week shows here." />

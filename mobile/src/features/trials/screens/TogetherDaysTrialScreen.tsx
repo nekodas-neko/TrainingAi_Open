@@ -1,5 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { friendsSpec } from '../../social/data/models';
@@ -9,6 +9,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { acceptedFriends } from '../data/friend-compare';
 import { FriendPicker } from '../components/FriendPicker';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** Trial: the days you and a friend both trained. The days themselves sit on each friend's profile; this opens it. */
 export function TogetherDaysTrialScreen({
@@ -43,13 +44,10 @@ export function TogetherDaysTrialScreen({
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your friends"
-              message="Check your connection and try again."
-              action="Retry"
               loading={friends.refreshing}
-              onAction={friends.refresh}
+              onRetry={friends.refresh}
             />
           ) : (
             <FriendPicker

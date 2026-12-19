@@ -9,6 +9,7 @@ import { countedReadSpec, countedWithin } from '../data/shared-reads';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: over the last 30 days of lifting sessions on days the food log was marked complete, the median minutes from
@@ -50,13 +51,10 @@ export function MealsAroundTrainingTrialScreen({ onBack }: { onBack: () => void 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sessions"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sessions.refreshing || counted.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No lifting session yet" message="Once you log a lifting session, the food around it shows here." />

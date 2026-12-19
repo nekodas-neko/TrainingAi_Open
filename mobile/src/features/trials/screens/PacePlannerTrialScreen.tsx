@@ -35,6 +35,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { InlineRetry } from '../components/InlineRetry';
 
 const VALUE_HINT: Record<GivenKind, string> = { time: '52:00', pace: '5:12', speed: '11.5' };
 
@@ -194,7 +195,7 @@ export function PacePlannerTrialScreen({ onBack }: { onBack: () => void }) {
                       </Stack>
                     </Card>
                   ) : runs.error && !runs.data ? (
-                    <AppText variant="caption" tone="muted">Your recent runs could not be read, so there is no reference beside the plan.</AppText>
+                    <InlineRetry message="Your recent runs could not be read, so there is no reference beside the plan." onRetry={runs.refresh} what="your recent runs" />
                   ) : null}
                 </>
               ) : null}

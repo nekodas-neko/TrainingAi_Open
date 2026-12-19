@@ -1,6 +1,6 @@
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { SaveFailedNote } from '../components/SaveFailedNote';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TimeField } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TimeField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -24,6 +24,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: type tomorrow's wake time and see it counted back over your own median sleep hours and time to fall asleep
@@ -64,13 +65,10 @@ export function BedtimePlanTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !medians ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sleep"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sleep.refreshing}
-              onAction={sleep.refresh}
+              onRetry={sleep.refresh}
             />
           ) : (
             <>

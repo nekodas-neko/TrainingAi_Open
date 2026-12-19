@@ -1,5 +1,5 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { phaseSetsSpec, programSpec, programWeekSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -9,6 +9,7 @@ import { liftingReadSpec } from '../data/shared-reads';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the next 8 weeks of the active program's own phases at the pace you have trained, and when its deload phase
@@ -55,13 +56,10 @@ export function DeloadPreviewTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your program"
-              message="Check your connection and try again."
-              action="Retry"
               loading={programs.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : view.kind !== 'ready' ? (
             <Card accessible accessibilityLabel={view.label}>

@@ -126,7 +126,8 @@ test('pick a clip: the intro, three tips as three stops, the lift picker and the
   assert.match(text(), /Film one set side-on, then pick the clip here\./);
   assert.deepEqual(stops().slice(0, 3), TIPS.map((t) => t.text));
   assert.equal(stops()[3], PRIVACY_NOTE);
-  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.');
+  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Nothing is kept yet.');
+  assert.doesNotMatch(PRIVACY_NOTE, /14 days/, 'nothing is kept in this step, so no retention is promised');
   assert.equal(liftSelect().value, 'e-press', 'opens on today\u2019s first lift');
   assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Test Press (From today\u2019s session)', 'Test Curl', 'Another lift']);
   assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Trial \u00b7 workouts \u00b7 stays on this phone');
@@ -181,7 +182,7 @@ test('a failed read of the lifts says so with its own named Retry, and another l
   reads.set('/api/next-session', { data: null });
   await mount();
   assert.match(text(), /Couldn\u2019t load your lifts\. Another lift still works\./);
-  assert.ok([...doc().querySelectorAll('button')].some((b) => b.textContent === 'Try again'));
+  assert.ok([...doc().querySelectorAll('button')].some((b) => b.textContent === 'Retry'));
   assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Another lift']);
 });
 
@@ -328,7 +329,7 @@ for (const [code, line] of CODES) {
     await startReading();
     assert.match(text(), line);
     assert.doesNotMatch(text(), /ERR_|raw /);
-    const retry = buttonWith('Try again')!;
+    const retry = buttonWith('Retry')!;
     assert.equal(retry.getAttribute('aria-label'), 'Retry reading the clip');
     assert.ok(buttonWith('Pick another clip'));
     assert.deepEqual(discarded, [CLIP], 'the picker\u2019s copy goes as soon as the read fails');
@@ -341,7 +342,7 @@ test('an app build without the pose module says to update the app, and a crash t
   assert.match(text(), /This app build cannot analyse a video\. Update the app\./);
   nativeFake.current = { isAvailable: () => true, analyseClip: () => Promise.reject(new TypeError('undefined is not a function (stack...)')), cancelClip: () => {} };
   picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
-  await tap('Try again');
+  await tap('Retry');
   await dom.act(async () => dom.wait(10));
   assert.match(text(), /The clip could not be analysed\./);
   assert.doesNotMatch(text(), /undefined is not a function/);
@@ -356,7 +357,7 @@ test('Try again opens the picker again on the same lift, because the failed read
   nativeFake.current = second;
   const NEXT = 'file:///cache/ImagePicker/next.mp4';
   picker.next = () => Promise.resolve(pickedClip(NEXT, 14_000));
-  await tap('Try again');
+  await tap('Retry');
   await dom.act(async () => dom.wait(10));
   assert.equal(picker.calls, 2, 'a new pick, not a read of the removed file');
   assert.deepEqual(second.calls.map((c) => c.uri), [NEXT]);
@@ -520,7 +521,7 @@ test('a clip of unknown length the reader refuses as too long gets the up-front 
   await mount();
   await press();
   assert.match(text(), /That clip is longer than 30 seconds\. Pick a clip of 30 seconds or less\./);
-  assert.equal(buttonWith('Try again'), undefined, 'a retry of the same clip cannot work');
+  assert.equal(buttonWith('Retry'), undefined, 'a retry of the same clip cannot work');
   assert.ok(buttonWith('Pick another clip'));
   assert.deepEqual(discarded, [CLIP]);
 });
@@ -532,7 +533,7 @@ test('a clip whose length is known and refused as too long by the reader says ho
   await mount();
   await press();
   assert.match(text(), /That clip is 30 seconds long\. Pick a clip of 30 seconds or less\./);
-  assert.equal(buttonWith('Try again'), undefined);
+  assert.equal(buttonWith('Retry'), undefined);
 });
 
 // ---- fix round 1, item 2: no length is invented ----

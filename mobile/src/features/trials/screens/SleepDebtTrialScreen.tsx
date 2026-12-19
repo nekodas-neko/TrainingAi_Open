@@ -11,7 +11,6 @@ import {
   PageLayout,
   Skeleton,
   Stack,
-  StateCard,
   StatusIndicator,
   SwitchRow,
   TabPanel,
@@ -26,6 +25,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import { StoredFailedCard } from '../components/StoredFailedCard';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: how far behind the person's own sleep need the last 7 and 14 nights add up to. The need is typed
@@ -101,13 +101,10 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sleep"
-              message="Check your connection and try again."
-              action="Retry"
               loading={sleep.refreshing}
-              onAction={sleep.refresh}
+              onRetry={sleep.refresh}
             />
           ) : asking ? (
             <Card>

@@ -27,6 +27,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One person you train: your note and review day as a draft you save. One TalkBack stop reads what is kept. */
 function PersonCard({
@@ -162,13 +163,10 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your trainees"
-              message="Check your connection and try again."
-              action="Retry"
               loading={relationships.refreshing}
-              onAction={relationships.refresh}
+              onRetry={relationships.refresh}
             />
           ) : (
             <>

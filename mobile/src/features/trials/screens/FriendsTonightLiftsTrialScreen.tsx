@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { friendsSpec } from '../../social/data/models';
 import { librarySpec, recordsSpec } from '../../workouts/data/models';
@@ -24,6 +24,8 @@ import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrainingSync, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { ReadFailedCard } from '../components/ReadFailedCard';
+import { InlineRetry } from '../components/InlineRetry';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 type Outcome = { lifts: FriendFigures['lifts'] } | 'failed';
@@ -50,10 +52,11 @@ function FriendReader({ friend, gate, report }: { friend: Friend; gate: TrialGat
   }, [failed, answer, friend.id, report]);
   if (!failed) return null;
   return (
-    <Stack gap="xs" accessible={false}>
-      <AppText tone="danger" accessibilityRole="alert">{`Couldn’t load ${friend.name}’s lifts. Check your connection and try again.`}</AppText>
-      <AppButton title={`Retry ${friend.name}`} variant="surface" onPress={lifts.refresh} />
-    </Stack>
+    <InlineRetry
+      message={`Couldn’t load ${friend.name}’s lifts. Check your connection and try again.`}
+      label={`Retry ${friend.name}`}
+      onRetry={lifts.refresh}
+    />
   );
 }
 
@@ -167,7 +170,11 @@ export function FriendsTonightLiftsTrialScreen({ onBack }: { onBack: () => void 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard error title="Couldn’t load tonight’s session" message="Check your connection and try again." action="Retry" loading={session.refreshing} onAction={refresh} />
+            <ReadFailedCard
+              title="Couldn’t load tonight’s session"
+              loading={session.refreshing}
+              onRetry={refresh}
+            />
           ) : shown === 'empty' ? (
             <StateCard title="Nothing planned" message={NO_SESSION_LINE} />
           ) : (

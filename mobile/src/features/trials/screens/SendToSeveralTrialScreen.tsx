@@ -16,6 +16,7 @@ import { trialView } from '../data/trial-state';
 import { useSentRecorder } from '../data/useSentRecorder';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 const SEVERAL_NOTE =
   'Each person gets exactly what a single send gives, and is not told who else got it. One at a time, in the order shown. A person who refuses never stops the others. A send that gets no answer is not repeated: check with them before sending it again.';
@@ -105,13 +106,10 @@ export function SendToSeveralTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your trainees"
-              message="Check your connection and try again."
-              action="Retry"
               loading={relationships.refreshing}
-              onAction={relationships.refresh}
+              onRetry={relationships.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No trainees" message="You are not training anyone yet, so there is nobody to send a program to." />

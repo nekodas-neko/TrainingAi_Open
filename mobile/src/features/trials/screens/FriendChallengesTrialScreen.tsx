@@ -10,6 +10,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { ChallengeCard, InviteCard, type ChallengeControls } from '../components/ChallengeCards';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: seven-day challenges between friends. Invites to answer, challenges running with their
@@ -60,13 +61,10 @@ export function FriendChallengesTrialScreen({ onBack }: { onBack: () => void }) 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your challenges"
-              message="Check your connection and try again."
-              action="Retry"
               loading={list.refreshing}
-              onAction={list.refresh}
+              onRetry={list.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

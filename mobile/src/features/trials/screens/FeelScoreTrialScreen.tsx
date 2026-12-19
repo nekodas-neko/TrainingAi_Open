@@ -10,6 +10,7 @@ import { FEEL_NOTE, feelGroupLines, feelLeftOut, feelView } from '../data/feel-s
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: your morning recovery answer set beside the readiness the app stored that day, from the 90 days the Behaviour
@@ -41,13 +42,10 @@ export function FeelScoreTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your mornings"
-              message="Check your connection and try again."
-              action="Retry"
               loading={days.refreshing}
-              onAction={days.refresh}
+              onRetry={days.refresh}
             />
           ) : empty ? (
             <>

@@ -10,6 +10,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: each main lift sorted by how long since its best estimated one-rep max. Elapsed days only: it
@@ -49,13 +50,10 @@ export function RecordAgeTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your records"
-              message="Check your connection and try again."
-              action="Retry"
               loading={records.refreshing}
-              onAction={records.refresh}
+              onRetry={records.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

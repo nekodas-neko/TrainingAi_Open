@@ -14,6 +14,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { FIT_NOTE, fitRows, trainedWeekdays } from '../data/week-fit';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for each program a trainer sent you, the weekdays it schedules beside the weekdays you trained on in the last
@@ -61,13 +62,10 @@ export function ProgramWeekFitTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your programs"
-              message="Check your connection and try again."
-              action="Retry"
               loading={received.refreshing || programs.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="Nothing sent yet" message="When a trainer sends you a program, its weekdays are set beside yours here." />

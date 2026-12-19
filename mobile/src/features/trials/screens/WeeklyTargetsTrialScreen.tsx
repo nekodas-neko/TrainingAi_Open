@@ -3,7 +3,7 @@ import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { WeeklyReminderCard } from '../components/WeeklyReminderCard';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, ProgressBar, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, PageLayout, ProgressBar, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { TrialOff } from '../components/TrialOff';
@@ -28,6 +28,7 @@ import {
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 const UNIT_HINT: Record<TargetKey, string> = {
   sessions: 'whole number, 1 to 14',
@@ -132,13 +133,10 @@ export function WeeklyTargetsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !progress ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your week"
-              message="Check your connection and try again."
-              action="Retry"
               loading={lifts.refreshing || runs.refreshing || counted.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

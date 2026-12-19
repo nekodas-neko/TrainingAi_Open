@@ -22,6 +22,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** Trial: friends' recent personal records, narrowed to one exercise. Reads `/api/friends/feed`, as Community does. */
 export function FriendPrWallTrialScreen({
@@ -69,13 +70,10 @@ export function FriendPrWallTrialScreen({
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your friends’ records"
-              message="Check your connection and try again."
-              action="Retry"
               loading={feed.refreshing}
-              onAction={feed.refresh}
+              onRetry={feed.refresh}
             />
           ) : shown === 'empty' && empty ? (
             <StateCard title={empty.title} message={empty.message} />

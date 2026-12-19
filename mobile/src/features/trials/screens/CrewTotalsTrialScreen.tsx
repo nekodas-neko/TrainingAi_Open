@@ -14,6 +14,7 @@ import { acceptedFriends, friendLiftsSpec } from '../data/friend-compare';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
 type Lifts = { exerciseId?: string | null; estimated1rm: number }[];
@@ -102,7 +103,11 @@ export function CrewTotalsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard error title="Couldn’t load your lifts and friends" message="Check your connection and try again." action="Retry" loading={records.refreshing} onAction={refresh} />
+            <ReadFailedCard
+              title="Couldn’t load your lifts and friends"
+              loading={records.refreshing}
+              onRetry={refresh}
+            />
           ) : (
             <>
               {mounted.map((friend) => (

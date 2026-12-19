@@ -1,6 +1,6 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -12,6 +12,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the last 56 nights grouped by the gap from the end of that evening's last lifting session to the sleep
@@ -53,13 +54,10 @@ export function LateSessionsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your nights"
-              message="Check your connection and try again."
-              action="Retry"
               loading={lifts.refreshing || sleep.refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

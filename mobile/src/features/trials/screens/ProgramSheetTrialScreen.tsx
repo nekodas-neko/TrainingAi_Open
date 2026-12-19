@@ -12,6 +12,7 @@ import { SHEET_NOTE, SHEET_NO_SETS, programSheet } from '../data/program-sheet';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: pick one of your own programs and get a plain-text sheet to copy or share: five counts, then each session
@@ -54,13 +55,10 @@ export function ProgramSheetTrialScreen({ onBack }: { onBack: () => void }) {
             shown === 'empty' ? (
               <StateCard title="No programs yet" message="Once you have a program, its sheet shows here." />
             ) : (
-              <StateCard
-                error
+              <ReadFailedCard
                 title="Couldn’t load your programs"
-                message="Check your connection and try again."
-                action="Retry"
                 loading={read.refreshing}
-                onAction={read.refresh}
+                onRetry={read.refresh}
               />
             )
           ) : (

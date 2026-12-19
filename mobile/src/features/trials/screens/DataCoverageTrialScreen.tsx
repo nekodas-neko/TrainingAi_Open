@@ -1,5 +1,5 @@
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, ProgressBar, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, PageLayout, ProgressBar, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -13,6 +13,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
 import { WEEK_NIGHTS_QUERY, WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
 import { yearRowsSpec } from '../data/year-rows';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: for the last 30 days, how many days have each input the other Trials lean on, as a count and a bar, with
@@ -57,13 +58,10 @@ export function DataCoverageTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !result ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your days"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : (
             <>

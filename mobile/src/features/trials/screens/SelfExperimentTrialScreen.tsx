@@ -11,7 +11,6 @@ import {
   PageLayout,
   Skeleton,
   Stack,
-  StateCard,
   StatusIndicator,
   TabPanel,
 } from '../../../shared/ui';
@@ -37,6 +36,7 @@ import { ComparisonLines } from '../components/ComparisonLines';
 import { ExperimentConfirm } from '../components/ExperimentConfirm';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: one 14-day experiment at a time. The start date is kept on this phone, per account; nothing is
@@ -103,13 +103,10 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your readings"
-              message="Check your connection and try again."
-              action="Retry"
               loading={state.refreshing || days.refreshing}
-              onAction={() => {
+              onRetry={() => {
                 state.refresh();
                 days.refresh();
               }}

@@ -24,6 +24,7 @@ import { useTrialStored } from '../data/useTrialStored';
 import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: the next round number of lifetime workouts or weight lifted for you and each friend. One read, the
@@ -71,13 +72,10 @@ export function FriendsMilestonesTrialScreen({ onBack }: { onBack: () => void })
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your friends’ totals"
-              message="Check your connection and try again."
-              action="Retry"
               loading={board.refreshing}
-              onAction={board.refresh}
+              onRetry={board.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No friends yet" message="Add friends and their next milestones will show here." />

@@ -11,6 +11,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: three stored resting heart rate numbers side by side for each of the last 8 weeks: the day's resting
@@ -51,13 +52,10 @@ export function RestingHrReadingsTrialScreen({ onBack }: { onBack: () => void })
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your heart rate"
-              message="Check your connection and try again."
-              action="Retry"
               loading={refreshing}
-              onAction={refresh}
+              onRetry={refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard

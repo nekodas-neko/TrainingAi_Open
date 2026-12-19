@@ -28,8 +28,12 @@ import {
 /**
  * This account's trial switches and notes, read from the phone. The last state seen for the account is
  * shown at once on a repeat visit; null only on the first, until the read lands.
+ *
+ * `same` is for a holder that reads one Trial's part of the state: a newer state it calls the same as the
+ * one shown does not re-render it, so a note typed in another Trial (a save per keystroke, #4740) leaves it
+ * alone. The state such a holder returns is only as fresh as the part it compares.
  */
-export function useTrials() {
+export function useTrials(same?: (shown: TrialState, next: TrialState) => boolean) {
   const storage = useLocalStorage();
   const connection = useAccountContext().dataReader;
   const resources = useWorkoutResources();
@@ -41,6 +45,8 @@ export function useTrials() {
   // The state belongs to the account it was read for: a different account never sees this one's.
   const [read, setRead] = useState<{ key: string | null; state: TrialState } | null>(null);
   const state = read && read.key === accountKey ? read.state : heldTrialState(accountKey);
+  const shownRef = useRef(state);
+  shownRef.current = state;
   // Which trial's change did not save, so the hub can say so on that card.
   // Kept with its account, like `read`, so a switch of account does not carry the line over (#4743).
   const [failed, setFailed] = useState<FailedWrite | null>(null);
@@ -80,10 +86,12 @@ export function useTrials() {
   // Another screen of this account wrote a newer state (a Trial recording that it was opened): show it.
   useEffect(
     () =>
-      subscribeTrialState(accountKey, (next) =>
-        setRead((value) => (value && value.key === accountKey && value.state === next ? value : { key: accountKey, state: next })),
-      ),
-    [accountKey],
+      subscribeTrialState(accountKey, (next) => {
+        const shown = shownRef.current;
+        if (shown && shown !== next && same?.(shown, next)) return;
+        setRead((value) => (value && value.key === accountKey && value.state === next ? value : { key: accountKey, state: next }));
+      }),
+    [accountKey, same],
   );
   const change = useCallback(
     (id: TrialId, patch: Partial<TrialRecord>) => {
@@ -160,5 +168,6 @@ export function useTrialGate(id: TrialId, today: string) {
  * it opened. Off or not yet known, the section is not drawn and asks for nothing.
  */
 export function useTrialGateQuiet(id: TrialId) {
-  return trialGate(useTrials().state, id);
+  const same = useCallback((shown: TrialState, next: TrialState) => shown[id].on === next[id].on, [id]);
+  return trialGate(useTrials(same).state, id);
 }

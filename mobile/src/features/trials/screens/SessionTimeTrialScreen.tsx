@@ -7,6 +7,7 @@ import { SESSIONS, hasSessions, liftLines, sessionTimeSpec, sessionTimeView } fr
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: where the time of your last 20 lifting sessions went (under load, resting between sets, between exercises,
@@ -40,13 +41,10 @@ export function SessionTimeTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !data || !view ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your sessions"
-              message="Check your connection and try again."
-              action="Retry"
               loading={read.refreshing}
-              onAction={read.refresh}
+              onRetry={read.refresh}
             />
           ) : shown === 'empty' ? (
             <StateCard title="No finished lifting session yet" message="Finish a lifting session and where its time went shows here." />

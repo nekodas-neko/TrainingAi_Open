@@ -23,6 +23,7 @@ import {
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * One friend's shared meals, read through the friend meal screen's own reader. It tells the screen when it has an
@@ -100,7 +101,11 @@ export function FriendsMealsProteinTrialScreen({ onBack }: { onBack: () => void 
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard error title="Couldn’t load your friends" message="Check your connection and try again." action="Retry" loading={friends.refreshing} onAction={refresh} />
+            <ReadFailedCard
+              title="Couldn’t load your friends"
+              loading={friends.refreshing}
+              onRetry={refresh}
+            />
           ) : shown === 'empty' ? (
             <StateCard title="No friends yet" message="Friends you add show here once they choose to share their saved meals." />
           ) : (

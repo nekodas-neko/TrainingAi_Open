@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { trialView } from '../data/trial-state';
@@ -15,6 +15,7 @@ import { TrialOff } from '../components/TrialOff';
 import { TrainerPeople } from '../components/TrainerPeople';
 import { TrainerBuild } from '../components/TrainerBuild';
 import { TrainerReceived } from '../components/TrainerReceived';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
  * Trial: training others (#2300). People you train and who train you, over the trainer routes. Every
@@ -78,13 +79,10 @@ export function TrainingOthersTrialScreen({
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' ? (
-            <StateCard
-              error
+            <ReadFailedCard
               title="Couldn’t load your trainers and trainees"
-              message="Check your connection and try again."
-              action="Retry"
               loading={relationships.refreshing}
-              onAction={relationships.refresh}
+              onRetry={relationships.refresh}
             />
           ) : target ? (
             <TrainerBuild
