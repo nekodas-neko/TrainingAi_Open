@@ -242,3 +242,10 @@ test('the Friends tab is spoken with what the count means (#4713)', () => {
   assert.equal(friendsTabSpoken(3), 'Friends, 3 new reactions');
   assert.equal(friendsTabSpoken(250), 'Friends, over 99 new reactions');
 });
+
+test('the switch-off line is true: it keeps the time you last looked, so it does not say everything is cleared (#4924)', async () => {
+  const { switchOffNoteFor, SWITCH_OFF_NOTE } = await import('../src/features/trials/data/trial-switch.ts');
+  assert.match(readFileSync(join(import.meta.dirname, '../src/features/trials/data/useFriendReactions.ts'), 'utf8'), /REACTIONS_SEEN_KEY = 'trials\.friend-reactions-seen\.v1'/, 'the phone keeps a seen-up-to time under its own key');
+  assert.notEqual(switchOffNoteFor('friends-reactions'), SWITCH_OFF_NOTE);
+  assert.match(switchOffNoteFor('friends-reactions'), /keeps the time you last looked/);
+});
