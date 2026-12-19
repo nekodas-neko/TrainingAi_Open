@@ -5642,6 +5642,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async foodAroundSessions(userId: string, spans: { startedAt: Date; endedAt: Date }[], tz: string, lookMs: number, proteinMs: number) { return n.foodAroundSessions(this.db, userId, spans, tz, lookMs, proteinMs) }
   async foodsBeforeSessions(userId: string, programSessionId: string, since: Date, count: number, tz: string, nearMs: number, farMs: number) { return n.foodsBeforeSessions(this.db, userId, programSessionId, since, count, tz, nearMs, farMs) }
   async eatingWindowDays(userId: string, from: string, to: string, tz: string) { return n.eatingWindowDays(this.db, userId, from, to, tz) }
+  async nutrientDaysAndSlots(userId: string, from: string, to: string) { return n.nutrientDaysAndSlots(this.db, userId, from, to) }
   async foodItemTotals(userId: string, from: string, to: string, onlyDates?: readonly string[]) { return n.foodItemTotals(this.db, userId, from, to, onlyDates) }
   async usualFoodLogs(userId: string, from: string, to: string, limit?: number) { return n.usualFoodLogs(this.db, userId, from, to, limit) }
   async listRecentFoodItemsForMealType(userId: string, mealTypeId: string, limit: number) { return n.listRecentFoodItemsForMealType(this.db, userId, mealTypeId, limit) }

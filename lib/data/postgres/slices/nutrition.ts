@@ -6,6 +6,7 @@ import { lookAlikeFactor, lookAlikeKey } from '@trainingai/shared/nutrition/food
 import { quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import type { DayNutrientRow, SlotDayRow } from '@trainingai/shared/nutrition/nutrient-days'
 import { summariseSupplementDay } from '@trainingai/shared/nutrition/supplement-day-totals'
 import type { SupplementDayLog, SupplementDayContributionRow, SupplementLogReadbackRow } from '@trainingai/shared/types/supplement'
 import { randomUUID } from 'node:crypto'
@@ -839,6 +840,47 @@ export async function foodItemTotals(
       fiberG: r.fiber_g === null ? null : Number(r.fiber_g),
       quantity: Number(r.quantity), logs: Number(r.logs),
     })),
+  }
+}
+
+/**
+ * #4913. For `from`..`to`, per local day the sums of fibre, sugar, sodium and saturated fat (per-serving value times
+ * the log's quantity) with how many live logs had a value, and per day and meal slot the calories. Live logs of this
+ * user only; a NULL nutrient stays NULL (a sum over no values is NULL, never 0). Grouped, so no log, time or id leaves.
+ */
+export async function nutrientDaysAndSlots(
+  db: Db, userId: string, from: string, to: string,
+): Promise<{ days: DayNutrientRow[]; slots: SlotDayRow[] }> {
+  const dayRes = await db.execute(sql`
+    SELECT f.date, count(*)::int AS logs,
+           sum(i.fiber_g * f.quantity_multiplier) AS fibre_g, count(i.fiber_g)::int AS fibre_logs,
+           sum(i.sugar_g * f.quantity_multiplier) AS sugar_g, count(i.sugar_g)::int AS sugar_logs,
+           sum(i.sodium_mg * f.quantity_multiplier) AS sodium_mg, count(i.sodium_mg)::int AS sodium_logs,
+           sum(i.sat_fat_g * f.quantity_multiplier) AS sat_fat_g, count(i.sat_fat_g)::int AS sat_fat_logs
+    FROM food_logs f
+    JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY f.date ORDER BY f.date`)
+  const slotRes = await db.execute(sql`
+    SELECT f.date, m.id AS slot_id, m.name, m.sort_order, sum(i.calories * f.quantity_multiplier) AS kcal
+    FROM food_logs f
+    JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    JOIN meal_types m ON m.id = f.meal_type_id AND m.user_id = f.user_id AND m.deleted_at IS NULL
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY f.date, m.id, m.name, m.sort_order ORDER BY f.date`)
+  type D = { date: string; logs: number; fibre_g: number | string | null; fibre_logs: number; sugar_g: number | string | null; sugar_logs: number
+    sodium_mg: number | string | null; sodium_logs: number; sat_fat_g: number | string | null; sat_fat_logs: number }
+  type S = { date: string; slot_id: string; name: string; sort_order: number; kcal: number | string }
+  const num = (v: number | string | null) => (v === null ? null : Number(v))
+  return {
+    days: (dayRes.rows as D[]).map(r => ({
+      date: r.date, logs: Number(r.logs),
+      fibreG: num(r.fibre_g), fibreLogs: Number(r.fibre_logs),
+      sugarG: num(r.sugar_g), sugarLogs: Number(r.sugar_logs),
+      sodiumMg: num(r.sodium_mg), sodiumLogs: Number(r.sodium_logs),
+      satFatG: num(r.sat_fat_g), satFatLogs: Number(r.sat_fat_logs),
+    })),
+    slots: (slotRes.rows as S[]).map(r => ({ date: r.date, slotId: r.slot_id, name: r.name, sortOrder: Number(r.sort_order), kcal: Number(r.kcal) })),
   }
 }
 
