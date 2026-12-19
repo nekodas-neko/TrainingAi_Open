@@ -149,6 +149,8 @@ export const authPlatform: AuthPlatform = {
   },
   async wipeOtherAccountData(origin, userId) {
     await (await openLocalStorage()).clearOtherAccounts(origin, userId);
+    // The tiles are the previous account's map imagery; they are not keyed by account.
+    await clearMapTiles();
     homeWidgets?.clearSnapshot();
   },
   async deviceOwnerChanged() {
