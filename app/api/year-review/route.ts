@@ -116,4 +116,8 @@ async function getHandler(request?: Request): Promise<Response> {
   );
 }
 
-export const GET = withNoStore(getHandler)
+// Next only accepts a `Request` first argument; the zero-argument call is kept for in-repo callers.
+export const GET = withNoStore(getHandler) as {
+  (request: Request): Promise<Response>
+  (): Promise<Response>
+}
