@@ -17,6 +17,7 @@ import { dayStepCount } from '@trainingai/shared/health/activity-steps'
 import { lostReads } from '@/lib/degraded-reads';
 import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface DayExercise {
   name: string;
@@ -154,7 +155,7 @@ const DAY_HR_BUCKET_MIN = 15;
 
 const fmtMs = fmtAest;
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   // Auth first, then the parameter (Q-454). Answering "Missing date" to an anonymous caller tells
   // them the route's contract before it tells them they may not use it. No data leaked today —
   // the pre-auth code only read a search param — but the rule is that security checks fail first,
@@ -459,3 +460,5 @@ export async function GET(req: NextRequest) {
   const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp, ...reads.mark() };
   return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }
+
+export const GET = withNoStore(getHandler)

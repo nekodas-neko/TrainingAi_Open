@@ -64,7 +64,7 @@ describe('RV-183 — the more-seasons TTL gate stays safe', () => {
 
   it('the route is still GET-only', () => {
     const route = readFileSync(path.join(ROOT, 'app/api/seasons/route.ts'), 'utf8')
-    expect(route).toMatch(/export async function GET/)
+    expect(route).toMatch(/export const GET = withNoStore\(|export async function GET/)
     expect(route, 'a mutating handler appeared — re-do the RV-67 proof')
       .not.toMatch(/export async function (POST|PUT|PATCH|DELETE)/)
   })

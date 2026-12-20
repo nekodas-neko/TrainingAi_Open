@@ -21,6 +21,7 @@ import { countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake';
 import { countedEstimatesForRange, sharedEstimateReads } from '@/lib/health/energy-balance-service'
 import { budgetMovement } from "@/lib/health/oura-budget-activities";
 import { rateLimit } from '@/lib/rate-limit';
+import { withNoStore } from '@/lib/api/no-store'
 
 // One day's body metadata.
 const MAX_BODY_BYTES = 16 * 1024
@@ -146,7 +147,7 @@ function toRow(m: { date: string; weightKg?: number; bodyFatPct?: number; bodyFa
   };
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -418,3 +419,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ success: true, date });
 }
+
+export const GET = withNoStore(getHandler)

@@ -38,10 +38,10 @@ describe('getTileProvider', () => {
 
   it('extracts the apikey param when the full example tile URL is pasted as the key (a real Railway misconfiguration)', () => {
     const provider = getTileProvider(
-      'https://api.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=38e20b6b21d849cb999c9f8898a8648e',
+      'https://api.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey=test-key-not-real',
     )
     expect(provider.url).toBe(
-      'https://{s}.tile.thunderforest.com/atlas/{z}/{x}/{y}.png?apikey=38e20b6b21d849cb999c9f8898a8648e',
+      'https://{s}.tile.thunderforest.com/atlas/{z}/{x}/{y}.png?apikey=test-key-not-real',
     )
   })
 })

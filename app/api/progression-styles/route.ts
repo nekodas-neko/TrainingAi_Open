@@ -6,6 +6,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { withRouteErrors, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { ProgressionStyleSaveSchema } from "@trainingai/shared/validation/progression-style";
 import { rateLimit } from '@/lib/rate-limit';
+import { withNoStore } from '@/lib/api/no-store'
 
 // A progression style with its per-set rows.
 const MAX_BODY_BYTES = 256 * 1024
@@ -15,7 +16,7 @@ async function getUserId() {
   return session?.user?.id;
 }
 
-export async function GET() {
+async function getHandler() {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -95,3 +96,5 @@ export async function DELETE(req: NextRequest) {
   }
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

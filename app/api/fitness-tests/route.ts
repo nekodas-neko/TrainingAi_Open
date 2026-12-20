@@ -7,11 +7,12 @@ import { FitnessTestCreateBody } from '@trainingai/shared/validation/fitness-tes
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One fitness-test result.
 const MAX_BODY_BYTES = 8 * 1024
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -69,3 +70,5 @@ export async function DELETE(req: NextRequest) {
   await repo.deleteFitnessTest(session.user.id, body.data.id)
   return NextResponse.json({ success: true })
 }
+
+export const GET = withNoStore(getHandler)

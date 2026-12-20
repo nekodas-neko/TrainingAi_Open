@@ -9,6 +9,7 @@ import { isUuid } from '@trainingai/shared/validation/uuid'
 import { z } from 'zod'
 import { safeErrorText, scrubErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One SQL statement. The audit log truncates it at 20,000 characters, so 64 KB is generous past
 // anything that is meaningfully recorded.
@@ -238,7 +239,7 @@ export async function POST(req: NextRequest) {
 }
 
 /** Schema discovery — the readable views and their columns, so queries needn't be written blind. */
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const authed = await authorize(req)
   if (!authed.ok) return NextResponse.json({ error: authed.error }, { status: authed.status })
   if (!isReadonlyDbConfigured()) {
@@ -273,3 +274,5 @@ export async function GET(req: NextRequest) {
     }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

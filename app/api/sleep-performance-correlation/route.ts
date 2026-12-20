@@ -5,6 +5,7 @@ import { DEFAULT_TZ, toAestDay, todayInTz, shiftDateStr, dateStrMidnightInTz } f
 import { bucketize, correlationInsight, buildExercise1rmBaseline, sessionMean1RmPct, type BucketDef, type CorrelationStats, type WithheldReason } from '@trainingai/shared/health/correlation'
 import { nightSessions, canonicalNightsByDate } from '@trainingai/shared/health/sleep-night'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface SleepCorrelationResponse {
   insight: string
@@ -23,7 +24,7 @@ const BUCKETS: BucketDef[] = [
   { label: '8h+',  min: 8, max: 99 },
 ]
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -118,3 +119,5 @@ export async function GET() {
 
   return NextResponse.json({ insight, buckets, hasSufficientData, stats, withheld } satisfies SleepCorrelationResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

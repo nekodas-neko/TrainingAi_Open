@@ -7,6 +7,7 @@ import { DayCheckinScalesSchema, DayCheckinExtrasSchema, dayCheckinHasAnswers, r
 import { rateLimit } from '@/lib/rate-limit'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One check-in's answers.
 const MAX_BODY_BYTES = 16 * 1024
@@ -31,7 +32,7 @@ const Body = DayCheckinScalesSchema.extend(DayCheckinExtrasSchema.shape).extend(
   phase: z.enum(['evening', 'morning']).default('evening'),
 }).strict()
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -117,3 +118,5 @@ export async function POST(req: Request) {
   })
   return NextResponse.json(saved, { status: 201 })
 }
+
+export const GET = withNoStore(getHandler)

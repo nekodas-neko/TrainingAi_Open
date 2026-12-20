@@ -5,6 +5,7 @@ import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { computeWorkoutHr } from '@trainingai/shared/workout/compute-workout-hr'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A single tuning number (or a short note). The body is optional on all of these.
 const MAX_BODY_BYTES = 4 * 1024
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
  * is higher. A GET and not a flag on the POST, so a server that predates this answers 405 instead
  * of running a backfill for a request that meant to preview one.
  */
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -94,3 +95,5 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

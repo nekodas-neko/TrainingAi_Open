@@ -14,6 +14,7 @@ import { metGridFromDaytimeSamples } from '@trainingai/shared/health/training-st
 import { detectWalksFromMet } from '@trainingai/shared/health/walk-detection'
 import { deviceMetGrid } from '@trainingai/shared/health/met-input'
 import { perMinuteMovementGrid } from '@trainingai/shared/health/per-minute-movement'
+import { withNoStore } from '@/lib/api/no-store'
 
 // #2471 (owner direction 2026-10-06): the walks in one day's MET (the ring's, then Oura's, #2985) that the user has not logged,
 // for the phone to offer as "Looks like you walked 9:10–9:32. Save it?". Called after every ring
@@ -39,7 +40,7 @@ export interface WalkCandidatesResponse {
   covered: { startMs: number; endMs: number }[]
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -115,3 +116,5 @@ export async function GET(req: NextRequest) {
     return unreadResponse('Could not read walks. Try again in a moment.')
   }
 }
+
+export const GET = withNoStore(getHandler)

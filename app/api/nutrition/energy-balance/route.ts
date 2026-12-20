@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz, normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { computeEnergyBalance, type EnergyBalanceResult } from '@/lib/health/energy-balance-service'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * `degraded` names the reads that failed for this answer (#4497). It is present only then, so an answer
@@ -11,7 +12,7 @@ import { computeEnergyBalance, type EnergyBalanceResult } from '@/lib/health/ene
  */
 export type EnergyBalanceResponse = EnergyBalanceResult & { degraded?: string[] }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -33,3 +34,5 @@ export async function GET(req: NextRequest) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

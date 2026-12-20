@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { reportServerError } from "@/lib/observability";
+import { withNoStore } from "@/lib/api/no-store";
 import { GET as serveMedia } from "@/app/exercise-media/[...key]/route";
 
 const Key = z
@@ -10,7 +11,7 @@ const Key = z
   .min(1)
   .max(8);
 
-export async function GET(
+async function getHandler(
   request: Request,
   context: { params: Promise<{ key: string[] }> },
 ) {
@@ -40,3 +41,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = withNoStore(getHandler);

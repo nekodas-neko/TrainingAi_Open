@@ -6,6 +6,7 @@ import { isSavedMealDeletedError } from '@trainingai/shared/errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // 100 items of a uuid and a multiplier plus a 120-char name is well under 10 KB.
 // 64 KB, raised from 32 KB with Q-396. A capped thumbnail is 16 KB DECODED, which is ~21.3 KB of
@@ -13,7 +14,7 @@ import { rateLimit } from '@/lib/rate-limit'
 // max-size image with a 413 that looked like a bug in the upload.
 const MAX_BODY_BYTES = 64 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -52,3 +53,5 @@ export async function POST(req: Request) {
     }
   })
 }
+
+export const GET = withNoStore(getHandler)

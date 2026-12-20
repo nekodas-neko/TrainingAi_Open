@@ -3,8 +3,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { fromZonedTime } from 'date-fns-tz'
 import { DEFAULT_TZ, normalizeDateParamIso } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -67,3 +68,5 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({ avgHr, maxHr, readings }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

@@ -3,8 +3,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { PostgresWorkoutRepository } from '@/lib/data/postgres/adapter'
 import { getCurrentPhase } from '@trainingai/shared/phase-engine'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -43,3 +44,5 @@ export async function GET() {
   const weeksRunning = Math.floor((Date.now() - firstDate.getTime()) / (7 * 24 * 60 * 60 * 1000))
   return NextResponse.json({ mode: 'tenure', weeksRunning, programName: program.name }, cacheHeaders)
 }
+
+export const GET = withNoStore(getHandler)

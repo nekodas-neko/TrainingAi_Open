@@ -4,6 +4,7 @@ import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One email address.
 const MAX_BODY_BYTES = 4 * 1024
@@ -25,7 +26,7 @@ async function adminGate(): Promise<NextResponse | null> {
   return null
 }
 
-export async function GET() {
+async function getHandler() {
   const denied = await adminGate()
   if (denied) return denied
   const repo = await getRepository()
@@ -70,3 +71,5 @@ export async function DELETE(req: NextRequest) {
   await repo.removeInvite(normalizeEmail(email))
   return NextResponse.json({ ok: true })
 }
+
+export const GET = withNoStore(getHandler)

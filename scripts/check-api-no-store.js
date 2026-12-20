@@ -16,6 +16,13 @@
 // cost correctness once, the decision (owner, 2026-08-10) was to go the other way: API responses
 // are `private, no-store`, and this check is what keeps the old convention from growing back.
 //
+// #4932: forbidding the wrong header was not enough. A GET route that sets none sends a 401, a 429
+// or a 400 that a shared or WebView cache may keep. So a route that exports GET must now ALSO send
+// `private, no-store` on every answer it returns: export `withNoStore(handler)` (or
+// `withFaultAnswers(...)`, which wraps it), or put the header on each answer, including `noStoreJson`.
+// Named limit: only the response constructors written inside the GET handler's own body are read,
+// not a helper it calls in the same file; the wrapper is the form that covers those too.
+//
 // Exemptions are listed with their reason. Add one only for a response that genuinely should sit
 // in a shared or long-lived cache — not to quiet the check on a data route.
 'use strict';
@@ -25,7 +32,7 @@ const { stripComments } = require('./lib/strip-comments');
 const { isSkippedFixtureDir } = require('./lib/fixture-dirs');
 
 const root = path.join(__dirname, '..');
-const API = path.join(root, 'app', 'api');
+const API = process.env.NO_STORE_API_DIR || path.join(root, 'app', 'api');
 
 const EXEMPT = new Map([
   // Public, session-independent, and deliberately cacheable: the version/APK-release lookup. Its
@@ -50,25 +57,98 @@ function walk(dir, out = []) {
   return out;
 }
 
-const offenders = [];
-let checked = 0;
 
-for (const file of walk(API)) {
-  const rel = path.relative(root, file).split(path.sep).join('/');
-  if (EXEMPT.has(rel)) continue;
-  checked++;
-  const lines = stripComments(fs.readFileSync(file, 'utf8')).split('\n');
-  lines.forEach((line, i) => {
-    if (!/Cache-Control/i.test(line)) return;
-    if (BANNED.test(line)) offenders.push({ rel, line: i + 1, text: line.trim() });
-  });
+// A response constructor: the places an answer is born.
+const CTOR = /\b(?:NextResponse\.(?:json|redirect)|Response\.(?:json|redirect)|new\s+(?:Next)?Response)\s*\(/g;
+const WRAPPED_GET = /export\s+const\s+GET\s*=\s*(?:withNoStore|withFaultAnswers)\s*\(/;
+const GET_FN = /export\s+async\s+function\s+GET\b/;
+const GET_EXPORT = /export\s+(?:async\s+function\s+GET\b|const\s+GET\b|\{[^}]*\bGET\b[^}]*\})/;
+
+/** The text from an opening bracket to its match, skipping string literals. */
+function balanced(src, open, [o, c]) {
+  let depth = 0;
+  for (let j = open; j < src.length; j++) {
+    const ch = src[j];
+    if (ch === "'" || ch === '"' || ch === '`') {
+      j++;
+      while (j < src.length && src[j] !== ch) { if (src[j] === '\\') j++; j++; }
+      continue;
+    }
+    if (ch === o) depth++;
+    else if (ch === c && --depth === 0) return src.slice(open, j + 1);
+  }
+  return src.slice(open);
 }
 
-if (offenders.length > 0) {
-  console.error('API route caches its response in a layer `invalidateCache()` cannot reach (Q-166).');
-  console.error("Use `Cache-Control: 'private, no-store'` — the app's own cache handles freshness.");
-  for (const o of offenders) console.error(`  ${o.rel}:${o.line}  ${o.text}`);
-  process.exit(1);
+/**
+ * Line numbers of answers a GET handler gives with no `private, no-store`. `null` when the file
+ * exports no GET. Empty when GET is wrapped, or every answer in its body names the header.
+ */
+function unprotectedGetAnswers(raw) {
+  const src = stripComments(raw);
+  if (!GET_EXPORT.test(src)) return null;
+  if (WRAPPED_GET.test(src)) return [];
+  const m = GET_FN.exec(src);
+  if (!m) return [-1]; // a GET export this check cannot read: fail closed
+  const paramsAt = src.indexOf('(', m.index);
+  const params = balanced(src, paramsAt, ['(', ')']);
+  const bodyAt = src.indexOf('{', paramsAt + params.length);
+  const body = balanced(src, bodyAt, ['{', '}']);
+  const lines = [];
+  let c;
+  CTOR.lastIndex = 0;
+  while ((c = CTOR.exec(body))) {
+    const args = balanced(body, c.index + c[0].length - 1, ['(', ')']);
+    const before = body.slice(Math.max(0, c.index - 40), c.index);
+    if (/\bnoStore(?:Json|Empty)?\s*\(\s*$/.test(before)) continue;
+    if (/no-store/.test(args) || /\bNO_STORE\b/.test(args)) continue;
+    lines.push(src.slice(0, bodyAt + c.index).split('\n').length);
+  }
+  return lines;
 }
 
-console.log(`check-api-no-store: ${checked} API route file(s), none cache their response.`);
+module.exports = { unprotectedGetAnswers };
+
+if (require.main === module) {
+  const offenders = [];
+  const missing = [];
+  let checked = 0;
+  let getRoutes = 0;
+  let unprotected = 0;
+
+  for (const file of walk(API)) {
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (EXEMPT.has(rel)) continue;
+    checked++;
+    const raw = fs.readFileSync(file, 'utf8');
+    const lines = stripComments(raw).split('\n');
+    lines.forEach((line, i) => {
+      if (!/Cache-Control/i.test(line)) return;
+      if (BANNED.test(line)) offenders.push({ rel, line: i + 1, text: line.trim() });
+    });
+    const bare = unprotectedGetAnswers(raw);
+    if (bare === null) continue;
+    getRoutes++;
+    if (bare.length > 0) {
+      unprotected++;
+      missing.push({ rel, lines: bare });
+    }
+  }
+
+  if (offenders.length > 0) {
+    console.error('API route caches its response in a layer `invalidateCache()` cannot reach (Q-166).');
+    console.error("Use `Cache-Control: 'private, no-store'` — the app's own cache handles freshness.");
+    for (const o of offenders) console.error(`  ${o.rel}:${o.line}  ${o.text}`);
+  }
+  if (missing.length > 0) {
+    console.error('GET route answers without `private, no-store` (#4932): a 401, 429 or 400 can be kept by a cache.');
+    console.error('Export `withNoStore(handler)` from `lib/api/no-store`, or set the header on every answer.');
+    for (const m of missing) console.error(`  ${m.rel}  line(s) ${m.lines.join(', ')}`);
+  }
+  if (offenders.length > 0 || missing.length > 0) process.exit(1);
+
+  console.log(
+    `check-api-no-store: ${checked} API route file(s), none cache their response; ` +
+      `${getRoutes} GET route(s), ${unprotected} with an answer lacking private, no-store.`,
+  );
+}

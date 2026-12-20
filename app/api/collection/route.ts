@@ -14,6 +14,7 @@ import {
   CARDIO_ACTIVITY_TYPES, CARDIO_UNITS_PER_SESSION, CARDIO_UNITS_PER_T1, CARDIO_DRAIN_PER_DAY,
   type CollectionState,
 } from '@trainingai/shared/collection/ladder'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * LB-60 — the collection engine had no way to be fed.
@@ -46,7 +47,7 @@ const HISTORY_START = '2000-01-01'
 // is exactly the read every earlier caller makes. A request that names `fields` is checked strictly.
 const QuerySchema = z.object({ fields: z.literal('v2') }).strict()
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -176,3 +177,5 @@ export async function GET(req: Request) {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

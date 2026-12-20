@@ -11,6 +11,7 @@ import { reportServerError } from '@/lib/observability'
 import { clientIp } from '@trainingai/shared/http/client-ip'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Admin day-review: everything that fed each scored pillar on a day, in one payload — the raw
@@ -75,7 +76,7 @@ async function authorize(req: NextRequest): Promise<AuthOutcome> {
   return { ok: true, userId, tz: session.user?.timezone ?? DEFAULT_TZ, via: 'session' }
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const authed = await authorize(req)
   if (!authed.ok) return NextResponse.json({ error: authed.error }, { status: authed.status })
   const { userId, tz } = authed
@@ -160,3 +161,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withNoStore(getHandler)

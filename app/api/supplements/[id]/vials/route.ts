@@ -6,6 +6,7 @@ import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One vial: four numbers and a date.
 const MAX_BODY_BYTES = 4 * 1024
@@ -28,7 +29,7 @@ const VialBody = z.object({
   // Removing the field removes the oracle; scoping the conflict would only change its status code.
 }).strict()
 
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+async function getHandler(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { id } = await ctx.params
@@ -69,3 +70,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ vial }, { status: 201 })
   })
 }
+
+export const GET = withNoStore(getHandler)

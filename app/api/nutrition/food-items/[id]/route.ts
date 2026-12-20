@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
@@ -15,7 +16,7 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' }
  * answers: a log from a device that has not synced must keep resolving it.
  * The body is the same `FoodItem` the list route returns.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -30,3 +31,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!item) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: NO_STORE })
   return NextResponse.json(item, { headers: NO_STORE })
 }
+
+export const GET = withNoStore(getHandler)

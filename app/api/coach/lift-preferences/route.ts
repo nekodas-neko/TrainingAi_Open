@@ -5,6 +5,7 @@ import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { errorLog } from '@trainingai/shared/logger'
 import { liftPreferenceFromRow } from '@trainingai/shared/ai-periodization/lift-preference'
+import { withNoStore } from '@/lib/api/no-store'
 
 const CACHE_HEADERS = { 'Cache-Control': 'private, no-store' }
 /** `?names=` a JSON array of lift names (a lift's name can hold a comma). */
@@ -16,7 +17,7 @@ const NamesSchema = z.array(z.string().trim().min(1).max(200)).min(1).max(80)
  * never trusted to name anyone else's. The editor writes through the Coach's apply path
  * (`/api/coach/apply`, the `lift_preference` domain), so there is one writer with one set of rules.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -45,3 +46,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not read lift preferences' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

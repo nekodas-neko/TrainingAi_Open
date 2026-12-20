@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // `?fields=muscles` is the phone's catalogue read: each exercise's name and muscles, which is all it
 // keeps, without the instructions and equipment that make up most of the full response. A request
@@ -10,7 +11,7 @@ import { rateLimit } from '@/lib/rate-limit'
 // the read every earlier caller makes, and it ignores its query string as it always has.
 const QuerySchema = z.object({ fields: z.literal('muscles') }).strict()
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -40,3 +41,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

@@ -15,6 +15,7 @@ import { readSessionFromStoredState } from "@trainingai/shared/workout/read-sess
 import { NO_PHASE_STATE } from "@/lib/data/repository";
 import { lostReads } from "@/lib/degraded-reads";
 import type { ExerciseType } from "@trainingai/shared/types/program";
+import { withNoStore } from '@/lib/api/no-store'
 
 
 export interface NextSessionSetPreview {
@@ -56,7 +57,7 @@ const CACHE_HEADERS = { "Cache-Control": "private, no-store" };
 // which would corrupt a future session's prescription if called at completion time.
 // This route only reads; it never calls updatePrescriptionStatus/
 // updatePrescriptionExercisesCache or fires a regenerate POST.
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -160,3 +161,5 @@ export async function GET() {
     ...reads.mark(),
   } satisfies NextSessionPrescriptionResponse, { headers: CACHE_HEADERS });
 }
+
+export const GET = withNoStore(getHandler)

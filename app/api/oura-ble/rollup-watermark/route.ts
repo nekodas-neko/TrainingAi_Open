@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // GET /api/oura-ble/rollup-watermark — how far the SERVER's BLE rollup has folded, in wall-clock ms
 // (#2579, the interim split from #2248).
@@ -26,7 +27,7 @@ import { rateLimit } from '@/lib/rate-limit'
 // on a bug.
 const QuerySchema = z.object({}).strict()
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -49,3 +50,5 @@ export async function GET(req: Request) {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

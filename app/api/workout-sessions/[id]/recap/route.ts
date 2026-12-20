@@ -7,8 +7,9 @@ import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 import { errorLog } from '@trainingai/shared/logger'
 import { reportServerError } from '@/lib/observability'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await auth()
     const userId = session?.user?.id
@@ -69,3 +70,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

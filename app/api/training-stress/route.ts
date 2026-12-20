@@ -38,6 +38,7 @@ import type { ActivityLog } from '@trainingai/shared/types/body';
 import { resolveMinutes } from '@trainingai/shared/inputs/cascade';
 import { stepCandidates, MAX_KCAL_RECORD_MIN } from '@trainingai/shared/inputs/adapters';
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /** #2115 v4: how far back rung 1b may reach for a weight to convert active calories with. */
 const KCAL_MET_WEIGHT_WINDOW_DAYS = 30;
@@ -49,7 +50,7 @@ export type TrainingStressResponse = TrainingStressResult & { rhrFromDay?: strin
 // readiness + derived VO₂max + the day's MET (the ring's, then Oura's), persists it (best-effort) to
 // oura_daily_derived, and returns it. Gated (200 with status:'gated') when readiness is still
 // learning / absent, the profile is incomplete, or there isn't enough MET signal.
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -311,3 +312,5 @@ async function movementIntervals(
   ]);
   return mergeMovementIntervals(legacy, native);
 }
+
+export const GET = withNoStore(getHandler)

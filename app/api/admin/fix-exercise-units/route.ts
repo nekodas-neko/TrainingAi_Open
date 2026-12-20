@@ -5,11 +5,12 @@ import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A list of exercise names and a date.
 const MAX_BODY_BYTES = 32 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -61,3 +62,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json(result)
 }
+
+export const GET = withNoStore(getHandler)

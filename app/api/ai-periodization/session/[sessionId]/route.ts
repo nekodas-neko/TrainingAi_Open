@@ -11,8 +11,9 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { Baseline1rmEntry } from '@trainingai/shared/types/ai-periodization'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { isBusyError } from '@trainingai/shared/errors'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(
+async function getHandler(
   _req: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
@@ -147,3 +148,5 @@ export async function GET(
 
   return NextResponse.json({ state: shown, signals, aiDrivesLoad }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

@@ -7,11 +7,12 @@ import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/ac
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One activity log: a date, a type, a duration and a few optional numbers.
 const MAX_BODY_BYTES = 8 * 1024
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -76,3 +77,5 @@ export async function DELETE(req: NextRequest) {
   if (!deleted) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ success: true, deleted })
 }
+
+export const GET = withNoStore(getHandler)

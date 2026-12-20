@@ -24,6 +24,7 @@ import { isPlausibleSessionDuration } from '@trainingai/shared/health/workout-en
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 import { rowsOfDeviceInUse } from '@trainingai/shared/health/per-device-normal'
 import { ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface TrendsResponse {
   view: string
@@ -118,7 +119,7 @@ function toBucketResponse(buckets: CorrelationBucket[]) {
   return buckets.map(b => ({ label: b.label, avg: b.avg, count: b.count }))
 }
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -541,3 +542,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

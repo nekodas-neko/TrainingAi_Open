@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { getRepository } from '@/lib/data';
 import { rateLimit } from '@/lib/rate-limit';
 import { reportServerError } from '@/lib/observability';
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * #2752. Every sleep_sessions id the server holds for the signed-in user, live or tombstoned, and the
@@ -12,7 +13,7 @@ import { reportServerError } from '@/lib/observability';
  * longer has (`sweepGhostBleSleep` in `lib/local-store/sync-engine.ts`). Read-only: nothing on the
  * server is deleted or rewritten. Takes no input.
  */
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -28,3 +29,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Sleep id read failed' }, { status: 500 });
   }
 }
+
+export const GET = withNoStore(getHandler)

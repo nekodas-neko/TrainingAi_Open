@@ -17,6 +17,7 @@ import {
 import { resolveOwnerForRoute, judgeProtectedTarget, judgeRevokeAdmin, sameUserId, ownerRefusalMessage } from '@/lib/admin-owner'
 import { logError } from '@/lib/observability/log-error'
 import { isBusyError } from '@trainingai/shared/errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * #2383 item 3 — the one self-check both mutating handlers share. Deleting or deactivating your own
@@ -35,7 +36,7 @@ const patchSchema = z.object({
   action: z.enum(['activate', 'deactivate', 'grant-admin', 'revoke-admin']),
 }).strict()
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -224,3 +225,5 @@ export async function DELETE(req: NextRequest) {
   await revokeOuraGrantAfterCommit(ouraToken, userId, new URL(req.url).pathname)
   return NextResponse.json({ ok: true, removedRows: Object.values(result.removed ?? {}).reduce((a, b) => a + b, 0) })
 }
+
+export const GET = withNoStore(getHandler)

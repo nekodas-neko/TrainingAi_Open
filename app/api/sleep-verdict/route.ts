@@ -12,6 +12,7 @@ import {
 } from '@trainingai/shared/health/sleep-verdict'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One date and one word.
 const MAX_BODY_BYTES = 1024
@@ -53,7 +54,7 @@ const ResponseBody = z.object({
  * night is never judged). The stored row stays as it was, so the snapshot is never rewritten; it is
  * only not shown while the mark stands, and Tuning tells it apart by the night's own mark.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -169,3 +170,5 @@ export async function POST(req: Request) {
 function json(body: unknown) {
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)
