@@ -75,6 +75,29 @@ export async function POST() { return NextResponse.json({}) }`),
 }`),
     ).toEqual([3])
   })
+  it('fails a GET that returns a helper answer with no header (#4937)', () => {
+    for (const call of ['adminErrorResponse(e)', 'unauthorized()', 'invalidUuidResponse(id)', "refusalResponse(e, 'x')"]) {
+      expect(unprotectedGetAnswers(`export async function GET() {\n  return ${call}\n}`)).toEqual([2])
+    }
+  })
+  it('accepts a helper answer that is wrapped, or whose GET is', () => {
+    expect(unprotectedGetAnswers(`export async function GET() {\n  return noStore(adminErrorResponse(e))\n}`)).toEqual([])
+    expect(
+      unprotectedGetAnswers(`export async function GET() {
+  const bad = invalidUuidResponse(id)
+  if (bad) return noStore(bad)
+  return noStoreJson({})
+}`),
+    ).toEqual([])
+    expect(unprotectedGetAnswers(`async function h() { return adminErrorResponse(e) }\nexport const GET = withNoStore(h)`)).toEqual([])
+  })
+  it('does not take no-store text in an argument as the header (#4937)', () => {
+    expect(
+      unprotectedGetAnswers(`export async function GET() {
+  return NextResponse.json(await fetch(u, { cache: 'no-store' }).then(r => r.json()))
+}`),
+    ).toEqual([2])
+  })
   it('fails closed on a GET shape it cannot read', () => {
     expect(unprotectedGetAnswers(`const GET = async () => NextResponse.json({})\nexport { GET }`)).toEqual([-1])
   })
@@ -88,6 +111,11 @@ describe('the rule over a temp tree', () => {
   })
   it('passes a tree of compliant routes', () => {
     expect(runOver({ 'a/route.ts': PASSES_WRAPPED, 'b/route.ts': PASSES_EXPLICIT }).code).toBe(0)
+  })
+  it('fails a tree whose GET returns a helper answer', () => {
+    const r = runOver({ 'a/route.ts': `export async function GET() { return adminErrorResponse(e) }` })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('a/route.ts')
   })
   it('still fails max-age', () => {
     const r = runOver({ 'a/route.ts': `export const GET = withNoStore(async () => new Response('x', { headers: { 'Cache-Control': 'public, max-age=60' } }))` })
