@@ -1,4 +1,4 @@
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { isLockWaitTimeout, isRefusal, refusalResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 
@@ -15,9 +15,10 @@ export function withFaultAnswers<A extends unknown[]>(
   url: string,
   handler: (...args: A) => Promise<Response>,
 ): (...args: A) => Promise<Response> {
+  const answering = withNoStore(handler)
   return async (...args: A) => {
     try {
-      return await handler(...args)
+      return await answering(...args)
     } catch (e: unknown) {
       if (isRefusal(e)) return noStore(refusalResponse(e, 'Request failed'))
       reportServerError(e, { url })

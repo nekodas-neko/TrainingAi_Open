@@ -5,6 +5,7 @@ import {
   offProductToNutrition, OFF_FIELDS, OFF_TIMEOUT_MS, type OffProduct, offFetchJson } from '@trainingai/shared/nutrition/open-food-facts'
 import type { NutritionScanResult } from '@trainingai/shared/types/nutrition'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Search a real food database by name.
@@ -64,7 +65,7 @@ export interface FoodSearchResponse {
   unavailable?: boolean
 }
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -152,3 +153,5 @@ function rank(products: OffProduct[], terms: RegExp[]): (NutritionScanResult & {
 
   return scored.sort((a, b) => a.score - b.score).map(s => s.row)
 }
+
+export const GET = withNoStore(getHandler)

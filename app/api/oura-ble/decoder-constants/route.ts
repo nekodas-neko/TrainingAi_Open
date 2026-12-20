@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { rateLimit } from '@/lib/rate-limit'
 import { getStepsDecoderConstants } from '@/lib/oura-models/constants'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // The `steps_motion_decoder_2_0_0` dequantisation table, for the client-side decode that activity
 // auto-detection and the cadence tracker run on ring step frames.
@@ -17,7 +18,7 @@ import { logError } from '@/lib/observability/log-error'
 // *publication* — a public bundle and a public repo. Removing them from the device entirely would
 // mean decoding server-side, which would make auto-detection require the network on an offline-first
 // app; that trade is documented in the plan and was not taken.
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -50,3 +51,5 @@ export async function GET() {
     )
   }
 }
+
+export const GET = withNoStore(getHandler)

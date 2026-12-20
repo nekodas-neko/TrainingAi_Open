@@ -6,10 +6,11 @@ import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { computeBodyBatteryDay } from '@/lib/health/body-battery-day'
 import { reportWithheldOnce } from '@/lib/health/withheld-write-report'
+import { withNoStore } from '@/lib/api/no-store'
 
 export type { BodyBatteryPoint, BodyBatteryResponse } from '@/lib/health/body-battery-day'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -49,3 +50,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Body battery unavailable' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

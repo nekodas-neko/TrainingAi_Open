@@ -8,6 +8,7 @@ import { dailyKcalToGoal } from '@trainingai/shared/nutrition/calorie-balance'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Four macro numbers and a calorie total.
 const MAX_BODY_BYTES = 8 * 1024
@@ -20,7 +21,7 @@ const TargetsSchema = z.object({
   fiberG:   goalBoundSchema('fiberG').optional().nullable(),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -74,3 +75,5 @@ export async function PUT(req: Request) {
   }
   return NextResponse.json(targets)
 }
+
+export const GET = withNoStore(getHandler)

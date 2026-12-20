@@ -3,8 +3,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { computeExerciseStats, computeEquipmentStats, decomposeSessions } from '@trainingai/shared/workout/time-audit'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -27,3 +28,5 @@ export async function GET(req: NextRequest) {
     sessions: decomposeSessions(sessions, sets, exercises).slice(0, 30),
   })
 }
+
+export const GET = withNoStore(getHandler)

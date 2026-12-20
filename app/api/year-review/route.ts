@@ -6,6 +6,7 @@ import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ, todayInTz, shiftDateStr, aestMidnight, toAestDay, normalizeDateParamIso } from "@trainingai/shared/date-utils";
 import { longestWeeklyStreak, monthlySessionCounts } from "@trainingai/shared/workout/year-review";
 import { pickHeadlinePersonalRecord } from "@trainingai/shared/1rm";
+import { withNoStore } from '@/lib/api/no-store'
 
 const TOP_EXERCISE_LIMIT = 5;
 
@@ -47,9 +48,7 @@ const startOfDay = (day: string, tz: string) => {
 
 // Overloads, not an optional parameter: Next's route type check refuses `request?`, and the year view's own
 // callers and tests still call it with no request.
-export async function GET(request: Request): Promise<Response>;
-export async function GET(): Promise<Response>;
-export async function GET(request?: Request): Promise<Response> {
+async function getHandler(request?: Request): Promise<Response> {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -115,4 +114,10 @@ export async function GET(request?: Request): Promise<Response> {
     } satisfies YearReviewResponse,
     { headers: { "Cache-Control": "private, no-store" } },
   );
+}
+
+// Next only accepts a `Request` first argument; the zero-argument call is kept for in-repo callers.
+export const GET = withNoStore(getHandler) as {
+  (request: Request): Promise<Response>
+  (): Promise<Response>
 }

@@ -7,6 +7,7 @@ import { withRouteErrors, invalidUuidResponse } from '@/lib/api/route-errors'
 import { SupplementLogSchema } from '@trainingai/shared/validation/supplement'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 /** One dose. */
 const MAX_BODY_BYTES = 4 * 1024
@@ -22,7 +23,7 @@ const DayQuerySchema = z.object({ date: z.string().regex(/^\d{4}[-/]\d{2}[-/]\d{
  * dose logged just after local midnight reads back on the date it was logged for. A supplement that
  * is not the caller's answers 404, same as an unknown one.
  */
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const userId = session.user.id
@@ -115,3 +116,5 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ ok: true })
   })
 }
+
+export const GET = withNoStore(getHandler)

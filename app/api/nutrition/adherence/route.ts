@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { todayInTz, shiftDateStr, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { computeAdherenceRatio } from '@trainingai/shared/nutrition/adherence'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface NutritionAdherenceResponse {
   requiredMealTypeCount: number
@@ -10,7 +11,7 @@ export interface NutritionAdherenceResponse {
   adherence28d: number | null
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -32,3 +33,5 @@ export async function GET() {
     adherence28d: computeAdherenceRatio(days28d, requiredMealTypeCount, loggedByDayMap),
   } satisfies NutritionAdherenceResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

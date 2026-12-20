@@ -20,7 +20,10 @@ function fullyDecode(text: string): string | null {
   return null;
 }
 
-/** True only for a file named directly under the picker's cache folder. */
+/**
+ * True only for a file named directly under the picker's cache folder. It compares the uri as text and does not
+ * resolve symlinks, which is safe because only the picker writes into that folder.
+ */
 export function isPickerCopy(uri: string, cacheDir: string | null): boolean {
   if (!cacheDir || !uri) return false;
   const folder = cacheDir.replace(/\/+$/, '');

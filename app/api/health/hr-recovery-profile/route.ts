@@ -4,6 +4,7 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { computeHrRecoveryProfile } from '@trainingai/shared/health/compute-hr-recovery-profile'
+import { withNoStore } from '@/lib/api/no-store'
 
 // HR Recovery Profile (plan 2026-07-22-hr-recovery-profile.md) — recovery rate bucketed by the HR
 // being recovered FROM, plus its month-over-month trend per band. Thin wrapper: all the fetch +
@@ -14,7 +15,7 @@ import { computeHrRecoveryProfile } from '@trainingai/shared/health/compute-hr-r
 const DEFAULT_DAYS = 180
 const MAX_DAYS = 730
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -34,3 +35,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

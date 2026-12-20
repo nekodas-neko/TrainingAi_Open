@@ -10,6 +10,7 @@ import {
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { readIndoorSteps } from '@/lib/health/indoor-steps'
 import { lostReads } from '@/lib/degraded-reads'
+import { withNoStore } from '@/lib/api/no-store'
 
 /** How many completed weeks the window covers, the last being the recap week itself.
  *  Five points is "a monthly scale" with four prior weeks to average against — the same
@@ -58,7 +59,7 @@ export interface MonthWindowResponse {
 // own comment explains what is excluded and why (body composition moves too slowly to read as
 // anything but noise; scores already carry `scoreBand()`'s word), and the reasoning does not change
 // by widening the bucket.
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -161,3 +162,5 @@ export async function GET(req: Request) {
 
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

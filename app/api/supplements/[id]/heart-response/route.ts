@@ -9,6 +9,7 @@ import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch
 import { lostReads } from '@/lib/degraded-reads'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import type { RecoveryDose, RecoveryNight } from '@trainingai/shared/nutrition/weight-response'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Issue 2152 — the two inputs of `recoveryResponse` for ONE supplement: its dose logs (with the
@@ -31,7 +32,7 @@ export interface HeartResponseInputs {
   degraded?: string[]
 }
 
-export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+async function getHandler(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -75,3 +76,5 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     return NextResponse.json({ error: 'Could not load the heart response' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

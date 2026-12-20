@@ -7,6 +7,7 @@ import { VACUUM_FULL_TABLES, type VacuumFullTable } from '@/lib/data/postgres/sl
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One table name. 4 KB is generous.
 const MAX_BODY_BYTES = 4 * 1024
@@ -24,7 +25,7 @@ const MAX_BODY_BYTES = 4 * 1024
 // The table name is interpolated into the statement — `VACUUM` accepts no bind parameter — so the
 // allowlist in `VACUUM_FULL_TABLES` is the safety boundary. A name outside it is rejected here and
 // again in the slice.
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
@@ -81,3 +82,5 @@ export async function POST(req: Request) {
     )
   }
 }
+
+export const GET = withNoStore(getHandler)

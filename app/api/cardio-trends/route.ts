@@ -7,11 +7,12 @@ import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-uti
 import { resolveHrProfile, hasHrSource } from '@trainingai/shared/health/hr-profile'
 import { lostReads } from '@/lib/degraded-reads'
 import { bucketZoneMinutesByWeek, buildEfficiencyCurve, buildCadenceTrend } from '@trainingai/shared/health/cardio-trends'
+import { withNoStore } from '@/lib/api/no-store'
 
 const ZONE_WEEKS = 8
 const RUN_LOOKBACK_DAYS = 90
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -49,3 +50,5 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

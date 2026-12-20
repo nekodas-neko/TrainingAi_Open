@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { analyteKey } from '@trainingai/shared/health/analyte-keys'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * BF-1 — storing a blood panel, de-identified.
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
   return NextResponse.json(saved, { headers: { 'Cache-Control': 'private, no-store' } })
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -116,3 +117,5 @@ export async function DELETE(req: Request) {
     ? NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'private, no-store' } })
     : NextResponse.json({ error: 'Not found' }, { status: 404 })
 }
+
+export const GET = withNoStore(getHandler)

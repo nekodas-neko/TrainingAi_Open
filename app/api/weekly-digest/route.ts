@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { computeWeeklyDigestMetrics } from './metrics'
 import { buildWeeklyDigestText } from '@trainingai/shared/health/weekly-digest-metrics'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * The completed week's recap — its numbers and the sentences about them.
@@ -27,7 +28,7 @@ import { buildWeeklyDigestText } from '@trainingai/shared/health/weekly-digest-m
  * keys and invalidation groups, and an HTTP-cache layer underneath them is the one cache
  * `invalidateCache()` cannot reach.
  */
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -42,3 +43,5 @@ export async function GET() {
     ...(degraded ? { degraded } : {}),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

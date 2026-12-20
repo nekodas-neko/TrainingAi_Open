@@ -5,8 +5,9 @@ import { DEFAULT_TZ, todayInTz, normalizeDateParam, shiftDateStr } from '@traini
 import { fromZonedTime } from 'date-fns-tz'
 import { gradedNightForDate } from '@trainingai/shared/health/sleep-night'
 import { bedtimeToMinuteWindow } from '@trainingai/shared/health/hr-sleep-band'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -46,3 +47,5 @@ export async function GET(req: NextRequest) {
     sleep,
   }, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

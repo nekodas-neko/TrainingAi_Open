@@ -10,11 +10,12 @@ import { shownTrophyIds } from '@trainingai/shared/achievement-display'
 import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import type { PublicProfile } from '@trainingai/shared/types/friends'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 // Pulls in the compile-time check that "Who sees what" lists every field this route and the leaderboard return (#4840). The phone
 // cannot import it (web-only types), so a server route is where it is read; the import runs nothing but constants.
 import '@trainingai/shared/sharing/what-others-see-fields'
 
-export async function GET(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
+async function getHandler(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`${session.user.id}:friend-profile`, 60, 60_000)) return tooManyRequests()
@@ -78,3 +79,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ userId:
   } satisfies PublicProfile
   return NextResponse.json(profile, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

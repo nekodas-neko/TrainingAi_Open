@@ -5,6 +5,7 @@ import { getRepository } from '@/lib/data'
 import { z } from 'zod'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { routeErrorResponse } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One activity type.
 const MAX_BODY_BYTES = 8 * 1024
@@ -16,7 +17,7 @@ const ActivityTypeBody = z.object({
   sortOrder:       z.number().int(),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -122,3 +123,5 @@ export async function DELETE(req: NextRequest) {
 
   return NextResponse.json({ ok: true })
 }
+
+export const GET = withNoStore(getHandler)

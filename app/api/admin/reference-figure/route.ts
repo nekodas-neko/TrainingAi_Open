@@ -5,8 +5,9 @@ import { rateLimit } from '@/lib/rate-limit';
 import { uploadExerciseMedia, downloadMedia, REFERENCE_FIGURE_KEY, isStorageConfigured } from '@/lib/exercise-storage';
 import { StatusCodes } from 'http-status-codes';
 import { sniffImageMime } from '@trainingai/shared/http/request-guards';
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   try {
     await requireAdmin(session?.user?.id ?? '', session?.user?.isAdmin);
@@ -69,3 +70,5 @@ export async function POST(req: Request) {
   const url = await uploadExerciseMedia(REFERENCE_FIGURE_KEY, buffer, detected);
   return NextResponse.json({ url });
 }
+
+export const GET = withNoStore(getHandler)

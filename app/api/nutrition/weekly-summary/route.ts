@@ -3,8 +3,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -28,3 +29,5 @@ export async function GET() {
   })
   return NextResponse.json(days, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

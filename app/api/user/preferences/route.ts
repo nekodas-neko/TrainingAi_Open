@@ -4,12 +4,13 @@ import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { UserPreferencesPatchSchema } from '@trainingai/shared/user/preferences'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Colour maps and the background settings bag are the big ones; everything else is a scalar or a
 // short array of keys. 32 KB is far above any real bag and still far below a memory concern.
 const MAX_BODY_BYTES = 32 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -52,3 +53,5 @@ export async function PATCH(req: NextRequest) {
   // follow-up GET.
   return NextResponse.json(preferences, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

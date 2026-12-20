@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { ensureSchema } from '@/lib/data/postgres/client'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface StrengthTrendEntry {
   name: string
@@ -20,7 +21,7 @@ export interface StrengthTrendResponse {
   exercises: StrengthTrendEntry[]
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -79,3 +80,5 @@ export async function GET() {
 
   return NextResponse.json({ exercises } satisfies StrengthTrendResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

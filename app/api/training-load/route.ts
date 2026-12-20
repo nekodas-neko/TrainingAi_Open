@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { computeVolumeAcwr, computeMonotonyStrain, computeBlockTrendSeries, trainingLoadBand, LOAD_WINDOW_DAYS, type BlockTrendSeries } from '@trainingai/shared/ai-periodization/acwr'
 import { toAestDay, todayInTz, dateStrMidnightInTz, shiftDateStr, DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface TrainingLoadResponse {
   acwr: number | null
@@ -17,7 +18,7 @@ export interface TrainingLoadResponse {
   blockTrend?: BlockTrendSeries
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -61,3 +62,5 @@ export async function GET() {
     blockTrend: computeBlockTrendSeries(acwrSessions, today, { tz }),
   } satisfies TrainingLoadResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

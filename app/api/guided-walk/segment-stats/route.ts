@@ -6,12 +6,13 @@ import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { lostReads } from '@/lib/degraded-reads'
 import { aggregateSegmentsByKind, type WalkSegmentStat } from '@/lib/walk/segment-stats'
+import { withNoStore } from '@/lib/api/no-store'
 
 // ~3 years — mirrors running-bests' lookback; there's no dedicated unbounded
 // "all activity logs ever" query, so this stands in for "all-time".
 const WALK_LOOKBACK_DAYS = 1095
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -40,3 +41,5 @@ export async function GET() {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

@@ -3973,7 +3973,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async updateActivityType(id: string, patch: Partial<{ label: string; icon: string; isDistanceBased: boolean; sortOrder: number }>): Promise<ActivityType> {
-    const [row] = await this.db.update(s.activityTypes).set(patch).where(eq(s.activityTypes.id, id)).returning()
+    // #4932: field by field, as updateMealType does. `patch` reaching `.set()` whole was safe only
+    // because the one route validates with a `.strict()` schema; `id` is a settable column key
+    // whatever the Partial<> type says.
+    const set: Partial<typeof s.activityTypes.$inferInsert> = {}
+    if (patch.label !== undefined)           set.label = patch.label
+    if (patch.icon !== undefined)            set.icon = patch.icon
+    if (patch.isDistanceBased !== undefined) set.isDistanceBased = patch.isDistanceBased
+    if (patch.sortOrder !== undefined)       set.sortOrder = patch.sortOrder
+    if (Object.keys(set).length === 0) throw new UserFacingError('No fields to update', 400)
+    const [row] = await this.db.update(s.activityTypes).set(set).where(eq(s.activityTypes.id, id)).returning()
     if (!row) throw new NotFoundError('Activity type')
     return { id: row.id, label: row.label, icon: row.icon, isDistanceBased: row.isDistanceBased, sortOrder: row.sortOrder }
   }

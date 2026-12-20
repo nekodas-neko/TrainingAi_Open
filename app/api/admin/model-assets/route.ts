@@ -5,6 +5,7 @@ import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { reportModelBucketAssets, reportConstantsBucketAssets } from '@/lib/oura-models/bucket-report'
 import { verifyModelAssets, REQUIRED_MODEL_FILES } from '@/lib/oura-models/required-models'
 import modelFiles from '@/lib/oura-models/model-files.json'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Where the eight ONNX models and the 34 constants files are actually coming from — the Q-49 A1/A3
@@ -14,7 +15,7 @@ import modelFiles from '@/lib/oura-models/model-files.json'
  * storage holds, and what is still in the repo tree. Both verdicts reading `complete` is the
  * evidence needed to delete the local copies and make the boot checks fatal.
  */
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -55,3 +56,5 @@ export async function GET() {
     },
   })
 }
+
+export const GET = withNoStore(getHandler)

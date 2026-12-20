@@ -4,8 +4,9 @@ import { getRepositoryAsync } from '@/lib/data'
 import { computeWorkoutHr } from '@trainingai/shared/workout/compute-workout-hr'
 import { reportServerError } from '@/lib/observability'
 import { setHrMeasured, showSetHr } from '@trainingai/shared/workout/workout-hr-density'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -88,3 +89,5 @@ export async function GET(req: NextRequest) {
     }),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

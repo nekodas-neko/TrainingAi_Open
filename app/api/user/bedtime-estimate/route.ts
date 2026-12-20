@@ -7,11 +7,12 @@ import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { computeSleepStartConsistency } from '@trainingai/shared/health/sleep-consistency'
 import { nightSessions, canonicalNightsByDate } from '@trainingai/shared/health/sleep-night'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { withNoStore } from '@/lib/api/no-store'
 
 const FALLBACK_HOUR = 22
 const FALLBACK_MINUTE = 0
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -62,3 +63,5 @@ export async function GET() {
 
   return NextResponse.json({ bedtimeHour, bedtimeMinute }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

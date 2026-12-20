@@ -16,6 +16,7 @@ import { sessionHrrFor, sessionHrrKey } from '@/lib/data/postgres/session-hrr-me
 import { readinessModelVersionOf } from '@trainingai/shared/health/readiness-decision-thresholds'
 import { readIndoorSteps } from '@/lib/health/indoor-steps'
 import { lostReads } from '@/lib/degraded-reads'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface HealthTrendDay {
   date: string            // YYYY-MM-DD
@@ -45,7 +46,7 @@ export interface HealthTrendsResponse {
   degraded?: string[]
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -163,3 +164,5 @@ export async function GET() {
 
   return NextResponse.json({ trends, ...reads.mark() } satisfies HealthTrendsResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

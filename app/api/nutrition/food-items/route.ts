@@ -7,6 +7,7 @@ import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One food item: a name, a brand, a dozen macro numbers — and, since BF-35, an image.
 //
@@ -26,7 +27,7 @@ const MAX_BODY_BYTES = Math.ceil(FOOD_ITEM_IMAGE_MAX_BYTES * 4 / 3) + 4 * 1024
 // Shared with the offline push branch so the two cannot drift (Q-24 §5).
 const FoodItemSchema = FoodItemFieldsSchema
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -102,3 +103,5 @@ export async function POST(req: Request) {
   })
   return NextResponse.json(item, { status: 201 })
 }
+
+export const GET = withNoStore(getHandler)
