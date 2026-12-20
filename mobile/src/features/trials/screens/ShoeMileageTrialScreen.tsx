@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, ConfirmationCard, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from '../components/GroupCard';
@@ -8,6 +8,7 @@ import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StoredFailedCard } from '../components/StoredFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import {
+  DELETE_SHOES_CONFIRM,
   SHOES_EMPTY,
   SHOES_KEY,
   SHOES_LOCAL_NOTE,
@@ -43,6 +44,7 @@ export function ShoeMileageTrialScreen({ onBack }: { onBack: () => void }) {
   const [name, setName] = useState('');
   const [date, setDate] = useState(today);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const cards = runs.data ? shoeCards(runs.data.activityLogs, stored.value, today) : null;
   const shown = trialView({ gate, hasData: !!cards && stored.loaded, loading: runs.loading || !stored.loaded, empty: false });
   const add = () => {
@@ -52,6 +54,25 @@ export function ShoeMileageTrialScreen({ onBack }: { onBack: () => void }) {
     stored.change(withShoe(stored.value, name, date));
     setName('');
   };
+  // The shoes stay when the Trial is off, so "Delete my shoes" is reachable there too.
+  const deleteShoes =
+    stored.value.length > 0 ? (
+      confirming ? (
+        <ConfirmationCard
+          message={DELETE_SHOES_CONFIRM}
+          confirmLabel="Delete my shoes"
+          cancelLabel="Keep them"
+          danger
+          onConfirm={() => {
+            stored.change(emptyShoes());
+            setConfirming(false);
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : (
+        <AppButton title="Delete my shoes" variant="danger" onPress={() => setConfirming(true)} />
+      )
+    ) : null;
   return (
     <PageLayout
       title="Shoe mileage"
@@ -62,7 +83,10 @@ export function ShoeMileageTrialScreen({ onBack }: { onBack: () => void }) {
       <TabPanel refreshing={runs.refreshing} onRefresh={gate === 'on' ? runs.refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
-            <TrialOff />
+            <>
+              <TrialOff />
+              {stored.loaded ? deleteShoes : null}
+            </>
           ) : stored.failed ? (
             <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
           ) : shown === 'loading' ? (
@@ -97,6 +121,7 @@ export function ShoeMileageTrialScreen({ onBack }: { onBack: () => void }) {
                 </Stack>
               ))}
               {stored.saveFailed ? <SaveFailedNote /> : null}
+              {deleteShoes}
               <AppText variant="caption" tone="muted">{SHOES_NOTE}</AppText>
               <AppText variant="caption" tone="muted">{SHOES_LOCAL_NOTE}</AppText>
             </>

@@ -119,4 +119,5 @@ export function shoeCards(logs: readonly Log[], shoes: readonly Shoe[], today: s
 export const SHOES_NOTE =
   'The distance is the runs with a distance saved, from the start day to today. The run list reaches back 90 days. It shows the sum and nothing more: no reminder, no limit, and nothing in your training changes.';
 export const SHOES_LOCAL_NOTE = 'Your shoe names and start dates stay on this phone. They are not in anything you share.';
+export const DELETE_SHOES_CONFIRM = 'Delete every shoe name and start date you saved here? This cannot be undone.';
 export const SHOES_EMPTY = 'Add a shoe and the day you started wearing it to see the distance of your runs since.';
