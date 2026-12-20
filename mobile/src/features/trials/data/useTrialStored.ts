@@ -3,7 +3,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
-import { startAgain } from './damaged';
+import { removeWithCopies, startAgain } from './damaged';
 import { loadStored, mayWriteStored } from './stored-read';
 import { held, heldStoredKey } from './held-stored';
 
@@ -77,7 +77,9 @@ export function useTrialStored<T>(
       setSaveFailed(false);
       const mine = ++saveSeq.current;
       // `onSaved` runs only once the write has reached this phone (the reminder is announced then, never before).
-      void save(scoped, next).then(
+      // An emptied value is a delete: the key goes with its `.damaged` copies, not an empty value written over it (#4932).
+      const emptied = JSON.stringify(next) === JSON.stringify(empty());
+      void (emptied ? removeWithCopies(scoped, storageKey) : save(scoped, next)).then(
         () => onSaved?.(),
         () => {
           if (saveSeq.current === mine) setSaveFailed(true);

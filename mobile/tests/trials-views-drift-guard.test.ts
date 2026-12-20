@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { TRIALS } from '../src/features/trials/registry.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
+import { TRIAL_VIEWS, forgetTrialViews, viewKey } from '../src/features/trials/data/trial-resources.ts';
 
 /**
  * Drift guard: every saved view a Trial screen reads (through `useTrialResource`, in the screen or in any
@@ -207,6 +207,34 @@ test('the guard fails when a view is left out of an entry', async () => {
   assert.ok(!(await appKeys()).has(keyOf(received.spec)), 'it is not the app’s own view');
   assert.ok(TRIAL_VIEWS['send-to-several']().some((view) => covers(view, received)));
   assert.ok(!([] as View[]).some((view) => covers(view, received)), 'with the entry empty, nothing covers the read');
+});
+
+// #4932 item 11: a view picked by a predicate is told apart by its name, never by "it has a predicate".
+test('every view a Trial forgets has a distinct key, and a predicate always has a name', () => {
+  for (const trial of TRIALS) {
+    const views = TRIAL_VIEWS[trial.id as keyof typeof TRIAL_VIEWS]();
+    for (const view of views) if (view.queryMatches) assert.ok(view.matchName, `${trial.id}: a predicate on ${view.path} has no name`);
+    const keys = views.map(viewKey);
+    assert.equal(new Set(keys).size, keys.length, `${trial.id} lists two views with one key`);
+  }
+});
+
+test('two differently named predicates on one path are two views', () => {
+  const a = { path: '/api/x', queryMatches: (q: Record<string, string>) => q.days === '7', matchName: 'days-7' };
+  const b = { path: '/api/x', queryMatches: (q: Record<string, string>) => q.days === '9', matchName: 'days-9' };
+  assert.notEqual(viewKey(a), viewKey(b));
+  assert.equal(viewKey(a), viewKey({ ...a }), 'the same name is the same view');
+});
+
+test('forgetting a Trial keeps a predicate view another Trial still reads only when it is the same predicate', async () => {
+  const sleep = TRIAL_VIEWS['sleep-strip']().find((view) => view.queryMatches)!;
+  const forgotten: unknown[][] = [];
+  const resources = { forgetViews: async (views: unknown[]) => void forgotten.push(views) };
+  await forgetTrialViews(resources, 'sleep-strip', ['day-notes']);
+  assert.ok(sleep.matchName);
+  assert.deepEqual(forgotten, [], 'day-notes reads the same 56-night view, so it stays');
+  await forgetTrialViews(resources, 'sleep-strip', []);
+  assert.equal(forgotten.length, 1);
 });
 
 /** Every .ts/.tsx file under a folder. */

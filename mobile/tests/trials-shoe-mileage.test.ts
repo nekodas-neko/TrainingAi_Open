@@ -165,6 +165,27 @@ test('rendered: stored shoes show one stop each, and removing one is saved on th
   assert.deepEqual(JSON.parse(phone.get(SHOES_KEY)!), [SHOES[1]]);
 });
 
+test('rendered: removing the last shoe, and "Delete my shoes", leave no .damaged copy', async () => {
+  phone.set(SHOES_KEY, JSON.stringify([SHOES[0]]));
+  phone.set(`${SHOES_KEY}.damaged`, '[{"raw":"[broken","at":"2026-12-01T00:00:00.000Z"}]');
+  await render();
+  await clickLabel('Remove Road shoes');
+  await settle();
+  assert.equal(phone.has(SHOES_KEY), false);
+  assert.equal(phone.has(`${SHOES_KEY}.damaged`), false, 'removing the last shoe leaves no copy');
+  await dom.act(async () => dom.root.render(null));
+  clearHeldTrialStored();
+  phone.set(SHOES_KEY, JSON.stringify(SHOES));
+  phone.set(`${SHOES_KEY}.damaged`, '[{"raw":"[broken","at":"2026-12-01T00:00:00.000Z"}]');
+  await render();
+  await dom.click('Delete my shoes');
+  assert.equal(phone.has(SHOES_KEY), true, 'asking changes nothing');
+  await dom.click('Delete my shoes');
+  await settle();
+  assert.equal(phone.has(SHOES_KEY), false);
+  assert.equal(phone.has(`${SHOES_KEY}.damaged`), false, 'Delete my shoes removes the copies too');
+});
+
 test('rendered: adding a shoe checks it, saves it on this phone, and says when the save failed', async () => {
   await render();
   assert.match(text(), /Add a shoe and the day you started wearing it/);

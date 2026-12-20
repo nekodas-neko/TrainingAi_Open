@@ -97,6 +97,7 @@ export function monthReviewFor(
 export const monthReviewView = {
   path: '/api/year-review',
   queryMatches: (query: Record<string, string>) => 'from' in query,
+  matchName: 'has-from',
 };
 
 export const inMonth = (window: MonthWindow, day: string) => day >= window.first && day <= window.through;

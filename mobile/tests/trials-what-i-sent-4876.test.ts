@@ -269,7 +269,7 @@ test('“Delete what I kept” asks first, then removes every kept program', asy
   assert.ok(JSON.parse(phone.get(SENT_RECORD_KEY)!)[A], 'asking changes nothing');
   await dom.click('Delete what I kept');
   await settle();
-  assert.deepEqual(JSON.parse(phone.get(SENT_RECORD_KEY)!), {});
+  assert.equal(phone.has(SENT_RECORD_KEY), false, 'the emptied record is removed, not written over');
 });
 
 // The send path: nothing is recorded unless the send was answered with a success.

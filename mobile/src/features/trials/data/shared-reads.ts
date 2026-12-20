@@ -86,4 +86,5 @@ export function countedWithin<T extends { date: string }>(rows: readonly T[], to
 export const countedDaysView = () => ({
   path: '/api/nutrition/counted-days',
   queryMatches: (query: Record<string, string>) => query.days === String(COUNTED_READ_DAYS) || query.days === '14',
+  matchName: 'counted-days-current-or-14',
 });

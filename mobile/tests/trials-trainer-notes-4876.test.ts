@@ -244,7 +244,7 @@ test('“Delete my notes” asks first and then removes every note', async () =>
   assert.equal(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)[A].note, 'Left off at week 3', 'asking changes nothing');
   await dom.click('Delete my notes');
   await settle();
-  assert.deepEqual(JSON.parse(phone.get(TRAINER_NOTES_KEY)!), {});
+  assert.equal(phone.has(TRAINER_NOTES_KEY), false, 'the emptied value is removed, not written over');
 });
 
 test('a save that fails says so with the shared note', async () => {

@@ -207,6 +207,14 @@ jobs:
       - name: No usage-statistics components in the merged manifest
         run: node scripts/check-merged-manifest.mjs
         working-directory: mobile
+      # The release allowlist is proved on the real release merge here, so a release never meets it
+      # first (#4932). Merging the manifest needs no signing key.
+      - name: Merge the release manifest
+        run: $RUNNER_TEMP/gradle-retry.sh ./gradlew :app:processReleaseMainManifest --no-daemon
+        working-directory: mobile/android
+      - name: Release manifest passes the allowlist
+        run: node scripts/check-merged-manifest.mjs release
+        working-directory: mobile
       # The local modules' JVM unit tests (PipStateTest and any that follow). Every module under
       # mobile/modules is listed, so a module that adds tests is covered without editing this.
       - name: Native module unit tests
