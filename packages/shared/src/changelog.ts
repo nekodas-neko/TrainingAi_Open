@@ -6,6 +6,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.551.0",
+    date: "2026-12-20",
+    changes: [
+      "TrainingAi Preview: the Shoe mileage Trial has a Delete my shoes action, and removing a Trial's last saved item now also removes the hidden backup copy the phone kept of it. This needs the new Preview build.",
+      "Behind the scenes: fixes from the daily security review. Every server read now tells the phone and any proxy never to store its answer, five admin screens have a rate limit, admin exercise images must use secure links, and the release build checks which parts of the app other apps can open before it is signed. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.550.0",
     date: "2026-12-19",
     changes: [
