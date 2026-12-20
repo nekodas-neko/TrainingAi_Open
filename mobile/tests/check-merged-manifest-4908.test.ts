@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { components, telemetryLeft, TELEMETRY_COMPONENTS, unexpectedExported, implicitlyExported, isDebuggable, findMerged } from '../scripts/check-merged-manifest.mjs';
@@ -48,4 +53,41 @@ test('android:debuggable="true" is detected', () => {
 
 test('findMerged needs an explicit variant', () => {
   assert.throws(() => findMerged('.', 'staging'), /variant/);
+});
+
+// Fix round 1: names match in full, and the script itself fails closed.
+const withPkg = (body: string) => `<manifest package="com.example.app"><application>${body}</application></manifest>`;
+
+test('a look-alike name in another package does not pass the allowlist', () => {
+  const lookAlike = withPkg('<activity android:name="com.evil.MainActivity" android:exported="true"/>');
+  assert.deepEqual((unexpectedExported(lookAlike) as { name: string }[]).map((c) => c.name), ['com.evil.MainActivity']);
+  const own = withPkg('<activity android:name="com.example.app.MainActivity" android:exported="true"/><activity android:name=".MainActivity" android:exported="true"/>');
+  assert.deepEqual(unexpectedExported(own), []);
+});
+
+const script = fileURLToPath(new URL('../scripts/check-merged-manifest.mjs', import.meta.url));
+function run(manifest: string | null, variant = 'release') {
+  const root = mkdtempSync(join(tmpdir(), 'manifest-'));
+  try {
+    if (manifest !== null) {
+      const dir = join(root, 'android/app/build/intermediates/merged_manifest', variant);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'AndroidManifest.xml'), manifest);
+    }
+    return spawnSync(process.execPath, [script, variant], { cwd: root, encoding: 'utf8' }).status;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('the script exits 0 for a clean release manifest', () => {
+  assert.equal(run(withPkg('<activity android:name=".MainActivity" android:exported="true"/>')), 0);
+});
+
+test('the script fails closed and on each new failure', () => {
+  assert.equal(run(null), 1, 'missing manifest');
+  assert.equal(run(withPkg('<service android:name="com.example.Open" android:exported="true"/>')), 1, 'unlisted export');
+  assert.equal(run(withPkg('<receiver android:name="com.example.Rx"><intent-filter><action android:name="x"/></intent-filter></receiver>')), 1, 'intent filter, no exported');
+  assert.equal(run('<manifest package="com.example.app"><application android:debuggable="true"/></manifest>'), 1, 'debuggable');
+  assert.equal(run(withPkg('<service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" android:exported="false"/>')), 1, 'datatransport');
 });

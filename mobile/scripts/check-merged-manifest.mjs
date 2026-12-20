@@ -17,8 +17,8 @@ export const TELEMETRY_COMPONENTS = [
 ];
 
 /**
- * Every component other apps may start, each with why. A name ending in the entry matches, so the
- * app's own package prefix does not need to be spelled out. Adding a line here is a security review.
+ * Every component other apps may start, each with why. A name is matched in full: a leading `.` or a bare
+ * name is resolved against the manifest's package, as Android does, never matched by its ending. Adding a line here is a security review.
  */
 export const EXPORTED_ALLOWLIST = [
   { name: '.MainActivity', reason: 'The launcher activity and the deep-link target for the app scheme.' },
@@ -48,11 +48,18 @@ export function telemetryLeft(xml) {
   return TELEMETRY_COMPONENTS.filter((n) => names.has(n));
 }
 
-/** Exported components not on the allowlist. */
+/** A component name as Android reads it: `.X` and a bare `X` belong to the manifest's package. */
+export function resolveName(name, pkg) {
+  if (name.startsWith('.')) return `${pkg}${name}`;
+  if (!name.includes('.') && pkg) return `${pkg}.${name}`;
+  return name;
+}
+
+/** Exported components not on the allowlist, compared on the full resolved class name. */
 export function unexpectedExported(xml) {
-  return components(xml).filter(
-    (c) => c.exported === 'true' && !EXPORTED_ALLOWLIST.some((a) => c.name === a.name || c.name.endsWith(a.name)),
-  );
+  const pkg = xml.match(/<manifest\b[^>]*?\spackage="([^"]+)"/)?.[1] ?? '';
+  const allowed = new Set(EXPORTED_ALLOWLIST.map((a) => resolveName(a.name, pkg)));
+  return components(xml).filter((c) => c.exported === 'true' && !allowed.has(resolveName(c.name, pkg)));
 }
 
 /** Components with an intent filter and no android:exported attribute. */
