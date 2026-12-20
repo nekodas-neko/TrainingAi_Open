@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { refusalResponse, isRefusal, invalidUuidResponse, isLockWaitTimeout, renameBusyResponse } from "@/lib/api/route-errors";
 import { reportServerError } from "@/lib/observability";
 import { auth } from "@/auth";
+import { adminRateLimited } from '@/lib/admin/rate-limit';
 import { requireAdmin, adminErrorResponse } from "@/lib/admin";
 import { getRepository } from "@/lib/data";
 import { getDb, ensureSchema } from "@/lib/data/postgres/client";
@@ -19,6 +20,12 @@ import { withNoStore } from '@/lib/api/no-store'
 // One exercise: a name, muscles, equipment and 2,000 chars of instructions.
 const MAX_BODY_BYTES = 32 * 1024;
 
+// #4932: a media address the app later renders is https only. `z.string().url()` also takes `javascript:`,
+// `data:`, `file:` and plain `http:`; an empty string still clears the field.
+const mediaUrl = z.string().url()
+  .refine(u => { try { return new URL(u).protocol === 'https:' } catch { return false } }, { message: 'Must be an https URL' })
+  .or(z.literal('')).nullable().optional();
+
 const ExerciseBody = z.object({
   // Cleaned at the write exactly as the user route does: a name is a menu item the program-builder prompt
   // quotes back, so control characters and invisible formatting go before it is stored. The visible-character
@@ -29,8 +36,8 @@ const ExerciseBody = z.object({
   muscles:      exerciseMuscleList.default([]),
   instructions: z.string().max(2000).optional(),
   exerciseType: z.enum(['weighted', 'bodyweight']).default('weighted'),
-  gifUrl:       z.string().url().or(z.literal('')).nullable().optional(),
-  imageUrl:     z.string().url().or(z.literal('')).nullable().optional(),
+  gifUrl:       mediaUrl,
+  imageUrl:     mediaUrl,
 }).strict();
 
 // A 400 the admin can act on: a stored row from before the label rules can fail them on a plain edit,
@@ -59,6 +66,8 @@ async function getHandler() {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const repo = await getRepository();
   const library = await repo.listExerciseLibrary();
@@ -88,6 +97,8 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -133,6 +144,8 @@ export async function PATCH(req: NextRequest) {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -203,6 +216,8 @@ export async function DELETE(req: NextRequest) {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const { searchParams } = new URL(req.url);
   const name = searchParams.get("name");
