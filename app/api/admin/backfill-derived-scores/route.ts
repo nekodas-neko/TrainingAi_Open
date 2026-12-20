@@ -61,8 +61,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid date — expected YYYY-MM-DD or YYYY/MM/DD' }, { status: 400 })
   }
 
-  // Fail closed on the write: only an explicit `dryRun=false` commits.
-  const dryRun = q.get('dryRun') !== 'false'
+  // Fail closed on the write: only an explicit `dryRun=false` commits, and a value that is neither
+  // true nor false is a 400 (#4932), exactly as `reencode-bodyweight-one-rm` and `rederive-styleless-one-rm`.
+  const rawDryRun = q.get('dryRun')
+  if (rawDryRun != null && rawDryRun !== 'true' && rawDryRun !== 'false') {
+    return NextResponse.json({ error: '`dryRun` must be true or false' }, { status: 400 })
+  }
+  const dryRun = rawDryRun !== 'false'
 
   const end = to ?? todayInTz(tz)
   const start = from ?? shiftDateStr(end, -(DEFAULT_RANGE_DAYS - 1))
