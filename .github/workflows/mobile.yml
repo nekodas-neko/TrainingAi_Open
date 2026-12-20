@@ -210,7 +210,7 @@ jobs:
       # The release allowlist is proved on the real release merge here, so a release never meets it
       # first (#4932). Merging the manifest needs no signing key.
       - name: Merge the release manifest
-        run: "$RUNNER_TEMP/gradle-retry.sh" ./gradlew :app:processReleaseMainManifest --no-daemon
+        run: $RUNNER_TEMP/gradle-retry.sh ./gradlew :app:processReleaseMainManifest --no-daemon
         working-directory: mobile/android
       - name: Release manifest passes the allowlist
         run: node scripts/check-merged-manifest.mjs release
