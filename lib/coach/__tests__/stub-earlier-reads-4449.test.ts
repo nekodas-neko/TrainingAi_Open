@@ -132,6 +132,16 @@ describe('only known read tools are stubbed, and the stub echoes no input (#4916
     for (const name of KNOWN_READ_TOOLS) expect([...chat, ...widgets], name).toContain(name)
     for (const name of chat) expect(KNOWN_READ_TOOLS, name).toContain(name)
   })
+  // The other direction (#4926): a read added to buildWidgetTools would otherwise pass through whole and quietly
+  // undo the prompt-size win. Every tool it builds is a known read (stubbed) or a widget (kept whole on purpose).
+  it('lists every read tool buildWidgetTools builds, or the tool is a widget', async () => {
+    const { KNOWN_READ_TOOLS } = await import('../stub-earlier-reads')
+    const { isWidgetToolName } = await import('../widgets')
+    const { buildWidgetTools } = await import('../tools')
+    const widgets = Object.keys(buildWidgetTools({} as never, 'u'))
+    expect(widgets.length).toBeGreaterThan(0)
+    for (const name of widgets) expect(KNOWN_READ_TOOLS.includes(name) || isWidgetToolName(name), name).toBe(true)
+  })
   it('carries the tool name and the note only, with no half of an emoji from a long input', () => {
     const input = { q: `${'a'.repeat(190)}😀` } // the cut at 200 characters fell inside the emoji's pair
     const out = JSON.stringify(stubEarlierReads(withTool('tool-getRecoveryData', input))[1])
