@@ -16,6 +16,7 @@ import type { GateAction } from '@trainingai/shared/running/recovery-gate'
 import type { GoalKind, Prescription, RunType } from '@trainingai/shared/running/types'
 import { assembleInputs, resolveSnapshot, resolvePushContext, trackDegraded, type OnDegraded } from '@trainingai/shared/running/assemble-plan-context'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A running plan.
 const MAX_BODY_BYTES = 128 * 1024
@@ -94,7 +95,7 @@ const CreateBody = z.object({
 // from `goalKind`, `targetDistanceKm`, `timePerSessionMinutes` and `frameworkKey` — all named here.
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -282,3 +283,5 @@ export async function POST(req: Request) {
     ...(lost.reads.size > 0 ? { degraded: true as const } : {}),
   })
 }
+
+export const GET = withNoStore(getHandler)

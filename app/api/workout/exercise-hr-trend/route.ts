@@ -4,6 +4,7 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { aggregateExerciseHrTrend } from '@trainingai/shared/workout/exercise-hr-trend'
 import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Per-exercise HR trend (plan 2026-07-21-per-set-hr-metrics) — reads the durable per-set snapshots
 // (set_hr_stats) for one exercise over a trailing window and rolls them up to per-session points +
@@ -11,7 +12,7 @@ import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, todayInTz } from '@train
 const MAX_DAYS = 730
 const DEFAULT_DAYS = 180
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -40,3 +41,5 @@ export async function GET(req: NextRequest) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

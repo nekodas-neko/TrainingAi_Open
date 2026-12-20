@@ -16,13 +16,14 @@ import { computeZoneQuota, weekWindow } from '@trainingai/shared/health/zone-quo
 import { activityStepsForDayCount, dayStepCount } from '@trainingai/shared/health/activity-steps'
 import { metricsInDateRange } from '@trainingai/shared/health/metrics-in-date-range'
 import { lostReads } from '@/lib/degraded-reads'
+import { withNoStore } from '@/lib/api/no-store'
 
 // The Cardiovascular hub's week payload: HR profile + per-zone quota + steps.
 // Server-derived read only — no user writes here, so no outbox/local-store domain (spec D-9).
 const OBSERVED_WINDOW_DAYS = 30
 const WEIGHT_LOOKBACK_DAYS = 28
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -184,3 +185,5 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

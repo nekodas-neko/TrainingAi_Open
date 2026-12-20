@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // User-scoped latest live ring-battery reading, from the direct-BLE keepalive polls
 // (migration 133). Distinct from the frozen Oura Cloud battery (stale since the 2026-07-07
 // re-key) — this is the value the Ring Status card should prefer when it's fresh. Read-only,
 // authed as the owner (not admin-gated like the R&D analytics probe).
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -33,3 +34,5 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

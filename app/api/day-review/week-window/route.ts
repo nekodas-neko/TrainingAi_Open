@@ -9,6 +9,7 @@ import {
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { readIndoorSteps } from '@/lib/health/indoor-steps'
 import { lostReads } from '@/lib/degraded-reads'
+import { withNoStore } from '@/lib/api/no-store'
 
 /** One day of the comparison window. A stat is null when nothing was recorded for it that day —
  *  never 0, which would read as "you did nothing" rather than "nothing was measured". */
@@ -36,7 +37,7 @@ export interface WeekWindowResponse {
 // Deliberately only these four. The plan's own next phase says body composition moves too slowly to
 // read as anything but noise over seven days, and scores already carry `scoreBand()`'s word — so a
 // series for either would be surface nothing is allowed to draw.
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -117,3 +118,5 @@ export async function GET(req: Request) {
 
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

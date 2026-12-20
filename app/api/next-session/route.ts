@@ -7,8 +7,9 @@ import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/appl
 import { serveStoredPrescription } from "@trainingai/shared/ai-periodization/program-phase";
 import { fitStoredPlanToCheckinBudget } from "@trainingai/shared/ai-periodization/checkin-plan-budget";
 import { adoptPendingAiPlan } from "@trainingai/shared/ai-periodization/pending-plan-adoption";
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -74,3 +75,5 @@ export async function GET() {
     headers: { "Cache-Control": "private, no-store" },
   });
 }
+
+export const GET = withNoStore(getHandler)

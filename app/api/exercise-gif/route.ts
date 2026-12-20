@@ -7,6 +7,7 @@ import { exerciseGifCache, exerciseMedia } from "@/lib/data/postgres/schema";
 import { ilike, and, eq, sql } from "drizzle-orm";
 import { StatusCodes } from "http-status-codes";
 import { DATASET_BASE, loadDataset, findBestMatch, findDirectUrl } from "@trainingai/shared/exercise-gif-matcher";
+import { withNoStore } from '@/lib/api/no-store'
 
 // Built from `searchParams` below, not a raw client body — `.strict()` guards nothing today but
 // costs nothing and catches the day this route reads a spread of the query instead (Q-464).
@@ -16,7 +17,7 @@ const ExerciseNameSchema = z.object({
     .max(100, "Exercise name too long"),
 }).strict();
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: StatusCodes.UNAUTHORIZED });
@@ -97,3 +98,5 @@ export async function GET(req: Request) {
 
   return NextResponse.json({ gifUrl, imageUrl });
 }
+
+export const GET = withNoStore(getHandler)

@@ -5,6 +5,7 @@ import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { classifyDay, isDeloadSession } from "./classify-day";
 import { plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy';
+import { withNoStore } from '@/lib/api/no-store'
 
 // The bound is shared (LA-21) — it was declared identically in three files, with two different
 // behaviours attached to it. This site EXCLUDES and falls back to the exercise-log span, which is
@@ -28,7 +29,7 @@ export interface WeeklyStatsResponse {
   avgDurationMin: number | null;
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -124,3 +125,5 @@ export async function GET() {
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
+
+export const GET = withNoStore(getHandler)

@@ -6,11 +6,12 @@ import { SupplementCreateSchema } from '@trainingai/shared/validation/supplement
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One supplement.
 const MAX_BODY_BYTES = 16 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const tz = session.user.timezone ?? DEFAULT_TZ
@@ -52,3 +53,5 @@ export async function POST(req: NextRequest) {
   })
   return NextResponse.json(supplement, { status: 201 })
 }
+
+export const GET = withNoStore(getHandler)

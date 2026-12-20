@@ -6,11 +6,12 @@ import { InjuryCreateSchema } from '@trainingai/shared/validation/injury'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One injury with its notes.
 const MAX_BODY_BYTES = 16 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const repo = await getRepository()
@@ -73,3 +74,5 @@ export async function POST(req: NextRequest) {
     throw err
   }
 }
+
+export const GET = withNoStore(getHandler)

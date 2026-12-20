@@ -4,6 +4,7 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // TN-54. `PolarStrapService` already knows whether it is connected, what the battery reads and how
 // many times it has failed — and kept every bit of it in memory. `status()` goes to the Capacitor
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
 
 // The read half. The question it answers is the owner's own: "I slept with the strap on last night,
 // did it record what we needed?" — which `latest` answers directly and `recent` explains.
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -72,3 +73,5 @@ export async function GET() {
   // before this route shipped looks like. A caller must be able to tell that from "reachable".
   return NextResponse.json({ latest, recent }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

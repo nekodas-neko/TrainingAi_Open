@@ -7,6 +7,7 @@ import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, load
 import { CoachDeltaSchema, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // The same payload `coach` takes, on the way back to storage: 120 messages of up to 80 `z.unknown()`
 // parts each. Sized by the same production measurement (max message 52,571 bytes) and the same
@@ -26,7 +27,7 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const BodySchema = z.union([SaveSchema, CoachDeltaSchema])
 
 /** History: applied changes (nearly free — the rows already exist) plus recent conversations. */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -89,3 +90,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

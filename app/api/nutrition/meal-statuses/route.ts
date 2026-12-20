@@ -6,6 +6,7 @@ import { normalizeDateParamIso, todayInTz, DEFAULT_TZ } from '@trainingai/shared
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
 import { rateLimit } from '@/lib/rate-limit';
 import { withRouteErrors } from '@/lib/api/route-errors';
+import { withNoStore } from '@/lib/api/no-store'
 
 const Body = z
   .object({
@@ -16,7 +17,7 @@ const Body = z
   })
   .strict();
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!rateLimit(`${session.user.id}:meal-status-read`, 120, 60_000))
@@ -60,3 +61,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true });
   });
 }
+
+export const GET = withNoStore(getHandler)

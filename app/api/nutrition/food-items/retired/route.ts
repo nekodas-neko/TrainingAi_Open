@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
@@ -20,7 +21,7 @@ const QuerySchema = z.object({ since: z.string().datetime({ offset: true }).opti
  * stops at 20, so it can say neither. No `since` means from the beginning. The answer's `at` is the
  * next call's `since`.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -35,3 +36,5 @@ export async function GET(req: Request) {
   const { retired, keepers } = await repo.listRetiredFoodItems(userId, since)
   return NextResponse.json({ retired, keepers, at: at.toISOString() }, { headers: NO_STORE })
 }
+
+export const GET = withNoStore(getHandler)

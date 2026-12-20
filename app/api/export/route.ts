@@ -5,6 +5,7 @@ import { exportUserData } from "@/lib/export/full-export"
 import { EXPORT_COMPLETE_TRAILER, EXPORT_ERROR_TRAILER } from "@/lib/export/trailer"
 import { reportServerError } from "@/lib/observability"
 import { todayInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils"
+import { withNoStore } from '@/lib/api/no-store'
 
 // GET — full-data takeout. Streams NDJSON (one `{domain, row}` line per record), starting with a
 // `_manifest` line naming every excluded table and why, and ending with a trailer (#2427):
@@ -24,7 +25,7 @@ import { todayInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils"
 /** Bytes queued ahead of the client before the generator is paused. */
 const HIGH_WATER_BYTES = 256 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const userId = session.user.id
@@ -83,3 +84,5 @@ export async function GET() {
     },
   })
 }
+
+export const GET = withNoStore(getHandler)

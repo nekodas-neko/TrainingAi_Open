@@ -8,6 +8,7 @@ import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch
 import { lostReads } from '@/lib/degraded-reads'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { DOSE_EFFECT_LOOKBACK_DAYS, type DoseEvent } from '@trainingai/shared/health/dose-context'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * TN-46 — the two halves the app already held and never joined: vial-dosed administrations, and
@@ -45,7 +46,7 @@ export interface DoseVitalsResponse {
 
 const fromX8 = (x: number | null | undefined) => (x == null ? null : Math.round((x / 8) * 10) / 10)
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -88,3 +89,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Could not load dose and vitals' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

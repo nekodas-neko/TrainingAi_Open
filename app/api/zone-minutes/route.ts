@@ -4,11 +4,12 @@ import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils'
 import { rateLimit } from '@/lib/rate-limit'
 import { resolveHrProfile, hasHrSource } from '@trainingai/shared/health/hr-profile'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Per-day time-in-HR-zone over a local-date range, reconcile-on-read cached (daily_zone_minutes).
 // The zone profile is the canonical /api/hr-profile derivation (fixed 28-day RHR window), so the
 // range view and the per-workout view use identical zones. Today is always recomputed (partial day).
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -38,3 +39,5 @@ export async function GET(req: NextRequest) {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

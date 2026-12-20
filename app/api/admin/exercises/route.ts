@@ -14,6 +14,7 @@ import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/sh
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { exerciseEquipmentList, exerciseMuscleList, MAX_EXERCISE_TAGS } from '@trainingai/shared/validation/exercise-tags'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One exercise: a name, muscles, equipment and 2,000 chars of instructions.
 const MAX_BODY_BYTES = 32 * 1024;
@@ -51,7 +52,7 @@ function bodyError(issues: z.ZodIssue[]): string {
   return 'Invalid body';
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   try {
     await requireAdmin(session?.user?.id ?? "", session?.user?.isAdmin);
@@ -220,3 +221,5 @@ export async function DELETE(req: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

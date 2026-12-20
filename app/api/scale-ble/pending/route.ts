@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * The scale readings this account has not filed: the ones waiting to be asked about, and the ones
@@ -19,7 +20,7 @@ import { getRepositoryAsync } from '@/lib/data'
  */
 const RECENT_DISMISSED_LIMIT = 10
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -38,3 +39,5 @@ export async function GET() {
     dismissed: dismissed.map(shape),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

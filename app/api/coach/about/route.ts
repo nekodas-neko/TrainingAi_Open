@@ -9,6 +9,7 @@ import { CoachContextSchema } from '@trainingai/shared/coach/context'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { buildCoachAbout } from '@/lib/coach/about'
 import { coachScope, isCoachScopeId, withClientDomains } from '@/lib/coach/scopes'
+import { withNoStore } from '@/lib/api/no-store'
 
 const CACHE_HEADERS = { 'Cache-Control': 'private, no-store' }
 
@@ -27,7 +28,7 @@ const QuerySchema = z.object({
  * unknown one is a 404, as the chat route answers it (`lib/coach/about.ts`). The buttons are chosen
  * here from what was checked, never from what the client says it is looking at.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -63,3 +64,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not read the Coach context' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

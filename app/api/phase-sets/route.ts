@@ -5,6 +5,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PhaseSetWriteBody } from '@trainingai/shared/validation/phase-set'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A phase set: a name and its phases.
 const MAX_BODY_BYTES = 256 * 1024
@@ -14,7 +15,7 @@ async function getUserId() {
   return session?.user?.id
 }
 
-export async function GET() {
+async function getHandler() {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -64,3 +65,5 @@ export async function POST(req: NextRequest) {
   )
   return NextResponse.json({ phaseSet })
 }
+
+export const GET = withNoStore(getHandler)

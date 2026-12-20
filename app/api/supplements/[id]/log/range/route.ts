@@ -5,6 +5,7 @@ import { getRepository } from '@/lib/data'
 import { withRouteErrors, invalidUuidResponse } from '@/lib/api/route-errors'
 import { normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 /** The widest range one read may ask for; a readback needs a day, a screen of history a few weeks. */
 const MAX_RANGE_DAYS = 366
@@ -24,7 +25,7 @@ const DAY_MS = 86_400_000
  * the phone can confirm an edited or a deleted past dose without downloading the sync delta. A
  * supplement that is not the caller's answers 404, same as an unknown one.
  */
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const userId = session.user.id
@@ -49,3 +50,5 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ logs }, { headers: { 'Cache-Control': 'private, no-store' } })
   })
 }
+
+export const GET = withNoStore(getHandler)

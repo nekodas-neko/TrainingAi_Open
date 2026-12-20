@@ -7,6 +7,7 @@ import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrit
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A whole plan: up to 3 variants x 20 meals, each with a 2,000-char note and a snapshot of its
 // ingredients. Roughly 700 KB at the schema's own limits; 2 MB is generous past that.
@@ -65,7 +66,7 @@ const CreateSchema = z.object({
   activate: z.boolean().optional(),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -112,3 +113,5 @@ export async function POST(req: Request) {
     return NextResponse.json(plan, { status: 201 })
   })
 }
+
+export const GET = withNoStore(getHandler)

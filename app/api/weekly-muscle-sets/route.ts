@@ -7,6 +7,7 @@ import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { weeklyVolumeTarget, phaseVolumeScale, trainedWeekPhases } from '@trainingai/shared/ai-periodization/volume-targets'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface MuscleSetsEntry {
   muscle: string
@@ -43,7 +44,7 @@ export interface WeeklyMuscleSetsResponse {
   phase?: WeeklyPhaseContext
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -136,3 +137,5 @@ export async function GET() {
     ...(program ? { phase } : {}),
   } satisfies WeeklyMuscleSetsResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

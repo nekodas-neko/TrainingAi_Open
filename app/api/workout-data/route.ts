@@ -30,13 +30,14 @@ import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-pr
 import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
 import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
+import { withNoStore } from '@/lib/api/no-store'
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
 // keep resolving after the interfaces moved to lib/workout/session-data.ts.
 export type { WorkoutExercise, PhaseStatus, PerSessionPhaseStatus };
 
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   try {
     return await handleWorkoutData(req);
   } catch (err) {
@@ -450,3 +451,5 @@ async function handleWorkoutData(req: NextRequest) {
 
   return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource, prescriptionGeneratedAt, prescriptionPhase, ...reads.mark() }, { headers: cacheHeaders });
 }
+
+export const GET = withNoStore(getHandler)

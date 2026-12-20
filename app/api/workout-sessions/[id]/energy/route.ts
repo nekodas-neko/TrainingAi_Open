@@ -7,13 +7,14 @@ import { estSessionKcal, sessionActiveMin, isKnownActivity, DEFAULT_ACTIVITY_ID,
 import { reportServerError } from '@/lib/observability'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { ageFromDob } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Estimated per-workout active energy: heart rate when the session has one, Oura's MET fallback
 // otherwise. Deterministic — duration + intensity (RPE) + the user's profile → kcal.
 // `durationMin`/`rpe` come from the client (authoritative, and avoids depending on completion having
 // synced to the server yet); the server verifies session ownership and supplies the profile, the
 // heart rate and the formula, which is `estSessionKcal` — the same one the day's energy budget runs.
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await auth()
     const userId = session?.user?.id
@@ -109,3 +110,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

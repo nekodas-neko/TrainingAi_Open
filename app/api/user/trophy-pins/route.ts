@@ -7,6 +7,7 @@ import { computeAchievements } from '@/lib/achievements'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { TROPHY_SLOTS } from '@trainingai/shared/achievement-display'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 // Three short ids.
@@ -18,7 +19,7 @@ const bodySchema = z.object({
 }).strict()
 
 /** The trophies this user pinned, in pin order; null when nothing is pinned. */
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   // The trophy case reads this on every foreground; generous, but not unbounded.
@@ -78,3 +79,5 @@ export async function PUT(req: Request) {
   if (!saved) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ pins: pins.length > 0 ? pins : null }, { headers: NO_STORE })
 }
+
+export const GET = withNoStore(getHandler)

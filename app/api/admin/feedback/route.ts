@@ -3,8 +3,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { requireOwnerSession } from '@/lib/admin/claude-token-auth'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -25,3 +26,5 @@ export async function GET() {
   const submissions = await repo.listFeedback()
   return NextResponse.json(submissions)
 }
+
+export const GET = withNoStore(getHandler)

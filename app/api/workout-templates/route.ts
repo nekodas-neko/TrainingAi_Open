@@ -9,6 +9,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { WorkoutTemplateWriteRequestSchema } from '@trainingai/shared/validation/program-write-request'
 import { logError } from '@/lib/observability/log-error'
 import { rateLimit } from '@/lib/rate-limit';
+import { withNoStore } from '@/lib/api/no-store'
 
 // A whole program with its sessions and exercises.
 const MAX_BODY_BYTES = 256 * 1024
@@ -18,7 +19,7 @@ async function getUserId() {
   return session?.user?.id;
 }
 
-export async function GET() {
+async function getHandler() {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -192,3 +193,5 @@ export async function DELETE(req: NextRequest) {
   }
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

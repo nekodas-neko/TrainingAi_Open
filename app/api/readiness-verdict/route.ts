@@ -8,6 +8,7 @@ import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { READINESS_VERDICT_BASELINE_DAYS } from '@trainingai/shared/health/readiness-verdict'
 import { buildReadinessVerdictRecord, READINESS_VERDICT_HISTORY_DAYS } from '@/lib/health/readiness-verdict-refresh'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One date and one word.
 const MAX_BODY_BYTES = 1024
@@ -42,7 +43,7 @@ const ResponseBody = z.object({
  * Writing on a read is deliberate: the row records that the question was ASKED, which happens
  * exactly when the sheet reads this. `upsertReadinessVerdict` never touches `response_state`.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -131,3 +132,5 @@ export async function POST(req: Request) {
 function json(body: unknown) {
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)
