@@ -3,7 +3,10 @@
 // tools:node="remove" (#4893, #4899); this proves the removal holds in the app that is built, not
 // only in the module's own manifest (#4908). It also lists every exported component, so a change
 // in what other apps can start shows up in the job log.
-// Usage: node scripts/check-merged-manifest.mjs [path to the merged AndroidManifest.xml]
+// For the release build (#4932) it also fails on any exported component outside EXPORTED_ALLOWLIST,
+// on android:debuggable="true", and on a component with an intent filter but no exported attribute
+// (Android 12+ refuses to install an APK with that, and older readers treat it as exported).
+// Usage: node scripts/check-merged-manifest.mjs [path to the merged AndroidManifest.xml | debug | release]
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -13,15 +16,28 @@ export const TELEMETRY_COMPONENTS = [
   'com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver',
 ];
 
+/**
+ * Every component other apps may start, each with why. A name ending in the entry matches, so the
+ * app's own package prefix does not need to be spelled out. Adding a line here is a security review.
+ */
+export const EXPORTED_ALLOWLIST = [
+  { name: '.MainActivity', reason: 'The launcher activity and the deep-link target for the app scheme.' },
+  { name: 'ViewPermissionUsageActivity', reason: 'Health Connect: the alias it opens to show why the app reads health data (guarded by START_VIEW_PERMISSION_USAGE).' },
+  { name: 'androidx.profileinstall.ProfileInstallReceiver', reason: 'AndroidX baseline-profile installer; guarded by the DUMP permission, so only adb or the system can call it.' },
+];
+
 /** The opening tag of every activity, activity-alias, service, receiver and provider, with its name and exported flag. */
 export function components(xml) {
   const out = [];
-  for (const m of xml.matchAll(/<(activity-alias|activity|service|receiver|provider)\b([^>]*)>/g)) {
+  for (const m of xml.matchAll(/<(activity-alias|activity|service|receiver|provider)\b([^>]*?)(\/?)>/g)) {
     const attrs = m[2];
+    const selfClosed = m[3] === '/';
+    const body = selfClosed ? '' : xml.slice(m.index + m[0].length, xml.indexOf(`</${m[1]}>`, m.index + m[0].length));
+    const hasIntentFilter = /<intent-filter\b/.test(body);
     const name = attrs.match(/android:name="([^"]+)"/)?.[1] ?? '';
     const exported = attrs.match(/android:exported="([^"]+)"/)?.[1] ?? null;
     const permission = attrs.match(/android:permission="([^"]+)"/)?.[1] ?? null;
-    out.push({ kind: m[1], name, exported, permission });
+    out.push({ kind: m[1], name, exported, permission, hasIntentFilter });
   }
   return out;
 }
@@ -32,13 +48,32 @@ export function telemetryLeft(xml) {
   return TELEMETRY_COMPONENTS.filter((n) => names.has(n));
 }
 
-function findMerged(dir) {
+/** Exported components not on the allowlist. */
+export function unexpectedExported(xml) {
+  return components(xml).filter(
+    (c) => c.exported === 'true' && !EXPORTED_ALLOWLIST.some((a) => c.name === a.name || c.name.endsWith(a.name)),
+  );
+}
+
+/** Components with an intent filter and no android:exported attribute. */
+export function implicitlyExported(xml) {
+  return components(xml).filter((c) => c.hasIntentFilter && c.exported === null);
+}
+
+/** True when the application or manifest carries android:debuggable="true". */
+export function isDebuggable(xml) {
+  return /android:debuggable="true"/.test(xml);
+}
+
+/** The merged manifest of one build variant ('debug' or 'release'), found explicitly. */
+export function findMerged(dir, variant) {
+  if (variant !== 'debug' && variant !== 'release') throw new Error(`variant must be debug or release, got ${variant}`);
   const hits = [];
   const walk = (d) => {
     for (const e of readdirSync(d)) {
       const p = join(d, e);
       if (statSync(p).isDirectory()) walk(p);
-      else if (e === 'AndroidManifest.xml' && /merged_manifest/.test(p) && /debug|release/i.test(p)) hits.push(p);
+      else if (e === 'AndroidManifest.xml' && /merged_manifest/.test(p) && p.split(/[\\/]/).includes(variant)) hits.push(p);
     }
   };
   walk(dir);
@@ -47,11 +82,14 @@ function findMerged(dir) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const given = process.argv[2];
-  const paths = given ? [given] : findMerged('android/app/build/intermediates');
+  const variant = given === 'debug' || given === 'release' ? given : null;
+  const paths = given && !variant ? [given] : variant ? findMerged('android/app/build/intermediates', variant) : findMerged('android/app/build/intermediates', 'debug');
   if (paths.length === 0) {
-    console.error('check-merged-manifest: no merged AndroidManifest.xml found under android/app/build/intermediates');
+    console.error(`check-merged-manifest: no merged AndroidManifest.xml found under android/app/build/intermediates${variant ? ` for ${variant}` : ''}`);
     process.exit(1);
   }
+  // The strict checks apply to a release build; a debug build is expected to be debuggable.
+  const strict = variant === 'release' || (!variant && /release/i.test(given ?? ''));
   let failed = false;
   for (const p of paths) {
     const xml = readFileSync(p, 'utf8');
@@ -64,6 +102,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       for (const n of left) console.error(`  usage-statistics component still in the merged manifest: ${n}`);
     } else {
       console.log('  no usage-statistics component in the merged manifest');
+    }
+    if (strict) {
+      for (const c of unexpectedExported(xml)) {
+        failed = true;
+        console.error(`  exported ${c.kind} not on the allowlist: ${c.name}`);
+      }
+      for (const c of implicitlyExported(xml)) {
+        failed = true;
+        console.error(`  ${c.kind} ${c.name} has an intent filter and no android:exported attribute`);
+      }
+      if (isDebuggable(xml)) {
+        failed = true;
+        console.error('  android:debuggable="true" in a release manifest');
+      }
     }
   }
   process.exit(failed ? 1 : 0);

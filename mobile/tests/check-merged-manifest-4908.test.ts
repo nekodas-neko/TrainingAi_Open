@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { components, telemetryLeft, TELEMETRY_COMPONENTS } from '../scripts/check-merged-manifest.mjs';
+import { components, telemetryLeft, TELEMETRY_COMPONENTS, unexpectedExported, implicitlyExported, isDebuggable, findMerged } from '../scripts/check-merged-manifest.mjs';
 
 // #4908: the merged manifest check finds Google's usage-statistics components and lists exported ones.
 const manifest = (extra: string) => `<manifest><application>
@@ -24,4 +24,28 @@ test('exported components are listed with their permission', () => {
   const xml = manifest('<activity-alias android:name=".Alias" android:exported="true" android:permission="x.P"/>');
   const exported = (components(xml) as { name: string; exported: string | null; permission: string | null }[]).filter((c) => c.exported === 'true');
   assert.deepEqual(exported.map((c) => [c.name, c.permission]), [['.MainActivity', null], ['.Alias', 'x.P']]);
+});
+
+// #4932 item 2: the release build is held to an allowlist.
+test('exported components on the allowlist pass, any other is reported', () => {
+  const ok = manifest('<receiver android:name="androidx.profileinstall.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>');
+  assert.deepEqual(unexpectedExported(ok), []);
+  const bad = manifest('<service android:name="com.example.Open" android:exported="true"/>');
+  assert.deepEqual((unexpectedExported(bad) as { name: string }[]).map((c) => c.name), ['com.example.Open']);
+});
+
+test('a component with an intent filter and no exported attribute is reported', () => {
+  const xml = manifest('<receiver android:name="com.example.Rx"><intent-filter><action android:name="x"/></intent-filter></receiver>');
+  assert.deepEqual((implicitlyExported(xml) as { name: string }[]).map((c) => c.name), ['com.example.Rx']);
+  assert.deepEqual(implicitlyExported(manifest('<receiver android:name="com.example.Rx" android:exported="false"><intent-filter><action android:name="x"/></intent-filter></receiver>')), []);
+  assert.deepEqual(implicitlyExported(manifest('<receiver android:name="com.example.Plain"/>')), []);
+});
+
+test('android:debuggable="true" is detected', () => {
+  assert.equal(isDebuggable('<manifest><application android:debuggable="true"/></manifest>'), true);
+  assert.equal(isDebuggable('<manifest><application android:debuggable="false"/></manifest>'), false);
+});
+
+test('findMerged needs an explicit variant', () => {
+  assert.throws(() => findMerged('.', 'staging'), /variant/);
 });
