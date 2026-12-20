@@ -13,6 +13,7 @@ import { safeErrorText } from '@/lib/observability/scrub-params'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { FinishAgentActionInput } from '@/lib/data/postgres/slices/agent-actions'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * The agent key (issue 2381, part b). An agent runs an allow-listed, idempotent maintenance job on
@@ -115,7 +116,7 @@ const StatusQuery = z.object({
 }).strict()
 
 /** Poll a job that runs in the one-at-a-time slot. Owner-scoped: another account's job is not found. */
-export async function GET(req: Request) {
+async function getJob(req: Request) {
   const authed = authorizeAgentRequest(req)
   if (!authed.ok) return json({ error: authed.error }, authed.status)
 
@@ -133,6 +134,8 @@ export async function GET(req: Request) {
   if (!job) return json({ job: null }, 404)
   return json({ job: describeRedecodeJob(job) })
 }
+// The 403/503 from `adminErrorResponse` carry no header of their own.
+export const GET = withNoStore(getJob)
 
 /**
  * A run whose process ended before its job did stays `running` in the log. The job slot's own reaper

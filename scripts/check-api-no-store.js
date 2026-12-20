@@ -20,8 +20,10 @@
 // or a 400 that a shared or WebView cache may keep. So a route that exports GET must now ALSO send
 // `private, no-store` on every answer it returns: export `withNoStore(handler)` (or
 // `withFaultAnswers(...)`, which wraps it), or put the header on each answer, including `noStoreJson`.
-// Named limit: only the response constructors written inside the GET handler's own body are read,
-// not a helper it calls in the same file; the wrapper is the form that covers those too.
+// Named limit: only the response constructors written inside the GET handler's own body are read.
+// #4937: a call to a known helper that builds an answer without the header (`adminErrorResponse`,
+// `unauthorized`, `invalidUuidResponse`, `refusalResponse`) is read as an answer too, and fails
+// unless it sits inside `noStore(...)`; the wrapper is the form that covers any other helper.
 //
 // Exemptions are listed with their reason. Add one only for a response that genuinely should sit
 // in a shared or long-lived cache — not to quiet the check on a data route.
@@ -60,6 +62,10 @@ function walk(dir, out = []) {
 
 // A response constructor: the places an answer is born.
 const CTOR = /\b(?:NextResponse\.(?:json|redirect)|Response\.(?:json|redirect)|new\s+(?:Next)?Response)\s*\(/g;
+// Helpers that return a response with no Cache-Control of their own.
+const HELPERS = /\b(?:adminErrorResponse|unauthorized|invalidUuidResponse|refusalResponse)\s*\(/g;
+// The header as a key and a value, not the bare text: `fetch(u, { cache: 'no-store' })` is not it.
+const NO_STORE_HEADER = /['"]?cache-control['"]?\s*[:,]\s*['"`]private,\s*no-store['"`]|\bNO_STORE\b/i;
 const WRAPPED_GET = /export\s+const\s+GET\s*=\s*(?:withNoStore|withFaultAnswers)\s*\(/;
 const GET_FN = /export\s+async\s+function\s+GET\b/;
 const GET_EXPORT = /export\s+(?:async\s+function\s+GET\b|const\s+GET\b|\{[^}]*\bGET\b[^}]*\})/;
@@ -101,9 +107,19 @@ function unprotectedGetAnswers(raw) {
     const args = balanced(body, c.index + c[0].length - 1, ['(', ')']);
     const before = body.slice(Math.max(0, c.index - 40), c.index);
     if (/\bnoStore(?:Json|Empty)?\s*\(\s*$/.test(before)) continue;
-    if (/no-store/.test(args) || /\bNO_STORE\b/.test(args)) continue;
+    if (NO_STORE_HEADER.test(args)) continue;
     lines.push(src.slice(0, bodyAt + c.index).split('\n').length);
   }
+  HELPERS.lastIndex = 0;
+  while ((c = HELPERS.exec(body))) {
+    const before = body.slice(Math.max(0, c.index - 40), c.index);
+    if (/\bnoStore\s*\(\s*$/.test(before)) continue;
+    // `const badId = invalidUuidResponse(id); if (badId) return noStore(badId)` is covered.
+    const held = /\b(\w+)\s*=\s*$/.exec(before);
+    if (held && new RegExp(`\\bnoStore\\s*\\(\\s*${held[1]}\\s*\\)`).test(body)) continue;
+    lines.push(src.slice(0, bodyAt + c.index).split('\n').length);
+  }
+  lines.sort((a, b) => a - b);
   return lines;
 }
 
