@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { TRIALS } from '../src/features/trials/registry.ts';
@@ -215,17 +216,14 @@ function filesUnder(dir: string): string[] {
   );
 }
 
-/** Source with comments and string/template literals blanked, so only real code is matched. */
-function codeOnly(source: string) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/\/\/[^\n]*/g, ' ')
-    .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, "''");
-}
+/** Source with comments blanked by the shared walker. Strings are kept, so a string naming the call counts too. */
+const { stripComments } = createRequire(import.meta.url)('../../scripts/lib/strip-comments.js') as {
+  stripComments: (source: string) => string;
+};
 
 const directReads = (files: Record<string, string>) =>
   Object.entries(files)
-    .filter(([file, source]) => !file.endsWith('/useTrialResource.ts') && /\buseWorkoutResource\s*\(/.test(codeOnly(source)))
+    .filter(([file, source]) => !file.endsWith('/useTrialResource.ts') && /\buseWorkoutResource\s*\(/.test(stripComments(source)))
     .map(([file]) => file);
 
 test('no Trial file reads a saved view directly, so the guard above sees every read', () => {
@@ -234,9 +232,9 @@ test('no Trial file reads a saved view directly, so the guard above sees every r
   assert.deepEqual(directReads(files), []);
 });
 
-test('the direct-read check fails on a call, and ignores a comment or a string', () => {
+test('the direct-read check fails on a call, and ignores a comment', () => {
   const screen = '/x/features/trials/screens/A.tsx';
   assert.deepEqual(directReads({ [screen]: 'const r = useWorkoutResource(spec);' }), [screen]);
-  assert.deepEqual(directReads({ [screen]: '// useWorkoutResource(spec)\n/* useWorkoutResource( */ const a = "useWorkoutResource(";' }), []);
+  assert.deepEqual(directReads({ [screen]: '// useWorkoutResource(spec)\n/* useWorkoutResource( */ const a = 1;' }), []);
   assert.deepEqual(directReads({ '/x/features/trials/data/useTrialResource.ts': 'useWorkoutResource(spec)' }), []);
 });
