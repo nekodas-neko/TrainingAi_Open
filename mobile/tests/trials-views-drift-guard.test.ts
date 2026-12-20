@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { TRIALS } from '../src/features/trials/registry.ts';
@@ -12,6 +13,9 @@ import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
  *  - memory-only: the spec saves nothing (`cache` says no) or the screen reads it with `dropOnLeave`;
  *  - the app's own view: the same saved key a screen outside the Trials reads, which a Trial leaves as it found it;
  *  - a read whose key the Trial builds itself (a spec spread with its own query) is checked by path alone.
+ *
+ * What it does not follow: shared components outside `features/trials/`, and any saved read not made through
+ * `useTrialResource`. The last test below fails on a direct `useWorkoutResource(` call in a Trial file.
  */
 const root = join(import.meta.dirname, '..');
 const srcDir = join(root, 'src');
@@ -203,4 +207,34 @@ test('the guard fails when a view is left out of an entry', async () => {
   assert.ok(!(await appKeys()).has(keyOf(received.spec)), 'it is not the app’s own view');
   assert.ok(TRIAL_VIEWS['send-to-several']().some((view) => covers(view, received)));
   assert.ok(!([] as View[]).some((view) => covers(view, received)), 'with the entry empty, nothing covers the read');
+});
+
+/** Every .ts/.tsx file under a folder. */
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.name === '__check_fixture__' ? [] : entry.isDirectory() ? filesUnder(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : [],
+  );
+}
+
+/** Source with comments blanked by the shared walker. Strings are kept, so a string naming the call counts too. */
+const { stripComments } = createRequire(import.meta.url)('../../scripts/lib/strip-comments.js') as {
+  stripComments: (source: string) => string;
+};
+
+const directReads = (files: Record<string, string>) =>
+  Object.entries(files)
+    .filter(([file, source]) => !file.endsWith('/useTrialResource.ts') && /\buseWorkoutResource\s*\(/.test(stripComments(source)))
+    .map(([file]) => file);
+
+test('no Trial file reads a saved view directly, so the guard above sees every read', () => {
+  const files = Object.fromEntries(filesUnder(join(srcDir, 'features/trials')).map((file) => [file, readFileSync(file, 'utf8')]));
+  assert.ok(Object.keys(files).length > 50, 'the Trial files are found');
+  assert.deepEqual(directReads(files), []);
+});
+
+test('the direct-read check fails on a call, and ignores a comment', () => {
+  const screen = '/x/features/trials/screens/A.tsx';
+  assert.deepEqual(directReads({ [screen]: 'const r = useWorkoutResource(spec);' }), [screen]);
+  assert.deepEqual(directReads({ [screen]: '// useWorkoutResource(spec)\n/* useWorkoutResource( */ const a = 1;' }), []);
+  assert.deepEqual(directReads({ '/x/features/trials/data/useTrialResource.ts': 'useWorkoutResource(spec)' }), []);
 });
