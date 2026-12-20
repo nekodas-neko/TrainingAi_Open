@@ -23,7 +23,9 @@ export const TELEMETRY_COMPONENTS = [
 export const EXPORTED_ALLOWLIST = [
   { name: '.MainActivity', reason: 'The launcher activity and the deep-link target for the app scheme.' },
   { name: 'ViewPermissionUsageActivity', reason: 'Health Connect: the alias it opens to show why the app reads health data (guarded by START_VIEW_PERMISSION_USAGE).' },
-  { name: 'androidx.profileinstall.ProfileInstallReceiver', reason: 'AndroidX baseline-profile installer; guarded by the DUMP permission, so only adb or the system can call it.' },
+  { name: 'androidx.profileinstaller.ProfileInstallReceiver', reason: 'AndroidX baseline-profile installer; guarded by the DUMP permission, so only adb or the system can call it.' },
+  { name: 'androidx.health.platform.client.impl.sdkservice.HealthDataSdkService', reason: 'Health Connect client library: the service the Health Connect app binds to for permission and data callbacks.' },
+  { name: 'com.google.firebase.iid.FirebaseInstanceIdReceiver', reason: 'Firebase library receiver, guarded by the c2dm SEND permission, so only the system push service can call it.' },
 ];
 
 /** The opening tag of every activity, activity-alias, service, receiver and provider, with its name and exported flag. */

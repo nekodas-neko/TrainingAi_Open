@@ -33,7 +33,7 @@ test('exported components are listed with their permission', () => {
 
 // #4932 item 2: the release build is held to an allowlist.
 test('exported components on the allowlist pass, any other is reported', () => {
-  const ok = manifest('<receiver android:name="androidx.profileinstall.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>');
+  const ok = manifest('<receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>');
   assert.deepEqual(unexpectedExported(ok), []);
   const bad = manifest('<service android:name="com.example.Open" android:exported="true"/>');
   assert.deepEqual((unexpectedExported(bad) as { name: string }[]).map((c) => c.name), ['com.example.Open']);
