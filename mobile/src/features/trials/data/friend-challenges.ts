@@ -80,7 +80,7 @@ export const scoreboardSpec = (id: string) => ({
 });
 
 /** Every saved copy of the list and of every scoreboard: what turning the trial off or unfriending forgets. */
-export const challengeViews = () => [{ path: CHALLENGES_PATH, queryMatches: () => true }];
+export const challengeViews = () => [{ path: CHALLENGES_PATH, queryMatches: () => true, matchName: 'any' }];
 
 export const METRIC_LABEL: Record<ChallengeMetric, string> = { sessions: 'Workout sessions', volume: 'Lifting volume' };
 const METRIC_SENTENCE: Record<ChallengeMetric, string> = {

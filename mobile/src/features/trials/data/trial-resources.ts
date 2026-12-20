@@ -12,7 +12,14 @@ import { countedDaysView } from './shared-reads';
 import { reactionsSpec, unseenSpec } from './friend-reactions';
 import { challengeViews } from './friend-challenges';
 
-type View = Parameters<WorkoutResources['forgetViews']>[0][number];
+type ForgetView = Parameters<WorkoutResources['forgetViews']>[0][number];
+/**
+ * A saved view to forget. A view picked by a predicate (`queryMatches`) must carry a `matchName`, stable and
+ * unique among the predicates on its path: it is what tells two such views apart, since a function cannot be
+ * compared (#4932).
+ */
+export type View = Omit<ForgetView, 'queryMatches'> &
+  ({ queryMatches?: undefined; matchName?: undefined } | { queryMatches: (query: Record<string, string>) => boolean; matchName: string });
 
 /**
  * The saved views that belong to a trial alone: what turning it off removes from the phone. A view the
@@ -23,6 +30,8 @@ const yearRows = (): View[] => {
   const { path, query } = yearRowsSpec('1970-01-01');
   return [{ path, query }];
 };
+/** The 56 nights of sleep sessions, which several Trials read; one named view so they share it. */
+const sleep56View = (): View => ({ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56', matchName: 'days-56' });
 const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: behaviourDaysSpec.query });
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'movement-balance': () => [],
@@ -47,7 +56,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'sleep-regularity': () => [],
   // The trial now reads the nutrition store the phone holds; these are the saved copies an earlier version made, cleared when it is switched off.
   'protein-by-meal': () => [
-    { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true },
+    { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true, matchName: 'any' },
     { path: coreSpecs.mealTypes.path },
   ],
   // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
@@ -60,7 +69,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
   // phone's place in the list is a time the server gave, not a read, and stays.
-  'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }],
+  'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }],
   // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
   'friends-challenges': challengeViews,
   // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
@@ -82,7 +91,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'weekday-weekend': () => [
     ...yearRows(),
     countedDaysView(),
-    { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
+    sleep56View(),
   ],
   // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
   'supplement-adherence': () => [],
@@ -97,8 +106,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The records list is the app's own; the lifting sessions and the 91 days of HRV nights are held in memory only. The 56 counted days and the 56 nights are shared with Weekday versus weekend and the other trials that read them, so each goes with the last of them.
   // The sessions with their food totals are held in memory only; the 56 counted days are shared with Weekday versus weekend and the other trials that read them, so they go with the last of them.
   'meals-around-training': () => [countedDaysView()],
-  'before-records': () => [countedDaysView(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
-  'late-sessions': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'before-records': () => [countedDaysView(), sleep56View()],
+  'late-sessions': () => [sleep56View()],
   // The 90 days of runs are the saved view Race times reads under the same key: it goes with the last of the two.
   // The year of body rows is shared with the Tape trial and the other trials that read it.
   'recomp-lens': yearRows,
@@ -115,12 +124,12 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
     ...yearRows(),
     behaviourDaysView(),
     countedDaysView(),
-    { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
+    sleep56View(),
   ],
   'training-days': () => [
     ...yearRows(),
     countedDaysView(),
-    { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
+    sleep56View(),
     { path: raceRunsSpec.path, query: raceRunsSpec.query },
   ],
   // The 56 counted days are shared with Weekday versus weekend and the other trials that read them; the stored meal times and the
@@ -157,7 +166,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The lifting sessions are held in memory only; the 56 counted days and the 90 days of runs are shared with the Trials that read them, so each goes with the last of them. The typed targets are the person's and stay.
   'weekly-targets': () => [countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The lifting sessions are held in memory only; the 56 nights are shared with the night Trials, so they go with the last of them. The notes and tags are the person's and stay.
-  'day-notes': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'day-notes': () => [sleep56View()],
   // The lifting sessions are held in memory only, so there is no saved copy to forget.
   'session-length': () => [],
   // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.
@@ -185,7 +194,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-meals-protein': () => [],
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list, the new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the cursor and the seen feed events are kept on the phone, as a typed value is.
-  'since-you-looked': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }, ...challengeViews()],
+  'since-you-looked': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }, ...challengeViews()],
   // The challenge list and every saved scoreboard share one path, so one view takes them all; it goes with the last Trial that reads it.
   'team-week-catch-up': challengeViews,
   // The same challenge views as the catch-up line; they go with the last Trial that reads them.
@@ -215,7 +224,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
   'steps-sources': yearRows,
   // The year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
-  'resting-hr-readings': () => [...yearRows(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'resting-hr-readings': () => [...yearRows(), sleep56View()],
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
   'step-calendar': yearRows,
   // The sleep nights are the app's own view (Health and the other sleep Trials read them); there is nothing of this trial's own to forget.
@@ -230,13 +239,13 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The year of body rows is shared with the body Trials; the chapter names and dates are the person's and stay.
   'body-chapters': yearRows,
   // The 90 days of check-in answers, the year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
-  'tagged-mornings': () => [...yearRows(), behaviourDaysView(), { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'tagged-mornings': () => [...yearRows(), behaviourDaysView(), sleep56View()],
   // Reads a video the person picks and keeps nothing: the track is held in memory for the visit and dropped with it.
   'rep-check': () => [],
-  'sleep-strip': () => [{ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' }],
+  'sleep-strip': () => [sleep56View()],
 };
 
-const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
+export const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? view.matchName : null]);
 
 /**
  * Removes the trial's saved copies from the phone, whatever day each was taken on, except a view another
