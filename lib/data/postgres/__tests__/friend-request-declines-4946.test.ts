@@ -223,7 +223,7 @@ describe.skipIf(!canRun)('a declined friend request is remembered (#4946)', () =
       expect(await social.listFriendships(db, BEN)).toEqual([])
       for (const viewer of [ADA, BEN]) {
         as(viewer)
-        const body = await (await GET(new Request('http://localhost/api/friends'))).json() as { friendships: Array<{ status: string }> }
+        const body = await (await GET()).json() as { friendships: Array<{ status: string }> }
         expect(body.friendships.filter(f => f.status === 'pending')).toEqual([])
       }
       const pair = await db.execute(sql`SELECT ${social.activeFriendship(sql`${ADA}::uuid`, sql`${BEN}::uuid`)} AS ok`)
