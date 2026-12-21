@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -28,7 +29,7 @@ const querySchema = z.object({ days: z.coerce.number().int().min(7).max(56) }).s
  * logged and no counted estimate has null figures (a gap, not a zero), unless it is confirmed complete with
  * zero intake, which is a logged day at 0. The owner is the session's user, never a parameter.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -75,3 +76,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load those days' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

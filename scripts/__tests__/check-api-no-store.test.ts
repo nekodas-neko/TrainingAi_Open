@@ -1,7 +1,6 @@
 /**
- * #4932: a GET route must send `private, no-store` on every answer, the 401, 429 and 400 included.
- * One fixture route fails the rule, one passes, and the walker is pointed at a temp tree so the real
- * routes are not touched.
+ * #4939: a GET route is exported as `withNoStore(...)`, and that is the only shape that passes. The
+ * walker is pointed at a temp tree so the real routes are not touched.
  */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -10,8 +9,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { unprotectedGetAnswers } = require('../check-api-no-store.js') as {
-  unprotectedGetAnswers: (src: string) => number[] | null
+const { getExportIsWrapped } = require('../check-api-no-store.js') as {
+  getExportIsWrapped: (src: string) => boolean | null
 }
 
 const script = path.join(__dirname, '..', 'check-api-no-store.js')
@@ -35,93 +34,55 @@ const runOver = (routes: Record<string, string>): { code: number; out: string } 
   }
 }
 
-const FAILS = `
+const UNWRAPPED_FN = `
 export async function GET() {
-  const s = await auth()
-  if (!s) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'private, no-store' } })
 }`
-
-const PASSES_WRAPPED = `
+const WRAPPED = `
 async function getHandler() { return NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
 export const GET = withNoStore(getHandler)`
+const WRAPPED_INNER = `export const GET = withNoStore(withFaultAnswers('/api/x', handleGet))`
 
-const PASSES_EXPLICIT = `
-export async function GET() {
-  if (!(await auth())) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
-  return noStore(NextResponse.json({ ok: true }))
-}`
-
-describe('unprotectedGetAnswers', () => {
-  it('names the early return that has no header', () => {
-    expect(unprotectedGetAnswers(FAILS)).toEqual([4])
+describe('getExportIsWrapped', () => {
+  it('fails an `export async function GET`, even one that names the header itself', () => {
+    expect(getExportIsWrapped(UNWRAPPED_FN)).toBe(false)
   })
-  it('accepts a wrapped GET and one that sets the header on each answer', () => {
-    expect(unprotectedGetAnswers(PASSES_WRAPPED)).toEqual([])
-    expect(unprotectedGetAnswers(PASSES_EXPLICIT)).toEqual([])
+  it('passes a wrapped GET, with or without withFaultAnswers inside', () => {
+    expect(getExportIsWrapped(WRAPPED)).toBe(true)
+    expect(getExportIsWrapped(WRAPPED_INNER)).toBe(true)
   })
-  it('ignores a route with no GET, and a bare answer in POST', () => {
-    expect(unprotectedGetAnswers(`export async function POST() { return NextResponse.json({}) }`)).toBeNull()
-    expect(
-      unprotectedGetAnswers(`export async function GET() { return noStoreJson({}) }
-export async function POST() { return NextResponse.json({}) }`),
-    ).toEqual([])
+  it('fails every other way of exporting GET', () => {
+    for (const src of [
+      `export const GET = withFaultAnswers('/api/x', h)`,
+      `export const GET = handler`,
+      `export const GET = async () => noStoreJson({})`,
+      `const GET = withNoStore(h)\nexport { GET }`,
+      `export const { GET, POST } = handlers`,
+      `export { handler as GET } from './h'`,
+    ]) expect(getExportIsWrapped(src)).toBe(false)
   })
-  it('does not take a comment as the header', () => {
-    expect(
-      unprotectedGetAnswers(`export async function GET() {
-  // private, no-store
-  return NextResponse.json({ ok: true })
-}`),
-    ).toEqual([3])
+  it('ignores a route with no GET', () => {
+    expect(getExportIsWrapped(`export async function POST() { return NextResponse.json({}) }`)).toBeNull()
   })
-  it('fails a GET that returns a helper answer with no header (#4937)', () => {
-    for (const call of ['adminErrorResponse(e)', 'unauthorized()', 'invalidUuidResponse(id)', "refusalResponse(e, 'x')"]) {
-      expect(unprotectedGetAnswers(`export async function GET() {\n  return ${call}\n}`)).toEqual([2])
-    }
-  })
-  it('accepts a helper answer that is wrapped, or whose GET is', () => {
-    expect(unprotectedGetAnswers(`export async function GET() {\n  return noStore(adminErrorResponse(e))\n}`)).toEqual([])
-    expect(
-      unprotectedGetAnswers(`export async function GET() {
-  const bad = invalidUuidResponse(id)
-  if (bad) return noStore(bad)
-  return noStoreJson({})
-}`),
-    ).toEqual([])
-    expect(unprotectedGetAnswers(`async function h() { return adminErrorResponse(e) }\nexport const GET = withNoStore(h)`)).toEqual([])
-  })
-  it('does not take no-store text in an argument as the header (#4937)', () => {
-    expect(
-      unprotectedGetAnswers(`export async function GET() {
-  return NextResponse.json(await fetch(u, { cache: 'no-store' }).then(r => r.json()))
-}`),
-    ).toEqual([2])
-  })
-  it('fails closed on a GET shape it cannot read', () => {
-    expect(unprotectedGetAnswers(`const GET = async () => NextResponse.json({})\nexport { GET }`)).toEqual([-1])
+  it('does not take a comment for the wrapper', () => {
+    expect(getExportIsWrapped(`// export const GET = withNoStore(h)\nexport async function GET() {}`)).toBe(false)
   })
 })
 
 describe('the rule over a temp tree', () => {
-  it('fails a route whose 401 has no header', () => {
-    const r = runOver({ 'a/route.ts': FAILS })
+  it('fails an unwrapped GET and names the file', () => {
+    const r = runOver({ 'a/route.ts': UNWRAPPED_FN })
     expect(r.code).not.toBe(0)
     expect(r.out).toContain('a/route.ts')
   })
-  it('passes a tree of compliant routes', () => {
-    expect(runOver({ 'a/route.ts': PASSES_WRAPPED, 'b/route.ts': PASSES_EXPLICIT }).code).toBe(0)
+  it('passes a tree of wrapped routes', () => {
+    expect(runOver({ 'a/route.ts': WRAPPED, 'b/route.ts': WRAPPED_INNER }).code).toBe(0)
   })
-  it('fails a tree whose GET returns a helper answer', () => {
-    const r = runOver({ 'a/route.ts': `export async function GET() { return adminErrorResponse(e) }` })
-    expect(r.code).not.toBe(0)
-    expect(r.out).toContain('a/route.ts')
-  })
-  it('still fails max-age', () => {
+  it('still fails max-age on a wrapped GET', () => {
     const r = runOver({ 'a/route.ts': `export const GET = withNoStore(async () => new Response('x', { headers: { 'Cache-Control': 'public, max-age=60' } }))` })
     expect(r.code).not.toBe(0)
   })
   it('passes over the real tree', () => {
-    expect(execFileSync('node', [script], { encoding: 'utf8' })).toMatch(/0 with an answer lacking/)
+    expect(execFileSync('node', [script], { encoding: 'utf8' })).toMatch(/0 not exported as withNoStore/)
   })
 })

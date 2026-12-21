@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -25,7 +26,7 @@ const query = z.object({ sessionId: z.string().uuid() }).strict()
  * one that does not exist) answers like a session never trained, with nothing in it. Deleted logs and workouts
  * are left out in SQL; the window is the last 120 days and at most 5 workouts.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -49,3 +50,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your foods' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

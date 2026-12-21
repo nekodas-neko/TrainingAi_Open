@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withNoStore } from "@/lib/api/no-store";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
@@ -57,7 +58,7 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
  * Read-only, owner from the session. The window is local days counted back
  * from the user's today, so no instant and no `now − N×86400000` decides a boundary.
  */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   try {
     return await read(request);
   } catch (err) {
@@ -65,6 +66,8 @@ export async function GET(request: Request) {
     return fail("Could not read your days", 500);
   }
 }
+
+export const GET = withNoStore(handleGet);
 
 async function read(request: Request) {
   const session = await auth();

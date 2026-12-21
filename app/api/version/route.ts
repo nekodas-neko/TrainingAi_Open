@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { withNoStore } from "@/lib/api/no-store"
 import { CHANGELOG } from "@trainingai/shared/changelog"
 import { fetchNativeReleaseBuild, lookupLatestApkRelease } from "@/lib/github-release"
 import { readBuildSha } from "@/lib/build-sha"
@@ -14,7 +15,7 @@ import { MIN_SUPPORTED_NATIVE_BUILD } from "@trainingai/shared/native-min-build"
 //
 // null means "could not check" — never "up to date". The card keeps quiet on null rather than
 // asserting either way.
-export async function GET() {
+async function handleGet() {
   const version = CHANGELOG[0]?.version ?? "unknown"
   const [{ release, status }, releaseBuild] = await Promise.all([
     lookupLatestApkRelease(),
@@ -56,3 +57,5 @@ export async function GET() {
     { headers: { "Cache-Control": "public, max-age=300" } },
   )
 }
+
+export const GET = withNoStore(handleGet)

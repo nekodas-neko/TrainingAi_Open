@@ -1,5 +1,5 @@
 import { withFaultAnswers } from '@/lib/api/fault-answers'
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { getDb } from '@/lib/data/postgres/client'
@@ -197,4 +197,4 @@ async function handleGet(_req: Request) {
   return noStoreJson({ entries } satisfies LeaderboardResponse)
 }
 
-export const GET = withFaultAnswers('/api/friends/leaderboard', handleGet)
+export const GET = withNoStore(withFaultAnswers('/api/friends/leaderboard', handleGet))

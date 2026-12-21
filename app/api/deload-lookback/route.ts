@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, shiftDateStr, toAestDay, todayInTz, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
@@ -18,7 +19,7 @@ const LOOKBACK_DAYS = 400
  * A log with no real estimate (zero, from a deloaded exercise) is left out here, by `isEstimatedOneRm`.
  * The owner is the session's user, never a parameter.
  */
-export async function GET() {
+async function handleGet() {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -50,3 +51,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Could not load your sessions' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

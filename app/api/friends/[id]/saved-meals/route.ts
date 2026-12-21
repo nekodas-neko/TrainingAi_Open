@@ -1,5 +1,5 @@
 import { withFaultAnswers } from '@/lib/api/fault-answers'
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
@@ -57,4 +57,4 @@ async function handleGet(_req: Request, { params }: { params: Promise<{ id: stri
   }
 }
 
-export const GET = withFaultAnswers('/api/friends/[id]/saved-meals', handleGet)
+export const GET = withNoStore(withFaultAnswers('/api/friends/[id]/saved-meals', handleGet))

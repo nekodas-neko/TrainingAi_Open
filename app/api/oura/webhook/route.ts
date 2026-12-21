@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -50,7 +51,7 @@ function settings() {
 }
 
 /** The verification challenge Oura sends when a subscription is created. */
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   if (!rateLimit(`oura-webhook-verify:${clientIp(req)}`, 60, 60 * 1000)) return json({ error: 'Too many requests' }, 429)
   const config = settings()
   if (!config) return json({ error: 'Oura webhooks are not configured on this server.' }, 503)
@@ -60,6 +61,8 @@ export async function GET(req: NextRequest) {
   if (!isOurVerificationToken(config, query.data.verification_token)) return json({ error: 'Invalid verification token' }, 401)
   return json({ challenge: query.data.challenge })
 }
+
+export const GET = withNoStore(handleGet)
 
 /** One event: a document was created, updated or deleted for a connected Oura account. */
 export async function POST(req: NextRequest) {
