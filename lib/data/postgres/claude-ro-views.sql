@@ -676,6 +676,15 @@ SELECT
 FROM public.friend_reactions t
 WHERE t.from_user_id = current_setting('app.claude_ro_owner', true)::uuid OR t.to_user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
+CREATE VIEW claude_ro.friend_request_declines AS
+SELECT
+  t.id,
+  t.requester_id,
+  t.recipient_id,
+  t.declined_at
+FROM public.friend_request_declines t
+WHERE t.requester_id = current_setting('app.claude_ro_owner', true)::uuid OR t.recipient_id = current_setting('app.claude_ro_owner', true)::uuid;
+
 CREATE VIEW claude_ro.friendships AS
 SELECT
   t.id,

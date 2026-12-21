@@ -1124,6 +1124,16 @@ export const friendships = pgTable('friendships', {
   updatedAt:   timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [unique().on(t.requesterId, t.addresseeId)])
 
+// #4946. A declined friend request: `requesterId` asked, `recipientId` said no, at `declinedAt`. Only
+// `sendFriendRequest` reads it, to keep the same person from asking again inside the cool-off. The
+// friendship row itself is still deleted on a decline, so no read of `friendships` changes.
+export const friendRequestDeclines = pgTable('friend_request_declines', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  requesterId: uuid('requester_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  recipientId: uuid('recipient_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  declinedAt:  timestamp('declined_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [unique().on(t.requesterId, t.recipientId)])
+
 // #4680. A reaction on a friend's personal record or finished session. `eventId` names a
 // `personal_records` or `workout_sessions` row by `eventKind`, so it has no foreign key; the routes
 // read it only through the event owner's current events and an accepted friendship.
