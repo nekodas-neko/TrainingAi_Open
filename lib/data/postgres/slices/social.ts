@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { eq, and, or, desc, sql, count } from 'drizzle-orm'
+import { eq, and, or, desc, sql, type SQL } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
@@ -85,9 +85,20 @@ export function pairLockKey(a: string, b: string): string {
   return `friendship-pair:${a < b ? `${a}:${b}` : `${b}:${a}`}`
 }
 
-/** #4942: pending requests one person can hold at once. Past it a new request creates nothing and
- *  answers as any other (see the friend route), so the sender cannot tell and the recipient is not buried. */
-export const MAX_PENDING_FRIEND_REQUESTS = 20
+/**
+ * #4942. The one definition of "these two are friends right now": an accepted friendship, and both
+ * ends are active accounts. A deactivated account is no friend for any read built on this (feed,
+ * leaderboard, challenges, saved meals). `a` and `b` are the two user-id SQL expressions; the
+ * pair is order-free.
+ */
+export function activeFriendship(a: SQL, b: SQL): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM friendships f
+    JOIN users fa ON fa.id = f.requester_id AND fa.is_active
+    JOIN users fb ON fb.id = f.addressee_id AND fb.is_active
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = ${a} AND f.addressee_id = ${b}) OR (f.requester_id = ${b} AND f.addressee_id = ${a})))`
+}
 
 export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode: string): Promise<Friendship> {
   const upper = emailOrCode.toUpperCase()
@@ -123,11 +134,6 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
       if (!accepted) throw new UserFacingError('Friend request already exists', 409)
       return rowToFriendship(accepted, target)
     }
-    // #4942: one inbox, one cap. The recipient's lock makes the count and the insert one step.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`friend-inbox:${target.id}`}, 0))`)
-    const [{ waiting }] = await tx.select({ waiting: count() }).from(s.friendships)
-      .where(and(eq(s.friendships.addresseeId, target.id), eq(s.friendships.status, 'pending')))
-    if (waiting >= MAX_PENDING_FRIEND_REQUESTS) throw new UserFacingError('Friend request already exists', 409)
     const [f] = await tx.insert(s.friendships)
       .values({ requesterId, addresseeId: target.id, status: 'pending' })
       .onConflictDoNothing()
@@ -181,20 +187,15 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
 
 export async function getFriendIds(db: Db, userId: string): Promise<string[]> {
   // #4942: a deactivated friend is not a friend for any read built on this (feed, leaderboard,
-  // profile, lifts, reactions), the same `is_active` rule the trainer path applies.
-  const rows = await db.select({
-    requesterId: s.friendships.requesterId,
-    addresseeId: s.friendships.addresseeId,
-  }).from(s.friendships)
-    .innerJoin(s.users, and(eq(s.users.isActive, true), or(
-      and(eq(s.friendships.requesterId, userId), eq(s.users.id, s.friendships.addresseeId)),
-      and(eq(s.friendships.addresseeId, userId), eq(s.users.id, s.friendships.requesterId)),
-    )))
-    .where(and(
-      eq(s.friendships.status, 'accepted'),
-      or(eq(s.friendships.requesterId, userId), eq(s.friendships.addresseeId, userId)),
-    ))
-  return rows.map(r => r.requesterId === userId ? r.addresseeId : r.requesterId)
+  // profile, lifts, reactions): the same rule as `activeFriendship`.
+  const me = sql`${userId}::uuid`
+  const res = await db.execute(sql`
+    SELECT CASE WHEN f.requester_id = ${me} THEN f.addressee_id ELSE f.requester_id END AS friend_id
+    FROM friendships f
+    JOIN users fa ON fa.id = f.requester_id AND fa.is_active
+    JOIN users fb ON fb.id = f.addressee_id AND fb.is_active
+    WHERE f.status = 'accepted' AND (f.requester_id = ${me} OR f.addressee_id = ${me})`)
+  return (res.rows as Array<{ friend_id: string }>).map(r => r.friend_id)
 }
 
 /**
@@ -223,6 +224,9 @@ export async function listFriendSavedMeals(db: Db, friendshipId: string, viewerI
   if (!f) return null
   const friendId = f.requesterId === viewerId ? f.addresseeId : f.requesterId
   if (friendId === viewerId) return null
+  // A deactivated friend answers like a non-friend.
+  const active = await db.execute(sql`SELECT 1 AS ok WHERE ${activeFriendship(sql`${viewerId}::uuid`, sql`${friendId}::uuid`)}`)
+  if (active.rows.length === 0) return null
 
   const [u] = await db.select({ preferences: s.users.preferences })
     .from(s.users)

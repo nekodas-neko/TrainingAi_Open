@@ -13,9 +13,7 @@ const CY = '00000000-0000-4000-8000-0000000f4944'
 const DORMANT = '00000000-0000-4000-8000-0000000f4945'
 const TRAINER = '00000000-0000-4000-8000-0000000f4946'
 const TRAINEE = '00000000-0000-4000-8000-0000000f4947'
-// Fillers for the pending-request cap.
-const FILLERS = Array.from({ length: 21 }, (_, i) => `00000000-0000-4000-8000-0000000f49${String(i + 50).padStart(2, '0')}`)
-const ALL = [ADA, BEN, CY, DORMANT, TRAINER, TRAINEE, ...FILLERS]
+const ALL = [ADA, BEN, CY, DORMANT, TRAINER, TRAINEE]
 
 const { state } = vi.hoisted(() => ({ state: { user: null as string | null } }))
 vi.mock('@/auth', () => ({
@@ -165,25 +163,105 @@ describe.skipIf(!canRun)('friend and trainer authorisation (#4942)', () => {
     })
   })
 
-  // ── 4. no cap on pending friend requests per recipient ─────────────────────────────────────────
-  describe('pending friend requests per recipient', () => {
-    it('stop at the cap: the next one creates nothing and answers the same', async () => {
-      const { MAX_PENDING_FRIEND_REQUESTS } = await import('@/lib/data/postgres/slices/social')
-      const { POST } = await import('@/app/api/friends/route')
-      for (const filler of FILLERS.slice(0, MAX_PENDING_FRIEND_REQUESTS)) await befriend(filler, BEN, 'pending')
+  // ── 2b. one definition of an active friend, across challenges and saved meals ───────────────────
+  describe('a deactivated friend in challenges and saved meals', () => {
+    const challengeRoutes = async () => ({
+      root: await import('@/app/api/friends/challenges/route'),
+      accept: await import('@/app/api/friends/challenges/[id]/accept/route'),
+    })
+    const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
+    const setActive = (id: string, on: boolean) => pool.query(`UPDATE users SET is_active = $2 WHERE id = $1`, [id, on])
+    const newChallenge = async (creator: string, invitees: string[], mode: 'compete' | 'team' = 'compete') => {
+      const { root } = await challengeRoutes()
+      as(creator)
+      const res = await root.POST(post('http://localhost/x', { metric: 'sessions', mode, ...(mode === 'team' ? { target: 10 } : {}), inviteeIds: invitees }))
+      expect(res.status).toBe(201)
+      return (await res.json()).id as string
+    }
+    const listIds = async (viewer: string) => {
+      const { root } = await challengeRoutes()
+      as(viewer)
+      return ((await (await root.GET(new Request('http://localhost/api/friends/challenges'))).json()).challenges as Array<{ id: string }>).map(c => c.id)
+    }
+
+    it('cannot be invited, and drops an invite already sent', async () => {
+      const { root } = await challengeRoutes()
+      await befriend(ADA, BEN)
+      await setActive(BEN, false)
       as(ADA)
-      const res = await POST(post('http://localhost/x', { emailOrCode: 'TST-B942' }))
-      expect([res.status, await res.json()]).toEqual([202, ONE_ANSWER])
-      expect(await count(`SELECT count(*)::int AS n FROM friendships WHERE addressee_id = $1 AND status = 'pending'`, [BEN])).toBe(MAX_PENDING_FRIEND_REQUESTS)
-      expect(await count(`SELECT count(*)::int AS n FROM friendships WHERE requester_id = $1`, [ADA])).toBe(0)
+      const res = await root.POST(post('http://localhost/x', { metric: 'sessions', inviteeIds: [BEN] }))
+      expect(res.status).toBe(404)
+      await setActive(BEN, true)
+      const id = await newChallenge(ADA, [BEN])
+      expect(await listIds(BEN)).toContain(id)
+      await setActive(ADA, false)
+      expect(await listIds(BEN)).not.toContain(id)
+      await setActive(ADA, true)
+      expect(await listIds(BEN)).toContain(id)
     })
 
-    it('under the cap a request is still made', async () => {
-      const { POST } = await import('@/app/api/friends/route')
-      for (const filler of FILLERS.slice(0, 19)) await befriend(filler, BEN, 'pending')
-      as(ADA)
-      await POST(post('http://localhost/x', { emailOrCode: 'TST-B942' }))
-      expect(await count(`SELECT count(*)::int AS n FROM friendships WHERE requester_id = $1 AND addressee_id = $2`, [ADA, BEN])).toBe(1)
+    it('cannot accept a challenge from a creator who was deactivated', async () => {
+      const { accept } = await challengeRoutes()
+      await befriend(ADA, BEN)
+      const id = await newChallenge(ADA, [BEN])
+      await setActive(ADA, false)
+      as(BEN)
+      expect((await accept.POST(post('http://localhost/x', {}), ctx(id))).status).toBe(404)
+      await setActive(ADA, true)
+      expect((await accept.POST(post('http://localhost/x', {}), ctx(id))).status).toBeLessThan(300)
+    })
+
+    it('has no scoreboard row in a compete challenge', async () => {
+      const { root, accept } = await challengeRoutes()
+      await befriend(ADA, BEN)
+      const id = await newChallenge(ADA, [BEN])
+      as(BEN)
+      await accept.POST(post('http://localhost/x', {}), ctx(id))
+      const ids = async () => {
+        as(ADA)
+        const res = await root.GET(new Request(`http://localhost/api/friends/challenges?id=${id}`))
+        return ((await res.json()).rows as Array<{ userId: string }>).map(r => r.userId)
+      }
+      expect(await ids()).toContain(BEN)
+      await setActive(BEN, false)
+      expect(await ids()).not.toContain(BEN)
+      await setActive(BEN, true)
+      expect(await ids()).toContain(BEN)
+    })
+
+    it('leaves a deactivated member’s share out of the team total and head count', async () => {
+      const { root, accept } = await challengeRoutes()
+      await befriend(ADA, BEN)
+      const id = await newChallenge(ADA, [BEN], 'team')
+      as(BEN)
+      await accept.POST(post('http://localhost/x', {}), ctx(id))
+      await pool.query(`UPDATE friend_challenge_members SET accepted_at = now() - interval '3 days' WHERE challenge_id = $1`, [id])
+      const { rows: [w] } = await pool.query(
+        `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
+         VALUES ($1, 'Made-up session', now() - interval '1 hour', now()) RETURNING id`, [BEN])
+      await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, logged_at) VALUES ($1, 'Made-up lift', 100, now())`, [w.id])
+      const total = async () => {
+        as(ADA)
+        const body = await (await root.GET(new Request(`http://localhost/api/friends/challenges?id=${id}`))).json()
+        return [body.total, body.memberCount]
+      }
+      expect(await total()).toEqual([1, 2])
+      await setActive(BEN, false)
+      expect(await total()).toEqual([0, 1])
+      await setActive(BEN, true)
+      expect(await total()).toEqual([1, 2])
+    })
+
+    it('shows no saved meals, like a non-friend, and shows them again when reactivated', async () => {
+      const { listFriendSavedMeals } = await import('@/lib/data/postgres/slices/social')
+      await pool.query(`UPDATE users SET preferences = '{"shareMealLibrary": true}'::jsonb WHERE id = $1`, [BEN])
+      await befriend(ADA, BEN)
+      const { rows: [f] } = await pool.query(`SELECT id FROM friendships WHERE requester_id = $1 AND addressee_id = $2`, [ADA, BEN])
+      expect(await listFriendSavedMeals(db, f.id, ADA)).toEqual([])
+      await setActive(BEN, false)
+      expect(await listFriendSavedMeals(db, f.id, ADA)).toBeNull()
+      await setActive(BEN, true)
+      expect(await listFriendSavedMeals(db, f.id, ADA)).toEqual([])
     })
   })
 
