@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { NextResponse } from 'next/server'
 import { withNoStore } from '../no-store'
+import { withFaultAnswers } from '../fault-answers'
+
+vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 describe('withNoStore', () => {
   it('puts private, no-store on every answer the handler returns', async () => {
@@ -22,5 +25,15 @@ describe('withNoStore', () => {
   it('passes the handler its arguments', async () => {
     const res = await withNoStore(async (n: number) => NextResponse.json({ n }))(7)
     expect(await res.json()).toEqual({ n: 7 })
+  })
+  it('puts the header on the answer to a fault thrown inside a wrapped GET', async () => {
+    const GET = withNoStore(
+      withFaultAnswers('/api/example', async () => {
+        throw new Error('boom')
+      }),
+    )
+    const res = await GET()
+    expect(res.status).toBe(500)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
 })

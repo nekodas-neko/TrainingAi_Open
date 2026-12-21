@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -23,7 +24,7 @@ const query = z.object({ days: z.coerce.number().int().min(7).max(MAX_DAYS).defa
  * (`foodSources`). Deleted logs are left out in the query. Only totals per food leave the server (name, brand, grams,
  * share and a log count): never a log, a time, a meal or an id. The owner is the session's user; `days` is 7 to 30.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -54,3 +55,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your food sources' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

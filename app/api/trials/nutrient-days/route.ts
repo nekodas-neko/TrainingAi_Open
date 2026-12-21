@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -19,7 +20,7 @@ const query = z.object({ days: z.coerce.number().int().min(7).max(MAX_DAYS).defa
  * A nutrient no logged food had a value for is `null`, never 0. Live logs only. Only per-day and per-slot totals leave
  * the server: never a log, a time, a food or an id. The owner is the session's user; `days` is 7 to 30.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -47,3 +48,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your nutrients' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

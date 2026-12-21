@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -25,7 +26,7 @@ const SET_HR_LIMIT = 20_000
  * its sets' average heart rate where `set_hr_stats` has any. Grouping and the floor are the phone's. Read-only;
  * the owner is the session's user, never a parameter; `days` is capped at 400. `endedAt` is the completion time (#4804); `sessionId` and `pausedSec` (#4816) let a Trial match by program session id and take active time.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -83,3 +84,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your sessions' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -29,7 +30,7 @@ const query = z.object({ days: z.coerce.number().int().min(1).max(MAX_DAYS).defa
  * `/api/nutrition/counted-days`. Read-only; the owner is the session's user, never a parameter; `days` is capped
  * at 60 and at most the 62 latest sessions are answered.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -74,3 +75,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your sessions' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

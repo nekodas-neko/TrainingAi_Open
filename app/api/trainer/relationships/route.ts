@@ -1,4 +1,4 @@
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
@@ -20,7 +20,7 @@ const MAX_BODY_BYTES = 4 * 1024
 const SAME_ANSWER = FRIEND_REQUEST_ANSWER
 
 /** Both sides of the viewer's trainer relationships: who they train, and who trains them. */
-export async function GET() {
+async function handleGet() {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-relationships:${session.user.id}`, 60, 60 * 1000)) {
@@ -34,6 +34,8 @@ export async function GET() {
     return noStore(refusalResponse(e, 'Could not load trainer relationships'))
   }
 }
+
+export const GET = withNoStore(handleGet)
 
 /** Ask someone to be your trainee. They must accept before you can do anything for them. */
 export async function POST(req: Request) {

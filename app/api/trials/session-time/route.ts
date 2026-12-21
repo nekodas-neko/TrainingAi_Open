@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -24,7 +25,7 @@ const query = z.object({ sessions: z.coerce.number().int().min(1).max(MAX_SESSIO
  * Read-only; the owner is the session's user, never a parameter; the window is the last 365 days and `sessions` is
  * capped at 30.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -49,3 +50,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your sessions' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

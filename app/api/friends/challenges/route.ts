@@ -1,5 +1,5 @@
 import { withFaultAnswers } from '@/lib/api/fault-answers'
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
@@ -59,5 +59,5 @@ async function handlePost(req: Request) {
   }
 }
 
-export const GET = withFaultAnswers('/api/friends/challenges', handleGet)
+export const GET = withNoStore(withFaultAnswers('/api/friends/challenges', handleGet))
 export const POST = withFaultAnswers('/api/friends/challenges', handlePost)

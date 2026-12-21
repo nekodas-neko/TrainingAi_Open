@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -21,7 +22,7 @@ const QuerySchema = z.object({
  * phase and its logs are the caller's own (every read is scoped by `userId`); nothing from the request
  * but two flags is read.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
@@ -48,3 +49,5 @@ export async function GET(req: Request) {
   })
   return NextResponse.json({ programId: program.id, progress }, { headers: NO_STORE })
 }
+
+export const GET = withNoStore(handleGet)
