@@ -263,7 +263,10 @@ describe('PATCH/DELETE /api/friends/[id]', () => {
   // The caller's id comes from the SESSION, never the body — it is what stops one user accepting
   // or deleting a friendship that is not theirs.
   it('acts on the request as the session user, not as anyone the body names', async () => {
-    await patch({ action: 'accept', userId: STRANGER })
+    // #4942: the body is a strict schema, so a stray user id is refused outright, not ignored.
+    expect((await patch({ action: 'accept', userId: STRANGER })).status).toBe(400)
+    expect(acceptFriendRequest).not.toHaveBeenCalled()
+    await patch({ action: 'accept' })
     expect(acceptFriendRequest).toHaveBeenCalledWith(REQUEST_ID, ME)
 
     await patch({ action: 'decline' })

@@ -24,11 +24,12 @@ export function TrainerPeople({
   const [ending, setEnding] = useState<TrainerRelationshipRow | null>(null);
   const send = () => {
     if (!actions || !typed.trim()) return;
+    let answer: string | null = null;
     void action
       .run(async () => {
-        await withRefusalText('request', () => actions.request(typed));
+        answer = await withRefusalText('request', () => actions.request(typed));
         setTyped('');
-      }, 'Request sent. They need to accept before you can send them anything.');
+      }, () => answer ?? 'If that account exists, the request was sent or is already there');
   };
   const accept = (row: TrainerRelationshipRow) =>
     void action.run(() => withRefusalText('accept', () => actions!.respond('accept', row)), 'Accepted.');

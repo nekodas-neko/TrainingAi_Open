@@ -6,6 +6,10 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
+import { z } from 'zod'
+
+// #4942: the action is checked by schema, strictly, like the request body beside it.
+const patchBody = z.object({ action: z.enum(['accept', 'decline']) }).strict()
 
 // One action string.
 const MAX_BODY_BYTES = 4 * 1024
@@ -23,7 +27,9 @@ async function handlePatch(req: Request, { params }: { params: Promise<{ id: str
       ? noStoreJson({ error: 'Request too large' }, { status: 413 })
       : noStoreJson({ error: 'Invalid JSON body' }, { status: 400 })
   }
-  const { action } = (read.body ?? {}) as { action?: unknown }
+  const parsed = patchBody.safeParse(read.body)
+  if (!parsed.success) return noStoreJson({ error: 'Invalid action' }, { status: 400 })
+  const { action } = parsed.data
   const repo = await getRepositoryAsync()
   try {
     if (action === 'accept') {

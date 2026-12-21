@@ -107,25 +107,27 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
   // ── The handshake ──────────────────────────────────────────────────────────
 
   describe('the handshake: the trainer asks, the trainee accepts', () => {
-    it('a request by friend code is 201 pending, and tells the trainer nothing about the target', async () => {
+    it('a request by friend code is 202 with the one answer, and the list shows it pending and masked', async () => {
       as(TRAINER)
       const { rels } = await routes()
       const res = await rels.POST(post('http://localhost/x', { emailOrCode: 'tst-trne' }))
-      expect(res.status).toBe(201)
-      const { relationship } = await res.json()
+      expect(res.status).toBe(202)
+      expect(await res.json()).toEqual({ message: 'If that account exists, the request was sent or is already there' })
+      const { asTrainer } = await (await rels.GET()).json()
+      const relationship = asTrainer.find((r: { status: string }) => r.status === 'pending')
       rel.main = relationship.id
       expect(relationship.status).toBe('pending')
-      expect(relationship.otherUser).toEqual({ id: null, displayName: 'tst-trne', name: null, avatar: null })
+      expect(relationship.otherUser).toEqual({ id: null, displayName: null, name: null, avatar: null })
       const { rows } = await pool.query(`SELECT trainer_id, trainee_id, status FROM trainer_relationships WHERE id = $1`, [rel.main])
       expect(rows[0]).toEqual({ trainer_id: TRAINER, trainee_id: TRAINEE, status: 'pending' })
     })
 
-    it('refuses yourself, an unknown code, a duplicate, and a body with a stray key', async () => {
+    it('refuses yourself and a body with a stray key; an unknown code and a duplicate answer as any other (#4942)', async () => {
       as(TRAINER)
       const { rels } = await routes()
       expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNR' }))).status).toBe(400)
-      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-NOPE' }))).status).toBe(404)
-      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))).status).toBe(409)
+      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-NOPE' }))).status).toBe(202)
+      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))).status).toBe(202)
       expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE', trainerId: STRANGER }))).status).toBe(400)
       expect((await rels.POST(post('http://localhost/x', {}))).status).toBe(400)
       expect((await rels.POST(post('http://localhost/x', '{not json'))).status).toBe(400)
@@ -535,20 +537,20 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       expect(assignments.map((a: { programId: string }) => a.programId)).toContain(programId)
     })
 
-    it('asking again within 14 days of a revoke is refused like a duplicate; after that it starts over (#4654)', async () => {
+    it('asking again within 14 days of a revoke changes nothing and answers as any other; after that it starts over (#4654, #4942)', async () => {
       as(TRAINER)
       const { rels } = await routes()
       const early = await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))
-      expect(early.status).toBe(409)
-      expect((await early.json()).error).toBe('Trainer request already exists')
+      expect(early.status).toBe(202)
       expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [rel.main])).rows[0].status).toBe('revoked')
       // Just inside the window is still refused; just outside is allowed.
       await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '13 days' WHERE id = $1`, [rel.main])
-      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))).status).toBe(409)
+      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))).status).toBe(202)
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [rel.main])).rows[0].status).toBe('revoked')
       await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '15 days' WHERE id = $1`, [rel.main])
       const res = await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))
-      expect(res.status).toBe(201)
-      expect((await res.json()).relationship.status).toBe('pending')
+      expect(res.status).toBe(202)
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [rel.main])).rows[0].status).toBe('pending')
       expect((await assign(TRAINEE, program({ name: 'Too Early' }))).status).toBe(403)
       as(TRAINEE)
       expect((await act(rel.main, 'accept')).status).toBe(200)
@@ -569,10 +571,10 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       as(TRAINER)
       const { rels } = await routes()
       const made = await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-STRG' }))
-      expect(made.status).toBe(201)
-      const created = (await made.json()).relationship
+      expect(made.status).toBe(202)
+      const created = (await (await rels.GET()).json()).asTrainer.find((r: { status: string; id: string }) => r.status === 'pending' && r.id !== rel.main)
       expect(created.traineeId).toBeNull()
-      expect(created.otherUser).toEqual({ id: null, displayName: 'TST-STRG', name: null, avatar: null })
+      expect(created.otherUser).toEqual({ id: null, displayName: null, name: null, avatar: null })
 
       const res = await act(created.id, 'revoke')
       expect(res.status).toBe(200)

@@ -142,7 +142,7 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
 
   // ── The handshake, the part not covered elsewhere ──────────────────────────
 
-  it('every error answer is private, no-store too: 400, 401, 403, 404, 409, 413 and 429', async () => {
+  it('every error answer is private, no-store too: 400, 401, 403, 404, 413 and 429', async () => {
     const { rels, progs, mine, relId } = await routes()
     const params = { params: Promise.resolve({ traineeId: TRAINEE }) }
     const relParams = (rid: string) => ({ params: Promise.resolve({ id: rid }) })
@@ -170,7 +170,7 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     await check('relId PATCH 404', 404, () => act(pendingId, 'revoke'))
     // Another account for the ask: the rate-limit test below counts STRANGER's asks.
     as(DORMANT)
-    await check('rels POST 404 (no such user)', 404, () => ask('NOBODY-HERE'))
+    await check('rels POST 202 (no such user, the one answer)', 202, () => ask('NOBODY-HERE'))
 
     as(TRAINER)
     await check('progs POST 400 (bad id)', 400, () => progs.POST(new Request('http://localhost/x', body(block())), { params: Promise.resolve({ traineeId: 'nope' }) }))
@@ -181,10 +181,9 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     await check('rels POST 400 (bad JSON)', 400, () => rels.POST(new Request('http://localhost/x', raw('{not json'))))
     await check('relId PATCH 400 (bad id)', 400, () => relId.PATCH(new Request('http://localhost/x', body({ action: 'revoke' })), relParams('nope')))
     await check('relId PATCH 400 (bad body)', 400, () => act(accepted, 'explode'))
-    await check('rels POST 409 (already asked)', 409, async () => {
-      // TRAINER already trains TRAINEE (accepted), so asking again is a duplicate.
-      return ask('GRD-TRNE')
-    })
+    // #4942: asking again of someone already trained is no longer a 409: it is the one 202 answer.
+    await check('rels POST 202 (already asked)', 202, () => ask('GRD-TRNE'))
+
     await check('progs POST 413', 413, () => progs.POST(new Request('http://localhost/x', raw(JSON.stringify(block('x'.repeat(300 * 1024))))), params))
     await check('rels POST 413', 413, () => rels.POST(new Request('http://localhost/x', raw(JSON.stringify({ emailOrCode: 'x'.repeat(300 * 1024) })))))
     await check('relId PATCH 413', 413, () => relId.PATCH(new Request('http://localhost/x', raw(JSON.stringify({ action: 'x'.repeat(300 * 1024) }))), relParams(accepted)))
@@ -197,7 +196,8 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     expect(last!.headers.get('Cache-Control')).toBe('private, no-store')
     seen.set(429, ['rels POST 429'])
 
-    expect([...seen.keys()].sort()).toEqual([400, 401, 403, 404, 409, 413, 429])
+    // 409 left this list with #4942: a duplicate request is the one 202 answer now.
+    expect([...seen.keys()].sort()).toEqual([202, 400, 401, 403, 404, 413, 429])
   })
 
   describe('declining and revoking', () => {
@@ -214,12 +214,12 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       expect(await dump()).toEqual(before)
 
       // Inside the 14-day cool-down the same pair is refused like a duplicate (#4654).
-      expect((await ask('GRD-TRNE')).status).toBe(409)
+      expect((await ask('GRD-TRNE')).status).toBe(202)
       expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('revoked')
       await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '15 days' WHERE id = $1`, [pendingId])
 
       // Asking again after it starts over at pending: still nothing until the trainee accepts.
-      expect((await ask('GRD-TRNE')).status).toBe(201)
+      expect((await ask('GRD-TRNE')).status).toBe(202)
       expect((await assign(TRAINEE, block())).status).toBe(403)
       expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('pending')
     })
@@ -509,7 +509,7 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       for (let i = 0; i < 12; i++) {
         statuses.push((await rels.POST(new Request('http://localhost/x', body({ emailOrCode: `NOPE-${i}` })))).status)
       }
-      expect(statuses.slice(0, 10).every(s => s === 404)).toBe(true)
+      expect(statuses.slice(0, 10).every(s => s === 202)).toBe(true)
       expect(statuses.slice(10)).toEqual([429, 429])
     })
   })

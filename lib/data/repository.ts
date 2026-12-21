@@ -1343,7 +1343,7 @@ export interface WorkoutRepository {
   updateTrophyPins(userId: string, pins: string[] | null): Promise<boolean>
 
   // ── Trainer role (#2300) ───────────────────────────────────────────────────
-  requestTrainee(trainerId: string, emailOrCode: string): Promise<TrainerRelationship>
+  requestTrainee(trainerId: string, emailOrCode: string): Promise<void>
   acceptTrainer(relationshipId: string, traineeId: string): Promise<TrainerRelationship>
   revokeTrainerRelationship(relationshipId: string, userId: string): Promise<TrainerRelationship>
   listTrainerRelationships(userId: string): Promise<TrainerRelationships>

@@ -3,8 +3,6 @@ import { NotFoundError } from '@trainingai/shared/errors'
 import { profileDisplayName } from '@trainingai/shared/greeting'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
 import type { getDb } from '../client'
-import { loadFriendFeed } from './friend-feed'
-import { getFriendIds } from './social'
 
 type Db = ReturnType<typeof getDb>
 
@@ -57,6 +55,13 @@ const visibleReaction = sql`
     WHERE f.status = 'accepted'
       AND ((f.requester_id = r.from_user_id AND f.addressee_id = r.to_user_id)
         OR (f.requester_id = r.to_user_id AND f.addressee_id = r.from_user_id))
+      -- #4942: only a reaction made during the CURRENT friendship. updated_at is when it was
+      -- accepted, so a cheer from an earlier friendship does not come back when the two friend again.
+      AND r.created_at >= f.updated_at
+  )
+  -- #4942: and neither end deactivated, as getFriendIds.
+  AND NOT EXISTS (
+    SELECT 1 FROM users x WHERE x.id IN (r.from_user_id, r.to_user_id) AND x.is_active = false
   )
   AND (
     (r.event_kind = 'pr' AND EXISTS (
@@ -74,15 +79,13 @@ type Row = Record<string, unknown>
  * time, so the owner's unseen count does not rise a second time for a cheer they were already told about (#4685).
  */
 export async function addFriendReaction(db: Db, viewerId: string, body: AddReactionBody): Promise<{ created: boolean; reaction: { id: string; eventKind: ReactionEventKind; eventId: string; kind: ReactionKind; createdAt: string } }> {
-  const friendIds = await getFriendIds(db, viewerId)
-  const { events } = await loadFriendFeed(db, friendIds)
-  const event = events.find(e => e.eventKind === body.eventKind && e.eventId === body.eventId)
-  if (!event || event.userId === viewerId) throw noSuchEvent()
+  const ownerId = await visibleEventOwner(db, viewerId, body)
+  if (!ownerId) throw noSuchEvent()
 
   // The write re-checks both facts. No row back means one of them stopped being true.
   let inserted: Row[]
   try {
-    inserted = await insertReaction(db, viewerId, event.userId, body)
+    inserted = await insertReaction(db, viewerId, ownerId, body)
   } catch (e) {
     // An account deleted between the check and the write breaks a foreign key. To the caller that is
     // the same "no such event" as every other refusal, and not a fault worth an error report (#4685).
@@ -109,6 +112,48 @@ export async function addFriendReaction(db: Db, viewerId: string, body: AddReact
   throw noSuchEvent()
 }
 
+/** The feed's own window (`friend-feed.ts`): the newest this many of each kind are read, and this many events kept. */
+const FEED_READ_PER_KIND = 50
+const FEED_KEEP = 50
+
+/**
+ * #4942. The owner of one event, if the viewer may react to it: an event the friends feed would show
+ * them (an accepted, active friend's personal record or finished session inside the feed's window).
+ * One statement that never reads an avatar or a name, in place of loading the whole feed on every tap.
+ * Null for a stranger, a removed or deactivated friend, the viewer's own event, an unknown id, an
+ * unfinished or deleted session and an event past the window: the caller cannot tell which. The insert
+ * re-checks the friendship and the event in its own statement.
+ */
+async function visibleEventOwner(db: Db, viewerId: string, body: AddReactionBody): Promise<string | null> {
+  const res = await db.execute(sql`
+    WITH friends AS (
+      SELECT CASE WHEN f.requester_id = ${viewerId}::uuid THEN f.addressee_id ELSE f.requester_id END AS id
+      FROM friendships f
+      WHERE f.status = 'accepted' AND (f.requester_id = ${viewerId}::uuid OR f.addressee_id = ${viewerId}::uuid)
+    ), active_friends AS (
+      SELECT u.id FROM users u JOIN friends ON friends.id = u.id
+      WHERE u.is_active AND (SELECT is_active FROM users WHERE id = ${viewerId}::uuid)
+    ), prs AS (
+      SELECT p.id, p.user_id, p.achieved_at AS occurred_at FROM personal_records p
+      WHERE p.user_id IN (SELECT id FROM active_friends)
+      ORDER BY p.achieved_at DESC LIMIT ${FEED_READ_PER_KIND}
+    ), sessions AS (
+      SELECT w.id, w.user_id, w.completed_at FROM workout_sessions w
+      WHERE w.user_id IN (SELECT id FROM active_friends) AND w.deleted_at IS NULL
+      ORDER BY w.started_at DESC LIMIT ${FEED_READ_PER_KIND}
+    ), kept AS (
+      SELECT 'pr'::text AS kind, id, user_id, occurred_at FROM prs
+      UNION ALL
+      SELECT 'session'::text, id, user_id, completed_at FROM sessions WHERE completed_at IS NOT NULL
+      ORDER BY occurred_at DESC LIMIT ${FEED_KEEP}
+    )
+    SELECT user_id FROM kept
+    WHERE kind = ${body.eventKind}::text AND id = ${body.eventId}::uuid AND user_id <> ${viewerId}::uuid
+    LIMIT 1
+  `)
+  return ((res.rows as Row[])[0]?.user_id as string | undefined) ?? null
+}
+
 async function readOwnReaction(db: Db, viewerId: string, body: AddReactionBody): Promise<Row | null> {
   const rows = (await db.execute(sql`
     SELECT r.id, r.event_kind, r.event_id, r.reaction_kind, r.created_at
@@ -133,6 +178,12 @@ function foreignKeyViolation(err: unknown): { constraint: string | null } | null
 }
 
 async function insertReaction(db: Db, viewerId: string, ownerId: string, body: AddReactionBody): Promise<Row[]> {
+  const acceptedAt = sql`
+    SELECT f.updated_at FROM friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = ${viewerId}::uuid AND f.addressee_id = ${ownerId}::uuid)
+        OR (f.requester_id = ${ownerId}::uuid AND f.addressee_id = ${viewerId}::uuid))
+    LIMIT 1`
   return (await db.execute(sql`
     INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
     SELECT ${body.eventKind}::text, ${body.eventId}::uuid, ${viewerId}::uuid, ${ownerId}::uuid, ${body.kind}::text
@@ -150,8 +201,12 @@ async function insertReaction(db: Db, viewerId: string, ownerId: string, body: A
           AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL))
     )
     ON CONFLICT (event_kind, event_id, from_user_id, reaction_kind)
-    DO UPDATE SET deleted_at = NULL
-      WHERE friend_reactions.deleted_at IS NOT NULL
+    DO UPDATE SET deleted_at = NULL,
+      -- #4942: a cheer from an EARLIER friendship, taken back or still standing, is given afresh in a new
+      -- one: made now, so it shows. In the same friendship a revived cheer keeps its time (#4685).
+      -- updated_at is when the friendship was accepted.
+      created_at = CASE WHEN friend_reactions.created_at < (${acceptedAt}) THEN now() ELSE friend_reactions.created_at END
+      WHERE friend_reactions.deleted_at IS NOT NULL OR friend_reactions.created_at < (${acceptedAt})
     RETURNING id, event_kind, event_id, reaction_kind, created_at
   `)).rows as Row[]
 }

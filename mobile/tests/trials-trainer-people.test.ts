@@ -63,7 +63,7 @@ function fixture(userId = me, start: { asTrainer: TrainerRelationshipRow[]; asTr
       state.asTrainer = [...state.asTrainer, created];
       if (state.failAfter) throw state.failAfter;
       if (state.wrongAnswer) return { relationship: { ...created, trainerId: third } };
-      return { relationship: created };
+      return { message: 'If that account exists, the request was sent or is already there' };
     },
     patch: async (path, body) => {
       state.requests.push({ method: 'PATCH', path, body });
@@ -95,6 +95,12 @@ test('asking sends the trimmed email or code and shows the pending request', asy
   assert.equal(peopleGroups(saved, me).sent.length, 1);
 });
 
+test('the answer to a request is the one sentence the friend screen shows, whoever was asked (#4942)', async () => {
+  const f = fixture();
+  await f.resources.load(relationshipsSpec);
+  assert.equal(await f.actions.request('friend01'), 'If that account exists, the request was sent or is already there');
+});
+
 test('a blank request is refused on the phone and nothing is sent', async () => {
   const f = fixture();
   await assert.rejects(f.actions.request('   '), TrainerRefusal);
@@ -103,8 +109,6 @@ test('a blank request is refused on the phone and nothing is sent', async () => 
 
 test('every refusal of a request has its own plain words, and changes nothing', async () => {
   const cases: [unknown, RegExp][] = [
-    [refused(404, 'User not found'), /No one has that email or friend code.*Nothing was sent/],
-    [refused(409, 'Trainer request already exists'), /already have a request with this person/],
     [refused(400, 'You cannot train yourself'), /can’t ask yourself/],
     [refused(400, 'Invalid body'), /doesn’t look like an email or a friend code/],
     [refused(429, 'Too many requests. Please try again later.'), /Too many tries.*Nothing was changed/],
@@ -177,7 +181,7 @@ test('a gateway timeout is not called a refusal', async () => {
   assert.match((err as Error).message, /Couldn’t confirm that went through/);
 });
 
-test('an answer naming another account, after the request was sent, is not called "nothing changed"', async () => {
+test('an answer in the old shape, after the request was sent, is not called "nothing changed"', async () => {
   const f = fixture(me, { asTrainer: [], asTrainee: [] });
   await f.resources.load(relationshipsSpec);
   f.state.wrongAnswer = true;

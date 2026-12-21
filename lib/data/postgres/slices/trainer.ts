@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { eq, and, or, ne, inArray, asc, desc, sql, isNull, lte, count } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
@@ -12,6 +13,7 @@ import type {
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { progressionStyleIdsOwned, saveProgram } from './programs'
+import { pairLockKey } from './social'
 
 type Db = ReturnType<typeof getDb>
 
@@ -71,37 +73,55 @@ export const REQUEST_COOLDOWN_DAYS = 14
 /** #4654: assigned programs a trainer may have live on one trainee at once. */
 export const MAX_LIVE_ASSIGNED_PROGRAMS = 10
 
-export async function requestTrainee(db: Db, trainerId: string, emailOrCode: string): Promise<TrainerRelationship> {
-  const [target] = await db.select().from(s.users)
+/**
+ * Ask someone to be your trainee. #4942: the answer says nothing about the other account. A request
+ * to a real account, to no account, to an inactive (never-invited) account and to a pair that already
+ * has one all end the same way for the caller: a refusal the route turns into one 202 body. The
+ * caller learns the result from their own relationships list. Asking yourself keeps its own 400.
+ *
+ * The target lookup and the pair reads run on every path: a made-up address takes the same lock
+ * (the friend path's `pairLockKey`) and reads the same pair against a throwaway id, so the time taken
+ * does not separate it from a real account. It is refused only after the reads.
+ */
+export async function requestTrainee(db: Db, trainerId: string, emailOrCode: string): Promise<void> {
+  const [found] = await db.select().from(s.users)
     // Stored emails are normalised (LA-61), so the typed one must be too, or a capital letter misses.
     .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, emailOrCode.toUpperCase())))
     .limit(1)
-  if (!target) throw new NotFoundError('User')
-  if (target.id === trainerId) throw new UserFacingError('You cannot train yourself', 400)
+  if (found && found.id === trainerId) throw new UserFacingError('You cannot train yourself', 400)
+  // An account that was never invited has `is_active = false`: it is no account to ask.
+  const target = found?.isActive ? found : undefined
 
-  const typed = emailOrCode.trim()
-  const [created] = await db.insert(s.trainerRelationships)
-    .values({ trainerId, traineeId: target.id, status: 'pending' })
-    .onConflictDoNothing()
-    .returning()
-  if (created) return view(created, target, trainerId, typed)
-
-  // The pair exists. A REVOKED one is asked again from the top, with the trainee's consent needed
-  // afresh; a pending or accepted one is a duplicate. #4654: not within REQUEST_COOLDOWN_DAYS of the
-  // revoke (`updated_at` is when it was revoked), so a trainee who said no is not asked again at
-  // once. The refusal is the same 409 a duplicate gets, so it does not say the pair was ever revoked.
-  const coolOffEnds = new Date(Date.now() - REQUEST_COOLDOWN_DAYS * 86_400_000)
-  const [revived] = await db.update(s.trainerRelationships)
-    .set({ status: 'pending', updatedAt: new Date() })
-    .where(and(
-      eq(s.trainerRelationships.trainerId, trainerId),
-      eq(s.trainerRelationships.traineeId, target.id),
-      eq(s.trainerRelationships.status, 'revoked'),
-      lte(s.trainerRelationships.updatedAt, coolOffEnds),
-    ))
-    .returning()
-  if (!revived) throw new UserFacingError('Trainer request already exists', 409)
-  return view(revived, target, trainerId, typed)
+  const targetId = target?.id ?? randomUUID()
+  await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(trainerId, targetId)}, 0))`)
+    const [existing] = await tx.select().from(s.trainerRelationships)
+      .where(and(eq(s.trainerRelationships.trainerId, trainerId), eq(s.trainerRelationships.traineeId, targetId)))
+      .limit(1)
+    if (!target) throw new NotFoundError('User')
+    if (!existing) {
+      const [created] = await tx.insert(s.trainerRelationships)
+        .values({ trainerId, traineeId: target.id, status: 'pending' })
+        .onConflictDoNothing()
+        .returning()
+      if (created) return
+    }
+    // The pair exists. A REVOKED one is asked again from the top, with the trainee's consent needed
+    // afresh; a pending or accepted one is a duplicate. #4654: not within REQUEST_COOLDOWN_DAYS of the
+    // revoke (`updated_at` is when it was revoked), so a trainee who said no is not asked again at
+    // once. The refusal is the same 409 a duplicate gets, so it does not say the pair was ever revoked.
+    const coolOffEnds = new Date(Date.now() - REQUEST_COOLDOWN_DAYS * 86_400_000)
+    const [revived] = await tx.update(s.trainerRelationships)
+      .set({ status: 'pending', updatedAt: new Date() })
+      .where(and(
+        eq(s.trainerRelationships.trainerId, trainerId),
+        eq(s.trainerRelationships.traineeId, target.id),
+        eq(s.trainerRelationships.status, 'revoked'),
+        lte(s.trainerRelationships.updatedAt, coolOffEnds),
+      ))
+      .returning()
+    if (!revived) throw new UserFacingError('Trainer request already exists', 409)
+  })
 }
 
 /** Only the TRAINEE can accept: the update is scoped `trainee_id = userId`, so the trainer
@@ -384,12 +404,13 @@ export async function listProgramsAssignedBy(db: Db, trainerId: string, traineeI
 }
 
 /** The trainee's side: programs they were given, and by whom. Kept after a revocation: the
- *  program is theirs either way, and where it came from is still true. */
+ *  program is theirs either way. The trainer's profile is not (#4942): it shows only while active. */
 export async function listProgramsAssignedTo(db: Db, traineeId: string): Promise<ReceivedProgramAssignment[]> {
   const rows = await db.select({
     assignmentId: s.trainerProgramAssignments.id,
     assignedAt: s.trainerProgramAssignments.createdAt,
     programId: s.programs.id, name: s.programs.name, isActive: s.programs.isActive,
+    relationshipStatus: s.trainerRelationships.status,
     trainer: s.users,
   }).from(s.trainerProgramAssignments)
     .innerJoin(s.trainerRelationships, eq(s.trainerRelationships.id, s.trainerProgramAssignments.relationshipId))
@@ -399,6 +420,10 @@ export async function listProgramsAssignedTo(db: Db, traineeId: string): Promise
     .orderBy(desc(s.trainerProgramAssignments.createdAt))
   return rows.map(r => ({
     assignmentId: r.assignmentId, programId: r.programId, name: r.name, isActive: r.isActive,
-    assignedAt: r.assignedAt.toISOString(), trainer: counterparty(r.trainer),
+    assignedAt: r.assignedAt.toISOString(),
+    // #4942: the trainer's name and avatar are shown only while the relationship is active. After a
+    // revoke the program stays and so does the fact it was assigned, but the person is as any
+    // non-friend would see them: no id, no name, no picture.
+    trainer: counterparty(r.relationshipStatus === 'accepted' ? r.trainer : null),
   }))
 }

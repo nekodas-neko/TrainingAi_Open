@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { eq, and, or, desc, sql } from 'drizzle-orm'
+import { eq, and, or, desc, sql, count } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
@@ -62,10 +62,12 @@ export async function listFriendships(db: Db, userId: string): Promise<Friendshi
   const rows = await db
     .select({ f: s.friendships, u: s.users })
     .from(s.friendships)
-    .innerJoin(s.users, or(
+    // #4942: the other account must be active, as on the trainer path. A deactivated account drops
+    // off its friends' lists with everything else built on `getFriendIds`.
+    .innerJoin(s.users, and(eq(s.users.isActive, true), or(
       and(eq(s.friendships.requesterId, userId), eq(s.users.id, s.friendships.addresseeId)),
       and(eq(s.friendships.addresseeId, userId), eq(s.users.id, s.friendships.requesterId)),
-    ))
+    )))
     .where(or(eq(s.friendships.requesterId, userId), eq(s.friendships.addresseeId, userId)))
   return rows.map(({ f, u }) => maskedForRequester(rowToFriendship(f, u), userId))
 }
@@ -83,13 +85,20 @@ export function pairLockKey(a: string, b: string): string {
   return `friendship-pair:${a < b ? `${a}:${b}` : `${b}:${a}`}`
 }
 
+/** #4942: pending requests one person can hold at once. Past it a new request creates nothing and
+ *  answers as any other (see the friend route), so the sender cannot tell and the recipient is not buried. */
+export const MAX_PENDING_FRIEND_REQUESTS = 20
+
 export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode: string): Promise<Friendship> {
   const upper = emailOrCode.toUpperCase()
-  const [target] = await db.select().from(s.users)
+  const [found] = await db.select().from(s.users)
     // LA-61: stored emails are normalised, so the typed one must be too, or a capital letter misses.
     .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, upper)))
     .limit(1)
-  if (target && target.id === requesterId) throw new UserFacingError('Cannot add yourself')
+  if (found && found.id === requesterId) throw new UserFacingError('Cannot add yourself')
+  // #4942: an account that was never invited (`is_active = false`) is no account to ask. It takes the
+  // made-up address's path below, so the answer and the steps are the same as for one that does not exist.
+  const target = found?.isActive ? found : undefined
   // #4702. One friendship per pair, whichever way it points. The table's unique key covers one
   // direction only, so A→B and B→A could both exist, and removing one left the other. The pair lock
   // serialises two people asking each other at the same moment.
@@ -114,6 +123,11 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
       if (!accepted) throw new UserFacingError('Friend request already exists', 409)
       return rowToFriendship(accepted, target)
     }
+    // #4942: one inbox, one cap. The recipient's lock makes the count and the insert one step.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`friend-inbox:${target.id}`}, 0))`)
+    const [{ waiting }] = await tx.select({ waiting: count() }).from(s.friendships)
+      .where(and(eq(s.friendships.addresseeId, target.id), eq(s.friendships.status, 'pending')))
+    if (waiting >= MAX_PENDING_FRIEND_REQUESTS) throw new UserFacingError('Friend request already exists', 409)
     const [f] = await tx.insert(s.friendships)
       .values({ requesterId, addresseeId: target.id, status: 'pending' })
       .onConflictDoNothing()
@@ -166,10 +180,16 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
 }
 
 export async function getFriendIds(db: Db, userId: string): Promise<string[]> {
+  // #4942: a deactivated friend is not a friend for any read built on this (feed, leaderboard,
+  // profile, lifts, reactions), the same `is_active` rule the trainer path applies.
   const rows = await db.select({
     requesterId: s.friendships.requesterId,
     addresseeId: s.friendships.addresseeId,
   }).from(s.friendships)
+    .innerJoin(s.users, and(eq(s.users.isActive, true), or(
+      and(eq(s.friendships.requesterId, userId), eq(s.users.id, s.friendships.addresseeId)),
+      and(eq(s.friendships.addresseeId, userId), eq(s.users.id, s.friendships.requesterId)),
+    )))
     .where(and(
       eq(s.friendships.status, 'accepted'),
       or(eq(s.friendships.requesterId, userId), eq(s.friendships.addresseeId, userId)),
