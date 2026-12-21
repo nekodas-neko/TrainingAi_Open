@@ -6,6 +6,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.552.0",
+    date: "2026-12-21",
+    changes: [
+      "Friends and trainers: a trainer request now gets the same answer whether or not the person has an account, as friend requests already do, so a request can't be used to check who uses the app. A deactivated friend no longer appears in your feed, leaderboard, challenges, team weeks or meal library, and comes back if they return. The TrainingAi Preview trainer screen needs the new Preview build to show the new message.",
+      "Behind the scenes: more fixes from the daily security review. Every server read now tells the phone and any proxy not to store its answer, checked in one place, and an ex-trainer's name, old reactions after re-friending and the cheer button each show only what the current relationship allows. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.551.0",
     date: "2026-12-20",
     changes: [
