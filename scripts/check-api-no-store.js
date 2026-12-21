@@ -53,6 +53,14 @@ const EXEMPT = new Map([
   ['app/api/version/route.ts', 'public version endpoint, deliberately cacheable'],
 ]);
 
+// Sign-in and session routes keep their own GET export. Changing how they answer touches sign-in,
+// which is the owner's call (CLAUDE.md: auth and sessions are confirm-first). Both still set no
+// caching headers, and the ban below still applies to them.
+const UNWRAPPED_AUTH = new Map([
+  ['app/api/auth/[...nextauth]/route.ts', 'NextAuth sign-in callbacks: redirects with cookies, owner to decide'],
+  ['app/api/auth/native-session/devices/route.ts', 'session devices list: already answers private, no-store itself'],
+]);
+
 // Anything that parks a response in a cache we cannot invalidate.
 const BANNED = /\b(max-age|s-maxage|stale-while-revalidate|stale-if-error|immutable)\b/;
 
@@ -107,7 +115,7 @@ if (require.main === module) {
     const wrapped = getExportIsWrapped(raw);
     if (wrapped === null) continue;
     getRoutes++;
-    if (!wrapped) missing.push(rel);
+    if (!wrapped && !UNWRAPPED_AUTH.has(rel)) missing.push(rel);
   }
 
   if (offenders.length > 0) {
