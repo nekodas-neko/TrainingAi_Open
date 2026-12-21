@@ -6,9 +6,18 @@ import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { RequestTraineeBodySchema } from '@trainingai/shared/validation/trainer'
+import { isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer'
 
 // One email or friend code.
 const MAX_BODY_BYTES = 4 * 1024
+
+// #4942: a request to a real account, to no account, to an inactive account, to someone already asked
+// and to someone who ended it within the cool-off all answer 202 with this one body, as the friend
+// route does (#4744, #4756), so the answer alone does not say which emails or friend codes hold an
+// account. The caller reads their own relationships list for the result. Errors that name nothing
+// about another account (bad body, asking yourself, rate limit, not signed in) keep their own answers.
+const SAME_ANSWER = FRIEND_REQUEST_ANSWER
 
 /** Both sides of the viewer's trainer relationships: who they train, and who trains them. */
 async function handleGet() {
@@ -33,8 +42,8 @@ export async function POST(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
 
-  // 10 per user per 15 minutes — the same budget as friend requests, for the same reason: the
-  // 201/404 split is a way to find out which emails and friend codes are registered.
+  // 10 per user per 15 minutes — the same budget as friend requests. The answer no longer depends on
+  // whether the account exists; the limit stays as a second layer against guessing and request spam.
   if (!rateLimit(`trainer-request:${session.user.id}`, 10, 15 * 60 * 1000)) {
     return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
@@ -49,9 +58,12 @@ export async function POST(req: Request) {
   if (!parsed.success) return noStore(invalidBodyResponse(parsed.error))
 
   try {
-    const relationship = await (await getRepositoryAsync()).requestTrainee(session.user.id, parsed.data.emailOrCode)
-    return noStoreJson({ relationship }, { status: 201 })
+    await (await getRepositoryAsync()).requestTrainee(session.user.id, parsed.data.emailOrCode)
+    return noStoreJson({ message: SAME_ANSWER }, { status: 202 })
   } catch (e: unknown) {
+    if (isNotFoundError(e) || (isUserFacingError(e) && e.status === 409)) {
+      return noStoreJson({ message: SAME_ANSWER }, { status: 202 })
+    }
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/relationships' })
     return noStore(refusalResponse(e, 'Could not send that request'))
   }

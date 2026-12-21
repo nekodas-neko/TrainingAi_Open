@@ -58,8 +58,8 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     // Email and display name derived FROM the id, so changing an id cannot leave a stale one.
     for (const [id, label] of [[ME, 'Me'], [FRIEND, 'Friend'], [STRANGER, 'Stranger']] as const) {
       await pool.query(
-        `INSERT INTO users (id, email, password_hash, timezone, display_name)
-         VALUES ($1, $2, 'x', $3, $4) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO users (id, email, password_hash, timezone, display_name, is_active)
+         VALUES ($1, $2, 'x', $3, $4, true) ON CONFLICT (id) DO NOTHING`,
         [id, `lb-${id}@example.com`, TZ, label])
     }
   })

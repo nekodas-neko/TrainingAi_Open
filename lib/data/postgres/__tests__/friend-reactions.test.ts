@@ -322,7 +322,6 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
     it('the owner and the reactor each see it, with the other’s name; a stranger sees nothing', async () => {
       as(ADA)
       await react('pr', ids.benPr)
-      await befriend(ADA, BEN)
       const mine = await (await list()).json()
       expect(mine.reactions).toHaveLength(1)
       expect(mine.reactions[0]).toMatchObject({ direction: 'given', otherUserId: BEN, otherName: 'Ben Test', event: { exerciseName: 'Test Squat' } })
@@ -341,7 +340,7 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
       expect((await (await unseen()).json()).count).toBe(0)
     })
 
-    it('unfriending hides earlier reactions from both sides, and a new friendship brings them back', async () => {
+    it('unfriending hides earlier reactions from both sides, and a new friendship does not bring them back (#4942)', async () => {
       as(ADA)
       await react('session', ids.benSession)
       await pool.query(`DELETE FROM friendships WHERE requester_id = ANY($1::uuid[])`, [ALL])
@@ -350,8 +349,14 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
         expect((await (await list()).json()).reactions).toEqual([])
         expect((await (await unseen()).json()).count).toBe(0)
       }
-      // The row is still there (a tombstone-free hide), and a later friendship shows it again.
+      // The row is still there (a tombstone-free hide); #4942: a later friendship starts clean, so it stays hidden.
       expect(await rows()).toHaveLength(1)
+      await new Promise(r => setTimeout(r, 20))
+      await befriend(ADA, BEN)
+      for (const user of [ADA, BEN]) {
+        as(user)
+        expect((await (await list()).json()).reactions).toEqual([])
+      }
     })
 
     it('a removed reaction, and one on an event that has gone, are not listed', async () => {
@@ -372,6 +377,8 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
       // reaction made in the same millisecond as the read is shown again (the safe side: a repeat,
       // never a miss). Put this one a second back so a fast runner cannot land both in one millisecond.
       await pool.query(`UPDATE friend_reactions SET created_at = created_at - interval '1 second' WHERE event_id = $1`, [ids.benPr])
+      // The friendship is as old as the reaction was made to look (a reaction before the friendship is hidden, #4942).
+      await pool.query(`UPDATE friendships SET updated_at = updated_at - interval '1 minute'`)
       as(BEN)
       const first = await (await list()).json()
       expect(first.reactions).toHaveLength(1)

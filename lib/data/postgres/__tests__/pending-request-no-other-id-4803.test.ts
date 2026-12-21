@@ -20,9 +20,9 @@ describe.skipIf(!canRun)('a sender\'s pending row names no other account (#4803)
     repo = await (await import('@/lib/data')).getRepositoryAsync()
     await pool.query(`DELETE FROM friendships WHERE requester_id = ANY($1::uuid[]) OR addressee_id = ANY($1::uuid[])`, [[SENDER, TARGET]])
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone, name, display_name, friend_code)
-       VALUES ($1, 'n4803-sender@example.com', 'x', 'Australia/Brisbane', 'Sender Real', 'Sender', 'N4803SND'),
-              ($2, 'n4803-target@example.com', 'x', 'Australia/Brisbane', 'Target Real', 'Target', 'N4803TGT')
+      `INSERT INTO users (id, email, password_hash, timezone, name, display_name, friend_code, is_active)
+       VALUES ($1, 'n4803-sender@example.com', 'x', 'Australia/Brisbane', 'Sender Real', 'Sender', 'N4803SND', true),
+              ($2, 'n4803-target@example.com', 'x', 'Australia/Brisbane', 'Target Real', 'Target', 'N4803TGT', true)
        ON CONFLICT (id) DO NOTHING`, [SENDER, TARGET])
   })
 

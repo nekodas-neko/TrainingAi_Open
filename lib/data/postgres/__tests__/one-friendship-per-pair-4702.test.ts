@@ -17,9 +17,9 @@ describe.skipIf(!canRun)('one friendship per pair (#4702)', () => {
     pool = (await import('@/lib/data/postgres/client')).getPool()
     repo = await (await import('@/lib/data')).getRepositoryAsync()
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone, name, display_name, friend_code)
-       VALUES ($1, 'pair4702-a@example.com', 'x', 'Australia/Brisbane', 'Ann', 'Ann', 'PAIR4702A'),
-              ($2, 'pair4702-b@example.com', 'x', 'Australia/Brisbane', 'Ben', 'Ben', 'PAIR4702B')
+      `INSERT INTO users (id, email, password_hash, timezone, name, display_name, friend_code, is_active)
+       VALUES ($1, 'pair4702-a@example.com', 'x', 'Australia/Brisbane', 'Ann', 'Ann', 'PAIR4702A', true),
+              ($2, 'pair4702-b@example.com', 'x', 'Australia/Brisbane', 'Ben', 'Ben', 'PAIR4702B', true)
        ON CONFLICT (id) DO NOTHING`, [A, B])
   })
   beforeEach(clear)

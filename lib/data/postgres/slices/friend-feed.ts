@@ -8,8 +8,8 @@ type Db = ReturnType<typeof getDb>
 
 /** How many of each kind the feed reads, and how many events it keeps. One number each, so the
  *  reactions' "would the feed show this?" check can never drift from what the feed shows. */
-const READ_PER_KIND = 50
-const KEEP = 50
+export const READ_PER_KIND = 50
+export const KEEP = 50
 
 /**
  * What `GET /api/friends/feed` shows a viewer: their accepted friends' latest records and finished

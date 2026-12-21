@@ -33,7 +33,7 @@ describe.skipIf(!canRun)('friend lifts carry the library exercise id (#4831)', (
     pool = getPool()
     for (const id of users) {
       await pool.query(
-        `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x','Australia/Brisbane')
+        `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1,$2,'x','Australia/Brisbane', true)
          ON CONFLICT (id) DO NOTHING`, [id, `fl4831-${id}@example.com`])
     }
     await pool.query(`INSERT INTO friendships (requester_id, addressee_id, status) VALUES ($1,$2,'accepted')`, [FRIEND, ME])

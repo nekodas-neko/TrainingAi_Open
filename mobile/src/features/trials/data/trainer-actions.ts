@@ -65,8 +65,6 @@ export function trainerRefusalText(error: unknown, act: TrainerAct): string {
   const said = ((error as ApiError).serverMessage ?? '').toLowerCase();
   switch (act) {
     case 'request':
-      if (status === 404) return 'No one has that email or friend code. Check it and try again. Nothing was sent.';
-      if (status === 409) return 'You already have a request with this person: waiting for an answer, or already accepted.';
       if (status === 400 && said.includes('yourself')) return 'You can’t ask yourself to be your own trainee.';
       return 'That doesn’t look like an email or a friend code. Nothing was sent.';
     case 'accept':
@@ -132,17 +130,20 @@ export class TrainerActions {
     }
   }
 
-  /** Ask someone, by friend code or email as typed, to be your trainee. */
+  /**
+   * Ask someone, by friend code or email as typed, to be your trainee. #4942: the server answers every
+   * request the same way, whether or not that account exists, so the answer is its one sentence and
+   * says nothing about the other person. The list is read again: that is where a request that was
+   * made shows up, and where one that was not made does not.
+   */
   request(emailOrCode: string) {
     return this.once(async () => {
       const body = RequestTraineeBodySchema.safeParse({ emailOrCode });
       if (!body.success) throw new TrainerRefusal('Type an email or a friend code first.');
       const answer = await this.send('POST', '/api/trainer/relationships', body.data, [relationshipsSpec.path]);
-      const row = z.object({ relationship: trainerRelationshipSchema }).parse(answer).relationship;
-      // Sent, so whether it was made is unknown: answered as unconfirmed, and the list is read again.
-      if (row.trainerId !== this.userId) throw new Error('The answer named another account.');
+      const message = z.object({ message: z.string().min(1) }).parse(answer).message;
       await this.reread();
-      return row;
+      return message;
     });
   }
 

@@ -4,7 +4,7 @@ import { profileDisplayName } from '@trainingai/shared/greeting'
 import type { ChallengeScoreRow, FriendChallengeList, FriendChallengeScoreboard, FriendChallengeSummary, TeamWeekScoreboard } from '@trainingai/shared/types/friends'
 import { CHALLENGE_DAYS, type CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
 import type { getDb } from '../client'
-import { pairLockKey } from './social'
+import { pairLockKey, activeFriendship } from './social'
 
 type Db = ReturnType<typeof getDb>
 type Row = Record<string, unknown>
@@ -36,10 +36,8 @@ const FINISHED_LIMIT = 5
 
 export const INVITE_CAP_MESSAGE = 'One of those friends can’t take another challenge right now. Try again later, or leave them out.'
 
-/** The viewer's accepted friends only. `a` and `b` are the two user-id expressions. */
-const areFriends = (a: ReturnType<typeof sql>, b: ReturnType<typeof sql>) => sql`EXISTS (
-  SELECT 1 FROM friendships f WHERE f.status = 'accepted'
-    AND ((f.requester_id = ${a} AND f.addressee_id = ${b}) OR (f.requester_id = ${b} AND f.addressee_id = ${a})))`
+/** The viewer's active, accepted friends only: the social slice's one definition. */
+const areFriends = activeFriendship
 
 /** Create a challenge and invite friends. Every invitee must be an accepted friend of the creator,
  *  checked in the insert itself; if any is not, nothing is written and the answer is the 404. */
@@ -199,7 +197,7 @@ const summaryColumns = (viewerId: string) => sql`
   CASE WHEN c.mode = 'team' THEN
     -- A team week counts its accepted members. An unfriend turns a member into 'left' (see
     -- removeFriend), so friendship is not tested here and the list and scoreboard agree.
-    (SELECT count(*) FROM friend_challenge_members o
+    (SELECT count(*) FROM friend_challenge_members o JOIN users ou ON ou.id = o.user_id AND ou.is_active
       WHERE o.challenge_id = c.id AND o.state = 'accepted')
   ELSE
     (SELECT count(*) FROM friend_challenge_members o
@@ -262,7 +260,7 @@ const memberScore = (metric: 'sessions' | 'volume', team = false) => {
 
 /** A team week's answer: the group total against the target, days left and head count, and no row
  *  for any person. The total sums the creator and every member who accepted (accepted, or left,
- *  whose share stays), whatever the friendship is now: an unfriend is a leave (removeFriend), so it
+ *  whose share stays), whatever the friendship is now, but never a deactivated account's share (#4942): an unfriend is a leave (removeFriend), so it
  *  cannot move the total. Friendship decides only who may view. Each viewer sees the same bar; the query returns one
  *  aggregate row, so no per-person figure is returned. In a team of two the total still gives the
  *  other person's figure away (a viewer subtracts their own), which is why the invite and the create
@@ -273,6 +271,7 @@ async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: Friend
            (count(*) FILTER (WHERE m.state = 'accepted'))::int AS members
     FROM friend_challenge_members m
     JOIN friend_challenges c ON c.id = m.challenge_id
+    JOIN users mu ON mu.id = m.user_id AND mu.is_active
     WHERE m.challenge_id = ${challengeId}::uuid AND m.state IN ('accepted', 'left')
   `)).rows as Row[]
   const left = (await db.execute(sql`

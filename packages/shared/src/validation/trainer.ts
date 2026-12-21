@@ -73,7 +73,11 @@ export const AssignedExerciseSchema = z.object({
 const AssignedSessionSchema = z.object({
   name: trainerName,
   position: z.number().int().min(0).max(MAX_POSITION).optional(),
-  icon: z.string().max(MAX_NAME_CHARS).nullish(),
+  // Drawn as a glyph in the trainee's session and stored with it, so it is cleaned where it is written,
+  // like every name beside it (#4942): control and invisible characters and whitespace runs folded.
+  // An icon with nothing a person can see becomes none.
+  icon: z.string().max(MAX_NAME_CHARS).transform(promptSafeLine)
+    .transform(v => (hasVisibleCharacter(v) ? v : null)).nullish(),
   timeBudgetMinutes: z.number().int().min(0).max(MAX_TIME_BUDGET_MIN).nullish(),
   exercises: z.array(AssignedExerciseSchema).max(MAX_EXERCISES_PER_SESSION),
 }).strict()
