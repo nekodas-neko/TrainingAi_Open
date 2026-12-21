@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -20,7 +21,7 @@ const query = z.object({ days: z.coerce.number().int().min(MIN_DAYS).max(MAX_DAY
  * owner is the session's user and is checked on both tables in SQL; there is no id parameter at all, and a
  * trainer cannot reach this (it never takes anyone else's account). Read-only.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -48,3 +49,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your sessions' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

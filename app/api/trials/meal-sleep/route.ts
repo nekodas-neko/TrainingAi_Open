@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -28,7 +29,7 @@ const query = z.object({ nights: z.coerce.number().int().min(1).max(MAX_NIGHTS).
  * Naps and daytime sleep never make a night (`nightSessions`), and a night marked partial is dropped
  * (`nightsWithDuration`). Read-only; the owner is the session's user; `nights` is capped at 60.
  */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   let userId: string | undefined
   try {
     const session = await auth()
@@ -71,3 +72,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load your nights' }, { status: 500, headers: NO_STORE })
   }
 }
+
+export const GET = withNoStore(handleGet)

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -17,7 +18,7 @@ async function userId() {
   return session?.user?.id ?? null
 }
 
-export async function GET() {
+async function handleGet() {
   const id = await userId()
   if (!id) return json({ error: 'Unauthorized' }, 401)
   if (!rateLimit(`oura-connection:${id}`, 60, 60 * 1000)) return json({ error: 'Too many requests' }, 429)
@@ -28,6 +29,8 @@ export async function GET() {
     throw err
   }
 }
+
+export const GET = withNoStore(handleGet)
 
 export async function DELETE() {
   const id = await userId()

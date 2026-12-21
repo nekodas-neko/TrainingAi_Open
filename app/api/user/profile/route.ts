@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -41,9 +42,11 @@ const PROFILE_FIELDS = Object.keys(ProfileSchema.shape) as (keyof typeof Profile
 // `withRouteErrors`: during a database fault `auth()` throws `AuthCheckUnavailableError`, answered
 // here as a JSON 503. Preview's launch and foreground check reads this route and signs out on its
 // JSON 401, so a fault must never reach it as one.
-export async function GET() {
+async function handleGet() {
   return withRouteErrors(readProfile)
 }
+
+export const GET = withNoStore(handleGet)
 
 async function readProfile() {
   const session = await auth()

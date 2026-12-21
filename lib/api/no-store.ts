@@ -43,8 +43,9 @@ function noStoreUnlessSet<T extends Response>(res: T): T {
  * Wraps a route handler so every answer it returns (the 401, 429 and 400 as much as the 200) carries
  * `Cache-Control: private, no-store`. A GET route exports `withNoStore(handler)` rather than
  * remembering the header on each early return; an answer that already names its own `Cache-Control`
- * keeps it, the wrapper only fills the gap; `scripts/check-api-no-store.js` requires one or the
- * other. It does not catch a throw: that is `withFaultAnswers`, which applies this to what it returns.
+ * keeps it, the wrapper only fills the gap; `scripts/check-api-no-store.js` requires every GET to be
+ * exported this way (#4939). It does not catch a throw: that is `withFaultAnswers`, which applies
+ * this to what it returns. Around it the order is `withNoStore(withFaultAnswers(url, handler))`.
  */
 export function withNoStore<A extends unknown[], R extends Response>(
   handler: (...args: A) => Promise<R> | R,

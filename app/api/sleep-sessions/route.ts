@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { withFaultAnswers } from "@/lib/api/fault-answers";
-import { noStoreJson } from "@/lib/api/no-store";
+import { noStoreJson, withNoStore } from "@/lib/api/no-store";
 import { rateLimit } from "@/lib/rate-limit";
 import { auth } from "@/auth";
 import { getRepositoryAsync } from "@/lib/data";
@@ -119,4 +119,4 @@ async function handleGet(req: Request) {
 
 // No leading slash on purpose: the reader scan in sleep-session-readers-pending-writes-2667 takes the
 // full route path in a file to mean a screen that reads the route.
-export const GET = withFaultAnswers("api/sleep-sessions", handleGet);
+export const GET = withNoStore(withFaultAnswers("api/sleep-sessions", handleGet));

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -15,9 +16,11 @@ import { withRouteErrors } from '@/lib/api/route-errors'
  * with the old rows still in its local store.
  */
 // `withRouteErrors`: a database fault in `auth()` (`AuthCheckUnavailableError`) is a JSON 503.
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   return withRouteErrors(() => readEpoch(req))
 }
+
+export const GET = withNoStore(handleGet)
 
 async function readEpoch(req: Request) {
   const session = await auth()

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withNoStore } from '@/lib/api/no-store';
 import { auth } from '@/auth';
 import { getRepositoryAsync } from '@/lib/data';
 import { presentedNativeFamily } from '@/lib/auth/mobile/session';
@@ -12,7 +13,7 @@ function json(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) return json({ error: 'Unauthorized' }, 401);
   const userId = session.user.id;
@@ -36,3 +37,5 @@ export async function GET(req: NextRequest) {
     return json({ error: 'Devices are temporarily unavailable' }, 503);
   }
 }
+
+export const GET = withNoStore(handleGet);

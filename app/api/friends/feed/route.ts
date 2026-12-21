@@ -1,5 +1,5 @@
 import { withFaultAnswers } from '@/lib/api/fault-answers'
-import { noStoreJson } from '@/lib/api/no-store'
+import { noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { getDb } from '@/lib/data/postgres/client'
@@ -23,4 +23,4 @@ async function handleGet() {
   return noStoreJson({ events, users } satisfies FeedResponse)
 }
 
-export const GET = withFaultAnswers('/api/friends/feed', handleGet)
+export const GET = withNoStore(withFaultAnswers('/api/friends/feed', handleGet))

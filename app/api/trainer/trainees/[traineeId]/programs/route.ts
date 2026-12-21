@@ -1,4 +1,4 @@
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidUuidResponse, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { logError } from '@/lib/observability/log-error'
@@ -15,7 +15,7 @@ const MAX_BODY_BYTES = 256 * 1024
 type Ctx = { params: Promise<{ traineeId: string }> }
 
 /** What this trainer has assigned to this trainee: summaries only, never the trainee's other data. */
-export async function GET(_req: Request, { params }: Ctx) {
+async function handleGet(_req: Request, { params }: Ctx) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-assigned-list:${session.user.id}`, 60, 60 * 1000)) {
@@ -34,6 +34,8 @@ export async function GET(_req: Request, { params }: Ctx) {
     return noStore(refusalResponse(e, 'Could not load assigned programs'))
   }
 }
+
+export const GET = withNoStore(handleGet)
 
 /**
  * Build a program in the trainee's account and assign it, in one call. The trainee must have
