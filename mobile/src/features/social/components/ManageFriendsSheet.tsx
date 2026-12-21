@@ -20,6 +20,7 @@ import { friendName, pendingRequests, type Friendship } from '../data/models';
 import { acceptedFriends } from '../../trials/data/friend-compare';
 import { useTrialGateQuiet } from '../../trials/data/useTrials';
 import { StartChallengeSheet } from '../../trials/components/StartChallengeSheet';
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer';
 export function ManageFriendsSheet({
   visible,
   onClose,
@@ -64,7 +65,7 @@ export function ManageFriendsSheet({
           }
         },
         kind === 'add'
-          ? () => answer ?? 'If that account exists, the request was sent or is already there'
+          ? () => answer ?? FRIEND_REQUEST_ANSWER
           : kind === 'accept'
             ? 'Friend request accepted.'
             : kind === 'decline'

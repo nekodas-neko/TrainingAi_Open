@@ -5,6 +5,7 @@ import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { withRefusalText, type TrainerActions } from '../data/trainer-actions';
 import type { TrainerRelationshipRow } from '../data/trainer-models';
 import { REQUEST_BUTTON, REQUEST_FIELD_HINT, noPeople, personName, revokeConfirm, revokeKind, type PeopleGroups } from '../data/trainer-view';
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer';
 
 /** People: ask someone to be your trainee, answer requests to you, and end any of it, from either side. */
 export function TrainerPeople({
@@ -29,7 +30,7 @@ export function TrainerPeople({
       .run(async () => {
         answer = await withRefusalText('request', () => actions.request(typed));
         setTyped('');
-      }, () => answer ?? 'If that account exists, the request was sent or is already there');
+      }, () => answer ?? FRIEND_REQUEST_ANSWER);
   };
   const accept = (row: TrainerRelationshipRow) =>
     void action.run(() => withRefusalText('accept', () => actions!.respond('accept', row)), 'Accepted.');

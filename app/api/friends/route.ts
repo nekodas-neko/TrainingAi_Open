@@ -8,6 +8,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { z } from 'zod'
 import { isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer'
 
 // One email or friend code.
 const MAX_BODY_BYTES = 4 * 1024
@@ -24,7 +25,7 @@ const requestBody = z.object({ emailOrCode: z.string().trim().min(3).max(254) })
 // (#4803). The screens show the text and then re-read their own list; neither reads the new
 // friendship from this answer. Errors that name nothing about another account (bad body, asking
 // yourself, rate limit, not signed in) keep their own answers.
-const SAME_ANSWER = 'If that account exists, the request was sent or is already there'
+const SAME_ANSWER = FRIEND_REQUEST_ANSWER
 
 async function handleGet() {
   const session = await auth()

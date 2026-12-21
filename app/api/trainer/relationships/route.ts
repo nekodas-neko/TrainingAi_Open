@@ -7,6 +7,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { RequestTraineeBodySchema } from '@trainingai/shared/validation/trainer'
 import { isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer'
 
 // One email or friend code.
 const MAX_BODY_BYTES = 4 * 1024
@@ -16,7 +17,7 @@ const MAX_BODY_BYTES = 4 * 1024
 // route does (#4744, #4756), so the answer alone does not say which emails or friend codes hold an
 // account. The caller reads their own relationships list for the result. Errors that name nothing
 // about another account (bad body, asking yourself, rate limit, not signed in) keep their own answers.
-const SAME_ANSWER = 'If that account exists, the request was sent or is already there'
+const SAME_ANSWER = FRIEND_REQUEST_ANSWER
 
 /** Both sides of the viewer's trainer relationships: who they train, and who trains them. */
 export async function GET() {

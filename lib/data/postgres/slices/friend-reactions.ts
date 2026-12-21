@@ -3,6 +3,7 @@ import { NotFoundError } from '@trainingai/shared/errors'
 import { profileDisplayName } from '@trainingai/shared/greeting'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
 import type { getDb } from '../client'
+import { READ_PER_KIND, KEEP } from './friend-feed'
 
 type Db = ReturnType<typeof getDb>
 
@@ -112,10 +113,6 @@ export async function addFriendReaction(db: Db, viewerId: string, body: AddReact
   throw noSuchEvent()
 }
 
-/** The feed's own window (`friend-feed.ts`): the newest this many of each kind are read, and this many events kept. */
-const FEED_READ_PER_KIND = 50
-const FEED_KEEP = 50
-
 /**
  * #4942. The owner of one event, if the viewer may react to it: an event the friends feed would show
  * them (an accepted, active friend's personal record or finished session inside the feed's window).
@@ -136,16 +133,16 @@ async function visibleEventOwner(db: Db, viewerId: string, body: AddReactionBody
     ), prs AS (
       SELECT p.id, p.user_id, p.achieved_at AS occurred_at FROM personal_records p
       WHERE p.user_id IN (SELECT id FROM active_friends)
-      ORDER BY p.achieved_at DESC LIMIT ${FEED_READ_PER_KIND}
+      ORDER BY p.achieved_at DESC LIMIT ${READ_PER_KIND}
     ), sessions AS (
       SELECT w.id, w.user_id, w.completed_at FROM workout_sessions w
       WHERE w.user_id IN (SELECT id FROM active_friends) AND w.deleted_at IS NULL
-      ORDER BY w.started_at DESC LIMIT ${FEED_READ_PER_KIND}
+      ORDER BY w.started_at DESC LIMIT ${READ_PER_KIND}
     ), kept AS (
       SELECT 'pr'::text AS kind, id, user_id, occurred_at FROM prs
       UNION ALL
       SELECT 'session'::text, id, user_id, completed_at FROM sessions WHERE completed_at IS NOT NULL
-      ORDER BY occurred_at DESC LIMIT ${FEED_KEEP}
+      ORDER BY occurred_at DESC LIMIT ${KEEP}
     )
     SELECT user_id FROM kept
     WHERE kind = ${body.eventKind}::text AND id = ${body.eventId}::uuid AND user_id <> ${viewerId}::uuid

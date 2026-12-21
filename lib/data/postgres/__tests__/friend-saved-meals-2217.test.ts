@@ -50,8 +50,8 @@ describe.skipIf(!canRun)('a friend\'s saved-meal library (#2217)', () => {
     repo = new PostgresWorkoutRepository()
     for (const id of users) {
       await pool.query(
-        `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x','Australia/Brisbane')
-         ON CONFLICT (id) DO NOTHING`, [id, `fsm-${id}@example.com`])
+        `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1,$2,'x','Australia/Brisbane', true)
+         ON CONFLICT (id) DO UPDATE SET is_active = true`, [id, `fsm-${id}@example.com`])
     }
     const mk = async (a: string, b: string, status: string) => (await pool.query(
       `INSERT INTO friendships (requester_id, addressee_id, status) VALUES ($1,$2,$3) RETURNING id`,
