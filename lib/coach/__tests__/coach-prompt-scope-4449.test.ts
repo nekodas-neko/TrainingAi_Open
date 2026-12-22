@@ -13,13 +13,14 @@ const withoutDataSection = (prompt: string) => prompt.replace(`${TOOL_RESULTS_AR
 
 describe('the general scope', () => {
   // Computed from `app/api/coach/route.ts` on main (ce2731916): its `SYSTEM` template with `PROSE_GUARDS` filled in,
-  // trimmed, `TODAY_ISO` still unreplaced. 10,681 characters. A change to the prompt, or to the shared prose guards
+  // trimmed, `TODAY_ISO` still unreplaced. 10,681 characters then. A change to the prompt, or to the shared prose guards
   // inside it, is a decision: update this with the reason.
-  const MAIN_SHA256 = 'e6b5e6ab53db8c8a6cf8c79b187905d73c1c4a59224c30bed112da7209b8067e'
+  // #4451: the Charts paragraph now asks for the sentence before the chart, which ends the reply: 10,658.
+  const MAIN_SHA256 = '35f7fad38fc9ad259e937f104136752e88a3629ae7ade64f3e186d01fafd0816'
 
   it('is the prompt main sent, byte for byte', () => {
     const prompt = withoutDataSection(buildCoachSystemPrompt(COACH_SCOPES.general))
-    expect(prompt).toHaveLength(10681)
+    expect(prompt).toHaveLength(10658)
     expect(sha(prompt)).toBe(MAIN_SHA256)
   })
 
@@ -63,6 +64,6 @@ describe('the nutrition scope', () => {
 
   it('is about 3,000 characters shorter than the general prompt', () => {
     // 10,681 is main's text; the data section (#4630) is in both prompts, so it cancels.
-    expect(10681 - withoutDataSection(prompt).length).toBeGreaterThan(3000)
+    expect(10658 - withoutDataSection(prompt).length).toBeGreaterThan(3000)
   })
 })
