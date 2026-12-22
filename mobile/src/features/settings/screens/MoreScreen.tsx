@@ -39,7 +39,8 @@ import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
 import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reactions';
 import { useUnseenReactions } from '../../trials/data/useFriendReactions';
-import { useTrialGateQuiet } from '../../trials/data/useTrials';
+import { useTrialGateQuiet, useTrials } from '../../trials/data/useTrials';
+import { moreTrialsLine, sameOnCount } from '../../trials/data/hub-list';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
 import { AchievementsSection } from '../../rewards/components/AchievementsSection';
 import { TrophyCase } from '../../rewards/components/TrophyCase';
@@ -96,6 +97,8 @@ function MoreScreenImpl({
   // The Friends' reactions trial (#4680): the count of new cheers on the Friends entry; nothing is read while it is off.
   const unseen = useUnseenReactions(useTrialGateQuiet('friends-reactions'));
   const newReactions = unseenLabel(unseen);
+  // The Trials row counts the switches that are on (#4925); a note typed in a Trial does not re-draw More.
+  const trials = useTrials(sameOnCount).state;
   const name =
     typeof user?.displayName === 'string'
       ? user.displayName
@@ -271,7 +274,8 @@ function MoreScreenImpl({
                   density="snug"
                   divider={false}
                   title="Trials"
-                  subtitle="Features to try"
+                  subtitle={moreTrialsLine(trials)}
+                  subtitleColor={theme.colors.brandText}
                   leading={<Icon name="rocket" tone="muted" size={theme.sizes.iconCompact} />}
                   onPress={openTrials}
                 />

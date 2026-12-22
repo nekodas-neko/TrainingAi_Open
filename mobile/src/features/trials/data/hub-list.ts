@@ -9,6 +9,9 @@ export const countOn = (state: TrialState) => TRIAL_IDS.filter((id) => state[id]
 export const hubSubtitle = (state: TrialState | null, fresh = 0) =>
   state ? `${countOn(state)} on of ${TRIAL_IDS.length} to try${fresh ? ` · ${fresh} new` : ''}` : `${TRIAL_IDS.length} to try`;
 
+/** Whether two states give the same counts, so a screen that only counts need not draw again. */
+export const sameOnCount = (shown: TrialState, next: TrialState) => countOn(shown) === countOn(next);
+
 /** The line under Trials on More. */
 export const moreTrialsLine = (state: TrialState | null) =>
   state ? `${countOn(state)} on · ${TRIAL_IDS.length} to try` : `${TRIAL_IDS.length} to try`;
