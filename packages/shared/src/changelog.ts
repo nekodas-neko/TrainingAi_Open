@@ -6,6 +6,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.553.0",
+    date: "2026-12-22",
+    changes: [
+      "TrainingAi Preview: you can remove a friend again. In More, Friends, Manage, the Remove and Challenge buttons were pushed off the edge of the row on the phone. They fit now, and Remove asks first. Deleting a vial's history had the same problem. Four other places that told you to do something you couldn't do from there now have a button that works, or the right words. This needs the new Preview build.",
+      "TrainingAi Preview: a refused activity save now says why under the distance box, with the longest distance that fits the time. A fast treadmill run with a typed distance saves now: when the step count worked out from the distance can't be right, it is left out of the save. This needs the new Preview build.",
+      "TrainingAi Preview: the Trials screen is grouped. Seven groups start closed, with search and an On filter. An open group shows short rows, and a tap opens the full card. Trials added from now on carry a New tag until you open them, and the row in More shows how many are on. This needs the new Preview build.",
+      "TrainingAi Preview: Rep check has its result screen. The bar's height over the whole clip, a button for each rep, and the times and path of the rep you tap, each compared with your best rep in the clip and never with a standard. Keep the numbers saves only the numbers, for 14 days. It can still miss the first rep of a lift that starts at the top, like a squat or a bench press. This needs the new Preview build.",
+      "TrainingAi Preview: the app starts faster and redraws less during a workout. Trial screens load when you open them, one tap no longer redraws the whole workout screen, and the app is about 1.3 MB lighter. This needs the new Preview build.",
+      "TrainingAi Preview: when the server is struggling, automatic uploads wait longer between tries instead of trying every minute. Anything you start yourself, like Sync now or a save, still goes at once. This needs the new Preview build and this server release.",
+      "TrainingAi Preview, sign-in: the app's data is no longer part of Android backups. Signing in as someone else warns you before it removes the first account's unsent changes. Change password is hidden for an account that has no password. A stray sign-in link no longer cancels a sign-in in progress, and every sign-out ends that sign-in on the server too. Text still waiting to save when an account is wiped is dropped, not written back. This needs the new Preview build and this server release.",
+      "Friends and trainers: a declined friend request can't be sent again for 14 days, and removing a request you were sent counts as declining it. A trainer's notes about you leave their phone when either of you ends the link or your account is deleted. Names need at least one visible character. The notes part needs the new Preview build.",
+      "Both apps: past days in the weekly nutrition bars now match each day's card. They could differ by about half a calorie for each part portion. Your calorie budget and the readiness fuel input read the same totals, so they can move by a calorie or two.",
+      "Both apps: the first heart-rate read of the day is faster, which is what Home waits for on its first open. Your zones and scores are worked out exactly as before.",
+      "Behind the scenes: sign-up allows three tries an hour, and someone who only knows your email can no longer lock you out of your own account from one place. Sync answers now tell the phone and any proxy not to store them. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.552.0",
     date: "2026-12-21",
     changes: [

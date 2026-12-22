@@ -60,7 +60,7 @@ const OURA_SLEEP_SOURCE_COLS: SourceColumn[] = [
 import { mergeHrSources, isAggregatorHrSource, AGGREGATOR_HR_SOURCES, AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
 import {
   closedObservedCounts, dropObservedHrDay, observedHrDayCacheEnabled,
-  observedHrQueryCounts, splitObservedWindow,
+  observedHrQueryCounts, splitObservedWindow, STRAP_BUCKET_MS,
 } from '../observed-hr-day-cache'
 import { computeHrZones } from '@trainingai/shared/health/hr-zones'
 import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health/zone-minutes'
@@ -2152,10 +2152,22 @@ async function computeOuraClockOffsets(db: Db, userId: string): Promise<ClockOff
  * Which rows of a window `mergeHrSources` reads, as the two conditions on `h`. Written once so the
  * profile query and the per-bpm counts below cannot apply different rules. `from`/`to` bound the
  * rows that may decide another row, which is the whole window whatever part of it `h` ranges over.
+ * `rows` is that part, both ends taken as inclusive.
+ *
+ * #4992: the strap's 10-second buckets are read once, as one set of merged time ranges that each
+ * row is looked up in. Asking the table once per row was about 92,000 index probes over 90 days.
+ * Do not rewrite this as `NOT IN (SELECT bucket …)`: that is a hash only while Postgres expects it
+ * to fit `work_mem`, and past that it rescans the strap rows for every row and does not finish.
+ * A strap row can only decide rows in its own bucket, so the set is read from within one bucket of
+ * `rows`; a read of today alone does not build 90 days of it.
  */
-function mergedHrRowIsRead(userId: string, from: Date, to: Date): SQL {
+export function mergedHrRowIsRead(
+  userId: string, from: Date, to: Date, rows: { from: Date; to: Date } = { from, to },
+): SQL {
   const aggregators = sql.join(AGGREGATOR_HR_SOURCES.map(a => sql`${a}`), sql`, `)
   const coverSec = AGGREGATOR_COVER_MS / 1000
+  const strapFrom = new Date(Math.max(from.getTime(), rows.from.getTime() - STRAP_BUCKET_MS))
+  const strapTo = new Date(Math.min(to.getTime(), rows.to.getTime() + STRAP_BUCKET_MS))
   return sql`(COALESCE(h.source, '') NOT IN (${aggregators}) OR NOT EXISTS (
           SELECT 1 FROM oura_heartrate dv
           WHERE dv.user_id = ${userId}
@@ -2164,14 +2176,17 @@ function mergedHrRowIsRead(userId: string, from: Date, to: Date): SQL {
             AND dv.timestamp >= h.timestamp - make_interval(secs => ${coverSec}::float8)
             AND dv.timestamp <= h.timestamp + make_interval(secs => ${coverSec}::float8)
         ))
-        AND (h.source = 'chest_strap' OR NOT EXISTS (
-          SELECT 1 FROM oura_heartrate st
-          WHERE st.user_id = ${userId}
-            AND st.source = 'chest_strap'
-            AND st.timestamp >= ${from} AND st.timestamp <= ${to}
-            AND st.timestamp >= to_timestamp(floor(extract(epoch FROM h.timestamp) / 10) * 10)
-            AND st.timestamp <  to_timestamp(floor(extract(epoch FROM h.timestamp) / 10) * 10 + 10)
-        ))`
+        AND (h.source = 'chest_strap' OR NOT (
+          SELECT COALESCE(range_agg(tstzrange(b.at, b.at + interval '10 seconds')), '{}'::tstzmultirange)
+          FROM (
+            SELECT date_bin('10 seconds', st.timestamp, timestamptz '1970-01-01 00:00:00+00') AS at
+            FROM oura_heartrate st
+            WHERE st.user_id = ${userId}
+              AND st.source = 'chest_strap'
+              AND st.timestamp >= ${strapFrom} AND st.timestamp <= ${strapTo}
+            GROUP BY 1
+          ) b
+        ) @> h.timestamp)`
 }
 
 /** How many merged readings a slice of a window has at each bpm. `rows` is the slice `h` ranges
@@ -2186,7 +2201,8 @@ async function getMergedHrCounts(
     FROM oura_heartrate h
     WHERE h.user_id = ${userId}
       AND h.timestamp >= ${rows.from} AND ${upper}
-      AND ${mergedHrRowIsRead(userId, window.from, window.to)}
+      AND ${mergedHrRowIsRead(userId, window.from, window.to,
+        { from: rows.from, to: 'before' in rows ? rows.before : rows.through })}
     GROUP BY h.bpm
   `)
   const counts = new Map<number, number>()
