@@ -5,10 +5,11 @@ const h = vi.hoisted(() => ({
   CUT_OFF: Symbol('cut-off'),
   auth: vi.fn(),
   rateLimit: vi.fn(),
+  retryAfter: vi.fn(() => 35),
   barrier: vi.fn(),
 }))
 vi.mock('@/auth', () => ({ auth: h.auth }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: h.rateLimit }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: h.rateLimit, rateLimitRetryAfterSeconds: h.retryAfter }))
 vi.mock('@/lib/data/postgres/user-write-barrier', () => ({ CUT_OFF: h.CUT_OFF, withUserWriteBarrier: h.barrier }))
 vi.mock('@/lib/data', () => ({ getRepository: async () => ({}) }))
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -45,6 +46,15 @@ describe('POST /api/sync/push is never cached', () => {
   it.each(cases)('%s (%i)', async (_name, status, send) => {
     const res = await send()
     expect(res.status).toBe(status)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  })
+
+  // #4469 and #4982 meet on this branch: the wrapper must add its header without dropping the route's.
+  it('a 429 carries Retry-After and private, no-store together', async () => {
+    h.rateLimit.mockReturnValue(false)
+    const res = await push()
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('35')
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
 })
