@@ -2,6 +2,7 @@ import { APICallError, NoObjectGeneratedError } from 'ai'
 import { reportServerError } from '@/lib/observability'
 import { isAiBillingError } from '@/lib/ai/provider-paused'
 import { isPersonLeaving } from '@/lib/ai/person-left'
+import { isAiDailyLimit } from '@/lib/ai/daily-limit'
 
 // Retryable = transient provider failures: rate limit or server error. A 429 that says the quota or
 // balance is spent is neither, and retrying it only sends Google a second request that fails the same
@@ -93,6 +94,8 @@ type AiReportContext = NonNullable<Parameters<typeof reportServerError>[1]>
 const reported = new WeakSet<object>()
 
 function reportOnce(err: unknown, context?: AiReportContext): void {
+  // #4631. The account's daily limit is the app refusing, not a failure.
+  if (isAiDailyLimit(err)) return
   if (typeof err === 'object' && err !== null) reported.add(err)
   // The caller's user id goes on the row: `error_events` is read per owner (the release check, the
   // session-start reads), so a row with no user is a failure nobody is shown.
@@ -106,7 +109,7 @@ function reportOnce(err: unknown, context?: AiReportContext): void {
  * could not read, a billing 429, anything thrown before or after the model call) is reported here.
  */
 export function reportAiFailure(err: unknown, context?: Parameters<typeof reportServerError>[1]): void {
-  if (typeof err === 'object' && err !== null && reported.has(err)) return
+  if (isAiDailyLimit(err) || (typeof err === 'object' && err !== null && reported.has(err))) return
   reportServerError(err, context)
 }
 

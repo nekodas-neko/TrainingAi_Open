@@ -1,0 +1,280 @@
+/**
+ * #4631 — at most {@link AI_DAILY_CALL_LIMIT} model requests a day for one account, and one alert to
+ * the owner at {@link AI_DAILY_ALERT_AT}. Every key draws on one prepaid balance, and the per-minute
+ * and per-hour route limits still allow one account several thousand requests a day.
+ *
+ * Called from the places a request leaves the app: `withAiLogging` and `loggedStreamText`
+ * (`instrument.ts`) and the image tool (`lib/exercise-image-gen.ts`). A route does not call it, so a
+ * new AI feature cannot forget it. The one route that reserves for itself is the Coach, beside its
+ * other reads, so that a turn started at the limit is refused before the reply opens; it hands the
+ * reservation to `loggedStreamText`.
+ *
+ * **It counts requests, not features**: a retry is one, and so is each step of a Coach turn. A request
+ * is reserved BEFORE it is sent, in one atomic statement on `rate_limits` (no new table), so it holds
+ * across restarts and server copies and two requests at once cannot both take the last place. A
+ * request the provider answered with an HTTP error, or that never connected, is given back: neither
+ * is billed.
+ *
+ * **A day is the account's local day** (`todayInTz` with the account's own timezone).
+ *
+ * **When the count cannot be read it fails open, within a bound**: this process counts on its own,
+ * from the last count the database gave it, and still refuses at the limit. A short database problem
+ * must not switch every AI feature off, and it cannot open an unlimited run either. What was counted
+ * here is added to the database with the next request that reaches it, **only when the failed write
+ * certainly did not happen**: a slow statement is waited for, so it lands once. Where that cannot be
+ * known (the connection dropped under a statement) the count is left out, so it errs low by at most
+ * that request and whatever it was carrying, and nobody is refused early.
+ */
+import { APICallError } from 'ai'
+import { trackPendingWrite } from '@/lib/observability/pending-writes'
+import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { AI_DAILY_LIMIT_MESSAGE } from '@/lib/ai-paused-notice'
+
+export const AI_DAILY_CALL_LIMIT = 400
+export const AI_DAILY_ALERT_AT = 200
+export const AI_DAILY_ALERT_PREFIX = 'ai_daily_calls_high'
+
+/** A database that does not answer must not hold up a model call. */
+const STORE_TIMEOUT_MS = 2_000
+
+export class AiDailyLimitError extends Error {
+  constructor() {
+    super(AI_DAILY_LIMIT_MESSAGE)
+    this.name = 'AiDailyLimitError'
+  }
+}
+
+/** By name, not `instanceof`, so a test that reloads modules still reads it. */
+export function isAiDailyLimit(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AiDailyLimitError'
+}
+
+/**
+ * A request the provider answered with an HTTP error, or that never connected, is not billed. The one
+ * rule for every path: the AI SDK throws `APICallError`, `@google/genai` (the picture tool) throws
+ * `ApiError` with a `status`, or `fetch`'s own "fetch failed" with the connection error as its cause.
+ */
+export function isUnbilledAiFailure(err: unknown): boolean {
+  if (APICallError.isInstance(err)) {
+    if (err.statusCode != null) return err.statusCode >= 400
+    return err.message.startsWith('Cannot connect to API')
+  }
+  if (!(err instanceof Error)) return false
+  const status = (err as { status?: unknown }).status
+  if (err.name === 'ApiError' && typeof status === 'number') return status >= 400
+  return err instanceof TypeError && err.message === 'fetch failed' && err.cause != null
+}
+
+/** One counted request, to give back if it turns out not to be billed. */
+export interface AiCallReservation {
+  readonly key: string
+}
+
+interface Tally {
+  date: string
+  /** The last count the database answered, plus what this process has counted since. */
+  count: number
+  /** Counted here and not yet in the database. */
+  unsaved: number
+}
+
+const tallies = new Map<string, Tally>()
+const zones = new Map<string, string>()
+const alerted = new Set<string>()
+/** Claimed, not stored, and the claim could not be taken back: still this process's to store. */
+const owed = new Set<string>()
+
+/** Every account id is a uuid. Anything else is no account here, and is counted in this process only. */
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** No answer in time. The statement may still land, so its own answer is kept to ask later. */
+class LateAnswer extends Error {
+  constructor(readonly answer: Promise<unknown>) {
+    super('the AI call count did not answer')
+  }
+}
+
+const NOT_CONNECTED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'])
+const NOT_CONNECTED_MESSAGES = new Set([
+  'no database',
+  'timeout exceeded when trying to connect',
+  'Connection terminated due to connection timeout',
+])
+
+/** Runs `again` if, and only once, a failed write is known not to have happened. */
+function ifNotStored(err: unknown, again: () => void): void {
+  if (err instanceof LateAnswer) {
+    void err.answer.catch(late => ifNotStored(late, again))
+    return
+  }
+  const e = err as { code?: unknown; severity?: unknown; message?: unknown } | null
+  if (
+    // The server answered that the statement failed, or it was never sent.
+    e?.severity === 'ERROR' ||
+    NOT_CONNECTED_CODES.has(String(e?.code)) ||
+    NOT_CONNECTED_MESSAGES.has(String(e?.message))
+  ) again()
+}
+
+async function query(sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
+  if (!process.env.DATABASE_URL) throw new Error('no database')
+  const { getPool } = await import('@/lib/data/postgres/client')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const answer = getPool().query(sql, params)
+    answer.catch(() => {})
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new LateAnswer(answer)), STORE_TIMEOUT_MS)
+    })
+    return (await Promise.race([answer, late])).rows
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function localDay(userId: string): Promise<string> {
+  if (!ACCOUNT_ID.test(userId)) return todayInTz(DEFAULT_TZ)
+  try {
+    const [row] = await query('SELECT timezone FROM users WHERE id = $1', [userId])
+    if (typeof row?.timezone === 'string') zones.set(userId, row.timezone)
+  } catch {
+    // the last zone read for this account, or the app's default
+  }
+  try {
+    return todayInTz(zones.get(userId) ?? DEFAULT_TZ)
+  } catch {
+    return todayInTz(DEFAULT_TZ)
+  }
+}
+
+const keyFor = (userId: string, date: string) => `ai-day:${userId}:${date}`
+
+function tallyFor(userId: string, date: string): Tally {
+  const key = keyFor(userId, date)
+  let tally = tallies.get(key)
+  if (!tally) {
+    // One entry per account: a new day drops the old one.
+    for (const [k, t] of tallies) if (k.startsWith(`ai-day:${userId}:`) && t.date !== date) tallies.delete(k)
+    tally = { date, count: 0, unsaved: 0 }
+    tallies.set(key, tally)
+  }
+  return tally
+}
+
+/** Counts one request that is about to be sent. Throws {@link AiDailyLimitError} at the limit. */
+export async function reserveAiCall(userId: string): Promise<AiCallReservation> {
+  const date = await localDay(userId)
+  const key = keyFor(userId, date)
+  const tally = tallyFor(userId, date)
+  if (!ACCOUNT_ID.test(userId)) {
+    if (tally.count >= AI_DAILY_CALL_LIMIT) throw new AiDailyLimitError()
+    tally.count++
+    return { key }
+  }
+  const carried = tally.unsaved
+  tally.unsaved = 0
+  let rows: Record<string, unknown>[]
+  try {
+    rows = await query(
+      `INSERT INTO rate_limits (key, count, window_start) VALUES ($1, 1 + $3::int, now())
+       ON CONFLICT (key) DO UPDATE SET count = rate_limits.count + 1 + $3::int
+       WHERE rate_limits.count + $3::int < $2::int
+       RETURNING count`,
+      [key, AI_DAILY_CALL_LIMIT, carried],
+    )
+  } catch (err) {
+    if (tally.count >= AI_DAILY_CALL_LIMIT) {
+      ifNotStored(err, () => { tally.unsaved += carried })
+      throw new AiDailyLimitError()
+    }
+    tally.count++
+    ifNotStored(err, () => { tally.unsaved += 1 + carried })
+    return { key }
+  }
+  if (rows.length === 0) {
+    tally.count = AI_DAILY_CALL_LIMIT
+    throw new AiDailyLimitError()
+  }
+  tally.count = Number(rows[0].count)
+  if (tally.count >= AI_DAILY_ALERT_AT) await alertOnce(userId, date, tally.count)
+  return { key }
+}
+
+/** Gives a reserved request back: it was not billed. Never throws. */
+export async function releaseAiCall({ key }: AiCallReservation): Promise<void> {
+  const tally = tallies.get(key)
+  if (tally && tally.count > 0) tally.count--
+  if (!ACCOUNT_ID.test(key.split(':')[1])) return
+  try {
+    await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key = $1', [key])
+  } catch (err) {
+    if (tally) ifNotStored(err, () => { tally.unsaved-- })
+  }
+}
+
+/**
+ * One row in `error_events` under the OWNER's id, the way a billing refusal reaches them
+ * (`provider-paused.ts`). The account id and the count, never anything it asked. The second
+ * `rate_limits` key makes it once per account per day across restarts and server copies. It claims
+ * the alert, so it is taken back when the row cannot be stored, and the next call tries again.
+ */
+async function alertOnce(userId: string, date: string, count: number): Promise<void> {
+  const key = `ai-day-alert:${userId}:${date}`
+  if (alerted.has(key)) return
+  try {
+    if (!owed.has(key)) {
+      const rows = await query(
+        'INSERT INTO rate_limits (key, count, window_start) VALUES ($1, 1, now()) ON CONFLICT (key) DO NOTHING RETURNING key',
+        [key],
+      )
+      if (rows.length === 0) {
+        alerted.add(key)
+        return
+      }
+    }
+    alerted.add(key)
+    trackPendingWrite(storeAlert(userId, date, count).then(
+      () => { owed.delete(key) },
+      async () => {
+        alerted.delete(key)
+        try {
+          await query('DELETE FROM rate_limits WHERE key = $1', [key])
+          owed.delete(key)
+        } catch {
+          owed.add(key)
+        }
+      },
+    ))
+  } catch (err) {
+    // Tried again on the account's next call. A claim that lands late is this process's to store.
+    if (err instanceof LateAnswer) {
+      err.answer.then(
+        answer => { if ((answer as { rows: unknown[] }).rows.length > 0) owed.add(key) },
+        () => {},
+      )
+    }
+  }
+}
+
+async function storeAlert(userId: string, date: string, count: number): Promise<void> {
+  const [{ getRepositoryAsync }, { resolveClaudeRoOwner }] = await Promise.all([
+    import('@/lib/data'),
+    import('@/lib/data/postgres/claude-ro-owner'),
+  ])
+  const repo = await getRepositoryAsync()
+  await repo.insertErrorEvent({
+    userId: resolveClaudeRoOwner()?.owner ?? null,
+    source: 'server',
+    message: `${AI_DAILY_ALERT_PREFIX}: account ${userId} has made ${count} AI model calls on ${date} (limit ${AI_DAILY_CALL_LIMIT})`,
+    stack: null,
+    url: 'ai-daily-limit',
+  })
+}
+
+/** Test seam: forget what this process holds, as a restart would. */
+export function resetAiDailyLimitForTests(): void {
+  tallies.clear()
+  zones.clear()
+  alerted.clear()
+  owed.clear()
+}

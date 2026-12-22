@@ -5,6 +5,8 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 /** The shape `/api/calendar-data` returns: `YYYY/MM/DD` → the names/types on that day. */
 export interface CalendarData {
   trainedDays: Record<string, string[]>
+  /** #4610: completed workouts by the day they finished. Absent from a payload cached before it. */
+  completedDays?: Record<string, string[]>
   activityDays: Record<string, string[]>
 }
 
@@ -33,6 +35,9 @@ export function mergeCalendarOverlay(server: CalendarData | null, overlay: Calen
   const base = server ?? EMPTY_OVERLAY
   return {
     trainedDays: merge(base.trainedDays, overlay.trainedDays),
+    // Only onto a payload that has them: merged onto one without, the overlay's few days would stand
+    // in for the whole month.
+    ...(base.completedDays && { completedDays: merge(base.completedDays, overlay.completedDays ?? {}) }),
     activityDays: merge(base.activityDays, overlay.activityDays),
   }
 }
@@ -70,6 +75,7 @@ export async function readLocalCalendarOverlay(
 
   const trainedDays: Record<string, string[]> = {}
   const activityDays: Record<string, string[]> = {}
+  const completedDays: Record<string, string[]> = {}
 
   try {
     for (const a of await store.getActivityLogs(from)) {
@@ -84,6 +90,12 @@ export async function readLocalCalendarOverlay(
 
     for (const w of await store.getWorkoutSessions(workoutFrom)) {
       if (w.syncStatus !== 'pending') continue
+      // #4610: a finished workout dots the day it finished, as the server reads it.
+      if (w.completedAt) {
+        const done = formatInTimeZone(new Date(w.completedAt), tz, 'yyyy/MM/dd')
+        const names = done.startsWith(monthPrefix) ? (completedDays[done] ?? (completedDays[done] = [])) : null
+        if (names && !names.includes(w.sessionName)) names.push(w.sessionName)
+      }
       const key = formatInTimeZone(new Date(w.startedAt), tz, 'yyyy/MM/dd')
       if (!key.startsWith(monthPrefix)) continue
       // The server counts a day as trained only when the session has at least one logged exercise.
@@ -96,8 +108,8 @@ export async function readLocalCalendarOverlay(
     }
   } catch {
     // A local-store read failure must never blank the calendar — the server payload still renders.
-    return { trainedDays, activityDays }
+    return { trainedDays, completedDays, activityDays }
   }
 
-  return { trainedDays, activityDays }
+  return { trainedDays, completedDays, activityDays }
 }

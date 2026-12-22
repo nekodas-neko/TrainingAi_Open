@@ -263,6 +263,9 @@ export const calendarSpec = (year: number, month: number) => ({
   query: { year: String(year), month: String(month) },
   schema: z.object({
     trainedDays: z.record(text, z.array(text)),
+    // #4610: completed workouts by the day they finished, what the Training calendar dots. Optional:
+    // a view saved before it, or a server without it, has none.
+    completedDays: z.record(text, z.array(text)).optional(),
     activityDays: z.record(text, z.array(text)),
   }),
   ttl: TTL_MEDIUM * 1000,

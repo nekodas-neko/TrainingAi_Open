@@ -1,4 +1,4 @@
-import { AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
+import { AI_DAILY_LIMIT_MESSAGE, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
 import { reportError } from '../../../core/reporting/index.ts';
 import { connectivity } from '../../../core/sync/Connectivity.ts';
 import { isAllowedLocalHttp } from '../../../core/network/local-backend.ts';
@@ -109,8 +109,12 @@ export function isNothingToAnswer(error: unknown): boolean {
  */
 function failedRequest(path: string, status: number, body: unknown, code?: string) {
   const error = (body as { error?: unknown } | null)?.error;
-  if (aiPausedMessage(status, body) !== null)
-    return new ApiError(status, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, path);
+  const paused = aiPausedMessage(status, body);
+  // Still only a fixed sentence: the daily limit's own (#4631), which says when AI comes back.
+  if (paused !== null) {
+    const notice = paused === AI_DAILY_LIMIT_MESSAGE ? AI_DAILY_LIMIT_MESSAGE : AI_PAUSED_MESSAGE;
+    return new ApiError(status, AI_PAUSED_CODE, notice, path);
+  }
   const failure = new ApiError(
     status,
     code,
@@ -126,6 +130,7 @@ function failedRequest(path: string, status: number, body: unknown, code?: strin
 export function aiFailureText(error: unknown, fallback: string): string {
   if (error instanceof ApiError && error.notice) return error.notice;
   // A Coach reply that fails after the stream opened arrives as an error part holding the sentence.
+  if (error instanceof Error && error.message === AI_DAILY_LIMIT_MESSAGE) return AI_DAILY_LIMIT_MESSAGE;
   if (error instanceof Error && error.message === AI_PAUSED_MESSAGE) return AI_PAUSED_MESSAGE;
   return fallback;
 }

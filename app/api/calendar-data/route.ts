@@ -26,9 +26,9 @@ async function getHandler(req: NextRequest) {
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { trainedDays, activityDays } = await (await getRepository()).getCalendarData(userId, year, month, session.user?.timezone);
+  const { trainedDays, completedDays, activityDays } = await (await getRepository()).getCalendarData(userId, year, month, session.user?.timezone);
   return NextResponse.json(
-    { trainedDays, activityDays, year, month },
+    { trainedDays, completedDays, activityDays, year, month },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

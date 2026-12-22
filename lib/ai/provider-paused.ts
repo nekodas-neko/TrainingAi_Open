@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { reportServerError } from '@/lib/observability'
 import { resolveClaudeRoOwner } from '@/lib/data/postgres/claude-ro-owner'
-import { AI_PAUSED_CODE, AI_PAUSED_MESSAGE } from '@/lib/ai-paused-notice'
+import { AI_PAUSED_CODE, AI_PAUSED_MESSAGE, AI_DAILY_LIMIT_MESSAGE } from '@/lib/ai-paused-notice'
+import { isAiDailyLimit } from '@/lib/ai/daily-limit'
 
 /**
  * Gemini billing and quota failures (issue 2815).
@@ -67,8 +68,11 @@ export function isAiBillingError(err: unknown): boolean {
  * `code` is what a client keys on; `error` is the sentence to show. Call it where the route would
  * otherwise answer 5xx, after any deterministic fallback the route already offers (the digest and
  * the recap answer with the day's figures instead, which is better than a notice).
+ *
+ * The account's own daily limit (#4631) answers here too, with its own sentence.
  */
 export function aiPausedResponse(err: unknown): NextResponse | null {
+  if (isAiDailyLimit(err)) return NextResponse.json({ error: AI_DAILY_LIMIT_MESSAGE, code: AI_PAUSED_CODE }, { status: 503 })
   if (!isAiBillingError(err)) return null
   return NextResponse.json({ error: AI_PAUSED_MESSAGE, code: AI_PAUSED_CODE }, { status: 503 })
 }
@@ -80,6 +84,7 @@ export function aiPausedResponse(err: unknown): NextResponse | null {
  * can carry account detail.
  */
 export function aiStreamErrorText(err: unknown): string {
+  if (isAiDailyLimit(err)) return AI_DAILY_LIMIT_MESSAGE
   return isAiBillingError(err) ? AI_PAUSED_MESSAGE : 'An error occurred.'
 }
 

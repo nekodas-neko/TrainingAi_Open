@@ -36,6 +36,7 @@ const getWeeklySetsByMuscleGroup = vi.fn(async (_u: string, _p: string, _ws: str
 const reconcileSessionsInPhase = vi.fn(async (_u: string, _p: string) => undefined)
 const listSessionPeriodizationForProgram = vi.fn(async (_u: string, _p: string) => [] as Row[])
 const getRecentSessionsOfType = vi.fn(async (_u: string, _s: string, _n: number) => [] as Row[])
+const getLastCompletedWorkoutBySession = vi.fn(async (_u: string, _ids: string[]) => new Map<string, Date>())
 
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: 'Australia/Brisbane' }
 // The baseline route asks for its first prescription in-process (#4602): the generator is the seam.
@@ -50,7 +51,7 @@ vi.mock('@/lib/data', () => {
     getSessionPeriodization, ensureSessionPeriodization, setBaselineComplete, advancePhase,
     updatePrescriptionStatus, listPersonalRecords, getExerciseEstimates, getActiveProgram,
     listPrograms, listVolumeTargets, getWeeklySetsByMuscleGroup, reconcileSessionsInPhase,
-    listSessionPeriodizationForProgram, getRecentSessionsOfType,
+    listSessionPeriodizationForProgram, getRecentSessionsOfType, getLastCompletedWorkoutBySession,
       // #3766: the program's phase. A program move reaches the same spy as a per-type one; which of the
     // two the route picks is tested in program-phase-3766.test.ts.
     advanceProgramPhase: advancePhase,
@@ -137,6 +138,7 @@ beforeEach(() => {
   getWeeklySetsByMuscleGroup.mockResolvedValue({})
   listSessionPeriodizationForProgram.mockResolvedValue([])
   getRecentSessionsOfType.mockResolvedValue([])
+  getLastCompletedWorkoutBySession.mockResolvedValue(new Map())
   // `clearAllMocks` clears CALLS, not implementations — a `mockRejectedValue` from one case
   // otherwise leaks into the next, which is how the success case first read as a failure.
   fetchMock.mockReset()
@@ -368,10 +370,7 @@ describe('GET /api/ai-periodization/program-overview', () => {
 
   it('counts days since the last COMPLETED session, ignoring one still in progress', async () => {
     const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000)
-    getRecentSessionsOfType.mockResolvedValue([
-      { id: 'ws-2', completedAt: null },            // started today, never finished
-      { id: 'ws-1', completedAt: threeDaysAgo },
-    ])
+    getLastCompletedWorkoutBySession.mockResolvedValue(new Map([[SESSION_ID, threeDaysAgo]]))
     const body = await (await overviewGet()).json()
     expect(body.sessions[0].lastTrainedDaysAgo).toBe(3)
   })
