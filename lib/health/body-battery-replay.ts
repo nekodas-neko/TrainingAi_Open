@@ -39,6 +39,7 @@ export const BODY_BATTERY_DAY_READS = [
   'getUserGoals',
   'listActivityLogs',
   'getDaytimeHrvModel',
+  'listFitnessTests',
 ] as const
 type ReadName = (typeof BODY_BATTERY_DAY_READS)[number]
 const READS = new Set<string>(BODY_BATTERY_DAY_READS)
