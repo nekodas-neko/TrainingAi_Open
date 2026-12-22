@@ -18,7 +18,6 @@ export async function TabPage({ initialTab }: { initialTab: TabKey }) {
         session={{
           userId: session.user.id,
           isAdmin: session.user.isAdmin,
-          friendCode: session.user.friendCode,
           sex: session.user.sex ?? null,
           heightCm: session.user.heightCm ?? null,
           dateOfBirth: session.user.dateOfBirth ?? null,

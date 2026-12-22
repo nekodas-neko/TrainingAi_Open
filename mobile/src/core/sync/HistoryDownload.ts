@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../storage/LocalStorage.ts';
 import { withDeadline } from './deadline.ts';
 import { isLocalWriteFailure } from '../storage/write-failure.ts';
+import { rateWaitMs } from './UploadPacer.ts';
 
 // One kind of history, downloaded one key (a date, a month or a view name) at a time. `keys` is
 // ordered newest first, so an interrupted download has already saved the most useful days.
@@ -21,6 +22,8 @@ export class RetryLater extends Error {}
 export const HISTORY_REQUEST_MS = 40_000;
 export const HISTORY_RUN_MS = 10 * 60_000;
 export class NoAnswer extends Error {}
+// #5005: how many times in a row one key is waited for when the server answers 429.
+export const HISTORY_RATE_WAITS = 5;
 class RunLong extends Error {}
 export type Failure = 'offline' | 'account' | 'busy' | 'unreadable' | 'slow' | 'long' | 'local';
 // A write this phone's storage refused is the phone's own (#4565). An HTTP status or a reply that
@@ -118,6 +121,9 @@ export class HistoryDownload {
   // Why the last run stopped, in memory only: a phone-side failure is not retried on every foreground.
   private stoppedFor: Failure | null = null;
   private initializing: Promise<void> | null = null;
+  // #5005: the app is in the background, and what ends a rate-limit wait early.
+  private hidden = false;
+  private endWait: (() => void) | null = null;
   constructor(
     private storage: ScopedStorage,
     private account: { origin: string; userId: string },
@@ -194,6 +200,7 @@ export class HistoryDownload {
   // A download left running by a closed app, or stopped by a lost connection, carries on from its
   // cursors. One the user cancelled waits for them.
   async resumeIfInterrupted() {
+    this.hidden = false;
     await this.initialize();
     if (
       !this.running &&
@@ -227,6 +234,7 @@ export class HistoryDownload {
     }
     this.generation++;
     this.running = null;
+    this.endWait?.();
     this.publish({ status: 'paused', error: null });
     await this.save('paused');
   }
@@ -234,10 +242,18 @@ export class HistoryDownload {
   stop() {
     this.generation++;
     this.running = null;
+    this.endWait?.();
+  }
+  // The app left the foreground: a wait for the rate limit ends here, and the run pauses as busy
+  // until the return. A read already on its way is not cut off.
+  background() {
+    this.hidden = true;
+    this.endWait?.();
   }
   private go() {
     const generation = ++this.generation;
     this.stoppedFor = null;
+    this.hidden = false;
     this.publish({ status: 'running', error: null });
     this.running = this.run(generation).finally(() => {
       if (generation === this.generation) {
@@ -258,7 +274,7 @@ export class HistoryDownload {
           }
           if (Date.now() - startedAt > HISTORY_RUN_MS) throw new RunLong();
           const item = domain.keys[index];
-          const fetched = await this.fetch(domain, item, generation);
+          const fetched = await this.fetch(domain, item, generation, startedAt);
           if (generation !== this.generation) {
             return;
           }
@@ -295,7 +311,9 @@ export class HistoryDownload {
   }
   // True once the key is saved, false when the server failed it on every attempt. Throws for a
   // failure that should stop the download: offline, signed out, busy, or a local save error.
-  private async fetch(domain: HistoryDomain, key: string, generation: number) {
+  // A 429 is waited out on the same key (#5005). It is not one of the key's attempts.
+  private async fetch(domain: HistoryDomain, key: string, generation: number, startedAt: number) {
+    let waits = 0;
     for (let attempt = 1; ; attempt++) {
       try {
         // The read itself is not stopped; the cursor stays on this key, and a late save of it only
@@ -311,6 +329,16 @@ export class HistoryDownload {
         });
         return true;
       } catch (error) {
+        const limited = error as { status?: unknown; retryAfterMs?: number } | null;
+        if (limited?.status === 429 && generation === this.generation && waits < HISTORY_RATE_WAITS) {
+          const ms = rateWaitMs(limited.retryAfterMs);
+          // A wait that would outlast the run is not started.
+          if (Date.now() - startedAt + ms <= HISTORY_RUN_MS && (await this.sitOut(ms, generation))) {
+            waits++;
+            attempt--;
+            continue;
+          }
+        }
         if (classify(error) !== 'unreadable' || generation !== this.generation) {
           throw error;
         }
@@ -320,6 +348,14 @@ export class HistoryDownload {
         await this.wait(attempt * 2_000);
       }
     }
+  }
+  /** Waits `ms`. False when the wait was ended: background, account change or cancel. */
+  private async sitOut(ms: number, generation: number) {
+    if (this.hidden) return false;
+    const ended = new Promise<void>((resolve) => (this.endWait = resolve));
+    await Promise.race([this.wait(ms), ended]);
+    this.endWait = null;
+    return !this.hidden && generation === this.generation;
   }
   private save(status: Exclude<HistoryDownloadStatus, 'idle'>) {
     if (!this.current.plan) {
