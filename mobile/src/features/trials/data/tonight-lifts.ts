@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import type { ProgramExerciseIds } from './program-exercise-ids.ts';
 import { oneRmTextIn } from '../../workouts/logging/preferences.ts';
+import { E1RM_GLOSS } from './terms.ts';
 
 /**
  * Friends' numbers for tonight's lifts (#4829). For the next planned session, one line per exercise: your best
@@ -151,4 +152,4 @@ export const NO_SESSION_LINE = 'There is no planned session to show figures for.
 export const NO_FRIENDS_LINE = 'You have no accepted friends yet, so only your own figures are shown.';
 export const NO_FIGURES_LINE = 'None of tonight’s exercises has a record for you or a friend yet.';
 export const TONIGHT_NOTE =
-  'Each figure is a best estimated one-rep max from your records and from what a friend’s profile already shares, matched on the exercise itself, not its name. A friend who has no record on an exercise is left out. Nothing is sent, and nothing in your plan or scores changes.';
+  `Each figure is a best estimated one-rep max from your records and from what a friend’s profile already shares, matched on the exercise itself, not its name. A friend who has no record on an exercise is left out. Nothing is sent, and nothing in your plan or scores changes. ${E1RM_GLOSS}`;

@@ -62,6 +62,8 @@ export default function AdminContent({ currentUserId }: { currentUserId: string 
         fetch('/api/admin/users'),
         fetch('/api/admin/invites'),
       ])
+      // #4991: a refused read (429 or a fault) keeps the lists already on screen.
+      if (!uRes.ok || !iRes.ok) throw new Error('admin load refused')
       const uData = await uRes.json()
       const iData = await iRes.json()
       setUsers(uData.users ?? [])

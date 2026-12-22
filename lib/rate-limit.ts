@@ -105,8 +105,11 @@ function scheduleFlush(key: string, windowMs: number, delta = 1): void {
  * @param key    Unique key (e.g. "register:1.2.3.4" or "login:user@email.com")
  * @param limit  Max attempts allowed within the window
  * @param windowMs  Window duration in milliseconds
+ * @param opts.memoryOnly  Count in this process only, with no write to `rate_limits`. For a limit that
+ *   every request passes (`lib/api/read-limit.ts`), where a shared write per request would itself load
+ *   the small pool the limit protects.
  */
-export function rateLimit(key: string, limit: number, windowMs: number): boolean {
+export function rateLimit(key: string, limit: number, windowMs: number, opts?: { memoryOnly?: boolean }): boolean {
   pruneExpired()
   const now = Date.now()
   let entry = store.get(key)
@@ -117,7 +120,7 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
   }
   if (entry.count >= limit) return false
   entry.count++
-  scheduleFlush(key, windowMs)
+  if (!opts?.memoryOnly) scheduleFlush(key, windowMs)
   return true
 }
 
@@ -147,11 +150,11 @@ export function rateLimitRetryAfterSeconds(key: string, windowMs: number): numbe
  * for a reason that is not the person's doing (a busy 409, #4192) must not spend one of their few attempts.
  * Never lowers a count below zero, and does nothing once the window has ended.
  */
-export function refundRateLimit(key: string, windowMs: number): void {
+export function refundRateLimit(key: string, windowMs: number, opts?: { memoryOnly?: boolean }): void {
   const entry = store.get(key)
   if (!entry || Date.now() > entry.resetAt || entry.count <= 0) return
   entry.count--
-  scheduleFlush(key, windowMs, -1)
+  if (!opts?.memoryOnly) scheduleFlush(key, windowMs, -1)
 }
 
 /**

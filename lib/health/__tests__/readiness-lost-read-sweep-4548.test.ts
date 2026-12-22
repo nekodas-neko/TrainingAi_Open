@@ -14,9 +14,11 @@
 // `lanes` below): the answer to an earlier read can then never come back after a later one and reorder
 // the calls that follow. The sync row mappers (`rowTo*`) are not reads and are not swept.
 // Made-up accounts; the clock is faked at one fixed local midday so the golden never ages.
+// #4696: the accounts are new on every run. With fixed ids a second run on the same database (a full suite beside a
+// run of this file) deleted and reseeded the accounts under the first, and all three shapes failed.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
@@ -103,10 +105,7 @@ vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const ids = {
-  full: '00000000-0000-4000-8000-000000454811',
-  awaiting: '00000000-0000-4000-8000-000000454812',
-}
+const ids = { full: randomUUID(), awaiting: randomUUID() }
 const GOLDEN = resolve(__dirname, 'fixtures/readiness-lost-read-sweep-4548.golden.json')
 const WRITES = /^(upsert|insert|save|delete|clear|release|set|update|add|remove|with|refresh|mark|record|append|log|create)/
 
@@ -153,8 +152,7 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
     pool = client.getPool()
     const { seedShadowHistory } = await import('./shadow-readiness-seed')
     for (const [k, id] of Object.entries(ids)) {
-      await pool.query(`DELETE FROM users WHERE id = $1`, [id])
-      await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `readiness-sweep-${k}-4548@example.com`, TZ])
+      await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `readiness-sweep-${k}-${id}-4548@example.com`, TZ])
     }
     await seedShadowHistory(pool, ids.full, { end: today, days: 45, tz: TZ })
     await seedShadowHistory(pool, ids.awaiting, { end: yesterday, days: 45, tz: TZ, seed: 4550 })

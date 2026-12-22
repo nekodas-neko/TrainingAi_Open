@@ -32,6 +32,7 @@ import { yearRowsSpec } from '../data/year-rows';
 import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { HRV_GLOSS } from '../data/terms';
 
 /**
  * Trial: how the mornings after days with more steps, water or protein than your own usual compare
@@ -97,7 +98,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
             />
           ) : (
             <>
-              <AppText tone="muted">{SAYS}</AppText>
+              <AppText tone="muted">{`${SAYS} ${HRV_GLOSS}`}</AppText>
               <ChipPicker
                 label="Morning reading"
                 value={metric}

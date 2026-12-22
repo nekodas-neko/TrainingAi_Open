@@ -119,8 +119,8 @@ describe('what a friend can read of you, against the shared description (#4840)'
       'the time of each finished workout',
       'your friend code',
     ])
-    // The profile’s achievement list carries these figures; the page must name each, not just "achievements".
-    expect(FRIEND_FIGURES).toEqual(expect.arrayContaining(['sleep-tracking streaks and days logged', 'your best daily steps']))
+    // Health figures are not sent to a friend (#4843), so the page does not claim them.
+    expect(FRIEND_FIGURES.join(', ')).not.toMatch(/food|calorie|sleep|steps|weighed|7am|9pm/)
     // No route sends level-up or season-badge events, so the page does not claim them.
     expect(FRIEND_FIGURES).not.toContain('season badges')
     expect(FEED_PAYLOAD_FIELDS.level).toBeNull()

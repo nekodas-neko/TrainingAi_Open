@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimit, rateLimitRetryAfterSeconds } from '@/lib/rate-limit'
 import {
   MIN_PLAUSIBLE_BPM, MAX_PLAUSIBLE_BPM,
   MIN_PLAUSIBLE_RR_MS, MAX_PLAUSIBLE_RR_MS,
@@ -60,7 +60,9 @@ export async function POST(req: Request) {
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const userId = session.user.id
   if (!rateLimit(`hr-ingest:${userId}`, 120, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    return NextResponse.json({ error: 'Too many requests' }, {
+      status: 429, headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(`hr-ingest:${userId}`, 60_000)) },
+    })
   }
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

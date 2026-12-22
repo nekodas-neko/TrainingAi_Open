@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimit, rateLimitRetryAfterSeconds } from '@/lib/rate-limit'
 import { computeBodyComposition, hasValidImpedance, resolveCompositionInputs, SCALE_WEIGHT_ANOMALY_PCT, SCALE_WEIGHT_CLAIM_PCT, type CompositionSkipReason } from '@/lib/scale-ble/composition'
 import { ageFromDob, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { applyScaleReadingToBodyMetrics } from '@/lib/scale-ble/apply-reading'
@@ -57,7 +57,9 @@ export async function POST(req: Request) {
   const userId = session.user.id
 
   if (!rateLimit(`scale-ble-ingest:${userId}`, 30, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    return NextResponse.json({ error: 'Too many requests' }, {
+      status: 429, headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(`scale-ble-ingest:${userId}`, 60_000)) },
+    })
   }
 
   const parsed = await readJsonLimited(req, MAX_BODY_BYTES)

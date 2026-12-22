@@ -18,6 +18,7 @@ const written: string[] = []
 const repo = {
   getUserIdByOuraUserId: vi.fn(async (id: string) => (id === OURA_USER && row ? USER : null)),
   getOuraCloudTokens: vi.fn(async (id: string) => (row?.userId === id ? row : null)),
+  getUserById: vi.fn(async (id: string) => ({ id, timezone: 'Australia/Brisbane', isActive: true })),
   saveOuraCloudTokens: vi.fn(async () => {}),
   touchOuraCloudWebhook: vi.fn(async () => {}),
   touchOuraCloudData: vi.fn(async () => {}),

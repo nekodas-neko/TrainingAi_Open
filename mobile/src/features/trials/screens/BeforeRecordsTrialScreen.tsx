@@ -15,6 +15,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { E1RM_GLOSS, HRV_GLOSS } from '../data/terms';
 
 /**
  * Trial: each personal record of the last 90 days with what came before it: that night's sleep, that morning's HRV
@@ -104,7 +105,7 @@ export function BeforeRecordsTrialScreen({ onBack }: { onBack: () => void }) {
                 );
               })}
               <AppText variant="caption" tone="muted">
-                {`Each row is one record, so nothing is averaged. Sleep and food are read for the last 56 days. This shows what came before, not what causes it. Nothing in the app reads it.`}
+                {`Each row is one record, so nothing is averaged. Sleep and food are read for the last 56 days. This shows what came before, not what causes it. Nothing in the app reads it. ${E1RM_GLOSS} ${HRV_GLOSS}`}
               </AppText>
             </>
           )}

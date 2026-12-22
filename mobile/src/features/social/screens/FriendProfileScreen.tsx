@@ -25,6 +25,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
 import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
+import { achievementSheetFigures } from '../data/achievement-sheet';
 import { CollectionCompareSection, LiftCompareSection, TogetherDaysSection } from '../../trials/components/FriendCompareSections';
 import { ChasingTrophySection } from '../../trials/components/ChasingTrophySection';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
@@ -264,11 +265,8 @@ function Profile({
           <>
             <Icon name="award" tone="brand" />
             <AppText>{selected.description}</AppText>
-            <AppText variant="caption">
-              {formatCount(Math.min(selected.current, selected.goal))} /{' '}
-              {formatCount(selected.goal)}
-            </AppText>
-            <ProgressBar value={selected.goal > 0 ? selected.current / selected.goal : 0} />
+            <AppText variant="caption">{achievementSheetFigures(selected).line}</AppText>
+            <ProgressBar value={achievementSheetFigures(selected).fill} />
             <AppText variant="label">+{selected.xpReward} XP</AppText>
           </>
         )}

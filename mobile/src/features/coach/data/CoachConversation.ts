@@ -22,6 +22,7 @@ import { ApiError } from '../../account/api/client.ts';
 import {
   buildDelta,
   messageFingerprint,
+  THREAD_FULL,
   THREAD_MISMATCH,
   type ServerCopy,
 } from '@trainingai/shared/coach/delta';
@@ -834,8 +835,12 @@ export class CoachConversation {
           this.resources.invalidate([historySpec.path]);
         } catch (failure) {
           // coachError(null): its status texts are about suggestions, not saving the history.
+          // At the size ceiling (#4991) the server's sentence is the thing to say: retrying won't help.
           this.update({
-            historyError: failureNotice(coachError(null, 'save conversation history'), failure),
+            historyError:
+              failure instanceof ApiError && failure.serverMessage === THREAD_FULL
+                ? THREAD_FULL
+                : failureNotice(coachError(null, 'save conversation history'), failure),
           });
         }
       })

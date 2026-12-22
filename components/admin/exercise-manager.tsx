@@ -277,6 +277,7 @@ export default function ExerciseManager() {
         fetch("/api/admin/exercises"),
         fetch("/api/admin/generate-exercise-media"),
       ]);
+      if (!exRes.ok || !mediaRes.ok) throw new Error("exercise load refused");
       const exData = await exRes.json();
       const mediaData = await mediaRes.json();
       setExercises(exData.exercises ?? []);
@@ -316,8 +317,8 @@ export default function ExerciseManager() {
   useEffect(() => {
     load();
     fetch("/api/admin/reference-figure")
-      .then(r => r.json())
-      .then(j => setReferenceUrl(j.url ?? null))
+      .then(r => r.ok ? r.json() : null)
+      .then(j => { if (j) setReferenceUrl(j.url ?? null); })
       .catch(() => null);
   }, []);
 
