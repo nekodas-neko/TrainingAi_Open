@@ -30,17 +30,18 @@ async function accountOf(req: Request): Promise<string | null> {
  * Runs a GET handler under the account's read limit. A request with no sign-in (a public route, or
  * one about to answer 401) and anything that is not a GET pass straight through.
  */
-export async function withReadLimit<R extends Response>(req: unknown, run: () => Promise<R>): Promise<R | Response> {
+export async function withReadLimit<R extends Response>(req: unknown, run: () => Promise<R>): Promise<R> {
   if (!(req instanceof Request) || req.method !== 'GET') return run()
   const userId = await accountOf(req)
   if (!userId) return run()
 
   const key = `api-read:${userId}`
   if (!rateLimit(key, READ_LIMIT_PER_MINUTE, WINDOW_MS, MEMORY_ONLY)) {
+    // A refusal stands in for whatever the handler would have answered, so it takes its type.
     return Response.json({ error: 'Too many requests' }, {
       status: 429,
       headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(key, WINDOW_MS)) },
-    })
+    }) as Response as R
   }
   const res = await run()
   // A token the handler refused (signed out, or cut off) does not spend the account's reads.
