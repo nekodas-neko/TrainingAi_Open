@@ -1,0 +1,23 @@
+// Points every Maven Central repository at Google's mirror of it, for the pull-request compile check only
+// (mobile.yml, the `maven-mirror` input of this action, #4967). Maven Central rate-limits a runner's address
+// with 429 for longer than the whole retry cycle, and once one request fails Gradle disables the repository
+// for the rest of the build. The mirror serves the same files. Release builds do not use this.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+def swap = { RepositoryHandler repos ->
+  repos.withType(MavenArtifactRepository).configureEach { repo ->
+    def url = repo.url.toString()
+    if (central.any { url.startsWith(it) }) {
+      repo.url = mirror
+    }
+  }
+}
+beforeSettings { settings ->
+  swap(settings.pluginManagement.repositories)
+  swap(settings.dependencyResolutionManagement.repositories)
+  swap(settings.buildscript.repositories)
+}
+allprojects { project ->
+  swap(project.buildscript.repositories)
+  swap(project.repositories)
+}

@@ -162,6 +162,8 @@ jobs:
       # Heap, heap log and the one-retry helper: one copy, shared with the other Android build.
       - name: Gradle heap and retry helper
         uses: ./.github/actions/android-ndk/gradle
+        with:
+          maven-mirror: 'true'
 
       # The key is built only from committed files that decide dependencies. Never from
       # mobile/android/**: prebuild generates it, with the minute-based ANDROID_VERSION_CODE in it,
