@@ -1,7 +1,8 @@
 // #4231: a pounds lift uploads the plan the phone showed (rounded up to a 2.5 lb dumbbell), so a lifter who
-// did exactly that weight reads against it like for like. Server code is unchanged.
+// did exactly that weight reads against it like for like.
 import { describe, it, expect } from 'vitest'
-import { readSession, unexcusedMissAtPlan, type SessionReadSet } from '../session-read'
+import { readSession, unexcusedMissAtPlan, type SessionReadLog, type SessionReadSet } from '../session-read'
+import { nextTimeChanges } from '../plan-progress'
 import { lbsToKg } from '../../workout/units'
 
 // 7.5 kg planned; the phone shows 17.5 lb (7.94 kg), what the lifter lifts and what is now uploaded.
@@ -25,5 +26,33 @@ describe('a pounds set done at the uploaded plan', () => {
   it('against the raw 7.5 kg plan the same miss would not count (the bug)', () => {
     const sets = three({}, { reps: 6, plannedWeightKg: 7.5 })
     expect(unexcusedMissAtPlan(sets, 1.134, false)).toBe(false)
+  })
+})
+
+describe('next time, for a pounds bar against a kg next bar', () => {
+  const lifts = [{ exerciseName: 'Press', role: 'primary' as const, weightStepKg: 2.5, repCeiling: 10 }]
+  const since = new Date('2026-06-01T00:00:00+10:00')
+  const next = (plannedWeightKg: number | null, toKg: number, weightKg = shown) => {
+    const log: SessionReadLog = {
+      exerciseLogId: 'el', workoutSessionId: 'ws', programSessionId: 'ps', exerciseName: 'Press',
+      loggedAt: new Date('2026-06-02T12:00:00+10:00'), estimated1rm: 20, exerciseDeloaded: false, exerciseType: 'weighted',
+      session: { completed: true, isEarlyDeload: false, wasOverride: false, intensityMode: null, phaseType: 'normal', hrDense: null },
+      effortVsPlan: null, effortSource: null, sets: three().map((s) => ({ ...s, plannedWeightKg, weightKg })),
+    }
+    return nextTimeChanges(lifts, [log], since, new Map([['Press', toKg]]))[0]?.direction
+  }
+
+  it('reads hold, not lighter', () => {
+    // 55 kg planned, shown and uploaded as 122.5 lb (55.57 kg); the next kg bar is 55 again.
+    expect(next(lbsToKg(122.5), 55)).toBe('hold')
+    expect(next(shown, 7.5)).toBe('hold')
+  })
+  it('a gap of a whole kg plate step still moves', () => {
+    expect(next(55, 52.5)).toBe('down')
+    expect(next(10, 11.25)).toBe('up')
+    expect(next(11.25, 10)).toBe('down')
+  })
+  it('with no planned weight, the done weight is compared as before', () => {
+    expect(next(null, 40, 41)).toBe('down')
   })
 })
