@@ -821,6 +821,17 @@ export const TRIALS = [
 
 export type TrialId = (typeof TRIALS)[number]['id'];
 
+/**
+ * Old Trials folded into a joined one. What the hub kept about each old one carries over to `into`
+ * (`carriedRecord` in data/trial-state.ts), and its old screen opens the joined screen. A group that joins
+ * Trials adds one entry here; an old id or screen is never reused.
+ */
+export type TrialJoin = {
+  into: string;
+  from: readonly { id: string; name: string; screen: string }[];
+};
+export const TRIAL_JOINS: readonly TrialJoin[] = [];
+
 export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 
 export function trialById(id: string): (typeof TRIALS)[number] | null {

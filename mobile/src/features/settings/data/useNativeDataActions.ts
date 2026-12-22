@@ -62,7 +62,7 @@ export function useNativeDataActions() {
     devices: { strapSamples, scaleReadings },
   });
   const trials = useTrials().state;
-  const trialNotes = trials ? TRIAL_IDS.filter((id) => trials[id].note.trim() !== '').length : 0;
+  const trialNotes = trials ? TRIAL_IDS.filter((id) => (trials[id].note.trim() !== '' || !!trials[id].earlier)).length : 0;
   const phoneOnly = phoneOnlyLines({ journal: journal.data ? journal : { data: { workouts: [] } }, trialNotes });
   async function sync(restore = false) {
     if (!resources) {

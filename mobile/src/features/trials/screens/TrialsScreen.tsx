@@ -142,6 +142,7 @@ export function TrialsScreen({
                 lastOpened={record.lastOpened}
                 verdict={record.verdict}
                 note={record.note}
+                earlier={record.earlier}
                 onVerdict={setVerdict}
                 onNote={setNote}
                 headerRef={cardHeader}
