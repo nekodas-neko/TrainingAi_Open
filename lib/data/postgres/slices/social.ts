@@ -112,6 +112,34 @@ export function activeFriendship(a: SQL, b: SQL): SQL {
       AND ((f.requester_id = ${a} AND f.addressee_id = ${b}) OR (f.requester_id = ${b} AND f.addressee_id = ${a})))`
 }
 
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/**
+ * #4957. The first statement of a transaction that writes a request or a decline: both people's
+ * `users` rows, in id order. `deleteAccount` holds those rows FOR UPDATE and cascades into the two
+ * friend tables, so taking a friend row first and the user rows later (a foreign-key check does)
+ * is a lock cycle, and one of the two died with 40P01.
+ */
+async function lockUserRows(tx: Tx, userId: string, otherId: SQL): Promise<void> {
+  await tx.execute(sql`SELECT id FROM users WHERE id = ${userId}::uuid OR id = ${otherId} ORDER BY id FOR KEY SHARE`)
+}
+
+/** The other end of a request sent TO `userId`; NULL for anyone else, so no one else's row is locked. */
+function senderOfRequestTo(friendshipId: string, userId: string): SQL {
+  return sql`(SELECT requester_id FROM friendships WHERE id = ${friendshipId}::uuid AND addressee_id = ${userId}::uuid)`
+}
+
+/** #4946. Remembers a no, for the 14 days. A later one moves the time forward. */
+async function recordDecline(tx: Tx, requesterId: string, recipientId: string): Promise<void> {
+  const declinedAt = new Date()
+  await tx.insert(s.friendRequestDeclines)
+    .values({ requesterId, recipientId, declinedAt })
+    .onConflictDoUpdate({
+      target: [s.friendRequestDeclines.requesterId, s.friendRequestDeclines.recipientId],
+      set: { declinedAt },
+    })
+}
+
 export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode: string): Promise<Friendship> {
   const upper = emailOrCode.toUpperCase()
   const [found] = await db.select().from(s.users)
@@ -129,6 +157,7 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
   // the time taken does not separate it from a real account. It is refused only after the reads.
   const targetId = target?.id ?? randomUUID()
   return db.transaction(async tx => {
+    await lockUserRows(tx, requesterId, sql`${targetId}::uuid`)
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(requesterId, targetId)}, 0))`)
     const rows = await tx.select().from(s.friendships).where(pairWhere(requesterId, targetId))
     // #4946. Read on every path, a made-up address included, for the same reason as the pair read.
@@ -188,17 +217,12 @@ export async function acceptFriendRequest(db: Db, friendshipId: string, userId: 
  */
 export async function declineFriendRequest(db: Db, friendshipId: string, userId: string): Promise<void> {
   await db.transaction(async tx => {
+    await lockUserRows(tx, userId, senderOfRequestTo(friendshipId, userId))
     const [gone] = await tx.delete(s.friendships)
       .where(and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending')))
       .returning({ requesterId: s.friendships.requesterId })
     if (!gone) return
-    const declinedAt = new Date()
-    await tx.insert(s.friendRequestDeclines)
-      .values({ requesterId: gone.requesterId, recipientId: userId, declinedAt })
-      .onConflictDoUpdate({
-        target: [s.friendRequestDeclines.requesterId, s.friendRequestDeclines.recipientId],
-        set: { declinedAt },
-      })
+    await recordDecline(tx, gone.requesterId, userId)
   })
 }
 
@@ -206,13 +230,20 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
   // #4702. The id names one row; every row between that pair goes, so a reverse row left by older
   // data cannot keep the ex-friend's access. A row the caller is not part of deletes nothing.
   await db.transaction(async tx => {
+    await lockUserRows(tx, userId, senderOfRequestTo(friendshipId, userId))
     const [row] = await tx.select().from(s.friendships).where(and(
       eq(s.friendships.id, friendshipId),
       or(eq(s.friendships.requesterId, userId), eq(s.friendships.addresseeId, userId)),
     )).limit(1)
     if (!row) return // not friends: nothing to remove
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(row.requesterId, row.addresseeId)}, 0))`)
-    await tx.delete(s.friendships).where(pairWhere(row.requesterId, row.addresseeId))
+    const gone = await tx.delete(s.friendships).where(pairWhere(row.requesterId, row.addresseeId)).returning()
+    // #4957. Removing a request still waiting on you is a no, the same as declining it. Read off the
+    // deleted rows, not `row`: an accept can land between the two, and that is then an unfriend.
+    const named = gone.find(r => r.id === friendshipId)
+    if (named && named.addresseeId === userId && gone.every(r => r.status === 'pending')) {
+      await recordDecline(tx, named.requesterId, userId)
+    }
     // #4718. A team week's total shows no one's figure only while it does not move when one person
     // goes. An unfriend between the creator and a member is a leave for that member, in either
     // direction: their share so far stays in the total, later sessions do not count. Compete
