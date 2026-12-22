@@ -219,6 +219,30 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(h.calls.map(c => c.outcome)).toEqual(['ok'])
   })
 
+  it('uses a place taken ahead for the first request, and counts it once', async () => {
+    const { loggedStreamText } = await instrument()
+    const { reserveAiCall } = await limiter()
+    h.step = async () => ({ stream: simulateReadableStream({ chunks: [] }) })
+    const reserved = await reserveAiCall(USER)
+    await loggedStreamText({ section: 'coach', userId: USER, reserved }, { prompt: 'hi' }).consumeStream()
+    expect(h.streamRequests).toBe(1)
+    expect(await stored()).toBe(1)
+  })
+
+  it('gives back the Coach’s place when the route answers without calling the model', async () => {
+    const { POST } = await import('@/app/api/coach/route')
+    const res = await POST(new Request('http://localhost/api/coach', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hello' }] }],
+        intent: 'lift_why_weight',
+      }),
+    }))
+    expect(res.status).toBe(400)
+    await expect.poll(stored).toBe(0)
+    expect(h.streamRequests).toBe(0)
+  })
+
   it('sends and counts nothing when the person leaves while the request is being counted', async () => {
     const { withAiLogging } = await instrument()
     const leave = new AbortController()
@@ -257,11 +281,9 @@ describe('when the count cannot be read (#4631)', () => {
   afterEach(() => { vi.unstubAllEnvs() })
 
   it('lets calls through, and still stops this process at the limit', async () => {
-    const { reserveAiCall, assertAiCallAvailable, AI_DAILY_CALL_LIMIT } = await limiter()
-    await expect(assertAiCallAvailable(USER)).resolves.toBeUndefined()
+    const { reserveAiCall, AI_DAILY_CALL_LIMIT } = await limiter()
     for (let i = 0; i < AI_DAILY_CALL_LIMIT; i++) await reserveAiCall(USER)
     await expect(reserveAiCall(USER)).rejects.toThrow(AI_DAILY_LIMIT_MESSAGE)
-    await expect(assertAiCallAvailable(USER)).rejects.toThrow(AI_DAILY_LIMIT_MESSAGE)
   })
 })
 

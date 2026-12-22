@@ -5,8 +5,9 @@
  *
  * Called from the places a request leaves the app: `withAiLogging` and `loggedStreamText`
  * (`instrument.ts`) and the image tool (`lib/exercise-image-gen.ts`). A route does not call it, so a
- * new AI feature cannot forget it. The one route that asks first is the Coach, so that a turn started
- * at the limit is refused before the reply opens.
+ * new AI feature cannot forget it. The one route that reserves for itself is the Coach, beside its
+ * other reads, so that a turn started at the limit is refused before the reply opens; it hands the
+ * reservation to `loggedStreamText`.
  *
  * **It counts requests, not features**: a retry is one, and so is each step of a Coach turn. A request
  * is reserved BEFORE it is sent, in one atomic statement on `rate_limits` (no new table), so it holds
@@ -206,23 +207,6 @@ export async function releaseAiCall({ key }: AiCallReservation): Promise<void> {
   } catch (err) {
     if (tally) ifNotStored(err, () => { tally.unsaved-- })
   }
-}
-
-/**
- * Throws {@link AiDailyLimitError} when the account has no request left today. Counts nothing, and
- * answers from this process's own count when the database cannot be read.
- */
-export async function assertAiCallAvailable(userId: string): Promise<void> {
-  const date = await localDay(userId)
-  const tally = tallyFor(userId, date)
-  let used = tally.count
-  if (ACCOUNT_ID.test(userId)) try {
-    const [row] = await query('SELECT count FROM rate_limits WHERE key = $1', [keyFor(userId, date)])
-    used = Number(row?.count ?? 0) + tally.unsaved
-  } catch {
-    // fail open within this process's bound
-  }
-  if (used >= AI_DAILY_CALL_LIMIT) throw new AiDailyLimitError()
 }
 
 /**

@@ -6,7 +6,7 @@ import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
 import { assertDevAiBudget, devAiBudgetActive, recordDevAiCall } from './dev-call-budget'
 import { noteAiBillingError } from './provider-paused'
-import { isAiDailyLimit, isUnbilledAiFailure, releaseAiCall, reserveAiCall } from './daily-limit'
+import { isAiDailyLimit, isUnbilledAiFailure, releaseAiCall, reserveAiCall, type AiCallReservation } from './daily-limit'
 
 // ── Call settings — one table, keyed by section ────────────────────────────────
 // Which model, how hard it thinks, how many times the SDK retries and how long the call may run
@@ -137,6 +137,11 @@ export interface AiCallMeta {
    * call).
    */
   abortSignal?: AbortSignal
+  /**
+   * #4631. A place in the daily count the caller already took for the FIRST request of a stream, so
+   * that it could be taken beside other work (the Coach). Given back if nothing is sent.
+   */
+  reserved?: AiCallReservation
 }
 
 /**
@@ -372,13 +377,17 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   // #4631. A turn the daily limit refused before its first request reached no model: it leaves no row.
   let sent = false
   let refused = false
+  let ahead = meta.reserved
+  const takeAhead = () => { const r = ahead; ahead = undefined; return r }
+  // A stream that ends without its first request ever being made gives that place back.
+  const releaseAhead = () => { const r = takeAhead(); if (r) void releaseAiCall(r) }
   const model = wrapLanguageModel({
     model: settings.model,
     middleware: {
       specificationVersion: 'v3',
       wrapStream: async ({ doStream }) => {
         // #4631. Counted per request, so each step of a turn and each SDK retry is one.
-        const reservation = await reserveAiCall(meta.userId).catch(err => {
+        const reservation = takeAhead() ?? await reserveAiCall(meta.userId).catch(err => {
           refused = !sent
           throw err
         })
@@ -418,6 +427,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   const merged = {
     ...params,
     onFinish(ev: Parameters<NonNullable<StreamTextParams['onFinish']>>[0]) {
+      releaseAhead()
       if (abortLogged || refused) return callerOnFinish?.(ev)
       // #4500. A stream can finish "cleanly" with no answer: Gemini stopped for safety, refused the
       // prompt, or sent no candidate. The SDK reports those as `content-filter`, `error` or `other`,
@@ -433,10 +443,12 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
     // person left) is `failed`: see `providerFailed`.
     onAbort(ev: Parameters<NonNullable<StreamTextParams['onAbort']>>[0]) {
       abortLogged = true
+      releaseAhead()
       logAiCall(meta, { usage: sumStepUsage(ev.steps), latencyMs: Date.now() - started, outcome: providerFailed ? 'failed' : 'stopped' })
       return callerOnAbort?.(ev)
     },
     onError(ev: Parameters<NonNullable<StreamTextParams['onError']>>[0]) {
+      releaseAhead()
       // #4631. The app's own limit is not a provider failure, on a later step either.
       if (!isAiDailyLimit(ev.error)) logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'failed' })
       noteAiBillingError(ev.error)
