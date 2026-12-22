@@ -1,3 +1,4 @@
+import { activityImplausibleReason } from '@trainingai/shared/validation/plausibility';
 import { activityPayload } from './models.ts';
 import { z } from 'zod';
 import { strideLengthM } from '@trainingai/shared/health/stride';
@@ -290,4 +291,17 @@ export function treadmillSteps(
   }
   const stride = strideLengthM(heightCm);
   return stride === null ? null : Math.round((distanceKm * 1000) / stride);
+}
+
+/**
+ * The treadmill step estimate as it can be saved. It is worked out from the typed distance, not
+ * measured, so one that fails the save's own steps rule is left out rather than refusing the
+ * activity: a person cannot correct a number they never entered.
+ */
+export function savableStepEstimate(
+  steps: number | null | undefined,
+  durationMin: number | undefined,
+): number | undefined {
+  if (steps == null) return undefined;
+  return activityImplausibleReason({ durationMin, steps }) === null ? steps : undefined;
 }
