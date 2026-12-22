@@ -24,11 +24,7 @@ let _user: User | null = null;
 let _seasons: Season[] = [];
 let _equippedTitle: string | null | undefined = undefined; // undefined = not yet overridden by client
 
-interface MoreContentProps {
-  friendCode?: string | null
-}
-
-export default function MoreContent({ friendCode }: MoreContentProps) {
+export default function MoreContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(() => {
@@ -203,7 +199,7 @@ export default function MoreContent({ friendCode }: MoreContentProps) {
           {tab === "profile" ? (
             <>
               <SyncHealthCard userId={user?.id} />
-              <ProfileTab user={user} profileFailed={profileFailed} equippedTitle={equippedTitle} friendCode={friendCode} seasons={seasons} onUserSaved={(updated) => { _user = updated; setUser(updated); }} onTitleChange={handleTitleChange} />
+              <ProfileTab user={user} profileFailed={profileFailed} equippedTitle={equippedTitle} friendCode={user?.friendCode} seasons={seasons} onUserSaved={(updated) => { _user = updated; setUser(updated); }} onTitleChange={handleTitleChange} />
             </>
           ) : (
             <FriendsTab />
