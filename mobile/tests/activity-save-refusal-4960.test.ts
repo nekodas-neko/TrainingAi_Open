@@ -5,7 +5,7 @@ import { createElement, type ReactElement } from 'react';
 import { z } from 'zod';
 import { ActivityLogBody } from '@trainingai/shared/validation/activity-log';
 import { maxPlausibleDistanceKm } from '@trainingai/shared/validation/plausibility';
-import { saveRefusal, savedDurationMin } from '../src/features/activities/data/save-refusal.ts';
+import { saveRefusal, savedDurationMin, shownLimitKm } from '../src/features/activities/data/save-refusal.ts';
 
 // #4960: a refused save said why only behind the header icon. The reason now belongs to the
 // distance field: the recorded time and the longest distance that fits it, from the save's own rule.
@@ -44,6 +44,30 @@ test('the limit is the figure the save validates with', () => {
   const limit = maxPlausibleDistanceKm(20);
   assert.equal(ActivityLogBody.safeParse({ ...base, distanceKm: limit }).success, true);
   assert.equal(ActivityLogBody.safeParse({ ...base, distanceKm: limit + 0.5 }).success, false);
+});
+
+test('the figure shown is accepted when typed, and 0.1 more is refused, at every duration', () => {
+  const tenthMinutes = Array.from({ length: 14_400 }, (_, i) => (i + 1) / 10);
+  // Typed durations in the editor carry any decimals. A fixed sequence, so a failure repeats.
+  const typed = Array.from({ length: 4000 }, (_, i) => 0.05 + ((i * 0.6180339887498949) % 1) * 1439.9);
+  const short = Array.from({ length: 4000 }, (_, i) => (5 + i) / 100);
+  const wrong: string[] = [];
+  for (const durationMin of [...tenthMinutes, ...typed, ...short]) {
+    const shown = shownLimitKm(durationMin);
+    const accepts = (distanceKm: number) =>
+      ActivityLogBody.safeParse({ ...base, durationMin, distanceKm }).success;
+    // What a person types: the figure as printed, then the figure with 0.1 added.
+    if (!accepts(Number(shown.toFixed(1)))) wrong.push(`${durationMin} min refuses ${shown}`);
+    if (accepts(Number((shown + 0.1).toFixed(1)))) wrong.push(`${durationMin} min accepts ${shown} + 0.1`);
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} durations disagree`);
+});
+
+test('the sentence names a limit that saves', () => {
+  for (const durationMin of [5.5, 8.1, 10.5, 11, 20.33]) {
+    const shown = Number(/fits is ([\d.]+) km/.exec(saveRefusal(refuse(9000, durationMin), durationMin, 'x').distance!)![1]);
+    assert.equal(ActivityLogBody.safeParse({ ...base, durationMin, distanceKm: shown }).success, true, `${durationMin} min`);
+  }
 });
 
 test('a zero or unreadable distance gets its own plain sentence', () => {

@@ -19,9 +19,16 @@ export function savedDurationMin(activeMs: number): number {
 }
 
 /**
- * Turns a refused activity save into sentences. The distance limit comes from the same rule the
- * save validates with (`maxPlausibleDistanceKm`), not a copy of it.
+ * The longest distance to show for this time: the save's own limit rounded down to one decimal, so
+ * typing the figure shown is always accepted.
  */
+export function shownLimitKm(durationMin: number): number {
+  const limit = Math.min(maxPlausibleDistanceKm(durationMin), MAX_ACTIVITY_DISTANCE_KM);
+  const tenths = Math.floor(limit * 10);
+  return (tenths / 10 > limit ? tenths - 1 : tenths) / 10;
+}
+
+/** Turns a refused activity save into sentences. */
 export function saveRefusal(cause: unknown, durationMin: number, fallback: string): SaveRefusal {
   if (!(cause instanceof z.ZodError)) {
     return { distance: null, other: cause instanceof Error ? cause.message : fallback };
@@ -32,8 +39,7 @@ export function saveRefusal(cause: unknown, durationMin: number, fallback: strin
   const rest = issues.some((issue) => issue.path[0] !== 'distanceKm' && !/distance implies/.test(issue.message));
   const other = rest ? 'Check the title and notes, then save again.' : null;
   if (tooFast || onDistance?.code === 'too_big') {
-    const limit = durationMin > 0 ? maxPlausibleDistanceKm(durationMin) : MAX_ACTIVITY_DISTANCE_KM;
-    const limitKm = formatDistanceKm(Math.min(limit, MAX_ACTIVITY_DISTANCE_KM));
+    const limitKm = formatDistanceKm(durationMin > 0 ? shownLimitKm(durationMin) : MAX_ACTIVITY_DISTANCE_KM);
     return {
       distance: durationMin > 0
         ? `That distance does not fit the recorded time of ${formatMinutes(durationMin)}. The longest distance that fits is ${limitKm}.`
