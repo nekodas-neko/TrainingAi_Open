@@ -47,3 +47,30 @@ test('a friend’s row takes the space left over, so the two buttons stay on the
   assert.equal(wrapper.getAttribute('data-flex'), '1');
   assert.equal(wrapper.parentElement!.getAttribute('data-direction'), 'row');
 });
+
+const button = (name: string) => [...doc().querySelectorAll('button')].find((b) => b.textContent === name);
+const press = (name: string) => dom.act(async () => button(name)!.click());
+const asking = () => doc().querySelector('[data-confirm="Remove Sam Test?"]') !== null;
+
+test('Remove asks first: nothing is removed until it is confirmed', async () => {
+  await render();
+  await press('Remove Sam Test');
+  assert.equal(asking(), true);
+  assert.deepEqual(control.changes, [], 'one tap removes nothing');
+  await press('Keep it');
+  assert.equal(asking(), false);
+  assert.deepEqual(control.changes, []);
+  await press('Remove Sam Test');
+  await press('Remove');
+  assert.deepEqual(control.changes, ['remove fs-1']);
+  assert.equal(asking(), false, 'the confirm closes once it went through');
+});
+
+test('a removal that fails leaves the confirm open and says why', async () => {
+  control.fail = true;
+  await render();
+  await press('Remove Sam Test');
+  await press('Remove');
+  assert.equal(asking(), true);
+  assert.equal(doc().querySelector('[role="alert"]')?.textContent, 'Manage Friends: No answer');
+});
