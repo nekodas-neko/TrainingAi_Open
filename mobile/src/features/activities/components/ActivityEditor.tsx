@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { deriveEndTime } from '@trainingai/shared/validation/activity-log';
 import { AppButton, Sheet, StatusIndicator, TextField } from '../../../shared/ui';
+import { ActivityDistanceField } from './ActivityDistanceField';
+import { saveRefusal } from '../data/save-refusal';
 import type { HealthActivity } from '../../health/components/ActivityDetails';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { profileSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { treadmillSteps } from '../data/guidance';
+import { useState } from 'react';
 import { useActivities } from '../data/ActivityProvider';
 const schema = z.object({
   title: z.string(),
@@ -18,6 +21,7 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
   const profile = useWorkoutResource(profileSpec);
   const activity = useActivities(),
     action = useWorkoutAction();
+  const [distanceError, setDistanceError] = useState<string | null>(null);
   const draft = useWorkoutDraft(`activity-edit:${log.id}`, schema, {
     title: log.title ?? log.activityType,
     duration: log.durationMin?.toString() ?? '',
@@ -31,29 +35,43 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
         busy={action.busy}
         error={action.error ?? draft.error}
       />
-      {(['title', 'duration', 'distance', 'notes'] as const).map((key) => (
-        <TextField
-          key={key}
-          label={
-            {
-              title: 'Title',
-              duration: 'Duration (min)',
-              distance: 'Distance (km)',
-              notes: 'Notes (optional)',
-            }[key]
-          }
-          value={draft.value[key]}
-          keyboardType={key === 'duration' || key === 'distance' ? 'decimal-pad' : 'default'}
-          maxLength={key === 'notes' ? 1000 : key === 'title' ? 120 : 20}
-          onChangeText={(value) => draft.setValue((old) => ({ ...old, [key]: value }))}
-        />
-      ))}
+      {(['title', 'duration', 'distance', 'notes'] as const).map((key) => {
+        const label = {
+          title: 'Title',
+          duration: 'Duration (min)',
+          distance: 'Distance (km)',
+          notes: 'Notes (optional)',
+        }[key];
+        const onChange = (value: string) => {
+          if (key === 'distance' || key === 'duration') setDistanceError(null);
+          draft.setValue((old) => ({ ...old, [key]: value }));
+        };
+        return key === 'distance' ? (
+          <ActivityDistanceField
+            key={key}
+            label={label}
+            value={draft.value[key]}
+            error={distanceError}
+            onChange={onChange}
+          />
+        ) : (
+          <TextField
+            key={key}
+            label={label}
+            value={draft.value[key]}
+            keyboardType={key === 'duration' ? 'decimal-pad' : 'default'}
+            maxLength={key === 'notes' ? 1000 : key === 'title' ? 120 : 20}
+            onChangeText={onChange}
+          />
+        );
+      })}
       <AppButton
         title="Save changes"
         busy={action.busy}
         disabled={!activity.ready || !draft.ready}
         onPress={() =>
           void action.run(async () => {
+            setDistanceError(null);
             const value = draft.value;
             const payload: Record<string, unknown> = {
               ...Object.fromEntries(Object.entries(log).filter(([, value]) => value != null)),
@@ -83,14 +101,26 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
             if (!(Number(payload.caloriesBurned) > 0)) {
               delete payload.caloriesBurned;
             }
-            await activity.store!.saveRecord({
-              ...payload,
-              endTime: deriveEndTime(
-                log.startTime ?? undefined,
-                payload.durationMin as number | undefined,
-                undefined,
-              ),
-            });
+            try {
+              await activity.store!.saveRecord({
+                ...payload,
+                endTime: deriveEndTime(
+                  log.startTime ?? undefined,
+                  payload.durationMin as number | undefined,
+                  undefined,
+                ),
+              });
+            } catch (cause) {
+              const refusal = saveRefusal(
+                cause,
+                Number(payload.durationMin) > 0 ? Number(payload.durationMin) : 0,
+                'Could not save this change.',
+              );
+              if (refusal.distance) setDistanceError(refusal.distance);
+              // The sentence is on the distance field; the header only speaks for anything else.
+              if (refusal.other || !refusal.distance) throw new Error(refusal.other ?? 'Could not save this change.');
+              return;
+            }
             onClose();
           })
         }

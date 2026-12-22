@@ -25,11 +25,12 @@ import {
   StatusIndicator,
   TextField,
 } from '../../../shared/ui';
+import { ActivityDistanceField } from '../components/ActivityDistanceField';
+import { saveRefusal, savedDurationMin } from '../data/save-refusal';
 import { useActivities } from '../data/ActivityProvider';
 import { elapsedMs } from '../data/ActivityStore';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { usePassiveResource, useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { z } from 'zod';
 import { useTrainingKeepAwake } from '../../platform/useTrainingKeepAwake';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { useStrap } from '../../devices/strap/StrapProvider';
@@ -86,6 +87,7 @@ function ManualActivityScreen({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null),
+    [distanceError, setDistanceError] = useState<string | null>(null),
     [discard, setDiscard] = useState(false);
   const hr = useWorkoutResource(hrWindowSpec(session?.startMs, session?.endMs), session?.mode === 'done');
   const hrProfile = useWorkoutResource(hrProfileSpec, done);
@@ -155,17 +157,24 @@ function ManualActivityScreen({
     }
     setBusy(true);
     setError(null);
+    setDistanceError(null);
     try {
       await operation();
       after?.();
     } catch (cause) {
-      setError(
-        cause instanceof z.ZodError
-          ? 'Check the title and distance. Distance must be positive and fit the recorded duration.'
-          : cause instanceof Error
-            ? cause.message
-            : 'Could not save this activity.',
+      const refusal = saveRefusal(
+        cause,
+        session?.endMs != null ? savedDurationMin(elapsedMs(session, session.endMs)) : 0,
+        'Could not save this activity.',
       );
+      // The distance field is only drawn without a recorded route; elsewhere the header says it.
+      const fieldShown = !route && !!session && (session.type.isDistanceBased || session.type.id === 'treadmill');
+      if (fieldShown && refusal.distance) {
+        setDistanceError(refusal.distance);
+        setError(refusal.other);
+      } else {
+        setError(refusal.other ?? refusal.distance ?? 'Could not save this activity.');
+      }
     } finally {
       setBusy(false);
     }
@@ -348,11 +357,14 @@ function ManualActivityScreen({
             </Card>
           )}
           {!route && (session.type.isDistanceBased || session.type.id === 'treadmill') && (
-            <TextField
+            <ActivityDistanceField
               label={session.type.id === 'treadmill' ? 'Treadmill says a different distance?' : 'Distance covered (km)'}
               value={session.distance}
-              onChangeText={(distance) => update({ distance })}
-              keyboardType="decimal-pad"
+              error={distanceError}
+              onChange={(distance) => {
+                setDistanceError(null);
+                update({ distance });
+              }}
               placeholder="Distance in km (optional)"
             />
           )}

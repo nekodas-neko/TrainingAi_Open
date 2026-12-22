@@ -98,6 +98,14 @@ export function rrContradictsBpm(rr: number[], bpm: number): boolean {
   return Math.abs(60_000 / meanRr - bpm) / bpm > RR_BPM_TOLERANCE
 }
 
+/**
+ * The longest distance an activity of this length can have before {@link activityImplausibleReason}
+ * rejects it. The rule below and any screen that tells a person the limit read this one figure.
+ */
+export function maxPlausibleDistanceKm(durationMin: number): number {
+  return MAX_AVG_SPEED_KMH * (durationMin / 60)
+}
+
 export interface ActivityPlausibilityInput {
   durationMin?: number | null
   distanceKm?: number | null
