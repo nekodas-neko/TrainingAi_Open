@@ -129,7 +129,7 @@ test('the trial is in the hub, off until switched on, and forgets nothing becaus
   const forgotten: unknown[] = [];
   await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'volume-records', []);
   assert.deepEqual(forgotten, []);
-  assert.match(src('app/App.tsx'), /case 'more-trial-volume-records':/);
+  assert.match(src('app/trial-screens.ts'), /'more-trial-volume-records': \(\) =>/);
 });
 
 test('the history route’s answer carries the stored volume the trial reads', () => {

@@ -161,7 +161,7 @@ test('it is a Trial in the hub that reads one view, and its saved totals stay wh
   assert.match(screen, /useTrialResource\(leaderboardSpec, gate\)/);
   assert.match(screen, /if \(gate !== 'on' \|\| !entries/, 'it remembers nothing while off');
   assert.equal(MILESTONES_SEEN_KEY, 'trials.friends-milestones-seen.v1');
-  assert.match(read('../../app/App.tsx'), /case 'more-trial-friends-milestones':/);
+  assert.match(read('../../app/trial-screens.ts'), /'more-trial-friends-milestones': \(\) =>/);
   for (const file of ['data/milestones.ts', 'screens/FriendsMilestonesTrialScreen.tsx']) {
     assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(/, `${file} sends nothing`);
   }

@@ -181,7 +181,7 @@ test('it is a Trial in the hub, off by default, with its own sentence', () => {
   assert.equal(trial.screen, 'more-trial-cheer-queue');
   assert.ok(TRIALS.filter((t) => t.id === 'cheer-queue').length === 1);
   assert.deepEqual(TRIAL_VIEWS['cheer-queue'](), [{ path: '/api/friends/reactions' }], 'the list of your cheers is forgotten with it');
-  assert.match(read('../../app/App.tsx'), /case 'more-trial-cheer-queue':/);
+  assert.match(read('../../app/trial-screens.ts'), /'more-trial-cheer-queue': \(\) =>/);
 });
 
 test('there is no second write path: every cheer goes through FriendReactionActions.add', () => {

@@ -171,5 +171,5 @@ test('it is a Trial in the hub, reads only your own lists, forgets its view when
   assert.match(screen, /useTrialResource\(assignedToMeSpec, gate\)/);
   assert.match(screen, /useTrialResource\(programSessionsSpec, gate\)/);
   assert.doesNotMatch(screen + read('data/programme-follow.ts'), /relationshipsSpec|traineeId|asTrainer|\/api\/trainer\/trainees|\.write\(|\.post\(|\bfetch\(/, 'no trainer-side read or send');
-  assert.match(read('../../app/App.tsx'), /case 'more-trial-program-follow':/);
+  assert.match(read('../../app/trial-screens.ts'), /'more-trial-program-follow': \(\) =>/);
 });

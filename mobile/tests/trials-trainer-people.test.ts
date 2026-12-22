@@ -291,7 +291,7 @@ test('another account on the same phone sees none of it', async () => {
   // Even if the first account's rows were handed to the second, they are not its own.
   assert.equal(noPeople(peopleGroups(one.resources.state(relationshipsSpec).data, third)), true);
   const screen = readFileSync(join(import.meta.dirname, '../src/app/App.tsx'), 'utf8');
-  assert.match(screen, /<TrainingOthersTrialScreen key=\{accountKey\}/, 'the screen is rebuilt when the account changes');
+  assert.match(screen, /<TrialScreenView\s+key=\{accountKey\}/, 'the screen is rebuilt when the account changes');
 });
 
 test('the trial is in the hub, off by default, and its saved views leave when it is turned off', async () => {

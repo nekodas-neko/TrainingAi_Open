@@ -56,7 +56,7 @@ test('it is registered, off by default, owns no saved view, reads through its ga
   assert.equal(defaultTrialState()['food-sources'].on, false);
   assert.deepEqual(TRIAL_VIEWS['food-sources'](), []);
   assert.match(src('features/trials/screens/FoodSourcesTrialScreen.tsx'), /useTrialGate\('food-sources'/);
-  assert.match(src('app/App.tsx'), /more-trial-food-sources/);
+  assert.match(src('app/trial-screens.ts'), /more-trial-food-sources/);
 });
 
 test('the screen and basis say only complete days count (#4784)', () => {

@@ -96,7 +96,7 @@ test('the trial is listed, starts off, and its screen is the one App opens', () 
   const state = defaultTrialState();
   assert.equal(state['friends-reactions'].on, false);
   assert.equal(trialMayRead(trialGate(state, 'friends-reactions')), false, 'off asks for nothing');
-  assert.match(readFileSync(join(import.meta.dirname, '../src/app/App.tsx'), 'utf8'), /case 'more-trial-reactions':/);
+  assert.match(readFileSync(join(import.meta.dirname, '../src/app/trial-screens.ts'), 'utf8'), /'more-trial-reactions': \(\) =>/);
 });
 
 test('a cheer is shown only for your own live cheer on that event', () => {
