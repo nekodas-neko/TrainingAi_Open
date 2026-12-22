@@ -202,3 +202,68 @@ test('a normal sign-in still works end to end', async (t) => {
     ['browser_requested', 'browser_success', 'callback_received'],
   );
 });
+
+// #4904 item 5: a reply that is not this attempt's is dropped; it does not end the attempt.
+const strays = [
+  `${AUTH_CALLBACK}?state=${'z'.repeat(43)}&token=${token}`,
+  `${AUTH_CALLBACK}?state=${'z'.repeat(43)}&error=authentication_failed`,
+  `${AUTH_CALLBACK}?token=${token}`,
+  'com.fitnessai.training:/some/other-link',
+  'not a url',
+];
+
+test('a reply for another attempt changes nothing', async (t) => {
+  const f = fixture(t);
+  await start(f);
+  const before = f.controller.state;
+  const pending = f.storage.get('fitnessai.pending.v1');
+  for (const url of strays) await f.controller.complete(url);
+  assert.equal(f.controller.state, before);
+  assert.equal(f.storage.get('fitnessai.pending.v1'), pending);
+  assert.equal(f.controller.diagnostics.hasPending, true);
+  assert.equal(f.exchanged.length, 0);
+});
+
+test('the matching reply after a stray one completes the sign-in', async (t) => {
+  const f = fixture(t);
+  await start(f);
+  // The browser session hands back the stray one; the real one arrives as a deep link.
+  f.settle[0]({ type: 'success', url: strays[0] });
+  await flush();
+  assert.equal(f.controller.state.status, 'signingIn');
+  await f.controller.complete(f.callbackFor(0));
+  assert.equal(f.controller.state.status, 'signedIn');
+  assert.equal(f.exchanged.length, 1);
+});
+
+test('a reply with the right state and an unusable body still ends the attempt', async (t) => {
+  const f = fixture(t);
+  await start(f);
+  await f.controller.complete(f.callbackFor(0).replace(token, 'nonsense'));
+  assert.equal(f.controller.state.status, 'signedOut');
+  assert.equal(f.controller.diagnostics.hasPending, false);
+  assert.equal(f.exchanged.length, 0);
+});
+
+test('a stray link that launches the app leaves the saved attempt waiting for its reply', async (t) => {
+  const f = fixture(t);
+  const pending = { origin, verifier: random(1), state: random(2), createdAt: Date.now() };
+  f.storage.set('fitnessai.pending.v1', JSON.stringify(pending));
+  await f.controller.initialize(strays[0]);
+  assert.equal(f.controller.state.status, 'signingIn');
+  assert.equal(f.controller.diagnostics.hasPending, true);
+  await f.controller.complete(`${AUTH_CALLBACK}?state=${pending.state}&token=${token}`);
+  assert.equal(f.controller.state.status, 'signedIn');
+});
+
+test('an attempt restored past a stray link still expires', async (t) => {
+  const f = fixture(t);
+  const createdAt = Date.now() - 9 * 60_000;
+  f.storage.set('fitnessai.pending.v1', JSON.stringify({ origin, verifier: random(1), state: random(2), createdAt }));
+  await f.controller.initialize(strays[0]);
+  assert.equal(f.controller.state.attemptStale, true);
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(f.controller.state.status, 'signedOut');
+  assert.equal(f.storage.has('fitnessai.pending.v1'), false);
+});

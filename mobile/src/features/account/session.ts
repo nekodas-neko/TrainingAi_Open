@@ -150,6 +150,16 @@ export function parseAuthCallback(
   throw new Error('Invalid sign-in return.');
 }
 
+/** Whether a callback carries the state of the attempt in progress. */
+function isReplyTo(raw: string, pending: Pending): boolean {
+  try {
+    const states = new URL(raw).searchParams.getAll('state');
+    return states.length === 1 && states[0] === pending.state;
+  } catch {
+    return false;
+  }
+}
+
 export class AccountSession {
   private origin: string;
   private session: SavedSession | null = null;
@@ -478,6 +488,18 @@ export class AccountSession {
       }
     }
   }
+  /** Expiry, and the moment the sign-in button may replace the attempt. */
+  private startAttemptTimers(pending: Pending) {
+    const age = Date.now() - pending.createdAt;
+    this.browserTimeout = setTimeout(() => {
+      void this.cancel('Sign-in expired. Start again.');
+    }, TRANSACTION_AGE - age);
+    this.staleTimeout = setTimeout(() => {
+      if (this.pending === pending && this.current.status === 'signingIn') {
+        this.publish('signingIn');
+      }
+    }, Math.max(0, STUCK_ATTEMPT_GRACE - age));
+  }
   private write(operation: () => Promise<unknown>) {
     const result = this.writes.then(operation);
     this.writes = result.catch(() => undefined);
@@ -544,7 +566,17 @@ export class AccountSession {
       }
       this.pending = this.validPending(pending) ? pending : null;
       if (initialUrl?.startsWith(this.callback.split(':')[0] + ':') && this.pending) {
+        const restored = this.pending;
         await this.complete(initialUrl);
+        // The link was not this attempt's reply (#4904): the attempt still waits for its own.
+        if (this.pending === restored && generation === this.generation) {
+          if (this.session) {
+            await this.refresh();
+          } else {
+            this.startAttemptTimers(restored);
+            this.publish('signingIn');
+          }
+        }
       } else {
         this.pending = null;
         if (savedPending) {
@@ -684,14 +716,7 @@ export class AccountSession {
         return;
       }
       this.pending = pending;
-      this.browserTimeout = setTimeout(() => {
-        void this.cancel('Sign-in expired. Start again.');
-      }, TRANSACTION_AGE);
-      this.staleTimeout = setTimeout(() => {
-        if (this.pending === pending && this.current.status === 'signingIn') {
-          this.publish('signingIn');
-        }
-      }, STUCK_ATTEMPT_GRACE);
+      this.startAttemptTimers(pending);
       const url = new URL('/mobile-signin/begin', this.origin);
       url.search = new URLSearchParams({ client: this.client, challenge, state }).toString();
       const result = await this.platform.open(url.toString());
@@ -728,6 +753,12 @@ export class AccountSession {
     try {
       if (!this.validPending(pending)) {
         throw new Error('Expired transaction.');
+      }
+      // #4904: another attempt's reply, or a link that is no reply at all, is dropped. Anything on
+      // the phone can open this scheme, so it must not end the sign-in in progress.
+      if (!isReplyTo(rawUrl, pending)) {
+        this.record('callback_rejected');
+        return;
       }
       result = parseAuthCallback(rawUrl, pending, this.callback);
     } catch {
