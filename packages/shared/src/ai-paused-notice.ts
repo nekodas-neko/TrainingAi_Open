@@ -15,6 +15,11 @@
 
 export const AI_PAUSED_CODE = 'ai_paused'
 export const AI_PAUSED_MESSAGE = 'AI features are paused right now. Nothing you did caused this, and retrying will not help.'
+/**
+ * #4631: the account has used its model calls for the day. It goes out in the same shape and under
+ * the same code as the billing notice, so a screen that already shows that one shows this one.
+ */
+export const AI_DAILY_LIMIT_MESSAGE = 'You have reached today’s AI limit. AI features come back at midnight. Everything else still works.'
 
 /** The sentence to show when a response (already parsed) is the paused notice, else null. */
 export function aiPausedMessage(status: number, body: unknown): string | null {
@@ -37,7 +42,7 @@ export async function readAiPausedMessage(res: Response): Promise<string | null>
 export function aiPausedMessageFromError(err: unknown): string | null {
   const text = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
   // A mid-stream failure (Coach) arrives as the bare sentence, not a JSON body.
-  if (text === AI_PAUSED_MESSAGE) return text
+  if (text === AI_PAUSED_MESSAGE || text === AI_DAILY_LIMIT_MESSAGE) return text
   if (!text.includes(AI_PAUSED_CODE)) return null
   try { return aiPausedMessage(503, JSON.parse(text)) } catch { return null }
 }

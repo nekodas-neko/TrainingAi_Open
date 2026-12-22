@@ -40,20 +40,20 @@ beforeEach(() => { logs.length = 0; h.finish = 'stop'; h.hang = false; h.fail = 
 describe('withAiLogging writes the outcome (#4474)', () => {
   it('success is ok', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'nutrition-scan' }, async () => ({ usage: { inputTokens: 1, outputTokens: 1 } }))
+    await withAiLogging({ userId: 'u1', section: 'nutrition-scan' }, async () => ({ usage: { inputTokens: 1, outputTokens: 1 } }))
     await settle()
     expect(shape()).toEqual([['nutrition-scan', 'ok', true]])
   })
   it('a provider failure is failed, ok false', async () => {
     const { withAiLogging } = await import('../instrument')
-    await expect(withAiLogging({ section: 'nutrition-scan' }, async () => { throw new Error('boom') }, () => false)).rejects.toThrow('boom')
+    await expect(withAiLogging({ userId: 'u1', section: 'nutrition-scan' }, async () => { throw new Error('boom') }, () => false)).rejects.toThrow('boom')
     await settle()
     expect(shape()).toEqual([['nutrition-scan', 'failed', false]])
   })
   it('the person leaving is stopped, under the plain section, ok true', async () => {
     const { withAiLogging } = await import('../instrument')
     const leave = new AbortController()
-    const call = withAiLogging({ section: 'nutrition-scan', abortSignal: leave.signal }, signal =>
+    const call = withAiLogging({ userId: 'u1', section: 'nutrition-scan', abortSignal: leave.signal }, signal =>
       new Promise<{ usage?: unknown }>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))))
     setTimeout(() => leave.abort(), 5)
     await expect(call).rejects.toBeDefined()
@@ -65,7 +65,7 @@ describe('withAiLogging writes the outcome (#4474)', () => {
 describe('loggedStreamText writes the outcome (#4474)', () => {
   const run = async (signal?: AbortSignal) => {
     const { loggedStreamText } = await import('../instrument')
-    const result = loggedStreamText({ section: 'coach' }, { prompt: 'hi', ...(signal && { abortSignal: signal }) } as never)
+    const result = loggedStreamText({ userId: 'u1', section: 'coach' }, { prompt: 'hi', ...(signal && { abortSignal: signal }) } as never)
     try { await result.consumeStream() } catch { /* an aborted or failed stream rejects: the log row is the assertion */ }
     await settle()
   }
@@ -97,7 +97,7 @@ describe('loggedStreamText writes the outcome (#4474)', () => {
 describe('a dead connection while the reply is read (#4509)', () => {
   it('is failed, ok false', async () => {
     const { streamReadFailureLogger } = await import('../stream-read-failure')
-    streamReadFailureLogger({ section: 'coach' })(new Error('socket closed'))
+    streamReadFailureLogger({ userId: 'u1', section: 'coach' })(new Error('socket closed'))
     await settle()
     expect(shape()).toEqual([['coach', 'failed', false]])
   })

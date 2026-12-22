@@ -7,6 +7,7 @@ import { loggedStreamText } from '@/lib/ai/instrument'
 import { streamReadFailureLogger } from '@/lib/ai/stream-read-failure'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse, aiStreamErrorText } from '@/lib/ai/provider-paused'
+import { assertAiCallAvailable, isAiDailyLimit } from '@/lib/ai/daily-limit'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -268,6 +269,10 @@ export async function POST(req: Request) {
     if (req.signal.aborted) left.abort()
     else req.signal.addEventListener('abort', () => left.abort(), { once: true })
 
+    // #4631. A turn started at the daily limit is refused before the reply opens, so it reaches the
+    // client as the same 503 notice every other AI route gives. The caught error answers it below.
+    await assertAiCallAvailable(userId)
+
     const logReadFailure = streamReadFailureLogger({ section: 'coach', userId })
     const result = loggedStreamText(
       { section: 'coach', userId },
@@ -351,7 +356,7 @@ export async function POST(req: Request) {
     })
     return createUIMessageStreamResponse({ stream: reply as never })
   } catch (error) {
-    errorLog(error, 'API /coach')
+    if (!isAiDailyLimit(error)) errorLog(error, 'API /coach')
     return aiPausedResponse(error) ?? NextResponse.json({ error: 'Coach failed' }, { status: 500 })
   }
 }

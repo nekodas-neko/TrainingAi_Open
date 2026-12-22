@@ -22,7 +22,7 @@ describe('ai_call_log records provider cache hits (Q-295)', () => {
 
   it('records the current field, inputTokenDetails.cacheReadTokens', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach' }, async () => ({
+    await withAiLogging({ userId: 'u1', section: 'coach' }, async () => ({
       usage: { inputTokens: 8000, outputTokens: 50, inputTokenDetails: { cacheReadTokens: 6500 } },
     }))
     await flush()
@@ -33,7 +33,7 @@ describe('ai_call_log records provider cache hits (Q-295)', () => {
   // populates is a version detail we should not have to track.
   it('falls back to the deprecated cachedInputTokens alias', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach' }, async () => ({
+    await withAiLogging({ userId: 'u1', section: 'coach' }, async () => ({
       usage: { inputTokens: 8000, cachedInputTokens: 4096 },
     }))
     await flush()
@@ -42,7 +42,7 @@ describe('ai_call_log records provider cache hits (Q-295)', () => {
 
   it('prefers the current field when a provider reports both', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach' }, async () => ({
+    await withAiLogging({ userId: 'u1', section: 'coach' }, async () => ({
       usage: { inputTokens: 10, inputTokenDetails: { cacheReadTokens: 7 }, cachedInputTokens: 3 },
     }))
     await flush()
@@ -53,7 +53,7 @@ describe('ai_call_log records provider cache hits (Q-295)', () => {
   // and the cache-hit rate this entry exists to measure would be computed off the wrong denominator.
   it('keeps a reported MISS as 0, not null', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach' }, async () => ({
+    await withAiLogging({ userId: 'u1', section: 'coach' }, async () => ({
       usage: { inputTokens: 8000, inputTokenDetails: { cacheReadTokens: 0 } },
     }))
     await flush()
@@ -63,7 +63,7 @@ describe('ai_call_log records provider cache hits (Q-295)', () => {
 
   it('is null when the provider reports no cache information at all', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'prescription' }, async () => ({ usage: { inputTokens: 160 } }))
+    await withAiLogging({ userId: 'u1', section: 'prescription' }, async () => ({ usage: { inputTokens: 160 } }))
     await flush()
     expect(logged[0].cachedInputTokens).toBeNull()
     // and the rest of the row is unaffected
@@ -72,7 +72,7 @@ describe('ai_call_log records provider cache hits (Q-295)', () => {
 
   it('is null when the call reports no usage at all', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach' }, async () => ({}))
+    await withAiLogging({ userId: 'u1', section: 'coach' }, async () => ({}))
     await flush()
     expect(logged[0].cachedInputTokens).toBeNull()
   })

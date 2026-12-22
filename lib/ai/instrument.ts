@@ -1,11 +1,12 @@
 import { createHash } from 'crypto'
-import { generateText, generateObject, streamText, wrapLanguageModel } from 'ai'
+import { generateText, generateObject, streamText, wrapLanguageModel, APICallError } from 'ai'
 import { google } from '@ai-sdk/google'
 import { withAiRetry, isRetryableAiError, isRetryableObjectError, refuseSdkRetryOnBilling } from './retry'
 import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
 import { assertDevAiBudget, devAiBudgetActive, recordDevAiCall } from './dev-call-budget'
 import { noteAiBillingError } from './provider-paused'
+import { isAiDailyLimit, releaseAiCall, reserveAiCall } from './daily-limit'
 
 // ── Call settings — one table, keyed by section ────────────────────────────────
 // Which model, how hard it thinks, how many times the SDK retries and how long the call may run
@@ -107,7 +108,8 @@ export function aiCallSettings(section: AiSection): AiCallSettings {
 export interface AiCallMeta {
   /** A key of {@link AI_SECTIONS}: the table decides the model, thinking, retries and time limit. */
   section: AiSection
-  userId?: string | null
+  /** #4631: whose daily limit the call counts against. Required, so a new call cannot leave it out. */
+  userId: string
   // Q-296: what this call ASKED for. `ai_call_log.model` prefers what the provider says it
   // SERVED (`response.modelId`), so this is the fallback — it is what a failed call has, since a
   // call that threw has no response to read. Omit it and the default is assumed, which is what
@@ -203,6 +205,13 @@ function readUsage(usage: unknown): { input: number | null; output: number | nul
   return { input, output, total, cached }
 }
 
+/** #4631. A provider's HTTP error and a connection that was never made are not billed. */
+function isUnbilled(err: unknown): boolean {
+  if (!APICallError.isInstance(err)) return false
+  if (err.statusCode != null) return err.statusCode >= 400
+  return err.message.startsWith('Cannot connect to API')
+}
+
 /**
  * How a logged call ended (#4474). `stopped` is the person leaving (#4466): neither a reply somebody
  * read (it has partial or no token counts) nor a provider failure (it must not read as one in the
@@ -211,7 +220,7 @@ function readUsage(usage: unknown): { input: number | null; output: number | nul
  */
 export type AiCallOutcome = 'ok' | 'failed' | 'stopped'
 
-export function logAiCall(meta: AiCallMeta, opts: { usage?: unknown; latencyMs: number; outcome: AiCallOutcome; modelId?: string | null }): void {
+export function logAiCall(meta: Omit<AiCallMeta, 'userId'> & { userId?: string | null }, opts: { usage?: unknown; latencyMs: number; outcome: AiCallOutcome; modelId?: string | null }): void {
   const { input, output, total, cached } = readUsage(opts.usage)
   const fingerprint = meta.fingerprint === undefined ? null : aiFingerprint(meta.section, meta.fingerprint)
   void (async () => {
@@ -281,7 +290,9 @@ export async function withAiLogging<T extends { usage?: unknown }>(
   const deadlineAt = started + budgetMs
   const left = meta.abortSignal
   // A call the person has left is not tried again, whatever the error looked like.
-  const retryable = (err: unknown) => !left?.aborted && shouldRetry(err)
+  const retryable = (err: unknown) => !left?.aborted && !isAiDailyLimit(err) && shouldRetry(err)
+  // #4631. A call the daily limit refused before its first request reached no model: it leaves no row.
+  let sent = false
   // Only the stop itself is a stopped call. A 503 or a timeout that the provider or the deadline
   // produced is still a failure when the person happens to have left as well: labelling by "have
   // they left by now" filed real provider failures as `ok = true`, out of the release check's sight.
@@ -289,12 +300,19 @@ export async function withAiLogging<T extends { usage?: unknown }>(
     // RV-70. The budget is TOTAL, so each attempt gets whatever is left rather than a fresh
     // ceiling, and `deadlineAt` stops a retry starting that could not finish inside it.
     const result = await withAiRetry(
-      () => {
+      async () => {
         // Already gone before the request is made: make none, and count none.
         left?.throwIfAborted()
-        // Each attempt is a billed request, the retry included.
+        // Each attempt is a billed request, the retry included (#4631 counts it here).
+        const reservation = await reserveAiCall(meta.userId)
+        sent = true
         recordDevAiCall()
-        return runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
+        try {
+          return await runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
+        } catch (err) {
+          if (isUnbilled(err)) await releaseAiCall(reservation)
+          throw err
+        }
       },
       // The row a failed call leaves carries the person it was for; the section stands in for the route.
       { shouldRetry: retryable, deadlineAt, abortSignal: left, reportContext: { userId: meta.userId ?? undefined, url: `ai:${meta.section}` } },
@@ -302,6 +320,7 @@ export async function withAiLogging<T extends { usage?: unknown }>(
     logAiCall(meta, { usage: result.usage, modelId: responseModelId(result), latencyMs: Date.now() - started, outcome: 'ok' })
     return result
   } catch (err) {
+    if (!sent && isAiDailyLimit(err)) throw err
     if (isPersonLeaving(err, left)) {
       // #4466. The person left: a stopped call, not a provider failure.
       logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'stopped' })
@@ -352,11 +371,20 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   // plain stop. Read from what the request itself threw: an abort of the person's own signal never
   // sets it.
   let providerFailed = false
+  // #4631. A turn the daily limit refused before its first request reached no model: it leaves no row.
+  let sent = false
+  let refused = false
   const model = wrapLanguageModel({
     model: settings.model,
     middleware: {
       specificationVersion: 'v3',
       wrapStream: async ({ doStream }) => {
+        // #4631. Counted per request, so each step of a turn and each SDK retry is one.
+        const reservation = await reserveAiCall(meta.userId).catch(err => {
+          refused = !sent
+          throw err
+        })
+        sent = true
         if (countRequests) recordDevAiCall()
         try {
           const stream = await doStream()
@@ -365,6 +393,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
           return stream
         } catch (err) {
           if (!isPersonLeaving(err, callerParams.abortSignal ?? meta.abortSignal)) providerFailed = true
+          if (isUnbilled(err)) await releaseAiCall(reservation)
           throw refuseSdkRetryOnBilling(err)
         }
       },
@@ -386,7 +415,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   const merged = {
     ...params,
     onFinish(ev: Parameters<NonNullable<StreamTextParams['onFinish']>>[0]) {
-      if (abortLogged) return callerOnFinish?.(ev)
+      if (abortLogged || refused) return callerOnFinish?.(ev)
       // #4500. A stream can finish "cleanly" with no answer: Gemini stopped for safety, refused the
       // prompt, or sent no candidate. The SDK reports those as `content-filter`, `error` or `other`,
       // and none of them is a reply, so none is logged as one.
@@ -405,7 +434,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
       return callerOnAbort?.(ev)
     },
     onError(ev: Parameters<NonNullable<StreamTextParams['onError']>>[0]) {
-      logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'failed' })
+      if (!refused) logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'failed' })
       noteAiBillingError(ev.error)
       return callerOnError?.(ev)
     },

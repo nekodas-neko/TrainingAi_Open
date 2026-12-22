@@ -54,7 +54,7 @@ const counted = () => (fs.existsSync(store) ? (JSON.parse(fs.readFileSync(store,
 
 async function turn(prompt = 'hi', onStep?: (stepNumber: number) => void) {
   const { loggedStreamText } = await import('../instrument')
-  const result = loggedStreamText({ section: 'coach' }, {
+  const result = loggedStreamText({ userId: 'u1', section: 'coach' }, {
     prompt,
     tools: { readThing: tool({ description: 'read', inputSchema: z.object({}), execute: async () => 'ok' }) },
     stopWhen: coachStopWhen,
