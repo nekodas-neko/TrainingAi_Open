@@ -28,7 +28,7 @@ vi.mock('next-auth', () => ({
 vi.mock('next-auth/providers/credentials', () => ({ default: vi.fn(() => ({})) }))
 vi.mock('next-auth/providers/google', () => ({ default: vi.fn(() => ({})) }))
 vi.mock('next/headers', () => ({ headers: async () => db.headers }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true, refundRateLimit: () => {} }))
 vi.mock('@/lib/auth/mobile/tokens', () => ({ consumeMobileAuthToken: db.consume }))
 vi.mock('@/lib/auth/mobile/pkce', () => ({ verifyPkce: () => true }))
 vi.mock('@/lib/data', () => {

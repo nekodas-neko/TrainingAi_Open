@@ -76,6 +76,7 @@ vi.mock('@/lib/coach/threads', () => ({
   saveThreadState: (...a: unknown[]) => saveThread(...a),
   saveThreadDelta: (...a: unknown[]) => saveThreadDelta(...a),
   loadThreadState: (...a: unknown[]) => loadThread(...a),
+  NewThreadTooLargeError: class extends Error {},
 }))
 
 import { POST as postApply } from '@/app/api/coach/apply/route'
