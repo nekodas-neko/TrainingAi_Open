@@ -254,12 +254,16 @@ async function pruneOldThreads(db: Db, userId: string, savedId: string): Promise
   await db.delete(s.coachThreads)
     .where(and(eq(s.coachThreads.userId, userId), lt(s.coachThreads.updatedAt, cutoff)))
 
+  // By `updated_at` against a cut-off, not by a list of ids read beforehand (#4991): a delete that has
+  // to wait on a row another device is saving checks the row's new `updated_at` and leaves it. With
+  // fewer than a full account of other threads the cut-off is null and nothing matches.
   const others = and(eq(s.coachThreads.userId, userId), ne(s.coachThreads.id, savedId))
-  const over = db.select({ id: s.coachThreads.id }).from(s.coachThreads)
+  const oldestKept = db.select({ updatedAt: s.coachThreads.updatedAt }).from(s.coachThreads)
     .where(others)
-    .orderBy(desc(s.coachThreads.updatedAt), desc(s.coachThreads.id))
-    .offset(MAX_THREADS_PER_ACCOUNT - 1)
-  await db.delete(s.coachThreads).where(and(others, inArray(s.coachThreads.id, over)))
+    .orderBy(desc(s.coachThreads.updatedAt))
+    .offset(MAX_THREADS_PER_ACCOUNT - 2)
+    .limit(1)
+  await db.delete(s.coachThreads).where(and(others, sql`${s.coachThreads.updatedAt} < (${oldestKept})`))
 }
 
 export async function listThreads(db: Db, userId: string, limit = 20): Promise<ThreadSummary[]> {

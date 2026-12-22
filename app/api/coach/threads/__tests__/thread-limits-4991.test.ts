@@ -65,6 +65,30 @@ describe.skipIf(!canRun)('Coach thread limits (#4991)', () => {
     expect(mine).not.toContain('2')
   })
 
+  it('keeps a thread another device is saving while the cap is applied', async () => {
+    const { MAX_THREADS_PER_ACCOUNT: cap } = await import('@/lib/coach/threads')
+    const { getPool } = await import('@/lib/data/postgres/client')
+    await seed(ME, cap)
+    const other = await getPool().connect()
+    try {
+      await other.query('BEGIN')
+      await other.query(`UPDATE coach_threads SET updated_at = now() WHERE user_id = $1 AND title = '1'`, [ME])
+      const saving = post({ threadId: null, messages: [msg('newest')] })
+      // Commit only once the cap's delete is waiting on the row the other connection holds.
+      await vi.waitFor(async () => {
+        const { rows } = await getPool().query(
+          `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE 'delete from "coach_threads"%'`)
+        expect(rows).toHaveLength(1)
+      }, { timeout: 10_000 })
+      await other.query('COMMIT')
+      expect((await saving).status).toBe(200)
+    } finally {
+      await other.query('ROLLBACK').catch(() => {})
+      other.release()
+    }
+    expect(await titles(ME)).toContain('1')
+  })
+
   it('refuses a new thread over the size limit and stores nothing, but still saves one that has grown', async () => {
     const { MAX_NEW_THREAD_BYTES } = await import('@/lib/coach/threads')
     const big = [msg('x'.repeat(MAX_NEW_THREAD_BYTES))]
