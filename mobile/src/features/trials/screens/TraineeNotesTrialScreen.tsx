@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Avatar, Card, ConfirmationCard, DateField, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -18,6 +18,7 @@ import {
   reviewLine,
   saveNotes,
   withPersonNote,
+  type NotesState,
   type PersonNote,
 } from '../data/trainer-notes';
 import { relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-models';
@@ -27,6 +28,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { queueStoreWork, unlessTaken } from '../data/trainer-stores';
 import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One person you train: your note and review day as a draft you save. One TalkBack stop reads what is kept. */
@@ -47,6 +49,15 @@ function PersonCard({
   const name = personName(row.otherUser);
   const [note, setNote] = useState(saved?.note ?? '');
   const [reviewOn, setReviewOn] = useState(saved?.reviewOn ?? '');
+  // The note can be taken away under the card (the relationship ended, #4943): the draft goes with it.
+  const had = useRef(!!saved);
+  useEffect(() => {
+    if (had.current && !saved) {
+      setNote('');
+      setReviewOn('');
+    }
+    had.current = !!saved;
+  }, [saved]);
   const review = saved?.reviewOn ? reviewLine(saved.reviewOn, today) : null;
   const spoken = [name, saved?.note.trim() ? `Note: ${saved.note.trim()}` : 'No note yet', review ?? 'No review day'].join('. ');
   const changed = note !== (saved?.note ?? '') || reviewOn !== (saved?.reviewOn ?? '');
@@ -98,7 +109,7 @@ function PersonCard({
 
 /**
  * Trial: your own note on each person you train, with an optional day to come back to it. Kept on this phone under
- * the account's key and never sent anywhere; a note goes when you end that relationship here. Reads only the
+ * the account's key and never sent anywhere; a note goes when that relationship ends. Reads only the
  * list of people you train; nothing about how they train.
  */
 export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
@@ -107,7 +118,7 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
   const today = todayInTz(timezone);
   const gate = useTrialGate('trainee-notes', today);
   const relationships = useTrialResource(relationshipsSpec, gate);
-  const stored = useTrialStored(TRAINER_NOTES_KEY, readNotes, saveNotes, emptyNotes);
+  const stored = useTrialStored(TRAINER_NOTES_KEY, readNotes, saveNotes, emptyNotes, queueStoreWork);
   const [confirming, setConfirming] = useState(false);
   const userId = relationships.resources?.connection.userId ?? null;
   const trainees = peopleGroups(relationships.data, userId).trainees.filter((row) => !!row.traineeId);
@@ -180,7 +191,7 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
                     saved={notes[row.id] ?? null}
                     today={today}
                     timezone={timezone ?? 'UTC'}
-                    onSave={(patch) => stored.change(withPersonNote(notes, row.id, patch))}
+                    onSave={(patch) => stored.change(unlessTaken(row.id, (now: NotesState) => withPersonNote(now, row.id, patch)))}
                   />
                 ))
               )}

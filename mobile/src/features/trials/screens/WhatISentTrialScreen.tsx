@@ -30,6 +30,7 @@ import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { queueStoreWork } from '../data/trainer-stores';
 import type { SavedProgram } from '../../workouts/data/models';
 import { ReadFailedCard } from '../components/ReadFailedCard';
 
@@ -104,7 +105,7 @@ export function WhatISentTrialScreen({ onBack }: { onBack: () => void }) {
   const relationships = useTrialResource(relationshipsSpec, gate);
   const programs = useTrialResource(programSpec, gate);
   const received = useTrialResource(assignedToMeSpec, gate);
-  const stored = useTrialStored(SENT_RECORD_KEY, readRecord, saveRecord, emptyRecord);
+  const stored = useTrialStored(SENT_RECORD_KEY, readRecord, saveRecord, emptyRecord, queueStoreWork);
   const [confirming, setConfirming] = useState(false);
   const userId = relationships.resources?.connection.userId ?? null;
   const trainees = peopleGroups(relationships.data, userId).trainees.filter((row) => !!row.traineeId);

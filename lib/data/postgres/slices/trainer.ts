@@ -8,9 +8,9 @@ import * as s from '../schema'
 import type { Program, StyleSet } from '@trainingai/shared/types'
 import type {
   TrainerRelationship, TrainerRelationships, TrainerCounterparty, TrainerRelationshipStatus,
-  AssignedProgramSummary, ReceivedProgramAssignment,
+  AssignedProgramSummary, ReceivedProgramAssignment, HeldRelationshipState,
 } from '@trainingai/shared/types/trainer'
-import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
+import type { AssignProgramBody, HeldRelationship } from '@trainingai/shared/validation/trainer'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { progressionStyleIdsOwned, saveProgram } from './programs'
 import { pairLockKey, requestCoolOffEnds } from './social'
@@ -27,7 +27,9 @@ type Db = ReturnType<typeof getDb>
 
 /** One refusal, one wording: an unknown trainee, someone else's trainee, a pending or revoked
  *  relationship and an inactive account are indistinguishable to the caller, so the route is not a
- *  membership oracle for other users' ids. */
+ *  membership oracle for other users' ids. One exception, accepted for now (#4976): the held
+ *  relationships route (`heldRelationshipStates`) can tell a caller who already knows an account's id
+ *  whether that account still exists. */
 const forbidden = () => new UserFacingError('Forbidden', 403)
 
 // ── Row mapper ────────────────────────────────────────────────────────────────
@@ -180,6 +182,41 @@ export async function listTrainerRelationships(db: Db, userId: string): Promise<
     asTrainer: asTrainerRows.map(({ r, u }) => view(r, u, userId)),
     asTrainee: asTraineeRows.map(({ r, u }) => view(r, u, userId)),
   }
+}
+
+/**
+ * #4943. Whether each relationship a phone holds notes for is still on, one answer per id asked.
+ * One statement, so every answer comes from the same snapshot.
+ *
+ * `ended`: the viewer's own row is revoked, or pending (it was revoked and asked again), or the
+ * viewer has no such row AND the other account the phone saw on it no longer exists. Someone else's
+ * relationship id is not joined at all, so it answers exactly like an id that was never issued.
+ * A row merely not found is not enough to delete on.
+ *
+ * `since` is `updated_at` of an accepted row: only accept, revoke and re-request write it, so on an
+ * accepted row it is the moment of acceptance.
+ */
+export async function heldRelationshipStates(
+  db: Db, userId: string, held: HeldRelationship[],
+): Promise<HeldRelationshipState[]> {
+  const asked = [...new Map(held.map(h => [h.id, h])).values()]
+  const result = await db.execute(sql`
+    SELECT h.id, r.status, r.updated_at AS "updatedAt",
+      (h."otherUserId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = h."otherUserId"::uuid)) AS "otherGone"
+    FROM jsonb_to_recordset(${JSON.stringify(asked)}::jsonb) AS h(id text, "otherUserId" text)
+    LEFT JOIN trainer_relationships r
+      ON r.id = h.id::uuid AND (r.trainer_id = ${userId} OR r.trainee_id = ${userId})
+    WHERE EXISTS (SELECT 1 FROM users me WHERE me.id = ${userId})`)
+  // No rows means the viewer's own account is not there (or the read is short): never a partial list.
+  if (result.rows.length !== asked.length) throw new Error('Could not answer for every relationship')
+  return (result.rows as { id: string; status: string | null; updatedAt: Date | string | null; otherGone: boolean }[])
+    .map(row => {
+      if (row.status === 'accepted') {
+        return { id: row.id, state: 'active' as const, since: new Date(row.updatedAt!).toISOString() }
+      }
+      const ended = row.status !== null || row.otherGone
+      return { id: row.id, state: ended ? 'ended' as const : 'active' as const, since: null }
+    })
 }
 
 // ── The guard ─────────────────────────────────────────────────────────────────

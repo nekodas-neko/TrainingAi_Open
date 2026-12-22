@@ -118,3 +118,20 @@ export const RequestTraineeBodySchema = z.object({
 export const RelationshipActionBodySchema = z.object({
   action: z.enum(['accept', 'revoke']),
 }).strict()
+
+/** Relationship ids one "are these still on?" request may name (#4943). */
+export const HELD_RELATIONSHIPS_MAX = 200
+
+/**
+ * The relationships a phone holds its trainer's notes for (#4943). `otherUserId` is the trainee the
+ * phone saw on that relationship: once an account is deleted its rows cascade away, so a missing
+ * account is the only proof left that the relationship ended. Null when the phone never saw it.
+ */
+export const HeldRelationshipsBodySchema = z.object({
+  relationships: z.array(z.object({
+    id: z.string().uuid(),
+    otherUserId: z.string().uuid().nullable(),
+  }).strict()).min(1).max(HELD_RELATIONSHIPS_MAX),
+}).strict()
+
+export type HeldRelationship = z.infer<typeof HeldRelationshipsBodySchema>['relationships'][number]
