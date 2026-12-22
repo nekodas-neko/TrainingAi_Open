@@ -43,9 +43,26 @@ function TrialCardView({
   onNote,
 }: TrialCardProps) {
   const { theme } = useTheme();
-  const toggle = useCallback((next: boolean) => onToggle(id, next), [onToggle, id]);
-  const open = useCallback(() => onOpen(id), [onOpen, id]);
-  const choose = useCallback((next: Verdict | null) => onVerdict(id, next), [onVerdict, id]);
+  // The note's writer: a change to the Trial from this card writes a waiting note first, in order.
+  const flushNote = useRef<(() => void) | null>(null);
+  const toggle = useCallback(
+    (next: boolean) => {
+      flushNote.current?.();
+      onToggle(id, next);
+    },
+    [onToggle, id],
+  );
+  const open = useCallback(() => {
+    flushNote.current?.();
+    onOpen(id);
+  }, [onOpen, id]);
+  const choose = useCallback(
+    (next: Verdict | null) => {
+      flushNote.current?.();
+      onVerdict(id, next);
+    },
+    [onVerdict, id],
+  );
   const save = useCallback((text: string) => onNote(id, text), [onNote, id]);
   // Switching on adds the Open button; say so, once, only for a change made here (not the card's first draw).
   const wasOn = useRef(on);
@@ -96,7 +113,7 @@ function TrialCardView({
         horizontal
         clearable
       />
-      <TrialNote name={name} saved={note} onSave={save} />
+      <TrialNote name={name} saved={note} onSave={save} flushRef={flushNote} />
       {failed && <SaveFailedNote />}
     </Card>
   );
