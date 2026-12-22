@@ -4,8 +4,6 @@
 //
 // Runs only against a real local dev Postgres, like its siblings: skips where there is no DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 
 const canRun = !!process.env.DATABASE_URL
 
@@ -158,28 +156,5 @@ describe.skipIf(!canRun)('held trainer relationships (#4943)', () => {
   })
 })
 
-// The other half of the same guard, needing no database: a new writer of this table has to be looked at, because
-// touching an accepted row deletes trainers' notes.
-describe('writers of trainer_relationships (#4943)', () => {
-  const root = join(__dirname, '../../../..')
-  const sources = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
-    const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) return ['node_modules', '__tests__', '__check_fixture__', '.next'].includes(entry.name) ? [] : sources(path)
-    return /\.(ts|tsx|js|mjs|sql)$/.test(entry.name) ? [path] : []
-  })
-
-  it('updates it only in the request, accept and revoke functions', () => {
-    const writes = /\bupdate\(\s*(?:s\.)?trainerRelationships\b|\bUPDATE\s+(?:ONLY\s+)?(?:public\.)?"?trainer_relationships\b/gi
-    const found = ['app', 'lib', 'scripts', 'packages/shared/src'].flatMap(sources).flatMap(path => {
-      const text = readFileSync(join(root, path), 'utf8')
-      return [...text.matchAll(writes)].map(match => {
-        const name = [...text.slice(0, match.index).matchAll(/\bfunction (\w+)/g)].at(-1)?.[1]
-        return `${path}:${name}`
-      })
-    })
-    const slice = 'lib/data/postgres/slices/trainer.ts'
-    expect(found.sort()).toEqual([
-      `${slice}:acceptTrainer`, `${slice}:requestTrainee`, `${slice}:revokeTrainerRelationship`,
-    ])
-  })
-})
+// The other half of the same guard, the source scan of who may write this table, is in
+// trainer-accepted-time-guard-4984.test.ts.
