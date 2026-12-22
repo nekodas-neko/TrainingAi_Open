@@ -41,3 +41,18 @@ test('only latest-changelog.ts imports the whole changelog', () => {
     .filter((file) => readFileSync(join(root, 'src', file), 'utf8').includes("'@trainingai/shared/changelog'"));
   assert.deepEqual(importers, [join('features', 'settings', 'data', 'latest-changelog.ts')]);
 });
+
+test('the zod the ai packages ask for is the same build the app imports', () => {
+  const config = require('../metro.config.cjs');
+  const zod = join(require.resolve('zod/package.json'), '..');
+  const resolvedTo = (filePath: string) =>
+    config.resolver.resolveRequest({ resolveRequest: () => ({ type: 'sourceFile', filePath }) }, 'zod/v4', 'android')
+      .filePath as string;
+  // What Metro picks for `zod/v4` and `zod/v3`, from the folders' own package.json.
+  for (const folder of ['v4', 'v3']) {
+    assert.equal(resolvedTo(join(zod, folder, 'index.cjs')), join(zod, folder, 'index.js'));
+  }
+  assert.equal(resolvedTo(join(zod, 'index.js')), join(zod, 'index.js'));
+  const other = join(root, 'node_modules', 'elsewhere', 'index.cjs');
+  assert.equal(resolvedTo(other), other);
+});

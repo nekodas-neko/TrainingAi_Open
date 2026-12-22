@@ -1,4 +1,4 @@
-// What the bundler swaps to keep the app's JavaScript small (#4992). Used by `metro.config.cjs`
+// What the bundler changes to keep the app's JavaScript small (#4992). Used by `metro.config.cjs`
 // and by `tests/bundle-trims-4992.test.ts`.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -34,6 +34,20 @@ function writeLatestChangelog(source = CHANGELOG_SOURCE, target = LATEST_CHANGEL
   return target;
 }
 
+/**
+ * zod ships every module twice, `x.js` (ES module) and `x.cjs`. The app's `import 'zod'` lands on
+ * the first; the `ai` packages ask for `zod/v4` and `zod/v3`, where Metro reads the folder's own
+ * `package.json`, finds `main: ./index.cjs` and bundles the second build as well (about 600 KB).
+ * The import conditions never come into it, so the file is swapped after resolution.
+ */
+function oneZodBuild(result, exists = fs.existsSync) {
+  if (result.type !== 'sourceFile') return result;
+  const { filePath } = result;
+  if (!/[\\/]node_modules[\\/]zod[\\/].*\.cjs$/.test(filePath)) return result;
+  const esModule = filePath.replace(/\.cjs$/, '.js');
+  return exists(esModule) ? { type: 'sourceFile', filePath: esModule } : result;
+}
+
 /** Metro's `resolveRequest`: `upstream` is whatever resolver the config already had, if any. */
 function trimmedResolver(upstream) {
   return (context, moduleName, platform) => {
@@ -42,7 +56,7 @@ function trimmedResolver(upstream) {
     if (result.type === 'sourceFile' && result.filePath === LATEST_CHANGELOG_MODULE) {
       return { type: 'sourceFile', filePath: LATEST_CHANGELOG_GENERATED };
     }
-    return result;
+    return oneZodBuild(result);
   };
 }
 
@@ -50,6 +64,7 @@ module.exports = {
   LATEST_CHANGELOG_GENERATED,
   LATEST_CHANGELOG_MODULE,
   latestChangelogEntry,
+  oneZodBuild,
   trimmedResolver,
   writeLatestChangelog,
 };
