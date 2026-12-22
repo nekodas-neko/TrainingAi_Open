@@ -14,7 +14,7 @@ import { calendarMarks } from '../data/training-view';
 // The training calendar: a dot per session in the session's colour (two dots on a two-session day),
 // a cyan dot for a logged activity, and a legend that names them.
 export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => void }) {
-  const { today } = useHealthClock();
+  const { today, timezone } = useHealthClock();
   const { theme } = useTheme();
   const { sessions, color } = useSessionColors();
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -26,11 +26,14 @@ export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => v
   const activityColor = theme.training.activity;
   const { markers, dots } = calendarMarks({
     month,
-    trainedDays: state.data?.trainedDays ?? {},
+    // #4610: completed workouts only. A view saved before `completedDays` shows what it has until
+    // it reloads.
+    trainedDays: state.data?.completedDays ?? state.data?.trainedDays ?? {},
     activityDays: state.data?.activityDays ?? {},
     activities: activities.rows.map((row) => row.payload),
     // Only the phone's workouts the server doesn't list yet (#3880).
     workouts: localOnly,
+    timezone,
     sessionColor: color,
     activityColor,
   });

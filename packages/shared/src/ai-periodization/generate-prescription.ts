@@ -43,6 +43,7 @@ import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@traini
 import { generateObject } from 'ai'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
+import { isAiDailyLimit } from '@/lib/ai/daily-limit'
 import { z } from 'zod'
 import { PrescriptionSchema } from '@trainingai/shared/ai-periodization/prescription-schema'
 import { reconcilePrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
@@ -847,8 +848,11 @@ async function runPrescriptionGeneration(
   // The program's own numbers, stored as a plan with the short expiry. A failed model call settles the slot
   // this way (RV-202, LB-165), and so does a week whose phase mix could not be read (#4548): the numbers do
   // not depend on that read, but the model's prompt does, so no model call is made.
-  const settleWithRules = async (why: 'model' | 'unread'): Promise<GeneratePrescriptionResult> => {
-    const cause = why === 'model' ? 'Your AI coach could not be reached' : 'Your training week could not be read just now'
+  // #4631: `limit` is the account's daily AI limit. Like `unread`, no model was asked.
+  const settleWithRules = async (why: 'model' | 'unread' | 'limit'): Promise<GeneratePrescriptionResult> => {
+    const cause = why === 'model' ? 'Your AI coach could not be reached'
+      : why === 'limit' ? 'You have reached today’s AI limit, which resets at midnight'
+      : 'Your training week could not be read just now'
     const rules = buildRulesPrescription(
       signals,
       // #2402: in a deload phase the plan IS the deload, and "your program as written" would
@@ -873,12 +877,12 @@ async function runPrescriptionGeneration(
         prescription: stored,
         prescriptionStatus: status,
         estimatedSessionDurationMin: stored.estimatedSessionDurationMin,
-        ...(why === 'unread' ? { noModelCall: true as const } : {}),
+        ...(why !== 'model' ? { noModelCall: true as const } : {}),
       }
     }
     // No exercise in the session carries a progression style, so there are no numbers to fall
     // back to. The old error is still the honest answer here.
-    return { ok: false, error: 'AI generation failed', status: 502, ...(why === 'unread' ? { noModelCall: true as const } : {}) }
+    return { ok: false, error: 'AI generation failed', status: 502, ...(why !== 'model' ? { noModelCall: true as const } : {}) }
   }
 
   // #4548: the week's phase mix could not be read. The prompt's weekly targets would be wrong, so the model
@@ -938,6 +942,7 @@ async function runPrescriptionGeneration(
     // the lifter and lets the model be tried again the same day. `reevaluate` re-generates once
     // `prescriptionExpiresAt` passes, and `workout-data` serves a stored plan without checking
     // expiry, so the short TTL costs nothing on the read side.
+    if (isAiDailyLimit(err)) return settleWithRules('limit')
     return settleWithRules('model')
   }
 

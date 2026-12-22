@@ -103,7 +103,7 @@ describe('the wrapper applies the table', () => {
 
   it('hands withAiLogging calls the section settings', async () => {
     let seen: ReturnType<typeof aiCallSettings> | undefined
-    await withAiLogging({ section: 'nutrition-scan' }, async (_signal, settings) => {
+    await withAiLogging({ userId: 'u1', section: 'nutrition-scan' }, async (_signal, settings) => {
       seen = settings
       return { usage: {} }
     })
@@ -113,7 +113,7 @@ describe('the wrapper applies the table', () => {
 
   it('applies the Coach entry to loggedStreamText, and a caller cannot override it', () => {
     loggedStreamText(
-      { section: 'coach' },
+      { userId: 'u1', section: 'coach' },
       { system: 's', maxRetries: 9, model: { modelId: 'other' }, providerOptions: {} } as never,
     )
     const sent = streamTextMock.mock.calls[0][0] as Record<string, unknown>
@@ -126,7 +126,7 @@ describe('the wrapper applies the table', () => {
   it('#4508: the wrapper around a streamed call marks a billing refusal as not retryable, and nothing else', async () => {
     const { APICallError } = await import('ai')
     const refuse = (statusCode: number, responseBody: string) => new APICallError({ message: 'm', url: 'https://example.test', requestBodyValues: {}, statusCode, responseBody })
-    loggedStreamText({ section: 'coach' }, { system: 's' } as never)
+    loggedStreamText({ userId: 'u1', section: 'coach' }, { system: 's' } as never)
     const { middleware } = wrapped[wrapped.length - 1]
     const through = async (e: unknown) => middleware.wrapStream({ doStream: async () => { throw e } }).catch(x => x) as Promise<InstanceType<typeof APICallError>>
     const billing = refuse(429, 'Your prepaid credits are depleted.')

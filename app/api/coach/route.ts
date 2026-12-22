@@ -7,6 +7,7 @@ import { loggedStreamText } from '@/lib/ai/instrument'
 import { streamReadFailureLogger } from '@/lib/ai/stream-read-failure'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse, aiStreamErrorText } from '@/lib/ai/provider-paused'
+import { isAiDailyLimit, releaseAiCall, reserveAiCall, type AiCallReservation } from '@/lib/ai/daily-limit'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -121,6 +122,9 @@ function codeReply(text: string) {
  * of why it was never added to the prose-guard list.
  */
 export async function POST(req: Request) {
+  // #4631: the first model request's place in the daily count. Given back if the route answers
+  // without handing it to the model call.
+  let held: Promise<AiCallReservation> | null = null
   try {
     const session = await auth()
     const userId = session?.user?.id
@@ -180,7 +184,10 @@ export async function POST(req: Request) {
     // the route goes on to refuse must have written nothing, so that one context read waits until
     // the thread has been accepted; every other context read starts now.
     let contextRead = readsPreference ? null : startContext()
-    for (const read of [threadRead, injuryRead, contextRead]) read?.catch(() => {})
+    // #4631: counting is two database trips, so it runs beside these reads and not after them. Its
+    // refusal is read just before the model call.
+    held = reserveAiCall(userId)
+    for (const read of [threadRead, injuryRead, contextRead, held]) read?.catch(() => {})
 
     // #4408: a turn that carries a delta is laid over the saved thread first, verifying the thread is
     // this user's, so every line below reads the whole conversation as it always has.
@@ -268,9 +275,13 @@ export async function POST(req: Request) {
     if (req.signal.aborted) left.abort()
     else req.signal.addEventListener('abort', () => left.abort(), { once: true })
 
+    // #4631. A turn started at the daily limit is refused before the reply opens, so it reaches the
+    // client as the same 503 notice every other AI route gives. The caught error answers it below.
+    const reserved = await held
+
     const logReadFailure = streamReadFailureLogger({ section: 'coach', userId })
     const result = loggedStreamText(
-      { section: 'coach', userId },
+      { section: 'coach', userId, reserved },
       {
         system,
         messages: modelMessages,
@@ -322,6 +333,8 @@ export async function POST(req: Request) {
       },
     )
 
+    held = null
+
     // Issue 2890: the SDK masks a mid-stream error part, so a depleted balance would read as a generic
     // failure. `streamText` does not throw, so there is no 503 to answer: the provider is first called
     // after the response has opened.
@@ -351,7 +364,9 @@ export async function POST(req: Request) {
     })
     return createUIMessageStreamResponse({ stream: reply as never })
   } catch (error) {
-    errorLog(error, 'API /coach')
+    if (!isAiDailyLimit(error)) errorLog(error, 'API /coach')
     return aiPausedResponse(error) ?? NextResponse.json({ error: 'Coach failed' }, { status: 500 })
+  } finally {
+    void held?.then(releaseAiCall, () => {})
   }
 }

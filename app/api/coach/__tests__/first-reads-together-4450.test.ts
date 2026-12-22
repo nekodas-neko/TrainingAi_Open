@@ -12,6 +12,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: '00000000-0000-4000-8000-000000445001', timezone: 'Australia/Brisbane' } })) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+vi.mock('@/lib/ai/daily-limit', async orig => ({
+  ...(await orig<Record<string, unknown>>()),
+  reserveAiCall: async () => { state.log.push('count:start'); return { key: 'test' } },
+  releaseAiCall: async () => {},
+}))
 vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: async () => {} }))
 vi.mock('@/lib/data', () => ({
   getRepositoryAsync: async () => ({
@@ -63,6 +68,16 @@ describe('/api/coach starts its first reads together (#4450)', () => {
     expect(res.status).toBe(200)
     // The model starts only after all three are in.
     expect(state.log.indexOf('model')).toBeGreaterThan(Math.max(state.log.indexOf('thread:end'), state.log.indexOf('context:end'), state.log.indexOf('injuries:end')))
+  })
+
+  // #4631: the daily count is two database trips; after these reads it would add to the wait.
+  it('counts against the daily limit beside them, not after', async () => {
+    const pending = post({ turn, context })
+    await tick()
+    expect(state.log).toContain('count:start')
+    expect(state.log).not.toContain('thread:end')
+    state.release.thread(); state.release.context()
+    expect((await pending).status).toBe(200)
   })
 
   it('still answers the thread refusal (409) before the context refusal (404), and never leaves a read unhandled', async () => {

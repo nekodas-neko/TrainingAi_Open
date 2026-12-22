@@ -27,6 +27,7 @@ const listRecent1rm = vi.fn(async () => new Map<string, { latest: number; previo
 const reconcileSessionsInPhase = vi.fn(async () => undefined)
 const listSessionPeriodizationForProgram = vi.fn(async () => [state()] as Row[])
 const getRecentSessionsOfType = vi.fn(async () => [] as Row[])
+const getLastCompletedWorkoutBySession = vi.fn(async () => new Map<string, Date>())
 const getNextSession = vi.fn(async () => ({ isRestDay: false, session: session(), reason: '', program: program() }) as Row)
 const getExerciseMuscleAssignments = vi.fn(async () => ({}))
 const listProgressionStyles = vi.fn(async () => [
@@ -41,7 +42,7 @@ vi.mock('@/lib/data', () => {
     getActiveProgram, ensureSessionPeriodization, getSessionPeriodization, advancePhase,
     storePrescription, updatePrescriptionStatus, wasProgramSessionTrainedSince,
     revertAutoAdoptedBaseline, listPersonalRecords, listRecent1rm, reconcileSessionsInPhase,
-    listSessionPeriodizationForProgram, getRecentSessionsOfType, getNextSession,
+    listSessionPeriodizationForProgram, getRecentSessionsOfType, getLastCompletedWorkoutBySession, getNextSession,
     getExerciseMuscleAssignments, listProgressionStyles, getExerciseEquipment,
       // #3766: the program's phase. A program move reaches the same spy as a per-type one; which of the
     // two the route picks is tested in program-phase-3766.test.ts.
