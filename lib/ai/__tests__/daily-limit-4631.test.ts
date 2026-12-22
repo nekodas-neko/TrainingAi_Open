@@ -14,11 +14,15 @@ const h = vi.hoisted(() => ({
   streamRequests: 0,
   step: null as null | (() => Promise<unknown>),
   generate: null as null | (() => Promise<unknown>),
+  errorStoreFails: 0,
 }))
 vi.mock('@/lib/data', () => {
   const repo = {
     insertAiCallLog: async (row: { userId: string | null; outcome: string }) => { h.calls.push(row) },
-    insertErrorEvent: async (row: { userId: string | null; message: string; url: string | null }) => { h.errors.push(row) },
+    insertErrorEvent: async (row: { userId: string | null; message: string; url: string | null }) => {
+      if (h.errorStoreFails > 0) { h.errorStoreFails--; throw new Error('not stored') }
+      h.errors.push(row)
+    },
     listInjuries: async () => [],
   }
   return { getRepository: async () => repo, getRepositoryAsync: async () => repo }
@@ -76,6 +80,7 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     h.streamRequests = 0
     h.step = null
     h.generate = null
+    h.errorStoreFails = 0
     vi.stubEnv('CLAUDE_RO_OWNER_USER_ID', OWNER)
   })
   afterEach(() => { vi.unstubAllEnvs() })
@@ -304,6 +309,21 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(h.errors[0]).toMatchObject({ userId: OWNER, url: 'ai-daily-limit' })
     expect(h.errors[0].message).toBe(
       `ai_daily_calls_high: account ${USER} has made 200 AI model calls on ${todayInTz(TZ)} (limit 400)`)
+  })
+
+  it('tries the alert again on the next call when storing it failed, and still sends it once', async () => {
+    const { reserveAiCall } = await limiter()
+    await setCount(199)
+    h.errorStoreFails = 1
+    await reserveAiCall(USER)
+    await flush()
+    expect(h.errors).toHaveLength(0)
+    await reserveAiCall(USER)
+    await flush()
+    await reserveAiCall(USER)
+    await flush()
+    expect(h.errors).toHaveLength(1)
+    expect(h.errors[0].message).toContain('has made 201 AI model calls')
   })
 })
 

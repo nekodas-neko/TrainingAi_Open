@@ -26,6 +26,7 @@
  * that request and whatever it was carrying, and nobody is refused early.
  */
 import { APICallError } from 'ai'
+import { trackPendingWrite } from '@/lib/observability/pending-writes'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { AI_DAILY_LIMIT_MESSAGE } from '@/lib/ai-paused-notice'
 
@@ -80,6 +81,8 @@ interface Tally {
 const tallies = new Map<string, Tally>()
 const zones = new Map<string, string>()
 const alerted = new Set<string>()
+/** Claimed, not stored, and the claim could not be taken back: still this process's to store. */
+const owed = new Set<string>()
 
 /** Every account id is a uuid. Anything else is no account here, and is counted in this process only. */
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -212,29 +215,54 @@ export async function releaseAiCall({ key }: AiCallReservation): Promise<void> {
 /**
  * One row in `error_events` under the OWNER's id, the way a billing refusal reaches them
  * (`provider-paused.ts`). The account id and the count, never anything it asked. The second
- * `rate_limits` key makes it once per account per day across restarts and server copies.
+ * `rate_limits` key makes it once per account per day across restarts and server copies. It claims
+ * the alert, so it is taken back when the row cannot be stored, and the next call tries again.
  */
 async function alertOnce(userId: string, date: string, count: number): Promise<void> {
   const key = `ai-day-alert:${userId}:${date}`
   if (alerted.has(key)) return
   try {
-    const rows = await query(
-      'INSERT INTO rate_limits (key, count, window_start) VALUES ($1, 1, now()) ON CONFLICT (key) DO NOTHING RETURNING key',
-      [key],
-    )
+    if (!owed.has(key)) {
+      const rows = await query(
+        'INSERT INTO rate_limits (key, count, window_start) VALUES ($1, 1, now()) ON CONFLICT (key) DO NOTHING RETURNING key',
+        [key],
+      )
+      if (rows.length === 0) {
+        alerted.add(key)
+        return
+      }
+    }
     alerted.add(key)
-    if (rows.length === 0) return
-    const [{ reportServerError }, { resolveClaudeRoOwner }] = await Promise.all([
-      import('@/lib/observability'),
-      import('@/lib/data/postgres/claude-ro-owner'),
-    ])
-    reportServerError(
-      new Error(`${AI_DAILY_ALERT_PREFIX}: account ${userId} has made ${count} AI model calls on ${date} (limit ${AI_DAILY_CALL_LIMIT})`),
-      { userId: resolveClaudeRoOwner()?.owner, url: 'ai-daily-limit' },
-    )
+    trackPendingWrite(storeAlert(userId, date, count).then(
+      () => { owed.delete(key) },
+      async () => {
+        alerted.delete(key)
+        try {
+          await query('DELETE FROM rate_limits WHERE key = $1', [key])
+          owed.delete(key)
+        } catch {
+          owed.add(key)
+        }
+      },
+    ))
   } catch {
     // tried again on the account's next call
   }
+}
+
+async function storeAlert(userId: string, date: string, count: number): Promise<void> {
+  const [{ getRepositoryAsync }, { resolveClaudeRoOwner }] = await Promise.all([
+    import('@/lib/data'),
+    import('@/lib/data/postgres/claude-ro-owner'),
+  ])
+  const repo = await getRepositoryAsync()
+  await repo.insertErrorEvent({
+    userId: resolveClaudeRoOwner()?.owner ?? null,
+    source: 'server',
+    message: `${AI_DAILY_ALERT_PREFIX}: account ${userId} has made ${count} AI model calls on ${date} (limit ${AI_DAILY_CALL_LIMIT})`,
+    stack: null,
+    url: 'ai-daily-limit',
+  })
 }
 
 /** Test seam: forget what this process holds, as a restart would. */
@@ -242,4 +270,5 @@ export function resetAiDailyLimitForTests(): void {
   tallies.clear()
   zones.clear()
   alerted.clear()
+  owed.clear()
 }
