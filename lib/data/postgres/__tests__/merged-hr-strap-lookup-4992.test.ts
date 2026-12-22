@@ -5,7 +5,7 @@
 // the old condition is kept here verbatim and both run over the same made-up rows, compared row by
 // row rather than by count.
 //
-// Runs only against a real local dev Postgres — skips in CI.
+// Needs a Postgres (DATABASE_URL); skips without one.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { sql, type SQL } from 'drizzle-orm'
 import { AGGREGATOR_HR_SOURCES, AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
@@ -13,8 +13,9 @@ import { AGGREGATOR_HR_SOURCES, AGGREGATOR_COVER_MS } from '@trainingai/shared/h
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-00000000a992'
 const OTHER = '00000000-0000-4000-8000-00000000b992'
-/** A whole 10-second boundary. */
-const BASE = Date.parse('2026-05-15T00:00:00.000Z')
+/** A whole 10-second boundary, midday UTC two days ago: `pruneHeartrate`, which other test files run on the same
+ *  database, deletes rows past 180 days, so a fixed date would lose them mid-test. */
+const BASE = Math.floor(Date.now() / 86_400_000 - 2) * 86_400_000 + 43_200_000
 const at = (sec: number) => new Date(BASE + sec * 1000)
 
 type Row = [sec: number, source: string | null]
