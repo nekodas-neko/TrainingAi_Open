@@ -55,6 +55,13 @@ describe('PATCH /api/user/profile — whole numbers and validation', () => {
     expect(updateUserProfile).not.toHaveBeenCalled()
   })
 
+  // #4963: zero-width space, Hangul filler and Braille blank all draw nothing.
+  it.each(['\u200B', '\u3164', '\u2800 \u2800'])('answers 400 for a display name of only invisible characters (%j)', async name => {
+    const res = await PATCH(req({ displayName: name }))
+    expect(res.status).toBe(400)
+    expect(updateUserProfile).not.toHaveBeenCalled()
+  })
+
   it('still clears a display name with null', async () => {
     const res = await PATCH(req({ displayName: null }))
     expect(res.status).toBe(200)

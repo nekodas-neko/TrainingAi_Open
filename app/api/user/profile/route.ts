@@ -7,6 +7,7 @@ import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isCalendarDate } from '@trainingai/shared/date-utils'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { hasVisibleCharacter } from '@trainingai/shared/validation/visible-name'
 import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
 
@@ -25,8 +26,8 @@ function isKnownTimeZone(tz: string): boolean {
 
 const ProfileSchema = z.object({
   // A display name reaches other people's screens and the trainee's prompts (a copied style is
-  // named after its trainer), so it is stored as one clean line.
-  displayName:   z.string().min(1).max(100).transform(promptSafeLine).refine(v => v.length > 0, 'Display name is empty').optional().nullable(),
+  // named after its trainer), so it is stored as one clean line with something a person can see.
+  displayName:   z.string().min(1).max(100).transform(promptSafeLine).refine(hasVisibleCharacter, 'Display name is empty').optional().nullable(),
   heightCm:      z.number().min(50).max(300).optional().nullable(),
   dateOfBirth:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isCalendarDate, 'Not a real calendar date').optional().nullable(),
   weightGoalKg:  z.number().min(20).max(500).optional().nullable(),
