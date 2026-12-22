@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { held, heldStoredKey } from './held-stored';
+import { heldStoredKey, replaceHeld } from './held-stored';
 import { SENT_RECORD_KEY, readRecord, saveRecord, withSend } from './sent-record';
 import { queueStoreWork } from './trainer-stores';
 import { trialsAccountKey } from './trial-state';
@@ -30,7 +30,7 @@ export function useSentRecorder() {
         try {
           const next = withSend(await readRecord(scoped), relationshipId, { at, programId, body });
           await saveRecord(scoped, next);
-          if (accountKey) held.set(heldStoredKey(accountKey, SENT_RECORD_KEY), next);
+          if (accountKey) replaceHeld(heldStoredKey(accountKey, SENT_RECORD_KEY), next);
         } catch {
           // Not read or not saved: the key is as it was, and the send itself is unaffected.
         }

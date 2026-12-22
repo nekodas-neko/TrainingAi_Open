@@ -1162,6 +1162,18 @@ export class WorkoutResources {
     this.writes = result.catch(() => undefined);
     return result;
   }
+  /**
+   * A POST that only reads (#4943). It waits behind no write and delays none, and nothing is dropped or expired
+   * for it. As with `write`, an answer that arrives after the account changed is not handed on.
+   */
+  async ask(path: string, body: unknown): Promise<unknown> {
+    const generation = this.generation;
+    const response = await this.connection.post(path, body);
+    if (generation !== this.generation) {
+      throw new Error('The account changed.');
+    }
+    return response;
+  }
   media(source: string): Promise<string> {
     const existing = this.mediaRequests.get(source);
     if (existing) {

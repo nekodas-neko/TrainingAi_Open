@@ -1203,6 +1203,8 @@ export const friendChallengeMembers = pgTable('friend_challenge_members', {
 // #2300. A trainer is a relationship, not a flag on `users`: `isAdmin` is the operator role and is
 // never consulted for this. The friendship handshake with a direction — the trainer requests, the
 // trainee accepts, either party revokes. `(A trains B)` and `(B trains A)` are different rows.
+// #4943: a trainer's phone deletes that trainee's notes when `updated_at` moves on an accepted row, so only
+// request, accept and revoke may write it: no trigger, backfill or other update of an accepted row.
 export const trainerRelationships = pgTable('trainer_relationships', {
   id:        uuid('id').primaryKey().defaultRandom(),
   trainerId: uuid('trainer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

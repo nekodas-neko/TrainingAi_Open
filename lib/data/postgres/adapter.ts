@@ -137,7 +137,7 @@ import * as friendReactions from './slices/friend-reactions'
 import * as friendChallenges from './slices/friend-challenges'
 import type { CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
 import * as trainer from './slices/trainer'
-import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
+import type { AssignProgramBody, HeldRelationship } from '@trainingai/shared/validation/trainer'
 import type { AddReactionBody } from '@trainingai/shared/validation/friend-reactions'
 import * as prog from './slices/programs'
 import * as period from './slices/periodization'
@@ -5751,6 +5751,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async acceptTrainer(relationshipId: string, traineeId: string) { return trainer.acceptTrainer(this.db, relationshipId, traineeId) }
   async revokeTrainerRelationship(relationshipId: string, userId: string) { return trainer.revokeTrainerRelationship(this.db, relationshipId, userId) }
   async listTrainerRelationships(userId: string) { return trainer.listTrainerRelationships(this.db, userId) }
+  async heldRelationshipStates(userId: string, held: HeldRelationship[]) { return trainer.heldRelationshipStates(this.db, userId, held) }
   async acceptedTrainerRelationshipId(trainerId: string, traineeId: string) { return trainer.acceptedTrainerRelationshipId(this.db, trainerId, traineeId) }
   async assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']) { return trainer.assignProgramToTrainee(this.db, trainerId, traineeId, program) }
   async listProgramsAssignedBy(trainerId: string, traineeId: string) { return trainer.listProgramsAssignedBy(this.db, trainerId, traineeId) }
