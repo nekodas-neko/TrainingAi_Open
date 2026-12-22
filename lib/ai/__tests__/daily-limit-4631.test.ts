@@ -112,6 +112,45 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(await stored()).toBe(400)
   })
 
+  it('counts a request once when the count is slow and lands after the timeout', async () => {
+    const { reserveAiCall } = await limiter()
+    await setCount(0)
+    const holder = await pool.connect()
+    try {
+      // The row is held, so the count's statement waits longer than it is given.
+      await holder.query('BEGIN')
+      await holder.query('SELECT 1 FROM rate_limits WHERE key = $1 FOR UPDATE', [key()])
+      await reserveAiCall(USER)
+      await holder.query('COMMIT')
+    } finally {
+      holder.release()
+    }
+    await expect.poll(stored).toBe(1)
+    await reserveAiCall(USER)
+    await reserveAiCall(USER)
+    expect(await stored()).toBe(3)
+  }, 15_000)
+
+  it('carries a count the database certainly did not store, and drops one it may have', async () => {
+    const { reserveAiCall } = await limiter()
+    const real = pool.query.bind(pool) as (...a: unknown[]) => Promise<unknown>
+    const failNextCount = (err: Error) => {
+      const spy = vi.spyOn(pool, 'query').mockImplementation(((sql: string, params: unknown[]) => {
+        if (!sql.startsWith('INSERT INTO rate_limits')) return real(sql, params)
+        spy.mockRestore()
+        return Promise.reject(err)
+      }) as never)
+    }
+    failNextCount(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }))
+    await reserveAiCall(USER)
+    await reserveAiCall(USER)
+    expect(await stored()).toBe(2)
+    failNextCount(new Error('Connection terminated unexpectedly'))
+    await reserveAiCall(USER)
+    await reserveAiCall(USER)
+    expect(await stored()).toBe(3)
+  })
+
   it('counts a billed retry, and gives back a request the provider answered with an HTTP error', async () => {
     const { loggedGenerateObject } = await instrument()
     let n = 0

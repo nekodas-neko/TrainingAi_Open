@@ -19,7 +19,10 @@
  * **When the count cannot be read it fails open, within a bound**: this process counts on its own,
  * from the last count the database gave it, and still refuses at the limit. A short database problem
  * must not switch every AI feature off, and it cannot open an unlimited run either. What was counted
- * here is added to the database with the next request that reaches it.
+ * here is added to the database with the next request that reaches it, **only when the failed write
+ * certainly did not happen**: a slow statement is waited for, so it lands once. Where that cannot be
+ * known (the connection dropped under a statement) the count is left out, so it errs low by at most
+ * that request and whatever it was carrying, and nobody is refused early.
  */
 import { APICallError } from 'ai'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
@@ -80,6 +83,35 @@ const alerted = new Set<string>()
 /** Every account id is a uuid. Anything else is no account here, and is counted in this process only. */
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** No answer in time. The statement may still land, so its own answer is kept to ask later. */
+class LateAnswer extends Error {
+  constructor(readonly answer: Promise<unknown>) {
+    super('the AI call count did not answer')
+  }
+}
+
+const NOT_CONNECTED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'])
+const NOT_CONNECTED_MESSAGES = new Set([
+  'no database',
+  'timeout exceeded when trying to connect',
+  'Connection terminated due to connection timeout',
+])
+
+/** Runs `again` if, and only once, a failed write is known not to have happened. */
+function ifNotStored(err: unknown, again: () => void): void {
+  if (err instanceof LateAnswer) {
+    void err.answer.catch(late => ifNotStored(late, again))
+    return
+  }
+  const e = err as { code?: unknown; severity?: unknown; message?: unknown } | null
+  if (
+    // The server answered that the statement failed, or it was never sent.
+    e?.severity === 'ERROR' ||
+    NOT_CONNECTED_CODES.has(String(e?.code)) ||
+    NOT_CONNECTED_MESSAGES.has(String(e?.message))
+  ) again()
+}
+
 async function query(sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
   if (!process.env.DATABASE_URL) throw new Error('no database')
   const { getPool } = await import('@/lib/data/postgres/client')
@@ -88,7 +120,7 @@ async function query(sql: string, params: unknown[]): Promise<Record<string, unk
     const answer = getPool().query(sql, params)
     answer.catch(() => {})
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('the AI call count did not answer')), STORE_TIMEOUT_MS)
+      timer = setTimeout(() => reject(new LateAnswer(answer)), STORE_TIMEOUT_MS)
     })
     return (await Promise.race([answer, late])).rows
   } finally {
@@ -146,11 +178,13 @@ export async function reserveAiCall(userId: string): Promise<AiCallReservation> 
        RETURNING count`,
       [key, AI_DAILY_CALL_LIMIT, carried],
     )
-  } catch {
-    tally.unsaved += carried
-    if (tally.count >= AI_DAILY_CALL_LIMIT) throw new AiDailyLimitError()
+  } catch (err) {
+    if (tally.count >= AI_DAILY_CALL_LIMIT) {
+      ifNotStored(err, () => { tally.unsaved += carried })
+      throw new AiDailyLimitError()
+    }
     tally.count++
-    tally.unsaved++
+    ifNotStored(err, () => { tally.unsaved += 1 + carried })
     return { key }
   }
   if (rows.length === 0) {
@@ -169,8 +203,8 @@ export async function releaseAiCall({ key }: AiCallReservation): Promise<void> {
   if (!ACCOUNT_ID.test(key.split(':')[1])) return
   try {
     await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key = $1', [key])
-  } catch {
-    if (tally) tally.unsaved--
+  } catch (err) {
+    if (tally) ifNotStored(err, () => { tally.unsaved-- })
   }
 }
 
