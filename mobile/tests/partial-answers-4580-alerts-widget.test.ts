@@ -188,5 +188,5 @@ test('#4580 widget hook: unmounted', async () => {
 
 test('#4580 home: the readiness question is not put on a marked answer\'s score', async () => {
   const source = await readFile(new URL('../src/features/home/data/useReadinessQuestion.ts', import.meta.url), 'utf8');
-  assert.match(source, /isMarked\(readiness\.data\) \? null : currentReadinessScore\(readiness\.data, health\.today\)/);
+  assert.match(source, /isMarked\(readiness\.data\) \? null : currentReadinessScore\(readiness\.data, today\)/);
 });
