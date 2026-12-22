@@ -325,6 +325,29 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(h.errors).toHaveLength(1)
     expect(h.errors[0].message).toContain('has made 201 AI model calls')
   })
+
+  it('still tells the owner when the claim to do so is answered late', async () => {
+    const { reserveAiCall } = await limiter()
+    await setCount(199)
+    const alertKey = `ai-day-alert:${USER}:${todayInTz(TZ)}`
+    const holder = await pool.connect()
+    try {
+      // Another claim is open, so this one waits longer than it is given, and lands when that one is undone.
+      await holder.query('BEGIN')
+      await holder.query('INSERT INTO rate_limits (key, count, window_start) VALUES ($1, 1, now())', [alertKey])
+      await reserveAiCall(USER)
+      await holder.query('ROLLBACK')
+    } finally {
+      holder.release()
+    }
+    await expect.poll(async () =>
+      (await pool.query('SELECT 1 FROM rate_limits WHERE key = $1', [alertKey])).rows.length).toBe(1)
+    await reserveAiCall(USER)
+    await flush()
+    await reserveAiCall(USER)
+    await flush()
+    expect(h.errors).toHaveLength(1)
+  }, 15_000)
 })
 
 describe('when the count cannot be read (#4631)', () => {

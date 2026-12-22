@@ -245,8 +245,14 @@ async function alertOnce(userId: string, date: string, count: number): Promise<v
         }
       },
     ))
-  } catch {
-    // tried again on the account's next call
+  } catch (err) {
+    // Tried again on the account's next call. A claim that lands late is this process's to store.
+    if (err instanceof LateAnswer) {
+      err.answer.then(
+        answer => { if ((answer as { rows: unknown[] }).rows.length > 0) owed.add(key) },
+        () => {},
+      )
+    }
   }
 }
 
