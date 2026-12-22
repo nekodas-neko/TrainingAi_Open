@@ -832,13 +832,5 @@ export function trialByScreen(screen: string): (typeof TRIALS)[number] | null {
   return TRIALS.find((trial) => trial.screen === screen) ?? null;
 }
 
-/** Under the intro: the two terms the cards use that not everyone knows (#4768). */
-export const TRIALS_GLOSS =
-  'Estimated one-rep max: the heaviest single lift your sets suggest. HRV: how much the time between heartbeats varies; higher usually means more recovered. Median: the middle value when your numbers are lined up smallest to largest. DOTS: a score that scales your lifted total by body weight.';
-
-/** The line at the top of the hub. */
-export const TRIALS_INTRO =
-  'These are features to try. They do not change your plan, your scores or anything you have logged.';
-
-/** Under the intro: where the notes and choices live. */
-export const TRIALS_LOCAL_ONLY = 'Notes and choices here are kept on this phone only.';
+/** The one line under the hub's list. */
+export const TRIALS_INTRO = 'Every Trial is off until you switch it on. Your choices stay on this phone.';

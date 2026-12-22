@@ -16,8 +16,10 @@ export const sameOnCount = (shown: TrialState, next: TrialState) => countOn(show
 export const moreTrialsLine = (state: TrialState | null) =>
   state ? `${countOn(state)} on · ${TRIAL_IDS.length} to try` : `${TRIAL_IDS.length} to try`;
 
-export const groupLine = (total: number, on: number, fresh: number) =>
-  `${total} Trials · ${on} on${fresh ? ` · ${fresh} new` : ''}`;
+/** Under a group's name; how many are on is drawn beside it, in `onLine`'s words. */
+export const groupLine = (total: number, fresh: number) => `${total} Trials${fresh ? ` · ${fresh} new` : ''}`;
+
+export const onLine = (on: number) => `${on} on`;
 
 /** What TalkBack reads for a group row in one stop; the row's own state adds expanded or collapsed. */
 export const groupSpoken = (name: string, total: number, on: number, fresh: number) =>

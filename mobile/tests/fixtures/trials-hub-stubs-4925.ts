@@ -27,7 +27,7 @@ export const FlatList = ({ data, renderItem, keyExtractor, ListHeaderComponent, 
   h('div', null, element(ListHeaderComponent),
     data.length ? data.map((item: unknown, index: number) => h(Fragment, { key: keyExtractor(item) }, renderItem({ item, index }))) : element(ListEmptyComponent),
     element(ListFooterComponent));
-export const View = ({ children }: Props) => h('div', null, children);
+export const View = ({ children, style }: Props) => h('div', { 'data-fill': style?.backgroundColor }, children);
 /** The labels TalkBack was moved to, in order. */
 export const focused: (string | null)[] = [];
 export const AccessibilityInfo = {
@@ -49,8 +49,8 @@ export const AppButton = ({ title, accessibilityLabel, accessibilityState, onPre
   h('button', { 'aria-label': accessibilityLabel ?? title, 'aria-expanded': accessibilityState?.expanded, onClick: () => onPress?.() }, title);
 export const Pressable = ({ children, accessibilityLabel, onPress }: Props) =>
   h('button', { 'data-ui': 'RowArea', 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);
-export const ListRow = ({ title, subtitle, accessibilityLabel, expanded, onPress }: Props) =>
-  h(onPress ? 'button' : 'div', { 'data-ui': 'GroupRow', 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: onPress }, h('span', null, title), h('span', null, subtitle));
+export const ListRow = ({ title, subtitle, trailing, accessibilityLabel, expanded, onPress }: Props) =>
+  h(onPress ? 'button' : 'div', { 'data-ui': 'GroupRow', 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: onPress }, h('span', null, title), h('span', null, subtitle), trailing as ReactNode);
 export const SwitchRow = ({ label, value, onValueChange }: Props) => {
   drawn.push(label);
   return h('button', { role: 'switch', 'aria-label': label, 'aria-checked': value, onClick: () => onValueChange(!value) });
@@ -68,6 +68,6 @@ export const useTheme = () => ({
     spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
     radii: { card: 16 },
     sizes: { touchTarget: 48, button: 48, weekVolumeChart: 100 },
-    colors: { border: '#000', surface: '#111', brandText: '#0f0' },
+    colors: { border: '#000', surface: '#111', brandText: '#0f0', brandSurface: '#030' },
   },
 });

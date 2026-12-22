@@ -29,7 +29,7 @@ test('a Trial added after the first load is new on the header, its group and its
   await phoneWithoutThem();
   await showHub();
   assert.equal(subtitle(), `0 on of ${TRIALS.length} to try · 2 new`);
-  assert.match(group('Running and cardio').textContent, /· 0 on · 2 new$/);
+  assert.match(group('Running and cardio').textContent, /Trials · 2 new0 on$/);
   assert.match(group('Running and cardio').getAttribute('aria-label'), /, 2 new$/);
   assert.doesNotMatch(group('Food').textContent, /new/);
   await press(group('Running and cardio'));

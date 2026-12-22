@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { button, dom, group, groups, leave, newPhone, opened, press, rows, search, showHub, subtitle, switches, text } from './fixtures/trials-hub-screen-4925.ts';
 import { TRIALS, TRIAL_GROUPS, trialById } from '../src/features/trials/registry.ts';
-import { groupLine, moreTrialsLine } from '../src/features/trials/data/hub-list.ts';
+import { groupLine, moreTrialsLine, onLine } from '../src/features/trials/data/hub-list.ts';
 import { readTrialState, updateTrial } from '../src/features/trials/data/trial-state.ts';
 
 const stubs = await import('./fixtures/trials-hub-stubs-4925.ts');
@@ -15,7 +15,7 @@ test('the hub opens with seven closed groups and no Trial drawn', async () => {
   await showHub();
   assert.equal(groups().length, 7);
   TRIAL_GROUPS.forEach(({ id, name }, index) => {
-    assert.equal(groups()[index], `${name}${groupLine(inGroup(id).length, 0, 0)}`);
+    assert.equal(groups()[index], `${name}${groupLine(inGroup(id).length, 0)}${onLine(0)}`);
     assert.equal(group(name).getAttribute('aria-expanded'), 'false');
     assert.equal(group(name).getAttribute('aria-label'), `${name}, ${inGroup(id).length} Trials, 0 on`);
   });
@@ -32,8 +32,8 @@ test('the header, the group rows and More count the same switches', async () => 
   await updateTrial(storage, 'food-gap', { on: true });
   await showHub();
   assert.equal(subtitle(), `3 on of ${TRIALS.length} to try`);
-  assert.match(group('Running and cardio').textContent, /· 2 on$/);
-  assert.match(group('Food').textContent, /· 1 on$/);
+  assert.match(group('Running and cardio').textContent, /Trials2 on$/);
+  assert.match(group('Food').textContent, /Trials1 on$/);
   assert.equal(moreTrialsLine(await readTrialState(storage)), `3 on · ${TRIALS.length} to try`);
   assert.ok(button(`On 3`));
   await leave();

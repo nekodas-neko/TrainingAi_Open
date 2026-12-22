@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, FlatList, View } from 'react-native';
 import { AppButton, AppText, Card, ChipPicker, DisclosureIcon, ListRow, PageLayout, Skeleton, Stack, StateCard, TextField } from '../../../shared/ui';
+import { OnAccentContext } from '../../../shared/ui/accent-context';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { TRIALS, TRIALS_GLOSS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
+import { TRIALS, TRIALS_INTRO, trialById, type TrialId, type TrialScreen } from '../registry';
 import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useTrialsHub } from '../data/useTrialsHub';
 import { isNewTrial } from '../data/hub-memory';
-import { countOn, groupLine, groupSpoken, hubItems, hubSubtitle, type HubItem } from '../data/hub-list';
+import { countOn, groupLine, groupSpoken, hubItems, hubSubtitle, onLine, type HubItem } from '../data/hub-list';
 import { useListScroller } from '../components/useListScroller';
 import { StartAgain } from '../components/StartAgain';
 import { TrialCard } from '../components/TrialCard';
@@ -88,26 +89,35 @@ export function TrialsScreen({
         overflow: 'hidden' as const,
       };
       if (item.kind === 'group') {
+        // An open group's row is tinted; while searching nothing opens, so none is.
+        const tinted = item.toggles && item.open;
         const spoken = groupSpoken(item.name, item.total, item.on, item.fresh);
         const row = (
           <ListRow
             divider={false}
             title={item.name}
-            subtitle={groupLine(item.total, item.on, item.fresh)}
+            subtitle={groupLine(item.total, item.fresh)}
             accessibilityLabel={spoken}
             expanded={item.toggles ? item.open : undefined}
-            trailing={item.toggles ? <DisclosureIcon expanded={item.open} /> : <View />}
+            trailing={
+              <Stack direction="row" align="center" gap="md">
+                <OnPill on={item.on} />
+                {item.toggles && <DisclosureIcon expanded={item.open} />}
+              </Stack>
+            }
             onPress={item.toggles ? () => toggleGroup(item.group) : undefined}
           />
         );
         return (
-          <View style={frame}>
-            {/* While searching there is nothing to open or close: a heading, still read in one stop. */}
-            {item.toggles ? row : (
-              <View accessible accessibilityRole="header" accessibilityLabel={spoken}>
-                {row}
-              </View>
-            )}
+          <View style={tinted ? { ...frame, backgroundColor: theme.colors.brandSurface } : frame}>
+            <OnAccentContext.Provider value={tinted}>
+              {/* While searching there is nothing to open or close: a heading, still read in one stop. */}
+              {item.toggles ? row : (
+                <View accessible accessibilityRole="header" accessibilityLabel={spoken}>
+                  {row}
+                </View>
+              )}
+            </OnAccentContext.Provider>
           </View>
         );
       }
@@ -215,11 +225,7 @@ export function TrialsScreen({
         }
         ListFooterComponentStyle={{ marginTop: theme.spacing.lg }}
         ListFooterComponent={
-          <Stack gap="md">
-            <AppText variant="caption" tone="muted">{TRIALS_INTRO}</AppText>
-            <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
-            <AppText variant="caption" tone="muted">{TRIALS_GLOSS}</AppText>
-          </Stack>
+          <AppText variant="caption" tone="muted">{TRIALS_INTRO}</AppText>
         }
         ListEmptyComponent={
           ready ? (
@@ -252,6 +258,25 @@ export function TrialsScreen({
         }
       />
     </PageLayout>
+  );
+}
+
+/** How many of a group's Trials are on: filled once any is. The row speaks the count itself. */
+function OnPill({ on }: { on: number }) {
+  const { theme } = useTheme();
+  return (
+    <View
+      style={{
+        borderRadius: theme.radii.pill,
+        backgroundColor: on ? theme.colors.brandSurface : 'transparent',
+        paddingHorizontal: theme.spacing.sm,
+        paddingVertical: theme.spacing.xs,
+      }}
+    >
+      <AppText variant="caption" tone={on ? 'text' : 'muted'}>
+        {onLine(on)}
+      </AppText>
+    </View>
   );
 }
 

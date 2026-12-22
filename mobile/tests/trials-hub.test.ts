@@ -32,7 +32,7 @@ test('every trial is in the registry once, with a name, a sentence and a screen'
     assert.equal(trialById(trial.id)?.screen, trial.screen);
   }
   assert.equal(trialById('nope'), null);
-  assert.match(TRIALS_INTRO, /do not change your plan, your scores or anything you have logged/);
+  assert.match(TRIALS_INTRO, /^Every Trial is off until you switch it on\./);
 });
 
 test('every trial is off by default, with nothing opened, decided or noted', () => {
