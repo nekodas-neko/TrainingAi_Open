@@ -4,8 +4,9 @@
 // rate made the two disagree. The route now sends the snapshot it prescribed from, so the cards share it.
 // Real route, real Postgres. Made-up account and numbers only. No model call is involved.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { todayInTz } from '@trainingai/shared/date-utils'
+import { todayInTz, ageFromDob } from '@trainingai/shared/date-utils'
 import { targetsForRunType } from '@trainingai/shared/running/hr-targets'
+import { hrMaxFromAge, zoneMaxFromTests } from '@trainingai/shared/health/hr-zones'
 import type { RunType } from '@trainingai/shared/running/types'
 
 const authUser = { id: '' }
@@ -23,6 +24,9 @@ const TYPES: RunType[] = ['recovery', 'easy', 'long', 'tempo', 'interval']
 describe.skipIf(!canRun)('one heart-rate range per run (#4592)', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
+  // #4307: the Cooper peak below, blended with the age estimate as the zones blend it.
+  const TESTED_MAX = zoneMaxFromTests(hrMaxFromAge(ageFromDob('1990-03-15', new Date())),
+    [{ testType: 'cooper12', date: today, durationSec: 720, maxHr: 203 }]).maxHr
   // The numbers the plan was created with: lower than what the person's tests say now.
   const STORED = { maxHr: 172, restingHr: 62, vo2max: null, thresholdHr: null, weeklyBaseMinutes: 60, source: 'age-estimate' }
 
@@ -42,7 +46,7 @@ describe.skipIf(!canRun)('one heart-rate range per run (#4592)', () => {
     const res = await GET()
     const body = await res.json()
     expect(res.status).toBe(200)
-    expect(body.fitness).toMatchObject({ maxHr: 203, source: 'baseline' })
+    expect(body.fitness).toMatchObject({ maxHr: TESTED_MAX, source: 'baseline' })
     // What the detail card shows is the prescription's own band; the swipe card for the same type, run
     // through the same function on the payload's snapshot, is the same band.
     const card = targetsForRunType(body.prescription.type as RunType, body.fitness)
@@ -61,7 +65,7 @@ describe.skipIf(!canRun)('one heart-rate range per run (#4592)', () => {
     }))
     const body = await res.json()
     expect(res.status).toBe(200)
-    expect(body.fitness).toMatchObject({ maxHr: 203, source: 'baseline' })
+    expect(body.fitness).toMatchObject({ maxHr: TESTED_MAX, source: 'baseline' })
     expect(targetsForRunType('easy', body.fitness)).toEqual(body.prescription.targets)
   })
 
@@ -71,8 +75,8 @@ describe.skipIf(!canRun)('one heart-rate range per run (#4592)', () => {
     }))
     const body = await res.json()
     expect(res.status).toBe(200)
-    expect(body.fitness).toMatchObject({ maxHr: 203 })
-    expect(body.plan.fitnessSnapshot).toMatchObject({ maxHr: 203 })
+    expect(body.fitness).toMatchObject({ maxHr: TESTED_MAX })
+    expect(body.plan.fitnessSnapshot).toMatchObject({ maxHr: TESTED_MAX })
     expect(targetsForRunType(body.prescription.type as RunType, body.fitness)).toEqual(body.prescription.targets)
   })
 })
