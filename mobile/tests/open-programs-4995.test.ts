@@ -26,7 +26,7 @@ after(async () => dom.act(async () => dom.root.render(null)));
 
 test('send to several, with no programs of your own: a button to Programs', async () => {
   reads.set('/api/trainer/relationships', {
-    data: { relationships: [{ id: 'r-1', trainerId: userId.current, traineeId: 'user-2', status: 'accepted', otherUser: { id: 'user-2', displayName: 'Sam Test', name: null, avatar: null } }] },
+    data: { asTrainee: [], asTrainer: [{ id: 'r-1', trainerId: userId.current, traineeId: 'user-2', status: 'accepted', otherUser: { id: 'user-2', displayName: 'Sam Test', name: null, avatar: null } }] },
   });
   reads.set('/api/workout-templates', { data: { programs: [] } });
   await dom.act(async () => dom.root.render(dom.h(SendToSeveralTrialScreen, { onBack: () => {}, openPrograms })));
