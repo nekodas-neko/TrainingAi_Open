@@ -64,9 +64,19 @@ export const clearHeldHub = registerAccountCache(() => held.clear());
 // One write after another, so the last change is the one left on the phone.
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Saves what the hub remembers. A failed write costs only that memory, so it says nothing. */
+/**
+ * Saves what the hub remembers. A failed write costs only that memory, so it says nothing.
+ *
+ * A hub with no `seen` was never read, so the stored record of what has been seen is kept. If that cannot be
+ * read either, nothing is written: a new baseline later would take the NEW tag off Trials never opened.
+ */
 export function saveHub(storage: ScopedStorage, hub: HubMemory): Promise<void> {
-  const run = queue.then(() => storage.set(HUB_KEY, JSON.stringify(hub))).catch(() => undefined);
+  const run = queue
+    .then(async () => {
+      const seen = hub.seen ?? parseHub(await storage.get(HUB_KEY)).seen;
+      await storage.set(HUB_KEY, JSON.stringify({ ...hub, seen }));
+    })
+    .catch(() => undefined);
   queue = run;
   return run;
 }
