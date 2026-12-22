@@ -4,6 +4,8 @@
 //
 // Runs only against a real local dev Postgres, like its siblings: skips where there is no DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const canRun = !!process.env.DATABASE_URL
 
@@ -87,6 +89,13 @@ describe.skipIf(!canRun)('held trainer relationships (#4943)', () => {
     expect((await ask(id)).state).toBe('ended')
   })
 
+  // An accepted row's `updated_at` is its accepted time, and a later one makes phones delete that trainee's notes.
+  it('has no trigger on the table that could move updated_at', async () => {
+    const { rows } = await pool.query(
+      `SELECT tgname FROM pg_trigger WHERE tgrelid = 'trainer_relationships'::regclass AND NOT tgisinternal`)
+    expect(rows).toEqual([])
+  })
+
   it('gives a later since after a revoke and re-accept of the same row', async () => {
     const id = await relate(TRAINER, TRAINEE, 'accepted')
     await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '30 days' WHERE id = $1`, [id])
@@ -146,5 +155,31 @@ describe.skipIf(!canRun)('held trainer relationships (#4943)', () => {
     expect((await call([one])).status).toBe(429)
     state.user = null
     expect((await call([one])).status).toBe(401)
+  })
+})
+
+// The other half of the same guard, needing no database: a new writer of this table has to be looked at, because
+// touching an accepted row deletes trainers' notes.
+describe('writers of trainer_relationships (#4943)', () => {
+  const root = join(__dirname, '../../../..')
+  const sources = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
+    const path = `${dir}/${entry.name}`
+    if (entry.isDirectory()) return ['node_modules', '__tests__', '.next'].includes(entry.name) ? [] : sources(path)
+    return /\.(ts|tsx|js|mjs|sql)$/.test(entry.name) ? [path] : []
+  })
+
+  it('updates it only in the request, accept and revoke functions', () => {
+    const writes = /\bupdate\(\s*(?:s\.)?trainerRelationships\b|\bUPDATE\s+(?:ONLY\s+)?(?:public\.)?"?trainer_relationships\b/gi
+    const found = ['app', 'lib', 'scripts', 'packages/shared/src'].flatMap(sources).flatMap(path => {
+      const text = readFileSync(join(root, path), 'utf8')
+      return [...text.matchAll(writes)].map(match => {
+        const name = [...text.slice(0, match.index).matchAll(/\bfunction (\w+)/g)].at(-1)?.[1]
+        return `${path}:${name}`
+      })
+    })
+    const slice = 'lib/data/postgres/slices/trainer.ts'
+    expect(found.sort()).toEqual([
+      `${slice}:acceptTrainer`, `${slice}:requestTrainee`, `${slice}:revokeTrainerRelationship`,
+    ])
   })
 })
