@@ -1051,7 +1051,7 @@ export interface WorkoutRepository {
 
   // ── Queries ────────────────────────────────────────────────────────────────
   getFirstWorkoutDateForProgram(userId: string, programSessionIds: string[]): Promise<Date | null>
-  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>
+  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>
   // Rolling-window trained-day map (not month-aligned) for streak/week-strip
   // widgets that must not lose data at calendar-month boundaries.
   getRecentTrainedDays(userId: string, days: number, timezone?: string): Promise<Record<string, string[]>>

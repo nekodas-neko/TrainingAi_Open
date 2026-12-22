@@ -146,6 +146,7 @@ test('#3880: a workout finished offline shows on its day, once, and nowhere else
   assert.deepEqual(merged, [server]);
   // The calendar marks the day from the phone.
   const marks = calendarMarks({
+    timezone: TZ,
     month: workout.date.slice(0, 7),
     trainedDays: {},
     activityDays: {},

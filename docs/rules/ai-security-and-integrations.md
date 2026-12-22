@@ -83,6 +83,29 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
 
 ---
 
+## The account's daily limit (#4631)
+
+At most **400 model requests a day for one account**, and one alert to the owner at **200**.
+`lib/ai/daily-limit.ts`, called where a request leaves (`withAiLogging`, `loggedStreamText`, the image
+tool), so a route cannot forget it; `userId` is required on `AiCallMeta`. The owner chose the numbers on
+#4631. No single heaviest day is recorded anywhere; the nearest figures are averages of about 4 to 11
+calls a day (121 calls in 30 days; 255 calls in 24 days, both in `docs/overview/`).
+
+- A request is counted before it is sent, retries and Coach steps included. One the provider answered
+  with an HTTP error, or that never connected, is given back, pictures included
+  (`isUnbilledAiFailure` is the one rule).
+- The day is the account's local day. Someone who changes their timezone can start another day's count.
+- The count is in `rate_limits`. When it cannot be read, each server process counts on its own and still
+  stops at 400. Those requests are added later only when the failed write certainly did not happen; a
+  slow one is waited for. When it cannot be known (the connection dropped under the statement) they are
+  left out, so the count errs low and nobody is refused early.
+- At the limit a route answers `503 {code:'ai_paused'}` with the limit's own sentence; a workout plan
+  falls back to the program as written.
+- The alert is an `error_events` row under the owner, message starting `ai_daily_calls_high`. If the
+  row cannot be stored, the account's next call that day tries again.
+
+---
+
 ## One set of rules for every AI call (#3752)
 
 - **Settings live in one table.** `AI_SECTIONS` in `lib/ai/instrument.ts`, keyed by section name:
@@ -103,7 +126,8 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   script's header lists what it still cannot catch.
 - **The image tool logs.** `lib/exercise-image-gen.ts` spends from the same key and writes one
   `ai_call_log` row per model request under section `exercise-image` (success, a reply with no image,
-  or a throw). It has no signed-in user in hand, so `user_id` is empty there. That makes those rows
+  or a throw). Its rows are given no user, so `user_id` is empty there (the daily limit does count them,
+  against the admin who asked). That makes those rows
   invisible to the read-only views (`claude_ro.ai_call_log` keeps only the owner's rows, matched on
   `user_id`); the admin AI-usage queries (`getAiCallUsageSummary`, no user filter) do show them.
 

@@ -98,6 +98,9 @@ export function itemDetail(item: FailedItem) {
   if (item.unreadable) {
     return item.error;
   }
+  if (!item.attempts) {
+    return item.error;
+  }
   return `${item.error || 'Unknown error'} (${item.attempts} attempts)`;
 }
 type Data = Pick<Queues, QueueList>;

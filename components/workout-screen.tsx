@@ -1481,11 +1481,16 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
     };
     const cur = calendarMonthInTz(tz);
     const calendarKey = `calendar-data:${cur.year}-${cur.mm}`;
-    const cachedCal = readCacheSync<{ trainedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>(calendarKey);
+    const cachedCal = readCacheSync<{ trainedDays: Record<string, string[]>; completedDays?: Record<string, string[]>; activityDays: Record<string, string[]> }>(calendarKey);
     const cachedStreak = readCacheSync<{ trainedDays: Record<string, string[]> }>('streak-data');
     void (async () => {
       await invalidateWorkoutSummaries().catch(() => {});
-      if (cachedCal) await setCached(calendarKey, { ...cachedCal, trainedDays: stampTrainedDay(cachedCal.trainedDays ?? {}) }, TTL_MEDIUM).catch(() => {});
+      if (cachedCal) await setCached(calendarKey, {
+        ...cachedCal,
+        trainedDays: stampTrainedDay(cachedCal.trainedDays ?? {}),
+        // #4610: this is the finish, so the day gets its dot too.
+        ...(cachedCal.completedDays && { completedDays: stampTrainedDay(cachedCal.completedDays) }),
+      }, TTL_MEDIUM).catch(() => {});
       if (cachedStreak) await setCached('streak-data', { ...cachedStreak, trainedDays: stampTrainedDay(cachedStreak.trainedDays ?? {}) }, TTL_LONG).catch(() => {});
     })();
 

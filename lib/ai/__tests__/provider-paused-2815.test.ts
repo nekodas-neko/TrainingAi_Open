@@ -115,7 +115,7 @@ describe('the AI chokepoint raises the signal for every route', () => {
   })
 
   it('does not signal a transient failure', async () => {
-    await expect(withAiLogging({ section: 'prescription' }, async () => { throw apiError(400, 'Invalid JSON payload') }, () => false)).rejects.toThrow()
+    await expect(withAiLogging({ userId: 'u1', section: 'prescription' }, async () => { throw apiError(400, 'Invalid JSON payload') }, () => false)).rejects.toThrow()
     await flush()
     expect(insertErrorEvent).not.toHaveBeenCalled()
   })
