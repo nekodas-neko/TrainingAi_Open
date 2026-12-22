@@ -207,7 +207,11 @@ export class AccountSession {
       ? {
           read: () => this.platform.get(DEVICE_RECORD_KEY),
           write: (value: string) => this.platform.set(DEVICE_RECORD_KEY, value),
-          wipe,
+          // #4964. Counted before the wipe starts, so a timer firing while it runs saves nothing.
+          wipe: async (origin: string, accountId: string | null) => {
+            noteAccountWipe();
+            await wipe(origin, accountId);
+          },
           holdsOtherAccounts: this.platform.holdsOtherAccountData?.bind(this.platform),
           wipeOthers: this.platform.wipeOtherAccountData?.bind(this.platform),
           ownerChanged: this.platform.deviceOwnerChanged?.bind(this.platform),
