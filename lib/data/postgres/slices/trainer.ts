@@ -27,7 +27,9 @@ type Db = ReturnType<typeof getDb>
 
 /** One refusal, one wording: an unknown trainee, someone else's trainee, a pending or revoked
  *  relationship and an inactive account are indistinguishable to the caller, so the route is not a
- *  membership oracle for other users' ids. */
+ *  membership oracle for other users' ids. One exception, accepted for now (#4976): the held
+ *  relationships route (`heldRelationshipStates`) can tell a caller who already knows an account's id
+ *  whether that account still exists. */
 const forbidden = () => new UserFacingError('Forbidden', 403)
 
 // ── Row mapper ────────────────────────────────────────────────────────────────
