@@ -7,6 +7,7 @@ import * as s from '@/lib/data/postgres/schema'
 import { computeAchievements } from '@/lib/achievements'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { shownTrophyIds } from '@trainingai/shared/achievement-display'
+import { achievementsForFriend } from '@trainingai/shared/sharing/achievement-side'
 import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import type { PublicProfile } from '@trainingai/shared/types/friends'
 import { rateLimit } from '@/lib/rate-limit'
@@ -74,7 +75,8 @@ async function getHandler(_req: Request, { params }: { params: Promise<{ userId:
     totalDistanceKm,
     trophyCase,
     unlockedAchievementIds,
-    achievements: achievementsResult.achievements,
+    // #4843: your own profile keeps every figure; a friend gets no health figure beyond the badge.
+    achievements: userId === session.user.id ? achievementsResult.achievements : achievementsForFriend(achievementsResult.achievements),
     ...(achievementsResult.degraded ? { degraded: achievementsResult.degraded } : {}),
   } satisfies PublicProfile
   return NextResponse.json(profile, { headers: { 'Cache-Control': 'private, no-store' } })

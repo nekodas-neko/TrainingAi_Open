@@ -14,20 +14,15 @@
 export type Label = string | readonly string[] | null
 
 /**
- * The profile sends every achievement with its `current`, `goal` and `progress` (`lib/achievements.ts`), and those carry
- * more than "what you unlocked": the figures behind each kind, said here one by one so the page does not hide them behind
- * the word "achievements".
+ * The profile sends every achievement with its `current`, `goal` and `progress` (`lib/achievements.ts`), and on the
+ * training side those carry more than "what you unlocked": the figures behind each kind, said here one by one so the
+ * page does not hide them behind the word "achievements". A health figure is not sent to a friend (#4843,
+ * `achievement-side.ts`): they get the badge only.
  */
 export const ACHIEVEMENT_PROGRESS_FIGURES = [
   'how many sets you have logged',
   'how many personal records you have set',
-  'how many workouts you did before 7am or after 9pm',
   'how many calendar months you have trained',
-  'food-logging and calorie-goal streaks',
-  'how many days you have logged food',
-  'sleep-tracking streaks and days logged',
-  'how many times you weighed in',
-  'your best daily steps',
   'your squat, bench and deadlift one-rep maxes',
 ] as const
 
@@ -35,7 +30,8 @@ export const ACHIEVEMENT_PROGRESS_FIGURES = [
  * Which figures each `AchievementFigures` field (`lib/achievements.ts`) carries into an achievement's `current`: one of
  * the whole-account labels the profile already sends (sessions, volume, streak) or one of `ACHIEVEMENT_PROGRESS_FIGURES`.
  * Keyed on the field a definition reads, not on its category, so a new achievement in an old category that reads a new
- * figure fails `lib/__tests__/achievement-figures-shared.test.ts` until the page names that figure (#4848).
+ * figure fails `lib/__tests__/achievement-figures-shared.test.ts` until the page names that figure (#4848), or the
+ * field is listed as withheld below.
  */
 export const ACHIEVEMENT_FIGURE_FIELDS: Record<string, readonly string[]> = {
   totalSessions: ['sessions'],
@@ -43,18 +39,22 @@ export const ACHIEVEMENT_FIGURE_FIELDS: Record<string, readonly string[]> = {
   totalSets: ['how many sets you have logged'],
   bestStreak: ['streak'],
   prCount: ['how many personal records you have set'],
-  earlyBirdCount: ['how many workouts you did before 7am or after 9pm'],
-  nightOwlCount: ['how many workouts you did before 7am or after 9pm'],
   monthsActive: ['how many calendar months you have trained'],
-  foodDays: ['how many days you have logged food'],
-  foodBestStreak: ['food-logging and calorie-goal streaks'],
-  calorieGoalBestStreak: ['food-logging and calorie-goal streaks'],
-  sleepDays: ['sleep-tracking streaks and days logged'],
-  sleepBestStreak: ['sleep-tracking streaks and days logged'],
-  weightLogCount: ['how many times you weighed in'],
-  maxDailySteps: ['your best daily steps'],
   prFor: ['your squat, bench and deadlift one-rep maxes'],
 }
+
+/** The fields only health achievements read: a friend is never sent these figures (#4843). */
+export const ACHIEVEMENT_WITHHELD_FIELDS: readonly string[] = [
+  'earlyBirdCount',
+  'nightOwlCount',
+  'foodDays',
+  'foodBestStreak',
+  'calorieGoalBestStreak',
+  'sleepDays',
+  'sleepBestStreak',
+  'weightLogCount',
+  'maxDailySteps',
+]
 
 /** A friend's whole-account figures: the leaderboard entry every accepted friend is shown for you. */
 export const LEADERBOARD_FIELDS = {
@@ -111,7 +111,7 @@ export const FEED_PAYLOAD_FIELDS = {
   badgeLabel: null,
 } as const satisfies Record<string, Label>
 
-/** A friend's profile page. `achievements` is the whole list of achievements, each with the progress figure behind it. */
+/** A friend's profile page. `achievements` is the whole list of achievements, each training one with the figure behind it. */
 export const PROFILE_FIELDS = {
   id: null,
   displayName: null,

@@ -35,7 +35,7 @@ describe.skipIf(!canRun)('Oura late data re-scores its day (#3079)', () => {
     pool = (await import('@/lib/data/postgres/client')).getPool()
     repo = await (await import('@/lib/data')).getRepositoryAsync()
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', $3) ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1, $2, 'x', $3, true) ON CONFLICT (id) DO NOTHING`,
       [USER, 'issue-3079@example.com', TZ])
   })
 
@@ -148,6 +148,19 @@ describe.skipIf(!canRun)('Oura late data re-scores its day (#3079)', () => {
       refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
       expiresAt: new Date(Date.now() + 86_400_000), scope: 'extapi:daily', ouraUserId: 'oura-3079',
     })
+    expect(await repo.listOuraCloudConnectedUserIds()).toContain(USER)
+  })
+
+  it('leaves a switched-off account out until it is switched back on, keeping the connection (#4991)', async () => {
+    await repo.saveOuraCloudTokens(USER, {
+      accessToken: encryptOuraToken('acc', USER, 'access_token'),
+      refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
+      expiresAt: new Date(Date.now() + 86_400_000), scope: 'extapi:daily', ouraUserId: 'oura-3079',
+    })
+    await pool.query(`UPDATE users SET is_active = false WHERE id = $1`, [USER])
+    expect(await repo.listOuraCloudConnectedUserIds()).not.toContain(USER)
+    expect(await repo.getOuraCloudTokens(USER)).not.toBeNull()
+    await pool.query(`UPDATE users SET is_active = true WHERE id = $1`, [USER])
     expect(await repo.listOuraCloudConnectedUserIds()).toContain(USER)
   })
 

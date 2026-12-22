@@ -44,7 +44,7 @@ describe.skipIf(!canRun)('Oura Cloud ingest into Postgres (#2859)', () => {
     pool = client.getPool()
     repo = await (await import('@/lib/data')).getRepositoryAsync()
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
+      `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1, $2, 'x', 'Australia/Brisbane', true)
        ON CONFLICT (id) DO NOTHING`, [USER, 'issue-2859@example.com'])
   })
 

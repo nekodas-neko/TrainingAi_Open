@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { rateLimit } from '@/lib/rate-limit'
-import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState } from '@/lib/coach/threads'
-import { CoachDeltaSchema, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
+import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState, NewThreadTooLargeError, ThreadFullError } from '@/lib/coach/threads'
+import { CoachDeltaSchema, THREAD_FULL, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { withNoStore } from '@/lib/api/no-store'
@@ -86,6 +86,12 @@ export async function POST(req: Request) {
     const saved = await saveThreadState(getDb(), userId, body.threadId, body.messages)
     return NextResponse.json({ threadId: saved.id, revision: saved.revision }, { headers: NO_STORE })
   } catch (error) {
+    if (error instanceof NewThreadTooLargeError) {
+      return NextResponse.json({ error: 'Request too large' }, { status: 413, headers: NO_STORE })
+    }
+    if (error instanceof ThreadFullError) {
+      return NextResponse.json({ error: THREAD_FULL }, { status: 413, headers: NO_STORE })
+    }
     errorLog(error, 'API /coach/threads POST')
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }

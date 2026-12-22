@@ -130,14 +130,16 @@ export async function getUserIdByOuraUserId(db: Db, ouraUserId: string): Promise
 }
 
 /**
- * #3079: every user with a live OAuth connection (an access token, no personal access token), for
+ * #3079: every active user with a live OAuth connection (an access token, no personal access token), for
  * the daily reconciliation read. App-level like the webhook subscriptions: one pass covers everyone.
  */
 export async function listOuraCloudConnectedUserIds(db: Db): Promise<string[]> {
   // A connection marked as needing reauth (#3204) stays listed: its read ends in `reauth`, which the
   // reconcile reports, and that report is how a dead grant is seen.
+  // #4991: a switched-off account keeps its connection and is left out until it is switched on.
   const rows = await db.select({ userId: t.userId }).from(t)
-    .where(sql`${t.accessToken} IS NOT NULL AND ${t.personalAccessToken} IS NULL`)
+    .innerJoin(s.users, eq(s.users.id, t.userId))
+    .where(and(eq(s.users.isActive, true), sql`${t.accessToken} IS NOT NULL AND ${t.personalAccessToken} IS NULL`))
   return rows.map(r => r.userId)
 }
 
