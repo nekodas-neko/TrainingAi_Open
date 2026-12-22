@@ -67,7 +67,7 @@ test('a development or side-by-side build never takes the real ID', async () => 
 const FULL = `<?xml version="1.0"?>\n<full-backup-content>\n${exclusions.map(([d, p]: string[]) => `<exclude domain="${d}" path="${p}"/>`).join('\n')}\n</full-backup-content>`;
 const lists = exclusions.map(([d, p]: string[]) => `<exclude domain="${d}" path="${p}"/>`).join('\n');
 const EXTRACTION = `<data-extraction-rules>\n<cloud-backup>\n${lists}\n</cloud-backup>\n<device-transfer>\n${lists}\n</device-transfer>\n</data-extraction-rules>`;
-const MANIFEST = '<application android:fullBackupContent="@xml/trainingai_backup_rules" android:dataExtractionRules="@xml/trainingai_data_extraction_rules">';
+const MANIFEST = '<application android:allowBackup="false" android:fullBackupContent="@xml/trainingai_backup_rules" android:dataExtractionRules="@xml/trainingai_data_extraction_rules">';
 
 test('backups leave out the session token, the health database and the other private stores', () => {
   const listed = exclusions.map(([domain, path]: string[]) => `${domain}:${path}`);
@@ -166,7 +166,7 @@ test('the compiled backup rules read through aapt2 xmltree give the same exclusi
   assert.deepEqual(excludedPaths(xmlFromTree(FULL_BACKUP_TREE)), ['root:app_webview', 'sharedpref:SecureStore.xml']);
   const xml = xmlFromTree(EXTRACTION_TREE);
   const problems = backupProblems({
-    manifest: 'android:fullBackupContent="@ref/0x7f150010" android:dataExtractionRules="@ref/0x7f150011"',
+    manifest: 'android:allowBackup="false" android:fullBackupContent="@ref/0x7f150010" android:dataExtractionRules="@ref/0x7f150011"',
     fullBackupXml: xmlFromTree(FULL_BACKUP_TREE),
     extractionXml: xml,
     exclusions: [
