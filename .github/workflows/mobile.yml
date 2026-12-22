@@ -162,6 +162,8 @@ jobs:
       # Heap, heap log and the one-retry helper: one copy, shared with the other Android build.
       - name: Gradle heap and retry helper
         uses: ./.github/actions/android-ndk/gradle
+        with:
+          maven-mirror: 'true'
 
       # The key is built only from committed files that decide dependencies. Never from
       # mobile/android/**: prebuild generates it, with the minute-based ANDROID_VERSION_CODE in it,
@@ -174,6 +176,11 @@ jobs:
       # time with its own client, into the local Maven repository (MavenDependencyResolver: maven.repo.local,
       # else ~/.m2/repository), and treats a file already there as fetched. The cache did not hold that
       # directory, so every run downloaded the jar from Maven Central however warm ~/.gradle was.
+      # `release1` in the key (#4967): a cache entry is saved only when the key misses, and the entry for the
+      # current lockfile was saved before the release-manifest step below existed, so it holds no release-variant
+      # artifacts (react-android's release .aar among them). That step downloaded them on every run and twice met
+      # Maven Central's 429 for a whole retry cycle. Changing the key makes the next run save an entry that has
+      # them. Change it again whenever a new step needs artifacts the saved entry lacks.
       - name: Restore the Gradle cache
         id: gradle-cache
         uses: actions/cache@v4
@@ -182,7 +189,7 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
-          key: gradle-${{ runner.os }}-compile-${{ hashFiles('mobile/pnpm-lock.yaml', 'mobile/package.json', 'mobile/modules/*/android/build.gradle') }}
+          key: gradle-${{ runner.os }}-compile-release1-${{ hashFiles('mobile/pnpm-lock.yaml', 'mobile/package.json', 'mobile/modules/*/android/build.gradle') }}
           restore-keys: |
             gradle-${{ runner.os }}-compile-
             gradle-${{ runner.os }}-side-by-side-
