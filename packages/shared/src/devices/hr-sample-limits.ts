@@ -9,3 +9,11 @@
  * and ~100 at 200 bpm.
  */
 export const MAX_RR_PER_SAMPLE = 100
+
+/**
+ * How many days the server keeps the raw heart-rate series (`oura_heartrate`) and the beat
+ * intervals (`rr_intervals`). The clean-ups delete by these, and `/api/hr-ingest` works out how old a
+ * sample it accepts from them, so it never takes in a row the next clean-up would delete.
+ */
+export const HR_RETENTION_DAYS = 180
+export const RR_RETENTION_DAYS = 90
