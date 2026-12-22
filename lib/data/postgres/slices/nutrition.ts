@@ -57,7 +57,11 @@ export function rowToFoodLog(r: typeof s.foodLogs.$inferSelect): FoodLog {
 }
 
 export function computeLogMacros(
-  item: FoodItem, qty: number,
+  // Only the nutrient fields are read, so a caller can pass a narrow row (#4951: the weekly summary
+  // selects just these columns, never the food's photo).
+  item: Pick<FoodItem, 'calories' | 'proteinG' | 'carbsG' | 'fatG'> &
+    Partial<Pick<FoodItem, 'fiberG' | 'sugarG' | 'sodiumMg' | 'satFatG'>>,
+  qty: number,
 ): Pick<FoodLogWithItem, 'calories' | 'proteinG' | 'carbsG' | 'fatG' | 'fiberG' | 'sugarG' | 'sodiumMg' | 'satFatG'> {
   const r = (n: number) => Math.round(n * 10) / 10
   return {
@@ -1107,26 +1111,37 @@ export async function deleteFoodLog(db: Db, id: string, userId: string): Promise
 }
 
 export async function listFoodLogsSummary(db: Db, userId: string, from: string, to: string): Promise<{ date: string; calories: number; proteinG: number; carbsG: number; fatG: number }[]> {
+  // #4951. Round each log with `computeLogMacros` and then add, the way the diary and the day card
+  // do, so a day's bar in the weekly summary equals that day's card. Summing the unrounded products
+  // in SQL and rounding once drifted from the card by up to 0.5 kcal per fractional log.
   const rows = await db
     .select({
       date:     s.foodLogs.date,
-      calories: sql<number>`COALESCE(SUM(${s.foodItems.calories} * ${s.foodLogs.quantityMultiplier}), 0)`,
-      proteinG: sql<number>`COALESCE(SUM(${s.foodItems.proteinG} * ${s.foodLogs.quantityMultiplier}), 0)`,
-      carbsG:   sql<number>`COALESCE(SUM(${s.foodItems.carbsG}   * ${s.foodLogs.quantityMultiplier}), 0)`,
-      fatG:     sql<number>`COALESCE(SUM(${s.foodItems.fatG}     * ${s.foodLogs.quantityMultiplier}), 0)`,
+      qty:      s.foodLogs.quantityMultiplier,
+      // Only the four macros: the whole row would carry each food's photo once per log.
+      calories: s.foodItems.calories,
+      proteinG: s.foodItems.proteinG,
+      carbsG:   s.foodItems.carbsG,
+      fatG:     s.foodItems.fatG,
     })
     .from(s.foodLogs)
     .innerJoin(s.foodItems, eq(s.foodLogs.foodItemId, s.foodItems.id))
     .where(and(eq(s.foodLogs.userId, userId), gte(s.foodLogs.date, from), lte(s.foodLogs.date, to), isNull(s.foodLogs.deletedAt)))
-    .groupBy(s.foodLogs.date)
     .orderBy(asc(s.foodLogs.date))
-  return rows.map(r => ({
-    date:     r.date,
-    calories: Math.round(Number(r.calories)),
-    proteinG: Math.round(Number(r.proteinG) * 10) / 10,
-    carbsG:   Math.round(Number(r.carbsG)   * 10) / 10,
-    fatG:     Math.round(Number(r.fatG)      * 10) / 10,
-  }))
+  const byDate = new Map<string, { calories: number; proteinG: number; carbsG: number; fatG: number }>()
+  for (const { date, qty, calories, proteinG, carbsG, fatG } of rows) {
+    const m = computeLogMacros({ calories, proteinG, carbsG, fatG }, qty)
+    const day = byDate.get(date) ?? { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }
+    day.calories += m.calories
+    day.proteinG += m.proteinG
+    day.carbsG   += m.carbsG
+    day.fatG     += m.fatG
+    byDate.set(date, day)
+  }
+  const r1 = (n: number) => Math.round(n * 10) / 10 // clears float noise from adding tenths
+  return [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([date, d]) => ({ date, calories: d.calories, proteinG: r1(d.proteinG), carbsG: r1(d.carbsG), fatG: r1(d.fatG) }))
 }
 
 export async function getRequiredMealTypeLogDays(db: Db, userId: string, from: string, to: string): Promise<{ requiredMealTypeCount: number; loggedByDay: { date: string; requiredMealTypesLogged: number }[] }> {
