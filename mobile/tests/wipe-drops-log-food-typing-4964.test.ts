@@ -4,7 +4,8 @@ import { noteAccountWipe } from '../src/core/account-caches.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // #4964: Log Food's boxes hold typing for 150 ms before sending it up; an admin reset inside that
-// gap drops it, and an ordinary sign-out still sends it.
+// gap drops it. With no wipe the box still calls commit as it unmounts; that alone does not save the text
+// on a real sign-out, where the sheet unmounts with it (#4969).
 const fieldsFile = here('../../src/features/nutrition/components/FoodLoggerFields.tsx');
 const dom = await loadDom([
   { from: fieldsFile, to: here('./logger-fields-stubs-4791.ts'), specifiers: ['../../../shared/ui', './NutritionElements'] },
@@ -36,7 +37,7 @@ test('typing waiting when the account is wiped is not sent up', async () => {
   assert.deepEqual(commits, []);
 });
 
-test('typing waiting at an ordinary sign-out is sent up', async () => {
+test('with no wipe, unmounting the box still calls commit (saving it at sign-out is #4969)', async () => {
   await mount();
   commits.length = 0;
   await type('made-up soup');
