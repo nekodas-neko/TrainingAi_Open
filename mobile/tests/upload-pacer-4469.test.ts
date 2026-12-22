@@ -402,8 +402,8 @@ test('a change refused for good in one store, with the route healthy, leaves the
   for (const name of STORE_NAMES.filter((n) => n !== 'home')) {
     assert.ok(w.confirmed.includes(name), `${name} uploaded on its tick`);
   }
-  const operation = w.stores.home.getSnapshot().operations[0] as { attempts?: number };
-  assert.equal(operation.attempts, 1);
+  const operation = w.stores.home.getSnapshot().operations[0] as { rejected?: { attempts?: number } };
+  assert.equal(operation.rejected?.attempts, 1);
   w.cancelAll();
 });
 test('sign-out during a wait: no attempt afterwards, and an answer that lands later paces nothing', async () => {
