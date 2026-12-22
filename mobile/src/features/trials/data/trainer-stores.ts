@@ -9,13 +9,30 @@ import { TRAINER_NOTES_KEY, pruneNotes, readNotes, saveNotes, type NotesState } 
  * and when the server says one has ended (`trainer-held.ts`, #4943).
  * A relationships list never prunes (#4891): a saved or partial list is not proof a relationship ended, and pruning on
  * it could delete notes of people still accepted. Every read-change-write of the
- * two keys goes through `queueStoreWork`, so a prune and a recorded send never overwrite each other. A value that
- * cannot be read or is damaged is left exactly as it is.
+ * two keys goes through `queueStoreWork`, the pages' saves included, so a prune, a save and a recorded send never
+ * overwrite each other. A value that cannot be read or is damaged is left exactly as it is.
  */
 let queue: Promise<void> = Promise.resolve();
 export function queueStoreWork(work: () => Promise<void>): Promise<void> {
   queue = queue.then(work, work);
   return queue;
+}
+
+// When each relationship's entries were last taken off, so a save asked for before that does not put them back.
+const taken = new Map<string, number>();
+let takes = 0;
+const markTaken = <T extends object>(before: T, after: T) => {
+  takes += 1;
+  for (const id of Object.keys(before)) if (!(id in after)) taken.set(id, takes);
+};
+
+/**
+ * A page's change to one person's entry, made at the moment it is asked for. It runs later, in its turn on the queue,
+ * and does nothing if that person's entries have been taken off in between.
+ */
+export function unlessTaken<T>(relationshipId: string, change: (now: T) => T): (now: T) => T {
+  const asked = takes;
+  return (now) => ((taken.get(relationshipId) ?? 0) > asked ? now : change(now));
 }
 
 const listeners = new Set<(relationshipId: string) => void>();
@@ -45,6 +62,7 @@ export async function takeFromTrainerStores(scoped: ScopedStorage, accountKey: s
     const next = pruneNotes(notes, accepted(notes));
     if (next !== notes) {
       await saveNotes(scoped, next);
+      markTaken(notes, next);
       accounted(accountKey, TRAINER_NOTES_KEY, next);
     }
   } catch {
@@ -56,6 +74,7 @@ export async function takeFromTrainerStores(scoped: ScopedStorage, accountKey: s
     const next = pruneRecord(record, accepted(record));
     if (next !== record) {
       await saveRecord(scoped, next);
+      markTaken(record, next);
       accounted(accountKey, SENT_RECORD_KEY, next);
     }
   } catch {

@@ -17,7 +17,7 @@ import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { trialsAccountKey } from '../src/features/trials/data/trial-state.ts';
 import { pruneTrainerStores } from '../src/features/trials/data/trainer-stores.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, phone, reads, userId, gateNow, useLocalStorage } from './fixtures/trials-trainer-stubs.ts';
+import { control, phone, reads, userId, gateNow, useLocalStorage, useLocalStorage as phoneStorage } from './fixtures/trials-trainer-stubs.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 // Stored entries are keyed by the relationship's id; the fixtures give each person a relationship id equal to the id used here.
@@ -276,4 +276,44 @@ test('a note removed while the page is open leaves its card, and the next save d
   await pressLabelled('Save note on Sam Test');
   await settle();
   assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), [B]);
+});
+
+// A prune runs while the page is open (the relationships read asks the server): its write is held here, and saves land meanwhile.
+function gatedPrune(gone: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((done) => (release = done));
+  const account = phoneStorage().account() as any;
+  const slow = { ...account, set: async (key: string, value: string) => (await gate, account.set(key, value)) };
+  const done = pruneTrainerStores(slow, trialsAccountKey('https://example.test', 'user-a'), (id) => id !== gone);
+  return { finish: () => dom.act(async () => (release(), await done, await dom.wait(20))) };
+}
+const seedBoth = async () => {
+  phone.set(TRAINER_NOTES_KEY, JSON.stringify({ [A]: { note: 'Old note from before', reviewOn: null }, [B]: { note: 'before', reviewOn: null } }));
+  listOf(person(A, 'Aroha Test'), person(B, 'Sam Test'));
+  await mount();
+};
+
+test('a save landing while a prune is writing is kept, and one for the ended person is not written back (#4943)', async () => {
+  await seedBoth();
+  const prune = gatedPrune(A);
+  await settle();
+  await type('Note on Sam Test', 'Knee is fine now');
+  await pressLabelled('Save note on Sam Test');
+  await type('Note on Aroha Test', 'Typed as it ended');
+  await pressLabelled('Save note on Aroha Test');
+  await settle();
+  await prune.finish();
+  assert.deepEqual(JSON.parse(phone.get(TRAINER_NOTES_KEY)!), { [B]: { note: 'Knee is fine now', reviewOn: null } });
+  assert.equal(doc().querySelector<HTMLInputElement>('input[aria-label="Note on Sam Test"]')!.value, 'Knee is fine now');
+});
+
+test('“Delete my notes” pressed while a prune is writing stays deleted (#4943)', async () => {
+  await seedBoth();
+  const prune = gatedPrune(A);
+  await settle();
+  await dom.click('Delete my notes');
+  await dom.click('Delete my notes');
+  await settle();
+  await prune.finish();
+  assert.equal(phone.has(TRAINER_NOTES_KEY), false);
 });

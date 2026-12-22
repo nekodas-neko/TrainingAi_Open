@@ -18,6 +18,7 @@ import {
   reviewLine,
   saveNotes,
   withPersonNote,
+  type NotesState,
   type PersonNote,
 } from '../data/trainer-notes';
 import { relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-models';
@@ -27,6 +28,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
+import { queueStoreWork, unlessTaken } from '../data/trainer-stores';
 import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One person you train: your note and review day as a draft you save. One TalkBack stop reads what is kept. */
@@ -116,7 +118,7 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
   const today = todayInTz(timezone);
   const gate = useTrialGate('trainee-notes', today);
   const relationships = useTrialResource(relationshipsSpec, gate);
-  const stored = useTrialStored(TRAINER_NOTES_KEY, readNotes, saveNotes, emptyNotes);
+  const stored = useTrialStored(TRAINER_NOTES_KEY, readNotes, saveNotes, emptyNotes, queueStoreWork);
   const [confirming, setConfirming] = useState(false);
   const userId = relationships.resources?.connection.userId ?? null;
   const trainees = peopleGroups(relationships.data, userId).trainees.filter((row) => !!row.traineeId);
@@ -189,7 +191,7 @@ export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {
                     saved={notes[row.id] ?? null}
                     today={today}
                     timezone={timezone ?? 'UTC'}
-                    onSave={(patch) => stored.change(withPersonNote(notes, row.id, patch))}
+                    onSave={(patch) => stored.change(unlessTaken(row.id, (now: NotesState) => withPersonNote(now, row.id, patch)))}
                   />
                 ))
               )}
