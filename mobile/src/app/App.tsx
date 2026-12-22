@@ -32,6 +32,7 @@ import { OpenTrialsProvider } from '../features/trials/components/OpenTrials';
 import { useMoreTabRequest } from './navigation/more-tab';
 import { TrialLinksProvider } from '../features/trials/components/TrialLinks';
 import { TrainerStoresPruner } from '../features/trials/data/useTrainerStoresPrune';
+import { RepCheckNumbersPruner } from '../features/trials/data/useRepCheckKept';
 import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
@@ -616,6 +617,7 @@ function AppShell() {
               {/* The hub is returned to if it is already on the stack, not opened twice. */}
               <OpenTrialsProvider open={() => open({ screen: 'more-trials' })}>
                 <TrainerStoresPruner />
+                <RepCheckNumbersPruner />
                 {/* Where a count on a Trial opens: Friends is More's Friends view; the other two are Trial lists. */}
                 <TrialLinksProvider
                   links={{

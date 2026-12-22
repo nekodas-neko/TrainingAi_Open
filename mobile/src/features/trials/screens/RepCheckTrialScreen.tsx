@@ -6,9 +6,12 @@ import { pickClip, type PickedClip } from '../../../integrations/pose-landmarker
 import { librarySpec, recordsSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { RepCheckResultView } from '../components/RepCheckResultView';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
 import {
+  KEEP_LABEL,
+  KEPT_LABEL,
   LIFT_LABEL,
   NO_BODY_LINE,
   NO_REPS_LINE,
@@ -27,6 +30,8 @@ import {
 } from '../data/rep-check-flow';
 import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, isTooLong, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
 import { firstRepIndex, resultSubtitle } from '../data/rep-check-result';
+import { keptResult } from '../data/rep-check-kept';
+import { useKeepRepCheck } from '../data/useRepCheckKept';
 import { tonightSessionSpec } from '../data/tonight-lifts';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -35,7 +40,8 @@ const PICKER_FAILED = 'The video picker could not be opened. Try again.';
 
 /**
  * Trial: pick a video of one set and have the phone count its reps (#4893). It reads only what the person
- * picks, keeps nothing, and sends nothing: the video stays on the phone. The camera is not used.
+ * picks and sends nothing: the video stays on the phone, and only a result's numbers are kept, when asked, for 14 days.
+ * The camera is not used.
  */
 export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -57,6 +63,8 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; tooLong?: boolean; outcome?: RepCheckOutcome } | null>(null);
   // The rep the person tapped on the result; null until then, so the best rep is the one shown.
   const [tapped, setTapped] = useState<number | null>(null);
+  const [keeping, setKeeping] = useState<'no' | 'saving' | 'kept' | 'failed'>('no');
+  const keepNumbers = useKeepRepCheck();
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
   // Stops any read and removes the picker's copy of the video.
@@ -101,6 +109,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     const abort = new AbortController();
     current.current = { clip, abort };
     setTapped(null);
+    setKeeping('no');
     setJob({ clip, lift: chosen, status: 'reading' });
     try {
       const outcome = await runRepCheck(clip.uri, chosen, abort.signal);
@@ -164,6 +173,15 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         ? job.lift.name
         : `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs)}`;
 
+  function keep() {
+    if (!shown) return;
+    setKeeping('saving');
+    keepNumbers(keptResult(shown.outcome.result, shown.outcome.clipMs, Date.now())).then(
+      () => alive.current && setKeeping('kept'),
+      () => alive.current && setKeeping('failed'),
+    );
+  }
+
   return (
     <PageLayout
       title="Rep check"
@@ -185,7 +203,9 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         ) : undefined
       }
       footer={
-        !on ? undefined : !job || job.status === 'done' ? (
+        !on ? undefined : shown ? (
+          <AppButton title={keeping === 'kept' ? KEPT_LABEL : KEEP_LABEL} busy={keeping === 'saving'} disabled={keeping === 'kept'} onPress={keep} />
+        ) : !job || job.status === 'done' ? (
           <AppButton title={job ? 'Pick another clip' : PICK_LABEL} busy={picking} onPress={() => (job ? stop() : void choose())} />
         ) : job.status === 'reading' ? (
           <AppButton title={STOP_LABEL} variant="surface" onPress={stop} />
@@ -226,12 +246,15 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
               <AppButton title="Pick another clip" variant="surface" onPress={stop} />
             </Stack>
           ) : shown ? (
-            <RepCheckResultView
-              result={shown.outcome.result}
-              clipMs={shown.outcome.clipMs}
-              selected={tapped ?? firstRepIndex(shown.outcome.result)}
-              onSelect={setTapped}
-            />
+            <>
+              <RepCheckResultView
+                result={shown.outcome.result}
+                clipMs={shown.outcome.clipMs}
+                selected={tapped ?? firstRepIndex(shown.outcome.result)}
+                onSelect={setTapped}
+              />
+              {keeping === 'failed' ? <SaveFailedNote /> : null}
+            </>
           ) : job?.status === 'done' && job.outcome ? (
             <Stack gap="md" accessible accessibilityLabel={`0 reps counted. ${job.outcome.bodyFound ? NO_REPS_LINE : NO_BODY_LINE}`}>
               <AppText variant="hero">0 reps counted</AppText>
