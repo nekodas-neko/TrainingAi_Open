@@ -323,3 +323,32 @@ test('switching the ring alert off forgets the announced spell; other changes ke
   assert.deepEqual(changeRingAlert(fired, { level: 30 }), { enabled: true, level: 30, fired: true });
   assert.deepEqual(changeRingAlert({ ...fired, enabled: false }, { enabled: true }), { enabled: true, level: 20, fired: true });
 });
+test('Home on the pacer\'s per-queue connection still shares the preferences read with Appearance', async (t) => {
+  // HomeProvider hands HomeStore a wrapper around the account connection (#4469); Appearance holds
+  // the bare one. They are one connection: one request, and a Home write drops the answer for both.
+  const { queueConnection } = await import('../src/core/sync/UploadPacer.ts');
+  const { sharedGet } = await import('../src/core/sync/SharedRead.ts');
+  const { db, reader, requests } = preferencesWorld(t);
+  const storage = await createLocalStorage(db.database);
+  let now = 1_000_000;
+  const realNow = Date.now;
+  Date.now = () => now;
+  t.after(() => void (Date.now = realNow));
+  const appearance = new AppearancePreferences(storage.device());
+  await appearance.load();
+  await appearance.attachAccount(reader);
+  const queued = queueConnection(reader as never, 'home') as typeof reader;
+  assert.notEqual(queued, reader, 'the store really holds a wrapper');
+  const home = new HomeStore(storage.account(reader.origin, reader.userId), queued, () => crypto.randomUUID(), () => {}, () => now);
+  await home.initialize();
+  await home.refresh('preferences', '2026-01-01');
+  now += 6 * MINUTE;
+  requests.length = 0;
+  await Promise.all([appearance.syncAccount(), home.refresh('preferences', '2026-01-01')]);
+  assert.equal(requests.length, 1, 'one request for both');
+  const { dropSharedRead } = await import('../src/core/sync/SharedRead.ts');
+  dropSharedRead(queued, '/api/user/preferences');
+  requests.length = 0;
+  await sharedGet(reader, '/api/user/preferences', 5 * MINUTE);
+  assert.equal(requests.length, 1, 'a drop through the wrapper is a drop for the bare connection');
+});
