@@ -16,6 +16,20 @@ export function generateFriendCode(): string {
   return `TAI-${body}`
 }
 
+// Spaces and dashes of any kind: a phone's keyboard may swap the hyphen for a longer dash.
+const SEPARATORS = /[\s\-\u2010-\u2015]/g
+const TYPED_CODE = new RegExp(`^(?:TAI)?([${FRIEND_CODE_ALPHABET}]{${FRIEND_CODE_LENGTH}})$`)
+
+/**
+ * What to match `users.friend_code` against for what a person typed: any case, spaces anywhere, the
+ * `TAI-` or its dash left out. Anything that is not code-shaped (an email is left alone) is matched
+ * upper-cased, as before. `I` is not in the alphabet, so a body can never start with `TAI`.
+ */
+export function friendCodeFromInput(typed: string): string {
+  const match = typed.includes('@') ? null : TYPED_CODE.exec(typed.replace(SEPARATORS, '').toUpperCase())
+  return match ? `TAI-${match[1]}` : typed.toUpperCase()
+}
+
 /** The driver's error may arrive wrapped, so the whole cause chain is read. */
 function isCodeCollision(err: unknown): boolean {
   for (let e = err; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {

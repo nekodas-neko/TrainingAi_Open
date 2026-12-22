@@ -1,8 +1,14 @@
 // #4943 — eight-character friend codes. Real Postgres, made-up accounts.
 // Runs only against a real local dev Postgres, like its siblings: skips where there is no DATABASE_URL.
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
 const canRun = !!process.env.DATABASE_URL
+
+const { session } = vi.hoisted(() => ({ session: { user: null as string | null } }))
+vi.mock('@/auth', () => ({
+  auth: vi.fn(async () => (session.user ? { user: { id: session.user, timezone: 'Australia/Brisbane' } } : null)),
+}))
+vi.mock('@/lib/rate-limit', async (actual) => ({ ...await actual<object>(), rateLimit: () => true }))
 
 const PIA = '00000000-0000-4000-8000-000000f49431'
 const QUIN = '00000000-0000-4000-8000-000000f49432'
@@ -95,6 +101,53 @@ describe.skipIf(!canRun)('friend codes (#4943)', () => {
         await client.query(`RESET search_path; DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`)
         client.release()
       }
+    })
+  })
+
+  describe('typing a code in', () => {
+    const CODE = 'TAI-QUQUQUQU'
+    const FORMS = [
+      CODE, 'tai-ququququ', 'QUQUQUQU', 'ququ ququ', 'TAIQUQUQUQU', 'tai ququququ',
+      '  TAI-QUQUQUQU  ', 'TAI - QUQU QUQU', 'tai\u2013ququququ',
+    ]
+    const ROUTES = [
+      ['friend request', () => import('@/app/api/friends/route'),
+        `SELECT count(*)::int AS n FROM friendships WHERE requester_id = $1 AND addressee_id = $2`,
+        `DELETE FROM friendships WHERE requester_id = $1 AND addressee_id = $2`],
+      ['trainer request', () => import('@/app/api/trainer/relationships/route'),
+        `SELECT count(*)::int AS n FROM trainer_relationships WHERE trainer_id = $1 AND trainee_id = $2`,
+        `DELETE FROM trainer_relationships WHERE trainer_id = $1 AND trainee_id = $2`],
+    ] as const
+
+    describe.each(ROUTES)('the %s route', (_name, route, countSql, clearSql) => {
+      async function ask(typed: string) {
+        session.user = PIA
+        await pool.query(clearSql, [PIA, QUIN])
+        const { POST } = await route()
+        const res = await POST(new Request('http://localhost/api', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ emailOrCode: typed }),
+        }))
+        expect(res.status).toBe(202)
+        return (await pool.query(countSql, [PIA, QUIN])).rows[0].n as number
+      }
+
+      it.each(FORMS)('finds the account from %j', async typed => {
+        expect(await ask(typed)).toBe(1)
+      })
+
+      it('finds nobody by a code that was replaced', async () => {
+        const { assignFriendCode } = await import('@/lib/data/postgres/friend-code')
+        await assignFriendCode(db, QUIN)
+        expect(await ask(CODE)).toBe(0)
+        expect(await ask((await codeOf(QUIN))!.toLowerCase())).toBe(1)
+      })
+    })
+
+    it('leaves an email, and anything not code-shaped, as typed but upper-cased', async () => {
+      const { friendCodeFromInput } = await import('@/lib/data/postgres/friend-code')
+      expect(friendCodeFromInput('qu-qu ququ@example.com')).toBe('QU-QU QUQU@EXAMPLE.COM')
+      expect(friendCodeFromInput('ququ')).toBe('QUQU')
+      expect(friendCodeFromInput('TAI-QUQUQUQ1')).toBe('TAI-QUQUQUQ1')
     })
   })
 })
