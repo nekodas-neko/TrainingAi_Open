@@ -15,6 +15,13 @@ export const PACER_MIN_GAP_MS = 60_000;
 /** The queues' own 60 s timers skip a queue that was tried this recently (a wake-up just ran it). */
 const TICK_DEDUPE_MS = 5000;
 
+/** The wait a 429 asks for: its `Retry-After` kept between 5 s and 5 min, or 60 s without one. */
+export function rateWaitMs(retryAfterMs?: number) {
+  return retryAfterMs === undefined || !Number.isFinite(retryAfterMs)
+    ? PACER_RATE_WAIT_MS
+    : Math.min(Math.max(retryAfterMs, PACER_MIN_RATE_WAIT_MS), PACER_MAX_WAIT_MS);
+}
+
 type Queue = {
   failures: number;
   holdUntil: number;
@@ -102,10 +109,7 @@ export class UploadPacer {
   /** The push route answered 429: one hold for every queue. */
   rateLimited(retryAfterMs?: number) {
     const now = this.now();
-    const asked =
-      retryAfterMs === undefined || !Number.isFinite(retryAfterMs)
-        ? PACER_RATE_WAIT_MS
-        : Math.min(Math.max(retryAfterMs, PACER_MIN_RATE_WAIT_MS), PACER_MAX_WAIT_MS);
+    const asked = rateWaitMs(retryAfterMs);
     if (!this.live(this.rateUntil) || now + asked > this.rateUntil) this.rateUntil = now + asked;
     for (const queue of this.queues.values()) queue.held = true;
     this.arm();
