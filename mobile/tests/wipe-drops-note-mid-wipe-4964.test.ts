@@ -30,7 +30,12 @@ test('a note whose timer fires during the wipe does not land in the wiped accoun
       const path = new URL(String(input)).pathname;
       if (path === '/api/user/profile')
         return json({ user: { id: 'u1', email: 'me@example.com', name: 'Sam', timezone: null, isActive: true }, signInProviders: ['google'] });
-      if (path === '/api/account/data-epoch') return json({ epoch: 900 });
+      if (path === '/api/account/data-epoch') {
+        // Typed as the epoch check answers, so the 40 ms timer always lands in the 150 ms after the
+        // DELETE, however slow the runner is before it.
+        saver.type('made-up note typed just before the reset');
+        return json({ epoch: 900 });
+      }
       return json({ ok: true });
     }) as typeof fetch,
     get: async (k: string) => secure.get(k) ?? null,
@@ -51,7 +56,6 @@ test('a note whose timer fires during the wipe does not land in the wiped accoun
     void scope.set('trial-note', text);
   }, 40);
   const session = new AccountSession(origin, platform);
-  saver.type('made-up note typed just before the reset');
   await session.initialize(null);
   assert.equal(session.state.status, 'signedOut');
   saver.flush(); // the unmount flush after sign-out
