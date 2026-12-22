@@ -17,6 +17,7 @@ export type StepsHero = { value: number; source: string };
  * `savedSteps` is the typed-distance estimate the screen hands `store.save`; it wins in the payload,
  * so it wins here. Otherwise the summary's own steps (the strap's, which the store saves, or Health
  * Connect's). Null when there is nothing to show; never a guess.
+ * One exception (#4970): an estimate that fails the steps rule is shown here but left out of the save.
  */
 export function stepsHero(
   savedSteps: number | null,
