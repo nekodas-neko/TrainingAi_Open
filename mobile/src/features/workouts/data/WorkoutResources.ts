@@ -10,6 +10,7 @@ import { BatchedStorage } from '../../../core/storage/BatchedStorage.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withRewardState } from '../../rewards/data/dependencies.ts';
+import { queueConnection } from '../../../core/sync/UploadPacer.ts';
 import { datedView, pathPrefix, retiredCopies, RETIRED_PATHS, staleCopies } from './SavedViewRetention.ts';
 
 export type ResourceSpec<T> = {
@@ -157,7 +158,7 @@ export class WorkoutResources {
     this.storage = new BatchedStorage(storage, (key) => key.startsWith('workout-resource'));
     this.changes = new TrainingStore(
       this.storage,
-      connection,
+      queueConnection(connection, 'training'),
       uuid,
       (confirmed, mutated) => {
         for (const entry of this.entries.values()) {
