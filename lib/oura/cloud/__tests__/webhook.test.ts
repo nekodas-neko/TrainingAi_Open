@@ -80,6 +80,7 @@ describe('handleOuraWebhookEvent (#2859)', () => {
   const fetchMock = vi.fn<typeof fetch>()
   const savedKey = process.env.OURA_TOKEN_KEY
   let row: OuraCloudTokenRow | null
+  let isActive = true
   const writes = { daily: 0, sleep: 0, sessions: 0, tombstoned: [] as string[], workoutsTombstoned: [] as string[], sessionsTombstoned: [] as string[], stamps: [] as string[] }
   const heartRate = vi.fn()
   const ringBattery = vi.fn()
@@ -120,7 +121,7 @@ describe('handleOuraWebhookEvent (#2859)', () => {
         getLatestOuraCloudHeartrateAt: async () => null,
         getLatestOuraCloudBatteryAt: async () => null,
         insertOuraCloudBatteryReadings: async () => 0,
-        getUserById: async () => ({ id: USER, timezone: 'Australia/Brisbane' }) as User,
+        getUserById: async () => ({ id: USER, timezone: 'Australia/Brisbane', isActive }) as User,
       },
     }
   }
@@ -137,6 +138,7 @@ describe('handleOuraWebhookEvent (#2859)', () => {
     writes.daily = 0; writes.sleep = 0; writes.sessions = 0; writes.tombstoned = []; writes.workoutsTombstoned = []; writes.sessionsTombstoned = []; writes.stamps = []
     heartRate.mockReset()
     ringBattery.mockReset()
+    isActive = true
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -156,6 +158,17 @@ describe('handleOuraWebhookEvent (#2859)', () => {
     expect(String(url)).toBe(`${OURA_API_BASE}/v2/usercollection/daily_readiness/rd-1`)
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer acc')
     expect(writes.daily).toBe(1)
+  })
+
+  it('reads, writes and stamps nothing for a switched-off account, and still answers finally (#4991)', async () => {
+    isActive = false
+    for (const event_type of ['update', 'delete'] as const) {
+      expect(await handleOuraWebhookEvent(deps(), event({ event_type, data_type: 'sleep' }))).toMatchObject({ result: 'ignored' })
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(writes).toMatchObject({ daily: 0, sleep: 0, tombstoned: [], stamps: [] })
+    expect(heartRate).not.toHaveBeenCalled()
+    expect(ringBattery).not.toHaveBeenCalled()
   })
 
   // #2861: the Devices status says when the feed last spoke and when data last landed.
@@ -512,7 +525,7 @@ describe('catchUpOuraCloudHeartRate (#2895)', () => {
       getLatestOuraCloudHeartrateAt: async (_u, from) => { since = from; return newest },
       getLatestOuraCloudBatteryAt: async () => null,
       insertOuraCloudBatteryReadings: async () => 0,
-      getUserById: async () => ({ id: USER, timezone }) as User,
+      getUserById: async () => ({ id: USER, timezone, isActive: true }) as User,
     },
   })
 

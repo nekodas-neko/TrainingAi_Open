@@ -29,7 +29,7 @@ describe.skipIf(!canRun)('Oura documents with a new value, and a session delete 
     pool = (await import('@/lib/data/postgres/client')).getPool()
     repo = await (await import('@/lib/data')).getRepositoryAsync()
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane') ON CONFLICT (id) DO NOTHING`, [USER, 'issue-3081@example.com'])
+      `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1, $2, 'x', 'Australia/Brisbane', true) ON CONFLICT (id) DO NOTHING`, [USER, 'issue-3081@example.com'])
   })
   afterAll(async () => { if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [USER]) })
   beforeEach(async () => {
