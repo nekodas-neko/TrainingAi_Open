@@ -38,8 +38,8 @@ describe('sendFriendRequest takes the same steps whether or not the account exis
     // The real account's insert returns no row in this fake, which ends in the "already" refusal;
     // the steps before it are what is compared.
     await expect(sendFriendRequest(present.db, ME, 'them@example.com')).rejects.toBeTruthy()
-    const steps = (l: string[]) => l.slice(0, 4)
-    expect(steps(missing.log)).toEqual(['select-user', 'begin', 'lock', 'select'])
+    const steps = (l: string[]) => l.slice(0, 5)
+    expect(steps(missing.log)).toEqual(['select-user', 'begin', 'lock', 'lock', 'select'])
     expect(steps(present.log)).toEqual(steps(missing.log))
   })
 
