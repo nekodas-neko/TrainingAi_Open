@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, isValidationRejection } from '../../account/api/client.ts';
+import { MAX_MUTATION_ATTEMPTS } from '@trainingai/shared/sync/push-retry';
+import { formatCount } from '@trainingai/shared/format/number';
 import { MAX_RR_PER_SAMPLE } from '@trainingai/shared/devices/hr-sample-limits';
 import { reportError } from '../../../core/reporting/index.ts';
 import { loadSavedQueue, type SafeLoadOptions } from '../../../core/sync/safe-queue-load.ts';
@@ -32,12 +34,26 @@ const sample = z.object({
 export type StrapSample = z.infer<typeof sample>;
 // A batch the server refused (a 400 or 413), kept with its count of refusals (#4719). Until it is
 // set aside it is retried on later uploads; once set aside it waits for Sync health's Retry/Discard.
+// With a `reason` it holds the samples the server left out of an accepted batch for their time
+// (#5008): one entry per reason, set aside at once, since sending them again changes nothing soon.
+const reasonSchema = z.enum(['old', 'ahead']);
+type Reason = z.infer<typeof reasonSchema>;
 const heldBatch = z.object({
   id: z.string(),
   samples: z.array(sample),
   rejected: rejectionSchema,
+  reason: reasonSchema.optional(),
 });
-type HeldBatch = { id: string; samples: StrapSample[]; rejected: Rejection };
+type HeldBatch = { id: string; samples: StrapSample[]; rejected: Rejection; reason?: Reason };
+// `/api/hr-ingest`'s count of what it left out. A server from before #5008 sends neither.
+const count = z.number().int().nonnegative().catch(0);
+const answerSchema = z.object({ refusedOld: count, refusedFuture: count }).catch({ refusedOld: 0, refusedFuture: 0 });
+function refusedWords(reason: Reason, samples: number) {
+  const what = `${formatCount(samples)} ${samples === 1 ? 'sample is' : 'samples are'}`;
+  return reason === 'old'
+    ? `${what} older than the server keeps.`
+    : `${what} dated ahead of the server. Check the phone's time, then Retry.`;
+}
 const saved = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -93,9 +109,13 @@ export class HrOutbox {
     return this.loaded;
   }
 
-  /** Refused batches count inside the cap too: they are on the phone and grow while the server keeps refusing. */
+  /**
+   * Refused batches count inside the cap too: they are on the phone and grow while the server keeps
+   * refusing. What was left out for its time has its own cap (`keepRefused`), so a late backlog and
+   * the recording in progress never push each other out.
+   */
   private heldSamples() {
-    return this.held.reduce((sum, batch) => sum + batch.samples.length, 0);
+    return this.held.reduce((sum, batch) => sum + (batch.reason ? 0 : batch.samples.length), 0);
   }
 
   /** Over the cap, the oldest samples go first: refused batches (older than the queue), then the queue. Counted in `cut`. */
@@ -103,13 +123,15 @@ export class HrOutbox {
     let over = this.samples.length + this.heldSamples() - MAX_SAVED_SAMPLES;
     if (over <= 0) return;
     this.cut += over;
-    while (over > 0 && this.held.length) {
-      const batch = this.held[0];
+    while (over > 0) {
+      const index = this.held.findIndex((x) => !x.reason);
+      if (index < 0) break;
+      const batch = this.held[index];
       if (batch.samples.length <= over) {
         over -= batch.samples.length;
-        this.held.shift();
+        this.held.splice(index, 1);
       } else {
-        this.held[0] = { ...batch, samples: batch.samples.slice(over) };
+        this.held[index] = { ...batch, samples: batch.samples.slice(over) };
         over = 0;
       }
     }
@@ -205,6 +227,40 @@ export class HrOutbox {
     return (this.options.now ?? Date.now)();
   }
 
+  /** Posts one batch. Answers with the samples the server left out for their time, which it did not store. */
+  private async send(batch: StrapSample[]): Promise<Record<Reason, StrapSample[]>> {
+    const answer = answerSchema.parse(await this.connection.post('/api/hr-ingest', { samples: batch }));
+    // The server refuses by time alone, so its counts name the oldest and the newest of the batch.
+    const byTime = [...batch].sort((a, b) => a.at - b.at);
+    return {
+      old: byTime.slice(0, answer.refusedOld),
+      ahead: byTime.slice(Math.max(answer.refusedOld, byTime.length - answer.refusedFuture)),
+    };
+  }
+
+  /** Sets aside what `send` left out. Past the cap the oldest go, counted with the dropped samples. */
+  private keepRefused(left: Record<Reason, StrapSample[]>) {
+    let kept = false;
+    for (const reason of reasonSchema.options) {
+      if (!left[reason].length) continue;
+      kept = true;
+      const id = `refused-${reason}`;
+      const samples = [...(this.held.find((x) => x.id === id)?.samples ?? []), ...left[reason]].sort(
+        (a, b) => a.at - b.at,
+      );
+      const over = Math.max(0, samples.length - MAX_SAVED_SAMPLES);
+      this.refused += over;
+      const entry: HeldBatch = {
+        id,
+        reason,
+        samples: samples.slice(over),
+        rejected: { error: `push rejected: ${reason}`, at: this.now(), attempts: MAX_MUTATION_ATTEMPTS },
+      };
+      this.held = [...this.held.filter((x) => x.id !== id), entry];
+    }
+    return kept;
+  }
+
   private async upload() {
     try {
       await this.load();
@@ -233,9 +289,10 @@ export class HrOutbox {
     for (const batch of [...this.held]) {
       if (deadLettered(batch) || (batch.rejected.retryAt ?? 0) > this.now()) continue;
       try {
-        await this.connection.post('/api/hr-ingest', { samples: batch.samples });
+        const left = await this.send(batch.samples);
         sent = true;
         this.held = this.held.filter((x) => x.id !== batch.id);
+        if (this.keepRefused(left)) dropped = true;
       } catch (error) {
         if (!isRefusal(error)) {
           stopped = true;
@@ -250,8 +307,9 @@ export class HrOutbox {
     while (!stopped && this.samples.length) {
       const batch = this.samples.slice(0, UPLOAD_BATCH);
       let refusal: number | null = null;
+      let left: Record<Reason, StrapSample[]> | null = null;
       try {
-        await this.connection.post('/api/hr-ingest', { samples: batch });
+        left = await this.send(batch);
         sent = true;
       } catch (error) {
         // A 400 or 413 would fail the same way forever, so the batch leaves the queue and the
@@ -267,6 +325,8 @@ export class HrOutbox {
       // By identity: an append during the upload may have trimmed the head already.
       const done = new Set(batch);
       this.samples = this.samples.filter((x) => !done.has(x));
+      // Written by the same save that takes them off the queue, so they are never in neither.
+      if (left && this.keepRefused(left)) dropped = true;
       if (refusal !== null)
         this.held.push({
           id: `${batch[0].at}:${batch.length}`,
@@ -289,7 +349,13 @@ export class HrOutbox {
   failed(): FailedItem[] {
     return this.held
       .filter((batch) => deadLettered(batch))
-      .map((batch) => failedItem('strap', batch.id, 'strap_samples', '', batch.rejected));
+      .map((batch) => {
+        const item = failedItem('strap', batch.id, 'strap_samples', '', batch.rejected);
+        // Left out for their time: say how many and why. No count of attempts, there was one answer.
+        return batch.reason
+          ? { ...item, error: refusedWords(batch.reason, batch.samples.length), attempts: 0 }
+          : item;
+      });
   }
   retryState(id: string): RetryState {
     const found = this.held.find((x) => x.id === id);
@@ -303,12 +369,40 @@ export class HrOutbox {
     await this.load();
     // Back to the front of the queue as a fresh upload.
     const batch = this.held.find((x) => x.id === id && deadLettered(x));
+    if (batch?.reason) return this.resend(batch);
     if (batch) {
       this.held = this.held.filter((x) => x !== batch);
       this.samples = [...batch.samples, ...this.samples];
       this.applyCap();
     }
     await this.save();
+    await this.sync();
+  }
+  /**
+   * Retry for samples left out for their time. They are sent from where they are held, not through
+   * the queue, so only what the server stores leaves the phone and a full queue cannot cut them.
+   */
+  private async resend(entry: HeldBatch) {
+    const samples = entry.samples;
+    let sent = false;
+    for (let from = 0; from < samples.length; from += UPLOAD_BATCH) {
+      const batch = samples.slice(from, from + UPLOAD_BATCH);
+      let left: Record<Reason, StrapSample[]>;
+      try {
+        left = await this.send(batch);
+      } catch {
+        break;
+      }
+      const refused = new Set([...left.old, ...left.ahead]);
+      const stored = new Set(batch.filter((x) => !refused.has(x)));
+      if (!stored.size) continue;
+      sent = true;
+      this.held = this.held
+        .map((x) => (x.id === entry.id ? { ...x, samples: x.samples.filter((y) => !stored.has(y)) } : x))
+        .filter((x) => x.samples.length);
+      await this.save();
+    }
+    if (sent) this.onUploaded();
     await this.sync();
   }
   /** Discard: the batch leaves the phone and counts as dropped. Nothing on the server is touched. */
