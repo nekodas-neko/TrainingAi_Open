@@ -580,8 +580,8 @@ function rederiveContributor(
  * normals are per device (#2984), the stored contributors are the record of whether the baseline
  * inputs that fed this score were judged against a mature normal.
  *
- * Learning when no baseline-relative contributor was scored and at least one was waiting on its
- * normal. Returns `null` when the row cannot say (no contributor map, or one written before
+ * Learning when no baseline-relative contributor was scored, whether each was waiting on its normal
+ * or had no input at all (#4260: a day with nothing to score is not a mature one). Returns `null` when the row cannot say (no contributor map, or one written before
  * contributors carried a `gap`), so the caller keeps its older rule for those rows.
  */
 export function storedReadinessLearning(stored: unknown): boolean | null {
@@ -589,15 +589,12 @@ export function storedReadinessLearning(stored: unknown): boolean | null {
   const map = stored as Record<string, unknown>
   const keys: BaselineContributorKey[] = ['restingHeartRate', 'hrvBalance', 'temperature', 'sleepBalance']
   let scored = 0
-  let awaiting = 0
   for (const key of keys) {
     const c = map[key]
     if (c == null || typeof c !== 'object' || !('gap' in c)) return null
-    const gap = (c as { gap: unknown }).gap
-    if (gap === null) scored++
-    else if (gap === 'awaiting_baseline') awaiting++
+    if ((c as { gap: unknown }).gap === null) scored++
   }
-  return scored === 0 && awaiting > 0
+  return scored === 0
 }
 
 /**
