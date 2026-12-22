@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm'
 import type { CoachDelta } from '@trainingai/shared/coach/delta'
 import type { getDb } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
@@ -8,6 +8,25 @@ type Db = ReturnType<typeof getDb>
 /** How long a conversation is kept. Applied changes (`coach_changes`) are kept indefinitely —
  *  they are a record of what happened to the program, not chat scrollback. */
 export const THREAD_RETENTION_DAYS = 30
+
+/**
+ * How many conversations one account keeps (#4991); the oldest go first. A limit on abuse, not on
+ * use: inside the 30-day window it is about 16 new conversations a day, every day, against the 20
+ * messages in all that production held when `app/api/coach/route.ts` was sized.
+ */
+export const MAX_THREADS_PER_ACCOUNT = 500
+
+/**
+ * The most a new conversation may weigh, as JSON (#4991). The largest real message recorded is
+ * 52,571 bytes and the mean 9,463 (`app/api/coach/route.ts`): 60 messages, a full turn, all at the
+ * largest is 3.2 MB, and this is about 80 of the largest. It is checked only when a thread is
+ * created, so a saved conversation is never refused for having grown.
+ */
+export const MAX_NEW_THREAD_BYTES = 4 * 1024 * 1024
+
+export class NewThreadTooLargeError extends Error {
+  constructor() { super('a new coach thread is over the size limit') }
+}
 
 export interface StoredMessage {
   role: string
@@ -118,6 +137,7 @@ export async function saveThreadState(
     }
 
     if (!id) {
+      if (Buffer.byteLength(JSON.stringify(clean)) > MAX_NEW_THREAD_BYTES) throw new NewThreadTooLargeError()
       const [created] = await tx
         .insert(s.coachThreads)
         .values({ userId, title })
@@ -137,7 +157,7 @@ export async function saveThreadState(
     return { id, revision: threadRevision(updatedAt!) }
   })
 
-  await pruneOldThreads(db, userId)
+  await pruneOldThreads(db, userId, saved.id)
   return saved
 }
 
@@ -219,17 +239,27 @@ export async function saveThreadDelta(db: Db, userId: string, delta: CoachDelta)
     return { id: delta.threadId, revision: threadRevision(updatedAt) }
   })
 
-  if (saved) await pruneOldThreads(db, userId)
+  if (saved) await pruneOldThreads(db, userId, saved.id)
   return saved
 }
 
 const cleanMessage = (m: StoredMessage): StoredMessage => ({ role: m.role, parts: stripNulChars(m.parts) as unknown[] })
 
-/** Runs on every save. Without a cron layer this is the only moment retention can be enforced. */
-async function pruneOldThreads(db: Db, userId: string): Promise<void> {
+/**
+ * Runs on every save. Without a cron layer this is the only moment retention can be enforced: by age,
+ * then by count, never the thread just saved.
+ */
+async function pruneOldThreads(db: Db, userId: string, savedId: string): Promise<void> {
   const cutoff = new Date(Date.now() - THREAD_RETENTION_DAYS * 86_400_000)
   await db.delete(s.coachThreads)
     .where(and(eq(s.coachThreads.userId, userId), lt(s.coachThreads.updatedAt, cutoff)))
+
+  const others = and(eq(s.coachThreads.userId, userId), ne(s.coachThreads.id, savedId))
+  const over = db.select({ id: s.coachThreads.id }).from(s.coachThreads)
+    .where(others)
+    .orderBy(desc(s.coachThreads.updatedAt), desc(s.coachThreads.id))
+    .offset(MAX_THREADS_PER_ACCOUNT - 1)
+  await db.delete(s.coachThreads).where(and(others, inArray(s.coachThreads.id, over)))
 }
 
 export async function listThreads(db: Db, userId: string, limit = 20): Promise<ThreadSummary[]> {
