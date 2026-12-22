@@ -105,8 +105,8 @@ what makes comparing them possible, and it is also why these rules exist:
      code is above the one the phone reports that day (the wrapper's dry run reads it).
    - The native build, its emulator twin and the rollback build were built together, as a set, and
      the rehearsal passed with that set.
-   - The backup rules keep the session token, the health database and the old app's leftover
-     databases out of Google backups, and the APK declares every pinned permission and both
+   - App backup is off and the backup rules leave nothing of the app in a cloud backup or a
+     device transfer (#4904), and the APK declares every pinned permission and both
      foreground services. `native-release.yml` checks both on the signed APK
      (`mobile/scripts/verify-release-apk.mjs`).
    - The current app has nothing unsent, of any of the five kinds: the outbox and dead letters,
@@ -271,8 +271,9 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
   - the package is `com.trainingai.app`;
   - the certificate SHA-256 equals `android.yml`'s `EXPECTED_CERT_SHA256`;
   - the version code equals the input;
-  - the merged manifest has `android:fullBackupContent` and `android:dataExtractionRules`, and the
-    packaged XML (all three lists) excludes everything in `private-backups.cjs`: SecureStore, the
+  - the merged manifest has `android:allowBackup="false"`, `android:fullBackupContent` and
+    `android:dataExtractionRules`, and the packaged XML (all three lists) excludes everything in
+    `private-backups.cjs`: every storage domain whole, and by name SecureStore, the
     widget and workout-status preferences, the WebView, the health database
     (`fitnessai.sqlite`, kept in `filesDir/SQLite`), and the two databases the Capacitor app
     leaves in `databases/` (`trainingaiSQLite.db` and `oura_raw.db`, with their side files; #3728);

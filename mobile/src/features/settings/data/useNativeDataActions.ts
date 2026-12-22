@@ -1,4 +1,5 @@
 import { clearMapTiles } from '../../activities/data/map-tiles';
+import { noteAccountWipe } from '../../../core/account-caches.ts';
 import { useSyncExternalStore } from 'react';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useHome } from '../../home/data/HomeProvider';
@@ -107,8 +108,11 @@ export function useNativeDataActions() {
     history.queue?.cancel();
     download?.stop();
     resources?.cancel();
+    // #4964. Counted on the way in and out, so typing waiting on a timer is not written back.
+    noteAccountWipe();
     await storage.clearAccount(connection.origin, connection.userId);
     await clearMapTiles();
+    noteAccountWipe();
   }
   return { pending, phoneOnly, strapRefused, scaleCut, unsaved, lost, dismissLost: () => { scale?.dismissLost(); strap?.dismissLost(); }, busy, error, message, finishedAt, sync, clearAccount };
 }

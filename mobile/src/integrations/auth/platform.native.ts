@@ -159,6 +159,21 @@ export const authPlatform: AuthPlatform = {
     const next = clearRingAlertFired(raw);
     if (next !== null && next !== raw) await device.set(RING_ALERT_KEY, next);
   },
+  async unsentAccountChanges(origin, keepUserId) {
+    const storage = await openLocalStorage();
+    // Loaded here: this opens every feature's store, which sign-in otherwise has no use for.
+    const { countUnsentChanges } = await import('../../features/settings/data/unsent-changes');
+    let total = 0;
+    for (const account of await storage.accounts()) {
+      if (account.origin === new URL(origin).origin && account.accountId === keepUserId) continue;
+      total += await countUnsentChanges(
+        storage.account(account.origin, account.accountId),
+        account.origin,
+        account.accountId,
+      );
+    }
+    return total;
+  },
   async holdsOtherAccountData(origin, userId) {
     return (await openLocalStorage()).holdsOtherAccounts(origin, userId);
   },

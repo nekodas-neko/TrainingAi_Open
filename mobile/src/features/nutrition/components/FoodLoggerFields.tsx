@@ -4,6 +4,7 @@
 // first), when the app leaves the foreground, and when the box goes away. The draft's own 400 ms
 // save is unchanged.
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { accountWipeCount } from '../../../core/account-caches.ts';
 import { AppButton, Disclosure, TextField } from '../../../shared/ui';
 import { NutritionFieldsForm } from './NutritionElements';
 
@@ -25,12 +26,18 @@ function useBuffered<T>(
   const settled = useRef(value);
   const latest = useRef(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typedAt = useRef(0);
   const commitRef = useRef(commit);
   commitRef.current = commit;
   const flush = useCallback(() => {
     if (timer.current !== null) {
       clearTimeout(timer.current);
       timer.current = null;
+    }
+    // Typing from before an account wipe is dropped, not sent up to be saved (#4964).
+    if (accountWipeCount() !== typedAt.current) {
+      latest.current = settled.current;
+      return false;
     }
     // True when it sent something up that the draft did not have.
     if (Object.is(latest.current, settled.current)) {
@@ -62,6 +69,7 @@ function useBuffered<T>(
   const change = useCallback(
     (next: T) => {
       latest.current = next;
+      typedAt.current = accountWipeCount();
       setLocal(next);
       if (timer.current !== null) {
         clearTimeout(timer.current);

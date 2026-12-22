@@ -21,7 +21,7 @@ export function passwordFormProblem(form: PasswordForm): string | null {
   if (!form.current) return 'Enter your current password.';
   if (form.next.length < MIN_PASSWORD) return `The new password must be at least ${MIN_PASSWORD} characters.`;
   if (form.next.length > MAX_PASSWORD || bytes(form.next) > MAX_PASSWORD_BYTES)
-    return `The new password must be at most ${MAX_PASSWORD} characters and ${MAX_PASSWORD_BYTES} bytes.`;
+    return `The new password must be at most ${MAX_PASSWORD_BYTES} characters (fewer with accents or emoji).`;
   if (form.next !== form.confirm) return 'The new passwords do not match.';
   if (form.next === form.current) return 'The new password must differ from the current one.';
   return null;

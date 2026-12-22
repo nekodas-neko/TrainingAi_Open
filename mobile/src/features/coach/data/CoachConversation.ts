@@ -25,6 +25,7 @@ import {
   THREAD_MISMATCH,
   type ServerCopy,
 } from '@trainingai/shared/coach/delta';
+import { accountWipeCount } from '../../../core/account-caches.ts';
 import type { CoachContext } from '@trainingai/shared/coach/context';
 import { INTENT_NEEDS, type CoachIntent } from '@trainingai/shared/coach/chips';
 
@@ -137,6 +138,8 @@ export class CoachConversation {
   private inputAt = 0;
   private saved = '';
   private inputTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The wipe count at the last keystroke: moved since means the account it was typed in is gone. */
+  private typedAt = 0;
   private requestCleanup: (() => void) | null = null;
   private continued = new Set<string>();
   /** Tool calls the phone answered itself; only these may make it send again on its own. */
@@ -311,6 +314,7 @@ export class CoachConversation {
   input(value: string) {
     if (this.disposed) return;
     this.current.input = value;
+    this.typedAt = accountWipeCount();
     this.stamp();
     if (this.inputTimer) clearTimeout(this.inputTimer);
     this.inputTimer = setTimeout(() => {
@@ -320,7 +324,7 @@ export class CoachConversation {
   }
   /** A typing pause: only the unsent text is written, under its own key. */
   checkpointInput() {
-    if (!this.current.ready || this.disposed) return;
+    if (!this.current.ready || this.disposed || accountWipeCount() !== this.typedAt) return;
     const epoch = this.epoch,
       value = { value: this.current.input, at: this.inputAt };
     return this.write(epoch, this.inputKey, value);

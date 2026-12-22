@@ -1,7 +1,18 @@
 const { withAndroidManifest, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
+// #4904: app backup is off, and nothing of the app goes to a cloud backup or a device-to-device
+// transfer. `allowBackup="false"` alone leaves the transfer on for some Android 12+ phones, so the
+// rules also exclude every storage domain whole.
+// Device-protected storage has its own domains; there is none for external storage.
+const domains = [
+  'root', 'file', 'database', 'sharedpref', 'external',
+  'device_root', 'device_file', 'device_database', 'device_sharedpref',
+];
 const exclusions = [
+  ...domains.map((domain) => [domain, '.']),
+  // Named as well, though `.` already covers them: native-release.yml requires each of these in the
+  // built APK.
   ['root', 'app_webview'],
   // The health database: expo-sqlite opens fitnessai.sqlite (and its -wal and -shm) in
   // filesDir/SQLite. The owner chose to keep it out of Google backups.
@@ -16,8 +27,8 @@ const exclusions = [
   // What the Capacitor app leaves behind when the native app installs over it (#3728). Both sit
   // in databases/: its health store (@capacitor-community/sqlite names `trainingai` as
   // trainingaiSQLite.db, unencrypted) and the ring's raw archive. The native app never opens
-  // them, and they stay on the phone until the rollback window closes, so they are named here to
-  // keep them out of Google backups meanwhile. Each SQLite side file is its own path.
+  // them, and they stay on the phone until the rollback window closes. Each SQLite side file is
+  // its own path.
   ...['trainingaiSQLite.db', 'oura_raw.db'].flatMap((name) =>
     ['', '-journal', '-wal', '-shm'].map((suffix) => ['database', `${name}${suffix}`]),
   ),
@@ -26,8 +37,11 @@ const xml = exclusions
   .map(([domain, path]) => `    <exclude domain="${domain}" path="${path}" />`)
   .join('\n');
 module.exports = function withPrivateBackups(config) {
+  // Expo's own mod writes android:allowBackup from this, `true` when unset.
+  config.android = { ...config.android, allowBackup: false };
   config = withAndroidManifest(config, (mod) => {
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
+    app.$['android:allowBackup'] = 'false';
     app.$['android:fullBackupContent'] = '@xml/trainingai_backup_rules';
     app.$['android:dataExtractionRules'] = '@xml/trainingai_data_extraction_rules';
     return mod;

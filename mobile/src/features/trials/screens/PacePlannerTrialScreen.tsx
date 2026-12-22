@@ -14,6 +14,7 @@ import {
   type PaceUnit,
 } from '@trainingai/shared/running/pace-plan';
 import { formatPaceValue } from '@trainingai/shared/health/vdot';
+import { accountWipeCount } from '../../../core/account-caches.ts';
 import { AppText, Card, NumericStepper, PageLayout, SegmentedControl, Skeleton, Stack, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -73,9 +74,16 @@ export function PacePlannerTrialScreen({ onBack }: { onBack: () => void }) {
   // The last distance is kept once the person stops typing for a moment, and only when it is a usable one.
   const keptKm = stored.value.distanceKm;
   const change = stored.change;
+  // The wipe count when the fields last changed (#4964). Noted apart from the timer below, which restarts on any redraw.
+  const typedAt = useRef(0);
+  useEffect(() => {
+    typedAt.current = accountWipeCount();
+  }, [distance, kind, value, unit]);
   useEffect(() => {
     if (!figures || !stored.loaded || Math.abs((keptKm ?? -1) - figures.distanceKm) < 1e-9) return;
-    const timer = setTimeout(() => change({ distanceKm: figures.distanceKm }), 600);
+    const timer = setTimeout(() => {
+      if (accountWipeCount() === typedAt.current) change({ distanceKm: figures.distanceKm });
+    }, 600);
     return () => clearTimeout(timer);
   }, [figures, keptKm, stored.loaded, change]);
   const shown = trialView({ gate, hasData: stored.loaded, loading: !stored.loaded, empty: false });

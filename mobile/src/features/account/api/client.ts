@@ -165,6 +165,8 @@ export type AccountProfile = {
   name: string | null;
   timezone: string | null;
   signInProviders: ('apple' | 'google')[];
+  /** Absent from a server that does not say (#4573); the screen then behaves as if there is one. */
+  hasPassword?: boolean;
 };
 /** What this install tells the server about itself at sign-in (#3280), for the device list. */
 export type DeviceInfo = { label?: string; id?: string };
@@ -561,6 +563,7 @@ export function createApiClient(
       const value = (await request('/api/user/profile', 'GET')) as {
         user?: Record<string, unknown>;
         signInProviders?: unknown;
+        hasPassword?: unknown;
       } | null;
       const user = value?.user;
       if (
@@ -588,6 +591,7 @@ export function createApiClient(
         name: user.name,
         timezone: user.timezone,
         signInProviders,
+        ...(typeof value?.hasPassword === 'boolean' ? { hasPassword: value.hasPassword } : {}),
       };
     },
   };

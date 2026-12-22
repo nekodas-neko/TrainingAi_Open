@@ -113,6 +113,7 @@ export function useAccount() {
       cancel: () => controller?.cancel(),
       retry: () => controller?.refresh(),
       signOut: () => controller?.signOut(),
+      answerAccountSwitch: (proceed: boolean) => controller?.answerAccountSwitch(proceed),
     }),
     [state, dataReader, controller, setup.reason],
   );

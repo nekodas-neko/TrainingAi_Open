@@ -58,6 +58,20 @@ export class LocalStorage {
     );
   }
 
+  /** #4721: whose data is on the phone, one entry per account scope. */
+  accounts() {
+    return this.run(async () => {
+      const rows = await this.database.getAllAsync<{ scope: string }>(
+        'SELECT DISTINCT scope FROM local_values WHERE scope <> ?',
+        JSON.stringify(['device']),
+      );
+      return rows.map(({ scope }) => {
+        const [, origin, accountId] = JSON.parse(scope) as [string, string, string];
+        return { origin, accountId };
+      });
+    });
+  }
+
   /** #3369: every account's data on the phone, queued writes included. The device scope stays. */
   clearAllAccounts() {
     return this.run(() =>
