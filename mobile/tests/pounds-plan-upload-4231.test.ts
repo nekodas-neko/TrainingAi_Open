@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
 import { lbsToKg } from '@trainingai/shared/workout/units';
 import { exerciseResult } from '../src/features/workouts/logging/summary.ts';
-import { prescribedWeight } from '../src/features/workouts/logging/targets.ts';
+import { prescribedWeight, uploadedPlannedWeight } from '../src/features/workouts/logging/targets.ts';
 import { createWorkout, mutationFor } from '../src/features/workouts/logging/workout.ts';
 import { loggingFixture, programId } from './logging-fixture.ts';
 
@@ -76,4 +76,70 @@ test('a pounds barbell lift whose shown bar is too far over its percentage keeps
   assert.equal(serverEstimate(body), today);
   assert.equal(exerciseResult(l.workout, l.exercise).estimate, today);
   assert.ok(serverEstimate(body, body.plannedWeights.map(() => l.done)) > today, 'converting would raise it');
+});
+
+/** Every load in the range, as the raw kg plan scored it before and as it is scored now. */
+function sweep(equipment: string[], bases: [number, number], percents: [number, number]) {
+  const drops: number[] = [];
+  for (let basis = bases[0]; basis <= bases[1]; basis += 2.5) {
+    for (let percent = percents[0]; percent <= percents[1]; percent += 1) {
+      const l = lift('lb', equipment, basis, percent);
+      const body = uploaded(l);
+      const today = serverEstimate(body, [l.bar, l.bar, l.bar]);
+      const now = serverEstimate(body);
+      assert.ok(now <= today, `${basis} kg at ${percent}%: ${now} over ${today}`);
+      assert.equal(exerciseResult(l.workout, l.exercise).estimate, now, `${basis} kg at ${percent}%`);
+      drops.push((today - now) / today);
+    }
+  }
+  return drops;
+}
+
+test('a pounds dumbbell estimate is never higher than before, on light and heavy loads alike', () => {
+  const drops = sweep(['dumbbell'], [5, 80], [15, 90]);
+  assert.ok(drops.some((drop) => drop > 0.01));
+});
+
+test('a pounds barbell estimate is never higher than before, across the usual loads', () => {
+  const drops = sweep(['barbell'], [20, 220], [40, 95]);
+  assert.ok(drops.some((drop) => drop > 0.005));
+});
+
+test('a 7.5 kg pounds plan uploads as 17.5 lb', () => {
+  const l = lift('lb', ['dumbbell'], 37.5, 20);
+  assert.equal(l.bar, 7.5);
+  assert.deepEqual(uploaded(l).plannedWeights, [lbsToKg(17.5), lbsToKg(17.5), lbsToKg(17.5)]);
+});
+
+test('one set over the limit keeps the whole lift on its raw plan', () => {
+  const l = lift('lb', ['barbell'], 100, 53);
+  const light = { ...l.planned, percent: 50 };
+  l.exercise.sets[0] = { ...l.exercise.sets[0], planned: light, plannedWeight: 50 };
+  assert.deepEqual(uploaded(l).plannedWeights, [50, 55, 55]);
+});
+
+test('a kilogram lift uploads its raw plan and keeps its estimate', () => {
+  for (const [equipment, basis, percent] of [
+    [['dumbbell'], 37.5, 20],
+    [['barbell'], 100, 53],
+    [['dumbbell'], 6, 30],
+  ] as const) {
+    const l = lift('kg', [...equipment], basis, percent);
+    const body = uploaded(l);
+    assert.equal(JSON.stringify(body.plannedWeights), JSON.stringify([l.bar, l.bar, l.bar]));
+    assert.equal(exerciseResult(l.workout, l.exercise).estimate, serverEstimate(body));
+  }
+});
+
+// A workout finished before the update waits in the phone's journal with its raw plan and is converted
+// only as the upload is built, so it is converted once however often it is sent.
+test('a set saved by the earlier build is converted once, at upload, and never on the phone', () => {
+  const l = lift('lb', ['dumbbell'], 37.5, 20);
+  const restored = { ...l, workout: JSON.parse(JSON.stringify(l.workout)) as typeof l.workout };
+  restored.exercise = restored.workout.exercises[0];
+  const first = uploaded(restored);
+  assert.deepEqual(uploaded(restored), first, 'a retry sends the same body');
+  assert.deepEqual(first.plannedWeights, [1, 2, 3].map(() => lbsToKg(17.5)));
+  assert.ok(restored.exercise.sets.every((set) => set.plannedWeight === 7.5), 'the set keeps its raw plan');
+  assert.equal(uploadedPlannedWeight({ plannedWeight: lbsToKg(17.5) }, 'lb'), lbsToKg(17.5));
 });
