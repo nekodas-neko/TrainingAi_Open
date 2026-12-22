@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { after, beforeEach, test } from 'node:test';
+import { here, loadDom } from './fixtures/dom-harness.ts';
+import { control, reset } from './fixtures/friends-row-stubs-4995.ts';
+
+// #4995 item 1: on the phone the row took the whole width and pushed Remove and Challenge off the card.
+// Made-up names only.
+const stubs = here('./friends-row-stubs-4995.ts');
+const dom = await loadDom([
+  {
+    from: here('../../src/features/social/components/ManageFriendsSheet.tsx'),
+    to: stubs,
+    specifiers: [
+      '../../../shared/ui',
+      '../../../shared/theme/ThemeProvider',
+      '../../workouts/data/useWorkoutDraft',
+      '../../workouts/data/useWorkoutAction',
+      '../data/SocialActions',
+      '../../trials/data/useTrials',
+      '../../trials/components/StartChallengeSheet',
+    ],
+  },
+]);
+const { ManageFriendsSheet } = await import('../src/features/social/components/ManageFriendsSheet.tsx');
+const doc = () => (globalThis as unknown as { document: Document }).document;
+const friend = {
+  id: 'fs-1',
+  requesterId: 'me',
+  addresseeId: 'user-1',
+  status: 'accepted',
+  createdAt: 'x',
+  updatedAt: 'x',
+  otherUser: { id: 'user-1', displayName: 'Sam Test', name: null, avatar: null, friendCode: null, equippedTitle: null },
+};
+const render = () =>
+  dom.act(async () => dom.root.render(dom.h(ManageFriendsSheet, { visible: true, onClose: () => {}, rows: [friend], openProfile: () => {} })));
+
+beforeEach(async () => {
+  await dom.act(async () => dom.root.render(null));
+  reset();
+});
+after(async () => dom.act(async () => dom.root.render(null)));
+
+test('a friend’s row takes the space left over, so the two buttons stay on the card', async () => {
+  await render();
+  const wrapper = doc().querySelector('[data-row="Sam Test"]')!.parentElement!;
+  assert.equal(wrapper.getAttribute('data-flex'), '1');
+  assert.equal(wrapper.parentElement!.getAttribute('data-direction'), 'row');
+});

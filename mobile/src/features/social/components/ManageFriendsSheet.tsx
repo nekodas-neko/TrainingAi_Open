@@ -185,21 +185,23 @@ export function ManageFriendsSheet({
         {accepted.map((row) => (
           <Card key={row.id}>
             <Stack direction="row" align="center">
-              <ListRow
-                title={friendName(row)}
-                subtitle={row.otherUser.friendCode ?? undefined}
-                leading={
-                  <Avatar
-                    name={friendName(row)}
-                    uri={row.otherUser.avatar}
-                    size={theme.sizes.touchTarget}
-                  />
-                }
-                onPress={() => {
-                  onClose();
-                  openProfile(row.otherUser.id);
-                }}
-              />
+              <Stack style={{ flex: 1 }}>
+                <ListRow
+                  title={friendName(row)}
+                  subtitle={row.otherUser.friendCode ?? undefined}
+                  leading={
+                    <Avatar
+                      name={friendName(row)}
+                      uri={row.otherUser.avatar}
+                      size={theme.sizes.touchTarget}
+                    />
+                  }
+                  onPress={() => {
+                    onClose();
+                    openProfile(row.otherUser.id);
+                  }}
+                />
+              </Stack>
               {challengesOn && (
                 <IconButton
                   icon="swords"
