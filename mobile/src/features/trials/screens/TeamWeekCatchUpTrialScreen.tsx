@@ -52,7 +52,7 @@ export function TeamWeekCatchUpTrialScreen({ onBack }: { onBack: () => void }) {
           ) : shown === 'empty' ? (
             <StateCard
               title="No team week running"
-              message="When you are in a team week, what is left to its target shows here. Start one from More → Friends → Manage."
+              message="When you are in a team week, what is left to its target shows here. To start one, turn on the Friends’ challenges Trial, then start one from More → Friends → Manage."
             />
           ) : (
             <>
