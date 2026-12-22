@@ -6,6 +6,7 @@ import { MonthCalendar } from './MonthCalendar';
 import { Sheet } from './Sheet';
 import { Stack } from './Stack';
 import { calendarMonth, dateInBounds, formatDateField, parseDateValue } from './pickerModel';
+import { fieldMessageLiveRegion } from './live-region';
 import { useTheme } from '../theme/ThemeProvider';
 
 /**
@@ -73,7 +74,7 @@ export function DateField({
           }}
         />
         {!!error && (
-          <AppText variant="caption" tone="danger">
+          <AppText variant="caption" tone="danger" accessibilityLiveRegion={fieldMessageLiveRegion(true)}>
             {error}
           </AppText>
         )}

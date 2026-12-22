@@ -113,6 +113,8 @@ export type StrapDeps = {
   now?: () => number;
   timers?: Timers;
   notifyLowBattery?: (percent: number) => Promise<void>;
+  /** True while a failing upload route is being left alone (#4478): samples are saved, not sent. */
+  uploadWaiting?: () => boolean;
 };
 
 export class StrapSession {
@@ -446,7 +448,7 @@ export class StrapSession {
     const appended = outbox.append(samples);
     // Counted as soon as they are saved, and again once the upload has tried.
     this.publishQueued(appended);
-    this.publishQueued(appended.then(() => outbox.sync()));
+    this.publishQueued(appended.then(() => (this.deps.uploadWaiting?.() ? undefined : outbox.sync())));
   }
 
   private updateWanted() {

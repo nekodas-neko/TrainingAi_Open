@@ -16,6 +16,7 @@ import { COMPARE_FAILED, collectionCompare, friendLiftsSpec, liftPairs, type Col
 import { TOGETHER_WEEKS, friendDays, ownDays, together, togetherFeedSpec } from '../data/together-days';
 import { useTrialGateQuiet } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { E1RM_GLOSS } from '../data/terms';
 
 type Achievement = { id: string; name: string; category: string; unlocked: boolean; xpReward: number };
 
@@ -154,6 +155,7 @@ function LiftCompare({ userId, friendName }: { userId: string; friendName: strin
       <AppText variant="micro" tone="muted">
         Trial · best estimated one-rep max, you and {friendName}
       </AppText>
+      <AppText variant="caption" tone="muted">{E1RM_GLOSS}</AppText>
       {rows.length === 0 ? (
         <AppText tone="muted">You do not log any of the same exercises yet.</AppText>
       ) : (

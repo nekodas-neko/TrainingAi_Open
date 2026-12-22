@@ -5,6 +5,7 @@ import { formatCount } from '@trainingai/shared/format/number';
 import { dotsPoints, type DotsSex } from '@trainingai/shared/health/dots';
 import { strengthLiftForName, type StrengthLift } from '@trainingai/shared/health/strength-standards';
 import { dayOf } from './rep-records';
+import { DOTS_GLOSS, E1RM_GLOSS } from './terms.ts';
 
 /**
  * Big-three total and DOTS (#4782): the best estimated one-rep max of the squat, bench press and deadlift added into
@@ -129,7 +130,7 @@ export const maxLabel = (liftLabel: string, kg: number, day: string, asOf: strin
 export const dotsText = (dots: number) => formatCount(dots, { decimals: 1 });
 
 export const BIG_THREE_BASIS =
-  'The maxes are estimated from your logged sets, not tested lifts. Each is the best estimate to that day, found in the lift’s last 20 sessions and its record, for a lift named exactly Squat, Bench press or Deadlift; its date is shown beside it, and an older best that is neither in the last 20 sessions nor the record is not seen. DOTS scales the total by body weight; the published men’s and women’s constants are used, and nothing in the app reads the figure. Points are 30 days apart; one is left out when a lift or a weigh-in in the 90 days before it is missing. Never shown to friends.';
+  `${E1RM_GLOSS} ${DOTS_GLOSS} The maxes are estimated from your logged sets, not tested lifts. Each is the best estimate to that day, found in the lift’s last 20 sessions and its record, for a lift named exactly Squat, Bench press or Deadlift; its date is shown beside it, and an older best that is neither in the last 20 sessions nor the record is not seen. The published men’s and women’s constants are used, and nothing in the app reads the figure. Points are 30 days apart; one is left out when a lift or a weigh-in in the 90 days before it is missing. Never shown to friends.`;
 
 /** One point read whole for TalkBack: "5 Dec: total 400 kg, body weight 80 kg, 330.5 DOTS score". */
 export function pointLabel(p: BigThreePoint, today: string): string {

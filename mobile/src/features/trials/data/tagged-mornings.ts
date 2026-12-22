@@ -6,6 +6,7 @@ import { bpm, ms } from './group-text';
 import { notEnoughInline } from './not-enough';
 import { durationText } from './sleep-debt';
 import { usableNightsOf, type WeekNight } from './weekday-weekend';
+import { HRV_GLOSS } from './terms.ts';
 
 /**
  * Mornings after a tag (#4879): the mornings the person ticked "Alcohol last night" or "Travel / poor sleep environment"
@@ -115,4 +116,4 @@ export function leftOutLines(view: TagView): string[] {
 }
 
 export const TAGGED_NOTE =
-  'A median is the middle morning of a group. Tagged mornings are set beside the other mornings that had a check-in, from the last 90 days; time asleep comes from the last 56 nights. A side needs at least 8 mornings before a figure is shown. This shows what the mornings looked like, not why. Your tags stay on this phone and are not in anything you share.';
+  `A median is the middle morning of a group. Tagged mornings are set beside the other mornings that had a check-in, from the last 90 days; time asleep comes from the last 56 nights. A side needs at least 8 mornings before a figure is shown. This shows what the mornings looked like, not why. Your tags stay on this phone and are not in anything you share. ${HRV_GLOSS}`;

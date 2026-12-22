@@ -41,6 +41,7 @@ import { SaveFailedNote } from '../components/SaveFailedNote';
 import { StartAgain } from '../components/StartAgain';
 import { TrialOff } from '../components/TrialOff';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { DOTS_GLOSS } from '../data/terms';
 
 /**
  * Trial: the best estimated one-rep maxes of the squat, bench press and deadlift as a total, beside body weight and the
@@ -132,7 +133,7 @@ export function BigThreeDotsTrialScreen({ onBack }: { onBack: () => void }) {
             <Card>
               <AppText variant="heading">Which constants should score you?</AppText>
               <AppText tone="muted">
-                Your account does not record this, and DOTS uses different constants for men and women. Your answer stays on this phone.
+                {DOTS_GLOSS} Your account does not record this, and DOTS uses different constants for men and women. Your answer stays on this phone.
               </AppText>
               <AppButton title="Men’s constants" variant="surface" onPress={() => phone.answer('male')} />
               <AppButton title="Women’s constants" variant="surface" onPress={() => phone.answer('female')} />
