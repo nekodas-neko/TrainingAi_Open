@@ -40,8 +40,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 90 days of check-in answers, supplements and scores is read by these two alone.
   'behaviour-insights': () => [...yearRows(), behaviourDaysView()],
   'self-experiments': () => [...yearRows(), behaviourDaysView()],
-  // Strength levels reads only views the rest of the app reads (records, the body overview Profile reads, profile).
-  'strength-levels': () => [],
+  'main-lifts': yearRows,
   // The year of body rows, and every saved month read of the year review.
   'your-month': () => [...yearRows(), monthReviewView],
   // Read through views the rest of the app keeps (leaderboard, feed, friends, records, achievements) or holds in
@@ -72,13 +71,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }],
   // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
   'friends-challenges': challengeViews,
-  // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
-  'rep-range-records': () => [],
-  'record-age': () => [],
-  // Same two reads as Rep-range records (the records list, each lift's history), both views the exercise sheet reads too.
-  'reps-lost': () => [],
-  // The year of body rows (weigh-ins) is shared; the records, each lift's history and the profile are the app's own.
-  'big-three-dots': yearRows,
   // The 30-day food totals are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'food-sources': () => [],
   // The 30-day nutrient sums are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
@@ -113,10 +105,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'recomp-lens': yearRows,
   // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
   'together-days': () => [],
-  // The 56-day counted days, nights and year of body rows are shared with Weekday versus weekend; the 90 days of runs with Race times.
-  // The lifting sessions are held in memory only. The view goes with the last trial that reads it.
-  // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
-  'volume-records': () => [],
   // Counts from the reads Weekday versus weekend, the Behaviour trials and Training days read: the 56 counted days and nights, the
   // year of body rows and the 90 days of check-ins (all shared, so each goes with the last trial that reads it). The lifting
   // sessions are held in memory only.
@@ -153,8 +141,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'chasing-trophy': () => [],
   // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
   'crew-totals': () => [],
-  // Reads the records list and the friends list, both the app's own; a friend's lifts are held in memory only. The targets the person typed are theirs and stay.
-  'lift-targets': () => [],
   // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.
   'warm-up-ladder': () => [],
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.

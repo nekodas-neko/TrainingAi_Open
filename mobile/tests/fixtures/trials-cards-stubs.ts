@@ -27,6 +27,9 @@ export const ProgressBar = () => null;
 export const LineChart = () => null;
 export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message));
 export const Sheet = () => null;
+export const Disclosure = ({ title }: Props) => h('button', null, title);
+export const TextField = () => null;
+export const useTrialStored = () => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: {}, change: () => {} });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
@@ -42,7 +45,10 @@ export const StartAgain = () => null;
 export const InlineRetry = ({ message }: Props) => h('p', null, message);
 export const useStrengthSex = () => ({ loaded: true, failed: false, sex: 'male', answer: () => {}, clear: () => {}, retry: () => {}, startAgain: undefined });
 export const useExperiment = () => ({ experiment: experiment.current, readFailed: false, retry: () => {}, startAgain: undefined, saveFailed: false, start: () => {}, end: () => {} });
-export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }) {
+/** The reads asked for while the gate was open: what a screen actually reads. */
+export const asked = new Set<string>();
+export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }, gate?: string) {
+  if (gate === 'on') asked.add(spec.path);
   const read = reads.get(keyOf(spec)) ?? {};
   return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {}, resources: { connection: { userId: 'user-1' } } };
 }

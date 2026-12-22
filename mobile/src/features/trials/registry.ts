@@ -74,12 +74,12 @@ export const TRIALS = [
     added: '2026-12-12',
   },
   {
-    id: 'strength-levels',
-    name: 'Strength levels',
-    sentence: 'Each main lift ranked from Beginner to Elite for your body weight, with the next step.',
-    screen: 'more-trial-strength',
+    id: 'main-lifts',
+    name: 'Main lifts',
+    sentence: 'Each main lift’s best, level, target and records at each rep count, with the big-three total.',
+    screen: 'more-trial-main-lifts',
     group: 'lifting',
-    added: '2026-12-13',
+    added: '2026-12-22',
   },
   {
     id: 'your-month',
@@ -194,22 +194,6 @@ export const TRIALS = [
     added: '2026-12-14',
   },
   {
-    id: 'rep-range-records',
-    name: 'Rep-range records',
-    sentence: 'Your heaviest weight at 1 to 12 reps on one main lift, with dates and what is recent.',
-    screen: 'more-trial-rep-records',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
-    id: 'record-age',
-    name: 'Time since each record',
-    sentence: 'Your main lifts ordered by days since their best estimated one-rep max.',
-    screen: 'more-trial-record-age',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
     id: 'sleep-debt',
     name: 'Sleep debt',
     sentence: 'Set a sleep target for a running debt over the last 7 and 14 nights, pausable for illness or travel.',
@@ -298,14 +282,6 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'volume-records',
-    name: 'Volume records',
-    sentence: 'For each main lift, your best set, best session by volume and most reps, with dates.',
-    screen: 'more-trial-volume-records',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
     id: 'data-coverage',
     name: 'Data coverage',
     sentence: 'How many of the last 30 days have the data the other Trials need, and which fall short.',
@@ -335,22 +311,6 @@ export const TRIALS = [
     sentence: 'First-half against second-half pace across your last 20 runs, with elevation gain.',
     screen: 'more-trial-run-pacing',
     group: 'running',
-    added: '2026-12-15',
-  },
-  {
-    id: 'reps-lost',
-    name: 'Reps lost across sets',
-    sentence: 'How many reps you lose from the first to the last set at your top weight, for one main lift.',
-    screen: 'more-trial-reps-lost',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
-    id: 'big-three-dots',
-    name: 'Big-three total and DOTS',
-    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS score over a year.',
-    screen: 'more-trial-big-three-dots',
-    group: 'lifting',
     added: '2026-12-15',
   },
   {
@@ -399,14 +359,6 @@ export const TRIALS = [
     sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
     screen: 'more-trial-run-mileage',
     group: 'running',
-    added: '2026-12-16',
-  },
-  {
-    id: 'lift-targets',
-    name: 'Lift targets',
-    sentence: 'Set a one-rep max target for a main lift, or match a friend’s best, and see the gap.',
-    screen: 'more-trial-lift-targets',
-    group: 'lifting',
     added: '2026-12-16',
   },
   {
@@ -830,9 +782,28 @@ export type TrialJoin = {
   into: string;
   from: readonly { id: string; name: string; screen: string }[];
 };
-export const TRIAL_JOINS: readonly TrialJoin[] = [];
+export const TRIAL_JOINS: readonly TrialJoin[] = [
+  {
+    into: 'main-lifts',
+    from: [
+      { id: 'strength-levels', name: 'Strength levels', screen: 'more-trial-strength' },
+      { id: 'rep-range-records', name: 'Rep-range records', screen: 'more-trial-rep-records' },
+      { id: 'record-age', name: 'Time since each record', screen: 'more-trial-record-age' },
+      { id: 'volume-records', name: 'Volume records', screen: 'more-trial-volume-records' },
+      { id: 'reps-lost', name: 'Reps lost across sets', screen: 'more-trial-reps-lost' },
+      { id: 'big-three-dots', name: 'Big-three total and DOTS', screen: 'more-trial-big-three-dots' },
+      { id: 'lift-targets', name: 'Lift targets', screen: 'more-trial-lift-targets' },
+    ],
+  },
+];
 
 export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
+
+/** The screen to open for a screen name: a Trial that was joined into another opens the joined one. */
+export function joinedScreen<T extends string>(screen: T): T | TrialScreen {
+  const join = TRIAL_JOINS.find((entry) => entry.from.some((old) => old.screen === screen));
+  return (join && TRIALS.find((trial) => trial.id === join.into)?.screen) || screen;
+}
 
 export function trialById(id: string): (typeof TRIALS)[number] | null {
   return TRIALS.find((trial) => trial.id === id) ?? null;
@@ -840,7 +811,7 @@ export function trialById(id: string): (typeof TRIALS)[number] | null {
 
 /** The trial whose own screen this is, or null for any other screen (the hub is not a trial). */
 export function trialByScreen(screen: string): (typeof TRIALS)[number] | null {
-  return TRIALS.find((trial) => trial.screen === screen) ?? null;
+  return TRIALS.find((trial) => trial.screen === joinedScreen(screen)) ?? null;
 }
 
 /** The one line under the hub's list. */

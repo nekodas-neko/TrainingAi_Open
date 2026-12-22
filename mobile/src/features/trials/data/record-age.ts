@@ -1,5 +1,5 @@
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
-import { daysBetweenDateStrs, formatDateDisplay, toAestDay } from '@trainingai/shared/date-utils';
+import { daysBetweenDateStrs, toAestDay } from '@trainingai/shared/date-utils';
 import {
   STRENGTH_STANDARDS,
   strengthLiftForName,
@@ -58,9 +58,4 @@ export function ageRows(bests: readonly LiftBest[], today: string): AgeRow[] {
 export function agoText(days: number): string {
   if (days <= 0) return 'today';
   return days === 1 ? '1 day ago' : `${days} days ago`;
-}
-
-/** One lift read whole for TalkBack: "Squat: best 100 kg on 3 Nov, 40 days ago". */
-export function ageLabel(row: AgeRow, bestText: string): string {
-  return `${row.label}: best ${bestText} on ${formatDateDisplay(row.day, 'short')}, ${agoText(row.days)}`;
 }

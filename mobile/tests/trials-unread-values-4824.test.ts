@@ -89,7 +89,7 @@ test('a typed target survives a failed read: a later change never writes the emp
 
 test('the hub: a failed read of the switches stops a switch from writing over the stored set', async (t) => {
   const scoped = await setup(t);
-  await updateTrial(scoped, 'lift-targets', { on: true });
+  await updateTrial(scoped, 'main-lifts', { on: true });
   await updateTrial(scoped, 'movement-balance', { on: true, note: 'kept' });
   const control = { down: true, sets: 0 };
   const broken = unreadable(scoped, control);
@@ -101,12 +101,12 @@ test('the hub: a failed read of the switches stops a switch from writing over th
   assert.equal(control.sets, 0);
   control.down = false;
   const state = await readTrialState(scoped);
-  assert.equal(state['lift-targets'].on, true);
+  assert.equal(state['main-lifts'].on, true);
   assert.equal(state['movement-balance'].note, 'kept');
   assert.equal(state['streak-watch'].on, false);
   const after = await updateTrialOrRestore(broken, 'streak-watch', { on: true });
   assert.equal(after.ok, true);
-  assert.equal(after.state['lift-targets'].on, true);
+  assert.equal(after.state['main-lifts'].on, true);
 });
 
 const src = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
@@ -124,7 +124,7 @@ test('every stored-value hook reads through loadStored and refuses a change unti
 });
 
 test('each screen with typed values shows the failed card with Retry when its read failed', () => {
-  for (const screen of ['LiftTargets', 'Checklist', 'WeeklyTargets', 'WarmUpLadder', 'PacePlanner', 'DayNotes']) {
+  for (const screen of ['MainLifts', 'Checklist', 'WeeklyTargets', 'WarmUpLadder', 'PacePlanner', 'DayNotes']) {
     const text = src(`screens/${screen}TrialScreen.tsx`);
     assert.match(text, /stored\.failed \? \(\s*<StoredFailedCard onRetry=\{stored\.retry\} onStartAgain=\{stored\.startAgain\} \/>/, screen);
   }

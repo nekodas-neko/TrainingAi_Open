@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TRIALS } from '../src/features/trials/registry.ts';
 import { DOTS_GLOSS, E1RM_GLOSS, HRV_GLOSS } from '../src/features/trials/data/terms.ts';
-import { BIG_THREE_BASIS } from '../src/features/trials/data/big-three.ts';
 import { CREW_NOTE } from '../src/features/trials/data/crew-totals.ts';
-import { TARGETS_NOTE } from '../src/features/trials/data/lift-targets.ts';
 import { TAGGED_NOTE } from '../src/features/trials/data/tagged-mornings.ts';
 import { TONIGHT_NOTE } from '../src/features/trials/data/tonight-lifts.ts';
 
@@ -22,11 +20,8 @@ const src = (path: string) => readFileSync(new URL(`../src/features/trials/${pat
 const SHOWN: Record<string, { files?: string[]; note?: [string, string] }> = {
   'behaviour-insights': { files: ['screens/BehaviourInsightsTrialScreen.tsx'] },
   'lift-compare': { files: ['screens/LiftCompareTrialScreen.tsx', 'components/FriendCompareSections.tsx'] },
-  'record-age': { files: ['screens/RecordAgeTrialScreen.tsx'] },
   'deload-lookback': { files: ['screens/DeloadLookbackTrialScreen.tsx'] },
   'last-meal': { files: ['screens/LastMealTrialScreen.tsx'] },
-  'big-three-dots': { note: [BIG_THREE_BASIS, 'BIG_THREE_BASIS'] },
-  'lift-targets': { note: [TARGETS_NOTE, 'TARGETS_NOTE'] },
   'late-sessions': { files: ['screens/LateSessionsTrialScreen.tsx'] },
   'before-records': { files: ['screens/BeforeRecordsTrialScreen.tsx'] },
   'friends-tonight-lifts': { note: [TONIGHT_NOTE, 'TONIGHT_NOTE'] },

@@ -1,6 +1,7 @@
 import type { CoachScope } from '../../features/coach/data/models';
 import type { HealthDetail } from '../../features/health/screens/HealthDetailScreen';
 import type { DetailScreen, MoreDetail, Tab } from './tabs';
+import { joinedScreen } from '../../features/trials/registry.ts';
 
 /**
  * The app's back stack (#3754): a tab, and the screens opened over it, oldest first. Opening a
@@ -63,7 +64,9 @@ function sameRoute(entry: Entry, route: Route) {
  * twice, so a loop of screens cannot grow the stack. Past MAX_DEPTH the oldest entry is dropped:
  * Back still walks the newest screens and then lands on the tab.
  */
-export function push(nav: Navigation, route: Route): Navigation {
+export function push(nav: Navigation, asked: Route): Navigation {
+  // A Trial that was joined into another opens the joined screen.
+  const route = { ...asked, screen: joinedScreen(asked.screen) } as Route;
   const at = nav.stack.findIndex((entry) => sameRoute(entry, route));
   if (at >= 0) {
     return at === nav.stack.length - 1 ? nav : { ...nav, stack: nav.stack.slice(0, at + 1) };
