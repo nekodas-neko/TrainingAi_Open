@@ -37,19 +37,11 @@ export const useTheme = () => ({ theme: { spacing: { xs: 4, md: 12, lg: 16 }, si
 export const useTrialGateQuiet = () => (control.challengesOn ? 'on' : 'off');
 export const StartChallengeSheet = none, ManageFriendsSheet = none, VialResponses = none;
 export const useWorkoutDraft = () => ({ resources: {}, value: { value: '' }, setValue: () => {}, ready: true, error: null });
-export function useWorkoutAction() {
-  return {
-    busy: false,
-    error: control.fail ? 'No answer' : null,
-    message: null,
-    run: async (action: () => Promise<unknown>) => {
-      await action();
-      return !control.fail;
-    },
-  };
-}
+// The real hook, so an error kept from one action to the next is seen here too.
+export { useWorkoutAction } from '../../src/features/workouts/data/useWorkoutAction.ts';
 export class SocialActions {
   async change(kind: string, value: string) {
+    if (control.fail) throw new Error('No answer');
     control.changes.push(`${kind} ${value}`);
     return null;
   }

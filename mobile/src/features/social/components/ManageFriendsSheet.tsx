@@ -213,7 +213,11 @@ export function ManageFriendsSheet({
                 icon="delete"
                 label={`Remove ${friendName(row)}`}
                 disabled={action.busy}
-                onPress={() => setRemoving(row)}
+                onPress={() => {
+                  // The confirm shows this sheet's last error, which may be about someone else.
+                  action.clear();
+                  setRemoving(row);
+                }}
               />
             </Stack>
           </Card>

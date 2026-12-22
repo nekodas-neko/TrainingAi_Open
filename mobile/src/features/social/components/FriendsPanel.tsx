@@ -57,8 +57,12 @@ export function FriendsPanel({
     leaderboard = useWorkoutResource(leaderboardSpec, view === 'leaderboard');
   const rows = friends.data?.friendships ?? [],
     pending = pendingRequests(rows).incoming.length;
-  // Only a friends list that has been read can say there are none.
-  const noFriends = !!friends.data && !rows.some((row) => row.status === 'accepted');
+  // Only a friends list that has been read can say whether there are any.
+  const emptyFeedText = !friends.data
+    ? 'Nothing to show yet.'
+    : rows.some((row) => row.status === 'accepted')
+      ? 'Nothing from your friends yet.'
+      : 'Add friends to see their progress here.';
   const status = view === 'feed' ? feed : leaderboard;
   const entries = [...(leaderboard.data?.entries ?? [])].sort(
     (a, b) => rankValue(b, period, metric) - rankValue(a, period, metric),
@@ -236,7 +240,7 @@ export function FriendsPanel({
               ) : (
                 <StateCard
                   title="No friend activity yet"
-                  message={noFriends ? 'Add friends to see their progress here.' : 'Nothing from your friends yet.'}
+                  message={emptyFeedText}
                 />
               )
             ) : entries.length ? (

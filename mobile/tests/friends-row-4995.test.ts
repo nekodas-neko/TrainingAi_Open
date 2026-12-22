@@ -32,8 +32,9 @@ const friend = {
   updatedAt: 'x',
   otherUser: { id: 'user-1', displayName: 'Sam Test', name: null, avatar: null, friendCode: null, equippedTitle: null },
 };
-const render = () =>
-  dom.act(async () => dom.root.render(dom.h(ManageFriendsSheet, { visible: true, onClose: () => {}, rows: [friend], openProfile: () => {} })));
+const second = { ...friend, id: 'fs-2', addresseeId: 'user-2', otherUser: { ...friend.otherUser, id: 'user-2', displayName: 'Alex Test' } };
+const render = (rows = [friend]) =>
+  dom.act(async () => dom.root.render(dom.h(ManageFriendsSheet, { visible: true, onClose: () => {}, rows, openProfile: () => {} })));
 
 beforeEach(async () => {
   await dom.act(async () => dom.root.render(null));
@@ -73,4 +74,16 @@ test('a removal that fails leaves the confirm open and says why', async () => {
   await press('Remove');
   assert.equal(asking(), true);
   assert.equal(doc().querySelector('[role="alert"]')?.textContent, 'Manage Friends: No answer');
+});
+
+test('a failed removal is not shown when the next friend is asked about', async () => {
+  control.fail = true;
+  await render([friend, second]);
+  await press('Remove Sam Test');
+  await press('Remove');
+  assert.equal(doc().querySelectorAll('[role="alert"]').length, 1);
+  await press('Keep it');
+  await press('Remove Alex Test');
+  assert.equal(doc().querySelector('[data-confirm="Remove Alex Test?"]') !== null, true);
+  assert.equal(doc().querySelectorAll('[role="alert"]').length, 0);
 });

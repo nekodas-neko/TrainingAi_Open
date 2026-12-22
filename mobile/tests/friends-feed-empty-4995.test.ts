@@ -56,3 +56,11 @@ test('with no accepted friend, it still asks for friends', async () => {
   await render();
   assert.match(text(), /Add friends to see their progress here\./);
 });
+
+test('when the friends list could not be read, it says neither', async () => {
+  setUp([]);
+  delete control.reads['/api/friends'];
+  await render();
+  assert.match(text(), /Nothing to show yet\./);
+  assert.equal(/Add friends|your friends/.test(text()), false);
+});
