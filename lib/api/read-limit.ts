@@ -10,6 +10,22 @@ import { rateLimit, rateLimitRetryAfterSeconds, refundRateLimit } from '@/lib/ra
  */
 export const READ_LIMIT_PER_MINUTE = 6000
 
+/**
+ * GET routes that answer whether or not the caller is signed in. A token that is still signed but no
+ * longer stands (signed out, cut off) would get answers there and use up its account's reads, so
+ * they are not counted; the ones a stranger could load hard hold their own limit per address.
+ */
+const OPEN_ROUTES = new Set([
+  '/api/version',
+  '/api/status',
+  '/api/oura/webhook',
+  '/api/oura/connect',
+  '/api/oura/callback',
+])
+
+/** Checks its month before the sign-in (RV-177), so a 400 there says nothing about who asked. */
+const ANSWERS_400_BEFORE_SIGN_IN = '/api/calendar-data'
+
 const WINDOW_MS = 60_000
 const MEMORY_ONLY = { memoryOnly: true }
 
@@ -27,12 +43,14 @@ async function accountOf(req: Request): Promise<string | null> {
 }
 
 /**
- * Runs a GET handler under the account's read limit. A request with no sign-in (a public route, or
- * one about to answer 401) and a write pass straight through. HEAD counts: Next answers it by
+ * Runs a GET handler under the account's read limit. A request with no sign-in, one to an open
+ * route, and a write pass straight through. HEAD counts: Next answers it by
  * running the GET handler.
  */
 export async function withReadLimit<R extends Response>(req: unknown, run: () => Promise<R>): Promise<R> {
   if (!(req instanceof Request) || (req.method !== 'GET' && req.method !== 'HEAD')) return run()
+  const { pathname } = new URL(req.url)
+  if (OPEN_ROUTES.has(pathname)) return run()
   const userId = await accountOf(req)
   if (!userId) return run()
 
@@ -46,6 +64,8 @@ export async function withReadLimit<R extends Response>(req: unknown, run: () =>
   }
   const res = await run()
   // A token the handler refused (signed out, or cut off) does not spend the account's reads.
-  if (res.status === 401) refundRateLimit(key, WINDOW_MS, MEMORY_ONLY)
+  if (res.status === 401 || (res.status === 400 && pathname === ANSWERS_400_BEFORE_SIGN_IN)) {
+    refundRateLimit(key, WINDOW_MS, MEMORY_ONLY)
+  }
   return res
 }

@@ -73,6 +73,25 @@ describe('the per-account read limit (#4991)', () => {
     expect(handler).toHaveBeenCalledTimes(READ_LIMIT_PER_MINUTE + 20)
   })
 
+  const at = (path: string) => new Request(`http://localhost${path}`, { headers: bearer('made-up-a').headers })
+
+  it.each(['/api/version', '/api/status', '/api/oura/webhook', '/api/oura/connect', '/api/oura/callback'])(
+    'does not count or refuse %s, which answers without a sign-in', async path => {
+      await read(READ_LIMIT_PER_MINUTE - 1, () => bearer('made-up-a'))
+      await read(5, () => at(path))
+      expect((await GET(bearer('made-up-a'))).status).toBe(200)
+      expect((await GET(at(path))).status).toBe(200)
+    })
+
+  it('does not spend the account\'s reads on the month refusal that comes before the sign-in check', async () => {
+    status = 400
+    await read(20, () => at('/api/calendar-data?year=abc'))
+    status = 200
+    handler.mockClear()
+    await read(READ_LIMIT_PER_MINUTE, () => bearer('made-up-a'))
+    expect(handler).toHaveBeenCalledTimes(READ_LIMIT_PER_MINUTE)
+  })
+
   it('leaves writes and requests with no sign-in alone, and writes nothing to the shared store', async () => {
     await read(READ_LIMIT_PER_MINUTE, () => bearer('made-up-a'))
     const post = new Request('http://localhost/api/x', { method: 'POST', headers: bearer('made-up-a').headers })
