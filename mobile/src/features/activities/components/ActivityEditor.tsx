@@ -55,6 +55,7 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
             value={draft.value[key]}
             error={distanceError}
             onChange={onChange}
+            maxLength={20}
           />
         ) : (
           <TextField

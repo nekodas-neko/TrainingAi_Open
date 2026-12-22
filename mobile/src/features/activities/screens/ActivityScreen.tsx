@@ -85,6 +85,8 @@ function ManualActivityScreen({
     () => (route?.routePolyline ? decodeRoute(route.routePolyline) : []),
     [route?.routePolyline],
   );
+  // A recorded route gives the distance itself; without one, these draw a box to type it in.
+  const distanceTyped = !route && !!session && (session.type.isDistanceBased || session.type.id === 'treadmill');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null),
     [distanceError, setDistanceError] = useState<string | null>(null),
@@ -167,13 +169,11 @@ function ManualActivityScreen({
         session?.endMs != null ? savedDurationMin(elapsedMs(session, session.endMs)) : 0,
         'Could not save this activity.',
       );
-      // The distance field is only drawn without a recorded route; elsewhere the header says it.
-      const fieldShown = !route && !!session && (session.type.isDistanceBased || session.type.id === 'treadmill');
       // A recorded route has no box to correct, so there is no limit to offer.
       const unfielded = refusal.distance ? 'The recorded distance looks wrong for this time.' : null;
-      if (fieldShown) setDistanceError(refusal.distance);
+      if (distanceTyped) setDistanceError(refusal.distance);
       // This screen has no duration field, so the header says that one.
-      setError(refusal.other ?? refusal.duration ?? (fieldShown ? null : unfielded));
+      setError(refusal.other ?? refusal.duration ?? (distanceTyped ? null : unfielded));
     } finally {
       setBusy(false);
     }
@@ -355,7 +355,7 @@ function ManualActivityScreen({
               ))}
             </Card>
           )}
-          {!route && (session.type.isDistanceBased || session.type.id === 'treadmill') && (
+          {distanceTyped && (
             <ActivityDistanceField
               label={session.type.id === 'treadmill' ? 'Treadmill says a different distance?' : 'Distance covered (km)'}
               value={session.distance}

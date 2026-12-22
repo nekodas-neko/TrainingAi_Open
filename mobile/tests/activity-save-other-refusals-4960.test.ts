@@ -68,3 +68,28 @@ for (const edited of ['Distance (km)', 'Duration (min)']) {
     assert.equal(errorUnder('Distance (km)'), '');
   });
 }
+
+test('the Distance field takes no more than 20 characters', async () => {
+  await openEditor(log);
+  assert.equal(input('Distance (km)').getAttribute('maxlength'), '20');
+});
+
+test('a time with a decimal is shown as it is, beside the limit worked from it', async () => {
+  await openEditor({ ...log, durationMin: 20.4 });
+  await type('Distance (km)', '900');
+  await save();
+  assert.equal(
+    errorUnder('Distance (km)'),
+    'That distance does not fit the recorded time of 20.4 min. The longest distance that fits is 40.8 km.',
+  );
+});
+
+for (const duration of ['0', '']) {
+  test(`with a duration of "${duration}" no limit is offered`, async () => {
+    await openEditor(log);
+    await type('Duration (min)', duration);
+    await type('Distance (km)', '5000');
+    await save();
+    assert.equal(errorUnder('Distance (km)'), 'There is no recorded time to check the distance against.');
+  });
+}

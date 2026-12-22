@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formatDistanceKm, formatMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm } from '@trainingai/shared/format/units';
 import {
   MAX_ACTIVITY_DISTANCE_KM,
   MAX_ACTIVITY_DURATION_MIN,
@@ -29,6 +29,15 @@ export function shownLimitKm(durationMin: number): number {
   const limit = Math.min(maxPlausibleDistanceKm(durationMin), MAX_ACTIVITY_DISTANCE_KM);
   const tenths = Math.floor(limit * 10);
   return (tenths / 10 > limit ? tenths - 1 : tenths) / 10;
+}
+
+function tooFarSentence(durationMin: number): string {
+  if (!(durationMin > 0)) return 'There is no recorded time to check the distance against.';
+  const limit = shownLimitKm(durationMin);
+  if (limit === 0) return 'The recorded time is too short to fit a distance.';
+  // The time keeps its decimals, so it agrees with the limit: 20.4 min goes with 40.8 km, not 20.
+  const minutes = Math.round(durationMin * 100) / 100;
+  return `That distance does not fit the recorded time of ${minutes} min. The longest distance that fits is ${formatDistanceKm(limit)}.`;
 }
 
 function durationSentence(code: string): string {
@@ -64,10 +73,7 @@ export function saveRefusal(cause: unknown, durationMin: number, fallback: strin
   let distance: string | null = null;
   // `custom` is the speed rule, which needs both figures; `too_big` is the single-field ceiling.
   if (onDistance?.code === 'custom' || onDistance?.code === 'too_big') {
-    const limitKm = formatDistanceKm(durationMin > 0 ? shownLimitKm(durationMin) : MAX_ACTIVITY_DISTANCE_KM);
-    distance = durationMin > 0
-      ? `That distance does not fit the recorded time of ${formatMinutes(durationMin)}. The longest distance that fits is ${limitKm}.`
-      : `That distance is too long. The longest distance that can be saved is ${limitKm}.`;
+    distance = tooFarSentence(durationMin);
   } else if (onDistance) {
     distance = onDistance.code === 'invalid_type'
       ? 'Enter the distance as a number of km, like 5.2.'

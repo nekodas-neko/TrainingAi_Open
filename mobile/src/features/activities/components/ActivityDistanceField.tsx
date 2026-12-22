@@ -10,12 +10,14 @@ export function ActivityDistanceField({
   error,
   onChange,
   placeholder,
+  maxLength,
 }: {
   label: string;
   value: string;
   error?: string | null;
   onChange: (value: string) => void;
   placeholder?: string;
+  maxLength?: number;
 }) {
   return (
     <TextField
@@ -24,6 +26,7 @@ export function ActivityDistanceField({
       onChangeText={onChange}
       keyboardType="decimal-pad"
       placeholder={placeholder}
+      maxLength={maxLength}
       error={error ?? undefined}
     />
   );
