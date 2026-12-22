@@ -4,7 +4,7 @@ import { activityCards, doneScreenInputs } from '../data/activity-cards';
 import { runningPlanSpec } from '../data/models';
 import { ActivityHeader, HeartRateCard, StepRateCard, StepsCard } from '../components/ActivityCompleteCards';
 import { readDeviceStepsBetween } from '../../../integrations/device-health/readSteps';
-import { treadmillSteps } from '../data/guidance';
+import { savableStepEstimate, treadmillSteps } from '../data/guidance';
 import { GuidedActivityScreen } from './GuidedActivityScreen';
 import { useEffect, useMemo, useState } from 'react';
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
@@ -146,7 +146,8 @@ function ManualActivityScreen({
             timezone,
             summary,
             session: { startMs: session.startMs, endMs: session.endMs, activeSec: elapsedMs(session, session.endMs) / 1000 },
-            savedSteps: steps,
+            // The estimate as the save will carry it: one that fails the steps rule is left out (#4970).
+            savedSteps: savableStepEstimate(steps, savedDurationMin(elapsedMs(session, session.endMs))) ?? null,
             route: route ? { distanceKm: route.distanceKm, avgPaceSecPerKm: route.avgPaceSecPerKm } : null,
             stepTargetPerDay,
           })

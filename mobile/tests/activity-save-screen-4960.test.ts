@@ -84,3 +84,14 @@ test('a recorded route has no box, so the refusal is in the header and offers no
   await save();
   assert.equal(headerText(), 'The recorded distance looks wrong for this time.');
 });
+
+// #4970: the done screen leads with the steps the save will carry, so an estimate the save leaves
+// out is not shown either.
+test('treadmill: a step estimate the save leaves out is not shown', async () => {
+  screen.heightCm = 175;
+  await finished('treadmill');
+  await type(TREADMILL, '3');
+  assert.equal(screen.stepsShown?.source, 'est. from distance', 'an estimate inside the steps rule is shown');
+  await type(TREADMILL, '3.5');
+  assert.notEqual(screen.stepsShown?.source, 'est. from distance');
+});

@@ -22,7 +22,9 @@ export const screen: {
   /** Fixes of a recorded route; empty for a session without one. */
   route: { lat: number; lng: number; t: number }[];
   heightCm: number;
-} = { store: null, route: [], heightCm: 175 };
+  /** The steps the done screen last led with (StepsCard's `cards.steps`), for #4970. */
+  stepsShown: { value: string; source: string } | null | undefined;
+} = { store: null, route: [], heightCm: 175, stepsShown: undefined };
 export function useActivities() {
   const state = useSyncExternalStore(screen.store!.subscribe, screen.store!.getSnapshot);
   return { ...state, route: screen.route, store: screen.store, error: null };
@@ -36,7 +38,10 @@ export const runningPlanSpec = () => ({});
 export const ActivityHeader = () => null;
 export const HeartRateCard = () => null;
 export const StepRateCard = () => null;
-export const StepsCard = () => null;
+export const StepsCard = ({ cards }: { cards: { steps: { value: string; source: string } | null } }) => {
+  screen.stepsShown = cards.steps;
+  return null;
+};
 export const readDeviceStepsBetween = async () => null;
 export const GuidedActivityScreen = () => null;
 export const ElapsedClock = () => null;
