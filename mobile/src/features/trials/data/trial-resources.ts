@@ -49,8 +49,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
-  // Reads only the records and exercise library the app reads too; the plate sets and the typed weights are not saved.
-  'plate-loader': () => [],
+  'plates-and-warm-up': () => [],
   // The sleep nights are read by Your month and Health as well.
   'sleep-regularity': () => [],
   // The trial now reads the nutrition store the phone holds; these are the saved copies an earlier version made, cleared when it is switched off.
@@ -141,8 +140,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'chasing-trophy': () => [],
   // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
   'crew-totals': () => [],
-  // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.
-  'warm-up-ladder': () => [],
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
   'cheer-queue': () => [{ path: reactionsSpec.path }],
   // Reads the friends leaderboard, the app's own view; the totals it last saw are kept on the phone and stay when it is off (#4788).

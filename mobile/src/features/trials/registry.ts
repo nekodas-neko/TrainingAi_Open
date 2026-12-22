@@ -130,12 +130,12 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'plate-loader',
-    name: 'Plate loader',
-    sentence: 'Plates per side for a target weight, and a percent-of-one-rep-max table, in kg or lb.',
-    screen: 'more-trial-plates',
+    id: 'plates-and-warm-up',
+    name: 'Plates and warm-up',
+    sentence: 'Plates per side, warm-up sets and a percent-of-one-rep-max table for a working weight, in kg or lb.',
+    screen: 'more-trial-plates-and-warm-up',
     group: 'lifting',
-    added: '2026-12-13',
+    added: '2026-12-22',
   },
   {
     id: 'sleep-regularity',
@@ -359,14 +359,6 @@ export const TRIALS = [
     sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
     screen: 'more-trial-run-mileage',
     group: 'running',
-    added: '2026-12-16',
-  },
-  {
-    id: 'warm-up-ladder',
-    name: 'Warm-up ladder',
-    sentence: 'Warm-up sets for a working weight, rounded to your bar and plates, in a ladder you can change.',
-    screen: 'more-trial-warm-up-ladder',
-    group: 'lifting',
     added: '2026-12-16',
   },
   {
@@ -793,6 +785,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'reps-lost', name: 'Reps lost across sets', screen: 'more-trial-reps-lost' },
       { id: 'big-three-dots', name: 'Big-three total and DOTS', screen: 'more-trial-big-three-dots' },
       { id: 'lift-targets', name: 'Lift targets', screen: 'more-trial-lift-targets' },
+    ],
+  },
+  {
+    into: 'plates-and-warm-up',
+    from: [
+      { id: 'plate-loader', name: 'Plate loader', screen: 'more-trial-plates' },
+      { id: 'warm-up-ladder', name: 'Warm-up ladder', screen: 'more-trial-warm-up-ladder' },
     ],
   },
 ];

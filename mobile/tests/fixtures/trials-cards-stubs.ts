@@ -29,7 +29,7 @@ export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui'
 export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
 export const TextField = () => null;
-export const useTrialStored = () => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: {}, change: () => {} });
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: empty ? empty() : {}, change: () => {} });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });

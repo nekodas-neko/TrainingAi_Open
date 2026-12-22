@@ -65,7 +65,7 @@ test('Sleep debt, Streak watch and the quiet subtitles say one thing each', () =
   assert.doesNotMatch(trialById('streak-watch')!.sentence, /best streak/);
   assert.doesNotMatch(trialById('friends-week')!.sentence, /longest streaks/);
   assert.match(screenFile('SleepDebtTrialScreen.tsx'), /Pause counting \(illness or travel\)/);
-  for (const file of ['PlateLoaderTrialScreen.tsx', 'WarmUpLadderTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
+  for (const file of ['PlatesAndWarmUpTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
   assert.match(screenFile('YourMonthTrialScreen.tsx'), /subtitle="Trial · this month and last"/);
   assert.match(screenFile('ChecklistTrialScreen.tsx'), /subtitle="Trial · today"/);
   assert.match(screenFile('WeeklyRealityCheckTrialScreen.tsx'), /last 2 weeks/);

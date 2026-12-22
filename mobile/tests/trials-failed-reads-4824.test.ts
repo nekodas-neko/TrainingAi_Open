@@ -12,7 +12,7 @@ test('plate loader and warm-up ladder: a failed records read is told, not only t
   assert.equal(estimatesUnreadable({ error: 'x', data: null }, { error: null, data: {} }), true, 'records failed');
   assert.equal(estimatesUnreadable({ error: null, data: {} }, { error: 'x', data: null }), true, 'library failed');
   assert.equal(estimatesUnreadable({ error: 'x', data: {} }, { error: null, data: {} }), false, 'a held copy still shows');
-  for (const screen of ['PlateLoader', 'WarmUpLadder']) {
+  for (const screen of ['PlatesAndWarmUp']) {
     const text = src(`screens/${screen}TrialScreen.tsx`);
     assert.match(text, /estimatesUnreadable\(records, library\)/, screen);
     assert.match(text, /<InlineRetry message=\{ESTIMATES_UNREADABLE_NOTE\} onRetry=\{refresh\}/, screen);

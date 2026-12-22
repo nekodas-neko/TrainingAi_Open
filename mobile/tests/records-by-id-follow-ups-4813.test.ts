@@ -4,8 +4,8 @@ import test from 'node:test';
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('the Plate loader and Warm-up ladder key their record rows by exercise id, falling back to the name (#4813)', () => {
-  for (const file of ['PlateLoaderTrialScreen', 'WarmUpLadderTrialScreen']) {
+test('Plates and warm-up keys its record rows by exercise id, falling back to the name (#4813)', () => {
+  for (const file of ['PlatesAndWarmUpTrialScreen']) {
     const text = source(`../src/features/trials/screens/${file}.tsx`);
     assert.match(text, /key=\{lift\.exerciseId \?\? lift\.exerciseName\}/, file);
     assert.doesNotMatch(text, /key=\{lift\.exerciseName\}/, file);

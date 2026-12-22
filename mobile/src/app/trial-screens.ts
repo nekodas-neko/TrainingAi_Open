@@ -30,8 +30,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/SelfExperimentTrialScreen') as typeof import('../features/trials/screens/SelfExperimentTrialScreen')).SelfExperimentTrialScreen,
   'more-trial-main-lifts': () =>
     (require('../features/trials/screens/MainLiftsTrialScreen') as typeof import('../features/trials/screens/MainLiftsTrialScreen')).MainLiftsTrialScreen,
-  'more-trial-plates': () =>
-    (require('../features/trials/screens/PlateLoaderTrialScreen') as typeof import('../features/trials/screens/PlateLoaderTrialScreen')).PlateLoaderTrialScreen,
+  'more-trial-plates-and-warm-up': () =>
+    (require('../features/trials/screens/PlatesAndWarmUpTrialScreen') as typeof import('../features/trials/screens/PlatesAndWarmUpTrialScreen')).PlatesAndWarmUpTrialScreen,
   'more-trial-sleep-debt': () =>
     (require('../features/trials/screens/SleepDebtTrialScreen') as typeof import('../features/trials/screens/SleepDebtTrialScreen')).SleepDebtTrialScreen,
   'more-trial-weekday-weekend': () =>
@@ -82,8 +82,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/MealSlotsTrialScreen') as typeof import('../features/trials/screens/MealSlotsTrialScreen')).MealSlotsTrialScreen,
   'more-trial-route-repeats': () =>
     (require('../features/trials/screens/RouteRepeatsTrialScreen') as typeof import('../features/trials/screens/RouteRepeatsTrialScreen')).RouteRepeatsTrialScreen,
-  'more-trial-warm-up-ladder': () =>
-    (require('../features/trials/screens/WarmUpLadderTrialScreen') as typeof import('../features/trials/screens/WarmUpLadderTrialScreen')).WarmUpLadderTrialScreen,
   'more-trial-cheer-queue': () =>
     (require('../features/trials/screens/CheerQueueTrialScreen') as typeof import('../features/trials/screens/CheerQueueTrialScreen')).CheerQueueTrialScreen,
   'more-trial-friends-milestones': () =>
