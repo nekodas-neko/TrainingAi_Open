@@ -240,9 +240,9 @@ test('Home’s readiness question passes the live score the chips show', async (
     new URL('../src/features/home/data/useReadinessQuestion.ts', import.meta.url),
     'utf8',
   );
-  assert.match(card, /useWorkoutResource\(readinessSpec\(health\.today\)\)/);
+  assert.match(card, /useWorkoutResource\(readinessSpec\(today\)\)/);
   // #4252: the chips' own rule, so an older night's score is not today's live score.
-  assert.match(card, /currentReadinessScore\(readiness\.data, health\.today\),\s*\);/);
+  assert.match(card, /currentReadinessScore\(readiness\.data, today\),\s*\);/);
 });
 
 // #3953: the question has its own card, whatever Home cards are switched on.
@@ -300,5 +300,5 @@ test('a dismissal writes a local marker and nothing to the server; an answer use
   const dismiss = hook.slice(hook.indexOf('async function dismiss'));
   assert.match(dismiss, /home\.store\.mark\(readinessQuestionDismissKey/);
   assert.doesNotMatch(dismiss, /respondToReadiness|saveCheckin/);
-  assert.match(hook, /respondToReadiness\(health\.today, 'rated'\)/);
+  assert.match(hook, /respondToReadiness\(today, 'rated'\)/);
 });
