@@ -181,7 +181,7 @@ describe('computeReadinessComposite', () => {
       previousNightScore: 100, activityBalanceScore: 100,
       recoveryIndexHours: 6,
       nHistory: FULL_HISTORY,
-    }).score
+    }).score!
     expect(at(3)).toBeGreaterThan(at(1.5))
     expect(at(3)).toBeLessThan(100)
   })
@@ -313,7 +313,7 @@ describe('the temperature contributor scores 100 at baseline (#2359)', () => {
       nHistory: FULL_HISTORY,
     }).score
     // 0.10 / 0.90 of the 10 points the contributor gained, rounded: one point, not zero and not ten.
-    expect(withTemp(0) - withTemp(0.3)).toBeGreaterThanOrEqual(2)
-    expect(withTemp(0) - withTemp(0.3)).toBeLessThanOrEqual(3)
+    expect(withTemp(0)! - withTemp(0.3)!).toBeGreaterThanOrEqual(2)
+    expect(withTemp(0)! - withTemp(0.3)!).toBeLessThanOrEqual(3)
   })
 })
