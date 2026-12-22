@@ -20,7 +20,8 @@ function fakeDb(rows: unknown[]) {
 
 describe('listFoodLogsSummary rounds per log, like the day card (#4951)', () => {
   it('matches the sum of computeLogMacros for the day', async () => {
-    const rows = qtys.map(qty => ({ date: '2026-03-02', qty, item }))
+    const macros = { calories: item.calories, proteinG: item.proteinG, carbsG: item.carbsG, fatG: item.fatG }
+    const rows = qtys.map(qty => ({ date: '2026-03-02', qty, ...macros }))
     const card = qtys.map(q => computeLogMacros(rowToFoodItem(item as never), q))
     const cardTotal = {
       calories: card.reduce((a, m) => a + m.calories, 0),
@@ -36,8 +37,8 @@ describe('listFoodLogsSummary rounds per log, like the day card (#4951)', () => 
 
   it('keeps days separate and in date order', async () => {
     const rows = [
-      { date: '2026-03-03', qty: 1, item },
-      { date: '2026-03-02', qty: 2, item },
+      { date: '2026-03-03', qty: 1, calories: item.calories, proteinG: item.proteinG, carbsG: item.carbsG, fatG: item.fatG },
+      { date: '2026-03-02', qty: 2, calories: item.calories, proteinG: item.proteinG, carbsG: item.carbsG, fatG: item.fatG },
     ]
     const out = await listFoodLogsSummary(fakeDb(rows), 'u1', '2026-03-02', '2026-03-03')
     expect(out.map(d => [d.date, d.calories])).toEqual([['2026-03-02', 202], ['2026-03-03', 101]])

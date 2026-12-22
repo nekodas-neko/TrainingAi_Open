@@ -57,7 +57,11 @@ export function rowToFoodLog(r: typeof s.foodLogs.$inferSelect): FoodLog {
 }
 
 export function computeLogMacros(
-  item: FoodItem, qty: number,
+  // Only the nutrient fields are read, so a caller can pass a narrow row (#4951: the weekly summary
+  // selects just these columns, never the food's photo).
+  item: Pick<FoodItem, 'calories' | 'proteinG' | 'carbsG' | 'fatG'> &
+    Partial<Pick<FoodItem, 'fiberG' | 'sugarG' | 'sodiumMg' | 'satFatG'>>,
+  qty: number,
 ): Pick<FoodLogWithItem, 'calories' | 'proteinG' | 'carbsG' | 'fatG' | 'fiberG' | 'sugarG' | 'sodiumMg' | 'satFatG'> {
   const r = (n: number) => Math.round(n * 10) / 10
   return {
@@ -1112,17 +1116,21 @@ export async function listFoodLogsSummary(db: Db, userId: string, from: string, 
   // in SQL and rounding once drifted from the card by up to 0.5 kcal per fractional log.
   const rows = await db
     .select({
-      date: s.foodLogs.date,
-      qty:  s.foodLogs.quantityMultiplier,
-      item: s.foodItems,
+      date:     s.foodLogs.date,
+      qty:      s.foodLogs.quantityMultiplier,
+      // Only the four macros: the whole row would carry each food's photo once per log.
+      calories: s.foodItems.calories,
+      proteinG: s.foodItems.proteinG,
+      carbsG:   s.foodItems.carbsG,
+      fatG:     s.foodItems.fatG,
     })
     .from(s.foodLogs)
     .innerJoin(s.foodItems, eq(s.foodLogs.foodItemId, s.foodItems.id))
     .where(and(eq(s.foodLogs.userId, userId), gte(s.foodLogs.date, from), lte(s.foodLogs.date, to), isNull(s.foodLogs.deletedAt)))
     .orderBy(asc(s.foodLogs.date))
   const byDate = new Map<string, { calories: number; proteinG: number; carbsG: number; fatG: number }>()
-  for (const { date, qty, item } of rows) {
-    const m = computeLogMacros(rowToFoodItem(item), qty)
+  for (const { date, qty, calories, proteinG, carbsG, fatG } of rows) {
+    const m = computeLogMacros({ calories, proteinG, carbsG, fatG }, qty)
     const day = byDate.get(date) ?? { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }
     day.calories += m.calories
     day.proteinG += m.proteinG
