@@ -33,7 +33,8 @@ function bareRows(code: string): number[] {
 }
 
 const root = join(import.meta.dirname, '../src');
-const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx'));
+// `__check_fixture__` holds files other checks plant to be caught.
+const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx') && !f.includes('__check_fixture__'));
 
 test('no ListRow stands bare in a row Stack', () => {
   const found = files.flatMap((f) => bareRows(readFileSync(join(root, f), 'utf8')).map((line) => `${relative('.', join(root, f))}:${line}`));
