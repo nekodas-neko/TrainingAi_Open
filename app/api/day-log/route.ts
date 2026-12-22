@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { fmtAest, DEFAULT_TZ, normalizeDateParam, dateStrMidnightInTz, shiftDateStr, todayInTz, wallClockMinuteReader } from "@trainingai/shared/date-utils";
@@ -13,7 +14,10 @@ import { activityDayBodyMetricsWindow, loadActivityDay } from '@trainingai/share
 import { metricsInDateRange } from '@trainingai/shared/health/metrics-in-date-range'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
+import { lostReads } from '@/lib/degraded-reads';
+import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface DayExercise {
   name: string;
@@ -25,6 +29,10 @@ export interface DayExercise {
   setWeights: number[];
   sets: number | null;
   reps: number[];
+  /** The stored exercise volume (kg): the figure the weekly review and the scores read, which prices
+   *  a bodyweight set by body mass. A client must show this, not recompute it from `setWeights`
+   *  (#4255). Null when the log carries none. */
+  volume: number | null;
   timeToCompleteSet: number | null;
   loggedAt: string | null;
   exerciseLogId: string;
@@ -128,6 +136,8 @@ export interface DayLogResult {
   bodyTemp: DayBodyTemp | null;
   /** Whole-day HR, bucketed. Empty when the day has no HR samples. */
   hr: DayHrPoint[];
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[];
 }
 
 /**
@@ -145,7 +155,7 @@ const DAY_HR_BUCKET_MIN = 15;
 
 const fmtMs = fmtAest;
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   // Auth first, then the parameter (Q-454). Answering "Missing date" to an anonymous caller tells
   // them the route's contract before it tells them they may not use it. No data leaked today —
   // the pre-auth code only read a search param — but the rule is that security checks fail first,
@@ -176,6 +186,7 @@ export async function GET(req: NextRequest) {
       setWeights: el.sets.map(s => s.weightKg),
       sets: el.sets.length || null,
       reps: el.sets.map(s => s.reps),
+      volume: el.volume ?? null,
       timeToCompleteSet: el.timeToComplete ?? null,
       loggedAt: el.loggedAt.toISOString(),
       exerciseLogId: el.id,
@@ -242,6 +253,21 @@ export async function GET(req: NextRequest) {
   sharedActivityLogs?.catch(() => {});
   sharedBodyMetrics?.catch(() => {});
 
+  // #4338: the body-temperature reads (28 days of the ring's summary, the day Oura Cloud took over,
+  // and the day's Oura Cloud row) depend on nothing above, so they start with the first batch and the
+  // `beforeSourceSwitch` check below decides which answer is used. They used to start one after
+  // another once everything else had resolved. The `.catch` marks each handled: each is still awaited
+  // where it was and fails there (the switch day still reads as no switch). The Oura Cloud row is
+  // started whichever side of the switch the day is on, and is simply not used before it.
+  const dateIso = date.replace(/\//g, '-');
+  const tempWindowRead = repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso);
+  const switchDayRead = readSwitchDay(repo, userId);
+  const cloudDayRead = repo.getOuraDaily(userId, dateIso, dateIso);
+  tempWindowRead.catch(() => {});
+  cloudDayRead.catch(() => {});
+
+  // #4547: the settled reads below answer absence on a failure ("no night", no scores); the loss is named.
+  const reads = lostReads({ userId, route: 'day-log', tz: session.user.timezone ?? DEFAULT_TZ });
   // Body metadata from Postgres
   let bodyMeta: DayBodyMeta | null = null;
   try {
@@ -249,7 +275,7 @@ export async function GET(req: NextRequest) {
       sharedBodyMetrics
         ? sharedBodyMetrics.then(rows => metricsInDateRange(rows, pgDate, pgDate))
         : repo.listBodyMetrics(userId, pgDate, pgDate),
-      repo.getBodyFatCalibration(userId).catch(() => null),
+      reads.settle(READ.bodyFat, repo.getBodyFatCalibration(userId), null),
     ]);
     if (metricRows.length > 0) {
       const m = metricRows[0];
@@ -280,7 +306,7 @@ export async function GET(req: NextRequest) {
         spo2Pct:            m.spo2Pct            ?? null,
       };
     }
-  } catch { /* no body metrics for this date */ }
+  } catch (e) { reads.lost(READ.bodyMetrics, e); /* no body metrics for this date */ }
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
 
@@ -295,9 +321,10 @@ export async function GET(req: NextRequest) {
   // the trace below instead of fetching it a second time.
   const hrRead = repo.getHrForWindow(userId, dayMid, nextMid);
   const liveRead = isToday && sharedActivityLogs && sharedBodyMetrics
-    ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics }).then(d => d.result?.score ?? null).catch(e => {
+    ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics, onDegraded: name => reads.lost(name) }).then(d => d.result?.score ?? null).catch(e => {
         // A failed live score falls back to the stored value, but must leave an error_events row.
         reportServerError(e, { userId, url: '/api/day-log' })
+        reads.lost(READ.activityScore)
         return null
       })
     : Promise.resolve(null);
@@ -309,6 +336,10 @@ export async function GET(req: NextRequest) {
     ]),
     liveRead,
   ]);
+
+  if (sleepRes.status === 'rejected') reads.lost(READ.sleep, sleepRes.reason);
+  if (scoresRes.status === 'rejected') reads.lost(READ.scores, scoresRes.reason);
+  if (hrRes.status === 'rejected') reads.lost(READ.heartRateTrace, hrRes.reason);
 
   // Q-274: this was `sleepRes.value[0]`. `listSleepSessions` orders by DATE only, so within a date
   // the row order is whatever Postgres returns — and 15 dates in production carry two rows, a
@@ -405,12 +436,12 @@ export async function GET(req: NextRequest) {
   // cannot catch it — both forms are `string`, so the `find` just never matches and the field is
   // silently always null. The helper's own comment in `date-utils.ts` says to use the ISO form for
   // exactly these two consumers.
-  const dateIso = date.replace(/\//g, '-');
-  const [tempWindow, switchDay] = await Promise.all([
-    repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso),
-    // A failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    repo.getOuraCloudSwitchDay(userId).catch(() => null),
-  ]);
+  // (`dateIso` and the three reads are started above, with the first batch.) A failed switch-day
+  // lookup reads as no switch, so the ring's value stands, as before the switch existed.
+  const [tempWindow, switchDayResult] = await Promise.all([tempWindowRead, switchDayRead]);
+  // #4548: a lookup that failed still reads as no switch, and is named in the answer.
+  if (!switchDayResult.ok) reads.lost(SWITCH_DAY_READ);
+  const switchDay = switchDayResult.day;
   const daySummary = tempWindow.find(r => r.date === dateIso) ?? null;
   const tempTrusted = isTemperatureBaselineCentred(tempWindow.map(r => r.tempDevC));
   let bodyTemp: DayBodyTemp | null =
@@ -421,11 +452,13 @@ export async function GET(req: NextRequest) {
   // (the value readiness v8 scores for temperature, `resolveReadinessNightInputs`). It is already
   // relative to Oura's baseline, so the ring-baseline gate above does not apply; Oura sends no mean.
   if (!beforeSourceSwitch(dateIso, switchDay)) {
-    const cloud = (await repo.getOuraDaily(userId, dateIso, dateIso)).find(r => r.date === dateIso);
+    const cloud = (await cloudDayRead).find(r => r.date === dateIso);
     const dev = cloud != null && !isPreRekey(cloud.date) ? cloud.temperatureDeviation ?? null : null;
     bodyTemp = dev != null ? { meanC: null, devC: dev, source: 'oura_cloud' } : null;
   }
 
-  const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp };
+  const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp, ...reads.mark() };
   return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }
+
+export const GET = withNoStore(getHandler)

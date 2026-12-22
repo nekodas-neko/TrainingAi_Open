@@ -107,4 +107,76 @@ describe.skipIf(!canRun)('water quick-add replay (Q-481)', () => {
     const rows = await pool.query('SELECT 1 FROM applied_mutations WHERE user_id = $1 AND mutation_id = $2', [TEST_USER_ID, 'water-bad'])
     expect(rows.rowCount).toBe(0)
   })
+
+  // Undo: a negative delta of the same shape. Nothing here may take the day below zero or subtract twice.
+  describe('signed corrections (undo)', () => {
+    // A day's water is never stored as 0: readers treat a non-null value as "logged", so 0 would score
+    // hydration at 0 where a day with nothing logged drops the part.
+    it('+750 then -750 leaves the day not logged (NULL), not 0', async () => {
+      await push('undo-a', 750)
+      await push('undo-b', -750)
+      expect(await water()).toBeNull()
+    })
+
+    it('-750 on an empty day creates no row at all', async () => {
+      expect(await push('undo-empty', -750)).toEqual({ processed: 1, errors: [] })
+      const rows = await pool.query('SELECT 1 FROM body_metrics WHERE user_id = $1 AND date = $2', [TEST_USER_ID, DATE])
+      expect(rows.rowCount).toBe(0)
+    })
+
+    it('+300 then -750 gives NULL: a correction larger than the total never goes below zero', async () => {
+      await push('undo-small', 300)
+      await push('undo-big', -750)
+      expect(await water()).toBeNull()
+    })
+
+    it('an undo to nothing leaves the row\'s other columns untouched', async () => {
+      await pool.query('INSERT INTO body_metrics (user_id, date, weight_kg, steps) VALUES ($1, $2, 81.5, 4321)', [TEST_USER_ID, DATE])
+      await push('keep-a', 400)
+      await push('keep-b', -400)
+      const r = await pool.query('SELECT water_ml, weight_kg, steps FROM body_metrics WHERE user_id = $1 AND date = $2', [TEST_USER_ID, DATE])
+      expect(r.rows[0].water_ml).toBeNull()
+      expect(Number(r.rows[0].weight_kg)).toBe(81.5)
+      expect(r.rows[0].steps).toBe(4321)
+    })
+
+    it('-750 pushed twice with one mutation id subtracts once', async () => {
+      await push('undo-base', 1500)
+      expect(await push('undo-once', -750)).toEqual({ processed: 1, errors: [] })
+      expect(await push('undo-once', -750)).toEqual({ processed: 1, errors: [] })
+      expect(await water()).toBe(750)
+    })
+
+    it('two devices\' deltas give the same total in either order', async () => {
+      await push('dev-base', 1000)
+      await push('dev-a', -250)
+      await push('dev-b', 400)
+      const first = await water()
+      await pool.query('DELETE FROM body_metrics WHERE user_id = $1', [TEST_USER_ID])
+      await pool.query('DELETE FROM applied_mutations WHERE user_id = $1', [TEST_USER_ID])
+      await push('dev-base', 1000)
+      await push('dev-b', 400)
+      await push('dev-a', -250)
+      expect(await water()).toBe(first)
+      expect(first).toBe(1150)
+    })
+
+    it('stays at or under the daily cap', async () => {
+      await push('cap-a', 5000)
+      await push('cap-b', 5000)
+      await push('cap-c', 5000)
+      await push('cap-d', 5000)
+      await push('cap-e', 5000)
+      expect(await water()).toBe(20_000)
+    })
+
+    it('still refuses zero and an out-of-range correction, without claiming the id', async () => {
+      for (const [id, d] of [['z', 0], ['big-neg', -5001], ['nan', Number.NaN]] as const) {
+        const r = await push(`bad-${id}`, d)
+        expect(r.processed).toBe(0)
+        expect(r.errors).toHaveLength(1)
+      }
+      expect(await water()).toBeNull()
+    })
+  })
 })

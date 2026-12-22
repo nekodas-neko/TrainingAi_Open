@@ -1,3 +1,6 @@
+import { failureReason, looksRaw } from '../reporting/scrub.ts';
+import { connectivity } from './Connectivity.ts';
+
 /**
  * #3913, #3906: Sync now waits on every store at once. Each request is cut off at 15 s, but a store
  * that awaits several in turn, or a native call that never answers, could hold the button busy
@@ -31,10 +34,23 @@ export function withDeadline<T>(work: Promise<T>, ms: number, message: string): 
 export type SyncWaiting = { label: string; reason: string; refused?: number; what?: string };
 export type SyncReason = string | { refused: number; what?: string };
 
-const reasonOf = (cause: unknown) =>
-  (cause instanceof Error ? cause.message : String(cause || 'it failed'))
-    .replace(/\.+$/, '')
-    .toLowerCase();
+/**
+ * The reason a step is listed with, in brackets (#4565). A notice built as "<sentence> (<cause>)"
+ * ("Could not update this view. Showing saved data. (no connection)") gives the cause alone, so the
+ * list reads "Account views (no connection)" and not a run of lower-case fragments.
+ */
+const reasonOf = (cause: unknown) => {
+  const text = (cause instanceof Error ? cause.message : String(cause || 'it failed')).trim();
+  const bracketed = text.match(/\(([^()]+)\)[.\s]*$/)?.[1];
+  // A step that threw a transport message (host, URL, stack) is listed by its short reason, never by it.
+  const shown = bracketed ?? text;
+  let plain = shown;
+  if (looksRaw(shown)) {
+    plain = failureReason(cause instanceof Error ? cause : new Error(shown));
+    if (looksRaw(plain)) plain = 'it failed';
+  }
+  return plain.replace(/\.+$/, '').toLowerCase();
+};
 
 /** What a store's own state says is still not uploaded; `null` when nothing is. Read live. */
 export type SyncCheck = () => SyncReason | null | undefined;
@@ -53,6 +69,9 @@ type StepOptions = {
  */
 export class SyncBoard {
   private readonly failed = new Map<string, string>();
+  /** The work of each step that threw, so a drained outbox can try it again (#3906 step 4). */
+  private readonly retries = new Map<string, () => Promise<unknown>>();
+  private recovering = false;
   private readonly pending = new Set<{ label: string; still: StepOptions['still'] }>();
   private readonly checks = new Map<string, SyncCheck[]>();
   /** Counts read after a store's own checks: they name a store that has no reason of its own. */
@@ -81,6 +100,7 @@ export class SyncBoard {
       (cause) => {
         settled = true;
         this.failed.set(label, reasonOf(cause));
+        this.retries.set(label, work);
         this.release(entry);
       },
     );
@@ -89,6 +109,39 @@ export class SyncBoard {
     } catch {
       // Thrown work is recorded above; a bound that fired leaves the step pending until it settles.
       if (!settled) this.notify();
+    }
+  }
+  /** True when every store reported its pending count and all read zero: nothing is queued. */
+  nothingQueued() {
+    return this.counts.size > 0 && this.outboxEmpty();
+  }
+  /** True when every registered pending count reads zero: nothing is queued to upload. */
+  outboxEmpty() {
+    for (const reads of this.counts.values()) for (const read of reads) if (read()) return false;
+    return true;
+  }
+  /**
+   * After a background drain: run the steps that threw once more. One that now succeeds is no
+   * longer listed; one that still fails keeps its (new) reason. Never throws.
+   */
+  async recover() {
+    if (this.recovering || !this.retries.size) return;
+    this.recovering = true;
+    try {
+      await Promise.all(
+        [...this.retries].map(async ([label, work]) => {
+          try {
+            await withDeadline(Promise.resolve().then(work), SYNC_STEP_LIMIT_MS, NO_ANSWER);
+            this.failed.delete(label);
+            this.retries.delete(label);
+          } catch (cause) {
+            this.failed.set(label, reasonOf(cause));
+          }
+        }),
+      );
+    } finally {
+      this.recovering = false;
+      this.notify();
     }
   }
   private release(entry: object) {
@@ -156,13 +209,18 @@ export class SyncBoard {
 }
 
 /** Plain words for what did not finish, and what that means for the person's data. */
-export function waitingText(waiting: SyncWaiting[]) {
+export function waitingText(waiting: SyncWaiting[], uploads = true) {
   const queued = waiting.filter((row) => !row.refused);
   const refused = waiting.filter((row) => row.refused);
-  const parts = ['Not everything uploaded.'];
+  // With nothing queued to upload, the screen's own count says so; the sentence must not say otherwise.
+  const parts = [uploads || refused.length ? 'Not everything uploaded.' : 'Not everything is up to date.'];
   if (queued.length) {
     const list = queued.map((row) => `${row.label} (${row.reason})`).join(', ');
-    parts.push(`Still waiting: ${list}. It is saved on this phone and uploads on its own.`);
+    parts.push(
+      uploads
+        ? `Still waiting: ${list}. It is saved on this phone and uploads on its own.`
+        : `Still waiting: ${list}. Your saved data is kept, and this updates on its own.`,
+    );
   }
   // A refused change never uploads by itself: say so, and point to the card that decides.
   for (const row of refused) {
@@ -180,6 +238,8 @@ type SyncNowView = {
   setBusy: (busy: boolean) => void;
   setError: (error: string | null) => void;
   setMessage: (message: string | null) => void;
+  /** Called once per run, with the clock time, when it has finished with nothing left waiting. */
+  setFinishedAt?: (at: number) => void;
 };
 
 /**
@@ -206,7 +266,8 @@ export function syncNowRunner(
     const board = new SyncBoard();
     let finished: string | null = null,
       failure: string | null = null,
-      over = false;
+      over = false,
+      stamped = false;
     const show = () => {
       if (mine !== generation) return;
       const waiting = board.waiting();
@@ -214,10 +275,15 @@ export function syncNowRunner(
       const tail = extra ? ` ${extra}` : '';
       if (waiting.length) {
         view.setMessage(null);
-        view.setError(waitingText(waiting) + tail);
+        view.setError(waitingText(waiting, !board.nothingQueued()) + tail);
       } else if (finished) {
         view.setMessage(finished + tail);
         view.setError(null);
+        // A run that left a step waiting has not synced: the time is set when the last one clears.
+        if (!stamped) {
+          stamped = true;
+          view.setFinishedAt?.(Date.now());
+        }
       } else {
         view.setMessage(null);
         view.setError((failure ?? 'Could not sync. Your saved records are kept.') + tail);
@@ -258,7 +324,24 @@ export function syncNowRunner(
         current = null;
         const waiting = board.waiting();
         if (mine === generation && (waiting.length || !finished || board.alsoText())) {
-          stopFollowing = board.follow(show);
+          // Outbox went from something to nothing on its own: try the failed views again.
+          let wasEmpty = board.outboxEmpty();
+          const stopBoard = board.follow(() => {
+            const empty = board.outboxEmpty();
+            if (empty && !wasEmpty && mine === generation) void board.recover();
+            wasEmpty = empty;
+            show();
+          });
+          // #4565: the connection coming back is the other reason to try the failed views again.
+          // Nothing queued means no drain to wait for, so an offline run's notice (and its "no
+          // connection") used to stay until Sync now was tapped.
+          const stopNetwork = connectivity.subscribe(() => {
+            if (mine === generation) void board.recover();
+          });
+          stopFollowing = () => {
+            stopBoard();
+            stopNetwork();
+          };
         }
       });
     current = run;

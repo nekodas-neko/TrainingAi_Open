@@ -4,6 +4,7 @@ import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // An optional note, truncated to 500 characters below.
 const MAX_BODY_BYTES = 4 * 1024
@@ -23,7 +24,7 @@ const MAX_BODY_BYTES = 4 * 1024
 //   GET    — is one pending?
 //   POST   — declare (idempotent; optional {note})
 //   DELETE — cancel one made by mistake, before any drain has acted on it
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
@@ -93,3 +94,5 @@ export async function DELETE() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

@@ -214,7 +214,8 @@ test('a Cooper test saves its GPS distance and peak HR, and the activity its avg
   }));
   const hr = window(START, 720, (i) => 130 + Math.floor(i / 12));
   const result = fitnessResult(session, tz, {}, { hr, route: points });
-  assert.ok(Math.abs((result.payload.distanceM ?? 0) - 2400) <= 2);
+  // Smoothing pulls each end of the track in a metre or two, so 5 m, not 2.
+  assert.ok(Math.abs((result.payload.distanceM ?? 0) - 2400) <= 5);
   assert.equal(result.payload.method, 'cooper_1968');
   assert.ok(result.payload.vo2maxEst! > 0);
   assert.ok(result.payload.maxHr! >= 185, 'the peak reaches max HR');
@@ -252,7 +253,7 @@ test('a Cooper test that ends with the phone locked measures only the fixes up t
     t: START + i * 5000,
   }));
   const result = fitnessResult(session, tz, {}, { route: points });
-  assert.ok(Math.abs((result.payload.distanceM ?? 0) - 2400) <= 2, `${result.payload.distanceM}`);
+  assert.ok(Math.abs((result.payload.distanceM ?? 0) - 2400) <= 5, `${result.payload.distanceM}`);
   const within = fitnessResult(session, tz, {}, { route: points.slice(0, 145) });
   assert.equal(result.payload.vo2maxEst, within.payload.vo2maxEst);
 });

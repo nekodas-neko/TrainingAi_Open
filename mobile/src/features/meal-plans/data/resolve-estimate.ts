@@ -20,22 +20,22 @@ export const slotOf = (estimated: EstimatedMeal): Slot => ({
 });
 
 /** "I ate this": the assumed meal becomes a food log and its estimate is cleared. */
-export function ateAssumed(n: ResolveContext, slot: Slot, date: string, uuid: () => string) {
-  return logPlanMeal(n, slot.meal, date, uuid, {
+export async function ateAssumed(n: ResolveContext, slot: Slot, date: string, uuid: () => string) {
+  await logPlanMeal(n, slot.meal, date, uuid, {
     mealTypeId: slot.mealTypeId,
     clearEstimateFor: slot.hasEstimate ? slot.meal.id : undefined,
   });
 }
 
 /** "I ate something else", from the plan: another plan meal is logged in this slot. */
-export function ateOtherPlanMeal(
+export async function ateOtherPlanMeal(
   n: ResolveContext,
   slot: Slot,
   other: PlanMeal,
   date: string,
   uuid: () => string,
 ) {
-  return logPlanMeal(n, other, date, uuid, {
+  await logPlanMeal(n, other, date, uuid, {
     mealTypeId: slot.mealTypeId,
     clearEstimateFor: slot.hasEstimate ? slot.meal.id : undefined,
   });

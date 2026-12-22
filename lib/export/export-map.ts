@@ -46,6 +46,8 @@ export const SOFT_DELETED: Record<string, string> = {
   // #2417: a look-alike merged into its keeper
   food_items: 'deleted_at',
   injuries: 'deleted_at',
+  // #4312: a saved meal the person deleted
+  saved_meals: 'deleted_at',
   meal_plans: 'deleted_at',
   meal_types: 'deleted_at',
   mood_logs: 'deleted_at',
@@ -76,7 +78,17 @@ export const SOFT_DELETED: Record<string, string> = {
   supplement_vials: 'deleted_at',
   supplements: 'deleted_at',
   workout_sessions: 'deleted_at',
+  // #4680: a reaction the person took back
+  friend_reactions: 'deleted_at',
 }
+
+/**
+ * #4312. A saved meal `sm` the export still holds: a live one, or a deleted one (tombstoned) that a
+ * live food log still names in `saved_meal_id`, so the export never carries an id it does not
+ * contain. Its ingredients and meal-type tags go with it. Over the alias `sm`, with `$1` the user.
+ */
+export const SAVED_MEAL_EXPORTED =
+  "(sm.deleted_at IS NULL OR EXISTS (SELECT 1 FROM public.food_logs fl WHERE fl.saved_meal_id = sm.id AND fl.user_id = $1 AND fl.deleted_at IS NULL))"
 
 export const EXPORTED: Record<string, ExportScope> = {
   health_connect_records: { kind: 'user_id' },
@@ -122,6 +134,11 @@ export const EXPORTED: Record<string, ExportScope> = {
   oura_tags: { kind: 'user_id' },
   oura_workouts: { kind: 'user_id' },
   personal_records: { kind: 'user_id' },
+  // #4680: the reactions this person gave and the ones they received, as they see them; the other account is an opaque uuid
+  friend_reactions: { kind: 'via', predicate: '(t.from_user_id = $1 OR t.to_user_id = $1)' },
+  // #4694: the challenges this person made or was invited to, and their own membership rows; other members' rows are not theirs
+  friend_challenges: { kind: 'via', predicate: '(t.creator_id = $1 OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = t.id AND m.user_id = $1))' },
+  friend_challenge_members: { kind: 'user_id' },
   // #4145: a set made for a deleted program stays in the database for an Undo, and leaves the export with it.
   phase_sets: { kind: 'via', predicate: 't.user_id = $1 AND (t.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.owner_program_id AND p.deleted_at IS NOT NULL))' },
   plan_meal_answers: { kind: 'user_id' },
@@ -179,10 +196,10 @@ export const EXPORTED: Record<string, ExportScope> = {
   schedule_days: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.schedules s JOIN public.programs p ON p.id = s.program_id WHERE s.id = t.schedule_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   style_sets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.progression_styles ps WHERE ps.id = t.style_id AND ps.user_id = $1)' },
   program_volume_targets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
-  saved_meal_items: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1)' },
+  saved_meal_items: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1 AND ' + SAVED_MEAL_EXPORTED + ')' },
   // BF-11e. Scoped through the meal, matching `saved_meal_items` — both FKs lead to a user, and
   // taking the same path keeps one rule for the two tables hanging off `saved_meals`.
-  saved_meal_meal_types: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1)' },
+  saved_meal_meal_types: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1 AND ' + SAVED_MEAL_EXPORTED + ')' },
   meal_plan_variants: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.meal_plans mp WHERE mp.id = t.meal_plan_id AND mp.user_id = $1)' },
   meal_plan_meals: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.meal_plan_variants v JOIN public.meal_plans mp ON mp.id = v.meal_plan_id WHERE v.id = t.variant_id AND mp.user_id = $1)' },
   // Both arms, for the reason the generator documents at length: `program_id` is nullable and the
@@ -264,6 +281,9 @@ export const EXCLUDED: Record<string, Exclusion> = {
 
   // ── Jointly about another account. ───────────────────────────────────────────
   friendships: { category: 'third-party', reason: 'each row is also the other account\'s relationship record, and the counterparty is an opaque uuid here' },
+  friend_request_declines: { category: 'third-party', reason: 'a record of one account saying no to another; it is also the other account\'s, and the counterparty is an opaque uuid here' },
+  trainer_relationships: { category: 'third-party', reason: 'each row is also the other account\'s relationship record, and the counterparty is an opaque uuid here' },
+  trainer_program_assignments: { category: 'third-party', reason: 'provenance of a program that is itself exported; the row names the other account only through its relationship' },
   invited_emails: { category: 'third-party', reason: 'other people\'s email addresses' },
   email_normalisation_preimage: { category: 'third-party', reason: 'LA-61\'s undo record: every account\'s pre-backfill email address' },
 }

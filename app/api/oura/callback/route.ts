@@ -13,6 +13,7 @@ import {
   CONNECT_NONCE_COOKIE, CONNECT_NONCE_COOKIE_PATH, connectReturnUrl, readConnectTicket, type ConnectOutcome,
 } from '@/lib/oura/cloud/connect-ticket'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Where Oura sends the browser after the consent page (#2858). The URL is `OURA_REDIRECT_URI`,
 // registered with Oura; production's is https://trainingai-production.up.railway.app/api/oura/callback.
@@ -36,7 +37,7 @@ function plain(message: string, status: number) {
   return new NextResponse(message, { status, headers: { 'Cache-Control': 'no-store' } })
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   if (!rateLimit(`oura-callback:${clientIp(req)}`, 20, 10 * 60 * 1000)) return plain('Too many requests', 429)
 
   const params = req.nextUrl.searchParams
@@ -97,3 +98,5 @@ export async function GET(req: NextRequest) {
     return finish({ status: 'error', error: 'failed' })
   }
 }
+
+export const GET = withNoStore(getHandler)

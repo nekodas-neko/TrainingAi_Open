@@ -39,7 +39,7 @@ export function CalendarWidget({ onDayClick, userId }: CalendarWidgetProps) {
   // never set back to true, so it only ever dimmed the first paint. Kept rather than replaced with
   // `data === null`, which would leave the grid dimmed forever after a failed fetch.
   const [settled, setSettled] = useState(false);
-  const data = useCachedValue<{ trainedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>(
+  const data = useCachedValue<CalendarData>(
     `calendar-data:${viewYear}-${mm}`,
     `/api/calendar-data?year=${viewYear}&month=${viewMonth}`,
     TTL_MEDIUM,
@@ -54,11 +54,11 @@ export function CalendarWidget({ onDayClick, userId }: CalendarWidgetProps) {
   const [overlay, setOverlay] = useState<CalendarData>(EMPTY_OVERLAY);
   useEffect(() => {
     let cancelled = false;
-    readLocalCalendarOverlay(userId, viewYear, viewMonth)
+    readLocalCalendarOverlay(userId, viewYear, viewMonth, tz)
       .then((o) => { if (!cancelled) setOverlay(o); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [userId, viewYear, viewMonth]);
+  }, [userId, viewYear, viewMonth, tz]);
 
   const merged = useMemo(() => mergeCalendarOverlay(data, overlay), [data, overlay]);
 
@@ -142,7 +142,10 @@ export function CalendarWidget({ onDayClick, userId }: CalendarWidgetProps) {
 
           const dateStr = `${viewYear}/${mm}/${String(day).padStart(2, "0")}`;
           const isToday = dateStr === todayStr;
-          const sessions = merged.trainedDays[dateStr] ?? [];
+          // #4610: a dot is a completed workout. The tapped day still lists whatever was logged on it.
+          // A payload cached before `completedDays` existed dots what it has until it revalidates.
+          const sessions = (merged.completedDays ?? merged.trainedDays)[dateStr] ?? [];
+          const logged = merged.trainedDays[dateStr] ?? [];
           const hasActivity = (merged.activityDays[dateStr] ?? []).length > 0;
           const isClickable = !!onDayClick;
 
@@ -187,7 +190,7 @@ export function CalendarWidget({ onDayClick, userId }: CalendarWidgetProps) {
             return (
               <button
                 key={idx}
-                onClick={() => onDayClick(dateStr, sessions)}
+                onClick={() => onDayClick(dateStr, logged)}
                 className="flex flex-col items-center py-0.5 rounded-lg hover:bg-muted transition active:scale-95"
               >
                 {inner}

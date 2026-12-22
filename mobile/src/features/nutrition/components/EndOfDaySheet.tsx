@@ -4,6 +4,7 @@ import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { z } from 'zod';
+import { readDayDigest } from '../data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppButton,
@@ -16,6 +17,7 @@ import {
   Stack,
   StatusIndicator,
   TextField,
+  SheetFooter,
 } from '../../../shared/ui';
 import { HealthViewReady } from '../../health/components/HealthViewReady';
 import { useHealthData } from '../../health/data/HealthDataProvider';
@@ -39,7 +41,8 @@ import { DayReviewTrends, MealBackfill } from './DayReviewDetails';
 import { FoodLogger } from './FoodLogger';
 import { DayTotals } from './DayTotals';
 import { aiFailureText } from '../../account/api/client';
-import { digestCardText } from '../data/day-digest';
+import { dayTotalsHeading, digestCardText } from '../data/day-digest';
+import { eveningBatteryLabel } from '../data/evening-battery-label';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const scalesSchema = z.object({
   physicalTiredness: z.number().min(1).max(5),
@@ -121,9 +124,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       scales: raw.success
         ? raw.data
         : prefillEveningScales({
-            batteryLabel: battery.data?.hasData
-              ? (battery.data.label as 'Charged' | 'Good' | 'Low' | 'Drained')
-              : null,
+            batteryLabel: eveningBatteryLabel(battery.data),
             steps: body?.steps,
             waterMl: body?.waterMl,
           }),
@@ -149,7 +150,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     health.bodyError,
     health.error,
   ]);
-  // The digest is one model call. `n.today` is a dependency so the effect notices midnight, but a
+  // The digest is one request (no model call since #3286). `n.today` is a dependency so the effect notices midnight, but a
   // re-render with the same day must not call the route again: this holds the date last requested.
   const digestRequestedFor = useRef<string | null>(null);
   const mounted = useRef(true);
@@ -169,21 +170,17 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     const active = () => mounted.current && shownDate.current === date;
     void (async () => {
       try {
-        const schema = z.object({ digest: z.string().nullable(), date: z.string() });
-        const cached = await resources.draft(`nutrition-day-digest:${date}`, schema);
-        if (active() && cached) {
+        const shown = await readDayDigest(resources, date, Date.now, (cached) => {
+          if (!active()) return;
           setDigest(cached.digest);
           // A cached summary is a real answer; a cached empty one may be stale (a meal logged
           // since), so only the server's reply may say there is nothing to summarise.
           if (cached.digest) setDigestAnswered(true);
-        }
-        const response = schema.parse(await resources.connection.post('/api/daily-digest', {}));
-        if (response.date !== date) {
-          return;
-        }
-        await resources.saveDraft(`nutrition-day-digest:${date}`, response);
-        if (active()) {
-          setDigest(response.digest);
+        });
+        // #4547. A marked answer quotes a lower step figure: it never replaces a good copy of this day
+        // kept under half an hour, on screen or on disk.
+        if (shown && active()) {
+          setDigest(shown.digest);
           setDigestAnswered(true);
         }
       } catch (cause) {
@@ -193,10 +190,13 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       }
     })();
   }, [resources, date, n.today]);
+  // #4431: a ref, because two taps in one frame both see `busy` as false.
+  const saving = useRef(false);
   async function save() {
-    if (!n.store || busy) {
+    if (!n.store || busy || saving.current) {
       return;
     }
+    saving.current = true;
     setBusy(true);
     try {
       await n.store.enqueue([
@@ -216,6 +216,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     } catch (failure) {
       setError(failureNotice('Could not save the review. Your draft is still here.', failure));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -247,16 +248,14 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
           />
         }
         footer={
-          <Stack direction="row">
-            {position > 0 && (
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() => setIndex((i) => Math.max(0, i - 1))}
-              />
-            )}
+          <SheetFooter
+            back={
+              position > 0
+                ? { title: 'Previous', onPress: () => setIndex((i) => Math.max(0, i - 1)) }
+                : undefined
+            }
+          >
             <AppButton
-              style={{ flex: 1 }}
               title={position === steps.length - 1 ? 'Save' : 'Next'}
               disabled={!draft.ready}
               busy={busy}
@@ -268,7 +267,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                 }
               }}
             />
-          </Stack>
+          </SheetFooter>
         }
       >
         {step === 'day' ? (
@@ -286,7 +285,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
               </ScrollView>
             </Card>
             <Card>
-              <AppText variant="heading">Today’s totals</AppText>
+              <AppText variant="heading">{dayTotalsHeading(date, n.today)}</AppText>
               <DayTotals
                 date={date}
                 battery={

@@ -92,8 +92,8 @@ describe('computePaceSeries', () => {
 describe('computeElevationChange', () => {
   it('sums gains and losses separately', () => {
     const points = buildLinearRoute(5, 0.1, 30, [100, 105, 102, 110, 108])
-    // diffs: +5, -3, +8, -2 => gain 13, loss 5
-    expect(computeElevationChange(points)).toEqual({ gainM: 13, lossM: 5 })
+    // +5, -3 and +8 move 3 m or more from the last counted level; the final -2 does not (#4235)
+    expect(computeElevationChange(points)).toEqual({ gainM: 13, lossM: 3 })
   })
 
   it('ignores points with missing elevation', () => {

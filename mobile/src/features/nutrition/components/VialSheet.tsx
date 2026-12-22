@@ -30,7 +30,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { confirmedCreate, UnconfirmedCreate } from '../data/confirmed-create';
 import { heartCardView } from '@trainingai/shared/nutrition/heart-response-view';
-import { type Supplement } from '../data/models';
+import { heartResponseSpec, type Supplement } from '../data/models';
 import { openedOnProblem } from '@trainingai/shared/nutrition/vial-date';
 import { concentrationWorking, doseWorking, planDose } from '@trainingai/shared/nutrition/vial-plan';
 import {
@@ -289,11 +289,13 @@ export function VialSheet({
         <Disclosure title="Vial history">
           {state.data?.vials.map((v) => (
             <Stack key={v.id} direction="row" align="center">
-              <ListRow
-                title={v.openedOn}
-                subtitle={`${v.strengthMg} mg · ${v.waterMl} ml`}
-                onPress={() => setEdit(v)}
-              />
+              <Stack style={{ flex: 1 }}>
+                <ListRow
+                  title={v.openedOn}
+                  subtitle={`${v.strengthMg} mg · ${v.waterMl} ml`}
+                  onPress={() => setEdit(v)}
+                />
+              </Stack>
               <AppButton title="Delete" variant="ghost" onPress={() => setRemove(v)} />
             </Stack>
           ))}
@@ -357,26 +359,6 @@ export function VialSheet({
     </>
   );
 }
-const inputsSchema = z.object({
-  doses: z.array(
-    z.object({
-      supplementId: z.string(),
-      supplementName: z.string(),
-      date: z.string(),
-      amount: z.number().nullable(),
-      unit: z.string().nullable(),
-      doseText: z.string().nullable(),
-      takenAt: z.string().nullable(),
-    }),
-  ),
-  nights: z.array(
-    z.object({
-      date: z.string(),
-      restingHr: z.number().nullable(),
-      hrvMs: z.number().nullable(),
-    }),
-  ),
-});
 function VialResponses({
   supplement,
   since,
@@ -417,11 +399,7 @@ function VialResponses({
   }
   const draftBand = editBand ? { lo: Number(editBand.lo), hi: Number(editBand.hi) } : null;
   const draftValid = WeightBandSchema.safeParse(draftBand).success;
-  const heart = useWorkoutResource({
-    path: `/api/supplements/${supplement.id}/heart-response`,
-    ttl: 300000,
-    schema: inputsSchema,
-  });
+  const heart = useWorkoutResource(heartResponseSpec(supplement.id));
   // The shared `weightTrend` covers 30 days; a vial can be older, so ask for its whole period (#2179).
   const vialDays = since ? Math.max(30, daysBetweenDateStrs(since, health.today) + 1) : 30;
   const trend = useWorkoutResource(bodyTrendSpec(health.today, vialDays));

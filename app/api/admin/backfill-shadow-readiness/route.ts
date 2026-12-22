@@ -81,7 +81,10 @@ export async function POST(req: NextRequest) {
       ? []
       : await repo.getShadowReadiness(userId, start, last, SHADOW_MODEL_VERSION)
     const result = await replayShadowReadiness(userId, start, last, { tz, write: !dryRun })
-    const scored = result.rows.filter(r => r.shadowReadiness != null).length
+    // A day that lost a read (#4531) is neither scored nor unscored: a write skips it, and a dry run
+    // names it so `daysExamined` and `written` add up.
+    const clean = result.rows.filter(r => r.lostReads.length === 0)
+    const scored = clean.filter(r => r.shadowReadiness != null).length
     return NextResponse.json({
       from: start,
       to: last,
@@ -93,13 +96,17 @@ export async function POST(req: NextRequest) {
       summary: {
         daysExamined: result.rows.length,
         scored,
-        unscored: result.rows.length - scored,
+        unscored: clean.length - scored,
+        skippedLostRead: result.skippedLostRead.length,
         // Rows already at this model version that a write would replace.
         wouldReplace: existing.length,
         written: result.written,
       },
+      // The days a write skips because a read failed; the next daily run scores them from a full read.
+      skippedLostRead: result.skippedLostRead,
       days: result.rows.map(r => ({
         date: r.date,
+        lostReads: r.lostReads,
         shadowReadiness: r.shadowReadiness,
         liveReadiness: r.liveReadiness,
         maturityStage: r.maturityStage,

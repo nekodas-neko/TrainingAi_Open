@@ -69,12 +69,21 @@ test('on the last exercise the confirmation says session, and Skip lands on the 
   assert.equal(workoutFlow(f.workout()).stage, 'review');
 });
 
-test('the button beside Start Set carries a visible "Skip" label, not an empty title', () => {
+test('the button beside Start Set says "Skip exercise", not an empty title', () => {
   const src = screen();
-  assert.match(src, /title="Skip"\s+icon="skip"/);
+  assert.match(src, /title="Skip exercise"\s+icon="skip"/);
   assert.doesNotMatch(src, /title=""\s+icon="skip"/);
 });
 
 test('the skip confirmation no longer reuses the "recorded progress" line', () => {
   assert.match(screen(), /confirmation === 'skip'\s+\? skipExerciseMessage\(exercise\.name, skipGoesTo\(workout\)\)/);
+});
+
+// #4361 item 2: during rest a bare "Skip" reads as "skip the rest"; it skips the exercise, as InjuryControls says.
+test('no logger control is titled just "Skip"', () => {
+  assert.doesNotMatch(screen(), /title="Skip"/);
+  assert.equal(
+    readFileSync(new URL('../src/features/workouts/logging/confirmation-copy.ts', import.meta.url), 'utf8').includes("confirmLabel: 'Skip' }"),
+    false,
+  );
 });

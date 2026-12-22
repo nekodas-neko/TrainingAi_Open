@@ -3,10 +3,14 @@ import { z } from 'zod'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { generateObject } from 'ai'
 import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { withoutRestrictedFoods, foodRestrictions } from '@trainingai/shared/nutrition/restricted-foods'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { errorLog } from '@trainingai/shared/logger'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
@@ -99,8 +103,11 @@ export async function POST(req: Request) {
 
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const repo = await getRepository()
+  // A balance that lost a read gives a lower budget, and that figure would be stored as the plan's
+  // target (#4516). The names stay in the server log; the client gets one plain sentence.
+  const failedReads = new Set<string>()
   const [balance, targets, restrictions, currentWeightKg, savedMeals, mealTypes] = await Promise.all([
-    computeEnergyBalance(repo, userId, tz, todayInTz(tz)),
+    computeEnergyBalance(repo, userId, tz, todayInTz(tz), read => { failedReads.add(read) }),
     repo.getNutritionTargets(userId),
     repo.listUserDietaryRestrictions(userId),
     // CURRENT weight, not `users.weight_goal_kg` — the meal-count suggestion is protein per kg of
@@ -115,6 +122,14 @@ export async function POST(req: Request) {
     // definition of "which meal is this".
     input.useLibrary ? repo.listMealTypes(userId) : Promise.resolve([]),
   ])
+
+  if (failedReads.size > 0) {
+    errorLog(new Error('meal plan refused: energy balance lost a read'), 'API /nutrition/meal-plans/generate', { reads: [...failedReads].sort() })
+    return NextResponse.json(
+      { error: 'Could not work out your calorie target right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
 
   // Meals the user already eats, converted to the same ingredient shape the model produces so the
   // portion scaler treats them identically. Ownership comes from listSavedMeals being user-scoped —
@@ -215,6 +230,7 @@ export async function POST(req: Request) {
     const result = await loggedGenerateObject(
       {
         section: 'meal-plan-generate',
+        abortSignal: req.signal,
         userId,
         // `mealCount:dayTypes` is stable across a regenerate with different constraints, so two
         // genuinely different plans fingerprinted alike (Q-471). The kept meals matter most —
@@ -291,8 +307,13 @@ export async function POST(req: Request) {
     try {
       draft = await askModel()
     } catch (err) {
+      if (isPersonLeaving(err, req.signal)) return personLeftResponse()
       // Every generateText/generateObject call is wrapped and returns a JSON error, never a throw
       // that reaches the client as an opaque 500.
+      // #4500. And reported, as every sibling AI route does: this catch only answered, so a plan that
+      // failed for a reason retry.ts does not report (a reply the SDK could not read, a billing 429)
+      // left nothing in `error_events`.
+      reportAiFailure(err, { userId, url: '/api/nutrition/meal-plans/generate' })
       return aiPausedResponse(err) ?? NextResponse.json({ error: 'Could not generate a plan right now. Try again shortly.' }, { status: 502 })
     }
   }
@@ -306,7 +327,11 @@ export async function POST(req: Request) {
   const resolvedAll = await resolveModelIngredients(userId, modelMeals.flatMap(m => m.ingredients))
   let cursor = 0
   const generated = modelMeals.map(m => {
-    const ingredients = resolvedAll.ingredients.slice(cursor, cursor + m.ingredients.length)
+    // #4630: an ingredient the person's allergy, avoid or excluded list rules out is dropped in code.
+    const ingredients = withoutRestrictedFoods(
+      resolvedAll.ingredients.slice(cursor, cursor + m.ingredients.length),
+      foodRestrictions(restrictions, input.excludedFoods),
+    )
     cursor += m.ingredients.length
     return { ...m, ingredients }
   })
@@ -372,6 +397,8 @@ export async function POST(req: Request) {
           {
             userId, mealName: names[i].name, allergies, avoid,
             stores: input.stores, excludedFoods: input.excludedFoods,
+            restrictions: foodRestrictions(restrictions, input.excludedFoods),
+            abortSignal: req.signal,
           },
         )
         // What the listed food ACTUALLY comes to, summed in code. Reported alongside the target

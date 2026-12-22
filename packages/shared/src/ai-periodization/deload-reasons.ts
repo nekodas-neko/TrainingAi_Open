@@ -1,6 +1,7 @@
 import type { NextSessionRecommendation } from '@trainingai/shared/types/program'
 import { cutFor } from '@trainingai/shared/health/readiness-decision-thresholds'
 import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
+import { plural } from '@trainingai/shared/format/plural'
 
 // Why the daily check (`computeAiDynamicNextSession`) suggests rest or a lighter day, in words. Both
 // apps read this: the current app's banner and "Why this recommendation?" panel, and Preview's strip
@@ -43,7 +44,7 @@ export function deloadReasons(rec: DeloadReasonInput): DeloadReason[] {
     const threshold = s?.temperatureAlertThresholdC
     const nights = s?.temperatureBaselineDays
     const text = dev != null && threshold != null
-      ? `+${dev.toFixed(1)}°C above your baseline (threshold ${threshold.toFixed(1)}°C)${nights != null ? ` — based on ${nights} nights of history.` : '.'} Often an early sign of illness, incomplete recovery, or heat/alcohol stress.`
+      ? `+${dev.toFixed(1)}°C above your baseline (threshold ${threshold.toFixed(1)}°C)${nights != null ? ` — based on ${plural(nights, 'night', 'nights')} of history.` : '.'} Often an early sign of illness, incomplete recovery, or heat/alcohol stress.`
       : 'Body temperature is above your baseline — often an early sign of illness, incomplete recovery, or heat/alcohol stress.'
     out.push({ kind: 'temperature', text })
   }
@@ -120,9 +121,9 @@ export function showsDeloadBanner(rec: DeloadReasonInput | null | undefined): bo
 export function deloadBannerMessage(rec: DeloadReasonInput): string {
   const strength = rec.deloadStrength ?? 'soft'
   if (rec.temperatureAlert) return 'Body temp elevated — rest or deload recommended'
-  if (rec.streakBroken) return `${rec.consecutiveRestDays ?? 0} rest days — resting today breaks your streak`
+  if (rec.streakBroken) return `${plural(rec.consecutiveRestDays ?? 0, 'rest day', 'rest days')} — resting today breaks your streak`
   const suffix = strength === 'soft' ? ' — consider a rest soon' : ' — rest or deload recommended today'
-  return `${rec.consecutiveTrainingDays ?? 0} sessions in a row${suffix}`
+  return `${plural(rec.consecutiveTrainingDays ?? 0, 'session', 'sessions')} in a row${suffix}`
 }
 
 /** The short cause beside the two choices, for each of the AI rule's rest signals (#3718). */
@@ -138,7 +139,7 @@ export const REST_SIGNAL_CAUSE: Record<NonNullable<DeloadReasonInput['restSignal
 export function deloadCauseLine(rec: DeloadReasonInput): string | null {
   if (!rec.deloadOrRestRecommended || rec.deloadStrength === 'soft') return null
   if (rec.temperatureAlert) return 'Body temp elevated'
-  if ((rec.consecutiveTrainingDays ?? 0) >= 3) return `${rec.consecutiveTrainingDays} sessions in a row`
+  if ((rec.consecutiveTrainingDays ?? 0) >= 3) return `${plural(rec.consecutiveTrainingDays ?? 0, 'session', 'sessions')} in a row`
   const first = rec.restSignals?.[0]
   return first ? REST_SIGNAL_CAUSE[first] : null
 }

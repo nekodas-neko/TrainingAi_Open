@@ -187,3 +187,26 @@ describe('removing an invite from the admin Invites tab (issue 2651)', () => {
     expect(deletes('/api/admin/invites')).toHaveLength(0)
   })
 })
+
+describe('the Users tab label (#4333)', () => {
+  const tabText = () => [...container.querySelectorAll('button')].find(b => b.textContent?.startsWith('Users'))?.textContent
+
+  it('counts a pending signup but not a deactivated account', async () => {
+    users = [
+      USERS[0],
+      USERS[1],
+      { id: 'gone', email: 'gone@example.com', name: null, displayName: 'Gone Tester', isActive: false, isAdmin: false, hasData: true },
+    ]
+    await mount()
+    expect(tabText()).toBe('Users (1)')
+  })
+
+  it('shows no number when only a deactivated account is inactive', async () => {
+    users = [
+      USERS[0],
+      { id: 'gone', email: 'gone@example.com', name: null, displayName: 'Gone Tester', isActive: false, isAdmin: false, hasData: true },
+    ]
+    await mount()
+    expect(tabText()).toBe('Users')
+  })
+})

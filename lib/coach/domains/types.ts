@@ -36,7 +36,7 @@ export type ApplyOutcome =
   | { ok: false; reason: 'stale'; drift: Drift[] }
   | { ok: false; reason: 'invalid'; detail: string }
   /** Gave up waiting for a lock another writer held (#4080). Nothing was written; the same request can be sent again. */
-  | { ok: false; reason: 'busy' }
+  | { ok: false; reason: 'busy'; /** What to tell the person instead of the lock-wait sentence (#4547). */ detail?: string }
 
 /**
  * One of these per writable domain.
@@ -74,6 +74,11 @@ export interface DomainHandler {
     | { ok: true; summary: string; beforeState: Record<string, unknown>; targetId: string }
     | Exclude<ApplyOutcome, { ok: true }>
   >
+  /**
+   * Locks an undo needs beyond the domain lock `undoCoachChange` already holds, taken after it and before the
+   * drift check (#4420). Only for a handler whose apply is serialised on a second lock.
+   */
+  lockForUndo?(db: Db, userId: string, targetId: string): Promise<void>
   undo(
     db: Db,
     userId: string,

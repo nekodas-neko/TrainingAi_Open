@@ -30,6 +30,7 @@ vi.mock('@/lib/data', () => ({
     setWorkoutSessionWarmupEnd: async () => {}, logExerciseAndSets: async () => ({ exerciseLog: { id: 'el-1' } }),
     upsertPersonalRecordIfBetter: async () => true, listBodyMetrics: async () => [], getPrescriptionBasisBefore: async () => null,
     programSessionIdOwned: async () => true,
+    getProgramSessionContext: async () => ({ phaseMode: 'ai_dynamic' as const, workoutSessionExists: false }),
   }),
 }))
 

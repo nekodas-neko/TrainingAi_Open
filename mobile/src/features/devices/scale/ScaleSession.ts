@@ -18,6 +18,7 @@ import type {
   Unsubscribe,
 } from '../../../integrations/ble/types.ts';
 import type { ScaleOutbox, ScaleOutcome, ScaleReading } from './ScaleOutbox.ts';
+import { reportError } from '../../../core/reporting/index.ts';
 import { resultOfVerdict, type WeighResult } from './labels.ts';
 
 // One body-composition scale per phone (the Renpho ES-20M, a QN-Scale). The scale sleeps within
@@ -64,6 +65,14 @@ export type ScaleState = {
   result: WeighResult | null;
   /** Weigh-ins saved on the phone and not yet filed. */
   queued: number;
+  /** Weigh-ins the 50-reading cap dropped while offline; Data & Sync says so (#4719). */
+  cut: number;
+  /** Weigh-ins held in memory because the saved queue could not be read (#4719). */
+  unsaved: number;
+  /** Weigh-ins held in memory that an account change or sign-out dropped; Data & Sync says so until dismissed. */
+  lost: number;
+  /** Weigh-ins the server kept refusing, set aside for Sync health (#4719). */
+  setAside: number;
   scanning: boolean;
   /** A scan has finished since the screen opened, so "nothing found" is a real answer. */
   scanned: boolean;
@@ -124,6 +133,10 @@ export class ScaleSession {
       weightKg: null,
       result: null,
       queued: 0,
+      cut: 0,
+      unsaved: 0,
+      lost: 0,
+      setAside: 0,
       scanning: false,
       scanned: false,
       found: [],
@@ -176,16 +189,61 @@ export class ScaleSession {
   /** Account change: weigh-ins saved for the old account stay with it. */
   setOutbox(outbox: ScaleOutbox | null) {
     if (outbox === this.outbox) return;
+    // Readings held only in memory (the saved queue never read) are not written under the next
+    // account; say so once instead of losing them silently (#4727).
+    const dropped = this.outbox?.unsaved() ?? 0;
     this.outbox = outbox;
+    if (dropped > 0) reportError(new Error(`Scale readings held in memory were dropped: ${dropped}`));
     // `result` is device-scoped; a new account must not inherit the last weigh-in's banner.
-    this.publish({ queued: outbox?.pending() ?? 0, result: null });
-    void outbox?.sync().then(() => this.publish({ queued: outbox.pending() }));
+    this.publish({
+      ...this.counts(outbox),
+      result: null,
+      ...(dropped > 0 ? { lost: this.current.lost + dropped } : {}),
+    });
+    void outbox?.sync().then(() => this.publish(this.counts(outbox)));
+  }
+
+  /** The person dismissed the note about weigh-ins that could not be saved. */
+  dismissLost() {
+    if (this.current.lost !== 0) this.publish({ lost: 0 });
   }
 
   /** Sends whatever is saved. The provider calls it on a timer and when the app returns. */
   sync() {
     const outbox = this.outbox;
-    void outbox?.sync().then(() => this.publish({ queued: outbox.pending() }));
+    void outbox?.sync().then(() => {
+      this.publish(this.counts(outbox));
+      // The saved queue reads again and the held weigh-ins are written: the banner stops saying not saved.
+      if (outbox && this.current.result?.kind === 'unsaved' && outbox.unsaved() === 0)
+        this.publish({ result: outbox.pending() > 0 ? { kind: 'saved' } : null });
+    });
+  }
+
+  private counts(outbox: ScaleOutbox | null) {
+    return {
+      queued: outbox?.pending() ?? 0,
+      cut: outbox?.cutReadings() ?? 0,
+      unsaved: outbox?.unsaved() ?? 0,
+      setAside: outbox?.failed().length ?? 0,
+    };
+  }
+
+  /** What Sync health lists for the scale, and its Retry and Discard (#4719). */
+  failed() {
+    return this.outbox?.failed() ?? [];
+  }
+  retryState(id: string) {
+    return this.outbox?.retryState(id) ?? 'synced';
+  }
+  async retryRejected(id: string) {
+    const outbox = this.outbox;
+    await outbox?.retryRejected(id);
+    this.publish(this.counts(outbox ?? null));
+  }
+  async discardRejected(id: string) {
+    const outbox = this.outbox;
+    await outbox?.discardRejected(id);
+    this.publish(this.counts(outbox ?? null));
   }
 
   /** What the outbox reports for a reading it sent. */
@@ -194,7 +252,7 @@ export class ScaleSession {
       outcome.kind === 'verdict'
         ? resultOfVerdict(outcome.verdict, outcome.reading.weightKg)
         : { kind: 'failed' };
-    this.publish({ result, queued: this.outbox?.pending() ?? 0 });
+    this.publish({ result, ...this.counts(this.outbox) });
   }
 
   hold(reason: ScaleHold, on: boolean) {
@@ -434,13 +492,16 @@ export class ScaleSession {
     void outbox
       .append(reading)
       .then(() => {
-        this.publish({ queued: outbox.pending() });
+        this.publish(this.counts(outbox));
+        // Not on disk: say so now, before the upload tries (and may retry the read).
+        if (outbox.unsaved() > 0) this.publish({ result: { kind: 'unsaved' } });
         return outbox.sync();
       })
       .then(() => {
-        this.publish({ queued: outbox.pending() });
+        this.publish(this.counts(outbox));
         // Still queued after a send means the connection failed, not the scale.
-        if (outbox.pending() > 0) this.publish({ result: { kind: 'saved' } });
+        if (outbox.unsaved() > 0) this.publish({ result: { kind: 'unsaved' } });
+        else if (outbox.pending() > 0) this.publish({ result: { kind: 'saved' } });
       })
       .catch(() => {});
   }

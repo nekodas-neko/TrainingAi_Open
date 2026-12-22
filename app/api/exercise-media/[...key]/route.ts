@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { auth } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { reportServerError } from "@/lib/observability";
+import { withNoStore } from "@/lib/api/no-store";
 import { GET as serveMedia } from "@/app/exercise-media/[...key]/route";
+import { ExerciseMediaKey } from "@/lib/media/exercise-media-key";
 
-const Key = z
-  .array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,180}$/))
-  .min(1)
-  .max(8);
-
-export async function GET(
+async function getHandler(
   request: Request,
   context: { params: Promise<{ key: string[] }> },
 ) {
@@ -19,7 +15,7 @@ export async function GET(
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const parsed = Key.safeParse((await context.params).key);
+  const parsed = ExerciseMediaKey.safeParse((await context.params).key);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid media path" }, { status: 400 });
   }
@@ -40,3 +36,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = withNoStore(getHandler);

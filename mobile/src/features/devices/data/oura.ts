@@ -17,6 +17,16 @@ const statusSchema = z.object({
 });
 export type OuraStatus = z.infer<typeof statusSchema>;
 
+/**
+ * The connection status as a five-minute view (#4467), read by `OuraFeedProvider`. The schema is
+ * left open on purpose: `ouraFeedLastDataAt` is the one place that decides what an answer means.
+ */
+export const ouraConnectionSpec = {
+  path: '/api/oura/connection',
+  ttl: 300_000,
+  schema: z.unknown(),
+};
+
 const feedSchema = z.object({ lastDataAt: z.string().nullish() });
 /**
  * When Oura data last reached the server, from a `/api/oura/connection` answer, for the "Oura ·
@@ -101,6 +111,18 @@ export function ouraMessage(error: unknown) {
   if (error instanceof ApiError)
     return Object.hasOwn(STATUSES, error.status) ? STATUSES[error.status] : REASONS.failed;
   return 'TrainingAi could not be reached. Check your connection and try again.';
+}
+
+/**
+ * The status the app already holds as `ouraConnectionSpec`, read as the screen reads it. The view's
+ * own schema is open, so a copy that does not parse is no seed: the screen then reads it as it did.
+ */
+export function savedOuraStatus(resources: {
+  state(spec: typeof ouraConnectionSpec): { data: unknown };
+} | null): OuraStatus | null {
+  if (!resources) return null;
+  const parsed = statusSchema.safeParse(resources.state(ouraConnectionSpec).data);
+  return parsed.success ? parsed.data : null;
 }
 
 export async function readOuraStatus(connection: AccountConnection): Promise<OuraStatus> {
@@ -223,3 +245,31 @@ export async function disconnectOura(connection: AccountConnection): Promise<Our
     return { ok: false, message: ouraMessage(error) };
   }
 }
+
+/** The Oura screen's row that hands off to the Oura app. It is not Data & Sync's "Sync now" (which
+ *  pulls from the server), so it says what it does, and it is offered only while Oura is connected
+ *  (#4347). */
+export function ouraSyncRow(connected: boolean): { title: string; subtitle: string } | null {
+  return connected
+    ? {
+        title: 'Open Oura to sync',
+        subtitle: 'Opens the Oura app, which sends its latest data to TrainingAi',
+      }
+    : null;
+}
+
+export type OuraBusy = 'status' | 'connect' | 'disconnect' | null;
+
+/**
+ * What the screen's busy state is after a status read ends. A read clears only its own spinner: with
+ * a saved status on screen the read runs behind live buttons' labels, and it must not end the
+ * "Connecting" or "Disconnecting" of an action the person started meanwhile (#4482).
+ */
+export const busyAfterStatusRead = (busy: OuraBusy): OuraBusy => (busy === 'status' ? null : busy);
+
+/**
+ * Whether Connect and Disconnect may be pressed. Not while anything is in flight, and not before the
+ * first status read of this visit has answered or failed: a saved status paints the card at once, but
+ * acting on it before the server has spoken could start a second connect on a ring that is connected.
+ */
+export const ouraActionsReady = (busy: OuraBusy, firstReadDone: boolean) => busy === null && firstReadDone;

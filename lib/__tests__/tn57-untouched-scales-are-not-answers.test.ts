@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // The admin route reads `req.nextUrl.searchParams`, which a plain Request does not have.
 import { NextRequest } from 'next/server'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
 
 const listDayCheckins = vi.fn(async (..._a: unknown[]) => [] as unknown[])
 const getBodyBatteryHistory = vi.fn(async (..._a: unknown[]) => [] as unknown[])
@@ -101,7 +102,15 @@ describe('the battery-recovery calibration stops fitting to a seed', () => {
 })
 
 describe('the subjective-recovery correlation stops plotting a seed', () => {
-  const readinessRows = (days: string[]) => days.map((d, i) => ({ day: d, readinessScore: 60 + i * 5 }))
+  // Shaped like stored rows: our own composite, stamped with the current model version. The route
+  // reads the current scale (#3824), which leaves out a row with no source or no version stamp.
+  const readinessRows = (days: string[]) => days.map((d, i) => ({
+    day: d,
+    readinessScore: 60 + i * 5,
+    readinessSource: 'generic-derived',
+    modelVersions: { readiness: READINESS_MODEL_VERSION },
+    readinessContributors: null,
+  }))
 
   it('has no paired points when nothing was answered', async () => {
     const days = recentDays()

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { getRepositoryAsync } from '@/lib/data'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Raw frame dump for the /admin/oura-ble tester — all recent frames for the given
 // event tags (not just the inspector's newest-per-tag), for cracking undecoded tags
@@ -11,7 +12,7 @@ import { getRepositoryAsync } from '@/lib/data'
 // ?limit=120 (max 1000)
 const DEFAULT_TAGS = [0x7e, 0x7f, 0x50, 0x51, 0x52]
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -35,3 +36,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

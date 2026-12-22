@@ -1,19 +1,20 @@
 import { eq, and, inArray, gt, gte, lte, asc, desc, sql, isNull, or } from 'drizzle-orm'
-import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, SavedMealDeletedError } from '@trainingai/shared/errors'
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at'
 import { findDuplicateFoodItem, identityCalories, text as foldText } from '@trainingai/shared/nutrition/food-item-identity'
 import { lookAlikeFactor, lookAlikeKey } from '@trainingai/shared/nutrition/food-merge'
 import { quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import type { DayNutrientRow, SlotDayRow } from '@trainingai/shared/nutrition/nutrient-days'
 import { summariseSupplementDay } from '@trainingai/shared/nutrition/supplement-day-totals'
-import type { SupplementDayLog, SupplementDayContributionRow } from '@trainingai/shared/types/supplement'
+import type { SupplementDayLog, SupplementDayContributionRow, SupplementLogReadbackRow } from '@trainingai/shared/types/supplement'
 import { randomUUID } from 'node:crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
-  SavedMeal, SavedMealItem, NutritionTargets,
+  SavedMeal, SavedMealItem, NutritionTargets, NutritionTargetsInput,
 } from '@trainingai/shared/types/nutrition'
 
 type Db = ReturnType<typeof getDb>
@@ -56,7 +57,11 @@ export function rowToFoodLog(r: typeof s.foodLogs.$inferSelect): FoodLog {
 }
 
 export function computeLogMacros(
-  item: FoodItem, qty: number,
+  // Only the nutrient fields are read, so a caller can pass a narrow row (#4951: the weekly summary
+  // selects just these columns, never the food's photo).
+  item: Pick<FoodItem, 'calories' | 'proteinG' | 'carbsG' | 'fatG'> &
+    Partial<Pick<FoodItem, 'fiberG' | 'sugarG' | 'sodiumMg' | 'satFatG'>>,
+  qty: number,
 ): Pick<FoodLogWithItem, 'calories' | 'proteinG' | 'carbsG' | 'fatG' | 'fiberG' | 'sugarG' | 'sodiumMg' | 'satFatG'> {
   const r = (n: number) => Math.round(n * 10) / 10
   return {
@@ -490,6 +495,55 @@ export async function listRetiredFoodItems(
 }
 
 /**
+ * #4339 — one supplement's log rows over a date range, tombstones included, for the phone to confirm an
+ * edited or deleted past dose without paging the whole sync delta. Owner-scoped: a supplement that is not
+ * the caller's or does not exist throws `NotFoundError`; a tombstoned definition is still read, because an
+ * offline dose can be uploaded and read back after the definition is deleted. Row shape and date form match
+ * what `/api/sync/pull` sends for `supplementLogs`, so one matching rule serves both.
+ */
+export async function listSupplementLogsInRange(
+  db: Db, userId: string, supplementId: string, from: string, to: string,
+): Promise<SupplementLogReadbackRow[]> {
+  const [sup] = await db.select({ id: s.supplements.id })
+    .from(s.supplements)
+    .where(and(eq(s.supplements.id, supplementId), eq(s.supplements.userId, userId)))
+    .limit(1)
+  if (!sup) throw new NotFoundError('Supplement')
+  const rows = await db.select({
+    id: s.supplementLogs.id, supplementId: s.supplementLogs.supplementId,
+    logDate: s.supplementLogs.logDate, source: s.supplementLogs.source,
+    amount: s.supplementLogs.amount, unit: s.supplementLogs.unit, doseText: s.supplementLogs.doseText,
+    deletedAt: s.supplementLogs.deletedAt,
+  }).from(s.supplementLogs)
+    .where(and(
+      eq(s.supplementLogs.supplementId, supplementId),
+      gte(s.supplementLogs.logDate, from),
+      lte(s.supplementLogs.logDate, to),
+    ))
+    .orderBy(asc(s.supplementLogs.logDate), asc(s.supplementLogs.createdAt), asc(s.supplementLogs.id))
+  return rows.map(r => ({ ...r, deletedAt: r.deletedAt ? r.deletedAt.toISOString() : null }))
+}
+
+/**
+ * #4648 — every live dose the user logged in [from, to], one row per supplement per day, whatever state
+ * the supplement's definition is in now (active, archived or deleted): a dose taken is a fact of that day
+ * and does not leave it when the definition is later retired. Scoped on the log's own `user_id`, so it
+ * reads nothing of another account, and bounded by the date range the caller passes.
+ */
+export async function listSupplementDaysTakenInRange(
+  db: Db, userId: string, from: string, to: string,
+): Promise<Array<{ supplementId: string; logDate: string }>> {
+  return db.selectDistinct({ supplementId: s.supplementLogs.supplementId, logDate: s.supplementLogs.logDate })
+    .from(s.supplementLogs)
+    .where(and(
+      eq(s.supplementLogs.userId, userId),
+      gte(s.supplementLogs.logDate, from),
+      lte(s.supplementLogs.logDate, to),
+      isNull(s.supplementLogs.deletedAt),
+    ))
+}
+
+/**
  * One supplement's live contributions on one local date (`date` is `YYYY-MM-DD`, already the user's
  * local day — no timezone arithmetic happens here). Throws `NotFoundError` for a supplement that is
  * not the user's or does not exist; a tombstoned definition IS returned, flagged, because an
@@ -579,6 +633,316 @@ export async function listLatestMealTimes(db: Db, userId: string, from: string, 
     .where(and(eq(s.foodLogs.userId, userId), gte(s.foodLogs.date, from), lte(s.foodLogs.date, to), isNull(s.foodLogs.deletedAt)))
     .groupBy(s.foodLogs.date)
   return rows
+}
+
+/**
+ * #4738. For each window `{ from, to }` (instants), the latest live food log eaten inside it, or null.
+ * Read by the last-meal-to-bedtime trial, which asks per night for the latest meal between 12:00 the
+ * evening before and sleep start. It reads `logged_at` itself, not a per-diary-day maximum, so a snack
+ * eaten after midnight on the next diary day cannot hide behind a later breakfast on that day.
+ * One query for all windows, scoped to the user, capped at 62 windows.
+ */
+export async function latestMealInWindows(db: Db, userId: string, windows: { from: Date; to: Date }[]): Promise<(Date | null)[]> {
+  if (windows.length === 0) return []
+  if (windows.length > 62) throw new Error('latestMealInWindows: too many windows')
+  const values = sql.join(
+    windows.map((w, i) => sql`(${i}::int, ${w.from.toISOString()}::timestamptz, ${w.to.toISOString()}::timestamptz)`),
+    sql`, `,
+  )
+  const res = await db.execute(sql`
+    SELECT w.idx AS idx, max(f.logged_at) AS latest
+    FROM (VALUES ${values}) AS w(idx, win_from, win_to)
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.win_from AND f.logged_at <= w.win_to
+    GROUP BY w.idx`)
+  const out: (Date | null)[] = windows.map(() => null)
+  for (const r of res.rows as { idx: number; latest: Date | string | null }[]) {
+    if (r.latest != null) out[Number(r.idx)] = new Date(r.latest)
+  }
+  return out
+}
+
+/**
+ * The one rule for "this meal's eaten time may be an estimate" (#4767, #4804, #4833): the eaten time falls on a
+ * different local day than the diary `date`, or the row was last written on a later local day than its `date`.
+ * A SQL boolean over a `food_logs` row aliased `f`; the eating window, meals around training and foods before
+ * sessions all use it, so a day or meal is left out of one only when it is left out of all.
+ */
+function backfilledSql(tz: string) {
+  return sql`(to_char(f.logged_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') <> f.date
+    OR to_char(f.updated_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') > f.date)`
+}
+
+/**
+ * #4767. For each diary day in `from`..`to`, the first and last time food was eaten, the live meals counted
+ * and how many of them were backfilled, for the eating-window trial. The day is the log's own `date`, which for
+ * a resolved row is also the local day of its eaten time (`resolveEatenAt`), so a snack after midnight is in the
+ * day it was eaten on, never the evening before. A meal is called backfilled when its eaten time falls on a
+ * different local day than its `date`, or the row was last written on a later local day than its `date`: an
+ * entered-later time may be the middle of a meal window, not a real clock time. An edit made on a later day is
+ * counted the same way, which leaves a day out rather than trusting a time that may be an estimate. Live rows of
+ * this user only; one grouped query.
+ */
+export async function eatingWindowDays(
+  db: Db, userId: string, from: string, to: string, tz: string,
+): Promise<{ date: string; firstAt: Date; lastAt: Date; meals: number; backfilled: number }[]> {
+  const res = await db.execute(sql`
+    SELECT f.date AS date, min(f.logged_at) AS first_at, max(f.logged_at) AS last_at, count(*)::int AS meals,
+           count(*) FILTER (
+             WHERE ${backfilledSql(tz)}
+           )::int AS backfilled
+    FROM food_logs f
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY f.date
+    ORDER BY f.date`)
+  return (res.rows as { date: string; first_at: Date | string; last_at: Date | string; meals: number; backfilled: number }[]).map(r => ({
+    date: r.date,
+    firstAt: new Date(r.first_at),
+    lastAt: new Date(r.last_at),
+    meals: Number(r.meals),
+    backfilled: Number(r.backfilled),
+  }))
+}
+
+/**
+ * #4804. For each session span, the food eaten around it, rolled up in the database so no food row leaves it:
+ * minutes from the last food at or before the start (within `lookMs`), minutes from the end to the first food at
+ * or after it (within `lookMs`), the protein of the food eaten in the `proteinMs` after the end, and how many
+ * foods in the whole stretch were backfilled. A food eaten during the session is neither before nor after.
+ * The time is `logged_at`, the eaten time `resolveEatenAt` set when the log was written; a log is backfilled by
+ * the rule `eatingWindowDays` uses (its eaten time or last write on another local day than its diary day), so the
+ * phone can leave such a session out and count it. Live logs of this user only; one query; capped at 62 spans.
+ */
+export async function foodAroundSessions(
+  db: Db, userId: string, spans: { startedAt: Date; endedAt: Date }[], tz: string,
+  lookMs: number, proteinMs: number,
+): Promise<{ minutesSinceFood: number | null; minutesToFood: number | null; proteinAfterG: number; foodsAfter: number; backfilled: number }[]> {
+  if (spans.length === 0) return []
+  if (spans.length > 62) throw new Error('foodAroundSessions: too many spans')
+  const values = sql.join(
+    spans.map((w, i) => sql`(${i}::int, ${w.startedAt.toISOString()}::timestamptz, ${w.endedAt.toISOString()}::timestamptz)`),
+    sql`, `,
+  )
+  const look = `${Math.round(lookMs / 1000)} seconds`
+  const protein = `${Math.round(proteinMs / 1000)} seconds`
+  const res = await db.execute(sql`
+    SELECT w.idx AS idx,
+           round(extract(epoch FROM (w.win_start - max(f.logged_at) FILTER (WHERE f.logged_at <= w.win_start))) / 60)::int AS since_min,
+           round(extract(epoch FROM (min(f.logged_at) FILTER (WHERE f.logged_at >= w.win_end) - w.win_end)) / 60)::int AS to_min,
+           coalesce(sum(i.protein_g * f.quantity_multiplier) FILTER (
+             WHERE f.logged_at >= w.win_end AND f.logged_at < w.win_end + ${protein}::interval), 0) AS protein_g,
+           (count(*) FILTER (WHERE f.logged_at >= w.win_end AND f.logged_at < w.win_end + ${protein}::interval))::int AS foods_after,
+           (count(*) FILTER (
+             WHERE ${backfilledSql(tz)}))::int AS backfilled
+    FROM (VALUES ${values}) AS w(idx, win_start, win_end)
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.win_start - ${look}::interval AND f.logged_at <= w.win_end + ${look}::interval
+    LEFT JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    GROUP BY w.idx, w.win_start, w.win_end
+    ORDER BY w.idx`)
+  type Row = { idx: number; since_min: number | null; to_min: number | null; protein_g: number | string | null; foods_after: number; backfilled: number }
+  const out = spans.map(() => ({ minutesSinceFood: null as number | null, minutesToFood: null as number | null, proteinAfterG: 0, foodsAfter: 0, backfilled: 0 }))
+  for (const r of res.rows as Row[]) {
+    const i = Number(r.idx)
+    out[i] = {
+      minutesSinceFood: r.since_min == null ? null : Number(r.since_min),
+      minutesToFood: r.to_min == null ? null : Number(r.to_min),
+      proteinAfterG: Number(r.protein_g ?? 0),
+      foodsAfter: Number(r.foods_after),
+      backfilled: Number(r.backfilled),
+    }
+  }
+  return out
+}
+
+export type PreSessionLogRow = {
+  workout: number; minutesBefore: number; quantity: number; backfilled: boolean
+  name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number
+}
+
+/**
+ * #4833. The foods logged `nearMs` to `farMs` before the start of the user's last `count` finished workouts of one
+ * program session, one row per log with its food's identity fields: no log id and no food id leaves this query.
+ * The workouts are this user's own (`workout_sessions.user_id`), so another account's program session id finds
+ * none; live rows only, started on or after `since`. Workout 0 is the newest. The time is `logged_at`, the eaten
+ * time `resolveEatenAt` set; `backfilled` is the rule `foodAroundSessions` uses. Workouts with nothing in the
+ * window still answer (`workouts`), so the caller can say how many had nothing logged.
+ */
+export async function foodsBeforeSessions(
+  db: Db, userId: string, programSessionId: string, since: Date, count: number, tz: string, nearMs: number, farMs: number,
+): Promise<{ workouts: number; logs: PreSessionLogRow[] }> {
+  const near = `${Math.round(nearMs / 1000)} seconds`
+  const far = `${Math.round(farMs / 1000)} seconds`
+  const res = await db.execute(sql`
+    WITH w AS (
+      SELECT (row_number() OVER (ORDER BY ws.started_at DESC) - 1)::int AS idx, ws.started_at
+      FROM workout_sessions ws
+      WHERE ws.user_id = ${userId}::uuid AND ws.session_id = ${programSessionId}::uuid
+        AND ws.deleted_at IS NULL AND ws.completed_at IS NOT NULL AND ws.completed_at >= ws.started_at
+        AND ws.started_at >= ${since.toISOString()}::timestamptz
+      ORDER BY ws.started_at DESC
+      LIMIT ${count}
+    )
+    SELECT w.idx AS idx,
+           round(extract(epoch FROM (w.started_at - f.logged_at)) / 60)::int AS minutes_before,
+           f.quantity_multiplier AS quantity,
+           (${backfilledSql(tz)}) AS backfilled,
+           i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g
+    FROM w
+    LEFT JOIN food_logs f
+      ON f.user_id = ${userId}::uuid AND f.deleted_at IS NULL
+     AND f.logged_at >= w.started_at - ${far}::interval AND f.logged_at <= w.started_at - ${near}::interval
+    -- A merge-tombstoned food item (deleted_at set) is deliberately not filtered: its logs are still meals eaten, and
+    -- foodItemTotals (food-sources) counts them the same way, so the Trials agree on the same food.
+    LEFT JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    ORDER BY w.idx, f.logged_at`)
+  type Row = {
+    idx: number; minutes_before: number | null; quantity: number | string | null; backfilled: boolean | null
+    name: string | null; brand: string | null; serving_size_g: number | null; calories: number | null
+    protein_g: number | null; carbs_g: number | null; fat_g: number | null
+  }
+  const rows = res.rows as Row[]
+  const workouts = new Set(rows.map(r => Number(r.idx))).size
+  const logs = rows.filter(r => r.name !== null && r.minutes_before !== null).map((r): PreSessionLogRow => ({
+    workout: Number(r.idx), minutesBefore: Number(r.minutes_before), quantity: Number(r.quantity ?? 0), backfilled: r.backfilled === true,
+    name: r.name as string, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+    proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+  }))
+  return { workouts, logs }
+}
+
+/**
+ * #4782. For `from`..`to`, one row per food item the user logged: its identity fields, its fibre, the summed
+ * quantity multiplier and the count of its live logs, and the number of days with a live log. Live logs of this
+ * user only, in one grouped query; the caller merges look-alike items (`foodSources`) and nothing per log leaves.
+ */
+export async function foodItemTotals(
+  db: Db, userId: string, from: string, to: string, onlyDates?: readonly string[],
+): Promise<{ days: number; items: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; fiberG: number | null; quantity: number; logs: number }[] }> {
+  // With `onlyDates` the answer counts those local days alone (the caller passes the days marked complete); none means nothing to count.
+  if (onlyDates && onlyDates.length === 0) return { days: 0, items: [] }
+  const onDays = onlyDates ? sql`AND f.date IN (${sql.join(onlyDates.map(d => sql`${d}`), sql`, `)})` : sql``
+  const res = await db.execute(sql`
+    SELECT i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g, i.fiber_g,
+           sum(f.quantity_multiplier) AS quantity, count(*)::int AS logs
+    FROM food_logs f
+    JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to} ${onDays}
+    GROUP BY i.id`)
+  const dayRes = await db.execute(sql`
+    SELECT count(DISTINCT f.date)::int AS days
+    FROM food_logs f
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to} ${onDays}`)
+  type Row = { name: string; brand: string | null; serving_size_g: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number | null; quantity: number | string; logs: number }
+  return {
+    days: Number((dayRes.rows[0] as { days: number } | undefined)?.days ?? 0),
+    items: (res.rows as Row[]).map(r => ({
+      name: r.name, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+      proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+      fiberG: r.fiber_g === null ? null : Number(r.fiber_g),
+      quantity: Number(r.quantity), logs: Number(r.logs),
+    })),
+  }
+}
+
+/**
+ * #4913. For `from`..`to`, per local day the sums of fibre, sugar, sodium and saturated fat (per-serving value times
+ * the log's quantity) with how many live logs had a value, and per day and meal slot the calories. Live logs of this
+ * user only; a NULL nutrient stays NULL (a sum over no values is NULL, never 0). Grouped, so no log, time or id leaves.
+ */
+export async function nutrientDaysAndSlots(
+  db: Db, userId: string, from: string, to: string,
+): Promise<{ days: DayNutrientRow[]; slots: SlotDayRow[] }> {
+  const dayRes = await db.execute(sql`
+    SELECT f.date, count(*)::int AS logs,
+           sum(i.fiber_g * f.quantity_multiplier) AS fibre_g, count(i.fiber_g)::int AS fibre_logs,
+           sum(i.sugar_g * f.quantity_multiplier) AS sugar_g, count(i.sugar_g)::int AS sugar_logs,
+           sum(i.sodium_mg * f.quantity_multiplier) AS sodium_mg, count(i.sodium_mg)::int AS sodium_logs,
+           sum(i.sat_fat_g * f.quantity_multiplier) AS sat_fat_g, count(i.sat_fat_g)::int AS sat_fat_logs
+    FROM food_logs f
+    JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY f.date ORDER BY f.date`)
+  const slotRes = await db.execute(sql`
+    SELECT f.date, m.id AS slot_id, m.name, m.sort_order, sum(i.calories * f.quantity_multiplier) AS kcal
+    FROM food_logs f
+    JOIN food_items i ON i.id = f.food_item_id AND i.user_id = f.user_id
+    JOIN meal_types m ON m.id = f.meal_type_id AND m.user_id = f.user_id AND m.deleted_at IS NULL
+    WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.date >= ${from} AND f.date <= ${to}
+    GROUP BY f.date, m.id, m.name, m.sort_order ORDER BY f.date`)
+  type D = { date: string; logs: number; fibre_g: number | string | null; fibre_logs: number; sugar_g: number | string | null; sugar_logs: number
+    sodium_mg: number | string | null; sodium_logs: number; sat_fat_g: number | string | null; sat_fat_logs: number }
+  type S = { date: string; slot_id: string; name: string; sort_order: number; kcal: number | string }
+  const num = (v: number | string | null) => (v === null ? null : Number(v))
+  return {
+    days: (dayRes.rows as D[]).map(r => ({
+      date: r.date, logs: Number(r.logs),
+      fibreG: num(r.fibre_g), fibreLogs: Number(r.fibre_logs),
+      sugarG: num(r.sugar_g), sugarLogs: Number(r.sugar_logs),
+      sodiumMg: num(r.sodium_mg), sodiumLogs: Number(r.sodium_logs),
+      satFatG: num(r.sat_fat_g), satFatLogs: Number(r.sat_fat_logs),
+    })),
+    slots: (slotRes.rows as S[]).map(r => ({ date: r.date, slotId: r.slot_id, name: r.name, sortOrder: Number(r.sort_order), kcal: Number(r.kcal) })),
+  }
+}
+
+/**
+ * #4821. For `from`..`to`, the quantities each food item was logged at on its own, and the protein of each time a saved
+ * meal was eaten: the rows the usual-portion Trial takes medians of (`usualFoods`, `usualMeals`). Live logs of this user
+ * only; a retired (merged-away) food and a deleted saved meal are left out; a log with a zero or negative quantity is
+ * left out. Bounded: at most `LIMIT` of the newest logs are read, so a very long history cannot make it heavy. One row
+ * per food item and one per saved meal leave, never a log, a time, a meal type or an id.
+ */
+export async function usualFoodLogs(
+  db: Db, userId: string, from: string, to: string, limit = 5000,
+): Promise<{
+  foods: { name: string; brand: string | null; servingSizeG: number; calories: number; proteinG: number; carbsG: number; fatG: number; quantities: number[] }[]
+  meals: { name: string; proteins: number[] }[]
+}> {
+  const foodRes = await db.execute(sql`
+    SELECT i.name, i.brand, i.serving_size_g, i.calories, i.protein_g, i.carbs_g, i.fat_g,
+           array_agg(l.quantity_multiplier) AS quantities
+    FROM (
+      SELECT f.food_item_id, f.quantity_multiplier
+      FROM food_logs f
+      WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.saved_meal_id IS NULL
+        AND f.quantity_multiplier > 0 AND f.date >= ${from} AND f.date <= ${to}
+      ORDER BY f.date DESC, f.logged_at DESC
+      LIMIT ${limit}
+    ) l
+    JOIN food_items i ON i.id = l.food_item_id AND i.user_id = ${userId}::uuid AND i.deleted_at IS NULL
+    GROUP BY i.id`)
+  const mealRes = await db.execute(sql`
+    SELECT m.name, array_agg(g.protein) AS proteins
+    FROM (
+      SELECT l.saved_meal_id, sum(i.protein_g * l.quantity_multiplier) AS protein
+      FROM (
+        SELECT f.saved_meal_id, f.food_item_id, f.quantity_multiplier,
+               coalesce(f.meal_group_id::text, f.date || ':' || f.meal_type_id::text) AS grp
+        FROM food_logs f
+        WHERE f.user_id = ${userId}::uuid AND f.deleted_at IS NULL AND f.saved_meal_id IS NOT NULL
+          AND f.quantity_multiplier > 0 AND f.date >= ${from} AND f.date <= ${to}
+        ORDER BY f.date DESC, f.logged_at DESC
+        LIMIT ${limit}
+      ) l
+      -- food_items.deleted_at is not filtered: the meal was eaten with that food, so a food since retired or merged away still counts toward its protein (the food query above leaves retired foods out because it lists foods to pick from)
+      JOIN food_items i ON i.id = l.food_item_id AND i.user_id = ${userId}::uuid
+      GROUP BY l.saved_meal_id, l.grp
+    ) g
+    JOIN saved_meals m ON m.id = g.saved_meal_id AND m.user_id = ${userId}::uuid AND m.deleted_at IS NULL
+    GROUP BY m.id`)
+  type FoodRow = { name: string; brand: string | null; serving_size_g: number; calories: number; protein_g: number; carbs_g: number; fat_g: number; quantities: (number | string)[] }
+  type MealRow = { name: string; proteins: (number | string)[] }
+  return {
+    foods: (foodRes.rows as FoodRow[]).map(r => ({
+      name: r.name, brand: r.brand, servingSizeG: Number(r.serving_size_g), calories: Number(r.calories),
+      proteinG: Number(r.protein_g), carbsG: Number(r.carbs_g), fatG: Number(r.fat_g),
+      quantities: r.quantities.map(Number),
+    })),
+    meals: (mealRes.rows as MealRow[]).map(r => ({ name: r.name, proteins: r.proteins.map(Number) })),
+  }
 }
 
 /**
@@ -717,8 +1081,8 @@ export async function foodLogRefsValid(
   // present-and-not-yours is a rejection, not a silent null.
   if (savedMealId != null) {
     const [sm] = await db.select({ id: s.savedMeals.id }).from(s.savedMeals)
-      // No `deletedAt` filter: `saved_meals` has no such column — a saved meal is hard-deleted, which
-      // is exactly why the FK is ON DELETE SET NULL rather than RESTRICT.
+      // No `deletedAt` filter on purpose (#4312): a log queued on a phone that has not synced the
+      // delete still names a tombstoned meal, and is valid — the log keeps its link to it.
       .where(and(eq(s.savedMeals.id, savedMealId), eq(s.savedMeals.userId, userId))).limit(1)
     if (!sm) return false
   }
@@ -747,26 +1111,37 @@ export async function deleteFoodLog(db: Db, id: string, userId: string): Promise
 }
 
 export async function listFoodLogsSummary(db: Db, userId: string, from: string, to: string): Promise<{ date: string; calories: number; proteinG: number; carbsG: number; fatG: number }[]> {
+  // #4951. Round each log with `computeLogMacros` and then add, the way the diary and the day card
+  // do, so a day's bar in the weekly summary equals that day's card. Summing the unrounded products
+  // in SQL and rounding once drifted from the card by up to 0.5 kcal per fractional log.
   const rows = await db
     .select({
       date:     s.foodLogs.date,
-      calories: sql<number>`COALESCE(SUM(${s.foodItems.calories} * ${s.foodLogs.quantityMultiplier}), 0)`,
-      proteinG: sql<number>`COALESCE(SUM(${s.foodItems.proteinG} * ${s.foodLogs.quantityMultiplier}), 0)`,
-      carbsG:   sql<number>`COALESCE(SUM(${s.foodItems.carbsG}   * ${s.foodLogs.quantityMultiplier}), 0)`,
-      fatG:     sql<number>`COALESCE(SUM(${s.foodItems.fatG}     * ${s.foodLogs.quantityMultiplier}), 0)`,
+      qty:      s.foodLogs.quantityMultiplier,
+      // Only the four macros: the whole row would carry each food's photo once per log.
+      calories: s.foodItems.calories,
+      proteinG: s.foodItems.proteinG,
+      carbsG:   s.foodItems.carbsG,
+      fatG:     s.foodItems.fatG,
     })
     .from(s.foodLogs)
     .innerJoin(s.foodItems, eq(s.foodLogs.foodItemId, s.foodItems.id))
     .where(and(eq(s.foodLogs.userId, userId), gte(s.foodLogs.date, from), lte(s.foodLogs.date, to), isNull(s.foodLogs.deletedAt)))
-    .groupBy(s.foodLogs.date)
     .orderBy(asc(s.foodLogs.date))
-  return rows.map(r => ({
-    date:     r.date,
-    calories: Math.round(Number(r.calories)),
-    proteinG: Math.round(Number(r.proteinG) * 10) / 10,
-    carbsG:   Math.round(Number(r.carbsG)   * 10) / 10,
-    fatG:     Math.round(Number(r.fatG)      * 10) / 10,
-  }))
+  const byDate = new Map<string, { calories: number; proteinG: number; carbsG: number; fatG: number }>()
+  for (const { date, qty, calories, proteinG, carbsG, fatG } of rows) {
+    const m = computeLogMacros({ calories, proteinG, carbsG, fatG }, qty)
+    const day = byDate.get(date) ?? { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }
+    day.calories += m.calories
+    day.proteinG += m.proteinG
+    day.carbsG   += m.carbsG
+    day.fatG     += m.fatG
+    byDate.set(date, day)
+  }
+  const r1 = (n: number) => Math.round(n * 10) / 10 // clears float noise from adding tenths
+  return [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([date, d]) => ({ date, calories: d.calories, proteinG: r1(d.proteinG), carbsG: r1(d.carbsG), fatG: r1(d.fatG) }))
 }
 
 export async function getRequiredMealTypeLogDays(db: Db, userId: string, from: string, to: string): Promise<{ requiredMealTypeCount: number; loggedByDay: { date: string; requiredMealTypesLogged: number }[] }> {
@@ -861,7 +1236,7 @@ async function recentFoodItems(db: Db, userId: string, limit: number, mealTypeId
  */
 export async function listSavedMeals(db: Db, userId: string): Promise<SavedMeal[]> {
   const rows = await db.select().from(s.savedMeals)
-    .where(eq(s.savedMeals.userId, userId))
+    .where(and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
     .orderBy(desc(s.savedMeals.createdAt))
 
   if (rows.length === 0) return []
@@ -957,6 +1332,10 @@ export async function listSavedMeals(db: Db, userId: string): Promise<SavedMeal[
 // offline create that replays — or a create+edit that replays out of order — lands
 // in place instead of duplicating or throwing. The meal id is client-minted (offline)
 // or generated here (online without one), and the junction rows are replaced wholesale.
+//
+// #4312. A tombstoned id throws `SavedMealDeletedError`, which the callers turn into a successful
+// no-op: a queued create or edit from a phone that has not synced the delete must not jam that
+// phone's outbox and must not bring the meal back.
 async function writeSavedMeal(db: Db, userId: string, id: string, name: string, items: { foodItemId: string; quantityMultiplier: number }[], servings: number, imageDataUri?: string | null, mealTypeIds?: string[]): Promise<SavedMeal> {
   await db.transaction(async tx => {
     const [meal] = await tx.insert(s.savedMeals)
@@ -967,11 +1346,17 @@ async function writeSavedMeal(db: Db, userId: string, id: string, name: string, 
       .onConflictDoUpdate({
         target: s.savedMeals.id,
         set: { name, servings, ...(imageDataUri !== undefined ? { imageDataUri } : {}) },
-        setWhere: eq(s.savedMeals.userId, userId),   // never touch another user's row
+        // Never touch another user's row, and never revive a tombstoned one.
+        setWhere: and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)),
       })
       .returning({ id: s.savedMeals.id })
-    // A conflict on an id owned by another user updates 0 rows → refuse.
-    if (!meal) throw new NotFoundError('Saved meal')
+    if (!meal) {
+      // 0 rows: either this user's own tombstone (skip quietly) or another user's id (refuse).
+      const [own] = await tx.select({ deletedAt: s.savedMeals.deletedAt }).from(s.savedMeals)
+        .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId))).limit(1)
+      if (own?.deletedAt) throw new SavedMealDeletedError()
+      throw new NotFoundError('Saved meal')
+    }
 
     // Ownership-verify every referenced food item belongs to this user before
     // re-inserting — a saved meal must not embed another user's food_items rows.
@@ -1023,11 +1408,33 @@ export async function updateSavedMeal(db: Db, id: string, userId: string, name: 
 }
 
 // RV-45. See deleteFoodLog.
+// #4312: a tombstone, not a hard delete (see writeSavedMeal). The row, its items and its meal-type
+// tags stay, so `food_logs.saved_meal_id` keeps pointing at it; plan meals are unlinked below.
 export async function deleteSavedMeal(db: Db, id: string, userId: string): Promise<boolean> {
-  const rows = await db.delete(s.savedMeals)
-    .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId)))
-    .returning({ id: s.savedMeals.id })
-  return rows.length > 0
+  return db.transaction(async tx => {
+    const rows = await tx.update(s.savedMeals)
+      // #4803. The tombstone keeps the name and items, which food logs still point at, but not the
+      // picture: a deleted meal keeps no photo.
+      .set({ deletedAt: new Date(), imageDataUri: null })
+      .where(and(eq(s.savedMeals.id, id), eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
+      .returning({ id: s.savedMeals.id })
+    if (rows.length === 0) return false
+    // `ON DELETE SET NULL` used to clear a plan meal's link when the meal was hard-deleted, so a plan
+    // meal never claimed a meal the person no longer has. A tombstone fires no FK action, so clear it
+    // here, in the same transaction and only on this user's plans. `food_logs.saved_meal_id` stays.
+    await tx.update(s.mealPlanMeals)
+      .set({ savedMealId: null })
+      .where(and(
+        eq(s.mealPlanMeals.savedMealId, id),
+        inArray(
+          s.mealPlanMeals.variantId,
+          tx.select({ id: s.mealPlanVariants.id }).from(s.mealPlanVariants)
+            .innerJoin(s.mealPlans, eq(s.mealPlans.id, s.mealPlanVariants.mealPlanId))
+            .where(eq(s.mealPlans.userId, userId)),
+        ),
+      ))
+    return true
+  })
 }
 
 // ── Nutrition Targets ──────────────────────────────────────────────────────────
@@ -1044,7 +1451,7 @@ export async function getNutritionTargets(db: Db, userId: string): Promise<Nutri
   }
 }
 
-export async function upsertNutritionTargets(db: Db, userId: string, input: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>): Promise<NutritionTargets> {
+export async function upsertNutritionTargets(db: Db, userId: string, input: NutritionTargetsInput): Promise<NutritionTargets> {
   // #3670 ②: the column is an integer, so a decimal is a 500 unless it is made whole here.
   const data = input.calories === undefined ? input : { ...input, calories: wholeCalorieTarget(input.calories) }
   const [r] = await db.insert(s.nutritionTargets)

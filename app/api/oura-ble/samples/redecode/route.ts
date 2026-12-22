@@ -11,6 +11,7 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { getRepositoryAsync } from '@/lib/data'
 import { redecodeJobKind, REDECODE_BUSY_MESSAGE, REDECODE_BUSY_FOR_STRESS_MESSAGE } from '@/lib/oura-ble/redecode-job-kind'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Issue 2236: `?stressBackfill=1` adds the daytime-stress buckets history never got. Its own strict
 // schema: any other parameter (date, dump, a typo) is a 400 rather than ignored,
@@ -199,7 +200,7 @@ export async function POST(req: Request) {
  * kind of finish it was depends on whether the run threw (`error`) or a phase reported one inside
  * `result`. Keeping it derived means there is no second field that can disagree with the timestamps.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const userId = session.user.id
@@ -227,3 +228,5 @@ export async function GET(req: Request) {
 
   return NextResponse.json({ job: describeRedecodeJob(job) }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

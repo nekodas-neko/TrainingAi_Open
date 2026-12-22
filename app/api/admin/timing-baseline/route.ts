@@ -5,11 +5,12 @@ import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isCalendarDate } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One date.
 const MAX_BODY_BYTES = 4 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -52,3 +53,5 @@ export async function POST(req: NextRequest) {
   await repo.setTimingBaselineDate(session.user.id, parsed.data.date)
   return NextResponse.json({ date: parsed.data.date })
 }
+
+export const GET = withNoStore(getHandler)

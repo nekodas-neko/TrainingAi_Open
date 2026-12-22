@@ -1,29 +1,29 @@
 import { useState } from 'react';
 import { formatTimeOfDay, msToHHMMInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, Notice, Stack, TimeField } from '../../../shared/ui';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { bedtimeInstant } from '../data/manual-night';
 import type { SleepRow } from '../data/models';
 export function RememberedBedtimeCard({ night }: { night: SleepRow }) {
-  const health = useHealthData();
+  const { store, timezone } = useHealthClock();
   const [editing, setEditing] = useState(false);
   const [clock, setClock] = useState(
-    night.manualSleepStart ? msToHHMMInTz(night.manualSleepStart, health.timezone) : '',
+    night.manualSleepStart ? msToHHMMInTz(night.manualSleepStart, timezone) : '',
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(clear = false) {
-    if (!health.store || busy) {
+    if (!store || busy) {
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const at = clear ? null : bedtimeInstant(night.date, clock, health.timezone);
+      const at = clear ? null : bedtimeInstant(night.date, clock, timezone);
       if (!clear && !at) {
         throw new Error('Enter a time like 23:15.');
       }
-      await health.store.rememberBedtime(night.date, at);
+      await store.rememberBedtime(night.date, at);
       setEditing(false);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not save that bedtime.');
@@ -41,7 +41,7 @@ export function RememberedBedtimeCard({ night }: { night: SleepRow }) {
       </AppText>
       {night.sleepStart && (
         <AppText variant="caption" tone="muted">
-          Recorded sleep started at {formatTimeOfDay(night.sleepStart, health.timezone)}.
+          Recorded sleep started at {formatTimeOfDay(night.sleepStart, timezone)}.
         </AppText>
       )}
       {!night.manualSleepStart || editing ? (
@@ -50,7 +50,7 @@ export function RememberedBedtimeCard({ night }: { night: SleepRow }) {
             label="Bedtime"
             value={clock}
             onChange={setClock}
-            timezone={health.timezone}
+            timezone={timezone}
           />
           <AppButton
             title="Save bedtime"
@@ -62,7 +62,7 @@ export function RememberedBedtimeCard({ night }: { night: SleepRow }) {
         </>
       ) : (
         <>
-          <AppText>{formatTimeOfDay(night.manualSleepStart, health.timezone)}</AppText>
+          <AppText>{formatTimeOfDay(night.manualSleepStart, timezone)}</AppText>
           <Stack direction="row">
             <AppButton title="Edit" variant="surface" onPress={() => setEditing(true)} />
             <AppButton

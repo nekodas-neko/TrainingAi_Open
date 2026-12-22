@@ -62,7 +62,11 @@ describe('schemas the native app imports keep reading a stored program with a bl
   })
 
   it('none of them, nor anything they import, uses the visible-name rule', () => {
-    const offenders = modules.flatMap(m =>
+    // `trainer` is the one exception (#4630): the phone only SENDS with it. `AssignProgramBodySchema`
+    // checks a program the trainer is about to assign, and nothing stored is ever parsed with it, so a
+    // blank name there refuses a send, never a list load.
+    const SEND_ONLY = new Set(['trainer'])
+    const offenders = modules.filter(m => !SEND_ONLY.has(m)).flatMap(m =>
       transitiveSource(join(ROOT, `packages/shared/src/validation/${m}.ts`))
         .filter(f => /visible-name|hasVisibleCharacter|visibleExerciseName/.test(readFileSync(f, 'utf8')))
         .map(f => `${m} -> ${f.replace(`${ROOT}/`, '')}`))

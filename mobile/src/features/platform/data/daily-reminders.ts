@@ -69,7 +69,7 @@ export function planDailyReminders(scope: string, input: DailyReminderInput): Al
     const isToday = day === today;
     for (const s of input.supplements) {
       // Tomorrow's dose is not taken yet, whatever today's tick says.
-      if (!supplementReminderDue({ ...s, loggedToday: isToday && s.loggedToday })) continue;
+      if (!supplementReminderDue({ ...s, loggedToday: isToday && s.loggedToday }, day)) continue;
       add(
         {
           id: `${scope}:supplement:${day}:${s.id}`,

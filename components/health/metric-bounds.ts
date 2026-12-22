@@ -23,7 +23,7 @@ import {
   validStepsOrNull, STEPS_MIN, STEPS_MAX,
   validCaloriesOrNull, CALORIES_MIN, CALORIES_MAX,
   validMacroGOrNull, MACRO_G_MIN, MACRO_G_MAX,
-  validWaterMlDeltaOrNull, WATER_ML_DELTA_MAX,
+  validWaterMlAddOrNull, WATER_ML_DELTA_MAX,
 } from '@trainingai/shared/validation/body-metrics'
 
 /** Keyed by the field name each sheet already uses, so no caller needs a second mapping. */
@@ -51,8 +51,8 @@ const BOUNDS: Record<BoundedMetricField, Bound> = {
   // A water ENTRY is an increment, and `validWaterMlDeltaOrNull` is one of the two validators that
   // quarantines rather than coerces — so an out-of-range value here dead-letters into a badge the
   // user cannot act on. It is the field this check buys the most.
-  waterIntake:  { valid: validWaterMlDeltaOrNull,  min: 1,                 max: WATER_ML_DELTA_MAX,   unit: 'ml' },
-  waterMlDelta: { valid: validWaterMlDeltaOrNull,  min: 1,                 max: WATER_ML_DELTA_MAX,   unit: 'ml' },
+  waterIntake:  { valid: validWaterMlAddOrNull,  min: 1,                 max: WATER_ML_DELTA_MAX,   unit: 'ml' },
+  waterMlDelta: { valid: validWaterMlAddOrNull,  min: 1,                 max: WATER_ML_DELTA_MAX,   unit: 'ml' },
 }
 
 /**

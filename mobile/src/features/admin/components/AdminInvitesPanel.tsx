@@ -42,6 +42,7 @@ export function AdminInvitesPanel({ emails }: { emails: readonly string[] }) {
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: theme.spacing.sm }}>
         <TextField
           label="Invite email"
+          containerStyle={{ flex: 1 }}
           hideLabel
           value={input}
           onChangeText={setInput}

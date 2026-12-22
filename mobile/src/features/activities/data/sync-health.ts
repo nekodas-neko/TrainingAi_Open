@@ -9,6 +9,43 @@ import {
 // which queued rows the server has given up on, how the card words them, and what Retry and
 // Discard do to the queue. The rule for when a row is given up on is `core/sync/set-aside.ts`,
 // shared by every Preview outbox.
+// A recording in progress this version could not open: copied aside whole, kept on this phone (#4725).
+export const KEPT_RECORDING_LABEL = 'A recording could not be opened by this version';
+export const KEPT_RECORDING_DETAIL =
+  'It is kept on this phone, and a newer version brings it back. Discard removes it.';
+export const STALE_RECORDING_DISCARD_TITLE = 'Discard this recording?';
+export const STALE_RECORDING_DISCARD_MESSAGE =
+  'It was never saved, and it cannot be brought back.';
+// A copy left listed after its recording was saved (#4745): only the copy goes.
+export const SAVED_COPY_DISCARD_TITLE = 'Discard this leftover copy?';
+export const SAVED_COPY_DISCARD_MESSAGE = 'The recording itself is saved.';
+// A kept recording that was left open too long to resume (#4745), worded as the workout journal's
+// unfinished workout is (`StaleWorkoutCard`): save it to the day it started, or discard it.
+export function staleRecordingItems(
+  kept: { id: string; stale?: { title: string; date: string; savable: boolean; saved?: boolean } }[],
+): FailedItem[] {
+  return kept.flatMap((record) =>
+    record.stale
+      ? [
+          {
+            list: 'unreadable',
+            id: record.id,
+            label: `Unfinished ${record.stale.title}`,
+            date: '',
+            copyOfSaved: record.stale.saved,
+            error: record.stale.saved
+              ? 'The recording is saved. Only a leftover copy is listed here: discard it.'
+              : record.stale.savable
+              ? `Started ${formatDateDisplay(record.stale.date, 'long')} and never finished. Save it to that day, or discard it.`
+              : `Started ${formatDateDisplay(record.stale.date, 'long')} with too little recorded to save.`,
+            attempts: 0,
+            unreadable: true,
+            saveable: record.stale.savable && !record.stale.saved,
+          },
+        ]
+      : [],
+  );
+}
 type Refusal = { attempts: number; error: string; at: number; retryAt?: number };
 type Queued = {
   pending: boolean;
@@ -52,13 +89,24 @@ export function failedHeading(count: number) {
   return `${count} change${count > 1 ? 's' : ''} failed to sync`;
 }
 export function itemTitle(item: FailedItem) {
+  if (item.unreadable) {
+    return item.label;
+  }
   return item.date ? `${item.label} — ${formatDateDisplay(item.date, 'short')}` : item.label;
 }
 export function itemDetail(item: FailedItem) {
+  if (item.unreadable) {
+    return item.error;
+  }
+  if (!item.attempts) {
+    return item.error;
+  }
   return `${item.error || 'Unknown error'} (${item.attempts} attempts)`;
 }
 type Data = Pick<Queues, QueueList>;
-// Retry: forget the refusals so the row is a fresh upload (the flush then tries it at once).
+// Retry: forget the refusals so the row is a fresh upload (the flush then tries it at once). A save
+// replaces the row with its id, so no later live row for the same record can sit behind this one:
+// the shared Retry rule (core/sync/retry-rule.ts) has nothing to drop here.
 export function retryRow<T extends Data>(data: T, list: QueueList, id: string): T {
   return {
     ...data,

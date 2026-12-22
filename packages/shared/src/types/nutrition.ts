@@ -115,6 +115,15 @@ export interface SavedMeal {
   totals: { calories: number; proteinG: number; carbsG: number; fatG: number }
 }
 
+/** A targets write: a number sets the column, `null` clears it, `undefined` leaves it alone. */
+export type NutritionTargetsInput = {
+  calories?: number | null
+  proteinG?: number | null
+  carbsG?: number | null
+  fatG?: number | null
+  fiberG?: number | null
+}
+
 export interface NutritionTargets {
   id?: string
   userId: string
@@ -214,6 +223,10 @@ export interface UserDietaryRestriction {
   label: string
   category: DietaryCategory
   severity: DietarySeverity
+  /** The catalogue's other names for it ("almond" for Tree nuts); the allergy filter matches these too. */
+  synonyms: string[]
+  /** Names the allergy filter matches only as a whole word ("oat" for Wheat, never "goat"), #4653. */
+  wholeWords: string[]
 }
 
 export interface MealPlanMeal {

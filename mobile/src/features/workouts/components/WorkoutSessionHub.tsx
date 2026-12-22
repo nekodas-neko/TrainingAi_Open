@@ -59,7 +59,7 @@ export function WorkoutSessionHub({
       backLabel="Back to sessions"
       workout={workout}
       actions={
-        <Stack direction="row" gap="xs">
+        <Stack direction="row" gap="sm">
           <IconButton icon="down" label="Minimize workout" onPress={onMinimize} />
           <IconButton icon="more" label="Workout options" onPress={onOptions} />
         </Stack>

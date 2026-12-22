@@ -115,7 +115,7 @@ describe('withAiLogging', () => {
   })
 
   it('derives totalTokens from input+output when the SDK omits it', async () => {
-    await withAiLogging({ section: 'prescription', fingerprint: 'k' }, async () => ({ usage: { inputTokens: 7, outputTokens: 3 } }))
+    await withAiLogging({ userId: 'u1', section: 'prescription', fingerprint: 'k' }, async () => ({ usage: { inputTokens: 7, outputTokens: 3 } }))
     await flush()
     expect(insertAiCallLog.mock.calls[0][0].totalTokens).toBe(10)
   })
@@ -132,13 +132,13 @@ describe('withAiLogging', () => {
 
   it('never throws or rejects because logging failed', async () => {
     insertAiCallLog.mockRejectedValueOnce(new Error('db down'))
-    const result = await withAiLogging({ section: 'prescription', fingerprint: 'k' }, async () => ({ usage: {}, ok: 1 }))
+    const result = await withAiLogging({ userId: 'u1', section: 'prescription', fingerprint: 'k' }, async () => ({ usage: {}, ok: 1 }))
     expect(result.ok).toBe(1)
     await flush() // swallowed, no unhandled rejection
   })
 
   it('logs a null fingerprint when none is provided', async () => {
-    await withAiLogging({ section: 'prescription' }, async () => ({ usage: { totalTokens: 1 } }))
+    await withAiLogging({ userId: 'u1', section: 'prescription' }, async () => ({ usage: { totalTokens: 1 } }))
     await flush()
     expect(insertAiCallLog.mock.calls[0][0].fingerprint).toBeNull()
   })
@@ -167,13 +167,13 @@ describe('withAiLogging — the total budget (RV-70)', () => {
   it('answers within the budget even though the call never resolves', async () => {
     const started = Date.now()
     await expect(
-      withAiLogging({ section: 'prescription' }, never, () => false, 25),
+      withAiLogging({ userId: 'u1', section: 'prescription' }, never, () => false, 25),
     ).rejects.toMatchObject({ name: 'AiTimeoutError' })
     expect(Date.now() - started).toBeLessThan(500)
   })
 
   it('logs the failed call, so a timed-out call is visible in ai_call_log', async () => {
-    await expect(withAiLogging({ section: 'exercises-generate' }, never, () => false, 15)).rejects.toThrow()
+    await expect(withAiLogging({ userId: 'u1', section: 'exercises-generate' }, never, () => false, 15)).rejects.toThrow()
     await flush()
     expect(insertAiCallLog).toHaveBeenCalledWith(expect.objectContaining({ section: 'exercises-generate', ok: false }))
   })
@@ -192,7 +192,7 @@ describe('withAiLogging — the total budget (RV-70)', () => {
       .mockImplementation(never)
     const started = Date.now()
     await expect(
-      withAiLogging({ section: 'prescription' }, attempts, () => true, 2_000),
+      withAiLogging({ userId: 'u1', section: 'prescription' }, attempts, () => true, 2_000),
     ).rejects.toMatchObject({ name: 'AiTimeoutError' })
     const elapsed = Date.now() - started
     expect(attempts).toHaveBeenCalledTimes(2)
@@ -202,7 +202,7 @@ describe('withAiLogging — the total budget (RV-70)', () => {
   it('hands the attempt a signal it can be cancelled by', async () => {
     let seen: AbortSignal | undefined
     await expect(
-      withAiLogging({ section: 'prescription' }, signal => { seen = signal; return never() }, () => false, 15),
+      withAiLogging({ userId: 'u1', section: 'prescription' }, signal => { seen = signal; return never() }, () => false, 15),
     ).rejects.toThrow()
     expect(seen?.aborted).toBe(true)
   })

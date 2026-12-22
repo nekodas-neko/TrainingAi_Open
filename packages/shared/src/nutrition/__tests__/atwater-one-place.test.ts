@@ -28,7 +28,7 @@ describe('the Atwater factors live in one place (LB-9)', () => {
   })
 
   it.each(CONSUMERS)('%s imports them rather than redeclaring', path => {
-    expect(read(path)).toMatch(/import \{ KCAL_PER_G \} from/)
+    expect(read(path)).toMatch(/import \{ KCAL_PER_G(, macroKcal(?: as \w+)?)? \} from/)
   })
 
   it('leaves no hardcoded 4 / 9 in the macro maths', () => {

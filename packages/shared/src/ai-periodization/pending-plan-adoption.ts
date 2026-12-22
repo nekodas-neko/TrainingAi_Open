@@ -37,6 +37,7 @@ export function pendingPlanAdoption(
   if (state.prescriptionExpiresAt == null || state.prescriptionExpiresAt <= now || state.prescriptionGeneratedAt == null) return null
   switch (plan.phaseAction) {
     case 'stay':
+    // Legacy value: read only, never written again (#3718).
     case 'rest_day_recommended':
     case 'session_swap_recommended':
       return { kind: 'promote', expiresAt: state.prescriptionExpiresAt }

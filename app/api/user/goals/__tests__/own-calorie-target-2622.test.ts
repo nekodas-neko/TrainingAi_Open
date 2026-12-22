@@ -52,7 +52,8 @@ describe('PATCH /api/user/goals — own calorie target', () => {
     expect(updateUserGoals).not.toHaveBeenCalled()
   })
 
-  it.each([799, 10_001, 0, 1800.5])('refuses an implausible own target (%s) with a message', async kcal => {
+  // A decimal is no longer refused: it is rounded to whole kcal (#4327, see whole-numbers-4327.test.ts).
+  it.each([799, 10_001, 0])('refuses an implausible own target (%s) with a message', async kcal => {
     const res = await PATCH(req({ calorieGoal: kcal, calorieGoalType: 'own' }))
     expect(res.status).toBe(400)
     expect(typeof (await res.json()).error).toBe('string')

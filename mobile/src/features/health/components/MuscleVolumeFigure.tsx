@@ -32,8 +32,11 @@ import {
 // with the bars. Used by Health Training's Muscle Volume card and by Week in review (#2935).
 export function MuscleVolumeFigure({
   muscles,
+  when = 'this week',
 }: {
   muscles: readonly { muscle: string; sets: number; target: number | null }[];
+  // Which week the figure shows, for its spoken label: Week in review can show last week (#4441).
+  when?: string;
 }) {
   const { theme } = useTheme();
   // One row open at a time, as on the web card; the trend is fetched on the first open.
@@ -56,22 +59,11 @@ export function MuscleVolumeFigure({
   const assignments = rows
     .filter((row) => row.sets > 0)
     .map((row) => ({ muscle: row.muscle, color: row.color }));
-  const legend = muscleLegendItems(hasTargets, {
-    bad: palette.bad,
-    warn: palette.warn,
-    good: palette.good,
-    untrained: theme.anatomy.untrained,
-  });
+  const legend = muscleLegendItems(hasTargets, palette, theme.anatomy.untrained);
   return (
     <>
-      {/* The "colours match the bars" note is a caption of its own, not another legend item. */}
-      {legend.some((item) => item.shape === 'text') && (
-        <AppText variant="micro" tone="muted" style={{ textAlign: 'center' }}>
-          {legend.find((item) => item.shape === 'text')?.label}
-        </AppText>
-      )}
-      <Legend centered items={legend.filter((item) => item.shape !== 'text')} />
-      <MuscleMap assignments={assignments} />
+      <Legend centered items={legend} />
+      <MuscleMap assignments={assignments} label={`Muscles trained ${when}`} />
       {/* weekly-muscle-sets-card.tsx: space-y-2 rows, each a text-xs label, mb-0.5, then an h-2 bar. */}
       <Stack gap="sm">
         {rows.map((row) => (
@@ -105,7 +97,8 @@ export function MuscleVolumeFigure({
                   <>
                     <View style={{ width: theme.sizes.weightSparkline }}>
                       <LineChart
-                        label={`${capitalize(row.muscle)} tonnage`}
+                        label={`${capitalize(row.muscle)} weekly tonnage, last 6 weeks`}
+                        unit="kg"
                         height={theme.sizes.trendSparkline}
                         showLabels={false}
                         stretch

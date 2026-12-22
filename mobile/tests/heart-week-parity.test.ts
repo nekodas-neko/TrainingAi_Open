@@ -40,3 +40,10 @@ test('the digest prints one line per point, never a "•" in the middle of a lin
   const blocks = parseMarkdown(digestLines('• One.\n• Two.\n• Three.'));
   assert.deepEqual(blocks.map((block) => block.type), ['bullet', 'bullet', 'bullet']);
 });
+
+test('week review labels name the week shown, not "this week" for last week (#4441)', async () => {
+  const { weekRelativeWord } = await import('../src/features/health/data/week-view.ts');
+  assert.equal(weekRelativeWord('2026-10-12', '2026-10-12'), 'this week');
+  assert.equal(weekRelativeWord('2026-10-05', '2026-10-12'), 'last week');
+  assert.equal(weekRelativeWord('2026-09-21', '2026-10-12'), 'that week');
+});

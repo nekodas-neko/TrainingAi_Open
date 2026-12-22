@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 import { AppText } from './AppText';
 import { AppButton } from './AppButton';
@@ -5,7 +6,7 @@ import { TextField } from './TextField';
 import { Stack } from './Stack';
 import { useTheme } from '../theme/ThemeProvider';
 
-export function RepCounter({
+function RepCounterImpl({
   value,
   onChange,
   label,
@@ -108,3 +109,6 @@ export function RepCounter({
     </View>
   );
 }
+
+/** Memoised: a set card hands it a stable `onChange`, so a re-render of the card leaves it alone. */
+export const RepCounter = memo(RepCounterImpl);

@@ -34,8 +34,9 @@ describe.skipIf(!canRun)('batch 251: records keep the plausibility check, the ye
     const ws = wsId ?? await session(at)
     const el = await pool.query(
       `INSERT INTO exercise_logs (workout_session_id, exercise_name, estimated_1rm, volume, logged_at, exercise_deloaded)
-       VALUES ($1, $2, $3, 100, $4::timestamptz, false) RETURNING id`,
-      [ws, name, rm, at],
+       VALUES ($1, $2, $3, $5, $4::timestamptz, false) RETURNING id`,
+      // #4315: the year review sums the stored volume, so the fixture stores what its sets add up to.
+      [ws, name, rm, at, sets.reduce((sum, [w, r]) => sum + w * r, 0)],
     )
     for (const [i, [w, r]] of sets.entries()) {
       await pool.query('INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1, $2, $3, $4)', [el.rows[0].id, i + 1, w, r])

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatRatio } from '@trainingai/shared/format/number';
+import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
@@ -16,7 +17,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
 import {
   useWorkoutResource,
   useWorkoutResources,
@@ -30,7 +31,7 @@ import {
   recapHasData,
   shouldOfferMorning,
 } from '../data/banner-data';
-import { useActivities } from '../../activities/data/ActivityProvider';
+import { useActivitySelector } from '../../activities/data/ActivityProvider';
 import { DetectedWalkSheet } from './DetectedWalkSheet';
 import {
   offeredToday,
@@ -43,7 +44,7 @@ import { GoalRecommendation } from '../../nutrition/components/GoalRecommendatio
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { updatesStripLabel } from '../data/updates-strip';
 
-export function HomeBanners({
+function HomeBannersImpl({
   openWeek,
   openReview,
   openMorning,
@@ -54,7 +55,15 @@ export function HomeBanners({
 }) {
   const { theme } = useTheme();
   const home = useHome();
-  const health = useHealthData();
+  // The date, the zone, the store and one flag: a Health publish that changes none leaves this alone (#4777).
+  const { store: healthStore, today: healthToday, timezone: healthZone } = useHealthClock();
+  const healthReady = useHealthSelector((state) => state.ready);
+  const health = {
+    ready: healthReady,
+    store: healthStore,
+    today: healthToday,
+    timezone: healthZone,
+  };
   const resources = useWorkoutResources();
   const profile = useWorkoutResource(profileSpec);
   const readiness = useWorkoutResource(readinessSpec(health.today));
@@ -65,9 +74,9 @@ export function HomeBanners({
   const [goals, setGoals] = useState(false);
   // The walk the sheet was opened on, held so a newer detection arriving mid-edit can't replace it.
   const [reviewing, setReviewing] = useState<DetectedWalk | null>(null);
-  const activity = useActivities();
+  const activityRows = useActivitySelector((state) => state.rows);
+  const session = useActivitySelector((state) => state.session);
   const candidates = useWorkoutResource(walkCandidatesSpec(health.today));
-  const session = activity.session;
   // Today's offers, the latest answer's and the ones held from earlier answers until answered.
   const offered = useMemo(
     () => offeredToday(candidates.data, home.offeredWalks, health.today, health.timezone),
@@ -81,12 +90,12 @@ export function HomeBanners({
   const detected = useMemo(
     () =>
       visibleWalks(offered, home.answeredWalks, [
-        ...recordedSpans(activity.rows, health.timezone),
+        ...recordedSpans(activityRows, health.timezone),
         ...(session?.startMs != null
           ? [{ startMs: session.startMs, endMs: session.endMs ?? Date.now() }]
           : []),
       ]),
-    [offered, home.answeredWalks, activity.rows, health.timezone, session],
+    [offered, home.answeredWalks, activityRows, health.timezone, session],
   );
   const newest = detected[0];
   const [expanded, setExpanded] = useState(false);
@@ -300,8 +309,8 @@ export function HomeBanners({
                 {readiness.data.earlyDeload.scoreThreshold}, where recovery is not keeping up.
               </AppText>
               <AppText variant="caption" tone="muted">
-                Training load {readiness.data.earlyDeload.acwr.toFixed(2)} — above{' '}
-                {readiness.data.earlyDeload.acwrThreshold.toFixed(2)}. This week’s load compared
+                Training load {formatRatio(readiness.data.earlyDeload.acwr)} — above{' '}
+                {formatRatio(readiness.data.earlyDeload.acwrThreshold)}. This week’s load compared
                 with your four-week average.
               </AppText>
               <AppText variant="caption" tone="muted">
@@ -440,3 +449,5 @@ export function HomeBanners({
     </>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const HomeBanners = memo(HomeBannersImpl);

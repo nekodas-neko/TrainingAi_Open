@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 import {
   assessFromTrends,
@@ -5,7 +6,7 @@ import {
   type TrendPoint,
 } from '@trainingai/shared/health/progress-markers';
 import { seriesShape, trimLeadingGaps } from '@trainingai/shared/health/series-gaps';
-import { weekOverWeekChange } from '@trainingai/shared/health/trend-delta';
+import { trendCue, weekOverWeekChange } from '@trainingai/shared/health/trend-delta';
 import {
   computeHrZones,
   zoneForBpm,
@@ -18,7 +19,7 @@ import type { IconName } from '../../../shared/ui/Icon';
 import { ContributorDetails } from './ContributorCard';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { hrProfileSpec, readinessSpec, metricValue } from '../data/models';
-import { weekdayAxis } from '../data/body-view';
+import { dateAxis } from '../data/body-view';
 import { trendCardTitle } from '../data/heart-view';
 import { HealthMetricCard } from './HealthMetricCard';
 import { useReadableCueColor } from './RangeBar';
@@ -141,7 +142,7 @@ export function HeartFactors({
     />
   );
 }
-export function HeartProgress({ trends }: { trends: TrendPoint[] | undefined }) {
+function HeartProgressImpl({ trends }: { trends: TrendPoint[] | undefined }) {
   const markers =
     trends && trends.length >= 4
       ? assessFromTrends(trends).filter((m) => m.trend !== 'insufficient')
@@ -206,16 +207,19 @@ function ProgressLine({ marker }: { marker: MarkerAssessment }) {
  * y-axis, gridlines and weekday labels, how many days are missing, and the change since last
  * week. A metric with no reading in the window says why instead of showing an empty chart.
  */
-export function HeartTrendCard({
+function HeartTrendCardImpl({
   title,
   days,
   color,
   emptyText,
+  lowerIsBetter = false,
 }: {
   title: string;
   days: readonly { date: string; value: number | null }[];
   color: string;
   emptyText: string;
+  /** Resting HR: a lower reading is the better one, so the cue colours swap. */
+  lowerIsBetter?: boolean;
 }) {
   const { theme } = useTheme();
   const cueColor = useReadableCueColor();
@@ -255,7 +259,8 @@ export function HeartTrendCard({
         // trend-sparkline.tsx: an 88 px plot with at most four y labels.
         height: 88,
         tickCount: 4,
-        axisLabels: weekdayAxis(shown.map((day) => day.date)),
+        axisLabels: dateAxis(shown.map((day) => day.date)),
+        denseAxis: true,
         smooth: true,
       }}
       // The change sits at the top right of the title row, as the current app's does.
@@ -267,7 +272,7 @@ export function HeartTrendCard({
             style={
               change.direction === 'same'
                 ? undefined
-                : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') }
+                : { color: cueColor(trendCue(change.direction, lowerIsBetter) === 'good' ? 'good' : 'bad') }
             }
           >
             {change.text}
@@ -277,3 +282,6 @@ export function HeartTrendCard({
     />
   );
 }
+
+export const HeartTrendCard = memo(HeartTrendCardImpl);
+export const HeartProgress = memo(HeartProgressImpl);

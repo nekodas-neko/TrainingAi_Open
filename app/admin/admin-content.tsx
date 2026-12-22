@@ -62,6 +62,8 @@ export default function AdminContent({ currentUserId }: { currentUserId: string 
         fetch('/api/admin/users'),
         fetch('/api/admin/invites'),
       ])
+      // #4991: a refused read (429 or a fault) keeps the lists already on screen.
+      if (!uRes.ok || !iRes.ok) throw new Error('admin load refused')
       const uData = await uRes.json()
       const iData = await iRes.json()
       setUsers(uData.users ?? [])
@@ -294,7 +296,7 @@ export default function AdminContent({ currentUserId }: { currentUserId: string 
               )}
             >
               {t === 'users'
-                ? `Users${inactive.length > 0 ? ` (${inactive.length})` : ''}`
+                ? `Users${pending.length > 0 ? ` (${pending.length})` : ''}`
                 : t === 'feedback' && feedbackSubmissions.length > 0
                     ? <><span>Feedback</span> <span className="ml-0.5 inline-flex items-center justify-center rounded-full bg-blue-500 text-white text-[9px] font-bold w-4 h-4">{feedbackSubmissions.length}</span></>
                     : t}

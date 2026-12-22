@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
   BodyMetadataPostSchema,
   validWaterMlDeltaOrNull,
@@ -18,6 +19,24 @@ import {
   isRejectedForGood,
 } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import {
+  addNotice,
+  countRefusal,
+  deadLettered,
+  failedItem,
+  noticesSchema,
+  rejectionSchema,
+  replacedNotice,
+  type FailedItem,
+  type RetryState,
+} from '../../../core/sync/set-aside.ts';
+import { nextToSend, refusalBefore } from '../../../core/sync/send-order.ts';
+import {
+  isolateUnreadable,
+  unreadableItems,
+  unreadableSchema,
+  type Unreadable,
+} from '../../../core/sync/unreadable.ts';
 import { toAestDay, weekStartForDay } from '@trainingai/shared/date-utils';
 import { morningSchema, checkinSchema } from './checkin.ts';
 import { dayCheckinHasAnswers } from '@trainingai/shared/validation/day-checkin';
@@ -30,16 +49,34 @@ import {
   type BodyData,
   type SleepRow,
 } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
+import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
+import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
+import { holdFigures } from './held-body.ts';
 
+export const HEALTH_DOMAINS = [
+  'body_metrics',
+  'manual_sleep',
+  'manual_bedtime',
+  'partial_night',
+  'day_checkins',
+] as const;
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
-  domain: z.enum(['body_metrics', 'manual_sleep', 'manual_bedtime', 'partial_night', 'day_checkins']),
+  domain: z.enum(HEALTH_DOMAINS),
   acknowledged: z.boolean().default(false),
   attempted: z.boolean().default(true),
-  /** Server refusals of this push so far; set aside once they reach MAX_MUTATION_ATTEMPTS. */
+  /** On this phone only, never sent: the id of the water log this change takes back (an undo). */
+  reverses: z.uuid().optional(),
+  /** A count kept by a build before `rejected`; read as the refusals so far (refusalBefore). */
   attempts: z.number().int().positive().optional(),
+  /**
+   * The server's refusals of this push (#4720): counted with a back-off, then set aside at
+   * MAX_MUTATION_ATTEMPTS. The change stays queued and shown until Retry or Discard in Sync health.
+   */
+  rejected: rejectionSchema.optional(),
 }).superRefine((operation, context) => {
   const p = operation.payload;
   const valid =
@@ -76,6 +113,9 @@ const operationSchema = MutationSchema.extend({
     context.addIssue({ code: 'custom', message: 'Invalid health change.' });
   }
 });
+const isPartial = (body: BodyData | null) => (body?.degraded?.length ?? 0) > 0;
+/** What a read came to: answered (`good`), answered with a mark (`marked`), or not answered. */
+type ReadResult = 'good' | 'marked' | 'failed';
 export type HealthOperation = z.infer<typeof operationSchema>;
 const verdictResponseSchema = z.object({
   date: z.string(),
@@ -93,13 +133,37 @@ const savedSchema = z.object({
   sleep: z.array(sleepSchema).nullable(),
   bodyAt: z.number(),
   sleepAt: z.number(),
+  /** The last good body answer, kept while `body` is a marked one that took figures from it (#4528). */
+  // A held copy that cannot be read is dropped, never a reason the saved records fail to open.
+  held: bodySpec('').schema.nullable().default(null).catch(null),
+  heldAt: z.number().default(0).catch(0),
   stale: z.boolean().default(false),
   operations: z.array(operationSchema),
   checkins: z.record(z.string(), checkinSchema.nullable()).default({}),
   verdictResponses: z.array(verdictResponseSchema).default([]),
   readinessResponses: z.array(readinessResponseSchema).default([]),
-  setAside: z.string().nullable().default(null),
+  setAside: noticesSchema,
+  // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
+  unreadable: z.array(unreadableSchema).default([]),
 });
+// The cached body and sleep answers are a copy of the server's, not the person's data (#4725). One
+// that no longer parses is dropped with its timestamp, so the open reads it again from the server
+// instead of closing the store over the queue saved beside it.
+function dropUnreadableCache(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const record = { ...(value as Record<string, unknown>) };
+  if (record.body != null && !bodySpec('').schema.nullable().safeParse(record.body).success) {
+    record.body = null;
+    record.bodyAt = 0;
+  }
+  if (record.sleep != null && !z.array(sleepSchema).safeParse(record.sleep).success) {
+    record.sleep = null;
+    record.sleepAt = 0;
+  }
+  return record;
+}
 export type HealthState = {
   ready: boolean;
   body: BodyData | null;
@@ -107,6 +171,8 @@ export type HealthState = {
   operations: HealthOperation[];
   bodyAt: number;
   sleepAt: number;
+  held: BodyData | null;
+  heldAt: number;
   syncing: boolean;
   refreshing: boolean;
   error: string | null;
@@ -118,7 +184,8 @@ export type HealthState = {
   verdictResponses: z.infer<typeof verdictResponseSchema>[];
   readinessResponses: z.infer<typeof readinessResponseSchema>[];
   /** The set-aside notice, kept on disk until the person has seen it (acknowledgeSetAside). */
-  setAside: string | null;
+  setAside: string[];
+  unreadable: Unreadable[];
 };
 export const emptyHealthState: HealthState = {
   ready: false,
@@ -127,6 +194,8 @@ export const emptyHealthState: HealthState = {
   operations: [],
   bodyAt: 0,
   sleepAt: 0,
+  held: null,
+  heldAt: 0,
   syncing: false,
   refreshing: false,
   error: null,
@@ -137,13 +206,89 @@ export const emptyHealthState: HealthState = {
   checkins: {},
   verdictResponses: [],
   readinessResponses: [],
-  setAside: null,
+  setAside: [],
+  unreadable: [],
 };
 const key = 'health-records.v1';
+// What a queued change is about, so a held-back change keeps only the later ones about the same
+// thing behind it: a water log and its undo, a night and its removal. The rest go ahead.
+// One entry per domain, never inferred: the fields that identify the row, or null for a change
+// that names no row (it is its own row, matched to nothing).
+export const SUBJECTS: Record<HealthOperation['domain'], (op: HealthOperation) => unknown[] | null> = {
+  // The fields a body entry sets: the server writes each, so two entries with the same set
+  // are about the same row-fields; one that sets other fields never replaces this one.
+  body_metrics: (op) => [op.date, Object.keys(op.payload).sort().join('+')],
+  // The server keeps one live manual night per wake date (saveManualSleepNight), whatever the
+  // night's id, so a save or removal on that date replaces the one before it.
+  manual_sleep: (op) => [op.date],
+  partial_night: (op) => [op.payload.id],
+  // The server replaces every field of a day's check-in (saveDayCheckin sets all columns), so a
+  // newer check-in for the same day and phase replaces an older one whole.
+  day_checkins: (op) => [op.date, op.payload.phase ?? 'morning'],
+  // The server keeps one bedtime per night date (setManualSleepStart(userId, date, at)), so a
+  // newer bedtime for the same date replaces an older one.
+  manual_bedtime: (op) => [op.date],
+};
+export function subject(op: HealthOperation) {
+  const fields = SUBJECTS[op.domain]?.(op);
+  if (!fields || fields.some((field) => typeof field !== 'string' || !field)) {
+    return `op:${op.id}`;
+  }
+  return `${op.domain}:${JSON.stringify(fields)}`;
+}
+// Set-aside changes that a later accepted one makes obsolete: the same record, earlier in the queue.
+// Retrying them would put an older value over the newer one the server already holds.
+function replacedBy(accepted: HealthOperation, queue: HealthOperation[]): string[] {
+  if ('waterMlDelta' in accepted.payload || accepted.reverses) {
+    return [];
+  }
+  const at = queue.findIndex((op) => op.id === accepted.id);
+  return queue
+    .slice(0, Math.max(at, 0))
+    .filter(
+      (op) =>
+        deadLettered(op) &&
+        !('waterMlDelta' in op.payload) &&
+        subject(op) === subject(accepted),
+    )
+    .map((op) => op.id);
+}
+// The kind of entry a notice names, never its value.
+function entryName(op: HealthOperation) {
+  switch (op.domain) {
+    case 'body_metrics':
+      return 'weightKg' in op.payload ? 'weight entry' : 'steps' in op.payload ? 'steps entry' : 'body entry';
+    case 'manual_sleep':
+    case 'partial_night':
+      return 'sleep entry';
+    case 'manual_bedtime':
+      return 'bedtime';
+    default:
+      return 'check-in';
+  }
+}
+// An older set-aside change must not be retried over a later live one about the same record.
+// Water logs and undos are amounts, not values, so none count.
+function sameValueRow(older: HealthOperation, newer: HealthOperation): boolean {
+  return (
+    !('waterMlDelta' in older.payload) &&
+    !older.reverses &&
+    !('waterMlDelta' in newer.payload) &&
+    !newer.reverses &&
+    subject(older) === subject(newer)
+  );
+}
+const sameKind = (earlier: HealthOperation, later: HealthOperation) =>
+  subject(earlier) === subject(later);
+/** What a confirmed run tells the app: `workouts` is whether the workout catalogue may have changed. */
+export type HealthChange = { workouts: boolean };
 export class HealthStore {
   private current = emptyHealthState;
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private generation = 0;
   private canceled = false;
   private revision = 0;
@@ -157,7 +302,7 @@ export class HealthStore {
     private storage: ScopedStorage,
     readonly connection: AccountConnection,
     private uuid: () => string,
-    private invalidate = () => {},
+    private invalidate: (change?: HealthChange) => void = () => {},
     private now = Date.now,
   ) {
     this.policy = new RefreshPolicy(now, 300_000);
@@ -181,7 +326,15 @@ export class HealthStore {
     this.initialization = (async () => {
       try {
         const raw = await this.storage.get(key);
-        const saved = raw ? savedSchema.parse(JSON.parse(raw)) : null;
+        // One queued change that no longer parses is set aside on its own; the rest open (#4720).
+        const saved = raw
+          ? savedSchema.parse(
+              dropUnreadableCache(
+                isolateUnreadable(JSON.parse(raw), { operations: operationSchema }, this.now())
+                  .value,
+              ),
+            )
+          : null;
         if (
           saved &&
           (saved.origin !== this.connection.origin || saved.userId !== this.connection.userId)
@@ -194,9 +347,10 @@ export class HealthStore {
         this.publish({ ...(saved ?? {}), ready: true, error: null });
         this.policyDay = toAestDay(
           new Date(saved?.bodyAt || this.now()),
-          this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          this.connection.timezone ?? deviceTimezone(),
         );
-        if (saved?.bodyAt && saved.sleepAt && !saved.stale) {
+        // A saved answer the server marked as missing a part (#4517) is shown but never trusted as fresh.
+        if (saved?.bodyAt && saved.sleepAt && !saved.stale && !isPartial(saved.body)) {
           this.policy.succeeded(Math.min(saved.bodyAt, saved.sleepAt));
         }
       } catch (failure) {
@@ -214,6 +368,7 @@ export class HealthStore {
   }
   private write(change: (state: HealthState) => Partial<HealthState>) {
     const generation = this.generation;
+    this.unsettled++;
     const result = this.writes.then(async () => {
       if (generation !== this.generation) {
         throw new Error('Account changed.');
@@ -231,6 +386,8 @@ export class HealthStore {
       if (generation === this.generation) {
         this.publish(next);
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = result.catch(() => undefined);
     return result;
@@ -244,16 +401,29 @@ export class HealthStore {
     );
   }
   /**
+   * A signed change to the day's water: a log is positive, an undo the same amount negative. The
+   * server floors the day at 0 and the overlay below does the same, so a correction queued on an
+   * empty or smaller day never shows a negative total.
+   *
    * `id` is for a log that may be applied twice (a home-screen widget tap read again after a
-   * crash): a change already holding that id is not added again.
+   * crash): a change already holding that id is not added again. `reverses` marks this change as the
+   * undo of an earlier one, so that if the server never takes the log, the undo is set aside with it.
+   * Returns the id of the queued change.
    */
-  async addWater(ml: number, date: string, id?: string) {
+  private setAsideIds = new Set<string>();
+  async addWater(ml: number, date: string, id?: string, reverses?: string): Promise<string> {
     const delta = validWaterMlDeltaOrNull(ml);
     if (delta === null) {
-      throw new Error('Enter an amount greater than 0 and up to 5,000 ml.');
+      throw new Error('Enter an amount of up to 5,000 ml, not 0.');
     }
-    if (id && this.current.operations.some((operation) => operation.id === id)) return;
-    await this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id);
+    if (id && this.current.operations.some((operation) => operation.id === id)) return id;
+    const target = reverses
+      ? this.current.operations.find((operation) => operation.id === reverses)
+      : undefined;
+    if (reverses && (this.setAsideIds.has(reverses) || (target && deadLettered(target)))) {
+      throw new UndoRefused('That log was not saved, so there is nothing to undo.');
+    }
+    return this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id, reverses);
   }
   async saveNight(sleepStart: string, sleepEnd: string, timezone: string, id?: string) {
     const input = { id: id ?? this.uuid(), sleepStart, sleepEnd };
@@ -358,10 +528,17 @@ export class HealthStore {
     const covered = this.current.operations
       .filter((op) => op.domain === 'day_checkins' && op.date === date && op.acknowledged)
       .map((op) => op.id);
+    // An answer still waiting here (held back or set aside) is not written over by the server's
+    // "none" (#4720); the screens keep showing it from the queue.
+    const kept =
+      !data &&
+      this.current.operations.some(
+        (op) => op.domain === 'day_checkins' && op.date === date && !covered.includes(op.id),
+      );
     await this.write((state) =>
       revision === this.revision
         ? {
-            checkins: { ...state.checkins, [date]: data },
+            ...(kept ? {} : { checkins: { ...state.checkins, [date]: data } }),
             operations: state.operations.filter((op) => !covered.includes(op.id)),
           }
         : {},
@@ -374,7 +551,8 @@ export class HealthStore {
     payload: Record<string, unknown>,
     response?: 'acknowledged' | 'corrected',
     id?: string,
-  ) {
+    reverses?: string,
+  ): Promise<string> {
     if (this.canceled || !this.current.ready || this.current.denied) {
       throw new Error('Check your account before logging health records.');
     }
@@ -384,6 +562,7 @@ export class HealthStore {
       date,
       payload,
       attempted: false,
+      ...(reverses ? { reverses } : {}),
     });
     this.revision++;
     await this.write((state) => ({
@@ -400,6 +579,7 @@ export class HealthStore {
     }));
     this.invalidate();
     void this.sync();
+    return change.id;
   }
   // `quiet` forces the read without showing the refreshing spinner, for background polling.
   refresh(manual = false, { quiet = false }: { quiet?: boolean } = {}) {
@@ -409,7 +589,7 @@ export class HealthStore {
     this.reading = (async () => {
       await this.initialize();
       const timezone =
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        this.connection.timezone ?? deviceTimezone();
       const day = toAestDay(new Date(this.now()), timezone);
       if (this.policyDay !== day) {
         this.policyDay = day;
@@ -420,8 +600,10 @@ export class HealthStore {
       }
       this.publish({ refreshing: manual && !quiet });
       const revision = this.revision;
-      const results = await Promise.all([this.read('body_metrics'), this.read('manual_sleep')]);
-      if (results.every(Boolean) && revision === this.revision) {
+      const [body, sleep] = await Promise.all([this.read('body_metrics'), this.read('manual_sleep')]);
+      // A marked body answer is shown (its missing figures held), but it is not a success: it is read
+      // again through the backoff instead of standing for the view's whole lifetime.
+      if (body === 'good' && sleep !== 'failed' && revision === this.revision) {
         try {
           await this.write(() => (revision === this.revision ? { stale: false } : {}));
           if (revision === this.revision) {
@@ -451,25 +633,64 @@ export class HealthStore {
     });
     return this.reading;
   }
-  private async read(domain: HealthOperation['domain']) {
+  /** The notice on screen came from a failed body read (not a failed save, which a later read does not undo). */
+  private bodyReadFailed = false;
+  /**
+   * The last good body answer, if it can still stand in for a marked one: the body figures held, or
+   * the copy a marked answer took its figures from. Only from the same local day and under
+   * HELD_COPY_MS old; a clock set back gives a negative age, which is not held.
+   */
+  private goodCopy(): { data: BodyData; at: number } | null {
+    const { body, bodyAt, held, heldAt } = this.current;
+    const good = body && !isPartial(body) ? { data: body, at: bodyAt } : held ? { data: held, at: heldAt } : null;
+    if (!good || !good.at) return null;
+    const age = this.now() - good.at;
+    if (age < 0 || age > HELD_COPY_MS) return null;
+    // #4541. A saved record that was damaged or edited by hand must not pass on `heldAt` alone: a held
+    // body is itself unmarked, and its own row is today's (a body with no row for the day has no date to check).
+    if (isPartial(good.data)) return null;
+    const tz = this.connection.timezone ?? deviceTimezone();
+    const today = toAestDay(new Date(this.now()), tz);
+    const own = good.data.today?.date;
+    if (own !== undefined && own !== today) return null;
+    return toAestDay(new Date(good.at), tz) === today ? good : null;
+  }
+  /**
+   * What a body answer writes. A good answer replaces everything. A marked one (#4517) takes the
+   * figures behind its named reads from the good copy held and the rest from itself, so a food just
+   * logged shows while a failed workouts read cannot lower the burn (#4528). `covered` are the
+   * person's own changes this answer carries; the held copy is not an answer to them, so they are laid
+   * over it first and what it holds already includes them. Nothing held (none, another day, over
+   * half an hour old): the marked answer shows as it is.
+   */
+  private bodyPatch(data: BodyData, covered: HealthOperation[]): Partial<HealthState> {
+    const answered = { bodyAt: this.now(), bodyError: null };
+    const good = isPartial(data) ? this.goodCopy() : null;
+    if (!good) return { body: data, ...answered, held: null, heldAt: 0 };
+    const today = toAestDay(new Date(this.now()), this.connection.timezone ?? deviceTimezone());
+    const laid = overlayBody(good.data, covered, today) ?? good.data;
+    // Kept marked: it is read again through the backoff, and again on opening.
+    return { body: holdFigures(data, laid), ...answered, held: laid, heldAt: good.at };
+  }
+  private async read(domain: HealthOperation['domain']): Promise<ReadResult> {
     const generation = this.generation;
     const revision = this.revision;
-    const covered = this.current.operations
-      .filter(
-        (op) =>
-          op.domain !== 'day_checkins' &&
-          (op.domain === 'body_metrics') === (domain === 'body_metrics') &&
-          op.acknowledged,
-      )
-      .map((op) => op.id);
+    const coveredOps = this.current.operations.filter(
+      (op) =>
+        op.domain !== 'day_checkins' &&
+        (op.domain === 'body_metrics') === (domain === 'body_metrics') &&
+        op.acknowledged,
+    );
+    const covered = coveredOps.map((op) => op.id);
     try {
       const data =
         domain === 'body_metrics'
           ? bodySpec('').schema.parse(await this.connection.get('/api/body-metadata'))
           : sleepSpec('').schema.parse(await this.connection.get('/api/sleep-sessions'));
       if (generation !== this.generation || revision !== this.revision) {
-        return false;
+        return 'failed';
       }
+      this.bodyReadFailed = false;
       if (
         domain === 'body_metrics' &&
         this.current.operations.some(
@@ -480,21 +701,26 @@ export class HealthStore {
             !op.acknowledged,
         )
       ) {
-        return false;
+        return 'failed';
       }
       await this.write((state) =>
         revision !== this.revision
           ? {}
           : {
               ...(domain === 'body_metrics'
-                ? { body: data as BodyData, bodyAt: this.now(), bodyError: null }
+                ? this.bodyPatch(data as BodyData, coveredOps)
                 : { sleep: data as SleepRow[], sleepAt: this.now(), sleepError: null }),
               operations: state.operations.filter((op) => !covered.includes(op.id)),
             },
       );
-      return revision === this.revision;
+      if (revision !== this.revision) return 'failed';
+      // The server answered and its answer is in place, marked or not: that is what an upload's
+      // readback waits for. Whether it is fresh is the caller's to ask of this result, not a field
+      // another read in flight could overwrite.
+      return domain === 'body_metrics' && isPartial(data as BodyData) ? 'marked' : 'good';
     } catch (error) {
       if (generation === this.generation) {
+        if (domain === 'body_metrics') this.bodyReadFailed = true;
         if (isAuthRefusal(error)) {
           this.publish({ denied: true, error: 'Check your account to access health records.' });
         }
@@ -504,8 +730,16 @@ export class HealthStore {
             : { sleepError: failureNotice('Could not refresh sleep records.', error) },
         );
       }
-      return false;
+      return 'failed';
     }
+  }
+  /**
+   * A marked body answer is read again without the person doing anything: the app's 60-second timer
+   * calls this, and the refresh behind it keeps to the backoff (30 s, doubling, to five minutes).
+   * A good answer, or none, makes it a no-op.
+   */
+  retryMarked() {
+    return isPartial(this.current.body) ? this.refresh(false, { quiet: true }) : Promise.resolve();
   }
   async invalidateRecords() {
     await this.initialize();
@@ -528,27 +762,45 @@ export class HealthStore {
   }
   /** The person has seen the set-aside notice; it no longer comes back after a sync or a restart. */
   async acknowledgeSetAside() {
-    if (!this.current.setAside) {
+    if (!this.current.setAside.length) {
       return;
     }
     await this.write(() => ({
-      setAside: null,
+      setAside: [],
     }));
   }
-  sync() {
+  sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
     }
     if (this.canceled || !this.current.ready || this.current.denied) {
       return Promise.resolve();
     }
+    // Nothing queued and no error to clear: skip the two "syncing" publishes. A sync uploads the
+    // three queues and clears a stale error on success; nothing else.
+    if (
+      !this.current.error &&
+      !this.current.operations.some((op) => !deadLettered(op)) &&
+      !this.current.verdictResponses.length &&
+      !this.current.readinessResponses.length
+    ) {
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
+    }
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = (async () => {
       try {
         await this.writes;
-        while (generation === this.generation && this.current.operations.length) {
-          const change = this.current.operations[0];
+        // A refusal is counted on the change, which waits out its back-off and then, at
+        // MAX_MUTATION_ATTEMPTS, is set aside where Sync health lists it. It stays queued and
+        // shown either way (#4720). Changes of other kinds go ahead of one that is waiting.
+        let waitingError: Error | null = null;
+        while (generation === this.generation) {
+          const change = nextToSend(this.current.operations, this.now(), sameKind);
+          if (!change) {
+            break;
+          }
           if (!change.acknowledged) {
             if (!change.attempted) {
               this.revision++;
@@ -576,53 +828,61 @@ export class HealthStore {
             if (!Array.isArray(result.errors)) {
               throw new Error('Upload not confirmed.');
             }
-            const verdict = readPushAnswer(change, result);
+            const verdict = readPushAnswer(
+              { ...change, attempts: refusalBefore(change)?.attempts },
+              result,
+            );
             if (verdict.kind === 'hold') {
               throw new Error(verdict.error);
             }
             if (verdict.kind === 'refused') {
-              if (!verdict.final) {
-                // Counted and kept; the next sync tries it again (the queue waits behind it).
-                await this.write((state) => ({
-                  operations: state.operations.map((op) =>
-                    op.id === change.id ? { ...op, attempts: verdict.attempts } : op,
-                  ),
-                }));
-                throw new Error(verdict.error);
+              const refusal = await this.refuse(change, verdict.error);
+              if (refusal !== null) {
+                waitingError ??= new Error(
+                  // An older server refuses a negative water delta in its own terms: say what to do.
+                  typeof change.payload.waterMlDelta === 'number' &&
+                    change.payload.waterMlDelta < 0 &&
+                    /waterMlDelta/.test(verdict.error)
+                    ? 'Could not undo. Update TrainingAi and try again.'
+                    : verdict.error,
+                );
               }
-              // Refused MAX_MUTATION_ATTEMPTS times: drop it so the queue behind it flows, and keep
-              // the value on this phone until the next refresh of its domain replaces it.
-              const notice = failureNotice(
-                'One change was kept on this phone only; the server did not accept it.',
-                new UploadRejected(),
-              );
-              this.revision++;
-              const today = toAestDay(
-                new Date(this.now()),
-                this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-              );
-              await this.write((state) => ({
-                ...keepLocally(state, change, today),
-                operations: state.operations.filter((op) => op.id !== change.id),
-                setAside: notice,
-              }));
               continue;
             }
             this.revision++;
-            await this.write((state) => ({
-              operations: state.operations.map((op) =>
-                op.id === change.id ? { ...op, acknowledged: true } : op,
-              ),
-            }));
+            await this.write((state) => {
+              // The server now holds a newer value for this record: an older one of ours that was
+              // set aside would overwrite it on Retry, so it is dropped instead (#4726). A water
+              // log is an amount to add, not a value, so none of those are replaced.
+              const older = replacedBy(change, state.operations);
+              const named = state.operations.find((op) => older.includes(op.id));
+              return {
+                operations: state.operations
+                  .filter((op) => !older.includes(op.id))
+                  .map((op) => (op.id === change.id ? { ...op, acknowledged: true } : op)),
+                ...(named
+                  ? { setAside: addNotice(state.setAside, replacedNotice(entryName(named))) }
+                  : {}),
+              };
+            });
           }
-          if (
-            !(change.domain === 'day_checkins'
-              ? await this.readCheckin(change.date)
-              : await this.read(change.domain))
-          ) {
+          let confirmed: boolean;
+          if (change.domain === 'day_checkins') {
+            confirmed = await this.readCheckin(change.date);
+          } else {
+            const readback = await this.read(change.domain);
+            confirmed = readback !== 'failed';
+            // A marked answer confirms the upload; it still goes back through the backoff.
+            if (readback === 'marked') this.policy.failed();
+          }
+          if (!confirmed) {
             throw new Error('Readback not confirmed.');
           }
-          this.invalidate();
+          // A weight, steps or water entry feeds no program or recovery figure.
+          this.confirm(change.domain !== 'body_metrics');
+        }
+        if (waitingError && generation === this.generation) {
+          throw waitingError;
         }
         while (generation === this.generation && this.current.verdictResponses.length) {
           const response = this.current.verdictResponses[0];
@@ -648,9 +908,9 @@ export class HealthStore {
           }
           await this.write((state) => ({
             verdictResponses: state.verdictResponses.filter((r) => r !== response),
-            ...(notice ? { setAside: notice } : {}),
+            ...(notice ? { setAside: addNotice(state.setAside, notice) } : {}),
           }));
-          this.invalidate();
+          this.confirm(false);
         }
         while (generation === this.generation && this.current.readinessResponses.length) {
           const response = this.current.readinessResponses[0];
@@ -676,9 +936,9 @@ export class HealthStore {
           }
           await this.write((state) => ({
             readinessResponses: state.readinessResponses.filter((r) => r !== response),
-            ...(notice ? { setAside: notice } : {}),
+            ...(notice ? { setAside: addNotice(state.setAside, notice) } : {}),
           }));
-          this.invalidate();
+          this.confirm(false);
         }
         if (generation === this.generation) {
           // The set-aside notice has its own field and outlasts the sync; `error` is for live failures.
@@ -695,35 +955,137 @@ export class HealthStore {
         }
       }
     })().finally(() => {
+      const confirmed = this.confirmed;
+      this.confirmed = null;
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
       }
+      // Once per run, also for a run that stopped half way: what it confirmed is on the server.
+      // After the queue is released, and caught: a listener that throws must not leave the store
+      // syncing for ever with the rest of the queue behind it. Not for a run that was cancelled
+      // (sign-out, clear account): its views are gone and the account must not be read again.
+      if (confirmed && generation === this.generation) {
+        try {
+          this.invalidate(confirmed);
+        } catch (failure) {
+          reportError(failure);
+        }
+      }
     });
     return this.flushing;
+  }
+  // #4469: an upload run folds its confirmations into one invalidation when it ends, instead of one
+  // per change; `workouts` says whether any of them can alter the workout catalogue.
+  private confirmed: HealthChange | null = null;
+  private confirm(workouts: boolean) {
+    this.confirmed = { workouts: (this.confirmed?.workouts ?? false) || workouts };
+  }
+  // Counts one refusal against a queued change. Returns the server's words while it is only held
+  // back (the caller reports them), or null when it is now set aside.
+  private async refuse(change: HealthOperation, error: string): Promise<string | null> {
+    const rejected = countRefusal(refusalBefore(change), error, this.now());
+    const final = deadLettered({ rejected });
+    this.revision++;
+    // The undo of a log the server never took goes with it: sent alone it would take that amount
+    // off water that was never added. Both leave the queue, net zero on this phone.
+    const undone = final
+      ? this.current.operations.filter((op) => op.reverses === change.id)
+      : [];
+    await this.write((state) => {
+      if (final && undone.length) {
+        this.setAsideIds.add(change.id);
+        return {
+          operations: state.operations.filter((op) => op.id !== change.id && op.reverses !== change.id),
+          setAside: addNotice(
+            state.setAside,
+            failureNotice(
+              `One ${entryName(change)} was kept on this phone only; the server did not accept it.`,
+              new UploadRejected(),
+            ),
+          ),
+        };
+      }
+      return {
+        operations: state.operations.map((op) =>
+          op.id === change.id ? { ...op, rejected, attempts: undefined } : op,
+        ),
+        ...(final
+          ? {
+              setAside: addNotice(
+                state.setAside,
+                failureNotice(
+                  `One ${entryName(change)} was kept on this phone only; the server did not accept it.`,
+                  new UploadRejected(),
+                ),
+              ),
+            }
+          : {}),
+      };
+    });
+    return final ? null : error;
+  }
+  // Sync health: the changes set aside, and Retry / Discard for one of them.
+  failed(): FailedItem[] {
+    return [
+      ...this.current.operations
+        .filter((op) => deadLettered(op))
+        .map((op) => failedItem('health', op.id, op.domain, op.date, op.rejected!)),
+      ...unreadableItems('health', this.current.unreadable),
+    ];
+  }
+  retryState(id: string): RetryState {
+    if (this.current.unreadable.some((entry) => entry.id === id)) {
+      return 'failing';
+    }
+    const op = this.current.operations.find((x) => x.id === id);
+    return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
+  }
+  async retryRejected(id: string) {
+    this.revision++;
+    await this.write((state) => {
+      // A newer value for the same record is queued or already going up: sending this one after
+      // it would put the older value over it. It is dropped, and the person is told.
+      const target = supersededOnRetry(state.operations, id, sameValueRow);
+      if (target) {
+        return {
+          operations: state.operations.filter((op) => op.id !== id),
+          setAside: addNotice(state.setAside, replacedNotice(entryName(target))),
+        };
+      }
+      return {
+        operations: state.operations.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
+        ),
+      };
+    });
+    await this.sync();
+  }
+  // Discard: the change leaves the queue (with an undo that points at it), so its overlay goes and
+  // the server's copy shows again.
+  // `unreadable` says the item is a raw record that could not be read: only that record goes, never
+  // a good change that happens to share its id.
+  async discardRejected(id: string, unreadable = false) {
+    this.revision++;
+    if (unreadable) {
+      await this.write((state) => ({
+        unreadable: state.unreadable.filter((entry) => entry.id !== id),
+      }));
+      this.invalidate();
+      return;
+    }
+    this.setAsideIds.add(id);
+    await this.write((state) => ({
+      operations: state.operations.filter(
+        (op) => !((op.id === id && deadLettered(op)) || op.reverses === id),
+      ),
+    }));
+    this.invalidate();
   }
   cancel() {
     this.canceled = true;
     this.generation++;
   }
-}
-/**
- * The patch that keeps a set-aside op's value on this phone: it goes into the base the screens
- * read, where the next refresh of its domain replaces it from the server.
- */
-function keepLocally(
-  state: HealthState,
-  op: HealthOperation,
-  today: string,
-): Partial<HealthState> {
-  if (op.domain === 'body_metrics') {
-    return { body: overlayBody(state.body, [op], today) };
-  }
-  if (op.domain === 'day_checkins') {
-    const kept = checkinSchema.safeParse(op.payload);
-    return kept.success ? { checkins: { ...state.checkins, [op.date]: kept.data } } : {};
-  }
-  return { sleep: overlaySleep(state.sleep ?? [], [op]) };
 }
 export function overlayBody(
   base: BodyData | null,
@@ -747,8 +1109,15 @@ export function overlayBody(
     const index = result.recent.findIndex((row) => row.date === op.date);
     const row = bodySchema.parse(index >= 0 ? result.recent[index] : { date: op.date });
     const previousSteps = row.steps;
+    let waterChange = 0;
     if (typeof op.payload.waterMlDelta === 'number') {
-      row.waterMl = base ? (row.waterMl ?? 0) + op.payload.waterMlDelta : null;
+      // Floored at 0 like the server's own statement, so a queued correction larger than the day's
+      // total cannot show a negative amount while it waits to sync.
+      // A day's water is never 0: an undo back to nothing reads "not logged", as the server stores it.
+      const before = row.waterMl ?? 0;
+      const total = Math.max(0, before + op.payload.waterMlDelta);
+      row.waterMl = base && total > 0 ? total : null;
+      waterChange = base ? total - before : 0;
     } else if (typeof op.payload.bodyFatPct === 'number') {
       row.bodyFat = op.payload.bodyFatPct;
       row.bodyFatCorrected = null;
@@ -763,7 +1132,7 @@ export function overlayBody(
     if (result.weekToDate && op.date >= weekStartForDay(today) && op.date <= today) {
       result.weekToDate = { ...result.weekToDate };
       if (typeof op.payload.waterMlDelta === 'number' && result.weekToDate.waterMl !== null) {
-        result.weekToDate.waterMl += op.payload.waterMlDelta;
+        result.weekToDate.waterMl = Math.max(0, result.weekToDate.waterMl + waterChange);
       }
       if (typeof op.payload.steps === 'number' && result.weekToDate.steps !== null) {
         result.weekToDate.steps += (row.steps ?? 0) - (previousSteps ?? 0);

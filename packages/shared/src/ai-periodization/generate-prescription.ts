@@ -1,6 +1,6 @@
 import { isBusyError } from '@trainingai/shared/errors'
 import { nextMidnightInTz, startOfWeekInTz, todayInTz } from '@trainingai/shared/date-utils'
-import { prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/prescription-expiry'
+import { prescriptionAgedOut, prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/prescription-expiry'
 
 /**
  * How long a rules fallback plan is held (LB-165).
@@ -12,7 +12,7 @@ import { prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/presc
  * buys anything here over "a few hours from now".
  */
 const RULES_PRESCRIPTION_TTL_MS = 6 * 60 * 60 * 1000
-import { aggregateSignals } from '@trainingai/shared/ai-periodization/signals'
+import { aggregateSignals, PlanInputsUnreadError } from '@trainingai/shared/ai-periodization/signals'
 import { buildSystemPrompt, buildUserPrompt, intensityZoneForRole, phaseRestBounds, phaseSetsMax, phaseFloors, PHASE_FLOOR_WEEKS } from '@trainingai/shared/ai-periodization/prompt'
 import { settleAccessory } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { pctForExpectedRpe } from '@trainingai/shared/ai-periodization/expected-rpe'
@@ -36,12 +36,14 @@ import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/pe
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
 import { loadPlanProgress } from '@trainingai/shared/ai-periodization/plan-progress-load'
 import { renderTrackingBlock } from '@trainingai/shared/ai-periodization/plan-progress-block'
-import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, effectivePhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
+import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, heldPhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@trainingai/shared/ai-periodization/deload-constants'
 import { generateObject } from 'ai'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
+import { isAiDailyLimit } from '@/lib/ai/daily-limit'
 import { z } from 'zod'
 import { PrescriptionSchema } from '@trainingai/shared/ai-periodization/prescription-schema'
 import { reconcilePrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
@@ -74,8 +76,10 @@ export type GeneratePrescriptionResult =
       prescription: AiPrescription
       prescriptionStatus: 'pending' | 'auto_applied' | 'accepted'
       estimatedSessionDurationMin: number
+      /** #4548: set when the answer was made without asking the model (an input could not be read), so the caller does not charge the model's rate limit for it. */
+      noModelCall?: true
     }
-  | { ok: false; error: string; status: number }
+  | { ok: false; error: string; status: number; noModelCall?: true }
 
 // ── Generation dedup (B3) ───────────────────────────────────────────────────────
 // Opening a workout fires /prescribe from TWO paths within ~1s (the client in
@@ -714,7 +718,21 @@ async function runPrescriptionGeneration(
   const budgetOverrideMin = presetOverrideMin ?? (
     checkinFitMin != null ? budgetForPreset(validSession.timeBudgetMinutes, checkinFitMin) : undefined
   )
-  const signals = await aggregateSignals(userId, programSessionId, repo, tz, excludeSessionId, budgetOverrideMin, { program: activeProgram, liftPreferences })
+  // #4548: the lift-preference bases are what a lift's base bar is built from, and the week's phase mix sets
+  // the weekly targets the model is told. A pass that could not read the bases stops here, before the model
+  // call: nothing is generated or stored, and the answer is the retryable one a failed generation already is
+  // (502), so the next open tries again. A pass that could not read the phase mix goes on to settle the slot
+  // with the program's own numbers, which do not depend on it (see `settleWithRules`).
+  let weekMixUnread: unknown = null
+  const built = await aggregateSignals(userId, programSessionId, repo, tz, excludeSessionId, budgetOverrideMin, {
+    program: activeProgram, liftPreferences, onWeekMixUnread: err => { weekMixUnread = err },
+  }).catch(err => {
+    if (!(err instanceof PlanInputsUnreadError)) throw err
+    console.error(`[prescribe] ${err.message}; no plan was made or stored`, err.cause)
+    return 'unread' as const
+  })
+  if (built === 'unread') return { ok: false, error: 'AI generation failed', status: 502, noModelCall: true }
+  const signals = built
   if (!signals) return { ok: false, error: 'Could not aggregate signals', status: 404 }
   if (programPhase.aligned && programPhase.phase != null) {
     signals.programPhase = { trainingWeeksDone: programPhase.trainingWeeksDone, capWeeks: programPhase.capWeeks }
@@ -738,7 +756,8 @@ async function runPrescriptionGeneration(
 
   // Emergency deload check — only for severe systemic overtraining.
   // Muscle-specific soreness and mild recovery issues are handled by the AI's
-  // session_swap_recommended / rest_day_recommended phase_action in the normal path.
+  // session_swap_recommended phase_action in the normal path. "Rest today" is the daily
+  // check's alone (#3718); the model can no longer answer it.
   const isEmergencyDeload = shouldTriggerEmergencyDeload(signals, state)
 
   if (isEmergencyDeload) {
@@ -820,11 +839,65 @@ async function runPrescriptionGeneration(
   }
 
   // Normal AI prescription
-  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? effectivePhaseWindows(programPhase) : undefined)
+  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? heldPhaseWindows(programPhase) : undefined)
   const deloadedNames = signals.exercises
     .filter(e => deloadedIds.has(e.sessionExerciseId))
     .map(e => e.name)
   const userPrompt = buildUserPrompt(signals, state, today, deloadedNames.length > 0 ? deloadedNames : undefined)
+
+  // The program's own numbers, stored as a plan with the short expiry. A failed model call settles the slot
+  // this way (RV-202, LB-165), and so does a week whose phase mix could not be read (#4548): the numbers do
+  // not depend on that read, but the model's prompt does, so no model call is made.
+  // #4631: `limit` is the account's daily AI limit. Like `unread`, no model was asked.
+  const settleWithRules = async (why: 'model' | 'unread' | 'limit'): Promise<GeneratePrescriptionResult> => {
+    const cause = why === 'model' ? 'Your AI coach could not be reached'
+      : why === 'limit' ? 'You have reached today’s AI limit, which resets at midnight'
+      : 'Your training week could not be read just now'
+    const rules = buildRulesPrescription(
+      signals,
+      // #2402: in a deload phase the plan IS the deload, and "your program as written" would
+      // contradict its own numbers.
+      state.phase === 'deload'
+        ? `${cause}, so this is your deload week as the program runs it.`
+        : `${cause}, so this is your program as written.`,
+      { recordGenerated: aiPlan },
+    )
+    if (rules) {
+      // #4257: the window cap runs on the program's own numbers too. The rules plan is always a `stay`, so
+      // without it a failed model call left a program past its cap in the phase, while the screen says the
+      // phase moves on by itself. The loads stay the current phase's, so the move waits for a tap.
+      const capped = programPhase.aligned ? applyProgramPhaseCap(rules, programPhase) : rules
+      // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
+      // no longer asks for a tap); they still expire after `RULES_PRESCRIPTION_TTL_MS`.
+      const status = aiPlan ? aiPlanStatus({ phaseAction: capped.phaseAction, movesPhase: false }) : 'pending'
+      const stored = await storePrescription(capped, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
+      if (stored === false) return PHASE_MOVED
+      return {
+        ok: true,
+        prescription: stored,
+        prescriptionStatus: status,
+        estimatedSessionDurationMin: stored.estimatedSessionDurationMin,
+        ...(why !== 'model' ? { noModelCall: true as const } : {}),
+      }
+    }
+    // No exercise in the session carries a progression style, so there are no numbers to fall
+    // back to. The old error is still the honest answer here.
+    return { ok: false, error: 'AI generation failed', status: 502, ...(why !== 'model' ? { noModelCall: true as const } : {}) }
+  }
+
+  // #4548: the week's phase mix could not be read. The prompt's weekly targets would be wrong, so the model
+  // is not asked; the slot settles with the program's own numbers exactly as after a failed model call.
+  if (weekMixUnread != null) {
+    // Only into a slot with no plan to lose. A plan the person is training by (a refresh, a duration
+    // change) is left exactly as it is, and the call stops with the retryable answer: the program's
+    // own numbers must never replace a coached plan because one read failed (#4555 review).
+    if (state.prescription != null && !prescriptionAgedOut(state, new Date())) {
+      console.error("[prescribe] the week's phase mix could not be read; no model call, the stored plan stays:", weekMixUnread)
+      return { ok: false, error: 'AI generation failed', status: 502, noModelCall: true }
+    }
+    console.error("[prescribe] the week's phase mix could not be read; no model call, settling with the program's own numbers:", weekMixUnread)
+    return settleWithRules('unread')
+  }
 
   let parsed: z.infer<typeof PrescriptionSchema>
   try {
@@ -841,6 +914,9 @@ async function runPrescriptionGeneration(
     parsed = result.object
   } catch (err) {
     console.error('Gemini prescription generation failed:', err)
+    // #4500. Reported once: `retry.ts` reports a call it retried, and the rest (a reply the SDK could not
+    // read, a billing refusal) was answered with the program's numbers below and left nothing behind.
+    reportAiFailure(err, { userId, url: 'prescription' })
     // RV-202 — answer with the program's own numbers rather than 502.
     //
     // The 502 was not a quiet failure: the client ignores the non-ok response and polls
@@ -866,31 +942,8 @@ async function runPrescriptionGeneration(
     // the lifter and lets the model be tried again the same day. `reevaluate` re-generates once
     // `prescriptionExpiresAt` passes, and `workout-data` serves a stored plan without checking
     // expiry, so the short TTL costs nothing on the read side.
-    const rules = buildRulesPrescription(
-      signals,
-      // #2402: in a deload phase the plan IS the deload, and "your program as written" would
-      // contradict its own numbers.
-      state.phase === 'deload'
-        ? 'Your AI coach could not be reached, so this is your deload week as the program runs it.'
-        : 'Your AI coach could not be reached, so this is your program as written.',
-      { recordGenerated: aiPlan },
-    )
-    if (rules) {
-      // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
-      // no longer asks for a tap); they still expire after `RULES_PRESCRIPTION_TTL_MS`.
-      const status = aiPlan ? aiPlanStatus({ phaseAction: rules.phaseAction, movesPhase: false }) : 'pending'
-      const stored = await storePrescription(rules, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
-      if (stored === false) return PHASE_MOVED
-      return {
-        ok: true,
-        prescription: stored,
-        prescriptionStatus: status,
-        estimatedSessionDurationMin: stored.estimatedSessionDurationMin,
-      }
-    }
-    // No exercise in the session carries a progression style, so there are no numbers to fall
-    // back to. The old error is still the honest answer here.
-    return { ok: false, error: 'AI generation failed', status: 502 }
+    if (isAiDailyLimit(err)) return settleWithRules('limit')
+    return settleWithRules('model')
   }
 
   // BF-199 Phase 1: the model's own phase answer, before reconciliation rewrites `parsed`.
@@ -981,7 +1034,11 @@ async function runPrescriptionGeneration(
   const forcedMove = aiPlan && programPhase.aligned
     ? guardMoveTarget(programPhase, programMove, state.phase, parsed.phase_action)
     : null
-  const loadPhase = (forcedMove ?? parsed.phase) as typeof parsed.phase
+  // #4257: a deload the model writes is made for the deload phase whatever its `phase` field says (the
+  // prompt never asks it to write `deload`). Its rows were clamped into that field's zone, and
+  // `intoZone` could raise sets, so a "deload" came out at about 75 % x 4.
+  const modelDeload = aiPlan && parsed.phase_action === 'deload_recommended'
+  const loadPhase = (forcedMove ?? (modelDeload ? 'deload' : parsed.phase)) as typeof parsed.phase
   // The model wrote its rows for the phase it was asked in. The clamp below alone would keep a load the
   // old phase's zone gave (its floor is one back-off under the zone's, room left for autoregulation), so
   // the first session of the new phase would still be trained at the old phase's numbers. Each compound
@@ -1276,8 +1333,11 @@ async function runPrescriptionGeneration(
   // week" sentence (it ran in `loadPhase` = deload) but this plan is built apart from its rows, so the
   // sentence is carried onto the row's deload note, where a deloaded row's note is read from. Only a
   // row with no note of its own takes it; no number moves.
-  const engineDeload = forcedMove === 'deload'
-    ? withEffortNotes(buildWholeSessionDeloadPrescription(signals, parsed.reasoning), autoreg.notes)
+  // #4257: a deload the model writes is built the same way: its prose stays, the numbers are the engine's.
+  const engineDeload = forcedMove === 'deload' || modelDeload
+    // The per-exercise soreness note ("quads still sore") goes on a row that has no note, after the effort
+    // notes; without it `recordFullSessionOnModelDeload` gives the row the generic "prescribed by your plan".
+    ? withEffortNotes(withEffortNotes(buildWholeSessionDeloadPrescription(signals, parsed.reasoning), autoreg.notes), perExDeload.notes)
     : null
   const builtPrescription: AiPrescription = engineDeload ? {
     ...engineDeload,
@@ -1334,7 +1394,9 @@ async function runPrescriptionGeneration(
   // program's numbers to put back, as it has on the engine's deloads. Rows stay the model's.
   // The gate is the plan being a deload the model wrote (`deload`: the phase and the action, #3877), not
   // the action's name, so a `stay` answered in the planned deload week is restorable too.
-  const aiPrescription = aiPlan && !engineDeload && builtPrescription.deload && state.phase !== 'baseline'
+  // #4257: that plan is now built from the engine's deload, so the model's deload is recognised by its
+  // action rather than by the absence of `engineDeload`.
+  const aiPrescription = aiPlan && (modelDeload || !engineDeload) && builtPrescription.deload && state.phase !== 'baseline'
     ? recordFullSessionOnModelDeload(builtPrescription, signals, state.phase, { all: autoreg.notes, unacted: autoreg.unactedNotes })
     : builtPrescription
 
@@ -1398,22 +1460,20 @@ async function runPrescriptionGeneration(
   // #4137: the auto-applied phase move was refused (a finish landed, or the program moved), so the 409 below says so.
   let phaseMoveRefused = false
   if (applyingTransition) {
-    // There is no session-level 1RM trend — it is per exercise. Summarise by majority so the
-    // rationale never claims a direction the underlying lifts do not support.
-    const ups = signals.exercises.filter(e => e.rm1Trend === 'up').length
-    const downs = signals.exercises.filter(e => e.rm1Trend === 'down').length
     prescription.transitionRationale = buildTransitionRationale(
       state.phase,
       prescription.phase,
       signals.trainingGoal,
       {
         trainingWeeksInPhase: programPhase.trainingWeeksDone,
-        rm1Trend: ups > downs ? 'up' : downs > ups ? 'down' : 'flat',
+        rm1Trend: sessionRm1Trend(signals.exercises),
         rpeDelta: signals.rpeTrend?.delta ?? null,
+        // #4258: a move the model did not choose was made by the phase's window running out.
+        windowEnded: !modelEarnedTransition,
         // #3901: the floor the prompt stated for the phase being left, clamped to the program's window.
         // With no phase set the windows are the built-in caps and the floors are the built-in floors.
         ...(programPhase.aligned && programPhase.phase != null && state.phase in PHASE_FLOOR_WEEKS
-          ? { floorWeeks: phaseFloors(effectivePhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
+          ? { floorWeeks: phaseFloors(heldPhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
           : {}),
       },
     ) ?? undefined
@@ -1558,4 +1618,19 @@ const SESSION_UNDER_WAY = {
   ok: false as const,
   error: 'This session is under way, so its plan stays as it is until it is finished.',
   status: 409,
+}
+
+/**
+ * The session-level 1RM trend the phase-move reason quotes. There is none per session — it is per
+ * exercise — so it is the majority of the lifts'. A lift with no estimate reads 'flat' (computeRm1Trend),
+ * which passes the realisation rule; so with no lift holding a reading the answer is null (unread), never
+ * a claimed 'flat'.
+ */
+export function sessionRm1Trend(
+  exercises: ReadonlyArray<{ rm1Trend: 'up' | 'flat' | 'down'; latest1rm?: number | null }>,
+): 'up' | 'flat' | 'down' | null {
+  if (!exercises.some(e => e.rm1Trend !== 'flat' || e.latest1rm != null)) return null
+  const ups = exercises.filter(e => e.rm1Trend === 'up').length
+  const downs = exercises.filter(e => e.rm1Trend === 'down').length
+  return ups > downs ? 'up' : downs > ups ? 'down' : 'flat'
 }

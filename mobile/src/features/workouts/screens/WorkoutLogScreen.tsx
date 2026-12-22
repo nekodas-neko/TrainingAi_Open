@@ -17,16 +17,25 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { formatDuration } from '../../../shared/hooks/useClock';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import { selectController, selectJournalReady } from '../logging/journal-selectors';
+import type { WorkoutRecord } from '../logging/workout';
 import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
 import { GuidedWorkoutScreen } from './GuidedWorkoutScreen';
-import { personalRecordNames, personalRecordsLine, workoutResult } from '../logging/summary';
+import {
+  personalRecordNames,
+  personalRecordShareTexts,
+  personalRecordsLine,
+  workoutResult,
+  workoutShareLiftLines,
+} from '../logging/summary';
 import { PersonalRecords } from '../components/PersonalRecords';
 import { activeElapsedMs } from '../logging/workout';
 import { WorkoutLayout } from '../components/WorkoutLayout';
 import { PlanProgressCard } from '../../health/components/PlanProgressCard';
 import { RecapCard } from '../components/RecapCard';
 import { localRecap } from '../logging/local-recap';
+import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 import { NextPrescription } from '../components/NextPrescription';
 import { RecapLifts } from '../components/RecapLifts';
 import { useCoachLaunch } from '../../coach/CoachProvider';
@@ -39,25 +48,42 @@ import { WorkoutXp } from '../../rewards/components/WorkoutXp';
 import { WorkoutCalendarAction } from '../../platform/components/WorkoutCalendarAction';
 import { StaleWorkoutCard, useStaleWorkout } from '../components/StaleWorkoutCard';
 
+const noWorkouts: WorkoutRecord[] = [];
+
 export function WorkoutLogScreen({
   openCoach,
   openPlanProgress,
   workoutId,
-  openSettings,
+  openAccount,
   closeWorkout,
   minimizeWorkout,
 }: {
   openCoach?: () => void;
   openPlanProgress?: () => void;
   workoutId: string | null;
-  openSettings: () => void;
+  openAccount: () => void;
   closeWorkout: () => void;
   minimizeWorkout: () => void;
 }) {
-  const journal = useWorkoutJournal();
+  // Each reader takes one slice, so a save-status or busy publish during a workout leaves this
+  // screen alone (#4952). The open-workout branch needs only the workout and the controller.
+  const controller = useJournalSelector(selectController);
+  const ready = useJournalSelector(selectJournalReady);
+  const workout = useJournalSelector((state) =>
+    state.data.workouts.find((workout) => workout.id === workoutId),
+  );
+  const completed = workout?.status === 'completed';
+  // Only the not-ready card shows these, and only the summary shows `syncing` and the lists.
+  const loading = useJournalSelector((state) => !state.ready && state.busy);
+  const loadMessage = useJournalSelector((state) => (state.ready ? null : state.message));
+  const syncing = useJournalSelector((state) => completed && state.syncing);
+  const units = useJournalSelector((state) => state.data.preferences.units);
+  const savedWorkouts = useJournalSelector((state) =>
+    completed ? state.data.workouts : noWorkouts,
+  );
+  const bodyweightKg = useLatestBodyweightKg();
   const { theme } = useTheme();
   const launchCoach = useCoachLaunch();
-  const workout = journal.data.workouts.find((workout) => workout.id === workoutId);
   const xp = useWorkoutXp(workout);
   const stale = useStaleWorkout(workout);
   useTrainingKeepAwake(workout?.status === 'active');
@@ -71,7 +97,7 @@ export function WorkoutLogScreen({
       feedback('success');
     previousStatus.current = { id: workoutId, status: workout?.status };
   }, [workoutId, workout?.status]);
-  if (journal.controller && journal.ready && workout?.status === 'active' && stale) {
+  if (controller && ready && workout?.status === 'active' && stale) {
     // #3664: whatever opened it (the Home card, the active-workout bar), a days-old workout is
     // offered to save or discard, never resumed into today.
     return (
@@ -88,20 +114,21 @@ export function WorkoutLogScreen({
       </WorkoutLayout>
     );
   }
-  if (journal.controller && journal.ready && workout?.status === 'active') {
+  if (controller && ready && workout?.status === 'active') {
     return (
       <GuidedWorkoutScreen
         key={workout.id}
         workout={workout}
         closeWorkout={() => {
-          if (journal.busy) {
+          // Read at the tap, not on every render: the screen no longer follows these two flags.
+          if (controller.getSnapshot().busy) {
             return;
           }
           void (async () => {
-            if (journal.saveStatus !== 'saved') {
-              await journal.controller?.retrySave();
+            if (controller.getSnapshot().saveStatus !== 'saved') {
+              await controller.retrySave();
             }
-            if (journal.controller?.getSnapshot().saveStatus === 'saved') {
+            if (controller.getSnapshot().saveStatus === 'saved') {
               minimizeWorkout();
             }
           })();
@@ -110,28 +137,28 @@ export function WorkoutLogScreen({
     );
   }
   if (
-    !journal.controller ||
-    !journal.ready ||
+    !controller ||
+    !ready ||
     !workout ||
     workout.status === 'discarded'
   ) {
     return (
       <WorkoutLayout title="Workout" onBack={closeWorkout}>
-        {!journal.controller ? (
+        {!controller ? (
           <StateCard
             title="Connect your account"
             message="Sign in to resume your saved workout."
-            action="Account & settings"
-            onAction={openSettings}
+            action="Sign in"
+            onAction={openAccount}
           />
-        ) : !journal.ready ? (
+        ) : !ready ? (
           <StateCard
             title="Saved workouts"
-            message={journal.message ?? 'Opening saved progress…'}
-            loading={journal.busy}
-            action={journal.busy ? undefined : 'Retry loading'}
+            message={loadMessage ?? 'Opening saved progress…'}
+            loading={loading}
+            action={loading ? undefined : 'Retry loading'}
             onAction={() => {
-              void journal.controller?.initialize();
+              void controller.initialize();
             }}
           />
         ) : (
@@ -145,7 +172,7 @@ export function WorkoutLogScreen({
       </WorkoutLayout>
     );
   }
-  const result = workoutResult(workout);
+  const result = workoutResult(workout, bodyweightKg);
   const duration = formatDuration(activeElapsedMs(workout, workout.completedAt!) / 1000);
   // #3671: the records this session set, and the share line the current app adds for them.
   const records = personalRecordNames(workout);
@@ -153,6 +180,7 @@ export function WorkoutLogScreen({
     void Share.share({
       message: [
         `Workout complete! ${workout.sessionName} · ${plural(result.exercises, 'exercise', 'exercises')} · ${plural(result.sets, 'set', 'sets')} · ${duration} · ${Math.round(result.loadVolume)} kg volume`,
+        ...workoutShareLiftLines(workout, units),
         personalRecordsLine(records),
       ]
         .filter(Boolean)
@@ -204,7 +232,7 @@ export function WorkoutLogScreen({
         label={
           workout.pending.length === 0
             ? 'Saved to your account'
-            : journal.syncing
+            : syncing
               ? 'Uploading…'
               : 'Saved on phone · upload pending'
         }
@@ -215,15 +243,19 @@ export function WorkoutLogScreen({
         <AppButton
           title="Retry upload"
           variant="ghost"
-          busy={journal.syncing}
+          busy={syncing}
           onPress={() => {
-            void journal.controller?.retryWorkout(workout.id);
+            void controller.retryWorkout(workout.id);
           }}
         />
       )}
       {workout.syncError && <Notice title="Upload pending" message={workout.syncError} />}
       <WorkoutSaveNotice />
-      <PersonalRecords names={records} shareWorkout={shareWorkout} />
+      <PersonalRecords
+        names={records}
+        shareWorkout={shareWorkout}
+        shareTexts={personalRecordShareTexts(workout, units)}
+      />
       <WorkoutXp xp={xp} />
       <View style={{ width: '100%', maxWidth: theme.sizes.summaryWidth }}>
         <Grid>
@@ -242,7 +274,7 @@ export function WorkoutLogScreen({
       <RecapCard
         workoutId={workout.id}
         local={
-          workout.pending.length > 0 ? localRecap(workout, journal.data.workouts) : undefined
+          workout.pending.length > 0 ? localRecap(workout, savedWorkouts, bodyweightKg) : undefined
         }
       />
       <WorkoutTiming workout={workout} />

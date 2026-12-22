@@ -10,6 +10,7 @@ import {
   CONNECT_NONCE_COOKIE, CONNECT_NONCE_COOKIE_PATH, CONNECT_TICKET_MAX_AGE,
   createConnectTicket, isConnectClient, readConnectTicket,
 } from '@/lib/oura/cloud/connect-ticket'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Starting an Oura connection (#2858). The flow and why it has two legs: `lib/oura/cloud/connect-ticket.ts`.
 //
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
   return json({ url: url.toString() })
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   if (!rateLimit(`oura-connect-open:${clientIp(req)}`, 20, 10 * 60 * 1000)) {
     return new NextResponse('Too many requests', { status: 429, headers: { 'Cache-Control': 'no-store' } })
   }
@@ -74,3 +75,5 @@ export async function GET(req: NextRequest) {
   })
   return res
 }
+
+export const GET = withNoStore(getHandler)

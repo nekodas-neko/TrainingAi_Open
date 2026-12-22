@@ -7,7 +7,8 @@ const catSchema = z.object({
   tier: count,
   name: z.string(),
   born: z.string(),
-  from: z.array(z.string()),
+  // Not drawn; the server leaves it out of `?fields=v2`.
+  from: z.array(z.string()).default([]),
 });
 const stateSchema = z.object({
   stock: z.array(count),
@@ -30,6 +31,8 @@ const collectionState: z.ZodType<CollectionState> = stateSchema;
  */
 export const collectionSpec = {
   path: '/api/collection',
+  // The server leaves out the v1 ladders, the scene titles and the lineage lists this phone never draws.
+  query: { fields: 'v2' },
   // COLLECTION_TTL in the web: the same five minutes the rewards view keeps.
   ttl: 300_000,
   schema: z.object({

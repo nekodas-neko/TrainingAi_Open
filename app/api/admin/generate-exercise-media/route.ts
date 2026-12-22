@@ -12,6 +12,8 @@ import { eq, and } from 'drizzle-orm';
 import { StatusCodes } from 'http-status-codes';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { withNoStore } from '@/lib/api/no-store'
+import { aiPausedResponse } from '@/lib/ai/provider-paused'
 
 // Optional tuning flags; the body is normally absent.
 const MAX_BODY_BYTES = 8 * 1024
@@ -92,14 +94,15 @@ export async function POST(req: Request) {
   let endPng: Buffer;
   try {
     ({ start: startPng, end: endPng } = await generateExercisePair(
+      session!.user!.id!,
       exerciseName,
       gender,
       muscles,
-      model as Parameters<typeof generateExercisePair>[3],
+      model as Parameters<typeof generateExercisePair>[4],
       referenceImage,
     ));
   } catch (err) {
-    return NextResponse.json(
+    return aiPausedResponse(err) ?? NextResponse.json(
       { error: `Image generation failed: ${safeErrorText(err)}` },
       { status: StatusCodes.INTERNAL_SERVER_ERROR },
     );
@@ -160,7 +163,7 @@ export async function POST(req: Request) {
 
 // GET /api/admin/generate-exercise-media
 // Returns list of all exercises with their media generation status
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   try {
     await requireAdmin(session?.user?.id ?? '', session?.user?.isAdmin);
@@ -204,3 +207,5 @@ export async function GET() {
     storageConfigured: isStorageConfigured(),
   });
 }
+
+export const GET = withNoStore(getHandler)

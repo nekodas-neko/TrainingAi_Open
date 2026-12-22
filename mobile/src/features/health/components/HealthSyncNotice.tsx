@@ -1,9 +1,10 @@
 import { AppButton, AppText, Notice, Stack, StatusIndicator } from '../../../shared/ui';
+import { waitingCount } from '../../../core/sync/set-aside';
 import { useHealthData } from '../data/HealthDataProvider';
 
 export function HealthSyncNotice({ inline = false }: { inline?: boolean }) {
   const health = useHealthData();
-  const pending = health.operations.length + health.verdictResponses.length + health.readinessResponses.length;
+  const pending = waitingCount(health.operations) + health.verdictResponses.length + health.readinessResponses.length;
   if (inline) {
     return (
       <StatusIndicator

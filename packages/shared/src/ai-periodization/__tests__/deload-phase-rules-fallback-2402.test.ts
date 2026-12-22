@@ -102,7 +102,9 @@ describe('the call site names the plan for what it is', () => {
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const src = readFileSync(join(__dirname, '..', 'generate-prescription.ts'), 'utf8')
-    expect(src).toMatch(/state\.phase === 'deload'\s*\?\s*'Your AI coach could not be reached, so this is your deload week/)
-    expect(src).toContain("so this is your program as written.'")
+    // #4548: the opening words depend on why the numbers are the program's own (model down, or week unread).
+    expect(src).toContain("'Your AI coach could not be reached'")
+    expect(src).toMatch(/state\.phase === 'deload'\s*\?\s*`\$\{cause\}, so this is your deload week/)
+    expect(src).toContain("`${cause}, so this is your program as written.`")
   })
 })

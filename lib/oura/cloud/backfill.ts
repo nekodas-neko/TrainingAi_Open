@@ -24,6 +24,9 @@ import { reportOuraCloudIssue } from './report'
 import type { NightRescoreTarget } from '@/lib/health/rescore-nights'
 import { confirmOuraTokenRefused, getOuraAccessToken, getOuraGrantedScopes, OuraReauthRequiredError, type OuraRefusalVerdict, type OuraTokenStore } from './tokens'
 
+/** #4313: how much earlier than the app's clock the sweep's read mark is set, to absorb skew with the database clock. */
+export const SWEEP_CLOCK_MARGIN_MS = 60_000
+
 /** How far back a new connection reads. Inside the 180-day heart-rate retention. */
 export const CONNECT_BACKFILL_DAYS = 90
 /** The longest range one backfill call takes. */
@@ -208,6 +211,11 @@ export async function backfillOuraCloud(deps: OuraBackfillDeps, userId: string, 
   // Chunks overlap by a day, so a day one chunk leaves out is the first day, surely read, of the next;
   // only the range's own last day is left to the reconcile (#3429). A document on the shared day comes
   // back twice and is kept once.
+  // #4313: taken before the first list read. A row written after it (a webhook, mid-run) was not on the
+  // list the sweep holds, and the sweep leaves it alone. Row stamps come from the database clock and this
+  // one from the app's, so the mark is set a margin earlier: a row is spared a run too often, never swept
+  // because the two clocks disagree by a second or two. The next run sweeps what this one spared.
+  const readStartedAt = new Date(Date.now() - SWEEP_CLOCK_MARGIN_MS)
   const readWhole: { type: AbsentTombstoneType; from: string; to: string; keepIds: string[] }[] = []
   const seenDocs = new Set<string>()
   read: for (const type of OURA_DOCUMENT_TYPE_NAMES) {
@@ -250,7 +258,7 @@ export async function backfillOuraCloud(deps: OuraBackfillDeps, userId: string, 
   if (!opts.dryRun && opts.stampData !== false && docs.length > 0) await stampOuraData(deps.repo, userId)
   if (opts.tombstoneAbsent) {
     for (const { type, ...whole } of readWhole) {
-      const range = opts.dryRun ? { ...whole, dryRun: true } : whole
+      const range = opts.dryRun ? { ...whole, readStartedAt, dryRun: true } : { ...whole, readStartedAt }
       if (type === 'workout') report.workoutsTombstoned += await deps.repo.tombstoneOuraWorkoutsAbsent(userId, range)
       else report.sessionsTombstoned += await deps.repo.tombstoneOuraSessionsAbsent(userId, range)
     }

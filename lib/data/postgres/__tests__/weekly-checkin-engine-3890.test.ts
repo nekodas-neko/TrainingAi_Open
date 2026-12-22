@@ -248,6 +248,52 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await fullSave({ pain: false })
   })
 
+  // #4411: the person already has an active injury for the muscle the offer names.
+  it('pain: an active injury that already matches the offer is accepted as logged, with no write and no history row; undo leaves it', async () => {
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'Chest ','moderate',$2)`, [A, APPLIES])
+    const { state } = await fullSave()
+    const before = (await coachChanges()).length
+    const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+    const injuries = (await pool.query(`SELECT id, severity, updated_at FROM injuries WHERE user_id = $1`, [A])).rows
+    expect(injuries).toHaveLength(1)
+    expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: injuries[0].id })
+    expect((await coachChanges()).length, 'no history row').toBe(before)
+    const undone = await engine.undoCheckinEffect(ctxFor(A), state.checkin!.id, { kind: 'pain' })
+    expect(undone.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'open' })
+    expect((await pool.query(`SELECT deleted_at FROM injuries WHERE id = $1`, [injuries[0].id])).rows[0].deleted_at, 'the person\'s own injury stays').toBeNull()
+  })
+
+  // #4420: an area typed with other whitespace around it is the same area (the match was spaces-only before).
+  it('pain: an active injury stored with a tab after the area is the same area, so the offer is accepted as logged', async () => {
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,E'Chest\\t','moderate',$2)`, [A, APPLIES])
+    const { state } = await fullSave()
+    const before = (await coachChanges()).length
+    const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+    const injuries = (await pool.query(`SELECT id FROM injuries WHERE user_id = $1`, [A])).rows
+    expect(injuries).toHaveLength(1)
+    expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: injuries[0].id })
+    expect((await coachChanges()).length, 'no history row').toBe(before)
+  })
+
+  it('pain: with two active injuries for the muscle, the offer settles against the most recently updated one', async () => {
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,'Chest','mild',$2, now() - interval '3 days')`, [A, APPLIES])
+    const newer = (await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,'chest','moderate',$2, now()) RETURNING id`, [A, APPLIES])).rows[0].id as string
+    const { state } = await fullSave()
+    const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+    expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: newer })
+  })
+
+  it('pain: an active injury that differs from the offer is updated through the Coach writer, as before', async () => {
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'chest','mild',$2)`, [A, APPLIES])
+    const { state } = await fullSave()
+    const before = (await coachChanges()).length
+    const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain', severity: 'severe' }, 'accept')
+    const injuries = (await pool.query(`SELECT id, severity FROM injuries WHERE user_id = $1`, [A])).rows
+    expect(injuries).toEqual([expect.objectContaining({ severity: 'severe' })])
+    expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: injuries[0].id })
+    expect((await coachChanges()).length).toBe(before + 1)
+  })
+
   it('swap: alternatives for the same muscles; accept swaps the slot through coach_changes; undo restores it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'swap')
@@ -263,6 +309,16 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await engine.undoCheckinEffect(ctxFor(A), state.checkin!.id, { kind: 'swap' })
     expect((await pool.query(`SELECT exercise_name FROM session_exercises WHERE id = $1`, [ids['a:bp']])).rows[0].exercise_name).toBe(BP)
   })
+
+  // #4426 fix round: the swap offer reads the injured areas by the one key, so an area stored with stray
+  // whitespace or another case still keeps its muscle's alternatives out.
+  it.each([['a trailing space', 'chest '], ['a leading space', ' Chest'], ['two trailing spaces', 'chest  '], ['a trailing tab', 'chest\t']])(
+    'swap: no chest alternative is offered for an injury stored with %s', async (_n, area) => {
+      await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,$2,'mild',$3)`, [A, area, APPLIES])
+      const { state } = await fullSave()
+      const offer = state.checkin!.offers.find(o => o.kind === 'swap')
+      expect(offer?.kind === 'swap' && offer.alternatives.map(a => a.name)).not.toContain(ALT)
+    })
 
   it('undo of the days off and of the shorter session', async () => {
     const { state } = await fullSave()

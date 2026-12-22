@@ -1,0 +1,53 @@
+{
+  "phase": "accumulation",
+  "prescription_status": "auto_applied",
+  "prescription": {
+    "phase": "accumulation",
+    "deload": false,
+    "exercises": [
+      {
+        "pct": 75.5,
+        "name": "Plan Inputs Press 4548",
+        "reps": 6,
+        "sets": 5,
+        "restSec": 180,
+        "liftPreference": {
+          "loadStep": "heavier"
+        },
+        "sessionExerciseId": "P"
+      },
+      {
+        "pct": 70.5,
+        "name": "Plan Inputs Curl 4548",
+        "reps": 10,
+        "sets": 4,
+        "restSec": 90,
+        "sessionExerciseId": "A"
+      }
+    ],
+    "reasoning": "made-up test plan",
+    "confidence": 0.3,
+    "phaseAction": "stay",
+    "refitBaseline": {
+      "sets": {
+        "P": 4,
+        "A": 3
+      },
+      "phase": "accumulation",
+      "reasoning": "made-up test plan"
+    },
+    "durationPreset": "standard",
+    "confidenceReasons": [
+      "No recent sessions of this type logged yet",
+      "No recent mood / soreness check-in",
+      "Program too new for training-load (ACWR) data",
+      "No recent sleep or HRV trend data"
+    ],
+    "sessionTimeBudgetMinutes": 90,
+    "weeklyVolumeContribution": {
+      "chest": 5,
+      "biceps": 4
+    },
+    "estimatedSessionDurationMin": 27
+  }
+}

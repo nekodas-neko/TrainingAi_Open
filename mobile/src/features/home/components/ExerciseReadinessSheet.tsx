@@ -19,7 +19,7 @@ import {
 } from '../../../shared/ui';
 import { useHome } from '../data/HomeProvider';
 import { readinessChips, readinessMarkCaption } from '../data/readiness-chips';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { recoverySpec } from '../../health/data/models';
 import type { Mood } from '../data/models';
@@ -42,7 +42,7 @@ export function ExerciseReadinessSheet({
   session?: SessionPreview;
 }) {
   const home = useHome();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const recovery = useWorkoutResource(recoverySpec);
   const [energy, setEnergy] = useState<Mood['energyLevel'] | null>(
     home.mood?.energyLevel ?? null,

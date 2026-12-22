@@ -3,9 +3,10 @@
  * each route has its own rate limit, born with it; a body is size-capped, then parsed by a strict Zod
  * schema before anything else reads it; a refusal from the engine maps to its status with nothing written.
  */
-import { NextResponse } from 'next/server'
+import type { NextResponse } from 'next/server'
 import type { z } from 'zod'
 import { auth } from '@/auth'
+import { noStoreJson } from '@/lib/api/no-store'
 import { getRepositoryAsync } from '@/lib/data'
 import { ensureSchema, getDb } from '@/lib/data/postgres/client'
 import { rateLimit } from '@/lib/rate-limit'
@@ -28,32 +29,32 @@ export async function withCheckinRoute<S extends z.ZodTypeAny>(
 ): Promise<NextResponse> {
   const session = await auth()
   const userId = session?.user?.id
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`${userId}:weekly-checkin-${route}`, CHECKIN_RATE_LIMITS[route], 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    return noStoreJson({ error: 'Too many requests' }, { status: 429 })
   }
   let body: unknown = undefined
   if (schema) {
     const read = await readJsonLimited(req, MAX_BODY_BYTES)
     if (!read.ok) {
       return read.reason === 'too_large'
-        ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-        : NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+        ? noStoreJson({ error: 'Request too large' }, { status: 413 })
+        : noStoreJson({ error: 'Invalid request body' }, { status: 400 })
     }
     const parsed = schema.safeParse(read.body)
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    if (!parsed.success) return noStoreJson({ error: 'Invalid request body' }, { status: 400 })
     body = parsed.data
   }
   try {
     await ensureSchema()
     const ctx: EngineCtx = { db: getDb(), repo: await getRepositoryAsync(), userId, tz: session.user?.timezone ?? DEFAULT_TZ }
     const result = await run(ctx, body as z.infer<S>)
-    return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
+    return noStoreJson(result)
   } catch (err) {
     if (err instanceof CheckinRefusal) {
-      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status, headers: { 'Cache-Control': 'private, no-store' } })
+      return noStoreJson({ error: err.message, code: err.code }, { status: err.status })
     }
     errorLog(err, `API /weekly-checkin/${route}`)
-    return NextResponse.json({ error: 'Weekly check-in failed' }, { status: 500 })
+    return noStoreJson({ error: 'Weekly check-in failed' }, { status: 500 })
   }
 }

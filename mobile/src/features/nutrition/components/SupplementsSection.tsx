@@ -1,7 +1,7 @@
 import { definitionDose, hasFreeTextBesideAmount } from '@trainingai/shared/nutrition/definition-dose';
 import { supplementSubtitle } from '@trainingai/shared/nutrition/supplement-subtitle';
 import { randomUUID } from 'expo-crypto';
-import { useRef, useState } from 'react';
+import { useRef, useState, memo } from 'react';
 import { Switch, View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { z } from 'zod';
@@ -27,8 +27,13 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { pressLock } from '../data/press-guards';
 import { deleteSupplement } from '../data/supplement-delete';
-import { useNutrition } from '../data/NutritionProvider';
+import {
+  useNutritionBase,
+  useNutritionSelector,
+  useNutritionView,
+} from '../data/NutritionProvider';
 import { SupplementCreateSchema, type Supplement } from '../data/models';
 import { VialSheet } from './VialSheet';
 import { isMilligramDosed } from '@trainingai/shared/nutrition/vial-plan';
@@ -60,14 +65,16 @@ const blank = {
   reminderEnabled: false,
   reminderTime: '08:00',
 };
-export function SupplementsSection({ date }: { date: string }) {
-  const n = useNutrition(date);
+function SupplementsSectionImpl({ date }: { date: string }) {
+  const view = useNutritionView(date);
+  const { store } = useNutritionBase();
+  const syncing = useNutritionSelector((state) => state.syncing);
   const [manage, setManage] = useState(false);
   const [prompt, setPrompt] = useState<Supplement | null>(null);
   const [amount, setAmount] = useState('');
   const [vial, setVial] = useState<Supplement | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const active = bySortOrder(n.view.supplements).filter(
+  const active = bySortOrder(view.supplements).filter(
     (s) =>
       s.active &&
       (!s.startedOn || s.startedOn <= date) &&
@@ -82,7 +89,7 @@ export function SupplementsSection({ date }: { date: string }) {
     inFlight.current.add(s.id);
     setToggling(new Set(inFlight.current));
     try {
-      await n.store?.logSupplement(s, date, dose);
+      await store?.logSupplement(s, date, dose);
       setPrompt(null);
       setError(null);
     } catch (failure) {
@@ -93,7 +100,7 @@ export function SupplementsSection({ date }: { date: string }) {
     }
   }
   const { theme } = useTheme();
-  const statusShown = !!error || n.syncing;
+  const statusShown = !!error || syncing;
   // supplements-section.tsx grouped: the header, then rows that run edge to edge under hairlines.
   return (
     <>
@@ -113,7 +120,7 @@ export function SupplementsSection({ date }: { date: string }) {
             {statusShown && (
               // The indicator's 48 dp slot mounts only while syncing; drawn over the row's spacing so a tick never moves the rows below.
               <View style={{ marginVertical: -theme.spacing.sm }}>
-                <StatusIndicator label="Supplements" error={error} busy={n.syncing} />
+                <StatusIndicator label="Supplements" error={error} busy={syncing} />
               </View>
             )}
             {/* text-[10px] with a 12 px gear; the hit area is the 48 px floor, drawn over the row's
@@ -301,8 +308,8 @@ function supplementPayload(s: Supplement, patch: Partial<Pick<Supplement, 'activ
   };
 }
 function SupplementManager({ date, onClose }: { date: string; onClose: () => void }) {
-  const n = useNutrition(date);
-  const timezone = n.timezone;
+  const view = useNutritionView(date);
+  const { store, timezone } = useNutritionBase();
   const resources = useWorkoutResources();
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<string | null>(null);
@@ -312,7 +319,7 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
   const draft = useWorkoutDraft(`supplement-editor:${edit ?? 'closed'}`, formSchema, seed);
   const f = draft.value;
   const { theme } = useTheme();
-  const ordered = bySortOrder(n.view.supplements);
+  const ordered = bySortOrder(view.supplements);
   function open(s: Supplement) {
     setEdit(s.id);
     setSeed({
@@ -332,7 +339,7 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
     if (busy) return;
     setBusy(true);
     try {
-      await n.store?.enqueue([
+      await store?.enqueue([
         { domain: 'supplements', date, payload: supplementPayload(s, { active: !s.active }) },
       ]);
       setError(null);
@@ -350,7 +357,7 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
         const s = ordered.find((x) => x.id === id);
         return s && s.sortOrder !== index ? [{ s, index }] : [];
       });
-      await n.store?.enqueue(
+      await store?.enqueue(
         changed.map(({ s, index }) => ({
           domain: 'supplements' as const,
           date,
@@ -364,7 +371,10 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
       setBusy(false);
     }
   }
-  async function save() {
+  // #4431. One save per press: a second tap before the first resolves would enqueue a new id.
+  const saveLock = useRef(pressLock()).current;
+  const save = () => saveLock(saveNow);
+  async function saveNow() {
     if (busy) {
       return;
     }
@@ -386,10 +396,10 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
         reminderTime: f.reminderEnabled ? f.reminderTime.trim() : null,
         sortOrder:
           edit === 'new'
-            ? n.view.supplements.length
-            : (n.view.supplements.find((x) => x.id === edit)?.sortOrder ?? 0),
+            ? view.supplements.length
+            : (view.supplements.find((x) => x.id === edit)?.sortOrder ?? 0),
       });
-      await n.store?.enqueue([
+      await store?.enqueue([
         {
           domain: 'supplements',
           date,
@@ -508,7 +518,7 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
             <AppButton
               title="Delete"
               variant="danger"
-              onPress={() => setRemove(n.view.supplements.find((x) => x.id === edit) ?? null)}
+              onPress={() => setRemove(view.supplements.find((x) => x.id === edit) ?? null)}
             />
           )}
           <AppButton title="Back" variant="ghost" onPress={() => setEdit(null)} />
@@ -572,7 +582,7 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
             try {
               await deleteSupplement(
                 {
-                  enqueue: (ops) => n.store!.enqueue(ops),
+                  enqueue: (ops) => store!.enqueue(ops),
                   clearDraft: async (key) => resources?.clearDraft(key),
                 },
                 date,
@@ -591,3 +601,5 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
     </Sheet>
   );
 }
+
+export const SupplementsSection = memo(SupplementsSectionImpl);

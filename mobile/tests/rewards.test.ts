@@ -376,6 +376,7 @@ test('health imports leave the reward view to its five-minute lifetime: one read
   const { open, state } = await setup(t);
   const resources = open('one');
   await resources.load(achievementsSpec);
+  resources.watch(achievementsSpec);
   // What an import expires, every 60 seconds while the app is open.
   const imported = [
     '/api/readiness-score',
@@ -524,6 +525,7 @@ test('reading XP for a workout summary leaves the shared reward view refreshable
   const resources = open('one');
   // More has the view open.
   await resources.load(achievementsSpec);
+  resources.watch(achievementsSpec);
   // A summary starts and finishes a workout, as the screen does.
   const tracker = new WorkoutXpTracker(resources);
   await tracker.start('w1');

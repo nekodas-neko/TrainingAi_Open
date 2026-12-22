@@ -1,3 +1,4 @@
+import { activateProgramAction } from './activation';
 import {
   INJURIES_ROW_TITLE,
   deleteItemMessage,
@@ -198,8 +199,14 @@ export function ProgramsScreen({
               busy={action.busy}
               onEdit={() => setEditor({ kind: 'program', id: program.id })}
               onActivate={() => {
+                const changes = programs.resources?.changes;
+                if (!changes) return;
                 void action.run(async () => {
-                  await programs.resources?.changes.saveProgram({ ...program, isActive: true });
+                  await undo.perform(
+                    activateProgramAction(programs.data?.programs ?? [], program, async (item) => {
+                      await changes.saveProgram(item);
+                    }),
+                  );
                 });
               }}
               onDelete={() => setDeleting({ kind: 'program', id: program.id, name: program.name })}

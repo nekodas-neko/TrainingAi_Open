@@ -1,19 +1,31 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { memo } from 'react';
+import { formatCount, formatRatio } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
 import { formatDayShort } from '@trainingai/shared/date-utils';
-import { acwrBandByKey } from '@trainingai/shared/ai-periodization/acwr';
+import { acwrBandByKey, MONOTONY_HIGH, MONOTONY_WATCH } from '@trainingai/shared/ai-periodization/acwr';
 import { rangeStats } from '@trainingai/shared/health/range-stats';
 import { AppButton, AppText, Card, Disclosure, Grid, LineChart, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bandColor } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { blockTrendView, type BlockTrendView } from '../data/block-trend-view';
+import {
+  blockTrendView,
+  withoutRepeatedEmptyReason,
+  type BlockTrendView,
+} from '../data/block-trend-view';
 import { loadSpec, metricValue, readinessSpec, type BodyRow } from '../data/models';
 import { hrvBaselineDeviationPct } from '@trainingai/shared/health/hrv-baseline';
-import { acwrZoneLabel, hrvBaselineBand, latestReading, type Cue } from '../data/body-view';
-import { useHealthData } from '../data/HealthDataProvider';
+import {
+  acwrZoneLabel,
+  HEART_READING,
+  heartReadingText,
+  hrvBaselineBand,
+  latestReading,
+  type Cue,
+} from '../data/body-view';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { HealthMetricCard } from './HealthMetricCard';
 import { RangeBar, useCueColor } from './RangeBar';
 import { TrainingStressLine } from './TrainingStressLine';
@@ -25,7 +37,7 @@ type Field = 'restingHeartRate' | 'hrvMs' | 'spo2Pct';
  * Resting HR, HRV and SpO2 tiles, the "Vs your recent days" range bars under them and the link to
  * the heart-rate details, as the current app's card.
  */
-export function HeartTiles({
+function HeartTilesImpl({
   rows,
   onOpen,
   onDetails,
@@ -35,34 +47,31 @@ export function HeartTiles({
   onDetails: () => void;
 }) {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const defs = [
     {
       field: 'restingHeartRate',
       title: 'Resting HR',
-      unit: 'bpm',
+      unit: HEART_READING.restingHeartRate.unit,
       note: undefined,
       accent: theme.anatomy.injured,
       optimal: 'low',
-      format: (v: number) => `${Math.round(v)}`,
     },
     {
       field: 'hrvMs',
       title: 'HRV',
-      unit: 'ms',
+      unit: HEART_READING.hrvMs.unit,
       note: 'rMSSD · overnight',
       accent: theme.anatomy.secondary,
       optimal: 'high',
-      format: (v: number) => `${Math.round(v)}`,
     },
     {
       field: 'spo2Pct',
       title: 'SpO₂',
-      unit: '%',
+      unit: HEART_READING.spo2Pct.unit,
       note: 'O₂',
       accent: theme.tones.recovery.foreground,
       optimal: 'high',
-      format: (v: number) => v.toFixed(1),
     },
   ] as const satisfies readonly {
     field: Field;
@@ -71,7 +80,6 @@ export function HeartTiles({
     note: string | undefined;
     accent: string;
     optimal: 'low' | 'high';
-    format: (v: number) => string;
   }[];
   const bars = defs.flatMap((def) => {
     const reading = latestReading(rows, def.field, today);
@@ -89,7 +97,7 @@ export function HeartTiles({
               compact
               title={def.title}
               value={reading?.value ?? null}
-              decimals={def.field === 'spo2Pct' ? 1 : 0}
+              decimals={HEART_READING[def.field].decimals}
               unit={def.unit}
               accent={def.accent}
               caption={
@@ -115,9 +123,8 @@ export function HeartTiles({
               min={stats.min}
               max={stats.max}
               avg={stats.avg}
-              accent={def.accent}
               optimal={def.optimal}
-              format={def.format}
+              format={(v) => heartReadingText(def.field, v)}
             />
           ))}
         </Card>
@@ -128,8 +135,8 @@ export function HeartTiles({
 }
 
 /** HRV, 7 days against the 28-day baseline: green and HIGH above baseline, amber then red below it. */
-export function HrvBaselineCard() {
-  const { today } = useHealthData();
+function HrvBaselineCardImpl() {
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
   const readiness = useWorkoutResource(readinessSpec(today));
@@ -176,7 +183,7 @@ export function HrvBaselineCard() {
 }
 
 const meterCue = (monotony: number): Cue =>
-  monotony > 2 ? 'bad' : monotony > 1.5 ? 'watch' : 'good';
+  monotony > MONOTONY_HIGH ? 'bad' : monotony > MONOTONY_WATCH ? 'watch' : 'good';
 
 function MonotonyMeter({ monotony, strain }: { monotony: number; strain: number | null }) {
   const { theme } = useTheme();
@@ -289,7 +296,7 @@ function BlockTrend({ view, loaded }: { view: BlockTrendView; loaded: boolean })
  * monotony and strain, the stress line and the explainer. Acute and chronic load are not shown,
  * as in the current app.
  */
-export function TrainingLoadCard() {
+function TrainingLoadCardImpl() {
   const { theme } = useTheme();
   const load = useWorkoutResource(loadSpec);
   const interpretation = load.data?.interpretation;
@@ -331,7 +338,7 @@ export function TrainingLoadCard() {
               color: bandKey ? bandColor(acwrBandByKey(bandKey).color, theme.status) : undefined,
             }}
           >
-            {load.data!.acwr!.toFixed(2)}
+            {formatRatio(load.data!.acwr!)}
           </AppText>
           {zone && (
             <AppText variant="body" tone="muted">
@@ -340,7 +347,13 @@ export function TrainingLoadCard() {
           )}
         </Stack>
       )}
-      <BlockTrend view={blockTrendView(load.data?.blockTrend)} loaded={!!load.data} />
+      <BlockTrend
+        view={withoutRepeatedEmptyReason(
+          blockTrendView(load.data?.blockTrend),
+          insufficient && !baselining && !!load.data,
+        )}
+        loaded={!!load.data}
+      />
       <Disclosure title="Details">
         {baselining && (
           <AppText variant="caption" tone="muted">
@@ -365,3 +378,6 @@ export function TrainingLoadCard() {
     </Card>
   );
 }
+export const HrvBaselineCard = memo(HrvBaselineCardImpl);
+export const TrainingLoadCard = memo(TrainingLoadCardImpl);
+export const HeartTiles = memo(HeartTilesImpl);

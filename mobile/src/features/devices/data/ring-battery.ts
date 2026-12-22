@@ -52,6 +52,19 @@ export function parseRingAlert(raw: string | null): RingAlertSettings {
  * first low reading must alert. The level and the on/off the person chose are kept. Null when
  * nothing was saved.
  */
+/**
+ * The settings after the person changes them. Switching the alert off forgets that the current low
+ * spell was announced: nothing watches the battery while it is off, so a spell that ended and a
+ * new one that began in that time would otherwise stay silent when it is switched back on (#4467).
+ */
+export function changeRingAlert(
+  current: RingAlertSettings,
+  patch: Partial<RingAlertSettings>,
+): RingAlertSettings {
+  const next = { ...current, ...patch };
+  return patch.enabled === false ? { ...next, fired: false } : next;
+}
+
 export function clearRingAlertFired(raw: string | null): string | null {
   return raw === null ? null : JSON.stringify({ ...parseRingAlert(raw), fired: false });
 }
@@ -72,6 +85,16 @@ export function checkRingAlert(
   const fired = decision.notify && !settings.enabled ? settings.fired : decision.fired;
   return { notify: decision.notify && settings.enabled, settings: { ...settings, fired } };
 }
+
+/**
+ * The one rule for colouring the ring's battery level (#4241): low is below the person's own alert
+ * level, anything else is fine. Both the Health Ring card and the Devices card read it.
+ */
+export type RingBatteryTone = 'ok' | 'low';
+export const ringBatteryTone = (percent: number, alertLevel: number): RingBatteryTone =>
+  percent < alertLevel ? 'low' : 'ok';
+/** The word that goes beside the colour, so the status never rests on colour alone. */
+export const ringBatteryWord = (tone: RingBatteryTone) => (tone === 'low' ? 'Low' : null);
 
 /** How long ago a ring reading was taken, in the shared `timeAgo` wording ("3 minutes ago"). */
 export function readingAge(minutes: number, now: Date = new Date()) {

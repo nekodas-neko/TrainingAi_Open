@@ -34,7 +34,7 @@ test('native cached training stress retains unmeasured coverage and the resting-
 
 test('native zones inherit the Cooper/age blend and a single vigorous reserve threshold', () => {
   const max = zoneMaxFromTests(hrMaxFromAge(33), [
-    { testType: 'cooper12', date: '2026-10-10', maxHr: 175 },
+    { testType: 'cooper12', date: '2026-10-10', maxHr: 175, durationSec: 720 },
   ]);
   assert.equal(max.maxHr, 181);
   assert.equal(moderateIntensityBpm({ maxHr: max.maxHr, restingHr: 55 }), 105);

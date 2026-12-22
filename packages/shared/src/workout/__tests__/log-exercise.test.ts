@@ -38,6 +38,7 @@ vi.mock('@/lib/data', () => ({
     listBodyMetrics,
     getPrescriptionBasisBefore,
     programSessionIdOwned: async () => true,
+    getProgramSessionContext: async () => ({ phaseMode: 'ai_dynamic' as const, workoutSessionExists: false }),
   }),
 }))
 

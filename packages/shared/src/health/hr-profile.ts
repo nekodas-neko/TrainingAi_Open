@@ -56,6 +56,10 @@ export interface HrProfile {
    *  `maxHrSource`, this survives a Cooper blend or an observed max winning the ceiling, both of
    *  which are still built on that estimate. */
   userUnread?: boolean
+  /** The sleep read FAILED, so the resting mean is keyed by source only, without the algorithm
+   *  version. It does not touch `maxHr`, so `maxHrIsUnread` does not count it; a caller that stores
+   *  a value built on the resting HR checks it itself (#4546). */
+  sleepUnread?: boolean
 }
 
 /**
@@ -127,6 +131,7 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
     return null
   }
   let fitnessTestsUnread = false
+  let sleepUnread = false
   const [user, bodyMetrics, sleepSessions, observed, tests] = await Promise.all([
     repo.getUserById(userId).catch(failed('user')),
     repo.listBodyMetrics(userId, restingWindow.from, restingWindow.to).catch(failed('restingHr')),
@@ -134,6 +139,7 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
     // version keying: the mean is then per source, exactly as before this read existed.
     Promise.resolve().then(() => repo.listSleepSessions(userId, restingWindow.from, restingWindow.to)).catch((err: unknown) => {
       console.error('[hr-profile] sleep read failed, resting HR keyed by source only:', err)
+      sleepUnread = true
       return []
     }),
     repo.getObservedHrProfile(userId, observedFrom, observedTo, tz).catch((err: unknown) => {
@@ -177,6 +183,7 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
     ...(unread.has('observed') ? { observedUnread: true } : {}),
     ...(fitnessTestsUnread ? { fitnessTestsUnread: true } : {}),
     ...(unread.has('user') ? { userUnread: true } : {}),
+    ...(sleepUnread ? { sleepUnread: true } : {}),
   }
 }
 

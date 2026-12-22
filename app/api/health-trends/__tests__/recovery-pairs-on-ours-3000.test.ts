@@ -32,7 +32,10 @@ describe("subjective-recovery pairs on our readiness, never Oura's (#3000)", () 
   })
 
   it('pairs on ours where it exists', async () => {
-    derived = [{ day: days[0], readinessScore: 55 }, { day: days[1], readinessScore: 60 }]
+    derived = [
+      { day: days[0], readinessScore: 55, readinessSource: 'generic-derived', modelVersions: { readiness: 'v18:test' } },
+      { day: days[1], readinessScore: 60, readinessSource: 'generic-derived', modelVersions: { readiness: 'v18:test' } },
+    ]
     const { buckets } = await get()
     expect(paired(buckets)).toBe(2)
   })

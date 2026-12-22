@@ -11,7 +11,11 @@ import { exerciseVolume, personalRecordNames } from './summary.ts';
  * knows less around them: recent sessions of this type only as far as the journal keeps them, and
  * records as the summary counted them.
  */
-export function localRecap(workout: WorkoutRecord, journal: readonly WorkoutRecord[]): string | null {
+export function localRecap(
+  workout: WorkoutRecord,
+  journal: readonly WorkoutRecord[],
+  bodyweightKg: number | null | undefined = null,
+): string | null {
   if (workout.status !== 'completed' || workout.completedAt === null) return null;
   const exercises: ExerciseLog[] = workout.exercises.flatMap((exercise) => {
     const sets = exercise.sets.filter((set) => set.completedAt !== null);
@@ -32,6 +36,7 @@ export function localRecap(workout: WorkoutRecord, journal: readonly WorkoutReco
         volume: exerciseVolume(
           values.map(({ value }) => value.weight),
           values.map(({ value }) => value.reps),
+          exercise.exerciseType === 'bodyweight' ? { name: exercise.name, bodyweightKg } : undefined,
         ),
         muscleGroups: exercise.muscles,
         loggedAt: new Date(Math.max(...sets.map((set) => set.completedAt!))),

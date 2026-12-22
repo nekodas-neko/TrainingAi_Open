@@ -13,6 +13,8 @@
  * look right in isolation.
  */
 
+import { formatCount, formatFixed } from './number'
+
 /**
  * Round half away from zero, on the decimal the number READS as.
  *
@@ -83,6 +85,27 @@ export function formatHoursMinutes(totalMinutes: number): string {
   const m = Math.round(totalMinutes)
   if (m < 60) return `${m}m`
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+/** A heart rate, `48 bpm`: whole beats, a space before the unit. `—` when there is none. */
+export function formatBpm(bpm: number | null | undefined): string {
+  return typeof bpm === 'number' && Number.isFinite(bpm) ? `${Math.round(bpm) + 0} bpm` : '—'
+}
+
+/**
+ * A time in milliseconds (HRV, intervals), `64 ms`: a space before the unit, whole ms unless the caller
+ * asks for places (`decimals: 1` reads `64.3 ms` and keeps the trailing zero, as `toFixed(1)` did).
+ * `—` when there is none.
+ */
+export function formatMs(ms: number | null | undefined, opts?: { decimals?: number }): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—'
+  const decimals = opts?.decimals ?? 0
+  return `${decimals > 0 ? formatFixed(ms, decimals) : formatCount(ms)} ms`
+}
+
+/** A respiratory rate, `13.2 /min`: up to one place, "/min" in the one spelling. `—` when there is none. */
+export function formatBreathingRate(perMin: number | null | undefined): string {
+  return typeof perMin === 'number' && Number.isFinite(perMin) ? `${formatCount(perMin, { decimals: 1 })} /min` : '—'
 }
 
 /**

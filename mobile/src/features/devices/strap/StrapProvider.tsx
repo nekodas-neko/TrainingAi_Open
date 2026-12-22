@@ -11,11 +11,14 @@ import {
 import { AppState } from 'react-native';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { bleAdapter } from '../../../integrations/ble/platform';
 import { deviceAlert } from '../../../integrations/notifications/platform';
 import { HrOutbox } from './HrOutbox';
+import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedUploads, strapPacer } from '../upload-pacing';
 import { useActivityServiceRunning } from '../../activities/data/background-recording';
 import { holdStrapForActivity } from './activity-hold';
 import { workoutStrapService } from '../../../integrations/activity-service/platform';
@@ -29,12 +32,13 @@ export function StrapProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const connection = useAccountContext().dataReader;
   const resources = useWorkoutResources();
-  const journal = useWorkoutJournal();
+  const openWorkout = useJournalSelector(selectActiveWorkout);
   const [session] = useState(
     () =>
       new StrapSession({
         ble: bleAdapter,
         storage: storage.device(),
+        uploadWaiting: () => strapPacer.waiting('strap'),
         notifyLowBattery: (percent) =>
           deviceAlert(
             'Chest strap battery low',
@@ -49,38 +53,44 @@ export function StrapProvider({ children }: PropsWithChildren) {
   const outbox = useMemo(
     () =>
       connection
-        ? new HrOutbox(storage.account(connection.origin, connection.userId), connection, () => {
-            // The recap computes from these samples on read. During the workout nothing shows it.
-            if (!session.getSnapshot().recording) resources?.invalidate(['/api/oura/hr-data', '/api/oura/hr-window']);
-          })
+        ? new HrOutbox(
+            storage.account(connection.origin, connection.userId),
+            pacedUploads(connection, 'strap', strapPacer),
+            () => {
+              // The recap computes from these samples on read. During the workout nothing shows it.
+              if (!session.getSnapshot().recording) resources?.invalidate(['/api/oura/hr-data', '/api/oura/hr-window']);
+            },
+          )
         : null,
     [storage, connection, resources, session],
   );
   useEffect(() => {
     session.setOutbox(outbox);
+    // #4478: the syncs that run by themselves wait out a failing route. Sync now calls the session.
+    const pace = pacedSync(() => session.sync(), 'strap', () => AppState.currentState === 'active', strapPacer);
     const listener = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       // A permission granted in Android Settings, or Bluetooth turned on, is noticed here.
       void session.retry();
-      session.sync();
+      pace.resume();
     });
     // The training sync's cadence: a workout finished offline uploads once the signal returns.
     const retry = setInterval(() => {
-      if (AppState.currentState === 'active') session.sync();
+      if (AppState.currentState === 'active') pace.automatic();
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(retry);
     };
   }, [session, outbox]);
-  const workoutActive = journal.data.workouts.some((workout) => workout.status === 'active');
+  const workoutActive = openWorkout !== null;
   useEffect(() => {
     session.hold('workout', workoutActive);
   }, [session, workoutActive]);
   // The hold above keeps the link while the app runs; with the screen locked between sets Android
   // would freeze the app and drop it. A paired strap holds the connected-device service for the
   // workout (#3627), the same one an indoor activity holds, until finish, discard or sign-out.
-  const openWorkout = journal.data.workouts.find((workout) => workout.status === 'active') ?? null;
   const strapPaired = useSyncExternalStore(
     session.subscribe,
     () => !!session.getSnapshot().paired,

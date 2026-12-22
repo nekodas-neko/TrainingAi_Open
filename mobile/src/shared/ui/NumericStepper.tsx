@@ -5,6 +5,7 @@ import { TextField } from './TextField';
 import { useTheme } from '../theme/ThemeProvider';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { IconButton } from './IconButton';
+import { numericKeyboard } from '../numeric-keyboard';
 import { AppText } from './AppText';
 
 export function NumericStepper({
@@ -20,6 +21,7 @@ export function NumericStepper({
   inline = false,
   hideLabel = false,
   onBlur,
+  unit,
 }: {
   label: string;
   accessibilityLabel?: string;
@@ -33,6 +35,8 @@ export function NumericStepper({
   inline?: boolean;
   hideLabel?: boolean;
   onBlur?: () => void;
+  /** Shown after the number in the inline form, so a bare "60" says what it counts. */
+  unit?: string;
 }) {
   const { theme } = useTheme();
   const number = Number(value.trim().replace(',', '.'));
@@ -77,6 +81,11 @@ export function NumericStepper({
             selectTextOnFocus
             style={{ textAlign: 'center', paddingHorizontal: theme.spacing.sm }}
           />
+          {unit && (
+            <AppText variant="caption" tone="muted">
+              {unit}
+            </AppText>
+          )}
           <IconButton
             icon="plus"
             tone="brand"
@@ -97,7 +106,7 @@ export function NumericStepper({
         onChangeText={onChange}
         onBlur={onBlur}
         editable={!disabled}
-        keyboardType={step === 1 && min === 0 ? 'number-pad' : 'numbers-and-punctuation'}
+        keyboardType={numericKeyboard({ signed: min < 0, whole: step === 1 && min === 0 })}
         returnKeyType="done"
         selectTextOnFocus
         variant="metric"
@@ -105,7 +114,8 @@ export function NumericStepper({
       />
       <Stack direction="row" gap="sm">
         <AppButton
-          title="−"
+          title=""
+          icon="minus"
           accessibilityLabel={`Decrease ${accessibilityLabel}`}
           variant="secondary"
           disabled={disabled || (value !== '' && number <= min)}
@@ -113,7 +123,8 @@ export function NumericStepper({
           style={{ flex: 1 }}
         />
         <AppButton
-          title="+"
+          title=""
+          icon="plus"
           accessibilityLabel={`Increase ${accessibilityLabel}`}
           variant="secondary"
           disabled={disabled || number >= max}

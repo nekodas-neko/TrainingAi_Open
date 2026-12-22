@@ -26,6 +26,7 @@ const repo = {
   getActiveProgram: vi.fn(async () => state.program),
   listProgressionStyles: vi.fn(async () => []),
   listExerciseLibrary: vi.fn(async () => []),
+  listExerciseEquipment: vi.fn(async () => []),
   listExerciseNameTypes: vi.fn(async () => []),
   getProgramPhaseState: vi.fn(async () => { reads.phaseState++; return { phases: state.phases, sessionCounts: state.counts } }),
   listProgramPhases: vi.fn(async () => { reads.oldPhases++; return state.phases }),

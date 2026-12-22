@@ -36,6 +36,21 @@ export function currentSleepScore(
   return isCurrentNightDate(payload.sleepScoreDate, today) ? score : null
 }
 
+/**
+ * #4252: the readiness payload's score as a surface may show it as current: null when the night its
+ * inputs came from is older than yesterday, by the same rule. The server already serves no score on
+ * such a night; this covers a payload cached on the device from an earlier day. A payload from before
+ * `nightDate` existed carries no date and is shown as it always was.
+ */
+export function currentReadinessScore(
+  payload: { readinessDisplayScore?: number | null; nightDate?: string | null } | null | undefined,
+  today: string,
+): number | null {
+  const score = payload?.readinessDisplayScore ?? null
+  if (score == null || payload?.nightDate == null) return score
+  return isCurrentNightDate(payload.nightDate, today) ? score : null
+}
+
 export interface SleepCardNight<T extends { date: string }> {
   /** The night the card shows, or null when nothing recent enough exists. */
   night: T | null

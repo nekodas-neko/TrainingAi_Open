@@ -225,3 +225,12 @@ describe('gainTone', () => {
     expect([12, -3, 0, null, undefined].map(gainTone)).toEqual(['up', 'down', 'flat', null, null])
   })
 })
+
+describe('computeBarMetric — bodyweight rep label (#4591)', () => {
+  const label = (maxReps: number) =>
+    computeBarMetric(makeExercise({ exerciseType: 'bodyweight', lastReps: 1, maxReps }), 'working')!.label
+  it('is singular for one rep and plural otherwise', () => {
+    expect(label(1)).toBe('1 rep')
+    expect(label(2)).toBe('2 reps')
+  })
+})

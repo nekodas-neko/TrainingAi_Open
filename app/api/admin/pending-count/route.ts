@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
+import { adminRateLimited } from '@/lib/admin/rate-limit'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { requireOwnerSession } from '@/lib/admin/claude-token-auth'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -15,6 +17,8 @@ export async function GET() {
   } catch (err) {
     return adminErrorResponse(err)
   }
+  const limited = adminRateLimited(session.user.id, 'pending-count')
+  if (limited) return limited
 
   // #3951: only the owner can open feedback, so only the owner's badge counts it. Another admin's
   // would be a dot they can never clear.
@@ -32,3 +36,5 @@ export async function GET() {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

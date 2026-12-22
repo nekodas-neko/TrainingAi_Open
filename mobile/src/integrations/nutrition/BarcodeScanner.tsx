@@ -1,8 +1,9 @@
 import { CameraView,useCameraPermissions } from 'expo-camera';
 import { useEffect,useRef } from 'react';
-import { Platform,View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import { AppButton,AppText } from '../../shared/ui';
+import { scannerPrompt } from './camera-permission';
 import { createScanGate } from './scan-gate';
 export function BarcodeScanner({
   onCode,
@@ -18,6 +19,7 @@ export function BarcodeScanner({
     if (active) gate.current.reset();
   }, [active]);
   const { theme } = useTheme();
+  const prompt = scannerPrompt(permission);
   return (
     <View
       style={{
@@ -45,7 +47,15 @@ export function BarcodeScanner({
           }}
         />
       ) : (
-        <AppButton title="Allow camera access" onPress={() => void requestPermission()} />
+        <>
+          {prompt.message && <AppText tone="muted">{prompt.message}</AppText>}
+          <AppButton
+            title={prompt.button}
+            onPress={() =>
+              void (prompt.button === 'Open settings' ? Linking.openSettings() : requestPermission())
+            }
+          />
+        </>
       )}
     </View>
   );

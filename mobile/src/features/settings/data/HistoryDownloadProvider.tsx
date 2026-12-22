@@ -14,6 +14,7 @@ import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { historyDomains } from './history-domains';
 import { followHistoryDownload } from './history-download-resume';
+import { historyUploads } from './history-uploads';
 import { syncNowShared } from './sync-now-state';
 
 const Context = createContext<HistoryDownload | null>(null);
@@ -42,11 +43,9 @@ export function HistoryDownloadProvider({ children }: PropsWithChildren) {
   );
   useEffect(() => {
     // The history outbox also re-saves a day as each edit confirms.
-    const listener = followHistoryDownload(download, () => [
-      queue?.sync(),
-      resources?.changes.sync(),
-      nutrition?.sync(),
-    ]);
+    const listener = followHistoryDownload(download, () =>
+      historyUploads({ history: queue, training: resources?.changes, nutrition }),
+    );
     return () => {
       listener.remove();
       download?.stop();

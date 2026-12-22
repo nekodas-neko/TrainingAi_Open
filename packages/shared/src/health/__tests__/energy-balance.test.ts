@@ -3,15 +3,34 @@ import { energyBalanceByDay } from '@trainingai/shared/health/energy-balance'
 import { median as medianOf } from '@trainingai/shared/stats'
 
 describe('energyBalanceByDay', () => {
-  it('maps date -> (calories - activeCalories), skipping days with no food logged', () => {
+  it('maps date -> (intake - activeCalories) for complete days', () => {
     const map = energyBalanceByDay([
-      { date: '2026-07-01', calories: 2500, activeCalories: 400 },
-      { date: '2026-07-02', calories: 2000, activeCalories: undefined }, // activity missing -> treat as 0
-      { date: '2026-07-03', calories: undefined, activeCalories: 300 },  // no food -> skipped
+      { date: '2026-07-01', intakeKcal: 2500, activeCalories: 400, loggingComplete: true },
     ])
     expect(map.get('2026-07-01')).toBe(2100)
-    expect(map.get('2026-07-02')).toBe(2000)
-    expect(map.has('2026-07-03')).toBe(false)
+  })
+
+  it('skips a day with no active kcal rather than reading it as 0', () => {
+    const map = energyBalanceByDay([
+      { date: '2026-07-02', intakeKcal: 2000, activeCalories: undefined, loggingComplete: true },
+      { date: '2026-07-03', intakeKcal: 2000, activeCalories: null, loggingComplete: true },
+      { date: '2026-07-04', intakeKcal: 2000, activeCalories: 0, loggingComplete: true },
+    ])
+    expect(map.size).toBe(0)
+  })
+
+  it('skips a day whose food logging is not marked complete', () => {
+    const map = energyBalanceByDay([
+      { date: '2026-07-05', intakeKcal: 600, activeCalories: 400, loggingComplete: false },
+    ])
+    expect(map.has('2026-07-05')).toBe(false)
+  })
+
+  it('skips a day with no intake', () => {
+    const map = energyBalanceByDay([
+      { date: '2026-07-06', intakeKcal: null, activeCalories: 300, loggingComplete: true },
+    ])
+    expect(map.has('2026-07-06')).toBe(false)
   })
 })
 

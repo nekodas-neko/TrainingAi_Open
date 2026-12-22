@@ -11,7 +11,7 @@ export const setBackgroundFixSink = (next: ((point: RoutePoint) => void) | null)
 };
 
 type TaskLocation = {
-  coords: { latitude: number; longitude: number; altitude: number | null };
+  coords: { latitude: number; longitude: number; altitude: number | null; accuracy?: number | null };
   timestamp: number;
 };
 
@@ -26,6 +26,7 @@ export function deliverBackgroundLocations(locations: readonly TaskLocation[] | 
       lat: fix.coords.latitude,
       lng: fix.coords.longitude,
       ...(fix.coords.altitude != null ? { ele: fix.coords.altitude } : {}),
+      ...(fix.coords.accuracy != null && fix.coords.accuracy > 0 ? { acc: fix.coords.accuracy } : {}),
       t: fix.timestamp,
     });
   }

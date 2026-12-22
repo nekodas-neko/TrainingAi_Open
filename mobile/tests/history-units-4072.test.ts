@@ -17,7 +17,7 @@ const parents = new Set(
 );
 const stubs = at('./fixtures/unit-and-rm-stubs.ts');
 const replaced =
-  /^(react-native|(\.\.\/)+shared\/.*|\.\.\/components\/(ExerciseHistory|ResourceStatus)|\.\/(ResourceStatus|ExerciseHrTrendCard)|\.\.\/data\/(WorkoutDataProvider|HistoryQueueProvider|useWorkoutAction)|\.\.\/logging\/WorkoutJournalProvider)$/;
+  /^(react-native|(\.\.\/)+shared\/.*|\.\.\/components\/(ExerciseHistory|ResourceStatus)|\.\/(ResourceStatus|ExerciseHrTrendCard)|\.\.\/data\/(WorkoutDataProvider|HistoryQueueProvider|useWorkoutAction)|\.\.\/logging\/WorkoutJournalProvider|(\.\.\/)+health\/data\/HealthDataProvider)$/;
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL && parents.has(context.parentURL) && replaced.test(specifier))

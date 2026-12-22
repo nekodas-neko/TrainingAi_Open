@@ -29,9 +29,13 @@ export const SCORE_BAND_COLOR = {
   Low: BAND_COLOR.bad,
 } as const
 
+/** The band floors on the current scale; the one spelling of 70 / 50. */
+export const SCORE_BAND_HIGH_MIN = 70
+export const SCORE_BAND_MODERATE_MIN = 50
+
 export function scoreBand(score: number): ScoreBand {
-  if (score >= 70) return { label: 'High', color: SCORE_BAND_COLOR.High }
-  if (score >= 50) return { label: 'Moderate', color: SCORE_BAND_COLOR.Moderate }
+  if (score >= SCORE_BAND_HIGH_MIN) return { label: 'High', color: SCORE_BAND_COLOR.High }
+  if (score >= SCORE_BAND_MODERATE_MIN) return { label: 'Moderate', color: SCORE_BAND_COLOR.Moderate }
   return { label: 'Low', color: SCORE_BAND_COLOR.Low }
 }
 

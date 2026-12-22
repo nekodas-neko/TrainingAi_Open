@@ -3,18 +3,8 @@ import { AppText } from './AppText';
 import { Stack } from './Stack';
 import { Icon } from './Icon';
 import { useTheme } from '../theme/ThemeProvider';
-export const colorChoices = [
-  '#00d4ff',
-  '#06b6d4',
-  '#2dd4bf',
-  '#22c55e',
-  '#f97316',
-  '#fbbf24',
-  '#8b5cf6',
-  '#bf5fff',
-  '#f87171',
-  'transparent',
-];
+import { colorChoices } from '../theme/tokens';
+export { colorChoices };
 export function nativeColor(value: unknown): string | undefined {
   return typeof value === 'string' && (value === 'transparent' || /^#[\da-f]{6}$/i.test(value))
     ? value

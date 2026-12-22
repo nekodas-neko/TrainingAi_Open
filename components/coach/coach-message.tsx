@@ -3,8 +3,9 @@
 import { RotateCcwIcon, CheckIcon, SearchIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { cn } from "@trainingai/shared/utils";
-import { isWidgetToolName, type WidgetResult } from "@/lib/coach/widgets";
+import { ChartOutputSchema, isWidgetToolName, type WidgetResult } from "@/lib/coach/widgets";
 import { stripToolCitations } from "@/lib/coach/clean-text";
+import { httpsSourceUrl } from "@/lib/coach/source-url";
 import { CoachWidgetView } from "./widget-registry";
 
 const Response = dynamic(() => import("@/components/ai/response").then(m => m.Response), { ssr: false });
@@ -52,7 +53,11 @@ export function CoachMessage({ role, parts, live, userId, onWidgetResult, onReop
     );
   }
 
-  const sources = parts.filter(p => p.type === "source-url" && p.url);
+  // #4630: https only; a source with any other scheme is left out.
+  const sources = parts
+    .filter(p => p.type === "source-url")
+    .map(p => httpsSourceUrl((p as { url?: string }).url))
+    .filter((u): u is string => u !== null);
 
   return (
     <>
@@ -75,19 +80,20 @@ export function CoachMessage({ role, parts, live, userId, onWidgetResult, onReop
         // A chart is the answer, not the form that asked for one, so it never collapses — and it
         // answers itself on render, which would otherwise send it straight to the branch below a
         // frame after appearing.
+        // #4406: the server checks a chart's numbers and answers it, so it is drawn only once that
+        // answer is in (a refused chart is a tool error and is never drawn), with the source line it
+        // sent. A saved chart from before the check has no mark and gets a plain caption.
         if (toolName === "renderChart") {
+          if (part.state !== "output-available") return null;
+          const mark = ChartOutputSchema.safeParse(part.output);
+          const caption = mark.success
+            ? (mark.data.unit ? `${mark.data.source} · ${mark.data.unit}` : mark.data.source)
+            : "Drawn by Coach";
           return (
-            <CoachWidgetView
-              key={i}
-              input={part.input}
-              toolCallId={part.toolCallId}
-              userId={userId}
-              onResult={
-                live && part.state === "input-available" && !part.output
-                  ? result => onWidgetResult(toolName, part.toolCallId!, result)
-                  : undefined
-              }
-            />
+            <div key={i}>
+              <CoachWidgetView input={part.input} toolCallId={part.toolCallId} userId={userId} />
+              <p className="mt-1 px-1 text-xs text-muted-foreground">{caption}</p>
+            </div>
           );
         }
 
@@ -123,12 +129,12 @@ export function CoachMessage({ role, parts, live, userId, onWidgetResult, onReop
           {sources.slice(0, 3).map((s, i) => (
             <a
               key={i}
-              href={s.url}
+              href={s}
               target="_blank"
               rel="noopener noreferrer"
               className="text-[10.5px] text-muted-foreground underline underline-offset-2 truncate max-w-[45%]"
             >
-              {hostOf(s.url!)}
+              {hostOf(s)}
             </a>
           ))}
         </div>

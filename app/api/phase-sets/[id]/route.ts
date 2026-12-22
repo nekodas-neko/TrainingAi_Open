@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { refusalResponse, isRefusal, invalidUuidResponse } from '@/lib/api/route-errors'
+import { refusalResponse, isRefusal, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PhaseSetWriteBody } from '@trainingai/shared/validation/phase-set'
+import { rateLimit } from '@/lib/rate-limit'
 
 // A phase set: a name and its phases.
 const MAX_BODY_BYTES = 256 * 1024
@@ -17,6 +18,7 @@ async function getUserId() {
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:phase-sets-write`, 30, 60_000)) return tooManyRequests()
 
   const { id } = await params
   const badId = invalidUuidResponse(id)
@@ -65,6 +67,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:phase-sets-write`, 30, 60_000)) return tooManyRequests()
 
   const { id } = await params
   const badId = invalidUuidResponse(id)

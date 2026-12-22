@@ -2,6 +2,7 @@ import { formatCount, formatLifetimeDistance, formatLifetimeVolume, formatXp } f
 import { plural } from '@trainingai/shared/format/plural';
 import { levelProgress } from '@trainingai/shared/achievement-display';
 import { useState } from 'react';
+import { View } from 'react-native';
 import { z } from 'zod';
 import {
   AppText,
@@ -10,6 +11,7 @@ import {
   Card,
   Grid,
   Icon,
+  ListRow,
   PageLayout,
   ProgressBar,
   Sheet,
@@ -21,27 +23,58 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { friendProfileSpec, titleLabel, achievementSchema } from '../data/models';
+import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
+import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
+import { achievementSheetFigures } from '../data/achievement-sheet';
+import { CollectionCompareSection, LiftCompareSection, TogetherDaysSection } from '../../trials/components/FriendCompareSections';
+import { ChasingTrophySection } from '../../trials/components/ChasingTrophySection';
+import { friendshipWith, mealsRowPending } from '../data/friend-meals';
+import { useFriendMeals } from '../data/useFriendMeals';
 export function FriendProfileScreen({
   userId,
   onBack,
+  openMeals,
 }: {
   userId: string;
   onBack: () => void;
+  openMeals: () => void;
 }) {
   const valid = z.uuid().safeParse(userId);
   return valid.success ? (
-    <Profile userId={valid.data} onBack={onBack} />
+    <Profile userId={valid.data} onBack={onBack} openMeals={openMeals} />
   ) : (
     <PageLayout title="Profile" onBack={onBack}>
       <StateCard title="Profile unavailable" message="This profile address is invalid." />
     </PageLayout>
   );
 }
-function Profile({ userId, onBack }: { userId: string; onBack: () => void }) {
-  const state = useWorkoutResource(friendProfileSpec(userId)),
+function Profile({
+  userId,
+  onBack,
+  openMeals,
+}: {
+  userId: string;
+  onBack: () => void;
+  openMeals: () => void;
+}) {
+  const profileSpec = friendProfileSpec(userId);
+  const state = useWorkoutResource(profileSpec),
     profile = state.data,
     { theme } = useTheme();
+  // Never saved, so leaving drops the copy held in memory: the next visit never paints the last one first (#4884).
+  useDropOnLeave(profileSpec);
+  // #2218: the Meals row is there only when the server lets this friend's library be read, so a
+  // friend who has not shared looks as they always did.
+  const friends = useWorkoutResource(friendsSpec);
+  const friendship = friendshipWith(friends.data?.friendships, userId);
+  const library = useFriendMeals(friendship?.id ?? null);
+  const savedMeals = library.meals?.length ?? 0;
+  const mealsPending = mealsRowPending({
+    friendsLoaded: friends.data !== null,
+    friendsFailed: !!friends.error,
+    hasFriendship: !!friendship,
+    library,
+  });
   const [selected, setSelected] = useState<z.infer<typeof achievementSchema> | null>(null);
   const xpProgress = profile
     ? levelProgress(profile.xp, profile.currentLevelXp, profile.nextLevelXp)
@@ -133,6 +166,38 @@ function Profile({ userId, onBack }: { userId: string; onBack: () => void }) {
                 </Card>
               ))}
             </Grid>
+            {mealsPending && (
+              // Holds the Meals row's height until the answer is known, so nothing below it jumps.
+              <View
+                aria-hidden
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                pointerEvents="none"
+                style={{ opacity: 0 }}
+              >
+                <Card padded={false}>
+                  <ListRow
+                    leading={<Icon name="nutrition" tone="brand" />}
+                    title="Meals"
+                    subtitle="0 saved meals you can copy"
+                    trailing={<Icon name="forward" tone="muted" />}
+                    divider={false}
+                  />
+                </Card>
+              </View>
+            )}
+            {savedMeals > 0 && (
+              <Card padded={false}>
+                <ListRow
+                  leading={<Icon name="nutrition" tone="brand" />}
+                  title="Meals"
+                  subtitle={`${plural(savedMeals, 'saved meal', 'saved meals')} you can copy`}
+                  trailing={<Icon name="forward" tone="muted" />}
+                  onPress={openMeals}
+                  divider={false}
+                />
+              </Card>
+            )}
             <Card>
               <AppText variant="eyebrow" tone="muted">
                 Trophy Case
@@ -155,6 +220,19 @@ function Profile({ userId, onBack }: { userId: string; onBack: () => void }) {
                 </AppText>
               )}
             </Card>
+            <CollectionCompareSection
+              friendName={profile.displayName ?? profile.name ?? 'Friend'}
+              achievements={profile.achievements}
+              trophyCase={profile.trophyCase}
+            />
+            <ChasingTrophySection
+              friendName={profile.displayName ?? profile.name ?? 'Friend'}
+              achievements={profile.achievements}
+              judgedWithoutRead={(profile.degraded?.length ?? 0) > 0}
+              onRetry={state.refresh}
+            />
+            <LiftCompareSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />
+            <TogetherDaysSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />
             <Card>
               <AppText variant="heading">Unlocked achievements</AppText>
               {unlocked.length ? (
@@ -187,11 +265,8 @@ function Profile({ userId, onBack }: { userId: string; onBack: () => void }) {
           <>
             <Icon name="award" tone="brand" />
             <AppText>{selected.description}</AppText>
-            <AppText variant="caption">
-              {formatCount(Math.min(selected.current, selected.goal))} /{' '}
-              {formatCount(selected.goal)}
-            </AppText>
-            <ProgressBar value={selected.goal > 0 ? selected.current / selected.goal : 0} />
+            <AppText variant="caption">{achievementSheetFigures(selected).line}</AppText>
+            <ProgressBar value={achievementSheetFigures(selected).fill} />
             <AppText variant="label">+{selected.xpReward} XP</AppText>
           </>
         )}

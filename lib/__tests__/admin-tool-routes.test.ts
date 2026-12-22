@@ -252,7 +252,8 @@ describe('POST /api/admin/generate-exercise-media', () => {
       { role: 'main' },
     ] }]
     await genReq(GEN_BODY)
-    expect(generateExercisePair.mock.calls[0][2]).toEqual([
+    // Argument 0 is the admin the picture is counted against (#4631).
+    expect(generateExercisePair.mock.calls[0][3]).toEqual([
       { muscle: 'chest', role: 'main' },
       { muscle: 'triceps', role: 'secondary' },
     ])

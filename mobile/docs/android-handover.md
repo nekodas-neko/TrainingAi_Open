@@ -154,7 +154,7 @@ Supply `--apksigner` and `--apkanalyzer` paths (or `APKSIGNER` / `APKANALYZER`) 
 
 Install the verified preview APK over the existing app without uninstalling. Then sign in and check programmes, workout history, nutrition and health account records. If Android rejects the signer/version, resolve it rather than uninstalling to make the installation appear successful. Keep the Capacitor build path; rollback must also satisfy Android signing/version rules.
 
-Inspect the release APK's manifest and resolved backup XML with `apkanalyzer`: both cloud backup and device transfer must exclude `oura_ble.xml`, SecureStore and legacy `app_webview` cookies. The native config plugin supplies these rules. Drain the ring and existing outbox before switching, retain the installed `base.apk`, and prepare a same-signer Capacitor rollback with a higher version code; Android will not accept an ordinary downgrade.
+Inspect the release APK's manifest and resolved backup XML with `apkanalyzer`: `android:allowBackup` is `false`, and both cloud backup and device transfer exclude every storage domain (#4904). The native config plugin supplies these rules. Drain the ring and existing outbox before switching, retain the installed `base.apk`, and prepare a same-signer Capacitor rollback with a higher version code; Android will not accept an ordinary downgrade.
 
 ## CI and acceptance
 

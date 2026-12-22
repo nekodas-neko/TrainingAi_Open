@@ -1,6 +1,8 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
-import { recommendExerciseRole, UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { exerciseEquipmentList, exerciseMuscleList, EXERCISE_TAG_MESSAGE } from '@trainingai/shared/validation/exercise-tags'
+import { recommendExerciseRole } from '@trainingai/shared/workout/exercise-role'
 import { isLighterRole } from '@trainingai/shared/ai-periodization/role-plausibility'
 import type { ExerciseRole } from '@trainingai/shared/types/program'
 import * as s from '@/lib/data/postgres/schema'
@@ -27,6 +29,8 @@ export interface TargetRow {
   phaseMode: 'manual' | 'automatic' | 'ai_dynamic'
   /** The program's Accessory phase has a primary style, which an accessory uses over its own. */
   accessoryPhaseStyled: boolean
+  /** Set once a Coach removal landed. Only a read that asked for removed rows (`includeRemoved`) can return it set. */
+  deletedAt: Date | null
 }
 
 /** Under `ai_dynamic` the stored AI plan replaces the exercise's style whenever it drives the bar,
@@ -42,17 +46,103 @@ function styleCanApply(row: TargetRow): boolean {
   return true
 }
 
+/** The target left this account between its read and its write (#4601). Rolls the apply back. */
+class TargetGone extends Error {}
+
 /** A program only enters the pull delta when its `updated_at` moves, and the delta is what carries
  *  a session-exercise change to another device (the client replaces a changed program's children
  *  wholesale). Every write here that is not a `saveProgram` has to move it itself. */
-function bumpProgramOfSession(db: Db, sessionId: string) {
-  return db.update(s.programs).set({ updatedAt: new Date() })
-    .where(sql`${s.programs.id} = (SELECT program_id FROM program_sessions WHERE id = ${sessionId})`)
+async function bumpProgramOfSession(db: Db, userId: string, sessionId: string): Promise<void> {
+  // #4621: the program's owner is in the write. A bump that touches no program means the session left this
+  // account since it was read, and the caller rolls the apply or undo back.
+  const bumped = await db.update(s.programs).set({ updatedAt: new Date() })
+    .where(and(
+      eq(s.programs.userId, userId),
+      sql`${s.programs.id} = (SELECT program_id FROM program_sessions WHERE id = ${sessionId})`,
+    ))
+    .returning({ id: s.programs.id })
+  if (bumped.length === 0) throw new TargetGone()
+}
+
+/** The live positions of a session's exercises, in order. */
+async function livePositions(db: Db, sessionId: string): Promise<number[]> {
+  const rows = await db.select({ position: s.sessionExercises.position }).from(s.sessionExercises)
+    .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
+  return rows.map(r => r.position).sort((a, b) => a - b)
+}
+
+/** A `to` that names a slot the session does not have: not a whole number, or outside the live range. */
+function positionOutOfRange(to: unknown, live: number[]): boolean {
+  if (typeof to !== 'number' || !Number.isInteger(to) || live.length === 0) return true
+  return to < live[0] || to > live[live.length - 1]
+}
+
+const POSITION_RANGE_MESSAGE = 'That position is outside this session'
+
+/** One position write with the owner in it (#4621). A write that touches no row means the row left this
+ *  account after the session's rows were read: it throws, and the surrounding transaction rolls the move back. */
+async function writePosition(db: Db, userId: string, id: string, set: { position: number; updatedAt?: Date }): Promise<void> {
+  const written = await db.update(s.sessionExercises).set(set)
+    .where(and(eq(s.sessionExercises.id, id), ownedByUser(userId)))
+    .returning({ id: s.sessionExercises.id })
+  if (written.length === 0) throw new TargetGone()
+}
+
+/**
+ * Moves one exercise to `to`, shifting the live exercises between its old and new slot by one so the
+ * order stays whole. Caller holds the program row lock (#4093).
+ *
+ * `session_exercises_session_id_position_live` is non-deferrable, so a bulk `position = position + 1`
+ * can collide mid-statement depending on row order. Two steps avoid that: every row that will move
+ * (the mover included) is first parked at `-position - 1`, which is negative, distinct per row and
+ * never a live position; then each row is written to its final slot. The final slots are the slots
+ * the parked rows vacated, so no write meets an occupied one. A free `to` is a single write.
+ */
+async function moveWithinSession(db: Db, userId: string, sessionId: string, id: string, from: number, to: number): Promise<void> {
+  const now = new Date()
+  if (from === to) return
+  const live = await db.select({ id: s.sessionExercises.id, position: s.sessionExercises.position })
+    .from(s.sessionExercises)
+    .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
+  if (!live.some(r => r.position === to && r.id !== id)) {
+    await writePosition(db, userId, id, { position: to, updatedAt: now })
+    return
+  }
+  const delta = to < from ? 1 : -1
+  const shifted = live.filter(r => r.id !== id && (to < from ? r.position >= to && r.position < from : r.position > from && r.position <= to))
+  const moving = [{ id, position: from }, ...shifted]
+  for (const r of moving) {
+    await writePosition(db, userId, r.id, { position: -r.position - 1 })
+  }
+  for (const r of moving) {
+    await writePosition(db, userId, r.id, { position: r.id === id ? to : r.position + delta, updatedAt: now })
+  }
+}
+
+/** Opens slot `at` for a row about to be placed there: live rows at or after it move up by one, by the same
+ *  park-then-write order as `moveWithinSession`. Nothing happens when the slot is free. */
+async function makeRoomAt(db: Db, userId: string, sessionId: string, at: number): Promise<void> {
+  const live = await db.select({ id: s.sessionExercises.id, position: s.sessionExercises.position })
+    .from(s.sessionExercises)
+    .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
+  if (!live.some(r => r.position === at)) return
+  const moving = live.filter(r => r.position >= at)
+  for (const r of moving) {
+    await writePosition(db, userId, r.id, { position: -r.position - 1 })
+  }
+  for (const r of moving) {
+    await writePosition(db, userId, r.id, { position: r.position + 1, updatedAt: new Date() })
+  }
 }
 
 /** Ownership by join: `session_exercises` has no `user_id`, and the id comes from the client.
  *  Also the Coach context's check (`lib/coach/context.ts`), so the two cannot disagree on what is yours. */
-export async function loadTarget(db: Db, userId: string, id: string): Promise<TargetRow | null> {
+/** The owner in the write itself (#4601): `session_exercises` has no `user_id`, so the program's owner is
+ *  proved by EXISTS. The reads before each write already prove it; this makes the write safe on its own. */
+const ownedByUser = (userId: string) => sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+  WHERE ps.id = session_exercises.session_id AND p.user_id = ${userId})`
+
+export async function loadTarget(db: Db, userId: string, id: string, opts: { includeRemoved?: boolean } = {}): Promise<TargetRow | null> {
   const [row] = await db
     .select({
       id: s.sessionExercises.id,
@@ -64,6 +154,7 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
       muscleGroups: s.sessionExercises.muscleGroups,
       exerciseRole: s.sessionExercises.exerciseRole,
       sessionName: s.programSessions.name,
+      deletedAt: s.sessionExercises.deletedAt,
       programId: s.programs.id,
       phaseMode: s.programs.phaseMode,
       accessoryPhaseStyled: sql<boolean>`EXISTS (SELECT 1 FROM program_phases pp
@@ -76,7 +167,8 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
       eq(s.sessionExercises.id, id),
       eq(s.programs.userId, userId),
       isNull(s.programs.deletedAt),
-      isNull(s.sessionExercises.deletedAt),
+      // #4411: a removal is a tombstone on this row; only the preview of a removal asks for it.
+      ...(opts.includeRemoved ? [] : [isNull(s.sessionExercises.deletedAt)]),
       isNull(s.programSessions.deletedAt),
     ))
     .limit(1)
@@ -114,6 +206,35 @@ async function muscleDelta(
   }
 }
 
+/**
+ * The row as the patch's fields name it. `removed` is false for a live row. The swap's `newExerciseMuscles`
+ * and `newExerciseEquipment` describe a library entry the swap may have created; once the slot holds the
+ * swapped-to lift, the library's entry for it is what they are compared with (#4411). A proposal that is
+ * the same list as the library's, in any spacing, reads as the proposal itself.
+ */
+async function withCreatedLift(db: Db, patch: { changes: PatchChange[] }, row: TargetRow): Promise<Record<string, unknown>> {
+  const base: Record<string, unknown> = { ...row, removed: false }
+  const swap = patch.changes.find(c => c.field === 'exerciseName')
+  const wantsMuscles = patch.changes.find(c => c.field === 'newExerciseMuscles')
+  const wantsEquipment = patch.changes.find(c => c.field === 'newExerciseEquipment')
+  if (!swap || row.exerciseName !== swap.to || (!wantsMuscles && !wantsEquipment)) return base
+  const [entry] = await db
+    .select({ muscles: s.exerciseLibrary.muscles, equipment: s.exerciseLibrary.equipment })
+    .from(s.exerciseLibrary)
+    .where(eq(s.exerciseLibrary.name, swap.to as string))
+    .limit(1)
+  if (!entry) return base
+  const sameList = (stored: string[], proposed: string) => {
+    const want = splitList(proposed)
+    return stored.length === want.length && stored.every((v, i) => v === want[i])
+  }
+  const storedMuscles = ((entry.muscles as { muscle: string }[] | null) ?? []).map(m => m.muscle)
+  const storedEquipment = entry.equipment ?? []
+  if (wantsMuscles) base.newExerciseMuscles = sameList(storedMuscles, wantsMuscles.to as string) ? wantsMuscles.to : storedMuscles.join(', ')
+  if (wantsEquipment) base.newExerciseEquipment = sameList(storedEquipment, wantsEquipment.to as string) ? wantsEquipment.to : storedEquipment.join(', ')
+  return base
+}
+
 function formatList(items: string[]): string {
   if (items.length === 1) return items[0]
   if (items.length === 2) return `${items[0]} and ${items[1]}`
@@ -123,11 +244,12 @@ function formatList(items: string[]): string {
 /** `"Hamstrings, Lower back"` → main-role assignments. Split on commas only; a muscle name can
  *  contain a space ("Lower back") and splitting on those would shred it into two bogus groups. */
 function parseMuscleList(raw: string): { muscle: string; role: 'main' }[] {
-  return raw
-    .split(',')
-    .map(m => m.trim())
-    .filter(Boolean)
-    .map(muscle => ({ muscle, role: 'main' as const }))
+  return splitList(raw).map(muscle => ({ muscle, role: 'main' as const }))
+}
+
+/** A comma-separated list the model wrote, as its trimmed, non-empty items. */
+function splitList(raw: string): string[] {
+  return raw.split(',').map(v => v.trim()).filter(Boolean)
 }
 
 /**
@@ -141,7 +263,7 @@ function parseMuscleList(raw: string): { muscle: string; role: 'main' }[] {
  * the existing route gates it, and Coach must not become the way around a policy it did not set.
  * Widening it to all users is an owner decision, not a side effect of adding a widget.
  */
-async function createMissingExercise(
+export async function createMissingExercise(
   db: Db,
   userId: string,
   name: string,
@@ -159,13 +281,20 @@ async function createMissingExercise(
     return { error: `Adding "${name}" to the shared exercise library needs an admin account` }
   }
 
-  const muscles = parseMuscleList(musclesChange.to as string)
-  if (muscles.length === 0) return { error: `No muscles given for "${name}"` }
+  const rawMuscles = parseMuscleList(musclesChange.to as string)
+  if (rawMuscles.length === 0) return { error: `No muscles given for "${name}"` }
+  // #4903: the model wrote these lists, and they are stored on the shared catalogue and printed into
+  // the program prompt, so they meet the same label rules as the routes that write the same columns.
+  const musclesParsed = exerciseMuscleList.safeParse(rawMuscles)
+  if (!musclesParsed.success) return { error: `${EXERCISE_TAG_MESSAGE} (muscles for "${name}")` }
+  const muscles = musclesParsed.data as { muscle: string; role: 'main' }[]
 
   const equipmentChange = accepted.find(c => c.field === 'newExerciseEquipment')
-  const equipment = equipmentChange
-    ? (equipmentChange.to as string).split(',').map(e => e.trim()).filter(Boolean)
-    : []
+  const equipmentParsed = exerciseEquipmentList.safeParse(
+    equipmentChange ? splitList(equipmentChange.to as string) : [],
+  )
+  if (!equipmentParsed.success) return { error: `${EXERCISE_TAG_MESSAGE} (equipment for "${name}")` }
+  const equipment = equipmentParsed.data
 
   // #4076: the caller read the library, found no `name`, and inserts here. A second apply landing in
   // between (an admin's double tap) used to fail this insert on the unique name as a raw 500. The
@@ -201,10 +330,23 @@ export const sessionExerciseHandler: DomainHandler = {
 
   async preview(db, userId, patch): Promise<PreviewResult> {
     if (!patch.targetId) return { consequences: [], drift: [], target: null }
-    const row = await loadTarget(db, userId, patch.targetId)
-    if (!row) return { consequences: [], drift: [], target: null }
+    // #4411: a removal's row is a tombstone afterwards, so "does this removal hold?" has to find it. Only a
+    // patch that carries a removal asks for removed rows; any other change to a removed row is still "not found".
+    const removing = patch.changes.some(c => c.field === 'removed')
+    const found = await loadTarget(db, userId, patch.targetId, { includeRemoved: removing })
+    if (!found) return { consequences: [], drift: [], target: null }
+    if (found.deletedAt) {
+      return {
+        consequences: [],
+        drift: driftAgainst(patch.changes, { ...found, removed: true } as unknown as Record<string, unknown>),
+        target: { id: found.id, label: `${promptSafeLine(found.exerciseName)} in ${promptSafeLine(found.sessionName)}` },
+      }
+    }
+    const row = found
 
-    const drift = driftAgainst(patch.changes, row as unknown as Record<string, unknown>, c => c.field === 'removed')
+    // #4411: `removed` is compared too (a live row reads `false`); what a swap to a lift the library lacked
+    // created is read back from the library, since the slot's own row does not carry it.
+    const drift = driftAgainst(patch.changes, await withCreatedLift(db, patch, row))
 
     const consequences: Consequence[] = []
     const swap = patch.changes.find(c => c.field === 'exerciseName')
@@ -218,7 +360,7 @@ export const sessionExerciseHandler: DomainHandler = {
     if (swap || removal) {
       consequences.push({
         kind: 'warn',
-        text: `Changes the ${row.sessionName} session itself, so it applies every ${row.sessionName} day from now on — not just today. Progression history on ${row.exerciseName} stops advancing. For a one-off change today, use the swap inside the workout instead.`,
+        text: `Changes the ${promptSafeLine(row.sessionName)} session itself, so it applies every ${promptSafeLine(row.sessionName)} day from now on — not just today. Progression history on ${promptSafeLine(row.exerciseName)} stops advancing. For a one-off change today, use the swap inside the workout instead.`,
       })
     }
 
@@ -227,11 +369,15 @@ export const sessionExerciseHandler: DomainHandler = {
     // muscle recovery and volume ACWR.
     const newMuscles = patch.changes.find(c => c.field === 'newExerciseMuscles')
     const proposedMuscles = newMuscles
-      ? (newMuscles.to as string).split(',').map(m => m.trim()).filter(Boolean)
+      ? splitList(newMuscles.to as string)
       : undefined
+    const moveChange = patch.changes.find(c => c.field === 'position')
+    if (moveChange && positionOutOfRange(moveChange.to, await livePositions(db, row.sessionId))) {
+      return { consequences, drift, target: { id: row.id, label: `${promptSafeLine(row.exerciseName)} in ${promptSafeLine(row.sessionName)}` }, refusal: POSITION_RANGE_MESSAGE }
+    }
     // #4129: a swap to a name with nothing visible in it would put a nameless lift in the plan.
     if (swap && !hasVisibleCharacter(String(swap.to ?? ''))) {
-      return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` }, refusal: BLANK_EXERCISE_NAME_MESSAGE }
+      return { consequences, drift, target: { id: row.id, label: `${promptSafeLine(row.exerciseName)} in ${promptSafeLine(row.sessionName)}` }, refusal: BLANK_EXERCISE_NAME_MESSAGE }
     }
     if (swap) {
       const [existing] = await db
@@ -295,7 +441,7 @@ export const sessionExerciseHandler: DomainHandler = {
       if (pr) {
         consequences.push({
           kind: 'info',
-          text: `Your ${Math.round(pr.estimated1rm)} kg ${row.exerciseName} record is kept, but stops progressing`,
+          text: `Your ${Math.round(pr.estimated1rm)} kg ${promptSafeLine(row.exerciseName)} record is kept, but stops progressing`,
         })
       }
     }
@@ -319,7 +465,7 @@ export const sessionExerciseHandler: DomainHandler = {
     if (hasEffect) {
       consequences.push({
         kind: 'good',
-        text: `Takes effect next time you train ${row.sessionName} — no logged history changes`,
+        text: `Takes effect next time you train ${promptSafeLine(row.sessionName)} — no logged history changes`,
       })
     }
     // The stored AI plan is voided by the apply and again by an undo; an undo puts the exercise back,
@@ -331,7 +477,7 @@ export const sessionExerciseHandler: DomainHandler = {
       })
     }
 
-    return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` } }
+    return { consequences, drift, target: { id: row.id, label: `${promptSafeLine(row.exerciseName)} in ${promptSafeLine(row.sessionName)}` } }
   },
 
   async apply(db, userId, patch, accepted) {
@@ -340,7 +486,8 @@ export const sessionExerciseHandler: DomainHandler = {
     // #4082: read, stale check and write under one lock per user and target, so a double tap (two swaps of
     // one slot) is refused as stale instead of both writing and both recording the same "before". The swap's
     // library insert nests as a savepoint and keeps its own bounded wait.
-    return withDomainLock<HandlerApplyResult>(db, userId, `session_exercise:${targetId}`, async t => {
+    try {
+    return await withDomainLock<HandlerApplyResult>(db, userId, `session_exercise:${targetId}`, async t => {
       const row = await loadTarget(t, userId, targetId)
       if (!row) return { ok: false, reason: 'not_found' }
       // #4096: the program row first, before any exercise row or library row is written, as the editor's save
@@ -410,15 +557,22 @@ export const sessionExerciseHandler: DomainHandler = {
         }
       }
 
+      const moveChange = accepted.find(c => c.field === 'position')
+      if (moveChange && !accepted.some(c => c.field === 'removed')
+        && positionOutOfRange(moveChange.to, await livePositions(t, row.sessionId))) {
+        return { ok: false, reason: 'invalid', detail: POSITION_RANGE_MESSAGE }
+      }
+
       const beforeState = captureBefore(accepted, row)
 
       if (accepted.some(c => c.field === 'removed')) {
         // LB-66: tombstone, and bump the parent program so the pull delta re-sends the subtree —
         // see `bumpProgramOfSession`. `undo` lifts the tombstone off this same row.
-        await t.update(s.sessionExercises).set({ deletedAt: new Date() })
-          .where(eq(s.sessionExercises.id, row.id))
-        await t.update(s.programs).set({ updatedAt: new Date() })
-          .where(eq(s.programs.id, row.programId))
+        const removed = await t.update(s.sessionExercises).set({ deletedAt: new Date() })
+          .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+          .returning({ id: s.sessionExercises.id })
+        if (removed.length === 0) throw new TargetGone()
+        await bumpProgramOfSession(t, userId, row.sessionId)
       } else {
         const set: Record<string, unknown> = { updatedAt: new Date() }
         for (const c of accepted) {
@@ -427,9 +581,18 @@ export const sessionExerciseHandler: DomainHandler = {
             set.exerciseId = replacement.id
             set.muscleGroups = replacement.muscles.map(m => m.muscle)
           } else if (c.field === 'styleId') set.styleId = c.to
-          else if (c.field === 'position') set.position = c.to
         }
-        await t.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, row.id))
+        // The move goes through the shift, which also places the row; the rest of the patch is written here.
+        if (moveChange) await moveWithinSession(t, userId, row.sessionId, row.id, row.position, moveChange.to as number)
+        const written = await t.update(s.sessionExercises).set(set)
+          .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+          .returning({ id: s.sessionExercises.id })
+        // #4620 review: the row left this account after it was read. Throwing rolls back the move above
+        // too, so nothing is written and no change is recorded for it.
+        if (written.length === 0) throw new TargetGone()
+        // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's
+        // `updated_at`, as the removal path already moves it.
+        await bumpProgramOfSession(t, userId, row.sessionId)
       }
 
       // #3895: the stored AI plan was made for the session as it was, and keeps driving the bar until
@@ -440,9 +603,28 @@ export const sessionExerciseHandler: DomainHandler = {
       return { ok: true, summary: summarize(accepted, row), beforeState, targetId: row.id }
   
     })
+    } catch (err) {
+      if (err instanceof TargetGone) return { ok: false, reason: 'not_found' }
+      throw err
+    }
   },
 
   async undo(db, userId, targetId, before) {
+    // #4621: a write below that touches no row (the session left this account since it was read) is refused;
+    // the caller (`undoCoachChange`) throws the refusal, so what the undo wrote before it rolls back.
+    try {
+      return await undoSessionExercise(db, userId, targetId, before)
+    } catch (err) {
+      if (err instanceof TargetGone) return { ok: false, reason: 'invalid', detail: UNDO_GONE_MESSAGE }
+      throw err
+    }
+  },
+}
+
+const UNDO_GONE_MESSAGE = 'This exercise is no longer in your program, so the change cannot be undone'
+
+async function undoSessionExercise(db: Db, userId: string, targetId: string, before: Record<string, unknown>): Promise<Awaited<ReturnType<DomainHandler['undo']>>> {
+  {
     if (before.removed) {
       const r = before.removed as Record<string, unknown>
       // LB-66: the removal is a tombstone, so undo lifts it off the SAME row — re-inserting a
@@ -451,26 +633,22 @@ export const sessionExerciseHandler: DomainHandler = {
       // to the caller before it reaches any handler.
       // #4096: the program row first, as in `apply`.
       await withBoundedLockWait(db, () => lockProgramOfSession(db, r.sessionId as string))
-      const [lifted] = await db.update(s.sessionExercises)
-        .set({ deletedAt: null, updatedAt: new Date() })
+      // The slot may have been taken by a reorder since the removal; make room rather than collide.
+      const [tomb] = await db.select({ position: s.sessionExercises.position }).from(s.sessionExercises)
         .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt)))
+      // The program save hard-deletes the rows of a session it replaces, tombstones included. With the
+      // tombstone gone the original row, and its history, cannot come back, and a fresh row under a new id
+      // would be a different exercise. Refuse instead (#4329).
+      if (!tomb) return { ok: false, reason: 'invalid', detail: 'The program has been edited since, so this removal can no longer be undone' }
+      await makeRoomAt(db, userId, r.sessionId as string, tomb.position)
+      const lifted = await db.update(s.sessionExercises)
+        .set({ deletedAt: null, updatedAt: new Date() })
+        .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
         .returning({ id: s.sessionExercises.id })
-      if (lifted) {
-        await bumpProgramOfSession(db, r.sessionId as string)
-        await voidSessionPrescription(db, userId, r.sessionId as string)
-        return { ok: true }
-      }
-      // A change applied before LB-66 hard-deleted its row, and its undo window can still be open.
-      await db.insert(s.sessionExercises).values({
-        sessionId: r.sessionId as string,
-        exerciseName: r.exerciseName as string,
-        exerciseId: (r.exerciseId as string | null) ?? null,
-        styleId: (r.styleId as string | null) ?? null,
-        position: r.position as number,
-        muscleGroups: (r.muscleGroups as string[]) ?? [],
-        exerciseRole: (r.exerciseRole as ExerciseRole | undefined) ?? UNCLASSIFIED_EXERCISE_ROLE,
-      })
-      await bumpProgramOfSession(db, r.sessionId as string)
+      // #4620 review: the session left this account after the tombstone was read. Refused, and the caller
+      // rolls back the room made above.
+      if (lifted.length === 0) return { ok: false, reason: 'invalid', detail: 'This exercise is no longer in your program, so the removal cannot be undone' }
+      await bumpProgramOfSession(db, userId, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }
     }
@@ -490,12 +668,16 @@ export const sessionExerciseHandler: DomainHandler = {
       if ('exerciseRole' in before && before.exerciseRole) set.exerciseRole = before.exerciseRole
     }
     if ('styleId' in before) set.styleId = before.styleId
-    if ('position' in before) set.position = before.position
-    await db.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, targetId))
+    const restored = await db.update(s.sessionExercises).set(set)
+      .where(and(eq(s.sessionExercises.id, targetId), ownedByUser(userId)))
+      .returning({ id: s.sessionExercises.id })
+    if (restored.length === 0) throw new TargetGone()
+    if ('position' in before) await moveWithinSession(db, userId, row.sessionId, targetId, row.position, before.position as number)
+    await bumpProgramOfSession(db, userId, row.sessionId)
     // A plan regenerated since the apply was made for the changed session, so it goes too.
     await voidSessionPrescription(db, userId, row.sessionId)
     return { ok: true }
-  },
+  }
 }
 
 /** Only the fields being written, so undo restores exactly what changed and nothing else. */
@@ -531,7 +713,8 @@ function captureBefore(accepted: PatchChange[], target: TargetRow): Record<strin
 
 function summarize(accepted: PatchChange[], target: TargetRow): string {
   const swap = accepted.find(c => c.field === 'exerciseName')
-  if (swap) return `Swapped ${target.exerciseName} → ${swap.to} in ${target.sessionName}`
-  if (accepted.some(c => c.field === 'removed')) return `Removed ${target.exerciseName} from ${target.sessionName}`
-  return `Updated ${target.exerciseName} in ${target.sessionName} (${accepted.map(c => FIELD_LABEL[c.field]).join(', ')})`
+  const exercise = promptSafeLine(target.exerciseName), session = promptSafeLine(target.sessionName)
+  if (swap) return `Swapped ${exercise} → ${promptSafeLine(String(swap.to))} in ${session}`
+  if (accepted.some(c => c.field === 'removed')) return `Removed ${exercise} from ${session}`
+  return `Updated ${exercise} in ${session} (${accepted.map(c => FIELD_LABEL[c.field]).join(', ')})`
 }

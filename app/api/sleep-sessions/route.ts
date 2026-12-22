@@ -1,26 +1,50 @@
-import { NextResponse } from "next/server";
+import { z } from "zod";
+import { withFaultAnswers } from "@/lib/api/fault-answers";
+import { noStoreJson, withNoStore } from "@/lib/api/no-store";
+import { rateLimit } from "@/lib/rate-limit";
 import { auth } from "@/auth";
 import { getRepositoryAsync } from "@/lib/data";
 import { formatInTimeZone } from "date-fns-tz";
-import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
+import { DEFAULT_TZ, shiftDateStr } from "@trainingai/shared/date-utils";
 import { mergeByDate } from "@/lib/sleep/merge-sessions";
 import { isNightProvisional, isRingRollupNight } from "@/lib/sleep/provisional";
 
-export async function GET() {
+/** The nights read: 30 days back by default; a trial that looks further back asks for up to 60 (#4734). */
+const DEFAULT_DAYS = 30;
+const MAX_DAYS = 60;
+
+/** #4737. Absent means the default; a present value must be a whole number from 30 to 60 (30 is the default spelled out). */
+const querySchema = z.object({
+  days: z.coerce.number().int().min(DEFAULT_DAYS).max(MAX_DAYS).optional(),
+}).strict(); // only `days` is handed to it: other query keys (the app also sends `to`) are not parsed
+
+async function handleGet(req: Request) {
   const session = await auth();
-  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session?.user?.id) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${session.user.id}:sleep-sessions`, 60, 60_000)) {
+    return noStoreJson({ error: "Too many requests" }, { status: 429 });
+  }
+
+  const rawDays = new URL(req.url).searchParams.get("days");
+  const parsed = querySchema.safeParse({ days: rawDays === null ? undefined : rawDays === "" ? NaN : rawDays });
+  if (!parsed.success) return noStoreJson({ error: "days must be a whole number from 30 to 60" }, { status: 400 });
+  const days = parsed.data.days ?? DEFAULT_DAYS;
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const now = new Date();
   const to   = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const from = formatInTimeZone(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000), tz, "yyyy-MM-dd");
+  const from = shiftDateStr(to, -days);
 
   const repo = await getRepositoryAsync();
-  const [rows, dailyRows, coverageEnd] = await Promise.all([
+  const [rows, dailyRows, coverageEnd, bodyRows] = await Promise.all([
     repo.listSleepSessions(session.user.id, from, to),
     repo.getOuraDaily(session.user.id, from, to),
     repo.getSleepCoverageEnd(session.user.id),
-  ]);
+    repo.listBodyMetrics(session.user.id, from, to),
+  ])
+  // #4254: the night's HRV the HRV card shows (`body_metrics.hrv_ms`). `averageHrvMs` on the row below
+  // stays the source's own average (#3075) and the screens label it as such when this is absent.
+  const nightHrvByDate = new Map(bodyRows.filter(b => b.hrvMs != null).map(b => [b.date, b.hrvMs!]));
   const sleepTimeRecommendationByDate = new Map(
     dailyRows.filter(d => d.sleepTimeRecommendation != null).map(d => [d.date, d.sleepTimeRecommendation]),
   );
@@ -86,8 +110,13 @@ export async function GET() {
     ...r,
     // A merged row without an end is not a night whose end can still move — `mergeByDate` only
     // drops the field when no cluster survived, and there is nothing to badge.
+    overnightHrvMs: nightHrvByDate.get(r.date) ?? null,
     provisional: ringDates.has(r.date) && r.sleepEnd != null && isNightProvisional(new Date(r.sleepEnd).getTime(), coverageEndMs),
   }));
 
-  return NextResponse.json(withProvisional, { headers: { "Cache-Control": "private, no-store" } });
+  return noStoreJson(withProvisional);
 }
+
+// No leading slash on purpose: the reader scan in sleep-session-readers-pending-writes-2667 takes the
+// full route path in a file to mean a screen that reads the route.
+export const GET = withNoStore(withFaultAnswers("api/sleep-sessions", handleGet));

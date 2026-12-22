@@ -1,0 +1,298 @@
+<!doctype html><meta charset="utf-8"><title>Trials hub layout options</title><style>
+:root{--bg:#050c06;--surface:#09160c;--raised:#102013;--brand:#00c84e;--brandText:#00c84e;--onBrand:#000;
+--brandSurface:#082d15;--brandBorder:#065423;--text:#fafafa;--muted:#b2b8b3;--border:rgba(255,255,255,.094);}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1a1a1a;font-family:"Geist","Inter","Helvetica Neue",Arial,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+.sheet{display:flex;gap:32px;padding:32px;align-items:flex-start;width:max-content}
+.col{width:384px}
+.label{color:#e8e8e8;font-size:16px;line-height:22px;font-weight:600;margin-bottom:4px}
+.sub{color:#9a9a9a;font-size:12px;line-height:16px;margin-bottom:12px;min-height:48px}
+.frame{position:relative;width:384px;height:780px;background:var(--bg);overflow:hidden;border-radius:20px;border:1px solid #333}
+.frame.short{height:auto;min-height:0}
+.hdr{height:56px;display:flex;align-items:center;padding:0 16px;gap:12px}
+.hdr .back{font-size:22px;color:var(--text)}
+.hdr .t{font-size:20px;line-height:28px;font-weight:700}
+.hdr .s{font-size:12px;color:var(--muted);line-height:16px}
+.body{padding:0 16px;display:flex;flex-direction:column;gap:16px}
+.muted{color:var(--muted)}
+.body14{font-size:14px;line-height:20px}
+.cap{font-size:12px;line-height:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.card h3{font-size:16px;line-height:24px;font-weight:600}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;line-height:20px}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--raised);border:1px solid var(--border);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:9px;background:#8a8f8b}
+.sw.on{background:var(--brand);border-color:var(--brand)}
+.sw.on::after{left:21px;background:#fff}
+.btn{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:12px 16px;min-height:48px;display:flex;align-items:center;justify-content:center;font-size:14px;line-height:20px;font-weight:500}
+.chips{display:flex;gap:8px}
+.chip{min-height:48px;padding:0 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;font-size:12px;line-height:16px;color:var(--muted)}
+.chip.sel{border-color:var(--brand);background:var(--brandSurface);color:var(--brandText)}
+.note{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:12px;font-size:16px;line-height:24px;color:#7d837e;min-height:48px}
+.gt{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);margin-top:4px}
+.row{height:64px;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.row .n{font-size:14px;line-height:20px;font-weight:600}
+.row .l{font-size:12px;line-height:16px;color:var(--muted)}
+.row .tx{flex:1;min-width:0}
+.onoff{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.onoff.on{color:var(--brandText)}
+.chev{color:var(--muted);font-size:18px}
+.rows{display:flex;flex-direction:column;gap:8px}
+.grp{display:flex;flex-direction:column;gap:8px}
+.search{height:48px;border-radius:12px;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:8px;padding:0 12px;color:#7d837e;font-size:16px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.bsheet{position:absolute;left:0;right:0;bottom:0;background:var(--raised);border-radius:20px 20px 0 0;padding:12px 16px 24px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--border)}
+.grab{width:36px;height:4px;border-radius:2px;background:#555;margin:0 auto 4px}
+.more{margin-top:12px;background:var(--surface);border:1px solid var(--border);border-radius:12px;height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;width:384px}
+.more .n{font-size:14px;font-weight:600}.more .l{font-size:12px;color:var(--muted)}
+.fade{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,var(--bg))}
+.prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--brandSurface);border:1px solid var(--brandBorder);border-radius:12px;padding:8px 8px 8px 12px;font-size:14px;line-height:20px}
+.prompt .b{display:flex;gap:8px}
+.pb{min-height:48px;padding:0 14px;border-radius:12px;display:flex;align-items:center;font-size:14px;font-weight:500;border:1px solid var(--border);background:var(--surface)}
+.pb.p{background:var(--brand);color:var(--onBrand);border-color:var(--brand)}
+.capt{font-size:12px;line-height:16px;color:var(--muted)}
+</style><div class="sheet">
+<div class="col" id="f0"><div class="label">0. As today</div><div class="sub">One flat list of full-size cards.</div><div class="frame "><div class="hdr"><span class="back">‹</span><div><div class="t">Trials</div><div class="s">Features to try</div></div></div><div class="body"><div class="body14 muted">These are features to try. They do not change your plan, your scores or anything you have logged.</div><div class="cap muted" style="margin-top:-8px">Notes and choices here are kept on this phone only.</div><div class="card"><h3>Movement balance</h3><div class="body14 muted">Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.</div>
+  <div class="srow"><span>Try Movement balance</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Movement balance</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Friends’ PR wall</h3><div class="body14 muted">The latest personal records from your friends, which you can narrow to one exercise.</div>
+  <div class="srow"><span>Try Friends’ PR wall</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Friends’ PR wall</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Tape measurements</h3><div class="body14 muted">A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.</div>
+  <div class="srow"><span>Try Tape measurements</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="fade"></div></div></div>
+<div class="col" id="fA"><div class="label">A. Grouped sections</div><div class="sub">The same cards under headings. The More row’s subtitle reads “3 on”.</div><div class="frame "><div class="hdr"><span class="back">‹</span><div><div class="t">Trials</div><div class="s">Features to try</div></div></div><div class="body"><div class="body14 muted">These are features to try. They do not change your plan, your scores or anything you have logged.</div><div class="cap muted" style="margin-top:-8px">Notes and choices here are kept on this phone only.</div><div class="grp"><div class="gt">Training</div><div class="card"><h3>Movement balance</h3><div class="body14 muted">Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.</div>
+  <div class="srow"><span>Try Movement balance</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Movement balance</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Strength levels</h3><div class="body14 muted">Where each of your main lifts sits, from Beginner to Elite, against your body weight, and the way to the next level.</div>
+  <div class="srow"><span>Try Strength levels</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Lift compare</h3><div class="body14 muted">Two lifts side by side over the same weeks, so you can see which one is moving.</div>
+  <div class="srow"><span>Try Lift compare</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="grp"><div class="gt">Recovery and sleep</div><div class="card"><h3>Sleep regularity</h3><div class="body14 muted">How steady your bedtime and wake time have been over the last 30 nights.</div>
+  <div class="srow"><span>Try Sleep regularity</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Sleep regularity</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Sleep debt</h3><div class="body14 muted">The hours you have slept against your own usual, added up over the last two weeks.</div>
+  <div class="srow"><span>Try Sleep debt</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="grp"><div class="gt">Nutrition</div><div class="card"><h3>Protein by meal</h3><div class="body14 muted">How your protein is spread across breakfast, lunch, dinner and snacks.</div>
+  <div class="srow"><span>Try Protein by meal</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="grp"><div class="gt">Running</div><div class="card"><h3>Race times and paces</h3><div class="body14 muted">Your best times at the usual race distances, with the pace for each.</div>
+  <div class="srow"><span>Try Race times and paces</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="grp"><div class="gt">Friends</div><div class="card"><h3>Friends’ PR wall</h3><div class="body14 muted">The latest personal records from your friends, which you can narrow to one exercise.</div>
+  <div class="srow"><span>Try Friends’ PR wall</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Friends’ PR wall</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Friends’ week</h3><div class="body14 muted">What your friends trained this week, side by side with your own.</div>
+  <div class="srow"><span>Try Friends’ week</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="grp"><div class="gt">Body</div><div class="card"><h3>Tape measurements</h3><div class="body14 muted">A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.</div>
+  <div class="srow"><span>Try Tape measurements</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div></div><div class="fade"></div></div><div class="capt" style="margin-top:8px">The More row, as it would read:</div><div class="more"><div><div class="n">Trials</div><div class="l">3 on</div></div><span class="chev">›</span></div></div>
+<div class="col" id="fB"><div class="label">B. Compact rows</div><div class="sub">64 dp rows with a switch and chevron. Tapping a row opens a sheet with today’s full card (shown open on Movement balance). Also grouped; More row reads “3 on”.</div><div class="frame"><div class="hdr"><span class="back">‹</span><div><div class="t">Trials</div><div class="s">Features to try</div></div></div><div class="body"><div class="grp"><div class="gt">Training</div><div class="row"><div class="tx"><div class="n">Movement balance</div><div class="l">Hard sets by body region</div></div><span class="onoff on">On<span class="sw on"></span></span><span class="chev">›</span></div><div class="row"><div class="tx"><div class="n">Strength levels</div><div class="l">Beginner to Elite per lift</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div><div class="row"><div class="tx"><div class="n">Lift compare</div><div class="l">Two lifts, same weeks</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div></div><div class="grp"><div class="gt">Recovery and sleep</div><div class="row"><div class="tx"><div class="n">Sleep regularity</div><div class="l">Bedtime and wake spread</div></div><span class="onoff on">On<span class="sw on"></span></span><span class="chev">›</span></div><div class="row"><div class="tx"><div class="n">Sleep debt</div><div class="l">Hours behind your usual</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div></div><div class="grp"><div class="gt">Nutrition</div><div class="row"><div class="tx"><div class="n">Protein by meal</div><div class="l">Protein per meal</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div></div><div class="grp"><div class="gt">Running</div><div class="row"><div class="tx"><div class="n">Race times and paces</div><div class="l">Best times and paces</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div></div><div class="grp"><div class="gt">Friends</div><div class="row"><div class="tx"><div class="n">Friends’ PR wall</div><div class="l">Latest friend records</div></div><span class="onoff on">On<span class="sw on"></span></span><span class="chev">›</span></div><div class="row"><div class="tx"><div class="n">Friends’ week</div><div class="l">This week, side by side</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div></div><div class="grp"><div class="gt">Body</div><div class="row"><div class="tx"><div class="n">Tape measurements</div><div class="l">Charts for each measurement</div></div><span class="onoff ">Off<span class="sw "></span></span><span class="chev">›</span></div></div></div><div class="scrim"></div><div class="bsheet"><div class="grab"></div><div class="card" style="background:transparent;border:0;padding:0"><h3>Movement balance</h3><div class="body14 muted">Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.</div>
+  <div class="srow"><span>Try Movement balance</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Movement balance</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div></div><div class="capt" style="margin-top:8px">The More row, as it would read:</div><div class="more"><div><div class="n">Trials</div><div class="l">3 on</div></div><span class="chev">›</span></div></div>
+<div class="col" id="fC"><div class="label">C. “On” pinned to the top</div><div class="sub">Today’s cards, with the Trials that are on listed first under “On now”.</div><div class="frame "><div class="hdr"><span class="back">‹</span><div><div class="t">Trials</div><div class="s">Features to try</div></div></div><div class="body"><div class="body14 muted">These are features to try. They do not change your plan, your scores or anything you have logged.</div><div class="cap muted" style="margin-top:-8px">Notes and choices here are kept on this phone only.</div><div class="gt">On now</div><div class="card"><h3>Movement balance</h3><div class="body14 muted">Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.</div>
+  <div class="srow"><span>Try Movement balance</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Movement balance</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Sleep regularity</h3><div class="body14 muted">How steady your bedtime and wake time have been over the last 30 nights.</div>
+  <div class="srow"><span>Try Sleep regularity</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Sleep regularity</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Friends’ PR wall</h3><div class="body14 muted">The latest personal records from your friends, which you can narrow to one exercise.</div>
+  <div class="srow"><span>Try Friends’ PR wall</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Friends’ PR wall</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="gt">Not on</div><div class="card"><h3>Tape measurements</h3><div class="body14 muted">A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.</div>
+  <div class="srow"><span>Try Tape measurements</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Strength levels</h3><div class="body14 muted">Where each of your main lifts sits, from Beginner to Elite, against your body weight, and the way to the next level.</div>
+  <div class="srow"><span>Try Strength levels</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Sleep debt</h3><div class="body14 muted">The hours you have slept against your own usual, added up over the last two weeks.</div>
+  <div class="srow"><span>Try Sleep debt</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Lift compare</h3><div class="body14 muted">Two lifts side by side over the same weeks, so you can see which one is moving.</div>
+  <div class="srow"><span>Try Lift compare</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Protein by meal</h3><div class="body14 muted">How your protein is spread across breakfast, lunch, dinner and snacks.</div>
+  <div class="srow"><span>Try Protein by meal</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Race times and paces</h3><div class="body14 muted">Your best times at the usual race distances, with the pace for each.</div>
+  <div class="srow"><span>Try Race times and paces</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Friends’ week</h3><div class="body14 muted">What your friends trained this week, side by side with your own.</div>
+  <div class="srow"><span>Try Friends’ week</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="fade"></div></div></div>
+<div class="col" id="fD"><div class="label">D. A search field</div><div class="sub">A search field above today’s list.</div><div class="frame "><div class="hdr"><span class="back">‹</span><div><div class="t">Trials</div><div class="s">Features to try</div></div></div><div class="body"><div class="search">⌕ <span>Search Trials</span></div><div class="body14 muted">These are features to try. They do not change your plan, your scores or anything you have logged.</div><div class="cap muted" style="margin-top:-8px">Notes and choices here are kept on this phone only.</div><div class="card"><h3>Movement balance</h3><div class="body14 muted">Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.</div>
+  <div class="srow"><span>Try Movement balance</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Movement balance</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Friends’ PR wall</h3><div class="body14 muted">The latest personal records from your friends, which you can narrow to one exercise.</div>
+  <div class="srow"><span>Try Friends’ PR wall</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Friends’ PR wall</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Tape measurements</h3><div class="body14 muted">A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.</div>
+  <div class="srow"><span>Try Tape measurements</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Strength levels</h3><div class="body14 muted">Where each of your main lifts sits, from Beginner to Elite, against your body weight, and the way to the next level.</div>
+  <div class="srow"><span>Try Strength levels</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Sleep regularity</h3><div class="body14 muted">How steady your bedtime and wake time have been over the last 30 nights.</div>
+  <div class="srow"><span>Try Sleep regularity</span><span class="sw on"></span></div>
+  <div class="cap muted">Last opened 9 Dec</div>
+  <div class="btn">Open Sleep regularity</div>
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Sleep debt</h3><div class="body14 muted">The hours you have slept against your own usual, added up over the last two weeks.</div>
+  <div class="srow"><span>Try Sleep debt</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Lift compare</h3><div class="body14 muted">Two lifts side by side over the same weeks, so you can see which one is moving.</div>
+  <div class="srow"><span>Try Lift compare</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Protein by meal</h3><div class="body14 muted">How your protein is spread across breakfast, lunch, dinner and snacks.</div>
+  <div class="srow"><span>Try Protein by meal</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Race times and paces</h3><div class="body14 muted">Your best times at the usual race distances, with the pace for each.</div>
+  <div class="srow"><span>Try Race times and paces</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div><div class="card"><h3>Friends’ week</h3><div class="body14 muted">What your friends trained this week, side by side with your own.</div>
+  <div class="srow"><span>Try Friends’ week</span><span class="sw "></span></div>
+  <div class="cap muted">Not opened yet</div>
+  
+  <div class="chips"><span class="chip ">Keep</span><span class="chip ">Drop</span></div>
+  
+  
+  <div class="note">What did you think of it?</div></div></div><div class="fade"></div></div></div>
+</div>

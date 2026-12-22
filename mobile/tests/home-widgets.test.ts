@@ -27,9 +27,13 @@ test('kcal left is Home\'s nutrition card: the budget alone, with no fall back t
 });
 
 test('WidgetSync takes kcal from budgetEnergyModel and the macro targets from the Nutrition screen\'s model', async () => {
-  const source = await read('../src/features/widgets/WidgetSync.tsx');
-  assert.match(source, /budgetEnergyModel\(\{[^}]*budgetKcal: energyData\?\.balance\?\.budgetKcal/s);
-  assert.match(source, /nutritionEnergyModel\(\{/);
+  // #4952: the snapshot is built in build-snapshot.ts, when the debounce fires.
+  const source = await read('../src/features/widgets/build-snapshot.ts');
+  // The two models are built together in widgetEnergyModels (tests/widget-marked-energy-4547.test.ts runs it).
+  assert.match(source, /widgetEnergyModels\(input\.energyInputs\)/);
+  const holder = await read('../src/features/widgets/energy-hold.ts');
+  assert.match(holder, /budgetEnergyModel\(\{[^}]*budgetKcal/s);
+  assert.match(holder, /nutritionEnergyModel\(\{/);
   assert.match(source, /\n\s+budget,\n/);
   const snapshot = await read('../src/features/widgets/snapshot.ts');
   assert.match(snapshot, /kcal: budget\?\.remaining == null/);
@@ -240,7 +244,19 @@ test('the rest-day card offers "Train instead", which Home answers with its own 
   assert.match(provider, /if \(next\.restDay\) "train-instead" else "workout"/);
   assert.match(await read(module + 'res/values/strings.xml'), />Train instead</);
   const app = await read('../src/app/App.tsx');
-  assert.match(app, /target\.kind === 'train-instead'[\s\S]*?chooseRestDay\(today, false\)/);
-  // A cold start reaches here before HomeProvider opens the store, so the tap opens it first.
-  assert.match(app, /target\.kind === 'train-instead'[\s\S]*?initialize\(\)[\s\S]*?chooseRestDay\(today, false\)/);
+  // A launch target only navigates: the write is the person's tap on Home's own card.
+  const branch = app.slice(app.indexOf("target.kind === 'train-instead'"), app.indexOf('const openSettings'));
+  assert.match(branch, /selectTab\('Home'\)/);
+  assert.doesNotMatch(branch, /chooseRestDay|store\./);
+  // #4624 review: before today's check-in Home shows no rest-day card, so the launch asks in a sheet
+  // of its own, and the sheet writes only from its button.
+  assert.match(branch, /setAskTrainInstead\(true\)/);
+  assert.match(app, /askTrainInstead && <TrainInsteadSheet/);
+  const sheet = await read('../src/features/home/components/TrainInsteadSheet.tsx');
+  const handler = sheet.slice(sheet.indexOf('const confirm'), sheet.indexOf('return ('));
+  assert.match(handler, /chooseRestDay\(today, false\)/);
+  assert.equal(sheet.split('chooseRestDay').length - 1, 1, 'written in one place, the confirm');
+  assert.match(sheet, /title="Train instead"[^\n]*onPress=\{\(\) => void confirm\(\)\}/);
+  const card = await read('../src/features/home/components/HomeRecommendation.tsx');
+  assert.match(card, /title="Train instead"[\s\S]*?rest\(false\)/);
 });

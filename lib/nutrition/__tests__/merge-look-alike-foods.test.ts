@@ -280,6 +280,35 @@ describe.skipIf(!canRun)('mergeLookAlikeFoods (#2417)', () => {
     expect(listed[0].items[0].foodItem.id).toBe(keeper)
   })
 
+  it('leaves a deleted saved meal out of the plan and does not re-point its ingredients (#4312)', async () => {
+    const keeper = await addFood({ ...dense(100) }); const extra = await addFood({ ...dense(250) })
+    await addLog(keeper, 1); await addLog(keeper, 1)
+    const { rows: [gone] } = await pool.query(`INSERT INTO saved_meals (user_id, name, deleted_at) VALUES ($1, 'Old bowl', now()) RETURNING id`, [USER])
+    const { rows: [live] } = await pool.query(`INSERT INTO saved_meals (user_id, name) VALUES ($1, 'Bowl') RETURNING id`, [USER])
+    for (const m of [gone.id, live.id]) {
+      await pool.query(`INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier) VALUES ($1, $2, 0.5)`, [m, extra])
+    }
+    const out = await write()
+    if (!out.ok) throw new Error(out.error)
+    const at = async (m: string) => (await pool.query(`SELECT food_item_id FROM saved_meal_items WHERE saved_meal_id = $1`, [m])).rows[0].food_item_id
+    expect(await at(live.id)).toBe(keeper)
+    expect(await at(gone.id)).toBe(extra)
+  })
+
+  it('a deleted saved meal\'s quantity does not hold the group for review (#4312)', async () => {
+    const keeper = await addFood({ ...dense(100) }); const extra = await addFood({ ...dense(250) })
+    await addLog(keeper, 1); await addLog(keeper, 1)
+    // Rescaled by 2.5, the deleted meal's 60 would be 150, past the push range; only a live meal counts.
+    const { rows: [gone] } = await pool.query(`INSERT INTO saved_meals (user_id, name, deleted_at) VALUES ($1, 'Old bowl', now()) RETURNING id`, [USER])
+    const { rows: [live] } = await pool.query(`INSERT INTO saved_meals (user_id, name) VALUES ($1, 'Bowl') RETURNING id`, [USER])
+    await pool.query(`INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier) VALUES ($1, $2, 60)`, [gone.id, extra])
+    await pool.query(`INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier) VALUES ($1, $2, 0.5)`, [live.id, extra])
+    const out = await write()
+    if (!out.ok) throw new Error(out.error)
+    const { rows } = await pool.query(`SELECT food_item_id FROM saved_meal_items WHERE saved_meal_id = $1`, [live.id])
+    expect(rows[0].food_item_id).toBe(keeper)
+  })
+
   it('an owner pick names the keeper; a bad pick refuses the whole run, dry or not, and writes nothing', async () => {
     const popular = await addFood({ calories: 100 }); const picked = await addFood({ calories: 300 })
     await addLog(popular, 1); await addLog(popular, 1); await addLog(picked, 1)

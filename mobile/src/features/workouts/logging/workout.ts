@@ -8,7 +8,7 @@ import {
   EffortVsPlanSchema,
 } from '@trainingai/shared/workout/effort-vs-plan';
 import type { PendingWrite } from '../../../core/sync/pushMutation.ts';
-import { rejectionSchema } from '../../../core/sync/set-aside.ts';
+import { noticesSchema, rejectionSchema } from '../../../core/sync/set-aside.ts';
 import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catalog.ts';
 import { workoutFlow } from './flow.ts';
 import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
@@ -18,6 +18,8 @@ import {
   defaultTimers,
   defaultWorkoutPreferences,
   timerPreferencesSchema,
+  type TimerPreferences,
+  weightUnitsByName,
   workoutPreferencesSchema,
 } from './preferences.ts';
 import { warmupBudgetMin } from '@trainingai/shared/workout/duration-model';
@@ -90,6 +92,8 @@ const exerciseSchema = z.object({
   liftOneShotSetAt: z.string().datetime().max(40).nullable().default(null),
   sets: z.array(setSchema).min(1).max(20),
 });
+// The kinds of write a finished workout queues; `PENDING_ROW_KEYS` has one entry for each.
+export const pendingDomain = z.enum(['workout_log', 'complete_workout']);
 const reference = z.object({ exerciseId: z.uuid(), setId: z.uuid() });
 const workoutSchema = z.object({
   id: z.uuid(),
@@ -144,7 +148,7 @@ const workoutSchema = z.object({
   pending: z.array(
     z.object({
       id: z.uuid(),
-      domain: z.enum(['workout_log', 'complete_workout']),
+      domain: pendingDomain,
       exerciseId: z.uuid().optional(),
       // #3638: the server's refusals of this write; set aside at MAX_MUTATION_ATTEMPTS.
       rejected: rejectionSchema.optional(),
@@ -166,6 +170,7 @@ const setAsideWorkoutSchema = z.object({
   record: z.unknown().optional(),
 });
 export type SetAsideWorkout = z.infer<typeof setAsideWorkoutSchema>;
+const removedWorkoutSchema = z.object({ id: z.string(), at: z.number() });
 const journalSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -173,6 +178,13 @@ const journalSchema = z.object({
   workouts: z.array(workoutSchema),
   preferences: workoutPreferencesSchema.default(defaultWorkoutPreferences),
   setAside: z.array(setAsideWorkoutSchema).default([]),
+  // #4745: ids of workouts the person discarded (then pruned) or deleted from history, so a kept
+  // copy restored later does not bring one back. Additive: a journal saved without it opens empty.
+  removed: z.array(removedWorkoutSchema).default([]),
+  // #4736: Sync health notices about uploads (an older write replaced, a newer server copy kept),
+  // never a value; kept until seen. Not `syncError`: nothing failed. Absent until there is one, so a
+  // journal with nothing to say is saved byte for byte as before.
+  notices: noticesSchema.optional(),
 });
 // The journal as saved, before each workout is read on its own.
 const savedJournalSchema = journalSchema.extend({ workouts: z.array(z.unknown()) });
@@ -185,10 +197,33 @@ const savedJournalSchema = journalSchema.extend({ workouts: z.array(z.unknown())
  */
 export const UPLOADED_WORKOUT_RETENTION_MS = 14 * 86_400_000;
 export const DISCARDED_WORKOUT_RETENTION_MS = 86_400_000;
+/** #4745. How long the id of a removed workout is remembered; a kept copy older than this is not one the person would still be waiting on. */
+export const REMOVED_WORKOUT_RETENTION_MS = 60 * 86_400_000;
+
+/** The removed list with `ids` added at `now`; entries past their retention are dropped on the way. */
+export function withRemoved(
+  removed: WorkoutJournal['removed'],
+  ids: string[],
+  now: number,
+): WorkoutJournal['removed'] {
+  const fresh = removed.filter((entry) => now - entry.at < REMOVED_WORKOUT_RETENTION_MS);
+  const known = new Set(fresh.map((entry) => entry.id));
+  return [...fresh, ...ids.filter((id) => !known.has(id)).map((id) => ({ id, at: now }))];
+}
 export type WorkoutRecord = z.infer<typeof workoutSchema>;
 export type WorkoutExercise = z.infer<typeof exerciseSchema>;
 export type WorkoutSet = z.infer<typeof setSchema>;
 export type WorkoutJournal = z.infer<typeof journalSchema>;
+
+// The saved text is not a journal at all (not JSON, or not the journal's own shape): the whole
+// record, not one workout in it (#4725). A different account's journal is not this.
+export function journalUnreadable(raw: string): boolean {
+  try {
+    return !savedJournalSchema.safeParse(JSON.parse(raw)).success;
+  } catch {
+    return true;
+  }
+}
 
 export function emptyJournal(identity: CatalogIdentity): WorkoutJournal {
   return {
@@ -198,6 +233,7 @@ export function emptyJournal(identity: CatalogIdentity): WorkoutJournal {
     workouts: [],
     preferences: defaultWorkoutPreferences(),
     setAside: [],
+    removed: [],
   };
 }
 
@@ -229,13 +265,19 @@ export function openJournal(
   }
   const identities = new Set<string>();
   const workouts: WorkoutRecord[] = [];
+  const readAll: WorkoutRecord[] = [];
   const setAside = [...saved.setAside];
   let rewrite = false;
+  const pruned: string[] = [];
   for (const value of saved.workouts) {
     const read = readSavedWorkout(value, identities, workouts.some((w) => w.status === 'active'));
     if (read.ok) {
+      readAll.push(read.workout);
       if (!retained(read.workout, now)) {
         rewrite = true;
+        if (read.workout.status === 'discarded') {
+          pruned.push(read.workout.id);
+        }
         continue;
       }
       workouts.push(read.workout);
@@ -246,7 +288,99 @@ export function openJournal(
       setAside.push(setAsideWorkout(value, read.error, now));
     }
   }
-  return { journal: { ...saved, workouts, setAside }, rewrite };
+  // Seed the durable per-lift unit map from every workout read, before the prune above can lose
+  // them (#4226). Names already in the map win, so a toggle is never overwritten.
+  const unitsByName = { ...weightUnitsByName(readAll), ...saved.preferences.unitsByName };
+  if (Object.keys(unitsByName).length !== Object.keys(saved.preferences.unitsByName).length) {
+    rewrite = true;
+  }
+  const removed = withRemoved(saved.removed, pruned, now);
+  if (removed.length !== saved.removed.length) {
+    rewrite = true;
+  }
+  return {
+    journal: {
+      ...saved,
+      preferences: { ...saved.preferences, unitsByName },
+      workouts,
+      setAside,
+      removed,
+    },
+    rewrite,
+  };
+}
+
+/**
+ * A kept journal (one an earlier open could not read) merged into the live one (#4725). The live
+ * journal wins: its preferences stand and a kept value fills only what it lacks, key by key; a kept
+ * workout whose id the live journal holds is not brought back over it. Every workout brought back
+ * passes the checks a normal open applies (identity, one active workout); one that fails is set
+ * aside with the reason a normal open gives.
+ */
+export function mergeKeptJournal(
+  live: WorkoutJournal,
+  kept: WorkoutJournal,
+  now: number,
+): WorkoutJournal {
+  const removed = withRemoved(live.removed, kept.removed.map((entry) => entry.id), now);
+  const held = new Set([
+    ...live.workouts.map((workout) => workout.id),
+    ...live.setAside.map((item) => item.id),
+    // A workout the person discarded or deleted since is not brought back (#4745).
+    ...removed.map((entry) => entry.id),
+  ]);
+  const identities = new Set(live.workouts.flatMap((workout) => [workout.id, ...workoutIdentities(workout)]));
+  let activeSeen = live.workouts.some((workout) => workout.status === 'active');
+  const workouts = [...live.workouts];
+  const setAside = [...live.setAside];
+  for (const value of kept.workouts) {
+    if (held.has(value.id)) {
+      continue;
+    }
+    held.add(value.id);
+    const read = readSavedWorkout(value, identities, activeSeen);
+    if (read.ok) {
+      workouts.push(read.workout);
+      identities.add(read.workout.id);
+      workoutIdentities(read.workout).forEach((id) => identities.add(id));
+      activeSeen = activeSeen || read.workout.status === 'active';
+    } else if (!settled(value)) {
+      setAside.push(setAsideWorkout(value, read.error, now));
+    }
+  }
+  for (const item of kept.setAside) {
+    if (!held.has(item.id)) {
+      held.add(item.id);
+      setAside.push(item);
+    }
+  }
+  return {
+    ...live,
+    preferences: {
+      units: { ...kept.preferences.units, ...live.preferences.units },
+      unitsByName: { ...kept.preferences.unitsByName, ...live.preferences.unitsByName },
+      timers: mergeTimers(live.preferences.timers, kept.preferences.timers),
+    },
+    workouts,
+    setAside,
+    removed,
+  };
+}
+
+// Key by key, the live value wins. A timer setting has no "unset" state, so one still at its default
+// in the live journal counts as lacking and takes the kept value. That means a person who had set a
+// timer back to its default on purpose, after the unreadable open and before this merge, gets the
+// kept value instead (#4745). Telling those apart needs a "set by the person" mark on each timer,
+// which the journal does not keep; a timer is a convenience, and one tap puts it back.
+function mergeTimers(live: TimerPreferences, kept: TimerPreferences): TimerPreferences {
+  const base = defaultTimers();
+  const merged = { ...live };
+  for (const name of Object.keys(base) as (keyof TimerPreferences)[]) {
+    if (live[name] === base[name] && kept[name] !== base[name]) {
+      (merged as Record<string, unknown>)[name] = kept[name];
+    }
+  }
+  return merged;
 }
 
 /** One set-aside workout read again: back into the journal if it now reads, else its new error. */
@@ -529,6 +663,32 @@ function prefix<T, R>(values: T[], read: (value: T) => R | null): R[] {
     result.push(item);
   }
   return result;
+}
+
+// The row each kind of queued write sets, one entry per kind, never inferred (#4736). A newer write
+// with the same key makes an older set-aside one obsolete, so Retry must not send the older one.
+// `workout_log`: `logExerciseWithRepo` writes one exercise log by `exerciseLogId` (an edit stamp
+// decides which copy wins); `complete_workout`: `completeWorkoutWithRepo` completes one session by
+// `workoutSessionId`. `finishWorkout` queues each key once, so today no two live writes share one;
+// the table is the guard for a queue that ever holds two. A write that names no row is its own row.
+export const PENDING_ROW_KEYS: Record<
+  WorkoutRecord['pending'][number]['domain'],
+  (workout: WorkoutRecord, item: WorkoutRecord['pending'][number]) => string | null
+> = {
+  workout_log: (workout, item) => {
+    const log = workout.exercises.find((exercise) => exercise.id === item.exerciseId)?.logId;
+    return log ? `workout_log:${log}` : null;
+  },
+  complete_workout: (workout) => `complete_workout:${workout.id}`,
+};
+export function sharesPendingRow(
+  workout: WorkoutRecord,
+  older: WorkoutRecord['pending'][number],
+  newer: WorkoutRecord['pending'][number],
+) {
+  const key = (item: WorkoutRecord['pending'][number]) =>
+    PENDING_ROW_KEYS[item.domain]?.(workout, item) ?? `pending:${item.id}`;
+  return key(older) === key(newer);
 }
 
 export function mutationFor(

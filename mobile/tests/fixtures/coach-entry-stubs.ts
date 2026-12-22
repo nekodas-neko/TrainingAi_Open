@@ -57,3 +57,4 @@ export const resource: { data?: unknown } = {};
 export const ResourceCard = ({ children }: Props) =>
   (children as unknown as (data: unknown) => ReactNode)(resource.data);
 export const formatSetLoad = () => '';
+export const formatLastSets = () => '';

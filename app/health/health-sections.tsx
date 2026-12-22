@@ -4,7 +4,7 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { InfoIcon } from "lucide-react";
 import { accentCardStyle } from "@trainingai/shared/utils";
-import { evaluateWeightRateVsGoalBand, goalRemaining } from "@trainingai/shared/health/long-term-goal-progress";
+import { evaluateWeightRateVsGoalBand, goalGapText, goalRemaining } from "@trainingai/shared/health/long-term-goal-progress";
 import { bodyComposition } from "@trainingai/shared/health/body-composition";
 import { hrvBaselineBand, hrvBaselineDeviationPct } from "@trainingai/shared/health/hrv-baseline";
 import { displayBodyFat, type BodyFatCalibrationMeta } from "@/components/health/body-fat-display";
@@ -231,10 +231,11 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
             {latestWeightIsStale && latestWeightDate ? `Last logged ${latestWeightDate}` : "Last 7 days"}
           </p>
           {targetWeightKg != null && latestWeight != null && (() => {
-            const { diff, reached } = goalRemaining(latestWeight, targetWeightKg)
+            const gap = goalRemaining(latestWeight, targetWeightKg, bodyBaseline?.weightKg)
+            const { reached } = gap
             return (
               <p className="text-xs font-semibold mt-1" style={{ color: reached ? 'var(--accent-green)' : '#f97316' }}>
-                {reached ? '✓ Goal reached' : `↓ ${diff} kg to go`}
+                {reached ? '✓ Goal reached' : goalGapText(gap, ' kg')}
               </p>
             )
           })()}
@@ -263,6 +264,7 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
             metaRecent={metaRecent}
             metaLoading={metaLoading}
             targetBfPct={targetBfPct}
+            startBfPct={bodyBaseline?.bodyFatPct ?? null}
             calibration={bodyFatCalibration ?? null}
             setMetricSheet={setMetricSheet}
             openLog={openLog}

@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { TextInput, View, type TextInputProps, type ViewStyle, type StyleProp } from 'react-native';
 import { AppText } from './AppText';
+import { fieldMessageLiveRegion } from './live-region';
 import { Icon, type IconName } from './Icon';
 import { Stack } from './Stack';
 import { useTheme } from '../theme/ThemeProvider';
@@ -15,6 +16,7 @@ export function TextField({
   style,
   containerStyle,
   hideLabel = false,
+  trailing,
   leadingIcon,
   variant = 'input',
   ...props
@@ -22,8 +24,11 @@ export function TextField({
   label: string;
   hint?: string;
   error?: string;
+  /** Content-sized by default; a field beside others in a row passes `{ flex: 1 }` to share the width. */
   containerStyle?: StyleProp<ViewStyle>;
   hideLabel?: boolean;
+  /** A control drawn beside the box (the ± sign key on a signed number box). */
+  trailing?: ReactNode;
   /** A glyph inside the field's left edge, e.g. 'search'. */
   leadingIcon?: IconName;
   /** The type token for the entered text, so it scales like every other text (text-scale.ts). */
@@ -32,13 +37,14 @@ export function TextField({
   const { theme, allowFontScaling } = useTheme();
   const id = useId();
   return (
-    <Stack gap="xs" style={[{ flex: 1 }, containerStyle]}>
+    <Stack gap="xs" style={containerStyle}>
       {!hideLabel && (
         <AppText nativeID={id} variant="caption" tone="muted">
           {label}
         </AppText>
       )}
-      <View>
+      <View style={trailing ? { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm } : undefined}>
+        <View style={trailing ? { flex: 1 } : undefined}>
         <TextInput
           allowFontScaling={allowFontScaling}
           maxFontSizeMultiplier={MAX_TEXT_SCALE}
@@ -77,12 +83,15 @@ export function TextField({
             <Icon name={leadingIcon} tone="muted" size={theme.sizes.iconSmall} />
           </View>
         )}
+        </View>
+        {trailing}
       </View>
       {(error || hint) && (
         <AppText
           variant="caption"
           style={error ? { color: theme.colors.danger } : undefined}
           tone="muted"
+          accessibilityLiveRegion={fieldMessageLiveRegion(!!error)}
         >
           {error ?? hint}
         </AppText>

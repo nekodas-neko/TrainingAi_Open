@@ -1,25 +1,23 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
-import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { DEFAULT_WATER_GOAL_ML } from '@trainingai/shared/nutrition/goal-recommendation';
 import { homeWidgets } from '../../integrations/widgets/platform';
-import { useHealthData } from '../health/data/HealthDataProvider';
+import { useHealthBody, useHealthClock, useHealthSleep } from '../health/data/HealthDataProvider';
 import { batterySpec, energySpec, goalsSpec, readinessSpec } from '../health/data/models';
 import { useHomeState } from '../home/data/HomeProvider';
-import { trainingDays } from '../home/data/models';
-import { homeRecommendationModel } from '../home/data/recommendation-model';
-import { homeScoreChips } from '../home/data/score-chips';
+import { useHeldAnswer, useHeldEnergy } from './use-held-energy';
 import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
-import { budgetEnergyModel, nutritionEnergyModel } from '../nutrition/data/energy-model';
-import { useNutrition } from '../nutrition/data/NutritionProvider';
+import { useNutritionSelector } from '../nutrition/data/NutritionProvider';
+import { emptyNutritionView } from '../nutrition/data/NutritionStore';
 import { recordedIntakeOf } from '../nutrition/data/recorded-intake';
 import { usePassiveResource } from '../workouts/data/WorkoutDataProvider';
-import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../workouts/logging/WorkoutJournalProvider';
+import { selectWorkouts } from '../workouts/logging/journal-selectors';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { collectionSpec } from '../collection/data/models';
 import { useAccountContext } from '../account/AccountProvider';
-import { hasContent, snapshotIdentity, widgetSnapshot } from './snapshot';
+import { buildWidgetSnapshot, type WidgetInputs } from './build-snapshot';
 import { useWidgetWaterDrain } from './useWidgetWaterDrain';
 
 const DEBOUNCE_MS = 1_000;
@@ -41,20 +39,20 @@ export function WidgetSync() {
 }
 
 const AccountWidgetSync = memo(function AccountWidgetSync({ userId }: { userId: string }) {
-  const snapshot = useWidgetSnapshot(userId);
+  const inputs = useWidgetInputs(userId);
   useWidgetWaterDrain(userId);
-  const latest = useRef<{ json: string; identity: string } | null>(null);
+  const latest = useRef<WidgetInputs | null>(null);
   const written = useRef<string | null>(null);
-  latest.current = snapshot;
+  latest.current = inputs;
 
   // Sign-out blocks writes until an account's sync is mounted again (#3279).
   useEffect(() => homeWidgets?.resume(), []);
 
+  // The snapshot is built when the timer fires, from the newest inputs, not on each render.
   useEffect(() => {
-    if (!snapshot || snapshot.identity === written.current) return;
     const timer = setTimeout(() => write(latest.current, written), DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [snapshot]);
+  }, [inputs]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -65,11 +63,10 @@ const AccountWidgetSync = memo(function AccountWidgetSync({ userId }: { userId: 
   return null;
 });
 
-function write(
-  next: { json: string; identity: string } | null,
-  written: { current: string | null },
-) {
-  if (!homeWidgets || !next || next.identity === written.current) return;
+function write(inputs: WidgetInputs | null, written: { current: string | null }) {
+  if (!homeWidgets || !inputs) return;
+  const next = buildWidgetSnapshot(inputs);
+  if (!next || next.identity === written.current) return;
   try {
     homeWidgets.writeSnapshot(next.json);
     written.current = next.identity;
@@ -78,117 +75,85 @@ function write(
   }
 }
 
-/** The snapshot as JSON and its identity; a new object only when a model's output changes. */
-function useWidgetSnapshot(userId: string) {
-  const health = useHealthData();
-  const today = health.today;
+const noView = emptyNutritionView();
+
+/**
+ * What the snapshot is made from, as one object that is new only when one of those inputs changes.
+ * Nothing here builds the snapshot: that happens in the debounced write (build-snapshot.ts).
+ */
+function useWidgetInputs(userId: string): WidgetInputs {
+  // The clock, the merged nights and the body alone, so a store publish of anything else leaves this
+  // component alone (#4952); the old whole-store hook rebuilt all of them on every render.
+  const { today } = useHealthClock();
+  const sleep = useHealthSleep();
+  const body = useHealthBody();
   const home = useHomeState();
   const workout = useWorkoutContext();
-  const journal = useWorkoutJournal();
-  const nutrition = useNutrition(today);
+  const journalWorkouts = useJournalSelector(selectWorkouts);
+  // #4341: only what the snapshot reads, each a stable reference until the store changes it, so a
+  // sync tick or a loading flag does not re-render the widget root.
+  const view = useNutritionSelector((_, store) => store?.view(today) ?? noView);
+  const nutritionData = useNutritionSelector((state) => state.data);
+  const nutritionOperations = useNutritionSelector((state) => state.operations);
   const specs = trainingDaySpecs(today);
   const calendar = usePassiveResource(specs.calendar);
   const lastCalendar = usePassiveResource(specs.lastCalendar);
   const streak = usePassiveResource(specs.streak);
-  const readiness = usePassiveResource(readinessSpec(today));
-  const battery = usePassiveResource(batterySpec(today));
+  const readinessState = usePassiveResource(readinessSpec(today));
+  const batteryState = usePassiveResource(batterySpec(today));
+  // #4580: a marked readiness or battery answer carries lower figures; the widget keeps the last good
+  // one for up to half an hour, as for energy. With none held it is fed the marked answer, as before
+  // the hold: given nothing, the native widget would drop all four scores.
+  const readinessData = useHeldAnswer(readinessState.data, readinessState.goodAt ?? null, today);
+  const batteryData = useHeldAnswer(batteryState.data, batteryState.goodAt ?? null, today);
   const goals = usePassiveResource(goalsSpec);
   const energyState = usePassiveResource(energySpec(today));
   // The collection is read as it stands (Home's card and the collection screen load it); never fetched here.
   const collections = usePassiveResource(collectionSpec).data?.v2.collections ?? null;
-  const energyData = energyState.data?.date === today ? energyState.data : null;
-
-  // useHealthData merges the nights afresh on every render, so the chips are keyed on the two
-  // nights they can read (nightsKey) rather than on the array.
-  const nights = health.sleep.filter((row) => row.date === today || row.date === shiftDateStr(today, -1));
-  const nightsKey = JSON.stringify(nights.map((row) => [row.date, row.durationHours, row.provisional]));
-  const keyedNights = useKeyedValue(nights, [nightsKey]);
-  const scores = useMemo(
-    () => (readiness.data ? homeScoreChips(readiness.data, keyedNights, today) : null),
-    [readiness.data, keyedNights, today],
-  );
-  const recommendation = useMemo(
-    () =>
-      homeRecommendationModel({
-        catalog: workout.catalog,
-        catalogLoading: workout.status === 'loading',
-        trained:
-          trainingDays(
-            [streak.data?.trainedDays, lastCalendar.data?.trainedDays, calendar.data?.trainedDays],
-            journal.data.workouts,
-          )[today] ?? [],
-        active: journal.data.workouts.find((value) => value.status === 'active'),
-        restChoice: home.restDays[today],
-        mood: home.mood,
-        moodFailed: !!home.errors[`mood:${today}`],
-        today,
-      }),
-    [
-      workout.catalog,
-      workout.status,
-      streak.data,
-      lastCalendar.data,
-      calendar.data,
-      journal.data.workouts,
-      home.restDays,
-      home.mood,
-      home.errors,
-      today,
-    ],
-  );
-  const recordedIntake = recordedIntakeOf(nutrition, today, energyData?.balance).intake;
+  // #4547: a marked energy answer carries a lower budget; the widget keeps the last good figures instead,
+  // for at most half an hour from when the server gave them. A timer re-checks the expiry as time passes.
+  const { energy: energyData, withheld: macrosWithheld } = useHeldEnergy(energyState.data, energyState.goodAt ?? null, today);
+  const recordedIntake = recordedIntakeOf({ view, operations: nutritionOperations }, today, energyData?.balance).intake;
   // The view is rebuilt on every read; the store's data and pending writes are what it comes from,
-  // so the memos below take the intake inputs as they stood when one of those, the energy balance
-  // or the day last changed.
+  // so the inputs take the intake as it stood when one of those, the energy balance or the day
+  // last changed.
   const intake = useKeyedValue(
-    { totals: nutrition.view.totals, targets: nutrition.view.targets, recordedIntake },
-    [nutrition.data, nutrition.operations, energyData, today],
+    { totals: view.totals, targets: view.targets, recordedIntake },
+    [nutritionData, nutritionOperations, energyData, today],
   );
-  // "kcal left" is Home's nutrition card: the energy balance's budget alone, never the calorie
-  // target (budgetEnergyModel). The macro targets are the Nutrition screen's own.
-  const budget = useMemo(
-    () =>
-      budgetEnergyModel({
-        totals: intake.totals,
-        recordedIntake: intake.recordedIntake,
-        budgetKcal: energyData?.balance?.budgetKcal,
-      }),
-    [intake, energyData],
-  );
-  const energy = useMemo(
-    () =>
-      nutritionEnergyModel({
-        totals: intake.totals,
-        recordedIntake: intake.recordedIntake,
-        budgetKcal: energyData?.balance?.budgetKcal,
-        targets: intake.targets,
-        scaledTargets: energyData?.macroTargets?.scaled,
-      }),
-    [intake, energyData],
-  );
-  const waterMl = health.body?.today?.waterMl ?? null;
+  const waterMl = body?.today?.waterMl ?? null;
   const goalMl = goals.data?.waterGoalMl ?? DEFAULT_WATER_GOAL_ML;
-  const candidate = useMemo(() => {
-    const built = widgetSnapshot({
-      user: userId,
-      date: today,
-      now: new Date(),
-      timezone: workout.timezone,
-      scores,
-      battery: battery.data,
-      recommendation,
-      energy,
-      budget,
-      water: { ml: waterMl, goalMl },
-      collections,
-    });
-    return hasContent(built) ? { built, identity: snapshotIdentity(built) } : null;
-  }, [userId, today, workout.timezone, scores, battery.data, recommendation, energy, budget, waterMl, goalMl, collections]);
-  // Keyed on the identity string alone: the same numbers keep the same object, so the write
-  // effect does not re-run when only the time would change.
-  const stable = useKeyedValue(candidate, [candidate?.identity]);
+  const trainedDays = [streak.data?.trainedDays, lastCalendar.data?.trainedDays, calendar.data?.trainedDays];
+  const moodFailed = !!home.errors[`mood:${today}`];
+  const restChoice = home.restDays[today];
   return useMemo(
-    () => (stable ? { json: JSON.stringify(stable.built), identity: stable.identity } : null),
-    [stable],
+    () => ({
+      userId,
+      today,
+      timezone: workout.timezone,
+      readiness: readinessData,
+      nights: sleep,
+      battery: batteryData,
+      catalog: workout.catalog,
+      catalogLoading: workout.status === 'loading',
+      trainedDays,
+      journalWorkouts,
+      restChoice,
+      mood: home.mood,
+      moodFailed,
+      energyInputs: {
+        totals: intake.totals,
+        recordedIntake: intake.recordedIntake,
+        targets: intake.targets,
+        energy: energyData,
+        withheld: macrosWithheld,
+      },
+      waterMl,
+      goalMl,
+      collections,
+    }),
+    // `trainedDays` is rebuilt each render; the three answers it holds are the dependencies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userId, today, workout.timezone, readinessData, sleep, batteryData, workout.catalog, workout.status, streak.data, lastCalendar.data, calendar.data, journalWorkouts, restChoice, home.mood, moodFailed, intake, energyData, macrosWithheld, waterMl, goalMl, collections],
   );
 }

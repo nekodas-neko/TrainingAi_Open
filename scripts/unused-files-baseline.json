@@ -1,5 +1,6 @@
 {
   "app/mobile-signin/ios/login-form.tsx": "Re-exports nothing and nothing renders it; the iOS sign-in wrapper outlived the iOS build. Left for its own cleanup, not part of the unused-file sweep.",
+  "mobile/src/integrations/pose-landmarker/fake.ts": "The on-device pose module's JS side (#4893 step 2). Its first caller is the rep check Trial screen, a later step of the same issue; remove this line in the PR that imports it.",
   "components/ui/avatar.tsx": "Found by #3790 with no importer. Its package (@radix-ui/react-avatar) goes with it in a dependency PR, which this sweep may not make.",
   "components/ui/scroll-area.tsx": "Found by #3790 with no importer. Its package (@radix-ui/react-scroll-area) goes with it in a dependency PR, which this sweep may not make.",
   "components/ui/weight-dial-modal.tsx": "Found by #3790 with no importer. A UI kit primitive; the owner's call whether the kit keeps it.",

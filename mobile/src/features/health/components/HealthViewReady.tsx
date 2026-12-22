@@ -6,48 +6,14 @@ import {
   useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
-import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
-import { calendarSpec, injurySpec, strengthSpec, weeklySpec } from '../../workouts/data/models';
 import type { ResourceSpec } from '../../workouts/data/WorkoutResources';
-import { useHealthData } from '../data/HealthDataProvider';
-import {
-  goalsSpec,
-  profileSpec,
-  progressSpec,
-  readinessSpec,
-  energySpec,
-  loadSpec,
-  recoverySpec,
-  hrSpec,
-  stressSpec,
-  healthDaySpec,
-  zoneSpec,
-  sleepCorrelationSpec,
-  trendsSpec,
-  hrProfileSpec,
-  overviewSpec,
-  muscleSetsSpec,
-  movementSpec,
-  activityHistorySpec,
-  correlationSpec,
-  weightsSpec,
-  doseVitalsSpec,
-} from '../data/models';
+import { useHealthBody, useHealthClock, useHealthSelector } from '../data/HealthDataProvider';
+import { useAppleSleep } from '../HealthProvider';
+import { healthViewSpecs, type HealthView } from '../data/pull-refresh';
 
-type HealthView =
-  | 'body'
-  | 'training'
-  | 'progress'
-  | 'sleep'
-  | 'readiness'
-  | 'activity'
-  | 'heart-rate'
-  | 'day'
-  | 'week'
-  | 'clinical';
 const noSubscribe = () => () => {};
 export function HealthViewReady({
   view,
@@ -57,9 +23,19 @@ export function HealthViewReady({
   view: HealthView;
   requests?: readonly ResourceSpec<unknown>[];
 }>) {
-  const health = useHealthData();
+  // Only the fields the gate reads, so a sync or refresh publish does not render it (#4790).
+  const { today, store } = useHealthClock();
+  const body = useHealthBody();
+  const apple = useAppleSleep();
+  const connected = !!store;
+  const denied = useHealthSelector((state) => state.denied);
+  const error = useHealthSelector((state) => state.error);
+  const ready = useHealthSelector((state) => state.ready);
+  const bodyError = useHealthSelector((state) => state.bodyError);
+  const sleepError = useHealthSelector((state) => state.sleepError);
+  const sleepRead = useHealthSelector((state) => state.sleep !== null);
+  const hasSleepRecords = sleepRead || apple.ready;
   const resources = useWorkoutResources();
-  const { theme } = useTheme();
   const [opened, setOpened] = useState(false);
   // `requests` is usually a new array each render; the specs rebuild only when its contents change.
   const requestsKey = JSON.stringify(requests?.map((spec) => [spec.path, spec.query, spec.partition]));
@@ -72,70 +48,23 @@ export function HealthViewReady({
     if (requested) {
       return requested;
     }
-    const today = health.today;
-    switch (view) {
-      case 'body':
-        return [
-          goalsSpec,
-          profileSpec,
-          progressSpec,
-          readinessSpec(today),
-          energySpec(today),
-          loadSpec,
-          injurySpec,
-          recoverySpec,
-          hrSpec(today),
-          zoneSpec(shiftDateStr(today, -6), today),
-          sleepCorrelationSpec,
-          trendsSpec(today),
-        ];
-      case 'training': {
-        const [year, month] = today.split('-').map(Number);
-        return [
-          calendarSpec(year, month),
-          weeklySpec,
-          overviewSpec,
-          muscleSetsSpec,
-          movementSpec(shiftDateStr(today, -59), today),
-          activityHistorySpec,
-          trendsSpec(today),
-        ];
-      }
-      case 'progress':
-        return [
-          strengthSpec,
-          correlationSpec('subjective-recovery'),
-          weightsSpec,
-          goalsSpec,
-          progressSpec,
-          energySpec(today),
-        ];
-      case 'heart-rate':
-        return [
-          readinessSpec(today),
-          trendsSpec(today),
-          hrProfileSpec,
-          hrSpec(today),
-          stressSpec(today),
-          healthDaySpec(today),
-        ];
-      case 'readiness':
-        return [readinessSpec(today), trendsSpec(today), doseVitalsSpec];
-      default:
-        return [readinessSpec(today), trendsSpec(today)];
-    }
+    return healthViewSpecs(view, today);
   }, [
     view,
-    health.today,
+    today,
     requested,
   ]);
   useEffect(() => {
     if (opened) {
       return;
     }
+    // Reading them for the first paint counts as watching them, so a change while the placeholder
+    // shows still refreshes them (#4427).
+    const releases = specs.map((spec) => resources?.watch(spec));
     for (const spec of specs) {
       void resources?.load(spec);
     }
+    return () => releases.forEach((release) => release?.());
   }, [resources, specs, opened]);
   const settled = useSyncExternalStore(
     resources?.subscribe ?? noSubscribe,
@@ -149,25 +78,35 @@ export function HealthViewReady({
   );
   const recordsReady =
     !['body', 'progress', 'sleep'].includes(view) ||
-    !health.connected ||
-    health.denied ||
-    !!health.error ||
-    (health.ready
-      ? (view === 'sleep' || health.body !== null || !!health.bodyError) &&
-        (view === 'progress' || health.hasSleepRecords || !!health.sleepError)
-      : !!health.error);
-  const ready = settled && recordsReady;
+    !connected ||
+    denied ||
+    !!error ||
+    (ready
+      ? (view === 'sleep' || body !== null || !!bodyError) &&
+        (view === 'progress' || hasSleepRecords || !!sleepError)
+      : !!error);
+  const open = settled && recordsReady;
   useEffect(() => {
-    if (ready) {
+    if (open) {
       setOpened(true);
     }
-  }, [ready]);
-  if (opened || ready) {
+  }, [open]);
+  if (opened || open) {
     return children;
   }
+  return <HealthViewPlaceholder view={view} />;
+}
+
+/**
+ * The first-paint cards. Also shown in a panel the person is swiping towards before it has been
+ * built (#4790): the panel itself mounts when the swipe settles, as before it showed these cards.
+ */
+export function HealthViewPlaceholder({ view }: { view: HealthView }) {
+  const { theme } = useTheme();
   return (
     <Stack
       gap="lg"
+      testID="first-paint-placeholder"
       accessibilityLabel={`Loading ${view} view`}
       accessibilityState={{ busy: true }}
     >

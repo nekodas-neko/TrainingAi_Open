@@ -17,7 +17,7 @@ import {
   SwitchRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
@@ -37,7 +37,7 @@ export function WalkScreen({
   onBack: () => void;
   openActivity: () => void;
 }) {
-  const { today } = useHealthData(),
+  const { today } = useHealthClock(),
     { theme } = useTheme();
   const week = useWorkoutResource(cardioWeekSpec(today));
   const stats = useWorkoutResource(walkSegmentStatsSpec);

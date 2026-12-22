@@ -98,6 +98,15 @@ export function rrContradictsBpm(rr: number[], bpm: number): boolean {
   return Math.abs(60_000 / meanRr - bpm) / bpm > RR_BPM_TOLERANCE
 }
 
+/**
+ * The longest distance an activity of this length can have before {@link activityImplausibleReason}
+ * rejects it. The rule below calls this, so a screen that tells a person the limit cannot disagree
+ * with it. Multiplied before divided: 11 min is then exactly 22 km, not 21.999999999999996.
+ */
+export function maxPlausibleDistanceKm(durationMin: number): number {
+  return (MAX_AVG_SPEED_KMH * durationMin) / 60
+}
+
 export interface ActivityPlausibilityInput {
   durationMin?: number | null
   distanceKm?: number | null
@@ -132,9 +141,8 @@ export function activityImplausibleReason(a: ActivityPlausibilityInput): string 
 
   if (mins == null) return null
 
-  if (a.distanceKm != null) {
-    const kmh = a.distanceKm / (mins / 60)
-    if (kmh > MAX_AVG_SPEED_KMH) return `distance implies ${Math.round(kmh)} km/h`
+  if (a.distanceKm != null && a.distanceKm > maxPlausibleDistanceKm(mins)) {
+    return `distance implies ${Math.round(a.distanceKm / (mins / 60))} km/h`
   }
   if (a.caloriesBurned != null && a.caloriesBurned / mins > MAX_KCAL_PER_MIN) {
     return `calories imply ${Math.round(a.caloriesBurned / mins)} kcal/min`

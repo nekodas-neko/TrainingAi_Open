@@ -21,9 +21,9 @@ describe.skipIf(!canRun)('a pending friend request reveals nothing to its sender
     repo = await (await import('@/lib/data')).getRepositoryAsync()
     await pool.query(`DELETE FROM friendships WHERE requester_id = ANY($1::uuid[]) OR addressee_id = ANY($1::uuid[])`, [[SENDER, TARGET]])
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone, name, display_name, avatar, friend_code)
-       VALUES ($1, 'rv195-sender@example.com', 'x', 'Australia/Brisbane', 'Sender Real', 'Sender', 'data:image/png;base64,AAAA', 'RV195SND'),
-              ($2, 'rv195-target@example.com', 'x', 'Australia/Brisbane', 'Target Real', 'Target', 'data:image/png;base64,BBBB', 'RV195TGT')
+      `INSERT INTO users (id, email, password_hash, timezone, name, display_name, avatar, friend_code, is_active)
+       VALUES ($1, 'rv195-sender@example.com', 'x', 'Australia/Brisbane', 'Sender Real', 'Sender', 'data:image/png;base64,AAAA', 'RV195SND', true),
+              ($2, 'rv195-target@example.com', 'x', 'Australia/Brisbane', 'Target Real', 'Target', 'data:image/png;base64,BBBB', 'RV195TGT', true)
        ON CONFLICT (id) DO NOTHING`, [SENDER, TARGET])
   })
 
@@ -36,7 +36,7 @@ describe.skipIf(!canRun)('a pending friend request reveals nothing to its sender
   it('masks the target for the sender, shows the sender to the target, and unmasks on accept', async () => {
     const sent = await repo.sendFriendRequest(SENDER, 'RV195-Target@Example.com')
     expect(sent.otherUser).toEqual({
-      id: TARGET, displayName: 'RV195-Target@Example.com', name: null, avatar: null, friendCode: null, equippedTitle: null,
+      id: sent.id, displayName: 'RV195-Target@Example.com', name: null, avatar: null, friendCode: null, equippedTitle: null,
     })
 
     const senderView = (await repo.listFriendships(SENDER)).find(f => f.id === sent.id)!

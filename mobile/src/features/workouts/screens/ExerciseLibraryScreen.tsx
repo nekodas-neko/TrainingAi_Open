@@ -1,5 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { FlatList } from 'react-native';
 import {
   AppText,
   Card,
@@ -19,6 +20,27 @@ import { ExerciseHistory } from '../components/ExerciseHistory';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { librarySpec, type LibraryExercise } from '../data/models';
 
+/** One row; it re-renders only when its exercise changes, since `onOpen` is the same function. */
+const ExerciseRow = memo(function ExerciseRow({
+  exercise,
+  onOpen,
+}: {
+  exercise: LibraryExercise;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <ListRow
+      title={exercise.name}
+      subtitle={`${exercise.muscles
+        .filter((item) => item.role === 'main')
+        .map((item) => item.muscle)
+        .join(', ')} · ${exercise.equipment.join(', ')}`}
+      onPress={() => onOpen(exercise.id)}
+    />
+  );
+});
+const keyOf = (exercise: LibraryExercise) => exercise.id;
+
 export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   const state = useWorkoutResource(librarySpec);
   const { theme } = useTheme();
@@ -26,6 +48,35 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   const [equipment, setEquipment] = useState('all');
   const [muscle, setMuscle] = useState('all');
   const [selected, setSelected] = useState<LibraryExercise | null>(null);
+  const library = state.data?.exercises;
+  const equipmentOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All' },
+      ...[...new Set(library?.flatMap((exercise) => exercise.equipment) ?? [])].map(
+        (value) => ({ value, label: value }),
+      ),
+    ],
+    [library],
+  );
+  const muscleOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All' },
+      ...[
+        ...new Set(
+          library?.flatMap((exercise) => exercise.muscles.map((item) => item.muscle)) ?? [],
+        ),
+      ]
+        .sort()
+        .map((value) => ({ value, label: value })),
+    ],
+    [library],
+  );
+  const byId = useMemo(() => new Map(library?.map((exercise) => [exercise.id, exercise])), [library]);
+  const open = useCallback((id: string) => setSelected(byId.get(id) ?? null), [byId]);
+  const renderRow = useCallback(
+    ({ item }: { item: LibraryExercise }) => <ExerciseRow exercise={item} onOpen={open} />,
+    [open],
+  );
   const exercises = (state.data?.exercises ?? []).filter(
     (exercise) =>
       !exercise.mergedInto &&
@@ -37,6 +88,7 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
     <WorkoutLayout
       title="Exercise library"
       onBack={onBack}
+      scroll={false}
       actions={
         <IconButton
           icon="refresh"
@@ -46,52 +98,45 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
         />
       }
     >
-      <ResourceStatus state={state} refresh={state.refresh} />
-      <TextField label="Search exercises" value={search} onChangeText={setSearch} />
-      <Stack direction="row">
-        <Picker
-          label="Equipment"
-          value={equipment}
-          options={[
-            { value: 'all', label: 'All' },
-            ...[
-              ...new Set(state.data?.exercises.flatMap((exercise) => exercise.equipment) ?? []),
-            ].map((value) => ({ value, label: value })),
-          ]}
-          onChange={setEquipment}
-        />
-        <Picker
-          label="Muscle"
-          value={muscle}
-          options={[
-            { value: 'all', label: 'All' },
-            ...[
-              ...new Set(
-                state.data?.exercises.flatMap((exercise) =>
-                  exercise.muscles.map((item) => item.muscle),
-                ) ?? [],
-              ),
-            ]
-              .sort()
-              .map((value) => ({ value, label: value })),
-          ]}
-          onChange={setMuscle}
-        />
-      </Stack>
-      <AppText variant="caption" tone="muted">
-        {plural(exercises.length, 'exercise', 'exercises')}
-      </AppText>
-      {exercises.map((exercise) => (
-        <ListRow
-          key={exercise.id}
-          title={exercise.name}
-          subtitle={`${exercise.muscles
-            .filter((item) => item.role === 'main')
-            .map((item) => item.muscle)
-            .join(', ')} · ${exercise.equipment.join(', ')}`}
-          onPress={() => setSelected(exercise)}
-        />
-      ))}
+      <FlatList
+        data={exercises}
+        keyExtractor={keyOf}
+        renderItem={renderRow}
+        initialNumToRender={16}
+        maxToRenderPerBatch={20}
+        windowSize={5}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: theme.spacing.lg,
+          paddingBottom: theme.spacing.md,
+          gap: theme.spacing.md,
+        }}
+        ListHeaderComponent={
+          <Stack gap="md">
+            <ResourceStatus state={state} refresh={state.refresh} />
+            <TextField label="Search exercises" value={search} onChangeText={setSearch} />
+            <Stack direction="row">
+              <Picker
+                label="Equipment"
+                value={equipment}
+                options={equipmentOptions}
+                onChange={setEquipment}
+              />
+              <Picker
+                label="Muscle"
+                value={muscle}
+                options={muscleOptions}
+                onChange={setMuscle}
+              />
+            </Stack>
+            <AppText variant="caption" tone="muted">
+              {plural(exercises.length, 'exercise', 'exercises')}
+            </AppText>
+          </Stack>
+        }
+      />
       <Sheet
         visible={selected !== null}
         title={selected?.name ?? 'Exercise'}

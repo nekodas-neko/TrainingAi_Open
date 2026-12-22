@@ -14,6 +14,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities } from '../data/ActivityProvider';
 import { baselinesSpec } from '../data/models';
+import { HRR_UNIT, VO2_UNIT, baselineResultRows } from '../data/figure-labels';
 import { randomUUID } from 'expo-crypto';
 export function BaselinesScreen({
   onBack,
@@ -94,7 +95,7 @@ export function BaselinesScreen({
               />
               {value != null && (
                 <AppText variant="caption" tone="brand">
-                  Last: {value} {protocol.vo2Equation ? 'VO₂max' : 'HRR bpm'} · {formatDateDisplay(last!.date, 'short')}
+                  Last: {value} {protocol.vo2Equation ? `VO₂max ${VO2_UNIT}` : `HRR ${HRR_UNIT}`} · {formatDateDisplay(last!.date, 'short')}
                 </AppText>
               )}
               {records.some((row) => row.testType === protocol.id) && (
@@ -104,23 +105,7 @@ export function BaselinesScreen({
                     .map((row) => (
                       <KeyValueGrid
                         key={row.id}
-                        rows={[
-                          { label: 'Date', value: row.date },
-                          {
-                            label: protocol.vo2Equation ? 'VO₂max' : 'HRR',
-                            value: String(
-                              (protocol.vo2Equation ? row.vo2maxEst : row.hrr1Bpm) ?? '—',
-                            ),
-                          },
-                          {
-                            label: 'Distance',
-                            value: row.distanceM == null ? '—' : `${row.distanceM} m`,
-                          },
-                          {
-                            label: 'Duration',
-                            value: row.durationSec == null ? '—' : `${row.durationSec} sec`,
-                          },
-                        ]}
+                        rows={baselineResultRows(row, !!protocol.vo2Equation)}
                       />
                     ))}
                 </Disclosure>

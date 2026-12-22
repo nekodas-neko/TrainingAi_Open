@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { ensureSchema } from '@/lib/data/postgres/client'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz, shiftDateStr, startOfWeekInTz } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 const WEEKS = 6
 
@@ -13,7 +14,7 @@ export interface MuscleTonnageTrendResponse {
   muscles: Record<string, number[]>
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -44,3 +45,5 @@ export async function GET() {
     muscles,
   } satisfies MuscleTonnageTrendResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

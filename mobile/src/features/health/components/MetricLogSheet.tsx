@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
-import { AppButton, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
-import { waterEntry } from '../data/water-entry';
+import { waterEntry, waterLogAction, waterTodayLine } from '../data/water-entry';
+import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 export type LogMetric = 'weightKg' | 'bodyFat' | 'steps' | 'waterMl';
 export const logLabels: Record<LogMetric, string> = {
   weightKg: 'Body Weight',
@@ -10,6 +12,11 @@ export const logLabels: Record<LogMetric, string> = {
   steps: 'Steps',
   waterMl: 'Water',
 };
+// Module-level so a sheet reopened during an earlier save cannot reuse its action key.
+let waterLogs = 0;
+// #4431: module level like `waterLogs`, because two taps in one frame both see `busy` as false.
+let saving = false;
+
 export function MetricLogSheet({
   field,
   initial,
@@ -21,6 +28,7 @@ export function MetricLogSheet({
 }) {
   const health = useHealthData();
   const [value, setValue] = useState(initial === null ? '' : String(initial));
+  const undo = useUndo();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const water = field === 'waterMl' ? waterEntry(value) : null;
@@ -33,23 +41,48 @@ export function MetricLogSheet({
           ? 'ml'
           : 'steps';
   async function save(preset?: number) {
-    if (busy) {
+    if (busy || saving) {
       return;
     }
+    saving = true;
     setError(null);
     setBusy(true);
     try {
       const entered = preset === undefined ? value : String(preset);
-      if (!entered.trim() || !Number.isFinite(Number(entered))) {
-        throw new Error('Enter a valid number.');
-      }
+      const amount = metricAmount(entered);
       if (!health.store) {
         throw new Error('Sign in to save health records.');
       }
       if (field === 'waterMl') {
-        await health.store.addWater(Number(entered), health.today);
+        // #4361: a logged amount offers the app's usual Undo, which queues the opposite amount.
+        // The whole number the sheet showed as valid, so the log and its undo use the same one.
+        const ml = waterEntry(entered).ml;
+        if (ml === null) {
+          throw new Error('Enter an amount between 1 and 5,000 ml.');
+        }
+        const action = waterLogAction(health.store, ml, health.today, ++waterLogs);
+        let applied = false;
+        let applyError: unknown = null;
+        const done = await undo.perform({
+          ...action,
+          apply: async () => {
+            try {
+              await action.apply();
+            } catch (failure) {
+              applyError = failure;
+              throw failure;
+            }
+            applied = true;
+          },
+        });
+        // False after a successful apply means the store was cancelled (signed out): nothing to report.
+        if (!done && !applied) {
+          if (applyError) throw applyError;
+          setError('Could not save on this phone. Try again.');
+          return;
+        }
       } else {
-        await health.store.logMetric(field, Number(entered), health.today);
+        await health.store.logMetric(field, amount, health.today);
       }
       onClose();
     } catch (error) {
@@ -66,13 +99,14 @@ export function MetricLogSheet({
             : 'Could not save on this phone. Try again.',
       );
     } finally {
+      saving = false;
       setBusy(false);
     }
   }
   return (
     <Sheet visible title={`Log ${logLabels[field]}`} onClose={onClose}>
       {field === 'waterMl' && (
-        <Notice title="Add water" message="This amount is added to today’s total." />
+        <AppText tone="muted">{waterTodayLine(health.body?.today?.waterMl)}</AppText>
       )}
       {field === 'waterMl' && (
         <Grid columns={3}>

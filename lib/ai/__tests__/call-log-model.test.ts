@@ -19,7 +19,7 @@ describe('ai_call_log records the model actually used (Q-296)', () => {
   it('prefers what the provider says it served', async () => {
     const { withAiLogging } = await import('../instrument')
     await withAiLogging(
-      { section: 'coach', model: 'gemini-3.6-flash' },
+      { userId: 'u1', section: 'coach', model: 'gemini-3.6-flash' },
       async () => ({ usage: {}, response: { modelId: 'gemini-3.6-flash-002' } }),
     )
     await flush()
@@ -30,7 +30,7 @@ describe('ai_call_log records the model actually used (Q-296)', () => {
 
   it('falls back to the model the call asked for when the response names none', async () => {
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach', model: 'gemini-3.6-flash' }, async () => ({ usage: {} }))
+    await withAiLogging({ userId: 'u1', section: 'coach', model: 'gemini-3.6-flash' }, async () => ({ usage: {} }))
     await flush()
     expect(logged[0].model).toBe('gemini-3.6-flash')
   })
@@ -40,7 +40,7 @@ describe('ai_call_log records the model actually used (Q-296)', () => {
   it('attributes a FAILED call to the model that failed, not the default', async () => {
     const { withAiLogging } = await import('../instrument')
     await expect(withAiLogging(
-      { section: 'coach', model: 'gemini-3.6-flash' },
+      { userId: 'u1', section: 'coach', model: 'gemini-3.6-flash' },
       async () => { throw new Error('boom') },
       () => false,
     )).rejects.toThrow('boom')
@@ -50,7 +50,7 @@ describe('ai_call_log records the model actually used (Q-296)', () => {
 
   it('still records the default for a route that names no model', async () => {
     const { withAiLogging, AI_MODEL_ID } = await import('../instrument')
-    await withAiLogging({ section: 'prescription' }, async () => ({ usage: {} }))
+    await withAiLogging({ userId: 'u1', section: 'prescription' }, async () => ({ usage: {} }))
     await flush()
     expect(logged[0].model).toBe(AI_MODEL_ID)
   })

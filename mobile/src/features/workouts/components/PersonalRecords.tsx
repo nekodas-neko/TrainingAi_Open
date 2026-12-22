@@ -12,9 +12,12 @@ import { personalRecordShareText } from '../logging/summary';
 export function PersonalRecords({
   names,
   shareWorkout,
+  shareTexts,
 }: {
   names: readonly string[];
   shareWorkout: () => void;
+  /** Each record's share text by name; a name without one shares the plain line. */
+  shareTexts?: Readonly<Record<string, string>>;
 }) {
   const { theme } = useTheme();
   if (!names.length) return null;
@@ -54,7 +57,7 @@ export function PersonalRecords({
           key={name}
           accessibilityRole="button"
           accessibilityLabel={`Share personal record on ${name}`}
-          onPress={() => void Share.share({ message: personalRecordShareText(name) })}
+          onPress={() => void Share.share({ message: shareTexts?.[name] ?? personalRecordShareText(name) })}
           style={{ minHeight: theme.sizes.touchTarget, justifyContent: 'center' }}
         >
           <Stack direction="row" align="center" justify="space-between">

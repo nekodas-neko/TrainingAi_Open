@@ -7,11 +7,19 @@ import * as s from '@/lib/data/postgres/schema'
 import { computeAchievements } from '@/lib/achievements'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { shownTrophyIds } from '@trainingai/shared/achievement-display'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { achievementsForFriend } from '@trainingai/shared/sharing/achievement-side'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
+import type { PublicProfile } from '@trainingai/shared/types/friends'
+import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
+// Pulls in the compile-time check that "Who sees what" lists every field this route and the leaderboard return (#4840). The phone
+// cannot import it (web-only types), so a server route is where it is read; the import runs nothing but constants.
+import '@trainingai/shared/sharing/what-others-see-fields'
 
-export async function GET(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
+async function getHandler(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friend-profile`, 60, 60_000)) return tooManyRequests()
 
   const { userId } = await params
   const badId = invalidUuidResponse(userId)
@@ -48,7 +56,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ userId:
   const unlockedAchievementIds = unlocked.map(a => a.id)
   const trophyCase = shownTrophyIds(unlocked, user.trophyPins)
 
-  return NextResponse.json({
+  // `satisfies` makes a field added here that the profile type (and so "Who sees what") does not list a type error.
+  const profile = {
     id: user.id,
     displayName: user.displayName,
     name: user.name,
@@ -66,6 +75,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ userId:
     totalDistanceKm,
     trophyCase,
     unlockedAchievementIds,
-    achievements: achievementsResult.achievements,
-  }, { headers: { 'Cache-Control': 'private, no-store' } })
+    // #4843: your own profile keeps every figure; a friend gets no health figure beyond the badge.
+    achievements: userId === session.user.id ? achievementsResult.achievements : achievementsForFriend(achievementsResult.achievements),
+    ...(achievementsResult.degraded ? { degraded: achievementsResult.degraded } : {}),
+  } satisfies PublicProfile
+  return NextResponse.json(profile, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

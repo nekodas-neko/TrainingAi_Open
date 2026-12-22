@@ -1,3 +1,5 @@
+import { SAVED_MEAL_DELETED_WARNING } from '@trainingai/shared/errors';
+import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
 import {
   MAX_MUTATION_ATTEMPTS,
   resolveFailedOutboxIds,
@@ -12,13 +14,42 @@ import {
  * that reaches MAX_MUTATION_ATTEMPTS, when the caller sets the op aside.
  */
 export type PushVerdict =
-  | { kind: 'accepted' }
+  /** `superseded`: the server kept a newer copy of this record (its `superseded` warning named this change). */
+  | { kind: 'accepted'; superseded?: true; deletedMeal?: true }
   | { kind: 'hold'; error: string }
   | { kind: 'refused'; error: string; attempts: number; final: boolean };
 
+/** Whether the answer's `warnings` name this change as skipped for a newer server copy. Other warnings are ignored. */
+export function wasSuperseded(id: string, answer: { warnings?: unknown }): boolean {
+  return (
+    Array.isArray(answer.warnings) &&
+    answer.warnings.some(
+      (entry) =>
+        !!entry &&
+        typeof entry === 'object' &&
+        (entry as { id?: unknown }).id === id &&
+        (entry as { warning?: unknown }).warning === SUPERSEDED_WARNING,
+    )
+  );
+}
+
+/** Whether the answer's `warnings` say the server skipped this saved-meal write because that meal is deleted (#4312). */
+export function wasSkippedForDeletedMeal(id: string, answer: { warnings?: unknown }): boolean {
+  return (
+    Array.isArray(answer.warnings) &&
+    answer.warnings.some(
+      (entry) =>
+        !!entry &&
+        typeof entry === 'object' &&
+        (entry as { id?: unknown }).id === id &&
+        (entry as { warning?: unknown }).warning === SAVED_MEAL_DELETED_WARNING,
+    )
+  );
+}
+
 export function readPushAnswer(
   op: { id: string; domain: string; date: string; attempts?: number },
-  answer: { processed?: unknown; errors?: unknown },
+  answer: { processed?: unknown; errors?: unknown; warnings?: unknown },
 ): PushVerdict {
   const errors = (Array.isArray(answer.errors) ? answer.errors : []).filter(
     (entry): entry is PushErrorRecord =>
@@ -40,5 +71,48 @@ export function readPushAnswer(
   if (answer.processed !== 1 || (Array.isArray(answer.errors) && answer.errors.length)) {
     return { kind: 'hold', error: 'Upload not confirmed.' };
   }
-  return { kind: 'accepted' };
+  if (wasSkippedForDeletedMeal(op.id, answer)) {
+    return { kind: 'accepted', deletedMeal: true };
+  }
+  return wasSuperseded(op.id, answer) ? { kind: 'accepted', superseded: true } : { kind: 'accepted' };
+}
+
+/**
+ * The same rules for a push that carried several mutations: one verdict per mutation, read from
+ * the server's per-id answers. A mutation the answer names as failed is `hold` (a write the server
+ * could not make: counts against nothing) or `refused`. One it does not name is `accepted` only
+ * when the answer accounts for the whole batch (`processed` plus the named failures equals what
+ * was sent); otherwise nothing says which of them settled, so each is `hold` and is sent again,
+ * which the server takes as it took the first (an upsert by id, or a delete of a tombstone).
+ */
+export function readBatchAnswer(
+  ops: { id: string; domain: string; date: string }[],
+  answer: { processed?: unknown; errors?: unknown },
+): Map<string, PushVerdict> {
+  const errors = (Array.isArray(answer.errors) ? answer.errors : []).filter(
+    (entry): entry is PushErrorRecord =>
+      !!entry && typeof entry === 'object' && typeof (entry as PushErrorRecord).domain === 'string',
+  );
+  const failures = resolveFailedOutboxIds(ops, errors);
+  const named = ops.filter((op) => failures.has(op.id)).length;
+  const accounted =
+    typeof answer.processed === 'number' &&
+    Array.isArray(answer.errors) &&
+    answer.errors.length === errors.length &&
+    answer.processed + named === ops.length;
+  const verdicts = new Map<string, PushVerdict>();
+  for (const op of ops) {
+    const failure = failures.get(op.id);
+    if (failure?.retryable) {
+      verdicts.set(op.id, { kind: 'hold', error: failure.error });
+    } else if (failure) {
+      verdicts.set(op.id, { kind: 'refused', error: failure.error, attempts: 1, final: false });
+    } else {
+      verdicts.set(
+        op.id,
+        accounted ? { kind: 'accepted' } : { kind: 'hold', error: 'Upload not confirmed.' },
+      );
+    }
+  }
+  return verdicts;
 }

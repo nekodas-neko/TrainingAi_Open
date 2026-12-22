@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isCalendarDate } from '../date-utils'
+import { isBlankInjuryArea } from '../injury-area'
 
 // Q-484: `POST /api/injuries` had no schema at all while `PATCH /api/injuries/[id]` beside it had a
 // complete one — same table, same fields. A 10 MB `notes` was accepted and stored; `muscleName` was
@@ -11,7 +12,8 @@ import { isCalendarDate } from '../date-utils'
 // *the reference* for Zod-whitelisting a body, and it is a good one. The rule was written about edit
 // paths after an edit-path bug, and the create path beside it was never revisited.
 const FIELDS = {
-  muscleName:   z.string().min(1).max(100),
+  // #4425: not empty after trimming; #4453: nor made only of zero-width or other invisible characters. `min(1)` alone let "   " through, and the route then stored "".
+  muscleName:   z.string().min(1).max(100).refine(v => !isBlankInjuryArea(v), 'An area is required'),
   notes:        z.string().max(1000).nullable(),
   severity:     z.enum(['mild', 'moderate', 'severe']),
   // Both separators, deliberately. The client's `localDateString()` emits **YYYY/MM/DD with

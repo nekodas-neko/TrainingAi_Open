@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { decideDailyRest, restSignals, type DailyRestInput } from '../daily-rest-decision'
 import { deloadReasons, deloadCauseLine } from '../deload-reasons'
 import { computeAiDynamicNextSession, type AiDynamicInput } from '../ai-dynamic'
@@ -189,17 +190,9 @@ describe('the three-training-day rule works as before', () => {
   })
 })
 
-describe('the daily check uses the cuts the AI prompt prints', () => {
-  const prompt = buildSystemPrompt('strength')
-  it('the prompt states each cut from the shared constant', () => {
-    expect(prompt).toContain(`sleep_score_trend < ${REST_DAY_SLEEP_TREND_BELOW} AND hrv_trend < ${REST_DAY_HRV_TREND_BELOW}`)
-    expect(prompt).toContain(`external_readiness < ${PROMPT_REST_DAY_READINESS_BELOW}`)
-    expect(prompt).toContain(`spo2_trend < ${REST_DAY_SPO2_TREND_BELOW}`)
-  })
-  it('the rendered prompt still carries the literal wording (#3718 byte-identical rule)', () => {
-    expect(prompt).toContain('sleep_score_trend < 0.75 AND hrv_trend < 0.75')
-    expect(prompt).toContain('spo2_trend < 0.97')
-    expect(prompt).toContain('external_readiness < 45')
+describe('the daily check fires on the shared cuts (the AI prompt no longer prints them, #3718)', () => {
+  it('the AI prompt no longer asks for a rest day', () => {
+    expect(buildSystemPrompt('strength')).not.toContain('rest_day_recommended')
   })
   it('and the check fires just under each of those same numbers', () => {
     // One displayed step (0.01) under the cut: the ratios are compared as the prompt prints them.
@@ -211,7 +204,6 @@ describe('the daily check uses the cuts the AI prompt prints', () => {
 })
 
 describe('computeAiDynamicNextSession carries the signals to Home', () => {
-  const NOW = Date.parse(`${TODAY}T12:00:00+10:00`)
   const session: ProgramSession = {
     id: 'a', programId: 'p', name: 'A', position: 0, timeBudgetMinutes: 60,
     exercises: [{ id: 'e', sessionId: 'a', exerciseName: 'lift', muscleGroups: ['quads'], position: 0, exerciseRole: 'primary' }],
@@ -222,8 +214,7 @@ describe('computeAiDynamicNextSession carries the signals to Home', () => {
     reminderEnabled: false, reminderTime: null, sleepTrend: null, energyLevel: null, hrvTrend: null,
     illnessFlag: null, stressHighMinutes: null,
   }
-  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
-  afterAll(() => { vi.useRealTimers() })
+  holdClockAtMiddayOf(TODAY, 'Australia/Brisbane')
 
   it('no trends passed: unchanged, and no restSignals field', () => {
     const r = computeAiDynamicNextSession(base)

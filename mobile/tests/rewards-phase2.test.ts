@@ -194,16 +194,20 @@ test('every title has an icon and a name in Preview, from the one shared catalog
 test('equipping a title writes through the existing route and shows at once', async (t) => {
   const { open, state } = await setup(t);
   const resources = open('one');
-  await resources.load(profileSpec);
-  await resources.load({
+  const boardSpec = {
     path: '/api/friends/leaderboard',
     schema: z.object({ rows: z.array(z.unknown()) }),
-  });
+  };
+  await resources.load(profileSpec);
+  await resources.load(boardSpec);
   assert.equal(
     (resources.state(profileSpec).data?.user as { equippedTitle?: string | null })
       .equippedTitle,
     null,
   );
+  // Both are on screen (#4427): only a view a reader is watching is re-read at once.
+  resources.watch(profileSpec);
+  resources.watch(boardSpec);
   const count = (path: string) => state.reads.filter((read) => read === path).length;
   const [profileBefore, boardBefore] = [
     count('/api/user/profile'),

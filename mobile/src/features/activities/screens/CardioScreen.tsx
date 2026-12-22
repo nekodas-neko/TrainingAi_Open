@@ -29,7 +29,7 @@ import {
   TouchSurface,
 } from '../../../shared/ui';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import {
@@ -46,7 +46,7 @@ import {
   type StartStep,
   type TreadmillKind,
 } from '../data/cardio-start';
-import { ANY_ACTIVITY_COUNTS, floorLine, showWeekList } from '../data/cardio-week-view';
+import { floorLine, showWeekList } from '../data/cardio-week-view';
 import { InProgressSheet } from '../components/InProgressSheet';
 import {
   BaselinesRow,
@@ -64,7 +64,7 @@ import { cardioPlanMode, showStepsQuotaCard } from '../data/cardio-plan-view';
 export function CardioScreen({
   onBack,
   openActivity,
-  openSettings,
+  openAccount,
   openRunning,
   openPlanChoice,
   openWalk,
@@ -72,13 +72,13 @@ export function CardioScreen({
 }: {
   onBack: () => void;
   openActivity: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   openRunning: () => void;
   openPlanChoice: () => void;
   openWalk: () => void;
   openBaselines: () => void;
 }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const week = useWorkoutResource(cardioWeekSpec(today)),
     running = useWorkoutResource(runningPlanSpec(today));
@@ -269,8 +269,8 @@ export function CardioScreen({
         <StateCard
           title="Connect your account"
           message="Sign in to load your cardio week and log activities."
-          action="Account & settings"
-          onAction={openSettings}
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : (
         <>
@@ -354,9 +354,6 @@ export function CardioScreen({
                     </Stack>
                     <AppText variant="caption" tone="muted">
                       {criterionLine(target ?? null)}
-                    </AppText>
-                    <AppText variant="caption" tone="muted">
-                      {ANY_ACTIVITY_COUNTS}
                     </AppText>
                     {floorLine(plan.heartHealth?.floorBpm) && (
                       <AppText variant="micro" tone="muted">

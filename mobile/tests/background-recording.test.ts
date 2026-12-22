@@ -212,6 +212,20 @@ test('fixes delivered while the app is backgrounded reach the checkpoint, and su
   f.done();
 });
 
+test('a fix carries its reported accuracy, and omits it when the platform gave none', async () => {
+  const seen: unknown[] = [];
+  setBackgroundFixSink((point) => seen.push(point));
+  deliverBackgroundLocations([
+    { coords: { latitude: 1, longitude: 1, altitude: null, accuracy: 7.5 }, timestamp: 1 },
+    { coords: { latitude: 1, longitude: 1, altitude: null, accuracy: null }, timestamp: 2 },
+  ]);
+  setBackgroundFixSink(null);
+  assert.deepEqual(seen, [
+    { lat: 1, lng: 1, acc: 7.5, t: 1 },
+    { lat: 1, lng: 1, t: 2 },
+  ]);
+});
+
 test('fixes arriving with no activity open are dropped, and the task has a name', () => {
   setBackgroundFixSink(null);
   assert.equal(
@@ -323,6 +337,44 @@ test('the service feed keeps driving the watch state while the service is on', a
     assert.equal(watchCalls, 1, 'the clock tick still publishes');
     service.options!.fix({ lat: origin.lat, lng: origin.lng, t: f.now() });
     assert.equal(watchCalls, 2, 'a fix still feeds the watch');
+    stop();
+    f.done();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('weak fixes through the service count as signal but not as usable, until a good fix arrives', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: midday });
+  try {
+    const f = fixture(),
+      store = await begun(f),
+      service = new FakeService('on');
+    let watch: RouteWatchState = { problem: null, lastFixMs: null, now: Date.now() };
+    const stop = runServiceRecording(
+      service,
+      store,
+      backgroundNotification(store.getSnapshot().session!),
+      () => {},
+      (next) => (watch = next),
+      f.now,
+    );
+    await settle();
+    // Four 40 m fixes: past the 25 m gate, so nothing is kept and nothing is usable.
+    for (let i = 0; i < 4; i++) {
+      f.advance(3000);
+      mock.timers.tick(3000);
+      service.options!.fix({ lat: metresNorth(i * 10), lng: origin.lng, t: f.now(), acc: 40 });
+    }
+    assert.equal(store.getSnapshot().route.length, 0);
+    assert.equal(watch.lastFixMs, f.now(), 'the weak fixes still show the signal is there');
+    assert.ok(!watch.lastUsableMs, 'none of them is usable');
+    // Then a good fix: it is kept and becomes the last usable signal.
+    f.advance(3000);
+    mock.timers.tick(3000);
+    service.options!.fix({ lat: metresNorth(40), lng: origin.lng, t: f.now(), acc: 6 });
+    assert.equal(store.getSnapshot().route.length, 1);
+    assert.equal(watch.lastUsableMs, f.now());
     stop();
     f.done();
   } finally {

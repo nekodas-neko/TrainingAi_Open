@@ -2,6 +2,7 @@ import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useState } from 'react';
 import { AppText, Badge, Card, LineChart, ListRow, Sheet, Stack } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
+import { bodyMetricText } from '../data/body-view';
 import { displayFat, metricValue, type BodyRow } from '../data/models';
 export const metricDefinitions = {
   weightKg: { label: 'Body Weight', unit: 'kg', decimals: 1 },
@@ -25,6 +26,8 @@ export function MetricHistorySheet({
   const [selected, setSelected] = useState<BodyRow | null>(null);
   const rows = health.body?.recent ?? [];
   const value = (row: BodyRow) => (field === 'bodyFat' ? displayFat(row) : row[field]);
+  const text = (shown: number | null | undefined) =>
+    bodyMetricText(field, shown, definition.unit, definition.decimals);
   return (
     <Sheet visible title={definition.label} onClose={onClose}>
       {health.bodyError && <AppText tone="muted">{health.bodyError}</AppText>}
@@ -46,7 +49,7 @@ export function MetricHistorySheet({
           <ListRow
             key={row.date}
             title={formatDateDisplay(row.date, 'short')}
-            subtitle={metricValue(value(row), definition.unit, definition.decimals)}
+            subtitle={text(value(row))}
             onPress={() => setSelected(row)}
           />
         ))}
@@ -59,7 +62,7 @@ export function MetricHistorySheet({
             )}
           </Stack>
           <AppText variant="title">
-            {metricValue(value(selected), definition.unit, definition.decimals)}
+            {text(value(selected))}
           </AppText>
           {field === 'bodyFat' && selected.bodyFatIsCorrected && (
             <AppText variant="caption" tone="muted">

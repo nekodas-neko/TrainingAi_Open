@@ -36,6 +36,7 @@ type Row = Record<string, unknown>
 const getActiveProgram = vi.fn(async (_u: string) => program() as Row | null)
 const listProgressionStyles = vi.fn(async (_u: string) => [] as Row[])
 const listExerciseLibrary = vi.fn(async () => [] as Row[])
+const listExerciseEquipment = vi.fn(async () => [] as Row[])
 const listProgramPhases = vi.fn(async (_u: string, _p: string) => [] as Row[])
 const countAllSessionsSinceStart = vi.fn(async (_u: string, _p: string) => new Map<string, number>())
 // The route reads phases and counts in one call (#4050); this answers from the two mocks above.
@@ -52,6 +53,7 @@ const getMoodLog = vi.fn(async (_u: string, _d: string) => null as Row | null)
 const getDayCheckin = vi.fn(async (_u: string, _d: string, _p: string) => null as Row | null)
 const listInjuries = vi.fn(async (_u: string) => [] as Row[])
 const getRecentSessionsOfType = vi.fn(async (_u: string, _s: string, _n: number) => [] as Row[])
+const getLastCompletedWorkoutBySession = vi.fn(async (_u: string, _ids: string[]) => new Map<string, Date>())
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, Row[]>)
 const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => [] as Row[])
 const updatePrescriptionExercisesCache = vi.fn(async (_u: string, _s: string, _p: Row) => undefined)
@@ -75,10 +77,10 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 vi.mock('@/lib/data', () => {
   // Built inside the returned function: `vi.mock` is hoisted above the consts above.
   const repo = async () => ({
-    getActiveProgram, listProgressionStyles, listExerciseLibrary, listProgramPhases,
+    getActiveProgram, listProgressionStyles, listExerciseLibrary, listExerciseEquipment, listProgramPhases,
     countAllSessionsSinceStart, getProgramPhaseState, getLastExerciseLogsBatch, getLastRealOneRmBatch,
     getDayExerciseNames, listPersonalRecords, getExerciseEstimates, getSessionPeriodization,
-    reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType,
+    reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType, getLastCompletedWorkoutBySession,
     getExerciseMuscleAssignments, getOuraDailyDerived, updatePrescriptionExercisesCache,
     listSessionPeriodizationForProgram, listProgramCompletions, listExercisePreferences,
   })
@@ -162,6 +164,7 @@ beforeEach(() => {
   listProgramCompletions.mockResolvedValue([])
   listProgressionStyles.mockResolvedValue([])
   listExerciseLibrary.mockResolvedValue([])
+  listExerciseEquipment.mockResolvedValue([])
   listProgramPhases.mockResolvedValue([])
   countAllSessionsSinceStart.mockResolvedValue(new Map())
   getLastExerciseLogsBatch.mockResolvedValue(new Map())
@@ -174,6 +177,7 @@ beforeEach(() => {
   getDayCheckin.mockResolvedValue(null)
   listInjuries.mockResolvedValue([])
   getRecentSessionsOfType.mockResolvedValue([])
+  getLastCompletedWorkoutBySession.mockResolvedValue(new Map())
   getExerciseMuscleAssignments.mockResolvedValue({})
   getOuraDailyDerived.mockResolvedValue([])
   listExercisePreferences.mockResolvedValue(new Map())
@@ -263,6 +267,18 @@ describe('GET /api/workout-data?tab=meta — program structure', () => {
 
   it('answers the same for an empty tab param', async () => {
     expect((await (await get('')).json()).program.id).toBe('p-1')
+  })
+
+  // #4339: the program-structure read needs a library entry's equipment alone, so it never reads the
+  // whole library (instruction text included); the other tabs put the whole entry in their response.
+  it('reads the library for equipment only, and the other tabs read it whole', async () => {
+    await get('?tab=meta')
+    expect(listExerciseEquipment).toHaveBeenCalledTimes(1)
+    expect(listExerciseLibrary).not.toHaveBeenCalled()
+    listExerciseEquipment.mockClear()
+    await get('?tab=all')
+    expect(listExerciseLibrary).toHaveBeenCalledTimes(1)
+    expect(listExerciseEquipment).not.toHaveBeenCalled()
   })
 
   // The leader is the session furthest through the program, not the first one listed.

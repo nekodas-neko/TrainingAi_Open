@@ -1,3 +1,5 @@
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { HR_ZONE_META } from '@trainingai/shared/health/hr-zones';
 import type { z } from 'zod';
 import {
   heartHealthDayOutcome,
@@ -47,4 +49,27 @@ export function weekDayOutcome(day: HeartHealthDay, today: string): HeartHealthD
       day.status,
     )
   );
+}
+
+/** The key under the weekly zone chart: each zone's name in its colour, and what the bars measure (#4346). */
+export function zoneLegend(colors: readonly string[]) {
+  return [
+    ...HR_ZONE_META.map((zone, index) => ({ label: zone.name, color: colors[index] ?? zone.color })),
+    { label: 'Minutes', shape: 'text' as const },
+  ];
+}
+
+/** Week bars labelled in the app's date format ("23 Nov"), not the raw "11-23" slice. */
+export function weeklyZoneBars(
+  stacks: readonly { weekStart: string; seconds: readonly number[] }[],
+  colors: readonly string[],
+) {
+  return stacks.map((week) => ({
+    label: formatDateDisplay(week.weekStart, 'short'),
+    segments: week.seconds.map((sec, index) => ({
+      label: HR_ZONE_META[index].name,
+      value: sec / 60,
+      color: colors[index] ?? HR_ZONE_META[index].color,
+    })),
+  }));
 }

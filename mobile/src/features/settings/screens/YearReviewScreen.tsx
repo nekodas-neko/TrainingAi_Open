@@ -3,6 +3,8 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
 import { lastTwelveMonthLabels } from '../data/year-months';
 import { yearTiles } from '../data/year-tiles';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
+import { estimatedOneRmLine, oneRmTextIn } from '../../workouts/logging/preferences';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   AppText,
@@ -15,8 +17,10 @@ import {
   StatusIndicator,
   TabPanel,
   Skeleton,
+  StateCard,
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { yearReviewView } from '../data/year-review-state';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 const schema = z.object({
   sessionCount: z.number(),
@@ -43,11 +47,19 @@ const schema = z.object({
     })
     .nullable(),
 });
-export function YearReviewScreen({ onBack }: { onBack: () => void }) {
+export function YearReviewScreen({
+  onBack,
+  openAccount,
+}: {
+  onBack: () => void;
+  openAccount: () => void;
+}) {
+  const unitOfLift = useWeightUnitsByName();
   const state = useWorkoutResource({ path: '/api/year-review', ttl: 1800000, schema }),
     { theme } = useTheme(),
     { timezone } = useWorkoutContext();
   const data = state.data;
+  const view = yearReviewView({ hasData: !!data, connected: state.connected, error: state.error });
   const months = lastTwelveMonthLabels(todayInTz(timezone));
   return (
     <PageLayout
@@ -58,14 +70,30 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
         <StatusIndicator
           label="Your Year"
           busy={state.loading}
-          error={state.error}
+          error={data ? state.error : null}
           onRetry={state.refresh}
         />
       }
     >
-      <TabPanel>
+      <TabPanel refreshing={state.refreshing} onRefresh={state.refresh}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
-          {!data ? (
+          {view === 'signed-out' ? (
+            <StateCard
+              title="Connect your account"
+              message="Sign in to see your year."
+              action="Sign in"
+              onAction={openAccount}
+            />
+          ) : view === 'failed' ? (
+            <StateCard
+              error
+              title="Couldn’t load your year"
+              message="Check your connection and try again."
+              action="Retry"
+              loading={state.loading || state.refreshing}
+              onAction={state.refresh}
+            />
+          ) : !data ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
@@ -82,6 +110,8 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                   label="Sessions by month"
                   unit="sessions"
                   height={theme.sizes.weekVolumeChart}
+                  yAxis
+                  tickCount={4}
                   bars={data.monthlySessionCounts.map((value, index) => ({
                     label: months[index],
                     value,
@@ -94,10 +124,9 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                   <AppText variant="heading">Biggest personal record</AppText>
                   <AppText>{data.biggestPr.exerciseName}</AppText>
                   <AppText variant="hero">
-                    {data.biggestPr.estimated1rm.toFixed(1)}{' '}
                     {data.biggestPr.exerciseType === 'bodyweight'
-                      ? 'BW-relative index'
-                      : 'kg estimated 1RM'}
+                      ? `${data.biggestPr.estimated1rm.toFixed(1)} BW-relative index`
+                      : (estimatedOneRmLine(data.biggestPr.estimated1rm, data.biggestPr.exerciseType, unitOfLift(data.biggestPr.exerciseName)) ?? '—')}
                   </AppText>
                 </Card>
               )}
@@ -110,10 +139,9 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                         {row.exerciseName} · {formatCount(row.setCount)} {row.setCount === 1 ? 'set' : 'sets'}
                       </AppText>
                       <AppText variant="caption" tone="muted">
-                        {row.first1rm?.toFixed(1) ?? '—'} → {row.last1rm?.toFixed(1) ?? '—'}{' '}
                         {row.exerciseType === 'bodyweight'
-                          ? 'BW-relative index'
-                          : 'kg estimated 1RM'}
+                          ? `${row.first1rm?.toFixed(1) ?? '—'} → ${row.last1rm?.toFixed(1) ?? '—'} BW-relative index`
+                          : `${oneRmTextIn(row.first1rm, row.exerciseType, unitOfLift(row.exerciseName)) ?? '—'} → ${estimatedOneRmLine(row.last1rm, row.exerciseType, unitOfLift(row.exerciseName)) ?? '—'}`}
                       </AppText>
                     </Stack>
                   ))

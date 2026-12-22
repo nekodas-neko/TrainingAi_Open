@@ -146,6 +146,7 @@ test('#3880: a workout finished offline shows on its day, once, and nowhere else
   assert.deepEqual(merged, [server]);
   // The calendar marks the day from the phone.
   const marks = calendarMarks({
+    timezone: TZ,
     month: workout.date.slice(0, 7),
     trainedDays: {},
     activityDays: {},
@@ -228,6 +229,7 @@ test('#3880: Retry upload re-sends a workout whose writes were set aside', async
   const id = await f.toSummary();
   await f.controller.finish(id);
   for (let i = 0; i < 20 && !f.workout().pending.every(deadLettered); i++) {
+    f.clock(2 * 3_600_000); // past each back-off
     await f.controller.sync();
   }
   assert.ok(f.workout().pending.every(deadLettered), 'every write set aside');

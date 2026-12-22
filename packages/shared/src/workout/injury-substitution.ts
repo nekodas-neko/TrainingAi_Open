@@ -1,3 +1,5 @@
+import { injuryAreaKey } from '../injury-area';
+
 export interface LibraryEntry {
   name: string;
   muscles: { muscle: string; role: string }[];
@@ -19,7 +21,7 @@ export function excludeInjuredExercises<T extends LibraryEntry>(
   library: T[],
   injuredMuscles: string[],
 ): T[] {
-  const injured = new Set(injuredMuscles.map(m => m.toLowerCase()));
+  const injured = new Set(injuredMuscles.map(injuryAreaKey));
   if (injured.size === 0) return library;
   return library.filter(ex => !ex.muscles.some(m => injured.has(m.muscle.toLowerCase())));
 }
@@ -32,7 +34,7 @@ export function injurySafeAlternatives<T extends LibraryEntry>(
   library: T[],
   limit = 8,
 ): T[] {
-  const injured = new Set(injuredMuscles.map(m => m.toLowerCase()));
+  const injured = new Set(injuredMuscles.map(injuryAreaKey));
   const safeMains = new Set(
     original.mainMuscles.map(m => m.toLowerCase()).filter(m => !injured.has(m)),
   );

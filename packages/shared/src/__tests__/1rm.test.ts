@@ -611,7 +611,7 @@ describe('describePersonalRecord (Q-19)', () => {
   })
 
   it('keeps the existing phrasing for weighted lifts', () => {
-    expect(describePersonalRecord('Barbell Bench Press', 96.4, 'weighted')).toBe('Barbell Bench Press 96kg est. 1RM')
+    expect(describePersonalRecord('Barbell Bench Press', 96.4, 'weighted')).toBe('Barbell Bench Press 96 kg est. 1RM')
   })
 
   it('treats an unknown type as weighted', () => {

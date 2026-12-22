@@ -44,3 +44,29 @@ test('Preview keeps exactly the kinds the shared decision defines', async () => 
   const { recommendationRestSignals } = await import('../src/features/workouts/catalog.ts');
   assert.deepEqual(recommendationRestSignals([...REST_SIGNAL_KINDS, 'somethingNewer']), [...REST_SIGNAL_KINDS]);
 });
+
+// #3718 step 2: the model no longer answers rest, so "rest today" on Home and in Preview reads the
+// daily check's `deloadOrRestRecommended` and nothing from the stored plan's action.
+test("Home's card and Preview's start card follow the daily check, not the stored plan's action", async () => {
+  const { homeRecommendationModel } = await import('../src/features/home/data/recommendation-model.ts');
+  const { planStartModel } = await import('../src/features/workouts/data/plan-start.ts');
+  const f = workoutFixture();
+  const withRest = (on: boolean) =>
+    buildCatalog(f.meta, { ...f.next, deloadOrRestRecommended: on, deloadStrength: 'recommended', consecutiveTrainingDays: 0, restSignals: on ? ['spo2Low'] : [] }, f.all, f.reader, 123);
+  const input = (catalog: ReturnType<typeof buildCatalog>) => ({
+    catalog, catalogLoading: false, trained: [], active: undefined, restChoice: undefined,
+    mood: { soreMuscles: [], energyLevel: 'good' }, moodFailed: false, today: '2026-12-03',
+  }) as never;
+  const on = homeRecommendationModel(input(withRest(true)));
+  const off = homeRecommendationModel(input(withRest(false)));
+  assert.equal(on.kind === 'session' && on.action, 'deload');
+  assert.equal(off.kind === 'session' && off.action, 'start');
+  // A plan that says "stay" still shows the daily check's rest suggestion in Preview's toggle.
+  const prescription = { phase: 'accumulation', phaseAction: 'stay', reasoning: 'Fine.', deload: false, estimatedSessionDurationMin: 60, exercises: [] } as never;
+  const base = {
+    aiDynamic: true, sessionId: 's1', sessionName: 'Upper', isBaseline: false, exercises: [], asSent: [], durationMinutes: 60,
+    phaseDetail: 'Accumulation', preparing: false, prescription, prescriptionStatus: 'auto_applied', deloadChosen: false, active: null, units: {},
+  } as never;
+  const suggested = planStartModel({ ...(base as object), suggestedToday: true } as never);
+  assert.equal(suggested?.suggestion, null);
+});

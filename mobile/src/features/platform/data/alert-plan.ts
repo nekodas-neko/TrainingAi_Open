@@ -5,7 +5,9 @@ import type { WorkoutRecord } from '../../workouts/logging/workout.ts';
 import { reminderText, type MealEstimateReminder } from '../../meal-plans/data/estimated-meals.ts';
 import type { Alert, PlatformSettings } from './models.ts';
 import { planDailyReminders, type DailyReminderInput } from './daily-reminders.ts';
+import { planWeeklyCheck, type WeeklyCheck } from './weekly-check.ts';
 import { localClockTimeToDate, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 /** The user's local day and profile zone, which fixed-time reminders are planned in. */
 export type AlertClock = { today: string; tz: string };
@@ -18,6 +20,7 @@ export function planAlerts(
   mealReminders: MealEstimateReminder[] = [],
   daily: DailyReminderInput | null = null,
   clock: AlertClock | null = null,
+  weeklyCheck: WeeklyCheck | null = null,
 ): Alert[] {
   const scope = settings.scope;
   const result: Alert[] = [];
@@ -139,7 +142,7 @@ export function planAlerts(
   // stops if the app is not opened for two days, the same limit the daily reminders have. A time
   // already past stays in the plan, so the notification on screen is kept; the native layer never
   // schedules a past time.
-  const zone = clock?.tz ?? daily?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = clock?.tz ?? daily?.tz ?? deviceTimezone();
   const today = clock?.today ?? daily?.today ?? toAestDay(new Date(now), zone);
   const days = [today, shiftDateStr(today, 1)];
   for (const reminder of settings.reminders.filter((row) => row.enabled)) {
@@ -179,6 +182,8 @@ export function planAlerts(
   }
   // The current app's supplement, meal-group and end-of-day reminders (#3653).
   if (daily) result.push(...planDailyReminders(scope, daily));
+  // The Weekly targets Trial's reminder, only while that Trial is on (#4809).
+  result.push(...planWeeklyCheck(scope, weeklyCheck, { today, tz: zone }));
   return result;
 }
 
@@ -190,6 +195,8 @@ export type NotificationNeeds = {
   mealRemindersOn?: boolean;
   /** The ring's low-battery alert is on and a ring reading exists (#3366). */
   ringBatteryAlertOn?: boolean;
+  /** The Weekly targets Trial is on and has a reminder set (#4809). */
+  weeklyCheckOn?: boolean;
 };
 
 /** True when any meal group asks for reminders: the same test the estimate reminders use. */
@@ -208,6 +215,7 @@ export function wantsNotifications(
     !!needs.dailyRemindersOn ||
     !!needs.mealRemindersOn ||
     !!needs.ringBatteryAlertOn ||
+    !!needs.weeklyCheckOn ||
     settings.walkCues ||
     settings.reminders.some((row) => row.enabled)
   );

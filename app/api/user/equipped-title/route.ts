@@ -5,6 +5,8 @@ import { TITLES } from '@trainingai/shared/types/friends'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { computeAchievements } from '@/lib/achievements'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // One title id.
 const MAX_BODY_BYTES = 4 * 1024
@@ -12,6 +14,7 @@ const MAX_BODY_BYTES = 4 * 1024
 export async function PATCH(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:equipped-title`, 20, 60_000)) return tooManyRequests()
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
@@ -36,10 +39,18 @@ export async function PATCH(req: Request) {
   // unlock state (the profile route and /api/achievements both read it), so this asks it rather than
   // re-deriving a second answer that could disagree.
   if (typeof titleId === 'string') {
-    const { achievements } = await computeAchievements(
+    const { achievements, degraded, unsure } = await computeAchievements(
       session.user.id, session.user.timezone ?? DEFAULT_TZ,
     )
     const requirement = TITLES[titleId].unlockedBy
+    // A verdict built on a read that failed can be wrong either way: refuse, write nothing, and let
+    // the phone retry, rather than answer "not unlocked" for a trophy that was earned. Only the
+    // verdicts that read could have changed are in doubt (#4553 review): a title earned by lifting
+    // is still equipped while a calorie-budget read is down.
+    if (degraded && (unsure ?? [requirement]).includes(requirement)) {
+      return NextResponse.json({ error: 'Could not check your trophies, try again' },
+        { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'private, no-store' } })
+    }
     if (!achievements.some(a => a.id === requirement && a.unlocked)) {
       return NextResponse.json({ error: 'Title not unlocked' }, { status: 403 })
     }

@@ -8,9 +8,12 @@ export function TabPanel({
   children,
   refreshing = false,
   onRefresh,
+  trackScroll = false,
 }: PropsWithChildren<{
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** Follow the scroll offset every frame; on while a rearrange is open. */
+  trackScroll?: boolean;
 }>) {
   const { theme } = useTheme();
   const view = useRef<ScrollView>(null);
@@ -18,6 +21,7 @@ export function TabPanel({
   return (
     <ReorderScrollView
       scrollRef={view}
+      trackScroll={trackScroll}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       refreshControl={

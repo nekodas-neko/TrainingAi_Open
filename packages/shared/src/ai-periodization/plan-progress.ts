@@ -26,7 +26,7 @@ import {
   type SessionReadLog, type SessionVerdict,
 } from './session-read'
 import {
-  effectivePhaseWindows, NEXT_PROGRAM_PHASE, trainingWeekOf, trainingWeekStartOf, type ProgramPhaseView,
+  effectivePhaseWindows, NEXT_PROGRAM_PHASE, trainingWeekOf, type ProgramPhaseView,
 } from './program-phase'
 import { againstPlan, directionOf, notComparedWhy, type LastSessionAgainstPlan, type LiftDirection, type LiftWhy, type NotComparedWhy } from '../weekly-checkin/summary'
 import type { PeriodizationPhase } from '../types/ai-periodization'
@@ -66,6 +66,8 @@ export interface PlanProgressInput {
   includeAccessories?: boolean
   /** The bar the NEXT prescription gives each lift, by exercise name, for "what changes next time". */
   nextBars?: ReadonlyMap<string, number>
+  /** Sets and reps of the same stored prescription, by lift name. */
+  nextSets?: ReadonlyMap<string, { sets: number; reps: number }>
 }
 
 // ── Output ───────────────────────────────────────────────────────────────────────────────────
@@ -161,6 +163,9 @@ export interface NextTimeChange {
   direction: 'up' | 'hold' | 'down'
   fromKg: number
   toKg: number
+  /** The stored prescription's sets and reps for the lift's next session; null when it has none. */
+  sets: number | null
+  reps: number | null
   /** The session read's reason, in machine words and in one short line. */
   why: LiftWhy
   reason: string
@@ -186,8 +191,29 @@ export const REASON_TEXT: Record<Exclude<LiftWhy, null>, string> = {
   logging_slip: 'You rated it easy but missed reps, which looks like a logging slip, so the weight holds',
 }
 
+/**
+ * The bar movements each reason can sit under (#4258). A reason is a claim about what the bar does, so it
+ * prints only beside a bar that does it: "the weight does not go up" never under a bar that went up, and
+ * "so the bar goes up" never under one that held. `weekly-checkin/summary.ts` follows the same rule.
+ */
+const REASON_DIRECTIONS: Record<Exclude<LiftWhy, null>, readonly NextTimeChange['direction'][]> = {
+  more_load: ['up'],
+  more_reps: ['hold'],
+  short_rest: ['hold'],
+  heart_rate: ['hold'],
+  felt_hard: ['hold'],
+  missed_reps: ['hold', 'down'],
+  logging_slip: ['hold'],
+}
+
+/** The reason when it agrees with where the bar goes; null when it would contradict the bar. */
+export function agreeingWhy(why: LiftWhy, direction: NextTimeChange['direction']): LiftWhy {
+  return why != null && REASON_DIRECTIONS[why].includes(direction) ? why : null
+}
+
 export function reasonLine(why: LiftWhy, direction: NextTimeChange['direction']): string {
-  if (why != null) return REASON_TEXT[why]
+  const agreed = agreeingWhy(why, direction)
+  if (agreed != null) return REASON_TEXT[agreed]
   return direction === 'up' ? 'The plan moves the bar up' : direction === 'down' ? 'The plan brings the bar down' : 'The plan holds the bar'
 }
 
@@ -234,7 +260,9 @@ function sessionsOf(logs: readonly SessionReadLog[], tz: string): SessionKey[] {
   for (const l of logs) {
     const prev = seen.get(l.workoutSessionId)
     const week = logWeek(l, tz)
-    if (!prev || week < prev.week) seen.set(l.workoutSessionId, { id: l.workoutSessionId, programSessionId: l.programSessionId, week })
+    // #4258: a session belongs to the week it was completed in, as `programPhaseView` buckets it (by
+    // `completedAt`), not the week its first lift was logged in: the last log is the nearest read of it.
+    if (!prev || week > prev.week) seen.set(l.workoutSessionId, { id: l.workoutSessionId, programSessionId: l.programSessionId, week })
   }
   return [...seen.values()]
 }
@@ -262,11 +290,10 @@ export function planAdherence(
 
   // Finished weeks: from the phase's first local week up to the one before the current week.
   const weeks: PlanWeek[] = []
-  if (since && planned > 0) {
-    // A phase begun after its week's Monday midnight starts counting at the next Monday: the days before
-    // the move were another phase's, so they carry no plan (the view's rule for which weeks count).
-    const firstWeek = trainingWeekOf(since, tz)
-    const phaseWeek = since.getTime() > trainingWeekStartOf(since, tz).getTime() ? shiftDateStr(firstWeek, 7) : firstWeek
+  if (since && planned > 0 && view.firstCountedWeek) {
+    // The view's own decision on the phase's first week: it counts unless an earlier session of the
+    // week came before the move, so the timeline and these rows agree (#4249).
+    const phaseWeek = view.firstCountedWeek
     const oldest = shiftDateStr(view.currentWeek, -7 * PLAN_PROGRESS_MAX_WEEKS)
     const startWeek = phaseWeek < oldest ? oldest : phaseWeek
     const span = Math.round(daysBetweenDateStrs(startWeek, view.currentWeek) / 7)
@@ -297,11 +324,12 @@ export function planAdherence(
     }
   }
 
+  const weekOfSession = new Map(sessions.map(x => [x.id, x.week]))
   const byWeek = new Map<string, EffortWeek>()
   for (const l of programLogs) {
     const effort = countedEffort({ vsPlan: l.effortVsPlan, source: l.effortSource })
     if (effort == null) continue
-    const w = logWeek(l, tz)
+    const w = weekOfSession.get(l.workoutSessionId) ?? logWeek(l, tz)
     const row = byWeek.get(w) ?? { weekStart: w, easier: 0, asExpected: 0, harder: 0 }
     if (effort === -1) row.easier++
     else if (effort === 0) row.asExpected++
@@ -380,6 +408,7 @@ export function liftProgress(lift: PlanProgressLift, logs: readonly SessionReadL
 export function nextTimeChanges(
   lifts: readonly PlanProgressLift[], logs: readonly SessionReadLog[], since: Date | null,
   nextBars: ReadonlyMap<string, number> | undefined,
+  nextSets?: ReadonlyMap<string, { sets: number; reps: number }>,
 ): NextTimeChange[] {
   if (!nextBars || !since) return []
   const out: NextTimeChange[] = []
@@ -394,8 +423,11 @@ export function nextTimeChanges(
       ?? topSet(newest.sets)?.weightKg
     if (fromKg == null) continue
     const direction = Math.abs(toKg - fromKg) < 1e-6 ? 'hold' : toKg > fromKg ? 'up' : 'down'
-    const { why } = directionOf(readLog(newest, lift.weightStepKg, lift.repCeiling))
-    out.push({ exerciseName: lift.exerciseName, direction, fromKg, toKg, why, reason: reasonLine(why, direction) })
+    // A reason that disagrees with the bar is dropped, not shown (#4258): the line then falls back to the
+    // plan's own direction, and a hold left with no reason is the plan's own bar and is not listed.
+    const why = agreeingWhy(directionOf(readLog(newest, lift.weightStepKg, lift.repCeiling)).why, direction)
+    out.push({ exerciseName: lift.exerciseName, direction, fromKg, toKg,
+      sets: nextSets?.get(lift.exerciseName)?.sets ?? null, reps: nextSets?.get(lift.exerciseName)?.reps ?? null, why, reason: reasonLine(why, direction) })
   }
   return out
 }
@@ -411,6 +443,6 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     timeline: planTimeline(view, now, tz),
     adherence: planAdherence(view, logs, input.sessionTypeIds, tz, stepFor),
     lifts: shown.map(l => liftProgress(l, logs, view.phaseStartedAt, tz)),
-    nextTime: nextTimeChanges(shown, logs, view.phaseStartedAt, input.nextBars),
+    nextTime: nextTimeChanges(shown, logs, view.phaseStartedAt, input.nextBars, input.nextSets),
   }
 }

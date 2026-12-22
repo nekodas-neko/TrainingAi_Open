@@ -4,13 +4,15 @@ import { Pressable } from '../../../shared/ui/Pressable';
 import { slopTo } from '../../../shared/ui/touchSlop';
 import { AppText, Icon, ProgressBar, Stack } from '../../../shared/ui';
 import { useClock, formatDuration, targetCountdown } from '../../../shared/hooks/useClock';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import { selectBusy, selectController } from '../logging/journal-selectors';
 import { workoutFlow } from '../logging/flow';
 import { readyTimer } from '../logging/ready-timer';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { activeElapsedMs, type WorkoutExercise, type WorkoutRecord } from '../logging/workout';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { RestRing } from './RestRing';
+import { restRingLabel } from '../logging/set-announcements';
 
 /** Whether the exercises are under way: the warm-up and the review have nothing to pause (#3255). */
 export function canPauseWorkout(workout: WorkoutRecord) {
@@ -28,7 +30,8 @@ export function canPauseWorkout(workout: WorkoutRecord) {
  */
 export function SessionTimer({ workout }: { workout: WorkoutRecord }) {
   const { theme } = useTheme();
-  const journal = useWorkoutJournal();
+  const busy = useJournalSelector(selectBusy);
+  const controller = useJournalSelector(selectController);
   const paused = workout.pausedAt !== null;
   const now = useClock(workout.status === 'active' && !paused);
   if (!workout.timers.workoutElapsed) {
@@ -70,7 +73,7 @@ export function SessionTimer({ workout }: { workout: WorkoutRecord }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={paused ? 'Resume workout' : 'Pause workout'}
-      disabled={journal.busy || !journal.controller}
+      disabled={busy || !controller}
       // The chip is two text lines and its padding; the reach stays inside the 48 dp header row.
       hitSlop={{
         top: slopTo(theme.sizes.touchTarget, chipHeight),
@@ -80,8 +83,8 @@ export function SessionTimer({ workout }: { workout: WorkoutRecord }) {
       }}
       onPress={() => {
         void (paused
-          ? journal.controller?.resume(workout.id)
-          : journal.controller?.pause(workout.id));
+          ? controller?.resume(workout.id)
+          : controller?.pause(workout.id));
       }}
     >
       {chip}
@@ -285,11 +288,7 @@ export function RestCard({
       {startable ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            ringOvertime
-              ? `${elapsed - total}s overtime, tap to start`
-              : `${total - elapsed} seconds remaining, tap to skip`
-          }
+          accessibilityLabel={restRingLabel(ringOvertime, total)}
           onPress={onStartSet}
         >
           {ring}
@@ -298,7 +297,7 @@ export function RestCard({
         ring
       )}
       {startable && (
-        <AppText variant="caption" style={{ color: labelColor, opacity: 0.6 }}>
+        <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
           {ringOvertime ? 'Rest complete · Tap to start' : 'Tap to start early'}
         </AppText>
       )}

@@ -1,5 +1,5 @@
 import { sanitiseFoodItemNutrition } from '@trainingai/shared/nutrition/scan-totals';
-import { FoodItemPushSchema, type Food } from './models.ts';
+import { FoodItemPushSchema, foodSchema, type Food } from './models.ts';
 import { z } from 'zod';
 
 export function foodValidationMessage(error: z.ZodError): string {
@@ -61,4 +61,26 @@ export function normaliseFood(input: FoodEntry, id: string) {
       food.source,
     ),
   });
+}
+
+// What a failed save shows, never the schema's issue list. A schema failure at a food site
+// (`{ food: true }`) reads through foodValidationMessage; anywhere else it is the site's own
+// fallback sentence, since "Enter a food name." means nothing on a goal or a meal plan. Any other
+// error keeps its own message.
+export function saveErrorMessage(
+  cause: unknown,
+  fallback: string,
+  options: { food?: boolean } = {},
+): string {
+  if (cause instanceof z.ZodError) return options.food ? foodValidationMessage(cause) : fallback;
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
+/**
+ * A food as the store keeps it: the server's rules (`normaliseFood`) and then the stored shape. The
+ * one check every write of a hand-made or copied food makes; it throws on a food past the caps.
+ */
+export function validFood(input: FoodEntry, id: string) {
+  const valid = normaliseFood(input, id);
+  return { valid, snapshot: foodSchema.parse({ source: 'manual', ...valid }) };
 }

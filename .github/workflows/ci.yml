@@ -699,6 +699,9 @@ jobs:
       - name: Every API route has a test that imports its handler
         run: node scripts/check-route-test-coverage.js
 
+      - name: Every API route checks the session, unless it is public by design
+        run: node scripts/check-route-auth.js
+
       - name: A dead WebView renderer is handled, not fatal
         run: node scripts/check-render-process-recovery.js
 
@@ -721,6 +724,12 @@ jobs:
       # nothing that outlives them may import them.
       - name: Server, shared and native code import no client code
         run: node scripts/check-import-boundary.js
+
+      # #4549. A test that pins "today" at a local midday by hand instead of calling
+      # holdClockAtMiddayOf. Lives here, not in a unit test, so a pin that lands by another route
+      # fails this job and not an unrelated PR's Tests job.
+      - name: No hand-written midday clock pin in a test
+        run: node scripts/check-hand-clock-pins.js
 
   migrations:
     # LB-31: the nightly verifies `main`'s test suite only — see the `schedule` trigger.

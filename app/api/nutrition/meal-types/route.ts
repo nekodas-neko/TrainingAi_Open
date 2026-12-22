@@ -4,7 +4,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isUuid } from '@trainingai/shared/validation/uuid'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One meal type, or a reorder of at most 50 ids (the route's own cap).
 const MAX_BODY_BYTES = 8 * 1024
@@ -19,7 +21,7 @@ const MealTypeSchema = z.object({
   required:         z.boolean().optional(),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -33,6 +35,7 @@ export async function PATCH(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-types`, 60, 60_000)) return tooManyRequests()
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
@@ -64,6 +67,7 @@ export async function POST(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-types`, 60, 60_000)) return tooManyRequests()
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
@@ -86,3 +90,5 @@ export async function POST(req: Request) {
   })
   return NextResponse.json(mealType, { status: 201 })
 }
+
+export const GET = withNoStore(getHandler)

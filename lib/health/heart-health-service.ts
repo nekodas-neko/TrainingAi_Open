@@ -1,4 +1,5 @@
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { READ } from '@trainingai/shared/health/read-names'
 import { resolveHrProfile } from '@trainingai/shared/health/hr-profile'
 import {
   activityLogWindow, heartHealthDayOutcome, heartHealthFloorBpm, heartHealthMinutes, heartHealthRescore, heartHealthVerdict,
@@ -34,16 +35,26 @@ export interface HeartHealthDay {
 
 type Profile = { maxHr: number; restingHr: number }
 
+/** #4546: told which read failed (and why) when a day is measured from less than it should be. Only the
+ *  running-plan answer passes one, to mark itself degraded; nothing is stored from a day either way. */
+export type HeartHealthOnDegraded = (read: string, err?: unknown) => void
+
 /** Minutes at or above the heart-health floor inside one activity's window, or null when it cannot
  *  be placed or nothing recorded a heart rate across it. */
 async function activityEffortMin(
   repo: WorkoutRepository, userId: string, tz: string, floorBpm: number,
   log: { date: string; startTime?: string | null; endTime?: string | null; durationMin?: number | null },
+  onDegraded?: HeartHealthOnDegraded,
 ): Promise<number | null> {
   const window = activityLogWindow(log, tz)
   if (!window) return null
-  const rows = await repo.getHrForWindow(userId, window.from, window.to)
-  if (rows.length < 2) return null
+  const rows = await repo.getHrForWindow(userId, window.from, window.to).catch((err: unknown) => {
+    // A failed read is not "no heart rate recorded": still no minutes, but the caller is told.
+    if (!onDegraded) throw err
+    onDegraded(READ.activityHeartRate, err)
+    return null
+  })
+  if (!rows || rows.length < 2) return null
   const readings = rows.map((r) => ({
     timestamp: (r.timestamp instanceof Date ? r.timestamp : new Date(r.timestamp)).getTime(),
     bpm: r.bpm,
@@ -56,6 +67,7 @@ async function activityEffortMin(
 export async function heartHealthDays(
   repo: WorkoutRepository, userId: string, tz: string, from: string, to: string,
   profile?: Profile,
+  onDegraded?: HeartHealthOnDegraded,
 ): Promise<HeartHealthDay[]> {
   const [allRuns, logs, resolved] = await Promise.all([
     repo.getPrescribedRuns(userId, from, to),
@@ -75,7 +87,7 @@ export async function heartHealthDays(
   // against logs only: strength sessions are not heart-health activities, so a watch's copy of a gym
   // session still counts here, as it did.
   const eveningBefore = logs.some((l) => l.externalSource === HEALTH_CONNECT_SOURCE)
-    ? await readEveningBefore(repo, userId, from)
+    ? await readEveningBefore(repo, userId, from, onDegraded ? () => onDegraded(READ.eveningBefore, new Error('evening before read lost')) : undefined)
     : []
   const counted = budgetActivityLogs(logs, [], tz, eveningBefore)
 
@@ -87,7 +99,7 @@ export async function heartHealthDays(
       title: l.title,
       activityType: l.activityType,
       durationMin: l.durationMin ?? null,
-      effortMin: await activityEffortMin(repo, userId, tz, floorBpm, l).catch(() => null),
+      effortMin: await activityEffortMin(repo, userId, tz, floorBpm, l, onDegraded).catch(() => null),
     },
   ]))
   const byDate = new Map<string, HeartHealthActivity[]>()

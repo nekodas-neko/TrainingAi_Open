@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { DEFAULT_TZ, toAestDay, todayInTz, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { z } from 'zod'
 import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/activity-log'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One activity log: a date, a type, a duration and a few optional numbers.
 const MAX_BODY_BYTES = 8 * 1024
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -18,7 +21,7 @@ export async function GET(req: NextRequest) {
   const days = Math.min(parseInt(searchParams.get('days') ?? '14', 10) || 14, 90)
 
   const today = todayInTz(tz)
-  const from = toAestDay(new Date(todayMidnightUtc(tz).getTime() - (days - 1) * 86_400_000), tz)
+  const from = shiftDateStr(today, -(days - 1))
 
   const repo = await getRepository()
   const activityLogs = await repo.listActivityLogs(session.user.id, from, today)
@@ -28,6 +31,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:activity-logs`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -53,6 +57,7 @@ const DeleteBody = z.object({ id: z.string().uuid() }).strict()
 export async function DELETE(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:activity-logs`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -72,3 +77,5 @@ export async function DELETE(req: NextRequest) {
   if (!deleted) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ success: true, deleted })
 }
+
+export const GET = withNoStore(getHandler)

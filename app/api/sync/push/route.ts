@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { withFaultAnswers } from '@/lib/api/fault-answers';
 import { getRepository } from '@/lib/data';
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit, rateLimitRetryAfterSeconds } from '@/lib/rate-limit';
 import { reportServerError } from '@/lib/observability';
 import { recordNativeBuildSighting } from '@/lib/native-builds/record-sighting';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
@@ -11,6 +12,9 @@ import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-ba
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
 import { logError } from '@/lib/observability/log-error'
+import { LOST_READ_TEXT, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors';
+import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
+import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils';
 
 /**
  * The envelope caps the batch at 100 mutations, and the largest bounded domain — `workout_log`,
@@ -36,14 +40,18 @@ const EnvelopeSchema = z.object({
   mutations: z.array(z.unknown()).max(100),
 });
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // #3739: which native builds still call the server. Fire-and-forget; never affects this response.
   void recordNativeBuildSighting(req.headers, userId, session.user?.timezone);
   if (!rateLimit(`sync-push:${userId}`, 60, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+    // #4469: tells the phone's queues when a slot frees, so seven stores stop asking every minute.
+    return NextResponse.json(
+      { error: 'Too many requests' },
+      { status: 429, headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(`sync-push:${userId}`, 60_000)) } },
+    );
   }
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
@@ -115,6 +123,13 @@ export async function POST(req: NextRequest) {
     // server fault, and reporting those would bury real failures in routine noise — the same
     // reasoning `app/api/exercises` uses to report only past its duplicate-name branch.
     const retryable = result.errors.filter(e => e.retryable);
+    // #4581: a set or a finish refused because the session's periodization read was lost. The phone sends it
+    // again every sync while the read stays down, so each person-day is reported once, on top of the per-push row.
+    for (const e of retryable) {
+      if (e.error.includes(LOST_READ_TEXT)) {
+        reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), e.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [e.domain === 'workout_log' ? 'session phase' : 'session periodization'])
+      }
+    }
     if (retryable.length > 0) {
       // One row per push, not per mutation. A 100-mutation batch against a dead database would
       // otherwise write 100 near-identical rows, and `error_events` is a table this repo has
@@ -141,7 +156,13 @@ export async function POST(req: NextRequest) {
     const allWarnings = result.warnings ?? [];
     const superseded = allWarnings.filter(w => w.warning === SUPERSEDED_WARNING);
     const unstamped = allWarnings.filter(w => w.warning === UNSTAMPED_WARNING);
-    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING);
+    // #4581: a set or finish stored without a read that keeps failing: reported once per person-day, not as a discarded value.
+    for (const w of allWarnings.filter(x => x.warning === STORED_WITHOUT_READ_WARNING)) {
+      reportStoredWithoutReadOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), w.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [w.domain === 'workout_log' ? 'session phase' : 'session periodization'])
+    }
+    // #4312: a write for a saved meal the person deleted is skipped on purpose and settles on the phone;
+    // it is neither a lost value nor a fault, so it files no row (the phone may send it more than once).
+    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING && w.warning !== STORED_WITHOUT_READ_WARNING && w.warning !== SAVED_MEAL_DELETED_WARNING);
     if (discarded.length) {
       reportServerError(
         new Error(`sync/push: ${discarded.length} mutation(s) had a value discarded — first: ${discarded[0].warning}`),
@@ -175,3 +196,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Sync push failed' }, { status: 500 });
   }
 }
+
+// #4982: `private, no-store` on every answer, a thrown fault's included.
+export const POST = withFaultAnswers('/api/sync/push', handlePost);

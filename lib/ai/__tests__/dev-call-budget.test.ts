@@ -182,7 +182,7 @@ describe('the chokepoint in instrument.ts honours the budget', () => {
     vi.stubEnv('AI_DEV_DAILY_CALL_LIMIT', '0')
     const { withAiLogging } = await import('../instrument')
     const fn = vi.fn(async () => ({ usage: {} }))
-    await expect(withAiLogging({ section: 'coach' }, fn)).rejects.toBeInstanceOf(DevAiBudgetError)
+    await expect(withAiLogging({ userId: 'u1', section: 'coach' }, fn)).rejects.toBeInstanceOf(DevAiBudgetError)
     expect(fn).not.toHaveBeenCalled()
     expect(fs.existsSync(store)).toBe(false)
     // The ai_call_log insert is fire-and-forget; give it a macrotask to land if it were coming.
@@ -193,7 +193,7 @@ describe('the chokepoint in instrument.ts honours the budget', () => {
   it('records one request for a call that succeeds first time', async () => {
     vi.stubEnv('AI_DEV_DAILY_CALL_LIMIT', '10')
     const { withAiLogging } = await import('../instrument')
-    await withAiLogging({ section: 'coach' }, async () => ({ usage: {} }))
+    await withAiLogging({ userId: 'u1', section: 'coach' }, async () => ({ usage: {} }))
     expect(stored()).toHaveLength(1)
   })
 
@@ -204,7 +204,7 @@ describe('the chokepoint in instrument.ts honours the budget', () => {
     const fn = vi.fn()
       .mockRejectedValueOnce(apiError(503))
       .mockResolvedValueOnce({ usage: {} })
-    const call = withAiLogging({ section: 'coach' }, fn)
+    const call = withAiLogging({ userId: 'u1', section: 'coach' }, fn)
     // The shared retry backs off 1–1.5 s before its one retry.
     await vi.advanceTimersByTimeAsync(2000)
     await expect(call).resolves.toEqual({ usage: {} })
@@ -212,21 +212,21 @@ describe('the chokepoint in instrument.ts honours the budget', () => {
     expect(stored()).toHaveLength(2)
   })
 
-  it('loggedStreamText refuses up front and counts each finished step', async () => {
+  // Counting itself is tested against a stub model in dev-call-count-4502.test.ts: it happens on the
+  // model's request, not on a step callback (#4502).
+  it('loggedStreamText refuses up front when the window is full, and runs the caller\'s step callback', async () => {
     vi.stubEnv('AI_DEV_DAILY_CALL_LIMIT', '10')
     const { loggedStreamText } = await import('../instrument')
     const callerStep = vi.fn()
-    loggedStreamText({ section: 'coach' }, { prompt: 'hi', onStepFinish: callerStep } as never)
+    loggedStreamText({ userId: 'u1', section: 'coach' }, { prompt: 'hi', onStepFinish: callerStep } as never)
     const onStepFinish = streamed.params?.onStepFinish as (ev: unknown) => unknown
     onStepFinish({ n: 1 })
-    onStepFinish({ n: 2 })
-    expect(stored()).toHaveLength(2)
-    // The caller's own callback still runs, once per step.
-    expect(callerStep).toHaveBeenCalledTimes(2)
+    expect(callerStep).toHaveBeenCalledTimes(1)
 
+    fs.writeFileSync(store, JSON.stringify([Date.now() - 1000, Date.now() - 500]))
     vi.stubEnv('AI_DEV_DAILY_CALL_LIMIT', '2')
     streamed.params = undefined
-    expect(() => loggedStreamText({ section: 'coach' }, { prompt: 'hi' } as never)).toThrow(DevAiBudgetError)
+    expect(() => loggedStreamText({ userId: 'u1', section: 'coach' }, { prompt: 'hi' } as never)).toThrow(DevAiBudgetError)
     expect(streamed.params).toBeUndefined()
   })
 })

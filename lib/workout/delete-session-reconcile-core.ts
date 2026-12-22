@@ -5,7 +5,7 @@
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import { z } from 'zod'
 import type { WorkoutRepository } from '@/lib/data/repository'
-import { deleteWorkoutSession } from '@/lib/workout/delete-session'
+import { deleteWorkoutSession, tombstonedSessionExerciseNames } from '@/lib/workout/delete-session'
 
 /** The body of a session delete, for the route and the outbox's `workout_session_delete` alike. */
 export const WorkoutSessionDeleteSchema = z.object({ workoutSessionId: z.string().uuid() }).strict()
@@ -25,10 +25,15 @@ export async function deleteWorkoutSessionAndReconcileWithRepo(
   workoutSessionId: string,
 ): Promise<{ deleted: boolean }> {
   const { deleted, exerciseNames } = await deleteWorkoutSession(userId, workoutSessionId)
-  if (!deleted) return { deleted }
+  // #4316: the tombstone commits before the reconcile below, so a failure there makes the client retry
+  // into a session that is already deleted. That retry still finishes the job: both steps are
+  // idempotent, and the names come from the tombstoned rows. A session that is not the user's, or not
+  // deleted, has nothing to reconcile.
+  const names = deleted ? exerciseNames : await tombstonedSessionExerciseNames(userId, workoutSessionId)
+  if (names == null) return { deleted }
   // #3850: the tombstone takes the session's window off the days it covered.
   await repo.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
-  for (const name of exerciseNames) {
+  for (const name of names) {
     await repo.reconcilePersonalRecord(userId, name)
   }
   return { deleted }

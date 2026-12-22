@@ -1,20 +1,72 @@
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useState } from 'react';
-import { z } from 'zod';
+import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { AppButton, ListRow, Sheet, StatusIndicator, TextField } from '../../../shared/ui';
-import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useNutrition } from '../data/NutritionProvider';
-import { FoodItemPushSchema, foodSchema, scanSchema, type Food } from '../data/models';
+import { useNutritionBase, useNutritionList, useNutritionRegion } from '../data/NutritionProvider';
+import { FoodItemPushSchema, foodSchema, type Food, type Scan } from '../data/models';
 import { NutritionFieldsForm, macroKeys } from './NutritionElements';
-import { librarySearch, librarySearchSpec } from '../data/food-library';
-export function useSearchTerm(value: string) {
-  const [term, setTerm] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setTerm(value), 350);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return term;
-}
+import { librarySearch } from '../data/food-library';
+import { useFoodSearch } from '../data/useFoodSearch';
+const NO_FOODS: Food[] = [];
+const NO_IDS: string[] = [];
+const LibraryRow = memo(function LibraryRow({
+  food,
+  onChoose,
+}: {
+  food: Food;
+  onChoose: (food: Food) => void;
+}) {
+  return (
+    <ListRow
+      title={food.name}
+      subtitle={food.servingSizeG + ' g'}
+      onPress={() => onChoose(food)}
+    />
+  );
+});
+
+const DatabaseRow = memo(function DatabaseRow({
+  scan,
+  onChoose,
+}: {
+  scan: Scan;
+  onChoose: (scan: Scan) => void;
+}) {
+  return (
+    <ListRow
+      title={scan.name}
+      subtitle={scan.brand ?? undefined}
+      onPress={() => onChoose(scan)}
+    />
+  );
+});
+
+/** The phone's matches for the typed text; skips a render when none of its inputs changed. */
+const LibraryRows = memo(function LibraryRows({
+  foods,
+  server,
+  query,
+  retiredIds,
+  onChoose,
+}: {
+  foods: readonly Food[];
+  server: readonly Food[] | null;
+  query: string;
+  retiredIds: readonly string[];
+  onChoose: (food: Food) => void;
+}) {
+  const rows = useMemo(
+    () => librarySearch(foods, server, query, new Set(retiredIds), 30),
+    [foods, server, query, retiredIds],
+  );
+  return (
+    <>
+      {rows.map((f) => (
+        <LibraryRow key={f.id} food={f} onChoose={onChoose} />
+      ))}
+    </>
+  );
+});
+
 export function IngredientPicker({
   onClose,
   onChoose,
@@ -22,23 +74,17 @@ export function IngredientPicker({
   onClose: () => void;
   onChoose: (food: Food, isNew: boolean) => void;
 }) {
-  const n = useNutrition();
+  // Only the food list and the retired list: a logged food that changes neither does not render this.
+  const { today } = useNutritionBase();
+  const foods = useNutritionList((_, store) => store?.view(today).foods ?? NO_FOODS);
+  const retiredFoodIds = useNutritionList((_, store) => store?.view(today).retiredFoodIds ?? NO_IDS);
+  const region = useNutritionRegion();
   const [query, setQuery] = useState('');
-  const term = useSearchTerm(query);
   const [manual, setManual] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({ servingSizeG: '100' });
   const [error, setError] = useState<string | null>(null);
   // #3651: saved foods the phone has not cached are searched on the server, as in the logger.
-  const saved = useWorkoutResource(librarySearchSpec(term.trim()), term.trim().length >= 2 && !manual);
-  const results = useWorkoutResource(
-    {
-      path: '/api/nutrition/food-search',
-      query: { q: term.trim(), region: n.region },
-      ttl: 3600000,
-      schema: z.object({ results: z.array(scanSchema), unavailable: z.boolean().optional() }),
-    },
-    term.trim().length >= 2 && !manual,
-  );
+  const search = useFoodSearch(query, !manual, region);
   function choose(scan: Partial<Food>) {
     try {
       const input = FoodItemPushSchema.parse({
@@ -56,6 +102,12 @@ export function IngredientPicker({
       setError('Check the ingredient name, serving size and nutrients.');
     }
   }
+  const deferred = useDeferredValue(query);
+  // The same handlers every render, so the memoised rows are not drawn again for a keystroke.
+  const latest = useRef({ onChoose, choose });
+  latest.current = { onChoose, choose };
+  const chooseLibrary = useCallback((food: Food) => latest.current.onChoose(food, false), []);
+  const chooseScan = useCallback((scan: Scan) => latest.current.choose(scan), []);
   return (
     <Sheet
       visible
@@ -65,8 +117,8 @@ export function IngredientPicker({
       actions={
         <StatusIndicator
           label="Ingredient search"
-          busy={results.loading}
-          error={error ?? results.error}
+          busy={search.busy}
+          error={error ?? search.error}
         />
       }
     >
@@ -90,23 +142,15 @@ export function IngredientPicker({
       ) : (
         <>
           <TextField label="Search ingredients" value={query} onChangeText={setQuery} />
-          {librarySearch(n.view.foods, saved.data, query, new Set(n.view.retiredFoodIds), 30).map(
-            (f) => (
-              <ListRow
-                key={f.id}
-                title={f.name}
-                subtitle={f.servingSizeG + ' g'}
-                onPress={() => onChoose(f, false)}
-              />
-            ),
-          )}
-          {results.data?.results.map((s, i) => (
-            <ListRow
-              key={i}
-              title={s.name}
-              subtitle={s.brand ?? undefined}
-              onPress={() => choose(s)}
-            />
+          <LibraryRows
+            foods={foods}
+            server={search.saved}
+            query={deferred}
+            retiredIds={retiredFoodIds}
+            onChoose={chooseLibrary}
+          />
+          {search.database?.results.map((s, i) => (
+            <DatabaseRow key={i} scan={s} onChoose={chooseScan} />
           ))}
           <AppButton
             title="Enter ingredient by hand"

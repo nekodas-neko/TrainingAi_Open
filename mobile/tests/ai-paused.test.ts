@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createUIMessageStreamResponse, type UIMessageChunk } from 'ai';
-import { AI_PAUSED_CODE, AI_PAUSED_MESSAGE } from '@trainingai/shared/ai-paused-notice';
+import { AI_DAILY_LIMIT_MESSAGE, AI_PAUSED_CODE, AI_PAUSED_MESSAGE } from '@trainingai/shared/ai-paused-notice';
 import { ApiError, aiFailureText, createApiClient } from '../src/features/account/api/client.ts';
 import { foodScanError } from '../src/features/nutrition/data/scan-response.ts';
 import {
   GOAL_REVIEW_FAILED,
+  GOAL_REVIEW_TRY_AGAIN,
   goalReviewError,
 } from '../src/features/nutrition/data/goal-recommendation-error.ts';
 import { CoachConversation } from '../src/features/coach/data/CoachConversation.ts';
@@ -46,6 +47,26 @@ test('request() keeps the fixed sentence for a paused 503 and drops any other se
     client().post('/api/nutrition/scan', {}),
     (e) => e instanceof ApiError && e.notice === AI_PAUSED_MESSAGE,
   );
+});
+
+test('the daily limit keeps its own sentence, which says when AI comes back (#4631)', async (t) => {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () =>
+      new Response(JSON.stringify({ error: AI_DAILY_LIMIT_MESSAGE, code: AI_PAUSED_CODE }), {
+        status: 503,
+        headers: json,
+      }),
+  );
+  await assert.rejects(client().post('/api/nutrition/scan', {}), (e) => {
+    assert.ok(e instanceof ApiError);
+    assert.equal(e.notice, AI_DAILY_LIMIT_MESSAGE);
+    assert.equal(foodScanError(e), AI_DAILY_LIMIT_MESSAGE);
+    return true;
+  });
+  // A Coach turn that reaches the limit part way through arrives as the bare sentence.
+  assert.equal(aiFailureText(new Error(AI_DAILY_LIMIT_MESSAGE), 'no'), AI_DAILY_LIMIT_MESSAGE);
 });
 
 test('request() sets no notice for other failures', async (t) => {
@@ -97,7 +118,9 @@ test('goal recommendation shows the paused sentence instead of blaming the profi
     .post('/api/nutrition-goals/recommend', {})
     .catch((e: unknown) => e);
   assert.equal(goalReviewError(error), AI_PAUSED_MESSAGE);
-  assert.equal(goalReviewError(new ApiError(500)), GOAL_REVIEW_FAILED);
+  assert.equal(goalReviewError(new ApiError(500)), GOAL_REVIEW_TRY_AGAIN);
+  assert.equal(goalReviewError(new ApiError(503)), GOAL_REVIEW_TRY_AGAIN);
+  assert.equal(goalReviewError(new ApiError(400)), GOAL_REVIEW_FAILED);
   assert.equal(goalReviewError(new Error('offline')), GOAL_REVIEW_FAILED);
 });
 

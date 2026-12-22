@@ -1,11 +1,11 @@
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { HR_ZONE_META } from '@trainingai/shared/health/hr-zones';
 import { zoneStacksUnmeasured } from '@trainingai/shared/health/cardio-trends';
 import {
   AppText,
   Card,
+  Legend,
   LineChart,
   SegmentedControl,
   StableContent,
@@ -16,6 +16,8 @@ import { centredOverlayTop } from '../../../shared/ui/touchSlop';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { cardioTrendsSpec } from '../data/models';
+import { weeklyZoneBars, zoneLegend } from '../data/cardio-view';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 export function CardioTrends() {
   const state = useWorkoutResource(cardioTrendsSpec),
     data = state.data;
@@ -27,7 +29,7 @@ export function CardioTrends() {
     minPace = Math.min(...paceValues);
   const hrPoints = efficiency.map((p, i) => ({
     x: i,
-    label: p.date.slice(5),
+    label: formatDateDisplay(p.date, 'short'),
     value: p.avgHr,
   }));
   return (
@@ -90,6 +92,7 @@ export function CardioTrends() {
               No heart-rate data yet. Connect {deviceHealthName}, then record a workout.
             </AppText>
           ) : data.weeklyZoneStacks.length ? (
+            <>
             <StackedBarChart
               label="Weekly zone minutes"
               unit="min"
@@ -99,15 +102,10 @@ export function CardioTrends() {
               // zone-stack-chart.tsx is one h-40 box with its x ticks inside it.
               height={theme.sizes.hrChartHeight - (theme.typography.axisTick.lineHeight ?? 0)}
               tickCount={4}
-              bars={data.weeklyZoneStacks.map((week) => ({
-                label: week.weekStart.slice(5),
-                segments: week.seconds.map((sec, index) => ({
-                  label: `Z${index + 1}`,
-                  value: sec / 60,
-                  color: theme.hrZoneColors[index] ?? HR_ZONE_META[index].color,
-                })),
-              }))}
+              bars={weeklyZoneBars(data.weeklyZoneStacks, theme.hrZoneColors)}
             />
+            <Legend items={zoneLegend(theme.hrZoneColors)} />
+            </>
           ) : (
             <AppText tone="muted">Not enough history yet — keep logging zone minutes.</AppText>
           )
@@ -146,7 +144,7 @@ export function CardioTrends() {
           <LineChart
             label="Run cadence (spm)"
             points={data.cadenceTrend.map((row) => ({
-              label: row.date.slice(5),
+              label: formatDateDisplay(row.date, 'short'),
               value: row.cadenceSpm,
             }))}
             interactive

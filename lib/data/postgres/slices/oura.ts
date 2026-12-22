@@ -1,3 +1,4 @@
+import { HR_RETENTION_DAYS, RR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { dropSparseHrHours, DENSITY_GATED_HR_SOURCES } from '@trainingai/shared/health/intraday-hr-contributors'
 import { workoutHrSpanVerdict, type WorkoutHrSpan } from '@trainingai/shared/workout/workout-hr-density'
 import { eq, and, or, gte, lte, lt, asc, desc, isNotNull, isNull, inArray, sql, getTableColumns, type SQL, type SQLWrapper } from 'drizzle-orm'
@@ -22,6 +23,7 @@ import { nightSourceRank, beforeSourceSwitch } from '@trainingai/shared/health/s
 import { isNightWindow } from '@trainingai/shared/health/sleep-night'
 import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
 import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
+import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
 import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, observedHrFromCounts, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
@@ -59,7 +61,7 @@ const OURA_SLEEP_SOURCE_COLS: SourceColumn[] = [
 import { mergeHrSources, isAggregatorHrSource, AGGREGATOR_HR_SOURCES, AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
 import {
   closedObservedCounts, dropObservedHrDay, observedHrDayCacheEnabled,
-  observedHrQueryCounts, splitObservedWindow,
+  observedHrQueryCounts, splitObservedWindow, STRAP_BUCKET_MS,
 } from '../observed-hr-day-cache'
 import { computeHrZones } from '@trainingai/shared/health/hr-zones'
 import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health/zone-minutes'
@@ -1082,13 +1084,18 @@ export async function tombstoneOuraWorkouts(db: Db, userId: string, ids: string[
  * rows it would tombstone (#3389).
  */
 export async function tombstoneOuraWorkoutsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const conditions = [
     eq(s.ouraWorkouts.userId, userId),
     gte(s.ouraWorkouts.day, range.from), lte(s.ouraWorkouts.day, range.to),
     isNull(s.ouraWorkouts.deletedAt),
   ]
+  // #4313: a row written after the list was read is not in `keepIds` only because the read was
+  // earlier. `oura_workouts` has no `updated_at` (no migration in this change), so `created_at` stands
+  // in: it covers a workout a webhook INSERTED mid-run, not one it revived, which is tracked in a
+  // follow-up issue that adds the column.
+  if (range.readStartedAt) conditions.push(lt(s.ouraWorkouts.createdAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${s.ouraWorkouts.id} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
   if (range.dryRun) {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(s.ouraWorkouts).where(and(...conditions))
@@ -1329,10 +1336,12 @@ export async function tombstoneOuraSessions(db: Db, userId: string, ids: string[
  * `dryRun` it writes nothing and returns how many rows it would tombstone (#3389).
  */
 export async function tombstoneOuraSessionsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const t = s.ouraSessions
   const conditions = [eq(t.userId, userId), gte(t.day, range.from), lte(t.day, range.to), isNull(t.deletedAt)]
+  // #4313: a row a webhook wrote or revived after the list was read stays; the next reconcile decides it.
+  if (range.readStartedAt) conditions.push(lt(t.updatedAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${t.ouraId} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
   if (range.dryRun) {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(t).where(and(...conditions))
@@ -1440,7 +1449,7 @@ export async function tombstoneBleSleepNightsExcept(
  * 2026-08-29 and took `main` red, because the unawaited prune below deleted the rows it had just
  * written. That test now derives its fixtures from this constant.
  */
-export const HR_RETENTION_DAYS = 180
+export { HR_RETENTION_DAYS }
 
 // Throttled retention prune — fires at most once per 24h, fire-and-forget.
 let lastHeartrateStorePrune = 0
@@ -1783,6 +1792,7 @@ export async function pruneHeartrate(db: Db | Tx): Promise<void> {
 /** Drop a user's kept observed-profile counts for the heart-rate rows just written or deleted. */
 export function dropObservedHrDayFor(userId: string, changed: readonly Date[]): void {
   if (changed.length === 0) return
+  dropSessionHrr(userId)   // #4338: a finished workout's recovery reads these rows
   let earliestMs = Infinity
   let latestMs = -Infinity
   for (const d of changed) { earliestMs = Math.min(earliestMs, d.getTime()); latestMs = Math.max(latestMs, d.getTime()) }
@@ -2143,10 +2153,22 @@ async function computeOuraClockOffsets(db: Db, userId: string): Promise<ClockOff
  * Which rows of a window `mergeHrSources` reads, as the two conditions on `h`. Written once so the
  * profile query and the per-bpm counts below cannot apply different rules. `from`/`to` bound the
  * rows that may decide another row, which is the whole window whatever part of it `h` ranges over.
+ * `rows` is that part, both ends taken as inclusive.
+ *
+ * #4992: the strap's 10-second buckets are read once, as one set of merged time ranges that each
+ * row is looked up in. Asking the table once per row was about 92,000 index probes over 90 days.
+ * Do not rewrite this as `NOT IN (SELECT bucket …)`: that is a hash only while Postgres expects it
+ * to fit `work_mem`, and past that it rescans the strap rows for every row and does not finish.
+ * A strap row can only decide rows in its own bucket, so the set is read from within one bucket of
+ * `rows`; a read of today alone does not build 90 days of it.
  */
-function mergedHrRowIsRead(userId: string, from: Date, to: Date): SQL {
+export function mergedHrRowIsRead(
+  userId: string, from: Date, to: Date, rows: { from: Date; to: Date } = { from, to },
+): SQL {
   const aggregators = sql.join(AGGREGATOR_HR_SOURCES.map(a => sql`${a}`), sql`, `)
   const coverSec = AGGREGATOR_COVER_MS / 1000
+  const strapFrom = new Date(Math.max(from.getTime(), rows.from.getTime() - STRAP_BUCKET_MS))
+  const strapTo = new Date(Math.min(to.getTime(), rows.to.getTime() + STRAP_BUCKET_MS))
   return sql`(COALESCE(h.source, '') NOT IN (${aggregators}) OR NOT EXISTS (
           SELECT 1 FROM oura_heartrate dv
           WHERE dv.user_id = ${userId}
@@ -2155,14 +2177,17 @@ function mergedHrRowIsRead(userId: string, from: Date, to: Date): SQL {
             AND dv.timestamp >= h.timestamp - make_interval(secs => ${coverSec}::float8)
             AND dv.timestamp <= h.timestamp + make_interval(secs => ${coverSec}::float8)
         ))
-        AND (h.source = 'chest_strap' OR NOT EXISTS (
-          SELECT 1 FROM oura_heartrate st
-          WHERE st.user_id = ${userId}
-            AND st.source = 'chest_strap'
-            AND st.timestamp >= ${from} AND st.timestamp <= ${to}
-            AND st.timestamp >= to_timestamp(floor(extract(epoch FROM h.timestamp) / 10) * 10)
-            AND st.timestamp <  to_timestamp(floor(extract(epoch FROM h.timestamp) / 10) * 10 + 10)
-        ))`
+        AND (h.source = 'chest_strap' OR NOT (
+          SELECT COALESCE(range_agg(tstzrange(b.at, b.at + interval '10 seconds')), '{}'::tstzmultirange)
+          FROM (
+            SELECT date_bin('10 seconds', st.timestamp, timestamptz '1970-01-01 00:00:00+00') AS at
+            FROM oura_heartrate st
+            WHERE st.user_id = ${userId}
+              AND st.source = 'chest_strap'
+              AND st.timestamp >= ${strapFrom} AND st.timestamp <= ${strapTo}
+            GROUP BY 1
+          ) b
+        ) @> h.timestamp)`
 }
 
 /** How many merged readings a slice of a window has at each bpm. `rows` is the slice `h` ranges
@@ -2177,7 +2202,8 @@ async function getMergedHrCounts(
     FROM oura_heartrate h
     WHERE h.user_id = ${userId}
       AND h.timestamp >= ${rows.from} AND ${upper}
-      AND ${mergedHrRowIsRead(userId, window.from, window.to)}
+      AND ${mergedHrRowIsRead(userId, window.from, window.to,
+        { from: rows.from, to: 'before' in rows ? rows.before : rows.through })}
     GROUP BY h.bpm
   `)
   const counts = new Map<number, number>()
@@ -2633,8 +2659,13 @@ export async function insertRrIntervals(db: Db, userId: string, rows: { at: Date
   const now = Date.now()
   if (shouldPrune(lastRrIntervalsPrune, now, RR_PRUNE_THROTTLE_MS)) {
     lastRrIntervalsPrune = now
-    db.execute(sql`DELETE FROM rr_intervals WHERE at < now() - interval '90 days'`).catch(err => recordPruneFailure(db, 'rr_intervals', err))
+    pruneRrIntervals(db).catch(err => recordPruneFailure(db, 'rr_intervals', err))
   }
+}
+
+/** Delete beat intervals past `RR_RETENTION_DAYS`. */
+export async function pruneRrIntervals(db: Db | Tx): Promise<void> {
+  await db.execute(sql`DELETE FROM rr_intervals WHERE at < now() - (${RR_RETENTION_DAYS} || ' days')::interval`)
 }
 
 export async function getRrForWindow(db: Db, userId: string, from: Date, to: Date) {
@@ -3285,6 +3316,7 @@ export async function markHrSynced(db: Db, userId: string, workoutSessionId: str
     .update(s.workoutSessions)
     .set({ hrSyncedAt: new Date() })
     .where(and(eq(s.workoutSessions.id, workoutSessionId), eq(s.workoutSessions.userId, userId)))
+  dropSessionHrr(userId)   // #4338: its heart rate was just written back
 }
 
 // No production caller today — only the adapter wrapper, the repository interface and a test. Kept

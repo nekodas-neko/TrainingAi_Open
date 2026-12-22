@@ -133,6 +133,18 @@ export interface SupplementDayContributionRow {
   sourceRef: string | null
 }
 
+/** One supplement log row as the readback route sends it, a tombstone (`deletedAt` set) included (#4339). */
+export interface SupplementLogReadbackRow {
+  id: string
+  supplementId: string
+  logDate: string
+  source: string | null
+  amount: number | null
+  unit: string | null
+  doseText: string | null
+  deletedAt: string | null
+}
+
 /**
  * One supplement on one local date, with the manual tick kept apart from food-derived doses.
  *

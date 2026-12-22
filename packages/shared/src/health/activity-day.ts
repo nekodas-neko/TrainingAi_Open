@@ -75,6 +75,12 @@ export interface ActivityDayInput {
 }
 
 export interface ActivityDay {
+  /**
+   * #4548: set (and only then present) on a finished day loaded with `allowLostSwitchDay` whose
+   * switch-day lookup was lost. The figures are what a lookup answering "no switch" gives, as before
+   * the lookup was named, so a caller may SERVE them; none may STORE them.
+   */
+  switchDayLost?: true
   result: ActivityScoreResult | null
   goals: DailyGoals
   /** The ACWR the taper read; null while the program is younger than the chronic window. */

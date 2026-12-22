@@ -178,7 +178,8 @@ test('90 days with photos: each photo is saved once, and a food log writes only 
   await store.logFoods([{ ...food(7, true), quantityMultiplier: 1 }], anchor, mealType.id);
   assert.deepEqual(
     recorded.writes.map((write) => write.keys),
-    [['nutrition-records.v3']],
+    // The log, then the mark that its first push is about to go out (#4429): both the core record.
+    [['nutrition-records.v3'], ['nutrition-records.v3']],
   );
   assert.ok(recorded.writes[0].bytes < 20_000, `one log wrote ${recorded.writes[0].bytes} bytes`);
   assert.ok(legacy > 1_500_000, 'the single record would have rewritten over 1.5 MB');
@@ -213,6 +214,8 @@ test('reopening reads back every log with its photo, and pending logs still over
   await restore90(first);
   server.state.offline = true;
   await first.logFoods([{ ...food(3, true), quantityMultiplier: 2 }], anchor, mealType.id);
+  // Let the first (offline) push attempt finish: it marks the log as sent before trying (#4429).
+  await first.sync();
   const before = first.getSnapshot();
 
   const reopened = make(scope, server.connection);
@@ -402,7 +405,8 @@ test('a history download killed mid-way still resumes from its cursor into the p
     ),
   );
   await reopened.initialize();
-  assert.equal(reopened.getSnapshot().done, 2);
+  // #4483: the cursor is written every ten keys, so a kill after two keeps none; re-reading is idempotent.
+  assert.equal(reopened.getSnapshot().done, 0);
   await reopened.resumeIfInterrupted();
   assert.equal(reopened.getSnapshot().status, 'complete');
   assert.equal(saved().filter((row) => row.key.startsWith('nutrition-day.v2:')).length, 5);
@@ -590,7 +594,8 @@ test('with 90 days of check-ins and a 300-food library, one food log writes a sm
   await store.logFoods([{ ...food(7, true), quantityMultiplier: 1 }], anchor, mealType.id);
   assert.deepEqual(
     recorded.writes.map((write) => write.keys),
-    [['nutrition-records.v3']],
+    // The log, then the mark that its first push is about to go out (#4429): both the core record.
+    [['nutrition-records.v3'], ['nutrition-records.v3']],
   );
   assert.ok(recorded.writes[0].bytes < 10_000, `one log wrote ${recorded.writes[0].bytes} bytes`);
 
@@ -838,4 +843,94 @@ test('a missing food library stops the records opening and leaves them untouched
   await reopened.initialize();
   assert.equal(reopened.getSnapshot().ready, false);
   assert.equal(await scope.get('nutrition-records.v3'), core);
+});
+
+// #4952: opening a saved record no longer serialises 90 days again for the write baseline; the
+// first write builds it, and still sends only what changed.
+async function savedNinetyDays(t: { after(fn: () => void): void }) {
+  const opened = await open(t);
+  const first = make(opened.scope, remote().connection);
+  await restore90(first);
+  first.cancel();
+  return opened;
+}
+const reopen = (scope: ScopedStorage, server = remote()) => ({
+  server,
+  recorded: spy(scope),
+});
+
+test('opening a saved 90-day record does not serialise it again', async (t) => {
+  const { scope } = await savedNinetyDays(t);
+  const original = JSON.stringify;
+  let bytes = 0;
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
+    const out = original(...args);
+    bytes += out?.length ?? 0;
+    return out;
+  }) as typeof JSON.stringify;
+  try {
+    const store = make(scope, remote().connection);
+    await store.initialize();
+    assert.equal(store.getSnapshot().ready, true);
+    assert.ok(Object.keys(store.getSnapshot().data.days).length >= 90, 'what it shows is read');
+  } finally {
+    JSON.stringify = original;
+  }
+  assert.ok(bytes < 100_000, `opening serialised ${bytes} bytes`);
+});
+
+test('a write right after opening sends only the changed entries', async (t) => {
+  const { scope } = await savedNinetyDays(t);
+  const { server, recorded } = reopen(scope);
+  const store = make(recorded.storage, server.connection);
+  await store.initialize();
+  recorded.writes.length = 0;
+  server.state.offline = true;
+  await store.logFoods([{ ...food(7, true), quantityMultiplier: 1 }], anchor, mealType.id);
+  assert.deepEqual(
+    recorded.writes.map((write) => write.keys),
+    [['nutrition-records.v3'], ['nutrition-records.v3']],
+  );
+  assert.ok(recorded.writes[0].bytes < 20_000, `wrote ${recorded.writes[0].bytes} bytes`);
+});
+
+test('two quick writes before idle each send only what changed, and none is skipped', async (t) => {
+  const { scope } = await savedNinetyDays(t);
+  const { server, recorded } = reopen(scope);
+  const store = make(recorded.storage, server.connection);
+  await store.initialize();
+  recorded.writes.length = 0;
+  server.state.offline = true;
+  await Promise.all([
+    store.logFoods([{ ...food(7, true), quantityMultiplier: 1 }], anchor, mealType.id),
+    store.logFoods([{ ...food(8, false), quantityMultiplier: 2 }], anchor, mealType.id),
+  ]);
+  const keys = recorded.writes.flatMap((write) => write.keys);
+  assert.deepEqual([...new Set(keys)], ['nutrition-records.v3']);
+  assert.ok(recorded.writes.every((write) => write.bytes < 30_000));
+  const queued = store.getSnapshot().operations.length;
+  store.cancel();
+  // Reopened: both changes are on the phone.
+  const again = make(scope, remote().connection);
+  await again.initialize();
+  assert.equal(again.getSnapshot().operations.length, queued);
+  assert.ok(queued >= 2);
+});
+
+test('a day that changed on the server right after opening rewrites only that day', async (t) => {
+  const { scope } = await savedNinetyDays(t);
+  const { server, recorded } = reopen(scope);
+  const store = make(recorded.storage, server.connection);
+  await store.initialize();
+  recorded.writes.length = 0;
+  const get = server.connection.get;
+  server.connection.get = async (path, query) => {
+    const reply = await get(path, query);
+    return path.endsWith('food-logs') ? [...(reply as FoodLog[]), logsFor(anchor)[5]] : reply;
+  };
+  await store.download('logs', anchor);
+  const keys = recorded.writes.flatMap((write) => write.keys);
+  assert.ok(keys.includes(`nutrition-day.v2:${anchor}`) || keys.some((k) => k.includes(anchor)), keys.join());
+  assert.ok(keys.every((key) => !key.startsWith('nutrition-photo.v1:')));
+  assert.ok(keys.filter((key) => key.startsWith('nutrition-day.v2:')).length <= 1);
 });

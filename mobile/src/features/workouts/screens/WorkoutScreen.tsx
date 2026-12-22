@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import {
   Carousel,
@@ -15,14 +15,14 @@ import { SessionSelectionCard } from '../components/SessionSelectionCard';
 import { TrainingSyncNotice } from '../components/TrainingSyncNotice';
 import { useTrainingSync } from '../data/WorkoutDataProvider';
 
-export function WorkoutScreen({
-  openSettings,
+function WorkoutScreenImpl({
+  openAccount,
   openWorkout,
   openSession,
   openPrograms,
   openCardio,
 }: {
-  openSettings: () => void;
+  openAccount: () => void;
   openWorkout: (id: string) => void;
   openSession: (id: string) => void;
   openPrograms: () => void;
@@ -79,8 +79,8 @@ export function WorkoutScreen({
                   : 'Sign in to load your program and sessions.'
               }
               loading={workout.accountLoading}
-              action={workout.accountLoading ? undefined : 'Account & settings'}
-              onAction={openSettings}
+              action={workout.accountLoading ? undefined : 'Sign in'}
+              onAction={openAccount}
             />
           ) : !catalog ? (
             <StateCard
@@ -97,10 +97,10 @@ export function WorkoutScreen({
                 workout.status === 'loading'
                   ? undefined
                   : workout.status === 'unauthorized'
-                    ? 'Account & settings'
+                    ? 'Sign in'
                     : 'Retry'
               }
-              onAction={workout.status === 'unauthorized' ? openSettings : refresh}
+              onAction={workout.status === 'unauthorized' ? openAccount : refresh}
             />
           ) : (
             <StateCard
@@ -136,3 +136,5 @@ export function WorkoutScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const WorkoutScreen = memo(WorkoutScreenImpl);

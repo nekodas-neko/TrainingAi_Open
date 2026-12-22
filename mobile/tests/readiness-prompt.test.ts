@@ -33,7 +33,7 @@ test('a score under the band asks how the user feels', () => {
   const prompt = readinessPrompt(verdict({ verdict: 'poor', score: 47 }));
   assert.equal(prompt.kind, 'ask');
   if (prompt.kind === 'ask') {
-    assert.equal(prompt.eyebrow, 'Readiness is low today');
+    assert.equal(prompt.eyebrow, 'Readiness is below your usual');
     assert.equal(prompt.title, '47 is under your usual 61–80. How do you feel?');
   }
 });
@@ -42,7 +42,7 @@ test('a score over the band asks too', () => {
   const prompt = readinessPrompt(verdict({ verdict: 'good', score: 91.2 }));
   assert.equal(prompt.kind, 'ask');
   if (prompt.kind === 'ask') {
-    assert.equal(prompt.eyebrow, 'Readiness is high today');
+    assert.equal(prompt.eyebrow, 'Readiness is above your usual');
     assert.match(prompt.title, /^91 is over your usual 61–80/);
   }
 });
@@ -169,7 +169,7 @@ test('unanswered: a live score still outside on the same side asks, with the liv
   const prompt = readinessPrompt(frozenGood, false, 74.4);
   assert.equal(prompt.kind, 'ask');
   if (prompt.kind === 'ask') {
-    assert.equal(prompt.eyebrow, 'Readiness is high today');
+    assert.equal(prompt.eyebrow, 'Readiness is above your usual');
     assert.equal(prompt.title, '74 is over your usual 57–70. How do you feel?');
   }
   assert.ok(unusualDayCard(prompt, false));
@@ -179,7 +179,7 @@ test('unanswered: a live score across the band asks with the other wording', () 
   const prompt = readinessPrompt(frozenGood, false, 50);
   assert.equal(prompt.kind, 'ask');
   if (prompt.kind === 'ask') {
-    assert.equal(prompt.eyebrow, 'Readiness is low today');
+    assert.equal(prompt.eyebrow, 'Readiness is below your usual');
     assert.equal(prompt.title, '50 is under your usual 57–70. How do you feel?');
   }
   const usualFrozen = readinessPrompt(verdict({ verdict: 'normal', score: 61, band }), false, 75);
@@ -240,8 +240,9 @@ test('Home’s readiness question passes the live score the chips show', async (
     new URL('../src/features/home/data/useReadinessQuestion.ts', import.meta.url),
     'utf8',
   );
-  assert.match(card, /useWorkoutResource\(readinessSpec\(health\.today\)\)/);
-  assert.match(card, /readiness\.data\?\.readinessDisplayScore,\s*\);/);
+  assert.match(card, /useWorkoutResource\(readinessSpec\(today\)\)/);
+  // #4252: the chips' own rule, so an older night's score is not today's live score.
+  assert.match(card, /currentReadinessScore\(readiness\.data, today\),\s*\);/);
 });
 
 // #3953: the question has its own card, whatever Home cards are switched on.
@@ -299,5 +300,5 @@ test('a dismissal writes a local marker and nothing to the server; an answer use
   const dismiss = hook.slice(hook.indexOf('async function dismiss'));
   assert.match(dismiss, /home\.store\.mark\(readinessQuestionDismissKey/);
   assert.doesNotMatch(dismiss, /respondToReadiness|saveCheckin/);
-  assert.match(hook, /respondToReadiness\(health\.today, 'rated'\)/);
+  assert.match(hook, /respondToReadiness\(today, 'rated'\)/);
 });

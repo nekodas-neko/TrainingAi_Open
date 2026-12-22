@@ -4,11 +4,14 @@ import { getRepository } from '@/lib/data'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { SupplementCreateSchema } from '@trainingai/shared/validation/supplement'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One supplement.
 const MAX_BODY_BYTES = 16 * 1024
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const tz = session.user.timezone ?? DEFAULT_TZ
@@ -20,6 +23,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:supplements`, 60, 60_000)) return tooManyRequests()
 
   // Q-484: unbounded before — a 300,002-character name and a 100,000-character dose were stored in
   // full, while the PATCH sibling capped both at 200. Same bounds now, from one definition.
@@ -49,3 +53,5 @@ export async function POST(req: NextRequest) {
   })
   return NextResponse.json(supplement, { status: 201 })
 }
+
+export const GET = withNoStore(getHandler)

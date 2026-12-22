@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
+/** #4310: the patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
+export const WHOLE_GOAL_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal']);
+function wholeInPatch(field: string, n: ReturnType<typeof goalBoundSchema>) {
+  return WHOLE_GOAL_FIELDS.has(field) ? n.int() : n;
+}
 export const COACH_PATCH_DOMAINS = [
   'session_exercise',
   'nutrition_targets',
@@ -109,15 +114,18 @@ const BASE_PATCH_CHANGES = [
       z.object({
         id: z.string().min(1),
         field: z.literal(f),
-        from: goalBoundSchema(f).nullable(),
-        to: goalBoundSchema(f),
+        // #4310: `calories`, `waterGoalMl` and `stepsGoal` are integer columns; a decimal `to` was a 500 (or a silent
+        // truncation) and left undo's drift check unmatchable. Whole numbers only here, for the patch.
+        from: wholeInPatch(f, goalBoundSchema(f)).nullable(),
+        to: wholeInPatch(f, goalBoundSchema(f)),
       }),
   ),
   z.object({
     id: z.string().min(1),
     field: z.literal('calorieGoal'),
-    from: goalBoundSchema('calorieGoal').nullable(),
-    to: goalBoundSchema('calorieGoal').nullable(),
+    // #4310: `users.calorie_goal` is an integer column too.
+    from: wholeInPatch('calorieGoal', goalBoundSchema('calorieGoal')).nullable(),
+    to: wholeInPatch('calorieGoal', goalBoundSchema('calorieGoal')).nullable(),
   }),
   z.object({
     id: z.string().min(1),
@@ -241,6 +249,46 @@ export function patchChangeSchemaFor(withLiftPreference: boolean) {
   return withLiftPreference
     ? z.discriminatedUnion('field', [...BASE_PATCH_CHANGES, ...LIFT_PREFERENCE_CHANGES])
     : z.discriminatedUnion('field', [...BASE_PATCH_CHANGES]);
+}
+/**
+ * #4449. The fields the dial (`askForNumber`) can offer: those whose `to` is an amount the person sets on a
+ * dial. Text, yes/no and enumerated variants are out, and so are two that are numbers without being an amount:
+ * `position` (a place in a list) and `setsDelta` (one set more or fewer, a choice of two). A test checks every
+ * variant outside the list against a sample, so a new amount field cannot be left off it unseen.
+ */
+export const NUMERIC_PATCH_FIELDS: ReadonlySet<string> = new Set([
+  'calories',
+  'proteinG',
+  'carbsG',
+  'fatG',
+  'stepsGoal',
+  'waterGoalMl',
+  'calorieGoal',
+  'sessionsPerCycle',
+  'restSec',
+]);
+const MODEL_PATCH_CHANGES = [...BASE_PATCH_CHANGES, ...LIFT_PREFERENCE_CHANGES] as const;
+/**
+ * #4449. The change union a scope's patch domains hand the model: only the variants whose field belongs to
+ * one of those domains (`DOMAIN_FIELDS`), in the order `patchChangeSchemaFor` has them, so a scope that offers
+ * every domain gets the same union as before. A nutrition chat is no longer sent `exerciseName` or `deloadNow`.
+ *
+ * This narrows only what the model is shown. Preview and Apply still parse against `PatchChangeSchema` and
+ * refuse a field outside the proposal's domain (`fieldsMatchDomain`), so a narrower schema can make a reply
+ * valid more often and never lets through what was refused before.
+ *
+ * `numericOnly` is for the dial: it asks for one number, so only the variants whose `to` is a number.
+ * A scope with none keeps the full list for its domains rather than an empty union.
+ */
+export function patchChangeSchemaForDomains(domains: readonly CoachPatchDomain[], opts: { numericOnly?: boolean } = {}) {
+  const fields = new Set(domains.flatMap((d) => DOMAIN_FIELDS[d]));
+  const inDomains = MODEL_PATCH_CHANGES.filter((v) => fields.has(v.shape.field.value));
+  const numeric = inDomains.filter((v) => NUMERIC_PATCH_FIELDS.has(v.shape.field.value));
+  const chosen = opts.numericOnly && numeric.length > 0 ? numeric : inDomains;
+  // A union of one is the variant itself: a one-branch `anyOf` is one more shape for Gemini's converter to meet.
+  return chosen.length === 1
+    ? chosen[0]
+    : z.discriminatedUnion('field', chosen as unknown as [(typeof MODEL_PATCH_CHANGES)[number], (typeof MODEL_PATCH_CHANGES)[number], ...(typeof MODEL_PATCH_CHANGES)[number][]]);
 }
 export type PatchChange = z.infer<typeof PatchChangeSchema>;
 export const CoachPatchSchema = z.object({

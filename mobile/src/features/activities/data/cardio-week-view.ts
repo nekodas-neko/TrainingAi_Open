@@ -56,7 +56,6 @@ export function dayWhy(day: Pick<HeartHealthDay, 'activities' | 'countedMin'>): 
     : `All below moderate effort ${across}`;
 }
 
-export const ANY_ACTIVITY_COUNTS = 'Any activity counts for its minutes at moderate effort or above';
 /** The floor, said once on the card; null when the server did not send one. */
 export function floorLine(floorBpm: number | null | undefined): string | null {
   return floorBpm != null && Number.isFinite(floorBpm) && floorBpm > 0

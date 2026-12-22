@@ -20,13 +20,19 @@ export function yAxisColumnWidth(texts: readonly string[], compact = false): num
   return yAxisWidth(texts, textScale(PixelRatio.getFontScale()), compact ? 5 : 7);
 }
 
-/** Faint horizontal gridlines and a dashed target line with its label, drawn over the plot. */
+/**
+ * Faint horizontal gridlines and a dashed target line with its label. A chart draws `grid` before
+ * its bars so the lines run behind them, and `target` after, so the goal stays readable across
+ * a tall bar (#4393); `all` (the default) is both in one layer.
+ */
 export function ChartGuides({
   height,
   gridYs = [],
   target,
   left = 0,
+  part = 'all',
 }: {
+  part?: 'grid' | 'target' | 'all';
   height: number;
   gridYs?: readonly number[];
   target?: { y: number; label: string };
@@ -40,7 +46,7 @@ export function ChartGuides({
   return (
     <View style={{ position: 'absolute', left, right: 0, top: 0, height }} {...decorative}>
       <Svg width="100%" height={height}>
-        {gridYs.map((y, index) => (
+        {part !== 'target' && gridYs.map((y, index) => (
           <Line
             key={index}
             x1="0"
@@ -51,7 +57,7 @@ export function ChartGuides({
             strokeWidth={1}
           />
         ))}
-        {target && (
+        {part !== 'grid' && target && (
           <Line
             x1="0"
             x2="100%"
@@ -63,7 +69,7 @@ export function ChartGuides({
           />
         )}
       </Svg>
-      {target && (
+      {part !== 'grid' && target && (
         <AppText
           variant="caption"
           style={{

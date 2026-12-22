@@ -47,3 +47,29 @@ describe.skipIf(!canRun)('upsertNutritionTargets with a decimal calorie target (
     expect(rows[0].calories).toBe(2150)
   })
 })
+
+// #4317: null clears a column, undefined leaves it.
+describe.skipIf(!canRun)('upsertNutritionTargets clearing (#4317)', () => {
+  it('clears one column and leaves the others', async () => {
+    const { getPool } = await import('@/lib/data/postgres/client')
+    const pool = getPool()
+    const repo = await (await import('@/lib/data')).getRepositoryAsync()
+    const user = '00000000-0000-4000-8000-000000431701'
+    await pool.query(
+      `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, 't4317@example.com', 'x', 'Australia/Brisbane')
+       ON CONFLICT (id) DO NOTHING`, [user])
+    try {
+      await repo.upsertNutritionTargets(user, { calories: 2000, proteinG: 150, fatG: 60 })
+      const out = await repo.upsertNutritionTargets(user, { proteinG: null })
+      expect(out.proteinG).toBeUndefined()
+      expect(out.calories).toBe(2000)
+      expect(out.fatG).toBe(60)
+      const cleared = await repo.upsertNutritionTargets(user, { calories: null })
+      expect(cleared.calories).toBeUndefined()
+      expect(cleared.fatG).toBe(60)
+    } finally {
+      await pool.query(`DELETE FROM nutrition_targets WHERE user_id = $1`, [user])
+      await pool.query(`DELETE FROM users WHERE id = $1`, [user])
+    }
+  })
+})

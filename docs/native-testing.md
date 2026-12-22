@@ -105,8 +105,8 @@ what makes comparing them possible, and it is also why these rules exist:
      code is above the one the phone reports that day (the wrapper's dry run reads it).
    - The native build, its emulator twin and the rollback build were built together, as a set, and
      the rehearsal passed with that set.
-   - The backup rules keep the session token, the health database and the old app's leftover
-     databases out of Google backups, and the APK declares every pinned permission and both
+   - App backup is off and the backup rules leave nothing of the app in a cloud backup or a
+     device transfer (#4904), and the APK declares every pinned permission and both
      foreground services. `native-release.yml` checks both on the signed APK
      (`mobile/scripts/verify-release-apk.mjs`).
    - The current app has nothing unsent, of any of the five kinds: the outbox and dead letters,
@@ -153,6 +153,16 @@ node mobile/scripts/web-screens.mjs --click steps.json               # tap, then
 - Screenshots are 384 px wide and dark (`--light`, `--height N`, `--scale 2` change that), in
   `$TMPDIR/trainingai-web-screens` or `--out DIR`. `index.md` and `index.json` list screen → file
   → where it landed → whether a spinner was still showing → the console errors seen on it.
+- **It waits for a screen to finish loading.** A screen counts as still loading while it shows a
+  spinner or a first-paint placeholder (the element marked `testID="first-paint-placeholder"`,
+  which `HealthViewReady` and the Nutrition screen draw while their reads are out). On a cold
+  server the Health views wait for up to twelve reads whose routes compile on first request, so
+  the wait is long: up to 45 s per screen, set with `--wait SECONDS`. A screen still loading when
+  the limit passes is captured as it is, and `index.md` and `index.json` mark it "Still loading",
+  so nobody reads a skeleton as a result. The run prints, and `index.json` records as `waitedMs`,
+  how long each screen waited. A placeholder can paint just after a screen opens, so the wait looks
+  again after the settle pause and carries on if the screen went back to loading. While a click script has reads parked with `hold`, the
+  wait is cut to 2 s, since the screen cannot leave its placeholder.
 - A full run of 36 screens took 2½ to 4 minutes here, building and starting the server included.
   Never commit the screenshots.
 - The workout logger (`workout-log`) shows only a workout in progress in this browser's own
@@ -165,6 +175,9 @@ node mobile/scripts/web-screens.mjs --click steps.json               # tap, then
   tap for the second visible match, `{"measure": "name", "texts": ["Some text"]}` (writes
   `measure-name.json`: the box in px of every focusable surface, its parent and each exact text,
   to compare one build with another; use a tall `--height` so the whole screen is laid out), and
+  `{"hold": "<path regex>"}` (parks every GET to `/api/...` that matches, all of them with no
+  regex, so a screen can be measured while its server reads wait) and `{"release": true}` (lets
+  the parked requests through; measure again to compare), and
   `{"fulfill": {"path": "/api/coach", "file": "reply.txt"}}`, which answers that path from a file
   next to the script from then on: a Coach reply from a fixture, so no model is called.
 - `--serve` signs in, then keeps the proxy running for a person's own browser at
@@ -258,8 +271,9 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
   - the package is `com.trainingai.app`;
   - the certificate SHA-256 equals `android.yml`'s `EXPECTED_CERT_SHA256`;
   - the version code equals the input;
-  - the merged manifest has `android:fullBackupContent` and `android:dataExtractionRules`, and the
-    packaged XML (all three lists) excludes everything in `private-backups.cjs`: SecureStore, the
+  - the merged manifest has `android:allowBackup="false"`, `android:fullBackupContent` and
+    `android:dataExtractionRules`, and the packaged XML (all three lists) excludes everything in
+    `private-backups.cjs`: every storage domain whole, and by name SecureStore, the
     widget and workout-status preferences, the WebView, the health database
     (`fitnessai.sqlite`, kept in `filesDir/SQLite`), and the two databases the Capacitor app
     leaves in `databases/` (`trainingaiSQLite.db` and `oura_raw.db`, with their side files; #3728);

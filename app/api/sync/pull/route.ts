@@ -4,8 +4,9 @@ import { getRepository } from '@/lib/data';
 import { rateLimit } from '@/lib/rate-limit';
 import { reportServerError } from '@/lib/observability';
 import { recordNativeBuildSighting } from '@/lib/native-builds/record-sighting';
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -46,3 +47,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Sync pull failed' }, { status: 500 });
   }
 }
+
+export const GET = withNoStore(getHandler)

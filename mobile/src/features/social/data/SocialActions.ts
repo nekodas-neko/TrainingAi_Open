@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
+import { friendMealLibraries } from './FriendMealLibraries.ts';
+import { reactionsSpec, unseenSpec } from '../../trials/data/friend-reactions.ts';
+import { challengeViews } from '../../trials/data/friend-challenges.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -13,7 +16,11 @@ const paths = ['/api/friends', '/api/friends/feed', '/api/friends/leaderboard'];
 export class SocialActions {
   private running = false;
   constructor(private resources: WorkoutResources) {}
-  async change(kind: 'add' | 'accept' | 'decline' | 'remove', value: string, row?: Friendship) {
+  async change(
+    kind: 'add' | 'accept' | 'decline' | 'remove',
+    value: string,
+    row?: Friendship,
+  ): Promise<string | null> {
     if (this.running) {
       throw new Error('A friend change is already in progress.');
     }
@@ -42,8 +49,12 @@ export class SocialActions {
             : { action: kind },
         paths,
       );
+      // #4756: a send answers the same for a real and a made-up address and carries no friendship.
+      // Its words are shown and the list is re-read below, so a request that exists appears there.
+      const message =
+        kind === 'add' ? z.object({ message: z.string().min(1) }).parse(response).message : null;
       const changed =
-        kind === 'add' || kind === 'accept'
+        kind === 'accept'
           ? friendshipSchema.parse(
               z.object({ friendship: friendshipSchema }).parse(response).friendship,
             )
@@ -60,7 +71,9 @@ export class SocialActions {
       }
       const next = changed
         ? [...before.filter((item) => item.id !== changed.id), changed]
-        : before.filter((item) => item.id !== row!.id);
+        : kind === 'add'
+          ? before
+          : before.filter((item) => item.id !== row!.id);
       const cleanup: Promise<void>[] = [
         this.resources.replace(friendsSpec, { friendships: next }),
       ];
@@ -87,6 +100,19 @@ export class SocialActions {
         if (z.uuid().safeParse(row.otherUser.id).success) {
           cleanup.push(this.resources.forget(friendProfileSpec(row.otherUser.id)));
         }
+        // #2218: a friend's meal library is not kept past the friendship.
+        friendMealLibraries(this.resources).forget(row.id);
+        // #4680: nor their reactions, given or received, nor a count that includes them. The server
+        // hides them on the next read; this drops the saved copies now, offline too. `forgetViews`
+        // reaches the copy on disk even when the Trial screen was never opened this run.
+        cleanup.push(
+          this.resources.forgetViews([
+            { path: reactionsSpec.path },
+            { path: unseenSpec(null).path, queryMatches: () => true },
+            // #4694: nor a challenge list or scoreboard that names them; one path holds both.
+            ...challengeViews(),
+          ]),
+        );
       }
       const updated = await Promise.allSettled(cleanup);
       await Promise.all([
@@ -99,7 +125,7 @@ export class SocialActions {
           'The friendship changed, but some saved views could not be updated. Refresh when connected.',
         );
       }
-      return changed;
+      return message;
     } catch (error) {
       if (error instanceof ApiError) {
         throw new Error(

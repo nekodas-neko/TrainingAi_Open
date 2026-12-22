@@ -13,9 +13,23 @@ export const PHASE_LABELS: Record<PeriodizationPhase, string> = {
   deload: 'Deload',
 }
 
+/** The same phases written out, for a surface wide enough to hold them (#4436). */
+export const PHASE_LONG_LABELS: Record<PeriodizationPhase, string> = {
+  baseline: 'Baseline',
+  accumulation: 'Accumulation',
+  intensification: 'Intensification',
+  realisation: 'Realisation',
+  deload: 'Deload',
+}
+
 /** A phase's label; a value the type does not know (an older stored row) reads as itself. */
 export function phaseLabel(phase: string): string {
   return (PHASE_LABELS as Record<string, string>)[phase] ?? phase
+}
+
+/** A phase written out in full; a value the type does not know reads as itself. */
+export function phaseLongLabel(phase: string): string {
+  return (PHASE_LONG_LABELS as Record<string, string>)[phase] ?? phase
 }
 
 /** The right-hand recency label of a session row: "Never trained", "Trained today", "Yesterday",

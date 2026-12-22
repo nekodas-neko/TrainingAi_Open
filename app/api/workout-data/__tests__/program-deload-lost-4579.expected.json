@@ -1,0 +1,528 @@
+{
+  "cardHealthy": {
+    "isRestDay": false,
+    "sessionName": "Push",
+    "source": "driving",
+    "exercises": [
+      {
+        "name": "Made Up Press",
+        "sessionExerciseId": "ex-1",
+        "exerciseType": "weighted",
+        "sets": [
+          {
+            "weightKg": 55,
+            "reps": 5,
+            "restSec": 120
+          },
+          {
+            "weightKg": 55,
+            "reps": 5,
+            "restSec": 120
+          }
+        ]
+      }
+    ]
+  },
+  "cardLost": {
+    "isRestDay": false,
+    "sessionName": "Push",
+    "source": "driving",
+    "exercises": [
+      {
+        "name": "Made Up Press",
+        "sessionExerciseId": "ex-1",
+        "exerciseType": "weighted",
+        "sets": [
+          {
+            "weightKg": 55,
+            "reps": 5,
+            "restSec": 120
+          },
+          {
+            "weightKg": 55,
+            "reps": 5,
+            "restSec": 120
+          }
+        ]
+      }
+    ]
+  },
+  "screenAllHealthy": {
+    "perSession": {
+      "sess-1": {
+        "exercises": [
+          {
+            "name": "Made Up Press",
+            "sessionExerciseId": "ex-1",
+            "latestWeight": null,
+            "lastSetWeights": [],
+            "estimated1rm": 100,
+            "prevRepMaxReps": null,
+            "prevFromBaseline": false,
+            "allTimePr1rm": null,
+            "target80": null,
+            "lastDate": null,
+            "defaultSets": 2,
+            "lastSets": null,
+            "lastReps": [],
+            "progressionStyle": [
+              {
+                "pct": 55,
+                "reps": 5,
+                "restSec": 120,
+                "useFor1rm": false
+              },
+              {
+                "pct": 55,
+                "reps": 5,
+                "restSec": 120,
+                "useFor1rm": false
+              }
+            ],
+            "styleName": "AI · Deload",
+            "styleId": "style-1",
+            "exerciseRole": "primary",
+            "muscleGroups": [],
+            "mainMuscles": [],
+            "secondaryMuscles": [],
+            "exerciseType": "weighted",
+            "equipment": [
+              "Barbell"
+            ],
+            "loggedTodayInSession": false,
+            "lastSetMode": "amrap",
+            "deloaded": true,
+            "supersetGroup": null
+          }
+        ],
+        "program": {
+          "id": "prog-1",
+          "phaseMode": "ai_dynamic",
+          "trainingGoal": "strength",
+          "schedule": null,
+          "sessions": [
+            {
+              "id": "sess-1",
+              "programId": "prog-1",
+              "name": "Push",
+              "position": 0,
+              "timeBudgetMinutes": 60,
+              "exercises": [
+                {
+                  "id": "ex-1",
+                  "sessionId": "sess-1",
+                  "position": 0,
+                  "exerciseName": "Made Up Press",
+                  "styleId": "style-1",
+                  "exerciseRole": "primary",
+                  "muscleGroups": []
+                }
+              ]
+            }
+          ]
+        },
+        "session": {
+          "id": "sess-1",
+          "programId": "prog-1",
+          "name": "Push",
+          "position": 0,
+          "timeBudgetMinutes": 60,
+          "exercises": [
+            {
+              "id": "ex-1",
+              "sessionId": "sess-1",
+              "position": 0,
+              "exerciseName": "Made Up Press",
+              "styleId": "style-1",
+              "exerciseRole": "primary",
+              "muscleGroups": []
+            }
+          ]
+        },
+        "phaseStatus": {
+          "phase": {
+            "id": "",
+            "phaseSetId": "",
+            "position": 0,
+            "name": "Deload",
+            "durationCycles": 1,
+            "phaseType": "deload"
+          },
+          "cycleInPhase": 1,
+          "totalPhaseCycles": 1,
+          "completedCycles": 1,
+          "totalProgramCycles": 0,
+          "sessionsPerCycle": 1,
+          "sessionsInCurrentCycle": 0,
+          "blockComplete": false,
+          "approxWeeksRemaining": null,
+          "isDeloadActive": true,
+          "isBaseline": false,
+          "openEnded": true,
+          "phaseSessionNumber": 2
+        },
+        "dataDate": "2026-12-11",
+        "aiPrescriptionPending": false,
+        "prescriptionGeneratedAt": "2026-12-09T00:00:00.000Z",
+        "prescriptionPhase": "deload",
+        "lastTrainedDate": null
+      }
+    }
+  },
+  "screenAllLost": {
+    "perSession": {
+      "sess-1": {
+        "exercises": [
+          {
+            "name": "Made Up Press",
+            "sessionExerciseId": "ex-1",
+            "latestWeight": null,
+            "lastSetWeights": [],
+            "estimated1rm": 100,
+            "prevRepMaxReps": null,
+            "prevFromBaseline": false,
+            "allTimePr1rm": null,
+            "target80": null,
+            "lastDate": null,
+            "defaultSets": 2,
+            "lastSets": null,
+            "lastReps": [],
+            "progressionStyle": [
+              {
+                "pct": 55,
+                "reps": 5,
+                "restSec": 120,
+                "useFor1rm": false
+              },
+              {
+                "pct": 55,
+                "reps": 5,
+                "restSec": 120,
+                "useFor1rm": false
+              }
+            ],
+            "styleName": "AI · Deload",
+            "styleId": "style-1",
+            "exerciseRole": "primary",
+            "muscleGroups": [],
+            "mainMuscles": [],
+            "secondaryMuscles": [],
+            "exerciseType": "weighted",
+            "equipment": [
+              "Barbell"
+            ],
+            "loggedTodayInSession": false,
+            "lastSetMode": "amrap",
+            "deloaded": true,
+            "supersetGroup": null
+          }
+        ],
+        "program": {
+          "id": "prog-1",
+          "phaseMode": "ai_dynamic",
+          "trainingGoal": "strength",
+          "schedule": null,
+          "sessions": [
+            {
+              "id": "sess-1",
+              "programId": "prog-1",
+              "name": "Push",
+              "position": 0,
+              "timeBudgetMinutes": 60,
+              "exercises": [
+                {
+                  "id": "ex-1",
+                  "sessionId": "sess-1",
+                  "position": 0,
+                  "exerciseName": "Made Up Press",
+                  "styleId": "style-1",
+                  "exerciseRole": "primary",
+                  "muscleGroups": []
+                }
+              ]
+            }
+          ]
+        },
+        "session": {
+          "id": "sess-1",
+          "programId": "prog-1",
+          "name": "Push",
+          "position": 0,
+          "timeBudgetMinutes": 60,
+          "exercises": [
+            {
+              "id": "ex-1",
+              "sessionId": "sess-1",
+              "position": 0,
+              "exerciseName": "Made Up Press",
+              "styleId": "style-1",
+              "exerciseRole": "primary",
+              "muscleGroups": []
+            }
+          ]
+        },
+        "phaseStatus": {
+          "phase": {
+            "id": "",
+            "phaseSetId": "",
+            "position": 0,
+            "name": "Deload",
+            "durationCycles": 1,
+            "phaseType": "deload"
+          },
+          "cycleInPhase": 1,
+          "totalPhaseCycles": 1,
+          "completedCycles": 1,
+          "totalProgramCycles": 0,
+          "sessionsPerCycle": 1,
+          "sessionsInCurrentCycle": 0,
+          "blockComplete": false,
+          "approxWeeksRemaining": null,
+          "isDeloadActive": true,
+          "isBaseline": false,
+          "openEnded": true,
+          "phaseSessionNumber": 2
+        },
+        "dataDate": "2026-12-11",
+        "aiPrescriptionPending": false,
+        "prescriptionGeneratedAt": "2026-12-09T00:00:00.000Z",
+        "prescriptionPhase": "deload",
+        "lastTrainedDate": null
+      }
+    }
+  },
+  "screenOneHealthy": {
+    "exercises": [
+      {
+        "name": "Made Up Press",
+        "sessionExerciseId": "ex-1",
+        "latestWeight": null,
+        "lastSetWeights": [],
+        "estimated1rm": 100,
+        "prevRepMaxReps": null,
+        "prevFromBaseline": false,
+        "allTimePr1rm": null,
+        "target80": null,
+        "lastDate": null,
+        "defaultSets": 2,
+        "lastSets": null,
+        "lastReps": [],
+        "progressionStyle": [
+          {
+            "pct": 55,
+            "reps": 5,
+            "restSec": 120,
+            "useFor1rm": false
+          },
+          {
+            "pct": 55,
+            "reps": 5,
+            "restSec": 120,
+            "useFor1rm": false
+          }
+        ],
+        "styleName": "AI · Deload",
+        "styleId": "style-1",
+        "exerciseRole": "primary",
+        "muscleGroups": [],
+        "mainMuscles": [],
+        "secondaryMuscles": [],
+        "exerciseType": "weighted",
+        "equipment": [
+          "Barbell"
+        ],
+        "loggedTodayInSession": false,
+        "lastSetMode": "amrap",
+        "deloaded": true,
+        "supersetGroup": null
+      }
+    ],
+    "program": {
+      "id": "prog-1",
+      "phaseMode": "ai_dynamic",
+      "trainingGoal": "strength",
+      "schedule": null,
+      "sessions": [
+        {
+          "id": "sess-1",
+          "programId": "prog-1",
+          "name": "Push",
+          "position": 0,
+          "timeBudgetMinutes": 60,
+          "exercises": [
+            {
+              "id": "ex-1",
+              "sessionId": "sess-1",
+              "position": 0,
+              "exerciseName": "Made Up Press",
+              "styleId": "style-1",
+              "exerciseRole": "primary",
+              "muscleGroups": []
+            }
+          ]
+        }
+      ]
+    },
+    "session": {
+      "id": "sess-1",
+      "programId": "prog-1",
+      "name": "Push",
+      "position": 0,
+      "timeBudgetMinutes": 60,
+      "exercises": [
+        {
+          "id": "ex-1",
+          "sessionId": "sess-1",
+          "position": 0,
+          "exerciseName": "Made Up Press",
+          "styleId": "style-1",
+          "exerciseRole": "primary",
+          "muscleGroups": []
+        }
+      ]
+    },
+    "phaseStatus": {
+      "phase": {
+        "id": "",
+        "phaseSetId": "",
+        "position": 0,
+        "name": "Deload",
+        "durationCycles": 1,
+        "phaseType": "deload"
+      },
+      "cycleInPhase": 1,
+      "totalPhaseCycles": 1,
+      "completedCycles": 1,
+      "totalProgramCycles": 0,
+      "sessionsPerCycle": 1,
+      "sessionsInCurrentCycle": 0,
+      "blockComplete": false,
+      "approxWeeksRemaining": null,
+      "isDeloadActive": true,
+      "isBaseline": false,
+      "openEnded": true,
+      "phaseSessionNumber": 2
+    },
+    "dataDate": "2026-12-11",
+    "aiPrescriptionPending": false,
+    "prescriptionGeneratedAt": "2026-12-09T00:00:00.000Z",
+    "prescriptionPhase": "deload"
+  },
+  "screenOneLost": {
+    "exercises": [
+      {
+        "name": "Made Up Press",
+        "sessionExerciseId": "ex-1",
+        "latestWeight": null,
+        "lastSetWeights": [],
+        "estimated1rm": 100,
+        "prevRepMaxReps": null,
+        "prevFromBaseline": false,
+        "allTimePr1rm": null,
+        "target80": null,
+        "lastDate": null,
+        "defaultSets": 2,
+        "lastSets": null,
+        "lastReps": [],
+        "progressionStyle": [
+          {
+            "pct": 55,
+            "reps": 5,
+            "restSec": 120,
+            "useFor1rm": false
+          },
+          {
+            "pct": 55,
+            "reps": 5,
+            "restSec": 120,
+            "useFor1rm": false
+          }
+        ],
+        "styleName": "AI · Deload",
+        "styleId": "style-1",
+        "exerciseRole": "primary",
+        "muscleGroups": [],
+        "mainMuscles": [],
+        "secondaryMuscles": [],
+        "exerciseType": "weighted",
+        "equipment": [
+          "Barbell"
+        ],
+        "loggedTodayInSession": false,
+        "lastSetMode": "amrap",
+        "deloaded": true,
+        "supersetGroup": null
+      }
+    ],
+    "program": {
+      "id": "prog-1",
+      "phaseMode": "ai_dynamic",
+      "trainingGoal": "strength",
+      "schedule": null,
+      "sessions": [
+        {
+          "id": "sess-1",
+          "programId": "prog-1",
+          "name": "Push",
+          "position": 0,
+          "timeBudgetMinutes": 60,
+          "exercises": [
+            {
+              "id": "ex-1",
+              "sessionId": "sess-1",
+              "position": 0,
+              "exerciseName": "Made Up Press",
+              "styleId": "style-1",
+              "exerciseRole": "primary",
+              "muscleGroups": []
+            }
+          ]
+        }
+      ]
+    },
+    "session": {
+      "id": "sess-1",
+      "programId": "prog-1",
+      "name": "Push",
+      "position": 0,
+      "timeBudgetMinutes": 60,
+      "exercises": [
+        {
+          "id": "ex-1",
+          "sessionId": "sess-1",
+          "position": 0,
+          "exerciseName": "Made Up Press",
+          "styleId": "style-1",
+          "exerciseRole": "primary",
+          "muscleGroups": []
+        }
+      ]
+    },
+    "phaseStatus": {
+      "phase": {
+        "id": "",
+        "phaseSetId": "",
+        "position": 0,
+        "name": "Deload",
+        "durationCycles": 1,
+        "phaseType": "deload"
+      },
+      "cycleInPhase": 1,
+      "totalPhaseCycles": 1,
+      "completedCycles": 1,
+      "totalProgramCycles": 0,
+      "sessionsPerCycle": 1,
+      "sessionsInCurrentCycle": 0,
+      "blockComplete": false,
+      "approxWeeksRemaining": null,
+      "isDeloadActive": true,
+      "isBaseline": false,
+      "openEnded": true,
+      "phaseSessionNumber": 2
+    },
+    "dataDate": "2026-12-11",
+    "aiPrescriptionPending": false,
+    "prescriptionGeneratedAt": "2026-12-09T00:00:00.000Z",
+    "prescriptionPhase": "deload"
+  }
+}

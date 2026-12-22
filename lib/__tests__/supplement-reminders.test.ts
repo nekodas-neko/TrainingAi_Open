@@ -56,6 +56,17 @@ describe('computeSupplementReminderActions', () => {
     expect(actions).toEqual<SupplementReminderAction[]>([{ supplementId: 'sup-1', type: 'cancel' }])
   })
 
+  it('cancels outside the course dates and acts on both boundary days (#4303)', () => {
+    const now = bne('2026-06-17T09:00:00')
+    const cancel: SupplementReminderAction[] = [{ supplementId: 'sup-1', type: 'cancel' }]
+    expect(computeSupplementReminderActions([makeSupplement({ stoppedOn: '2026-06-16' })], now)).toEqual(cancel)
+    expect(computeSupplementReminderActions([makeSupplement({ startedOn: '2026-06-18' })], now)).toEqual(cancel)
+    const last = computeSupplementReminderActions([makeSupplement({ stoppedOn: '2026-06-17' })], now)
+    expect(last[0].type).toBe('immediate')
+    const first = computeSupplementReminderActions([makeSupplement({ startedOn: '2026-06-17' })], now)
+    expect(first[0].type).toBe('immediate')
+  })
+
   it('schedules notification before reminder time', () => {
     const sup = makeSupplement({ reminderTime: '08:00' })
     const now = bne('2026-06-17T07:00:00')

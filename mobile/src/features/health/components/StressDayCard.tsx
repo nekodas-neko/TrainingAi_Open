@@ -10,7 +10,7 @@ import {
 import { AppText, Card, Legend, LineChart } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { stressSpec } from '../data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 
@@ -21,7 +21,7 @@ const METHOD_LINE = {
 } as const;
 
 export function StressDayCard({ date, enabled = true }: { date: string; enabled?: boolean }) {
-  const { timezone, today } = useHealthData();
+  const { timezone, today } = useHealthClock();
   const { theme } = useTheme();
   const state = useWorkoutResource(stressSpec(date), enabled);
   const method = state.data?.method ?? null;

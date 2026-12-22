@@ -15,15 +15,18 @@ import { armRestEnd, disarmRestEnd } from '../../integrations/feedback/beep';
 import { randomUUID } from 'expo-crypto';
 import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
-import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../workouts/logging/WorkoutJournalProvider';
+import { selectJournalReady, selectWorkouts } from '../workouts/logging/journal-selectors';
 import { useActivities } from '../activities/data/ActivityProvider';
 import { PlatformStore } from './data/PlatformStore';
 import { CalendarStore } from './data/CalendarStore';
 import { AlertScheduler } from './data/AlertScheduler';
 import { anyMealReminderOn, planAlerts } from './data/alert-plan';
+import { weeklyCheckAlertOf } from './data/weekly-check';
 import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
 import { useDailyReminders } from './useDailyReminders';
-import { useNutrition } from '../nutrition/data/NutritionProvider';
+import { useWeeklyCheck } from './useWeeklyCheck';
+import { useMealTypes } from '../nutrition/data/NutritionProvider';
 import { useRingBatteryAlertOn } from '../devices/useRingBatteryAlertOn';
 import {
   nativeAlerts,
@@ -46,11 +49,14 @@ const Context = createContext<{
   mealRemindersOn: boolean;
   /** True when the ring battery alert is on and the ring has a reading (#3434). */
   ringBatteryAlertOn: boolean;
+  /** True when the Weekly targets Trial is on and has a reminder set (#4809). */
+  weeklyCheckOn: boolean;
 } | null>(null);
 export function PlatformProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext(),
     storage = useLocalStorage();
-  const journal = useWorkoutJournal(),
+  const journalWorkouts = useJournalSelector(selectWorkouts),
+    journalReady = useJournalSelector(selectJournalReady),
     activity = useActivities();
   const [tick, setTick] = useState(0),
     [permission, setPermission] = useState(false);
@@ -63,8 +69,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
   const lastMealReminders = useRef<NonNullable<typeof mealReminders>>([]);
   if (mealReminders) lastMealReminders.current = mealReminders;
   const daily = useDailyReminders(lastMealReminders.current);
-  const mealRemindersOn = anyMealReminderOn(useNutrition().view.mealTypes);
+  const mealRemindersOn = anyMealReminderOn(useMealTypes());
   const ringBatteryAlertOn = useRingBatteryAlertOn();
+  const weeklyCheck = useWeeklyCheck();
   const requestedRestPermission = useRef<string | null>(null);
   const requestedCuePermission = useRef<string | null>(null);
   const mounted = useRef(false);
@@ -127,7 +134,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     };
   }, []);
   // A paused workout's rest is not running down: no cue, until Resume moves its end on (#3255).
-  const restWorkout = journal.data.workouts.find(
+  const restWorkout = journalWorkouts.find(
     (x) => x.status === 'active' && x.rest && x.timers.restCues && x.pausedAt == null,
   );
   const restDeadline = restWorkout?.rest?.endsAt;
@@ -202,18 +209,25 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       ? JSON.stringify(
           planAlerts(
             state.settings,
-            journal.data.workouts,
+            journalWorkouts,
             activity.session,
             Date.now(),
             lastMealReminders.current,
             daily.input,
             daily.clock,
+            weeklyCheck ?? null,
           ),
         )
       : '[]';
+  // Undefined while the Trial switch or the saved reminder is unread: the scheduled reminder stays as it is.
+  const holdWeekly = weeklyCheck === undefined;
+  const weeklyScope = state?.settings.scope ?? null;
   useEffect(() => {
     let active = true;
-    void scheduler.reconcile(JSON.parse(serialized)).then(
+    void scheduler.reconcile(
+      JSON.parse(serialized),
+      holdWeekly && weeklyScope ? weeklyCheckAlertOf(weeklyScope) : undefined,
+    ).then(
       () => {
         if (active) setAlertError(null);
       },
@@ -225,7 +239,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     return () => {
       active = false;
     };
-  }, [serialized, tick, scheduler]);
+  }, [serialized, tick, scheduler, holdWeekly, weeklyScope]);
   useEffect(
     () => () => {
       void scheduler.reconcile([]).catch(() => {});
@@ -233,9 +247,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     [scheduler],
   );
   useEffect(() => {
-    if (state?.ready && journal.ready)
-      void stores.calendar?.sync(journal.data.workouts, state.settings).catch(() => {});
-  }, [state, stores.calendar, journal.ready, journal.data.workouts, tick]);
+    if (state?.ready && journalReady)
+      void stores.calendar?.sync(journalWorkouts, state.settings).catch(() => {});
+  }, [state, stores.calendar, journalReady, journalWorkouts, tick]);
   const enableAlerts = useCallback(
     async (key?: 'walkCues') => {
       if (!stores.settings) throw new Error('Sign in to enable alerts.');
@@ -260,8 +274,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       dailyRemindersOn: daily.on,
       mealRemindersOn,
       ringBatteryAlertOn,
+      weeklyCheckOn: !!weeklyCheck,
     }),
-    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn],
+    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn, weeklyCheck],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

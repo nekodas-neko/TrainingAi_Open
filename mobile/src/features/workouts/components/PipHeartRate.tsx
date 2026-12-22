@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useStrap } from '../../devices/strap/StrapProvider';
-import { liveHrView } from '../../devices/strap/labels';
+import { latestHrView } from '../../devices/strap/labels';
 import type { createPipReporter } from '../pip/usePictureInPicture';
 
 /**
@@ -21,7 +21,7 @@ export function PipHeartRate({
       reporter.heartRate(null);
       return;
     }
-    const view = liveHrView(state, state.bpmAt, null, profile);
+    const view = latestHrView(state, state.bpmAt, profile);
     reporter.heartRate(
       view.bpm === null || !view.live
         ? null

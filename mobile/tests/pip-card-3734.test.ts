@@ -178,7 +178,7 @@ test('changing the accent mid-workout redraws the window on the same reporter, n
   // Only the workout's end closes the window.
   reporter.close();
   assert.equal(sent.at(-1)![0], 'idle');
-  reporter.setAccent('#ff6467');
+  reporter.setAccent('#ff6b6e');
   assert.equal(sent.at(-1)![0], 'idle', 'nothing after close');
 });
 

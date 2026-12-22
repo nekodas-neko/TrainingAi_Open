@@ -6,8 +6,10 @@ import { rateLimit } from '@/lib/rate-limit'
 import { CHOICE_SOURCES } from '@/lib/coach/widgets'
 import { GROCERY_CATALOGUE, type GroceryCatalogueKey } from '@trainingai/shared/nutrition/grocery-catalogue'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { errorLog } from '@trainingai/shared/logger'
 import { matchesExerciseQuery } from '@/lib/coach/exercise-query'
+import { withNoStore } from '@/lib/api/no-store'
 
 const QuerySchema = z.object({
   source: z.enum(CHOICE_SOURCES),
@@ -32,7 +34,7 @@ const QuerySchema = z.object({
  * Read-only and user-scoped. Ownership comes from the session, never from `sourceId` — a client
  * that asks for another user's session id gets an empty list, not their exercises.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -130,7 +132,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       options: injurySafeAlternatives(
         { name: current.exerciseName, mainMuscles },
-        injuries.filter(i => !i.resolvedDate).map(i => i.muscleName),
+        activeInjuredMuscles(injuries),
         library,
         24,
       ).map(e => ({
@@ -146,3 +148,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Could not load options' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

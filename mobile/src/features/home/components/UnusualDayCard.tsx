@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, Card, Stack, StatusIndicator } from '../../../shared/ui';
@@ -10,7 +11,7 @@ import { useReadinessQuestion } from '../data/useReadinessQuestion';
  * Drawn only on a day readiness is outside the user's usual range, until it is answered or
  * dismissed for the day. A dismissal stays on this phone; only an answer is sent.
  */
-export function UnusualDayCard() {
+function UnusualDayCardImpl() {
   const { theme } = useTheme();
   const { prompt, dismissedToday, busy, error, answer, dismiss } = useReadinessQuestion();
   const ask = unusualDayCard(prompt, dismissedToday);
@@ -80,3 +81,5 @@ export function UnusualDayCard() {
     </Card>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const UnusualDayCard = memo(UnusualDayCardImpl);

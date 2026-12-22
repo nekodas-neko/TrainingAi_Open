@@ -666,7 +666,7 @@ describe('every rule after the model still bounds a plan applied by itself', () 
 describe('guardMoveTarget is the guards\' own move, worked out before the clamps', () => {
   const view = (over: Partial<ProgramPhaseView>): ProgramPhaseView => ({
     aligned: true, phase: 'accumulation', phaseStartedAt: NOW, trainingWeeksDone: 2, weekNumber: 3, capWeeks: 6,
-    trainedThisWeek: new Set(), lastTrainedThisWeek: new Map(), currentWeek: '2026-11-23', ...over,
+    trainedThisWeek: new Set(), lastTrainedThisWeek: new Map(), currentWeek: '2026-11-23', firstCountedWeek: '2026-11-23', ...over,
   })
   it('the cap first, then the vote, only on a plain stay of a type on the program\'s phase', () => {
     expect(guardMoveTarget(view({ trainingWeeksDone: 6 }), null, 'accumulation', 'stay')).toBe('intensification')

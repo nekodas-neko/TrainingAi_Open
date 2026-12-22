@@ -1,8 +1,9 @@
 // issue 2636 — the gates on the shadow readiness back-fill route, without a database: admin only,
 // strict Zod query, 31-day cap, rate limit, dry run unless `dryRun=false`, and today is never replayed.
 // The scorer and the write are the service's (lib/health/__tests__/shadow-readiness-service.test.ts).
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const TZ = 'Australia/Brisbane'
 const session = vi.hoisted(() => ({ value: null as null | { user: { id: string; timezone: string; isAdmin: boolean } } }))
@@ -27,6 +28,10 @@ const post = async (qs: string) => {
 
 describe('POST /api/admin/backfill-shadow-readiness (issue 2636)', () => {
   const today = todayInTz(TZ)
+  // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+  // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+  holdClockAtMiddayOf(today, TZ)
+  afterAll(() => { vi.useRealTimers() })
   const yesterday = shiftDateStr(today, -1)
   const d = (n: number) => shiftDateStr(today, n)
 
@@ -34,7 +39,7 @@ describe('POST /api/admin/backfill-shadow-readiness (issue 2636)', () => {
     session.value = { user: { id: 'u1', timezone: TZ, isAdmin: true } }
     repo.getUserById.mockReset().mockResolvedValue({ id: 'u1', isActive: true, isAdmin: true })
     repo.getShadowReadiness.mockClear()
-    replay.mockReset().mockResolvedValue({ rows: [], written: 0, dryRun: true })
+    replay.mockReset().mockResolvedValue({ rows: [], written: 0, skippedLostRead: [], dryRun: true })
     limited.value = true
   })
 
@@ -83,7 +88,7 @@ describe('POST /api/admin/backfill-shadow-readiness (issue 2636)', () => {
   })
 
   it('writes only on dryRun=false, scoped to the session user, never to a body or query user', async () => {
-    replay.mockResolvedValue({ rows: [], written: 3, dryRun: false })
+    replay.mockResolvedValue({ rows: [], written: 3, skippedLostRead: [], dryRun: false })
     const res = await post(`from=${d(-5)}&to=${d(-3)}&dryRun=false`)
     const body = await res.json()
     expect(body.dryRun).toBe(false)

@@ -64,3 +64,11 @@ export function blockTrendView(trend: BlockTrendData | null | undefined): BlockT
     chart: blockTrendChart(trend.points),
   };
 }
+
+/** Under a "Not enough data yet" heading the trend's own "not enough history" line says it again, so it is dropped. */
+export function withoutRepeatedEmptyReason(
+  view: BlockTrendView,
+  headingSaysNotEnough: boolean,
+): BlockTrendView {
+  return headingSaysNotEnough && view.kind === 'not_enough_history' ? { kind: 'hidden' } : view;
+}

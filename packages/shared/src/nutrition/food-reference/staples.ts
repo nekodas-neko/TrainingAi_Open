@@ -11,8 +11,8 @@
 //    gets one only when the ingredients that resolve against the table are all one style. A meal
 //    with no recognised ingredient, or a mix, goes to the model as before.
 //  - **A staple is never offered against a recorded restriction.** Each lists the words that rule
-//    it out (`excludedBy`), and an allergy, avoid or excluded food that contains one of them, or is
-//    contained in one, or names the staple, removes it. Deliberately broad: "dairy-free" removes
+//    it out (`excludedBy`), and an allergy, avoid or excluded food whose label contains one of them or
+//    names the staple, or whose synonyms the staple's name contains, removes it. Deliberately broad: "dairy-free" removes
 //    every dairy staple, and a staple wrongly withheld costs only a model call.
 //  - **A short list of real ingredients.** At most `MAX_STAPLE_ADDITIONS`, the model path's own cap
 //    of three less one, and any addition that ends under `MIN_STAPLE_ADDITION_G` after the final
@@ -26,7 +26,7 @@
 // PURE: no I/O.
 
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
-import { text } from '../food-item-identity'
+import { foodMatchesTerms, exclusionsFor } from '../restricted-foods'
 import { scaleIngredientsToTargets, dominantMacro } from '../meal-split'
 import { mealFit, fitDistance, TOP_UP_MIN_IMPROVEMENT, type MealFit } from '../meal-macro-fit'
 import { sumIngredients } from '../scan-totals'
@@ -119,18 +119,35 @@ export function mealStyle(
   return sweet ? 'sweet' : 'savoury'
 }
 
-/** True when any recorded restriction rules this staple out. */
-export function stapleRestricted(staple: Staple, restrictions: readonly string[]): boolean {
-  const words = [...staple.excludedBy, staple.name].map(text)
-  return restrictions.map(text).filter(r => r.length >= 3).some(r =>
-    words.some(w => r.includes(w) || w.includes(r)))
+/** A recorded restriction as the top-up sees it: a bare label, or the label with its catalogue synonyms. */
+export type StapleRestrictionInput = string | { label: string; synonyms?: readonly string[]; wholeWords?: readonly string[] }
+
+/**
+ * True when any recorded restriction rules this staple out (#4660).
+ *
+ * The label is checked in reverse as before: a staple's `excludedBy` word (or its own name) inside the
+ * label, so "dairy-free" removes every dairy staple. The synonyms are food names, so they are checked the
+ * way the food filter does: forward, the staple's name containing a synonym, as a substring (or a whole word
+ * for `wholeWords`, #4653), with the
+ * allergen's `ALLERGEN_NOT_ALLERGEN` compounds cleared. A reverse check on them let the wheat synonym
+ * "oat milk" rule out yogurt through "milk", and "soy sauce" rule out tofu through "soy".
+ */
+export function stapleRestricted(staple: Staple, restrictions: readonly StapleRestrictionInput[]): boolean {
+  const terms = [...staple.excludedBy, staple.name]
+  return restrictions.some(r => {
+    const { label, synonyms = [], wholeWords = [] } = typeof r === 'string' ? { label: r } : r
+    const exclusions = exclusionsFor(label)
+    return foodMatchesTerms(label, terms, 'substring')
+      || foodMatchesTerms(staple.name, [label, ...synonyms], 'substring', exclusions)
+      || foodMatchesTerms(staple.name, wholeWords, 'word', exclusions)
+  })
 }
 
 export interface StapleTopUpInput {
   ingredients: readonly NutritionIngredient[]
   targets: { calories: number; proteinG: number; carbsG: number; fatG: number }
-  /** Allergies, avoids and excluded foods, as recorded. */
-  restrictions: readonly string[]
+  /** Allergies, avoids and excluded foods, as recorded; an allergy carries its catalogue synonyms. */
+  restrictions: readonly StapleRestrictionInput[]
   table?: readonly FoodReferenceRow[]
 }
 

@@ -92,8 +92,9 @@ test('requests share reads, automatic refresh respects freshness and manual refr
   await store.refresh();
   assert.equal(calls, 3);
 });
-test('travel checks the new coordinate cache even while the previous place is fresh', async () => {
+test('travel checks the new coordinate cache once the previous place’s forecast has expired', async () => {
   let device = brisbane;
+  let now = 1000;
   const requests: string[] = [];
   const store = new WeatherStore(
     memory().storage,
@@ -101,13 +102,17 @@ test('travel checks the new coordinate cache even while the previous place is fr
       locate: async () => device,
       forecast: async (place) => {
         requests.push(place.name);
-        return snapshot(place, 1000);
+        return snapshot(place, now);
       },
     },
-    () => 1000,
+    () => now,
   );
   await store.useCurrentLocation();
   device = london;
+  // #4467: a fresh forecast is not re-located; the move is noticed when its life ends.
+  await store.refresh();
+  assert.deepEqual(requests, ['Brisbane']);
+  now += WEATHER_TTL;
   await store.refresh();
   assert.deepEqual(requests, ['Brisbane', 'London']);
   assert.equal(store.getSnapshot().snapshot?.place.name, 'London');
@@ -291,7 +296,8 @@ test('missing UV is unavailable, malformed readings fail validation and city sea
 });
 test('manual refresh arriving during location lookup still bypasses the fresh forecast cache', async () => {
   let delayed = false,
-    calls = 0;
+    calls = 0,
+    now = 1000;
   let resolve!: (place: WeatherPlace) => void;
   let started!: () => void;
   const ready = new Promise<void>((done) => {
@@ -309,12 +315,14 @@ test('manual refresh arriving during location lookup still bypasses the fresh fo
           : brisbane,
       forecast: async (place) => {
         calls++;
-        return snapshot(place, 1000);
+        return snapshot(place, now);
       },
     },
-    () => 1000,
+    () => now,
   );
   await store.configure({ source: 'device' });
+  // The forecast has to be stale for an automatic refresh to ask where the phone is at all (#4467).
+  now += WEATHER_TTL;
   delayed = true;
   const automatic = store.refresh();
   await ready;
@@ -322,4 +330,67 @@ test('manual refresh arriving during location lookup still bypasses the fresh fo
   resolve(brisbane);
   await Promise.all([automatic, manual]);
   assert.equal(calls, 2);
+});
+
+test('a fresh forecast for the saved place is not re-located and publishes nothing (#4467)', async () => {
+  let located = 0,
+    forecasts = 0,
+    now = 1000;
+  const store = new WeatherStore(
+    memory().storage,
+    {
+      locate: async () => {
+        located++;
+        return brisbane;
+      },
+      forecast: async (place) => {
+        forecasts++;
+        return snapshot(place, now);
+      },
+    },
+    () => now,
+  );
+  await store.configure({ source: 'device' });
+  assert.deepEqual([located, forecasts], [1, 1]);
+  let published = 0;
+  store.subscribe(() => published++);
+  const before = store.getSnapshot();
+  for (let tick = 0; tick < 5; tick++) {
+    now += 5 * 60_000;
+    await store.refresh();
+  }
+  assert.deepEqual([located, forecasts, published], [1, 1, 0]);
+  assert.equal(store.getSnapshot(), before);
+  // Its life over, one refresh asks where the phone is and fetches once.
+  now += WEATHER_TTL;
+  await store.refresh();
+  assert.deepEqual([located, forecasts], [2, 2]);
+  // A pull always asks.
+  await store.refresh(true);
+  assert.deepEqual([located, forecasts], [3, 3]);
+});
+test('changing the source re-resolves the place, and a first run with no saved place locates (#4467)', async () => {
+  let located = 0,
+    now = 1000;
+  const store = new WeatherStore(
+    memory().storage,
+    {
+      locate: async () => {
+        located++;
+        return brisbane;
+      },
+      forecast: async (place) => snapshot(place, now),
+    },
+    () => now,
+  );
+  await store.configure({ source: 'device' });
+  assert.equal(located, 1);
+  await store.configure({ source: 'city', city: london });
+  assert.equal(store.getSnapshot().snapshot?.place.name, 'London');
+  await store.configure({ source: 'device' });
+  assert.equal(store.getSnapshot().snapshot?.place.name, 'Brisbane');
+  assert.equal(located, 1, 'the saved device place is fresh, so it is not located again');
+  now += WEATHER_TTL;
+  await store.refresh();
+  assert.equal(located, 2);
 });

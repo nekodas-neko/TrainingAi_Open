@@ -48,7 +48,7 @@ export function MealLabelSheet({ meal, onClose }: { meal: SavedMeal; onClose: ()
       setMessage(null);
     } catch {
       setError(
-        'Label sharing and printing need the latest development build. The recipe and QR remain available.',
+        'The label could not be shared or printed. Try again; the recipe and QR remain available.',
       );
     } finally {
       setBusy(false);

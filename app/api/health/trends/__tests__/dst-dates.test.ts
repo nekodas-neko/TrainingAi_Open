@@ -9,8 +9,9 @@ vi.mock('@/lib/data', () => ({
     getOuraDaily: async () => [],
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => [],
-    getWorkoutSessionsFrom: async () => [],
+    getSessionVolumesFrom: async () => [],
     listActivityLogs: async () => [],
+    listFoodLogsSummary: async () => [],
   }),
 }))
 

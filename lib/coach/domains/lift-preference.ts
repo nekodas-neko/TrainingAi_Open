@@ -24,6 +24,9 @@
  * It refuses when the row no longer holds what this change wrote (a later change is in effect). The
  * window, "until the next workout started after the change", is the undo route's.
  */
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { safeErrorText } from '@/lib/observability/scrub-params'
+import { READ } from '@trainingai/shared/health/read-names'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
@@ -34,6 +37,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 import type { buildWorkoutExercises } from '@trainingai/shared/workout/session-data'
 import { readSessionFromStoredState } from '@trainingai/shared/workout/read-session'
 import { readProgramDeloadCheck } from '@trainingai/shared/ai-periodization/program-phase'
+import { reportLostReadOnce } from '@/lib/lost-read-core'
 import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isEarlyDeloadWeek, earlyDeloadApplies } from '@trainingai/shared/phase-engine'
@@ -106,6 +110,15 @@ interface PrefRow extends PrefColumns { id: string; exerciseId: string | null; e
 export interface PrefSnapshot extends PrefColumns { source: string; exerciseId: string | null }
 
 const EMPTY: PrefColumns = { repMin: null, repMax: null, restSec: null, nextLoadStep: null, setsDelta: null, oneShotSetAt: null, deletedAt: null }
+
+/**
+ * #4547: the typed starting 1RM read failed, so the bar's basis would come out lower (the larger of the
+ * typed estimate and the record). A preview or apply that needs the basis is refused rather than made from
+ * it: the preview answers its ordinary failure, the apply answers `busy` (nothing written, ask again).
+ */
+export class StartingEstimatesUnreadable extends Error {
+  constructor() { super('the typed starting 1RMs could not be read') }
+}
 
 /** A row that moved between the read and the write. Thrown inside the transaction so it rolls back. */
 export class StaleLiftPreference extends Error {
@@ -244,16 +257,21 @@ export interface BasisInputs {
   lastReal: Awaited<ReturnType<BasisReads['getLastRealOneRmBatch']>>
   estimates: Awaited<ReturnType<BasisReads['getExerciseEstimates']>>
   prs: Awaited<ReturnType<BasisReads['listPersonalRecords']>>
+  /** True when the estimates read failed (`estimates` is then empty): the basis cannot be trusted. */
+  estimatesLost: boolean
 }
-async function readBasisInputs(reads: BasisReads, userId: string, name: string): Promise<BasisInputs> {
+export async function readBasisInputs(reads: BasisReads, userId: string, name: string): Promise<BasisInputs> {
+  let estimatesLost = false
   const [lastReal, estimates, prs] = await Promise.all([
     reads.getLastRealOneRmBatch(userId, [name]),
-    reads.getExerciseEstimates(userId).catch(() => []),
+    reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift basis:', safeErrorText(cause)); return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId),
   ])
-  return { lastReal, estimates, prs }
+  return { lastReal, estimates, prs, estimatesLost }
 }
-function basisKgOf(b: BasisInputs, name: string): number | null {
+export function basisKgOf(b: BasisInputs, name: string): number | null {
+  // Only where a basis is actually used: a lift with no plan to cost never reaches here.
+  if (b.estimatesLost) throw new StartingEstimatesUnreadable()
   return resolveWorkingBasisWithSource({
     lastNonDeload1rm: b.lastReal.get(name)?.estimated1rm,
     seedEstimate: b.estimates.find(e => e.exerciseName === name)?.estimated1rm,
@@ -436,14 +454,16 @@ function line(r: { sets: number; reps: number; weightKg: number | null; pct: num
 /** The card's measured lines, and the plans the change would rewrite. Shared by preview and apply. */
 function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted: LiftChange[], setAtForPreview: Date) {
   const consequences: Consequence[] = []
-  const name = ctx.target.exerciseName
+  // #4630 review: stored names are shown one line each in the change text; the raw values stay for matching.
+  const name = promptSafeLine(ctx.target.exerciseName)
+  const sessionLabel = promptSafeLine(ctx.target.sessionName)
   const pref = toPreference({ ...after, oneShotSetAt: after.oneShotSetAt ?? (accepted.some(c => c.field === 'nextLoadStep' || c.field === 'setsDelta') ? setAtForPreview.toISOString() : before.oneShotSetAt) })
 
   const plan = ctx.plans.find(p => p.programSessionId === ctx.target.sessionId)
   if (ctx.target.phaseMode !== 'ai_dynamic') {
-    consequences.push({ kind: 'info', text: `Takes effect from your next ${ctx.target.sessionName}; the app works out the weight when you open it.` })
+    consequences.push({ kind: 'info', text: `Takes effect from your next ${sessionLabel}; the app works out the weight when you open it.` })
   } else if (!plan || !plan.prescription.exercises.some(e => e.sessionExerciseId === ctx.target.id)) {
-    consequences.push({ kind: 'info', text: `There is no plan for ${ctx.target.sessionName} yet. The next one is made with this change.` })
+    consequences.push({ kind: 'info', text: `There is no plan for ${sessionLabel} yet. The next one is made with this change.` })
   } else {
     const excluded = planExcluded(plan)
     const was = readRow(ctx, plan, plan.prescription, ctx.target.id)!
@@ -459,13 +479,13 @@ function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted
       const fullClause = ` If you train full today, it uses the new ${changedRange && changedRest ? 'range and rest' : changedRange ? 'range' : 'rest'}.`
       consequences.push({
         kind: 'info',
-        text: `Your next ${ctx.target.sessionName} is ${excluded === 'baseline' ? 'a baseline test' : 'a deload'}, so it stays at ${line(was)}. This applies from the session after it.${fullTakesIt ? fullClause : ''}`,
+        text: `Your next ${sessionLabel} is ${excluded === 'baseline' ? 'a baseline test' : 'a deload'}, so it stays at ${line(was)}. This applies from the session after it.${fullTakesIt ? fullClause : ''}`,
       })
     } else {
       const now = readRow(ctx, plan, restatePlan(ctx, plan, pref), ctx.target.id)!
       const sameNumbers = now.sets === was.sets && now.reps === was.reps && now.pct === was.pct && now.restSec === was.restSec
       if (sameNumbers) {
-        consequences.push({ kind: 'info', text: `This doesn't change your next ${ctx.target.sessionName}: ${name} stays at ${line(was)}.` })
+        consequences.push({ kind: 'info', text: `This doesn't change your next ${sessionLabel}: ${name} stays at ${line(was)}.` })
         if (accepted.some(c => c.field === 'nextLoadStep') && !ctx.bodyweight) {
           consequences.push({ kind: 'warn', text: ctx.basisKg == null
             ? 'There is no 1RM for this lift yet, so a plate step has nothing to step from.'
@@ -476,14 +496,14 @@ function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted
         }
       } else {
         const rest = now.restSec !== was.restSec ? `, rest ${now.restSec} s (was ${was.restSec} s)` : ''
-        consequences.push({ kind: 'good', text: `Next ${ctx.target.sessionName}: ${name} ${line(now)} (was ${line(was)})${rest}.` })
+        consequences.push({ kind: 'good', text: `Next ${sessionLabel}: ${name} ${line(now)} (was ${line(was)})${rest}.` })
       }
       const drives = prescriptionDrivesLoad(plan.prescription.phaseAction, plan.status)
         && !isAiPrescriptionPending(plan.periodization, { isAiDynamic: true, isBaselinePhase: plan.phase === 'baseline', underWay: plan.underWay }, new Date())
       if (!drives) consequences.push({ kind: 'info', text: 'That plan is still waiting to be accepted or remade; these are its numbers.' })
     }
   }
-  const others = [...new Set(ctx.slots.filter(x => x.programSessionId !== ctx.target.sessionId).map(x => x.sessionName))]
+  const others = [...new Set(ctx.slots.filter(x => x.programSessionId !== ctx.target.sessionId).map(x => promptSafeLine(x.sessionName)))]
   if (others.length > 0) consequences.push({ kind: 'info', text: `Also applies to ${name} in ${others.join(', ')}.` })
   for (const d of ['from_now_on', 'next_time'] as const) {
     const fields = accepted.filter(c => LIFT_PREFERENCE_DURATION[c.field] === d)
@@ -496,6 +516,41 @@ function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted
     })
   }
   return { consequences, pref }
+}
+
+/**
+ * #4596: a one-time change (a plate step, one more or fewer set) that would leave every number the
+ * person trains by where it is, said in plain words, or null when it does something. The card offers no
+ * Apply for it and Apply refuses it, so no change record is written for a change that moves nothing.
+ *
+ * It reads the same two places the card's own lines do: the stored plan as it stands against the plan
+ * restated with the change (`restatePlan`, which holds the role's top load, the 40 % floor and the
+ * set limits), so no cap is decided here. A deload or baseline next, a lift with no plan yet, and a
+ * program that is not AI-dynamic take effect later and are never refused. A change that moves any
+ * other session's plan for the same lift is not a no-op either. The rep range and rest are lasting
+ * preferences, not one-time steps, and are left alone.
+ */
+function nothingChanges(ctx: Context, after: PrefColumns, accepted: LiftChange[]): string | null {
+  if (accepted.length === 0 || !accepted.every(c => c.field === 'nextLoadStep' || c.field === 'setsDelta')) return null
+  if (ctx.target.phaseMode !== 'ai_dynamic') return null
+  const plan = ctx.plans.find(p => p.programSessionId === ctx.target.sessionId)
+  const storedRow = plan?.prescription.exercises.find(e => e.sessionExerciseId === ctx.target.id)
+  if (!plan || !storedRow || planExcluded(plan) || storedRow.deloaded) return null
+  const pref = toPreference({ ...after, oneShotSetAt: after.oneShotSetAt ?? new Date().toISOString() })
+  const was = readRow(ctx, plan, plan.prescription, ctx.target.id)
+  const now = readRow(ctx, plan, restatePlan(ctx, plan, pref), ctx.target.id)
+  if (!was || !now) return null
+  if (now.sets !== was.sets || now.reps !== was.reps || now.pct !== was.pct || now.restSec !== was.restSec) return null
+  if (ctx.plans.some(p => p !== plan && restatePlan(ctx, p, pref) !== p.prescription)) return null
+  const reasons = accepted.map(c => {
+    if (c.field === 'setsDelta') return 'The number of sets is already at its limit for this lift.'
+    if (ctx.bodyweight) return 'A plate step does not apply to a bodyweight lift.'
+    if (ctx.basisKg == null) return 'There is no 1RM for this lift yet, so a plate step has nothing to step from.'
+    return c.to === 'lighter'
+      ? 'One plate lighter would go under the lightest load the plan allows for this lift.'
+      : 'One plate heavier would pass the top load for this lift in this phase.'
+  })
+  return `Nothing changes: ${promptSafeLine(ctx.target.exerciseName)} stays at ${line(was)}. ${[...new Set(reasons)].join(' ')}`
 }
 
 function nextPlanReps(ctx: Context): number | null {
@@ -543,7 +598,7 @@ export async function staticNextExercise(
   reads: StaticReads, userId: string, target: TargetRow, today: string,
   liftPreferences?: ReadonlyMap<string, LiftPreference>,
   tz: string = DEFAULT_TZ,
-): Promise<{ exercise: ReturnType<typeof buildWorkoutExercises>[number] | null; excluded: boolean } | null> {
+): Promise<{ exercise: ReturnType<typeof buildWorkoutExercises>[number] | null; excluded: boolean; /** #4547: the typed starting 1RMs could not be read, so the exercise's bar (if any) is built on a lower basis. */ estimatesLost?: boolean } | null> {
   const program = await reads.getActiveProgram(userId)
   if (!program || program.id !== target.programId) return null
   const programSession = program.sessions.find(x => x.id === target.sessionId)
@@ -562,10 +617,19 @@ export async function staticNextExercise(
     : null
   const [programDeload, underWay] = isAiDynamic && periodization
     ? await Promise.all([
-        readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program).catch(() => null),
+        // #4579: a lost read still falls back to the type's count; the Coach has no answer to mark, so the loss is
+        // reported once. The report goes through the repository it already holds: this module is reached from the data
+        // layer, which the error log's own module imports back.
+        readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program).catch(err => {
+          reportLostReadOnce({ userId, route: 'coach-lift-preference', tz }, READ.programDeload, err, (e, c) => {
+            void Promise.resolve((reads as Partial<Pick<WorkoutRepository, 'insertErrorEvent'>>).insertErrorEvent?.({ userId: c.userId, source: 'server', message: e.message.slice(0, 2000), stack: null, url: c.url })).catch(() => {})
+          })
+          return null
+        }),
         slotHoldsPlan(periodization) ? isSessionUnderWay(reads, userId, programSession.id).catch(() => false) : Promise.resolve(false),
       ])
     : [null, false]
+  let estimatesLost = false
   const [styles, library, phaseState, lastLogs, lastReal, estimates, prMap] = await Promise.all([
     reads.listProgressionStyles(userId),
     reads.listExerciseLibrary(),
@@ -573,7 +637,7 @@ export async function staticNextExercise(
     isAutomatic ? reads.getProgramPhaseState(userId, program.id) : Promise.resolve(null),
     reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
-    reads.getExerciseEstimates(userId).catch(() => []),
+    reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId),
   ])
 
@@ -609,7 +673,7 @@ export async function staticNextExercise(
     || phaseType === 'deload' || phaseType === 'baseline' || phaseType === 'testing'
   if (excluded) return { exercise: null, excluded: true }
 
-  return { exercise: read.exercises.find(e => e.sessionExerciseId === ex.id) ?? null, excluded: false }
+  return { exercise: read.exercises.find(e => e.sessionExerciseId === ex.id) ?? null, excluded: false, ...(estimatesLost ? { estimatesLost: true } : {}) }
 }
 
 /** The reps a relative request is worked out from: the person's own range, else the next plan's reps,
@@ -772,6 +836,9 @@ export function liftPreferenceHandler(
       if (!worked.ok) {
         return { consequences: [{ kind: 'warn', text: worked.refusal }], drift, target: label, refusal: worked.refusal }
       }
+      // #4596: a one-time step the caps leave at nothing is refused here, so the card offers no Apply.
+      const nothing = source === 'coach' ? nothingChanges(ctx, worked.next, accepted) : null
+      if (nothing) return { consequences: [{ kind: 'warn', text: nothing }], drift, target: label, refusal: nothing }
       const { consequences } = measure(ctx, current, worked.next, accepted, new Date())
       return { consequences, drift, target: label, ...(worked.resolved.length > 0 && { resolved: worked.resolved }) }
     },
@@ -835,6 +902,10 @@ export function liftPreferenceHandler(
       const worked = workOutChange(current, changes, nextPlanReps(ctx), 'apply')
       if (!worked.ok) return { ok: false, reason: 'invalid', detail: worked.refusal }
       const n = worked.next
+      // #4596: before any write, so no preference row and no change record exist for a change that moves nothing.
+      // The weekly check-in applies through this writer too (`source` 'checkin') and keeps its own rules.
+      const nothing = source === 'coach' ? nothingChanges(ctx, n, changes) : null
+      if (nothing) return { ok: false, reason: 'invalid', detail: nothing }
 
       // Every column named; every value computed above. A tombstoned row is revived with its old
       // lasting columns and one-shot already dropped (`liveColumns` started it empty).

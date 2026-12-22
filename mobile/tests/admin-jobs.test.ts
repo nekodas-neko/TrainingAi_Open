@@ -102,7 +102,7 @@ test('the two heart-rate snapshot backfills are listed, each with a count previe
       new URL(`../..${job.path.replace('/api/', '/app/api/')}/route.ts`, import.meta.url),
       'utf8',
     );
-    assert.match(route, /export async function GET/, `${job.path} answers the read-only count`);
+    assert.match(route, /export const GET = withNoStore|export async function GET/, `${job.path} answers the read-only count`);
   }
 });
 

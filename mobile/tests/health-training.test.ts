@@ -5,12 +5,20 @@ import {
   calendarMarks,
   movementRows,
   muscleSetsLabel,
+  activityCountLabel,
+  applyPriorDataPrompt,
+  applyPriorDataConfirmLabel,
+  showPeriodizationCaption,
+  muscleVolumePhaseLine,
+  PERIODIZATION_CAPTION,
   periodizationRow,
+  TREND_UNITS,
   trendSeries,
   weekActivities,
 } from '../src/features/health/data/training-view.ts';
 import { overlayCalories } from '../src/features/activities/data/models.ts';
 import { correlationSpec } from '../src/features/health/data/models.ts';
+import { lineChartSpokenLabel } from '../src/shared/ui/chart-spoken.ts';
 import { monthGrid } from '../src/shared/ui/monthGrid.ts';
 
 const walk = {
@@ -59,7 +67,7 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   const state = { phase: 'accumulation', sessionsInPhase: 1, baselineComplete: true };
   assert.deepEqual(periodizationRow({ state, lastTrainedDaysAgo: 1 }), {
     phase: 'accumulation',
-    label: 'Accum. · 1 session',
+    label: 'Accumulation · 1 session',
     needsBaseline: false,
     recency: 'Yesterday',
   });
@@ -74,10 +82,13 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   );
   assert.deepEqual(periodizationRow({ state: null, lastTrainedDaysAgo: 2 }), {
     phase: 'baseline',
-    label: 'No data',
+    label: 'Baseline builds from next session',
     needsBaseline: false,
-    recency: null,
+    recency: '2d ago',
   });
+  // #4436: a session trained yesterday still says so when it has no plan state yet.
+  assert.equal(periodizationRow({ state: null, lastTrainedDaysAgo: 1 }).recency, 'Yesterday');
+  assert.equal(periodizationRow({ state: null, lastTrainedDaysAgo: null }).label, 'Not started yet');
 });
 
 test('movement balance rounds counts to whole sets and scales bars to the biggest row', () => {
@@ -133,6 +144,7 @@ test('an on-device activity keeps the calories the user typed or the server esti
 
 test('the calendar gives a session dot per trained session and one activity dot, whatever the separator', () => {
   const { markers, dots } = calendarMarks({
+    timezone: 'Australia/Brisbane',
     month: '2026-10',
     trainedDays: { '2026/10/05': ['Push'], '2026-10-06': ['Pull', 'Legs'] },
     activityDays: { '2026/10/05': ['Walk'], '2026-10-09': ['Run'] },
@@ -179,4 +191,91 @@ test('the Rest discipline trend keeps the per-set rest pairs for the plan-vs-act
     restSets: [{ plannedRestSec: 90, restTimeSec: 65 }],
   });
   assert.deepEqual(parsed.restSets, [{ plannedRestSec: 90, restTimeSec: 65 }]);
+});
+
+test('the training trend cards say what they measure, and the spoken label carries it', () => {
+  assert.equal(TREND_UNITS.duration.caption, 'Minutes per session');
+  assert.equal(TREND_UNITS.density.caption, 'Kg lifted per active minute');
+  const spoken = lineChartSpokenLabel(
+    'Workout Density',
+    [{ label: '2026-10-12', value: 41.6 }],
+    TREND_UNITS.density.spoken,
+  );
+  assert.equal(spoken, 'Workout Density: 12 Oct: 41.6 kg per active minute');
+});
+
+test('the Activities This Week count says activity, not session (#4436)', () => {
+  assert.equal(activityCountLabel(1), '1 activity');
+  assert.equal(activityCountLabel(2), '2 activities');
+});
+
+test('AI Periodization says what a baseline is, writes phases out and asks before using prior data (#4436)', () => {
+  assert.match(PERIODIZATION_CAPTION, /baseline is your starting strength/);
+  assert.doesNotMatch(PERIODIZATION_CAPTION, /—/);
+  assert.equal(applyPriorDataPrompt('Upper A'), 'Finish the baseline for Upper A from your earlier logs?');
+  const phases = ['accumulation', 'intensification', 'realisation', 'deload'];
+  const labels = phases.map(
+    (phase) => periodizationRow({ state: { phase, sessionsInPhase: 2, baselineComplete: true }, lastTrainedDaysAgo: 1 }).label,
+  );
+  assert.deepEqual(labels, [
+    'Accumulation · 2 sessions',
+    'Intensification · 2 sessions',
+    'Realisation · 2 sessions',
+    'Deload · 2 sessions',
+  ]);
+});
+
+test('the Muscle Volume card names a phase that moves its target, and stays quiet otherwise (#4436)', () => {
+  assert.equal(
+    muscleVolumePhaseLine({ scale: 0.5, dominant: 'deload' }),
+    'Targets are lower this week for your Deload sessions.',
+  );
+  assert.equal(
+    muscleVolumePhaseLine({ scale: 0.8, dominant: 'intensification' }),
+    'Targets are lower this week for your Intensification sessions.',
+  );
+  // Three accumulation sessions and two deload ones: scaled, though accumulation is the most common.
+  assert.equal(
+    muscleVolumePhaseLine({ scale: 0.8, dominant: 'accumulation' }),
+    'Targets are lower this week: some sessions are in a lighter phase.',
+  );
+  // A baseline week is named by the route and scales nothing.
+  assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: 'baseline' }), null);
+  assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: 'accumulation' }), null);
+  assert.equal(muscleVolumePhaseLine({ dominant: 'deload' }), null);
+  assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: null }), null);
+  assert.equal(muscleVolumePhaseLine(undefined), null);
+});
+
+test('the periodization caption sits above rows only, and names typed estimates (#4441)', () => {
+  assert.equal(showPeriodizationCaption(3), true);
+  assert.equal(showPeriodizationCaption(undefined), true);
+  assert.equal(showPeriodizationCaption(0), false);
+  assert.match(PERIODIZATION_CAPTION, /logged sets and any starting estimates you typed/);
+});
+
+test('the Use prior data confirm button names its session (#4441)', () => {
+  assert.equal(applyPriorDataConfirmLabel('Upper A'), 'Use prior data for Upper A');
+});
+
+test('#4610: a workout on the phone is marked on the day it finished, and only once finished', () => {
+  const { markers } = calendarMarks({
+    month: '2026-12',
+    trainedDays: {},
+    activityDays: {},
+    activities: [],
+    timezone: 'Australia/Brisbane',
+    workouts: [
+      {
+        date: '2026-12-09',
+        status: 'completed',
+        sessionName: 'Over midnight',
+        completedAt: Date.parse('2026-12-09T14:20:00Z'),
+      },
+      { date: '2026-12-08', status: 'active', sessionName: 'Unfinished', completedAt: null },
+    ],
+    sessionColor: () => 'session',
+    activityColor: 'activity',
+  });
+  assert.deepEqual(markers, { '2026-12-10': ['Over midnight'] });
 });

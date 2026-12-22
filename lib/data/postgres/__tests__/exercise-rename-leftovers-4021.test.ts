@@ -150,11 +150,13 @@ describe.skipIf(!canRun)('rename leftovers (#4021)', () => {
       expect(await recordsOf(A, bare)).toHaveLength(1)
     })
 
-    it('another user\'s log id is ignored: the caller\'s name is used', async () => {
+    // #4316: a log id that is not the caller's (or is deleted) writes no record at all, rather than
+    // writing one under the name the caller supplied.
+    it('another user\'s log id writes nothing', async () => {
       const mine = name('mine'); const theirs = name('theirs')
       const el = await logUnder(B, theirs)
-      expect(await repo.upsertPersonalRecordIfBetter(A, mine, 70, when, el)).toBe(true)
-      expect(await recordsOf(A, mine)).toHaveLength(1)
+      expect(await repo.upsertPersonalRecordIfBetter(A, mine, 70, when, el)).toBe(false)
+      expect(await recordsOf(A, mine)).toEqual([])
       expect(await recordsOf(A, theirs)).toEqual([])
     })
 

@@ -162,14 +162,14 @@ test('the week row is always seven dates, Monday to Sunday, even on a Wednesday'
 test('the Behind line names the half that is out of reach: steps, minutes, or both', () => {
   // Saturday. Two step days met, two chances left (today, Sunday): 4 of 5 is out of reach. Minutes are fine.
   const steps = partWeek(5, [true, true, false, false, false, false], [30, 30, 30, 30, 30, 30]);
-  assert.equal(walkingBehindLine(steps), '2 of 5 step days so far; 2 days left');
+  assert.equal(walkingBehindLine(steps), '2 of 5 days with enough steps so far; 2 days left');
   // Four step days met so five is reachable; 20 of 140 minutes with 40 possible is not.
   const minutes = partWeek(5, [true, true, true, true, false, false], [5, 5, 5, 5, 0, 0]);
   assert.equal(walkingBehindLine(minutes), '20 of 140 active minutes so far; 2 days left');
   const both = partWeek(5, [true, true, false, false, false, false], [5, 5, 0, 0, 0, 0]);
-  assert.equal(walkingBehindLine(both), '2 of 5 step days and 10 of 140 active minutes so far; 2 days left');
+  assert.equal(walkingBehindLine(both), '2 of 5 days with enough steps and 10 of 140 active minutes so far; 2 days left');
   // The model carries it, and a week that is not behind says nothing.
-  assert.equal(walkingWeekModel(steps).behindLine, '2 of 5 step days so far; 2 days left');
+  assert.equal(walkingWeekModel(steps).behindLine, '2 of 5 days with enough steps so far; 2 days left');
   assert.equal(walkingBehindLine(partWeek(5, [true, true, false, false, false, false], [30, 30, 30, 30, 30, 30], 'on_track')), null);
   assert.equal(walkingBehindLine(block()), null);
 });

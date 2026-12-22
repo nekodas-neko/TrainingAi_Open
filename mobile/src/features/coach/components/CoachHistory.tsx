@@ -10,7 +10,9 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useCoach } from '../CoachProvider';
-import { coachError, historySpec, when, type LocalThread } from '../data/models';
+import { historySpec, undoError, when, type LocalThread } from '../data/models';
+import { hasUnsaved, listedLocalThreads, UNSAVED_LINE } from '../data/archive';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function CoachHistory({
   onOpen,
   onNew,
@@ -29,10 +31,8 @@ export function CoachHistory({
   const guard = useRef(false);
   const [closed, setClosed] = useState<string[]>([]);
   const timezone =
-    history.resources?.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const local = localThreads.filter(
-    (thread) => !history.data?.threads.some((remote) => remote.id === thread.frame.threadId),
-  );
+    history.resources?.connection.timezone ?? deviceTimezone();
+  const local = listedLocalThreads(localThreads, history.data?.threads ?? []);
   async function undo(id: string) {
     if (guard.current || !coach) return;
     guard.current = true;
@@ -52,7 +52,7 @@ export function CoachHistory({
         [id]:
           moved
             ? 'This change can no longer be undone because your training or settings have moved on.'
-            : coachError(error, 'undo this change'),
+            : undoError(error),
       }));
     } finally {
       guard.current = false;
@@ -116,7 +116,11 @@ export function CoachHistory({
             <ListRow
               key={thread.id}
               title={thread.title}
-              subtitle={when(thread.updatedAt, timezone)}
+              subtitle={
+                hasUnsaved(thread)
+                  ? `${when(thread.updatedAt, timezone)} · ${UNSAVED_LINE}`
+                  : when(thread.updatedAt, timezone)
+              }
               onPress={!opening ? () => onOpen(thread.id) : undefined}
             />
           ))}

@@ -9,16 +9,19 @@ const text = ({ children }: Props) => h('span', null, children);
 
 export const state: {
   units: Record<string, 'kg' | 'lb'>;
+  unitsByName: Record<string, 'kg' | 'lb'>;
   resources: Record<string, unknown>;
   next: unknown;
   chart: { label?: string; points?: { value: number | null }[] } | null;
-} = { units: {}, resources: {}, next: null, chart: null };
+} = { units: {}, unitsByName: {}, resources: {}, next: null, chart: null };
 
 export const View = box;
 export const Pressable = box;
 export const TouchSurface = box;
 export const Stack = box;
 export const Card = box;
+export const Grid = box;
+export const MetricTile = () => null;
 export const Disclosure = ({ children }: Props) => h('div', null, children);
 export const AppText = text;
 export const Badge = ({ label }: Props) => h('span', null, label as string);
@@ -50,6 +53,7 @@ export const gainColor = () => '#888';
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane' });
 export const useWorkoutResource = (spec: { path: string }) => ({ data: state.resources[spec.path] ?? null });
 export const useWeightUnits = () => state.units;
+export const useWeightUnitsByName = () => (name: string) => state.unitsByName[name.trim().toLowerCase()] ?? 'kg';
 export const ResourceCard = ({ children }: Props) =>
   (children as unknown as (data: unknown) => ReactNode)(state.next);
 
@@ -64,3 +68,7 @@ export const useHistoryQueue = () => ({ operations: [], ready: true, syncing: fa
 export const useWorkoutAction = () => ({ error: null, busy: false, run: async () => {} });
 export const journal: { workouts: unknown[] } = { workouts: [] };
 export const useWorkoutJournal = () => ({ data: { workouts: journal.workouts, preferences: { units: state.units } } });
+export const useWorkoutJournalOptional = useWorkoutJournal;
+
+// The history screen reads the latest weigh-in to price bodyweight volume (#4255); none here.
+export const useLatestBodyweightKg = () => null;

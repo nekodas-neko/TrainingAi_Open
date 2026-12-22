@@ -2,26 +2,34 @@ import { tool } from 'ai'
 import { z } from 'zod'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { ChoiceListSchema, ChangePreviewSchema, HandoffSchema, NumberDialSchema, ChartSchema, PlanCardSchema } from './widgets'
-import { CoachPatchSchema, patchChangeSchemaFor } from './patch'
+import { CoachPatchSchema, patchChangeSchemaForDomains } from './patch'
 import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { activeInjuries, activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
+import { USER_TEXT_NOTE, promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+
+/** Most injuries the lookup lists: the same cap as the always-on injury context (`lib/ai-chat/context.ts`). */
+const MAX_TOOL_INJURIES = 8
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { ExerciseContextSchema, readExerciseContext } from './context'
+import { checkChart, refusedChartsThisTurn } from './chart-check'
+import { CHART_LIMIT_ERROR, COACH_MAX_REFUSED_CHARTS } from './step-limit'
 
 /**
  * The widget tools, plus the one read tool they cannot work without.
  *
- * Neither widget tool has an `execute`. That is the whole mechanism: a tool without `execute` is a
+ * Except `renderChart` (#4406), no widget tool has an `execute`. That is the whole mechanism: a tool without `execute` is a
  * **client-side tool** — the SDK validates the model's arguments against the schema (retrying the
  * model on a mismatch), streams the call to the client, and suspends the conversation until the
  * client supplies a result via `addToolResult`. Typed payload out, the user's answer back in.
  *
- * Do not give either of them an `execute` to "make it work server-side". An `execute` would feed
- * the result back to the model and the turn would continue without ever pausing for the user,
- * which is the opposite of a widget.
+ * Do not give a widget that asks the user something an `execute` to "make it work server-side". An
+ * `execute` would feed the result back to the model and the turn would continue without ever
+ * pausing for the user, which is the opposite of a widget. `renderChart` asks nothing, so it is the
+ * one that runs on the server: it checks the model's numbers before the phone draws them.
  */
 /**
  * The scope's narrowed schemas (LA-47).
@@ -38,14 +46,17 @@ function scopedSchemas(scope: CoachScope) {
   })
   // #3896 step 5: the lift_preference variants join the union only when this scope offers the domain,
   // so a client that never declares it sends the model the tool JSON it always did.
-  const patch = CoachPatchSchema.extend({
-    domain: z.enum(scope.patchDomains as [string, ...string[]]),
-    changes: z.array(patchChangeSchemaFor(scope.patchDomains.includes('lift_preference'))).min(1).max(8),
-  })
+  // #4449: and a scope's change tools carry only the variants of its own domains (a nutrition chat holds
+  // no exercise, deload or injury variant), the dial only the numeric ones.
+  const patchFor = (numericOnly: boolean) =>
+    CoachPatchSchema.extend({
+      domain: z.enum(scope.patchDomains as [string, ...string[]]),
+      changes: z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8),
+    })
   return {
     choiceList,
-    changePreview: ChangePreviewSchema.extend({ patch }),
-    numberDial: NumberDialSchema.extend({ patch }),
+    changePreview: ChangePreviewSchema.extend({ patch: patchFor(false) }),
+    numberDial: NumberDialSchema.extend({ patch: patchFor(true) }),
   }
 }
 
@@ -104,23 +115,23 @@ export function buildWidgetTools(
           ...(aiPlan ? { note: 'The AI plan sets the sets and loads, so progression styles are not used and cannot be changed.' } : {}),
           program: {
             id: program.id,
-            name: program.name,
+            name: promptSafeLine(program.name),
             phaseMode: program.phaseMode,
             sessions: program.sessions
               .slice()
               .sort((a, b) => a.position - b.position)
               .map(s => ({
                 id: s.id,
-                name: s.name,
+                name: promptSafeLine(s.name),
                 exercises: s.exercises
                   .slice()
                   .sort((a, b) => a.position - b.position)
                   .map(e => ({
                     id: e.id,
-                    name: e.exerciseName,
+                    name: promptSafeLine(e.exerciseName),
                     position: e.position,
                     ...(aiPlan ? {} : { styleId: e.styleId ?? null }),
-                    muscleGroups: e.muscleGroups,
+                    muscleGroups: e.muscleGroups.map(promptSafeLine),
                   })),
               })),
           },
@@ -160,9 +171,12 @@ export function buildWidgetTools(
           macroTargets: targets
             ? { calories: targets.calories ?? null, proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
             : null,
-          activeInjuries: injuries
-            .filter(i => !i.resolvedDate)
-            .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, since: i.startedDate })),
+          // At most eight, as the always-on injury context lists them. The note stays whole: the model
+          // has to give the stored note as `from`. It is the person's own text, so it is marked as such.
+          activeInjuries: activeInjuries(injuries)
+            .slice(0, MAX_TOOL_INJURIES)
+            .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, notes: i.notes ?? null, since: i.startedDate })),
+          activeInjuriesNote: USER_TEXT_NOTE,
         }
       },
     }),
@@ -200,7 +214,7 @@ export function buildWidgetTools(
         const mainMuscles = entry
           ? entry.muscles.filter(m => m.role === 'main').map(m => m.muscle)
           : current.muscleGroups
-        const injured = injuries.filter(i => !i.resolvedDate).map(i => i.muscleName)
+        const injured = activeInjuredMuscles(injuries)
 
         const matches = injurySafeAlternatives(
           { name: current.exerciseName, mainMuscles },
@@ -212,13 +226,13 @@ export function buildWidgetTools(
         const filtered = q ? matches.filter(e => e.name.toLowerCase().includes(q)) : matches
 
         return {
-          replacing: current.exerciseName,
+          replacing: promptSafeLine(current.exerciseName),
           avoidingInjuries: injured,
           candidates: filtered.slice(0, 12).map(e => ({
             id: e.id,
-            name: e.name,
-            mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => m.muscle),
-            equipment: e.equipment,
+            name: promptSafeLine(e.name),
+            mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => promptSafeLine(m.muscle)),
+            equipment: e.equipment.map(promptSafeLine),
           })),
         }
       },
@@ -289,8 +303,25 @@ export function buildWidgetTools(
         'one short sentence naming what the picture shows. Do NOT also list the same numbers in',
         'text, and do NOT follow it with a choice list of the same items unless the user actually',
         'has to pick one of them.',
+        '',
+        'The app checks every value against the tool results of this reply and refuses a chart with',
+        'a number it cannot find, with the numbers listed. A sum, average or percentage you worked out',
+        'yourself is such a number: read a tool that returns it, or say it in words. A chart must be one field',
+        "of one result (for example every `weightKg`) labelled with those rows' dates or names, or a few single",
+        'figures labelled by their field or subject name. A day with no value is skipped in every series, and its label too.',
       ].join(' '),
       inputSchema: ChartSchema,
+      // #4406: runs here, not on the phone. `messages` is the conversation plus every step of this
+      // reply so far, so the read results the chart must come from are in it.
+      async execute(chart, { messages }) {
+        // Two refusals end the charts of this reply: the model is told to answer in words, and a call it
+        // makes anyway is refused here without running the check again.
+        if (refusedChartsThisTurn(messages) >= COACH_MAX_REFUSED_CHARTS)
+          throw new Error(`${CHART_LIMIT_ERROR} Two charts were refused. Answer in words from the tool results.`)
+        const verdict = checkChart(chart, messages)
+        if (!verdict.ok) throw new Error(verdict.message)
+        return verdict.output
+      },
     }),
 
     showMealPlan: tool({
@@ -362,7 +393,8 @@ export function buildWidgetTools(
         '  Never use it to "fix" the budget: that follows their goal, weight and movement.',
         '· "injury" — fields "muscleName", "severity" ("mild"/"moderate"/"severe"), "notes",',
         '  "resolved". `targetId` is null when logging a new one, and the injury id from',
-        '  getGoalsAndInjuries when marking one recovered.',
+        '  getGoalsAndInjuries when marking one recovered. To change an injury already logged, give its',
+        '  stored area, severity and notes from getGoalsAndInjuries as `from`.',
         '· "early_deload" — one field, "deloadNow". `targetId` is null. `to` true starts a deload',
         '  week today, false cancels one already running; `from` is `deloadRunning` from',
         '  getGoalsAndInjuries. You do NOT choose the date — the app stamps today in the user\'s own',

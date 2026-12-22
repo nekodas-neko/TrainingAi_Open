@@ -195,17 +195,23 @@ const DEFAULT_MIN_N = 20
 //
 // minCount default raised 3 → 5 on 2026-08-05: three observations in a bucket cannot support a
 // claim about someone's body, and the old default let a bucket of exactly three set the headline.
+/** The server's sentence when a view has too few paired days and no wording of its own. */
+export const GENERIC_INSUFFICIENT_INSIGHT = 'Not enough paired data yet.'
+
+/** Days a bucket or group needs before its average is claimed. `correlationInsight`'s default and `groupedComparison`'s floor. */
+export const MIN_GROUP_N = 5
+
 export function correlationInsight(
   buckets: CorrelationBucket[],
   render: (best: CorrelationBucket, worst: CorrelationBucket) => string,
-  minCount = 5,
+  minCount = MIN_GROUP_N,
   texts?: { insufficient?: string; noDifference?: string },
   opts?: CorrelationOptions,
 ): CorrelationResult {
   const eligible = buckets.filter(b => b.count >= minCount)
   const hasSufficientData = eligible.length >= 2
   if (!hasSufficientData) {
-    return { insight: texts?.insufficient ?? 'Not enough paired data yet.', hasSufficientData }
+    return { insight: texts?.insufficient ?? GENERIC_INSUFFICIENT_INSIGHT, hasSufficientData }
   }
   const best = [...eligible].sort((a, b) => b.avg - a.avg)[0]
   const worst = [...eligible].sort((a, b) => a.avg - b.avg)[0]

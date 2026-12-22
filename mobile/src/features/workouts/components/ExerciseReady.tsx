@@ -1,11 +1,11 @@
 import { ScrollView } from 'react-native';
 import { cappedTarget } from '../logging/targets';
-import { plateBreakdown } from '@trainingai/shared/workout/plate-loading';
 import { barShareOfOneRm } from '@trainingai/shared/1rm';
 import { AppText, Badge, Card, IconButton, Stack } from '../../../shared/ui';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
 import { formatSetLoad, plannedKg } from '../logging/targets';
 import { loadLabel } from '../logging/preferences';
+import { platesCaption } from '../logging/plates';
 import { ExerciseHeading } from './ExerciseHeading';
 import { ReadyProgress } from './WorkoutClocks';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -29,7 +29,7 @@ export function ExerciseReady({
   const bodyweight = exercise.exerciseType === 'bodyweight';
   const plates =
     !bodyweight && exercise.equipment.includes('barbell')
-      ? plateBreakdown(Number(set.weight))
+      ? platesCaption(Number(set.weight), exercise.weightUnit)
       : null;
   const cap = cappedTarget(exercise, set);
   return (
@@ -66,17 +66,14 @@ export function ExerciseReady({
           )}
           {plates && (
             <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-              {plates.perSide.length
-                ? `${plates.perSide.join(' + ')} kg per side`
-                : 'Empty bar'}
-              {plates.exact ? '' : ` · closest ${plates.achievableKg} kg`}
+              {plates}
             </AppText>
           )}
         </Card>
       )}
       {cap !== null && (
         <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-          Automatic target capped at {cap} kg · the calculated load is above the loading
+          Automatic target capped at {loadLabel(cap, exercise.weightUnit)} · the calculated load is above the loading
           limit.
         </AppText>
       )}

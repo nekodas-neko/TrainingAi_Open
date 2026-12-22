@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Today's confirmed scale readings, oldest first. The trend value is the day's **lowest** reading,
 // not the first (Q-69) — so which row carries the badge is resolved by matching the value actually
 // stored in body_metrics, never by position. `isTrend: i === 0` was correct only while first-wins
 // held; left in place it would have pointed the badge at the wrong row the first time a lower
 // second reading replaced an earlier one.
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -40,3 +41,5 @@ export async function GET() {
     }),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

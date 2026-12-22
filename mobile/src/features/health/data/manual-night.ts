@@ -1,4 +1,4 @@
-import { shiftDateStr, isCalendarDate } from '@trainingai/shared/date-utils';
+import { shiftDateStr, isCalendarDate, localClockTimeToDate } from '@trainingai/shared/date-utils';
 
 function clockMinutes(clock: string) {
   const match = /^(\d{1,2}):(\d{2})$/.exec(clock.trim());
@@ -7,36 +7,12 @@ function clockMinutes(clock: string) {
   }
   return Number(match[1]) * 60 + Number(match[2]);
 }
+// The shared helper resolves a wall-clock time in the zone, including one the clock skips (02:30 on a
+// spring-forward day is read as the instant after the gap) and the repeated hour on a fall-back day.
 function clockInstant(day: string, minute: number, timezone: string) {
-  const [year, month, dayNumber] = day.split('-').map(Number);
-  const target = Date.UTC(year, month - 1, dayNumber, Math.floor(minute / 60), minute % 60);
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  let at = target;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const parts = formatter.formatToParts(at);
-    const part = (type: Intl.DateTimeFormatPartTypes) =>
-      Number(parts.find((p) => p.type === type)?.value);
-    const wall = Date.UTC(
-      part('year'),
-      part('month') - 1,
-      part('day'),
-      part('hour'),
-      part('minute'),
-    );
-    if (wall === target) {
-      return new Date(at).toISOString();
-    }
-    at += target - wall;
-  }
-  return null;
+  const hhmm = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  const at = localClockTimeToDate(day, hhmm, timezone);
+  return at && Number.isFinite(at.getTime()) ? at.toISOString() : null;
 }
 export function bedtimeInstant(date: string, bed: string, timezone: string) {
   const minutes = clockMinutes(bed);

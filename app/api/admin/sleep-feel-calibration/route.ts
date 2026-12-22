@@ -11,6 +11,7 @@ import { reportServerError } from '@/lib/observability'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Admin sleep-feel calibration: the model's Sleep Score for each night next to the rating the owner
@@ -34,7 +35,7 @@ const DEFAULT_RANGE_DAYS = 60
  */
 const BASELINE_LEAD_IN_DAYS = 28
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -108,3 +109,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withNoStore(getHandler)

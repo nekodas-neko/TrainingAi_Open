@@ -90,16 +90,26 @@ test('a low strength fill keeps a visible sliver', () => {
   assert.equal(strengthFillPct(72), 72);
 });
 
-test('goal counts group digits and tick when met', () => {
-  assert.equal(goalCountText(3200, 8000, false), '3,200 / 8,000');
-  assert.equal(goalCountText(8000, 8000, false), '8,000 / 8,000 ✓');
-  assert.equal(goalCountText(1, 1, false), '1 / 1 ✓');
-  assert.equal(goalCountText(2, 4, true), 'This week: 2 / 4');
+test('goal counts group digits, carry their unit and tick when met', () => {
+  assert.equal(goalCountText('Steps', 3200, 8000), '3,200 / 8,000 steps');
+  assert.equal(goalCountText('Steps', 8000, 8000), '8,000 / 8,000 steps ✓');
+  assert.equal(goalCountText('Calories', 1075, 2316), '1,075 / 2,316 kcal');
+  assert.equal(goalCountText('Water', 1200, 2500), '1,200 / 2,500 ml');
+  assert.equal(goalCountText('Sleep', 6.5, 8), '6.5 / 8 h');
+  assert.equal(goalCountText('Workouts', 1, 1), '1 / 1 session ✓');
+  assert.equal(goalCountText('Workouts', 2, 4), '2 / 4 sessions');
+});
+
+test('a goal with nothing recorded says so, never 0 and never met', () => {
+  assert.equal(goalCountText('Steps', null, 8000), 'Not recorded · goal 8,000 steps');
+  assert.equal(goalCountText('Workouts', null, 1), 'Not recorded · goal 1 session');
+  assert.ok(!goalCountText('Sleep', null, 8).includes('✓'));
+  assert.equal(goalCountText('Steps', 0, 8000), '0 / 8,000 steps');
 });
 
 test('a goal ticks only when the raw value reaches it, as the current app does', () => {
-  assert.equal(goalCountText(7.96, 8, false), '8 / 8');
-  assert.equal(goalCountText(7.9, 8, false), '7.9 / 8');
+  assert.equal(goalCountText('Sleep', 7.96, 8), '8 / 8 h');
+  assert.equal(goalCountText('Sleep', 7.9, 8), '7.9 / 8 h');
 });
 
 function luminance(hex: string) {

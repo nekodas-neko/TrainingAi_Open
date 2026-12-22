@@ -8,6 +8,7 @@ import { HEALTH_ALERT_TARGET } from '../data/models';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import type { Tab } from '../../../app/navigation/tabs';
 import { estimateActionFrom, type EstimateAction } from '../../meal-plans/data/estimated-meals';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function AlertNavigation({
   onWorkout,
   onWalk,
@@ -73,7 +74,7 @@ export function AlertNavigation({
     else if (opened.target === 'review') onReview();
     else if (opened.target === 'week') {
       const today = todayInTz(
-        account.dataReader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        account.dataReader?.timezone ?? deviceTimezone(),
       );
       onWeek(shiftDateStr(weekStartForDay(today), -7));
     } else if (opened.target === 'health') onTab('Health');

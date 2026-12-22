@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
+import { adminRateLimited } from '@/lib/admin/rate-limit'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { requireOwnerSession } from '@/lib/admin/claude-token-auth'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -16,6 +18,8 @@ export async function GET() {
   } catch (err) {
     return adminErrorResponse(err)
   }
+  const limited = adminRateLimited(session.user.id, 'feedback')
+  if (limited) return limited
   // #3951: feedback is every account's free text, so only the owner reads it. Any other admin gets
   // the same refusal as db-query and db-snapshot (#3657); an owner that cannot be resolved refuses all.
   const owner = await requireOwnerSession(session.user.id)
@@ -25,3 +29,5 @@ export async function GET() {
   const submissions = await repo.listFeedback()
   return NextResponse.json(submissions)
 }
+
+export const GET = withNoStore(getHandler)

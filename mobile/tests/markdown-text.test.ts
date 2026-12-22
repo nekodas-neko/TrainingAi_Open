@@ -44,7 +44,8 @@ test('web links become links; other schemes show only their text', () => {
   assert.deepEqual(parseInline('[x](javascript:alert(1))'), [{ type: 'text', text: 'x' }]);
   assert.deepEqual(parseInline('[x](intent://a)'), [{ type: 'text', text: 'x' }]);
   assert.equal(safeLinkHref('file:///etc/passwd'), null);
-  assert.equal(safeLinkHref('http://example.com'), 'http://example.com/');
+  assert.equal(safeLinkHref('http://example.com'), null);
+  assert.equal(safeLinkHref('https://example.com'), 'https://example.com/');
 });
 test('half-streamed tokens stay literal', () => {
   assert.deepEqual(parseInline('**bold [lin'), [{ type: 'text', text: '**bold [lin' }]);

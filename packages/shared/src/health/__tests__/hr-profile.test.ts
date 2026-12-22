@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveHrProfile, hasHrSource } from '../hr-profile'
+import { resolveHrProfile, hasHrSource, maxHrIsUnread } from '../hr-profile'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { computeObservedHr } from '../observed-hr'
 
@@ -114,6 +114,20 @@ describe('resolveHrProfile — a failed read degrades, and says so (LA-82)', () 
     const p = await resolveHrProfile(failing('listBodyMetrics'), 'u', 'Australia/Brisbane')
     expect(p.restingHr).toBe(60)
     expect(p.restingHrSource).toBe('unavailable')
+  })
+
+  it('a lost sleep read is named, and is not a lost max-HR read (#4546)', async () => {
+    const base = repoWith({ bpms: flat(150, 10), rhr: [55, 57] }) as unknown as Record<string, unknown>
+    base.listFitnessTests = async () => []
+    base.listSleepSessions = async () => { throw new Error('db down') }
+    const lost = await resolveHrProfile(base as unknown as WorkoutRepository, 'u', 'Australia/Brisbane')
+    expect(lost.sleepUnread).toBe(true)
+    // Every other caller reads the max through maxHrIsUnread: the sleep read only keys the resting mean.
+    expect(maxHrIsUnread(lost)).toBe(false)
+    base.listSleepSessions = async () => []
+    const healthy = await resolveHrProfile(base as unknown as WorkoutRepository, 'u', 'Australia/Brisbane')
+    expect(healthy.sleepUnread).toBeUndefined()
+    expect(healthy.restingHr).toBe(lost.restingHr)
   })
 
   it('an empty resting-HR window is still an ordinary default', async () => {

@@ -11,6 +11,7 @@ import { UserCircle, Check, X, UserMinus } from "lucide-react";
 import { invalidateFriends } from "@/lib/cache-groups";
 import { splitPendingRequests } from "@/components/more/pending-friend-requests";
 import { profileDisplayName } from "@trainingai/shared/greeting";
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer';
 
 interface ManageFriendsSheetProps {
   open: boolean
@@ -39,7 +40,10 @@ export function ManageFriendsSheet({ open, onOpenChange, friendships, onRefresh 
         const e = await res.json();
         throw new Error(e.error ?? 'Failed to send request');
       }
-      toast.success('Friend request sent');
+      // #4756: the answer is the same for a real and a made-up address, so it carries no friendship.
+      // Show its words, then re-read the list; a request that exists shows under "Sent".
+      const answer = await res.json().catch(() => null) as { message?: string } | null
+      toast.success(answer?.message ?? FRIEND_REQUEST_ANSWER);
       setAddValue("");
       await invalidateFriends();
       onRefresh();

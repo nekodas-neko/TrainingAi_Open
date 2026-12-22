@@ -13,7 +13,8 @@ export function ConfirmationCard({
   busy = false,
   danger = false,
 }: {
-  title: string;
+  /** Omit when the surrounding sheet already carries the question as its title. */
+  title?: string;
   message: string;
   confirmLabel: string;
   cancelLabel?: string;
@@ -24,7 +25,7 @@ export function ConfirmationCard({
 }) {
   return (
     <Card tone={danger ? 'heart' : 'brand'} accessibilityRole="alert">
-      <AppText variant="heading">{title}</AppText>
+      {!!title && <AppText variant="heading">{title}</AppText>}
       <AppText tone="muted">{message}</AppText>
       <Stack>
         <AppButton

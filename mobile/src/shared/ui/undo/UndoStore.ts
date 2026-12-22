@@ -1,3 +1,5 @@
+/** A refusal whose own words are shown in the notice instead of the generic retry line. */
+export class UndoRefused extends Error {}
 export type UndoAction = {
   key: string;
   showNotice?: boolean;
@@ -98,9 +100,13 @@ export class UndoStore {
       await action.revert();
       if (!this.canceled && this.state?.id === state.id) this.dismiss();
       return !this.canceled;
-    } catch {
+    } catch (error) {
       if (!this.canceled && this.state?.id === state.id)
-        this.publish({ ...state, phase: 'ready', error: 'Could not undo. Try again.' });
+        this.publish({
+          ...state,
+          phase: 'ready',
+          error: error instanceof UndoRefused ? error.message : 'Could not undo. Try again.',
+        });
       return false;
     } finally {
       this.activeKeys.delete(action.key);

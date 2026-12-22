@@ -60,6 +60,8 @@ export function useRouteRecording(
   const [watch, setWatch] = useState<RouteWatchState>(() => ({
     problem: null,
     lastFixMs: null,
+    lastUsableMs: null,
+    startedMs: Date.now(),
     now: Date.now(),
   }));
   const [attempt, setAttempt] = useState(0);
@@ -141,6 +143,8 @@ export function useRouteRecording(
     paused: session?.pauseStartMs != null,
     points: activity.route.length,
     lastFixMs: watch.lastFixMs,
+    lastUsableMs: watch.lastUsableMs,
+    startedMs: watch.startedMs,
     now: watch.now,
   });
   const stats = session

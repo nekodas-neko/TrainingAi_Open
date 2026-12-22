@@ -255,6 +255,7 @@ export function AdminExercisesPanel({ exercises }: { exercises: readonly AdminEx
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: theme.spacing.sm }}>
         <TextField
           label="Search exercises"
+          containerStyle={{ flex: 1 }}
           hideLabel
           leadingIcon="search"
           value={search}

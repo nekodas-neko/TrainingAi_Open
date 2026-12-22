@@ -1,3 +1,4 @@
+import { dropSharedRead, sharedGet } from '../../core/sync/SharedRead.ts';
 import type { ScopedStorage } from '../../core/storage/LocalStorage.ts';
 import { palettes, type Brand } from '../../shared/theme/palettes.ts';
 import type { ThemeMode } from '../../shared/theme/theme.ts';
@@ -7,6 +8,8 @@ export type AppearanceState = Appearance & {
   saveStatus: 'saved' | 'saving' | 'error';
 };
 const key = 'appearance';
+// The account's preferences are read for Home too; an answer this young serves the accent (#4467).
+const ACCOUNT_VIEW_LIFE_MS = 5 * 60_000;
 
 /** The slice of the account's `/api/user/preferences` this reads and writes. */
 export type AppearanceAccount = {
@@ -133,7 +136,9 @@ export class AppearancePreferences {
           const revision = this.revision;
           if (this.accountPending) {
             if (!account.patch) return;
-            await account.patch('/api/user/preferences', accentPatch(this.current));
+            await account
+              .patch('/api/user/preferences', accentPatch(this.current))
+              .finally(() => dropSharedRead(account, '/api/user/preferences'));
             if (revision === this.revision && account === this.account) {
               this.accountPending = false;
               await this.persist(this.current);
@@ -141,7 +146,7 @@ export class AppearancePreferences {
             }
             continue;
           }
-          const accent = accountAccent(await account.get('/api/user/preferences'));
+          const accent = accountAccent(await sharedGet(account, '/api/user/preferences', ACCOUNT_VIEW_LIFE_MS));
           if (!accent || revision !== this.revision || this.accountPending || account !== this.account) {
             return;
           }

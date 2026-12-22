@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
+import { withFaultAnswers } from '@/lib/api/fault-answers'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
@@ -15,28 +17,30 @@ import { rederiveStylelessOneRm } from '@/lib/workout/rederive-styleless-one-rm'
  * Admin-only, POST because it writes, `dryRun` unless `dryRun=false`, the caller's own logs only.
  * It overwrites stored 1RMs: a verified snapshot first (docs/admin-actions.md section 11).
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   try {
     await requireAdmin(userId, session.user?.isAdmin)
   } catch (err) {
-    return adminErrorResponse(err)
+    return noStore(adminErrorResponse(err))
   }
   if (!rateLimit(`${userId}:rederive-styleless-one-rm`, 4, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    return noStoreJson({ error: 'Too many requests' }, { status: 429 })
   }
 
   const raw = req.nextUrl.searchParams.get('dryRun')
   if (raw != null && raw !== 'true' && raw !== 'false') {
-    return NextResponse.json({ error: '`dryRun` must be true or false' }, { status: 400 })
+    return noStoreJson({ error: '`dryRun` must be true or false' }, { status: 400 })
   }
   const dryRun = raw !== 'false'
   const tz = session.user?.timezone ?? DEFAULT_TZ
 
   const repo = await getRepository()
   const result = await rederiveStylelessOneRm({ repo, userId, tz, dryRun })
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
-  return NextResponse.json(result.report, { headers: { 'Cache-Control': 'private, no-store' } })
+  if (!result.ok) return noStoreJson({ error: result.error }, { status: 409 })
+  return noStoreJson(result.report)
 }
+
+export const POST = withFaultAnswers('/api/admin/rederive-styleless-one-rm', handlePost)

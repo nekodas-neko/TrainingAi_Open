@@ -602,6 +602,40 @@ test('a run PATCH answering 404 five times is dead-lettered and the next run upl
   assert.equal(patched.filter((runId) => runId === runA).length, 5);
   assert.equal(runRow(store, runA).pending, true);
 });
+// #4736: completing a run again after its first complete was set aside replaces it, instead of
+// being ignored until the person finds Retry or Discard in Sync health.
+test('completing a run whose earlier complete was set aside replaces it, and says so (#4736)', async () => {
+  let refusing = true;
+  const { f, store, patched } = runFixture(async (path, body) =>
+    refusing ? failing(400)() : accepted(path, body),
+  );
+  await store.initialize();
+  await store.completeRun('2026-10-12', runBody(runA));
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await store.sync();
+    f.advance(2 * HOUR);
+  }
+  assert.equal(deadLettered(runRow(store, runA)), true, 'the first complete is set aside');
+  refusing = false;
+  await store.completeRun('2026-10-12', runBody(runA));
+  assert.equal(store.getSnapshot().runs.filter((row) => row.payload.id === runA).length, 1);
+  assert.equal(deadLettered(runRow(store, runA)), false, 'the new complete is waiting to upload');
+  assert.match(store.getSnapshot().setAside.join(' '), /older prescribed run was replaced by a newer entry/);
+  await store.sync();
+  assert.equal(runRow(store, runA).pending, false, 'and it uploaded');
+  assert.equal(patched.length, 6);
+});
+test('completing a run that is still waiting to upload leaves the queued one alone (#4736)', async () => {
+  const { store, patched } = runFixture(failing(503));
+  await store.initialize();
+  await store.completeRun('2026-10-12', runBody(runA));
+  await store.sync();
+  const before = JSON.stringify(store.getSnapshot().runs);
+  await store.completeRun('2026-10-12', runBody(runA));
+  assert.equal(JSON.stringify(store.getSnapshot().runs), before);
+  assert.deepEqual(store.getSnapshot().setAside, []);
+  assert.equal(patched.length, 1);
+});
 test('a run PATCH answering 500 is never counted, retries, and the next run still uploads', async () => {
   const { f, store, patched } = runFixture(async (path, body) =>
     (body as { id: string }).id === runA ? failing(500)() : accepted(path, body),
@@ -727,8 +761,8 @@ test('a 400 push is counted against the item and the next one uploads', async ()
   assert.match(rows.find((row) => row.payload.id === id)!.rejected!.error, /HTTP 400/);
   assert.equal(rows.find((row) => row.payload.id === second)!.pending, false);
 });
-test('every status our push route answers in JSON is counted against the item', async () => {
-  for (const status of [400, 401, 403, 413]) {
+test('every status our push route answers in JSON, except the sign-in gate, is counted against the item', async () => {
+  for (const status of [400, 404, 413]) {
     const { store, calls } = await refusedWith(status);
     const attempts = () => store.getSnapshot().rows.find((row) => row.payload.id === id)!;
     assert.equal(attempts().rejected!.attempts, 1);
@@ -838,4 +872,90 @@ test('a blob stored before rejections existed, without `rejected`, loads and upl
   await reopened.sync();
   assert.equal(reopened.getSnapshot().rows[0].pending, false);
   assert.equal(runRow(reopened, runA).pending, false);
+});
+test('each pause is kept as a range, and a reopened app keeps them (#4253)', async () => {
+  const f = fixture(),
+    store = f.create();
+  await store.initialize();
+  await store.start(type);
+  await store.begin();
+  const startMs = f.now();
+  f.advance(60_000);
+  await store.pause();
+  const pausedAt = f.now();
+  f.advance(180_000);
+  const reopened = f.create();
+  await reopened.initialize();
+  // Killed and reopened mid-pause: the open pause is still open, the earlier ones are kept.
+  assert.deepEqual(reopened.getSnapshot().session!.pausedRanges, []);
+  assert.equal(reopened.getSnapshot().session!.pauseStartMs, pausedAt);
+  await reopened.pause();
+  const resumedAt = f.now();
+  f.advance(60_000);
+  await reopened.pause();
+  f.advance(30_000);
+  await reopened.pause();
+  f.advance(60_000);
+  await reopened.finish();
+  const done = reopened.getSnapshot().session!;
+  assert.deepEqual(done.pausedRanges, [
+    { startMs: pausedAt, endMs: resumedAt },
+    { startMs: resumedAt + 60_000, endMs: resumedAt + 90_000 },
+  ]);
+  assert.equal(done.pausedMs, 180_000 + 30_000);
+  assert.ok(startMs < pausedAt);
+});
+
+// A sign-in refusal says nothing about the activity (#4350): every change would fail alike.
+test('a JSON 401 on the activity push five times leaves the row queued, a JSON 422 is set aside', async () => {
+  for (const [status, counted] of [
+    [401, false],
+    [403, false],
+    [422, true],
+  ] as const) {
+    const f = fixture();
+    f.online();
+    let posts = 0;
+    f.connection.post = async () => {
+      posts++;
+      throw new ApiError(status, undefined, undefined, undefined, true);
+    };
+    const store = f.create();
+    await store.initialize();
+    await store.saveRecord(record(id, '12:00'));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    const row = store.getSnapshot().rows[0];
+    assert.equal(posts >= 5, true);
+    if (counted) {
+      assert.equal(row.rejected!.attempts, 5);
+      assert.equal(row.rejected!.error, `push rejected: HTTP ${status}`);
+      assert.equal(deadLettered(row), true);
+    } else {
+      assert.equal(row.rejected, undefined);
+      assert.equal(row.pending, true);
+    }
+  }
+});
+test('a JSON 401 on a run PATCH five times leaves the run queued, a 422 is set aside', async () => {
+  for (const [status, counted] of [
+    [401, false],
+    [422, true],
+  ] as const) {
+    const { f, store } = runFixture(failing(status));
+    await store.initialize();
+    await store.completeRun('2026-10-12', runBody(runA));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    if (counted) {
+      assert.equal(runRow(store, runA).rejected!.attempts, 5);
+    } else {
+      assert.equal(runRow(store, runA).rejected, undefined);
+      assert.equal(runRow(store, runA).pending, true);
+    }
+  }
 });

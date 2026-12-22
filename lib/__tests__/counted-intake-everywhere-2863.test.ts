@@ -7,7 +7,7 @@
  * Every one now reads `countedIntakeKcal`. This pins each to the ring's figure on the walk's day:
  * 600 kcal logged (breakfast and lunch) and a 650 kcal dinner estimated.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { stripComments } from '../../scripts/lib/strip-comments.js'
@@ -18,6 +18,10 @@ import type { MealType } from '@trainingai/shared/types/nutrition'
 
 const TZ = 'Australia/Brisbane'
 const TODAY = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(TODAY, TZ)
+afterAll(() => { vi.useRealTimers() })
 const TYPES = [
   { id: 'breakfast', name: 'Breakfast', timeStartHour: 6, timeEndHour: 10 },
   { id: 'lunch', name: 'Lunch', timeStartHour: 12, timeEndHour: 15 },
@@ -81,6 +85,7 @@ import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
 import { GET as bodyMetadata } from '@/app/api/body-metadata/route'
 import { buildEnergyTimeline } from '@trainingai/shared/health/energy-timeline'
 import { homeCardCalories } from '@/components/home/home-nutrition-card'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const repoArg = fakeRepo as unknown as Parameters<typeof computeEnergyBalance>[0]
 

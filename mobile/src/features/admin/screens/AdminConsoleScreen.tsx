@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ScrollView } from 'react-native';
 import {
   AppButton,
   LoadingIndicator,
@@ -23,7 +22,13 @@ import { AdminInvitesPanel } from '../components/AdminInvitesPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 import { adminActivityTypesSpec, adminExercisesSpec, adminUnitFixNamesSpec } from '../data/admin-content';
 import { adminErrorsSpec, isOwnerOnlyRefusal } from '../data/admin-monitoring';
-import { adminFeedbackSpec, adminInvitesSpec, adminUsersSpec } from '../data/admin-users';
+import {
+  adminFeedbackSpec,
+  adminInvitesSpec,
+  adminSubtitle,
+  adminUsersSpec,
+  usersTabLabel,
+} from '../data/admin-users';
 
 type Tab =
   | 'users'
@@ -51,7 +56,6 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
   const exercises = useWorkoutResource(adminExercisesSpec, admin && tab === 'exercises');
   const activities = useWorkoutResource(adminActivityTypesSpec, admin && tab === 'activities');
   const unitNames = useWorkoutResource(adminUnitFixNamesSpec, admin && tab === 'units');
-  const inactive = users.data ? users.data.users.filter((u) => !u.isActive).length : 0;
   const timezone = typeof user?.timezone === 'string' ? user.timezone : undefined;
   const feedbackCount = feedback.data?.length ?? 0;
 
@@ -62,6 +66,14 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
           <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
             {profile.data ? (
               <StateCard title="Admins only" message="This account is not an admin." />
+            ) : profile.error ? (
+              <StateCard
+                error
+                title="Could not load"
+                message={profile.error}
+                action="Retry"
+                onAction={profile.refresh}
+              />
             ) : (
               <LoadingIndicator accessibilityLabel="Loading" />
             )}
@@ -81,31 +93,30 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Admin Console"
-      subtitle={`${users.data?.users.length ?? 0} users · ${invites.data?.emails.length ?? 0} invites`}
+      subtitle={adminSubtitle(users.data?.users.length, invites.data?.emails.length)}
       onBack={onBack}
     >
       <TabPanel>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <SegmentedControl<Tab>
-              label="Admin sections"
-              appearance="tabs"
-              size="xs"
-              value={tab}
-              onChange={setTab}
-              options={[
-                { label: `Users${inactive > 0 ? ` (${inactive})` : ''}`, value: 'users' },
-                { label: 'Invites', value: 'invites' },
-                { label: `Feedback${feedbackCount > 0 ? ` (${feedbackCount})` : ''}`, value: 'feedback' },
-                { label: 'Errors', value: 'errors' },
-                { label: 'AI usage', value: 'ai' },
-                { label: 'Exercises', value: 'exercises' },
-                { label: 'Activities', value: 'activities' },
-                { label: 'Unit fix', value: 'units' },
-                { label: 'Data jobs', value: 'jobs' },
-              ]}
-            />
-          </ScrollView>
+          <SegmentedControl<Tab>
+            label="Admin sections"
+            appearance="tabs"
+            size="xs"
+            scrollGutter={theme.spacing.lg}
+            value={tab}
+            onChange={setTab}
+            options={[
+              { label: usersTabLabel(users.data?.users ?? []), value: 'users' },
+              { label: 'Invites', value: 'invites' },
+              { label: `Feedback${feedbackCount > 0 ? ` (${feedbackCount})` : ''}`, value: 'feedback' },
+              { label: 'Errors', value: 'errors' },
+              { label: 'AI usage', value: 'ai' },
+              { label: 'Exercises', value: 'exercises' },
+              { label: 'Activities', value: 'activities' },
+              { label: 'Unit fix', value: 'units' },
+              { label: 'Data jobs', value: 'jobs' },
+            ]}
+          />
           {tab === 'ai' ? (
             <AdminAiUsagePanel />
           ) : tab === 'jobs' ? (

@@ -13,6 +13,14 @@ const TARGET_FIELDS = ['calories', 'proteinG', 'carbsG', 'fatG'] as const
 // OWN target (issue 2622), and restored by undo from the state `apply` captured.
 const GOAL_FIELDS = ['stepsGoal', 'calorieGoal', 'calorieGoalType', 'waterGoalMl'] as const
 
+/** #4310: `calories`, `waterGoalMl`, `stepsGoal` and `calorieGoal` are integer columns. Drop the decimal from `to` (and `from`) once, at the door, as the app's form (`parseInt`) and `wholeCalorieTarget` do. */
+const WHOLE_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal'])
+export function wholeGoal(c: PatchChange): PatchChange {
+  if (!WHOLE_FIELDS.has(c.field)) return c
+  const whole = (v: unknown) => (typeof v === 'number' ? Math.trunc(v) : v)
+  return { ...c, to: whole(c.to), from: whole(c.from) } as PatchChange
+}
+
 function describe(c: PatchChange): string {
   const unit = FIELD_UNIT[c.field] ?? ''
   // A null `to` on the calorie goal clears the own target.
@@ -96,7 +104,10 @@ function makeHandler(
       return { consequences, drift, target: { id: null, label: kind === 'user_goals' ? 'your goals' : 'your macro targets' } }
     },
 
-    async apply(db, userId, patch, accepted) {
+    async apply(db, userId, patch, accepted0) {
+      // #4310: an old client or a queued proposal can still carry a decimal. Whole numbers only past here,
+      // so the write, the summary and the stored `to` agree.
+      const accepted = accepted0.map(wholeGoal)
       // #4082: the read, the stale check and the write under one lock per user and domain. Without it a double
       // tap had both applies read the same current value, both pass the check, both write and both record
       // the same "before"; now the second waits, reads what the first wrote, and is refused as stale.

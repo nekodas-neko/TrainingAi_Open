@@ -5,10 +5,13 @@
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import { z } from 'zod'
 import { getPool } from '@/lib/data/postgres/client'
+import { dropSessionHrr } from '@/lib/data/postgres/session-hrr-memo'
 import { DECREMENT_SESSIONS_IN_PHASE_SQL } from '@/lib/data/postgres/slices/periodization'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { estimateOneRm, isDeloadedForEstimate, BW_REF, withPrescribedBars, type OneRmSetInput, type RMStyleSet } from '@trainingai/shared/1rm'
-import { computeSetAggregates, computeIntensityPct } from '@trainingai/shared/workout/set-aggregates'
+import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates'
+import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume'
+import { toAestDateStr } from '@trainingai/shared/date-utils'
 import { PushedEditedAtSchema, isSupersededEdit, type EditStamp } from '@trainingai/shared/sync/edited-at'
 import { loggedStyleFromSetRows } from '@trainingai/shared/workout/logged-style'
 
@@ -69,10 +72,10 @@ export async function editExerciseLogWithRepo(
   const db = getPool()
   const { rows: ctxRows } = await db.query<{
     exercise_name: string; style_id: string | null; phase_type: string | null; workout_session_id: string
-    logged_at: Date; exercise_deloaded: boolean; is_early_deload: boolean
+    logged_at: Date; exercise_deloaded: boolean; is_early_deload: boolean; session_started_at: Date
   }>(
     `SELECT el.exercise_name, el.style_id, ws.phase_type, el.workout_session_id, el.logged_at,
-            el.exercise_deloaded, ws.is_early_deload
+            el.exercise_deloaded, ws.is_early_deload, ws.started_at AS session_started_at
      FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
      WHERE el.id = $1 AND el.deleted_at IS NULL`,
     [exerciseLogId],
@@ -126,6 +129,16 @@ export async function editExerciseLogWithRepo(
     ? weights.map(w => Math.max(1, BW_REF + w))
     : weights
 
+  // #4315: priced as the log path prices it, so an edit never reprices a bodyweight set from its raw
+  // weights. The weigh-in is the latest at or before the session's local day (the day the log path
+  // priced it on; the last set's `logged_at` can fall past midnight), read before the transaction so
+  // the lock below is not held across it. A blank timezone falls back to the default, never throws.
+  const { rows: tzRows } = await db.query<{ timezone: string | null }>(`SELECT timezone FROM users WHERE id = $1`, [userId])
+  const { volume, avgReps } = await priceExerciseVolume(repo, {
+    userId, exerciseName, exerciseType, weights, reps,
+    loggedDate: toAestDateStr(new Date(ctxRows[0].session_started_at), tzRows[0]?.timezone || undefined),
+  })
+
   const client = await db.connect()
   try {
     await client.query('BEGIN')
@@ -172,14 +185,18 @@ export async function editExerciseLogWithRepo(
     )).rows[0].n)
     const liveBefore = countsSets ? await liveSets() : 0
 
-    const { volume, avgReps } = computeSetAggregates(weights, reps)
-
-    await client.query(
+    // #4632: the owner is in the statement. The lock above makes a hand-over between the read and here
+    // impossible in practice; a log that is no longer this user's writes nothing and the edit rolls back.
+    const updated = await client.query(
       `UPDATE exercise_logs
        SET estimated_1rm = $1, target_80 = $2, volume = $3, avg_reps = $4, client_edited_at = $6
-       WHERE id = $5`,
-      [estimated1rm, target80, volume, avgReps, exerciseLogId, clientEditedAt],
+       WHERE id = $5 AND workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = $7)`,
+      [estimated1rm, target80, volume, avgReps, exerciseLogId, clientEditedAt, userId],
     )
+    if (updated.rowCount !== 1) {
+      await client.query('ROLLBACK')
+      return { found: false, superseded: false }
+    }
 
     // Upsert set_logs in place by (exercise_log_id, set_number) so timing/RPE data
     // recorded during the live workout survives a post-hoc weight/rep correction —
@@ -188,9 +205,13 @@ export async function editExerciseLogWithRepo(
     // from gaining a duplicate set alongside the one it already has.
     for (let i = 0; i < weights.length; i++) {
       const intensityPct = computeIntensityPct(effectiveWeights[i], estimated1rm)
-      await client.query(
+      const upserted = await client.query(
         `INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps, intensity_pct)
-         VALUES ($1, $2, $3, $4, $5)
+         SELECT $1::uuid, $2::int, $3::float8, $4::int, $5::float8
+         WHERE EXISTS (
+           SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+           WHERE el.id = $1::uuid AND ws.user_id = $6::uuid
+         )
          ON CONFLICT (exercise_log_id, set_number) DO UPDATE SET
            weight_kg = EXCLUDED.weight_kg,
            reps = EXCLUDED.reps,
@@ -204,8 +225,14 @@ export async function editExerciseLogWithRepo(
            rpe = CASE WHEN set_logs.deleted_at IS NULL THEN set_logs.rpe END,
            rpe_source = CASE WHEN set_logs.deleted_at IS NULL THEN set_logs.rpe_source END,
            deleted_at = NULL`,
-        [exerciseLogId, i + 1, weights[i], reps[i], intensityPct],
+        [exerciseLogId, i + 1, weights[i], reps[i], intensityPct, userId],
       )
+      // #4637 review: each set is written or the log is no longer this user's; then nothing of the
+      // edit stands (the log update above rolls back with it).
+      if (upserted.rowCount !== 1) {
+        await client.query('ROLLBACK')
+        return { found: false, superseded: false }
+      }
     }
     // Tombstone any tail sets the edit removed (e.g. 3 sets -> 2) instead of a hard
     // DELETE — a hard delete is invisible to a device that hasn't pulled yet (SYNC-3);
@@ -215,8 +242,12 @@ export async function editExerciseLogWithRepo(
     await client.query(
       `UPDATE set_logs SET deleted_at = now(), effort_vs_plan = NULL, effort_source = NULL
        , rpe = NULL, rpe_source = NULL
-       WHERE exercise_log_id = $1 AND set_number > $2 AND deleted_at IS NULL`,
-      [exerciseLogId, weights.length],
+       WHERE exercise_log_id = $1 AND set_number > $2 AND deleted_at IS NULL
+         AND exercise_log_id IN (
+           SELECT el.id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+           WHERE el.id = $1 AND ws.user_id = $3
+         )`,
+      [exerciseLogId, weights.length, userId],
     )
     if (countsSets) {
       const delta = (await liveSets()) - liveBefore
@@ -235,6 +266,7 @@ export async function editExerciseLogWithRepo(
   } finally {
     client.release()
   }
+  dropSessionHrr(userId)   // #4338: the edit committed; a remembered recovery for this workout goes
   await repo.reconcilePersonalRecord(userId, exerciseName)
   return { found: true, superseded: false }
 }
@@ -254,7 +286,24 @@ export async function deleteExerciseLogWithRepo(
   userId: string,
   exerciseLogId: string,
 ): Promise<{ found: boolean; sessionDeleted: boolean }> {
-  if (!(await ownsExerciseLog(userId, exerciseLogId))) return { found: false, sessionDeleted: false }
+  if (!(await ownsExerciseLog(userId, exerciseLogId))) {
+    // #4316: a retry of a delete whose reconcile failed. The tombstone is committed, so the log reads
+    // as absent, but the personal record and the session's zone minutes may still stand. Both steps
+    // are idempotent; the name and session come from the tombstoned row, and a session that is itself
+    // tombstoned has its window dropped.
+    const { rows: gone } = await getPool().query<{ exercise_name: string; workout_session_id: string; session_deleted: boolean }>(
+      `SELECT el.exercise_name, el.workout_session_id, (ws.deleted_at IS NOT NULL) AS session_deleted
+       FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+       WHERE el.id = $1 AND ws.user_id = $2 AND el.deleted_at IS NOT NULL`,
+      [exerciseLogId, userId],
+    )
+    if (gone.length > 0) {
+      dropSessionHrr(userId)   // #4338: the tombstone is committed, so the workout's set times changed
+      if (gone[0].session_deleted) await repo.dropZoneMinutesForWorkoutSessions(userId, [gone[0].workout_session_id])
+      await repo.reconcilePersonalRecord(userId, gone[0].exercise_name)
+    }
+    return { found: false, sessionDeleted: false }
+  }
 
   const db = getPool()
   const client = await db.connect()
@@ -275,11 +324,25 @@ export async function deleteExerciseLogWithRepo(
     exerciseName = rows[0]?.exercise_name ?? null
 
     const now = new Date().toISOString()
-    await client.query(
-      'UPDATE exercise_logs SET deleted_at = $2, updated_at = $2 WHERE id = $1',
-      [exerciseLogId, now],
+    // #4632: the owner is in each statement. A log that is no longer this user's writes nothing, and
+    // the delete rolls back as a log that is not found.
+    const tombstoned = await client.query(
+      `UPDATE exercise_logs SET deleted_at = $2, updated_at = $2
+       WHERE id = $1 AND workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = $3)`,
+      [exerciseLogId, now, userId],
     )
-    await client.query('UPDATE set_logs SET deleted_at = $2 WHERE exercise_log_id = $1', [exerciseLogId, now])
+    if (tombstoned.rowCount !== 1) {
+      await client.query('ROLLBACK')
+      return { found: false, sessionDeleted: false }
+    }
+    await client.query(
+      `UPDATE set_logs SET deleted_at = $2
+       WHERE exercise_log_id = $1 AND exercise_log_id IN (
+         SELECT el.id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+         WHERE el.id = $1 AND ws.user_id = $3
+       )`,
+      [exerciseLogId, now, userId],
+    )
 
     if (workoutSessionId) {
       const { rows: remaining } = await client.query<{ count: string }>(
@@ -297,7 +360,12 @@ export async function deleteExerciseLogWithRepo(
         const completedAt = wsRows[0]?.completed_at ?? null
         const planPhase = wsRows[0]?.plan_phase ?? null
 
-        await client.query('UPDATE workout_sessions SET deleted_at = $2, updated_at = $2 WHERE id = $1', [workoutSessionId, now])
+        const sessionTombstoned = await client.query('UPDATE workout_sessions SET deleted_at = $2, updated_at = $2 WHERE id = $1 AND user_id = $3', [workoutSessionId, now, userId])
+        // #4637 review: the session is no longer this user's, so the log's delete does not stand either.
+        if (sessionTombstoned.rowCount !== 1) {
+          await client.query('ROLLBACK')
+          return { found: false, sessionDeleted: false }
+        }
         sessionDeleted = true
 
         // Completing a session increments sessions_in_phase, so deleting one must decrement
@@ -322,6 +390,9 @@ export async function deleteExerciseLogWithRepo(
   } finally {
     client.release()
   }
+  // #4338: any committed delete changes the workout's set times, whether or not it was the last
+  // exercise, so a remembered recovery for this workout goes.
+  dropSessionHrr(userId)
   // #3850: deleting the last exercise tombstones the session, which takes its window off its days.
   if (sessionDeleted && workoutSessionId) await repo.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
   if (exerciseName) await repo.reconcilePersonalRecord(userId, exerciseName)

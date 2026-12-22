@@ -14,14 +14,10 @@
 // A prompt cannot be tested behaviourally without an LLM call, so this pins the text — the same
 // approach and the same reason as coach-injury-guardrail.test.ts.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-
-const ROUTE = readFileSync(join(process.cwd(), 'app/api/coach/route.ts'), 'utf8')
-const SYSTEM = (() => {
-  const start = ROUTE.indexOf('const SYSTEM = `')
-  return ROUTE.slice(start, ROUTE.indexOf('`', start + 'const SYSTEM = `'.length))
-})()
+import { buildCoachSystemPrompt } from '@/lib/coach/system-prompt'
+import { COACH_SCOPES } from '@/lib/coach/scopes'
+// #4449: the prompt moved out of the route into `lib/coach/system-prompt.ts`; the general scope has every section.
+const SYSTEM = buildCoachSystemPrompt(COACH_SCOPES.general)
 const flat = (s: string) => s.replace(/\s+/g, ' ')
 const voice = () => flat(SYSTEM.slice(SYSTEM.indexOf('## Voice')))
 
@@ -33,6 +29,14 @@ describe('the Coach prompt never introduces a widget the user has already answer
 
   it('keeps the sentence before a widget called straight after another was answered', () => {
     expect(voice()).toMatch(/straight after the user answered another one/i)
+  })
+
+  it('says what a "stale" result means beside "applied" and "cancelled" (#4411)', () => {
+    // No model is called: the text is read from the source.
+    expect(voice()).toContain(
+      'when it returns "cancelled", say nothing was changed and stop; when it returns "stale", the change may be partly or wholly in effect, so read the current values before proposing again.',
+    )
+    expect(voice().match(/"stale"/g)).toHaveLength(1)
   })
 
   it('treats an answered widget as decided: confirm "applied" or "cancelled", never describe the proposal', () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppButton, AppText, Card, ConfirmationCard, Stack } from '../../../shared/ui';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import {
@@ -9,12 +9,21 @@ import {
   itemTitle,
   retryNotice,
   type FailedItem,
+  SAVED_COPY_DISCARD_MESSAGE,
+  SAVED_COPY_DISCARD_TITLE,
+  STALE_RECORDING_DISCARD_MESSAGE,
+  STALE_RECORDING_DISCARD_TITLE,
 } from '../../activities/data/sync-health';
 import type { SetAsideQueue } from '../../../core/sync/set-aside';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
+import { useHomeState } from '../../home/data/HomeProvider';
+import { useStrapSession } from '../../devices/strap/StrapProvider';
+import { useScaleSession } from '../../devices/scale/ScaleProvider';
+import { useSetAsideCount, useUnsaved, unsavedNote } from '../data/device-uploads';
 import { SYNC_STEP_LIMIT_MS, withDeadline } from '../../../core/sync/deadline';
 const RETRY_SLOW =
   'Still retrying. The change stays saved on this phone and uploads on its own.';
@@ -25,7 +34,17 @@ function useSetAsideQueues(): SetAsideQueue[] {
     nutrition = useNutrition(),
     history = useHistoryQueue(),
     journal = useWorkoutJournal(),
-    training = useTrainingSync();
+    training = useTrainingSync(),
+    health = useHealthClock().store,
+    home = useHomeState().store,
+    strap = useStrapSession(),
+    scale = useScaleSession();
+  // Re-render when the Health queue changes; the lists themselves are read from the stores below.
+  useHealthSelector((state) => state.operations);
+  useHealthSelector((state) => state.unreadable);
+  // The card re-renders when a device outbox sets a batch aside or one leaves it.
+  useSetAsideCount(strap);
+  useSetAsideCount(scale);
   const queues: SetAsideQueue[] = [];
   const activityStore = activities.store;
   if (activityStore) {
@@ -36,17 +55,38 @@ function useSetAsideQueues(): SetAsideQueue[] {
       discard: (item) =>
         isActivityList(item.list)
           ? activityStore.discardRejected(item.list, item.id)
-          : Promise.resolve(),
-      state: (item) => activityRetryState(activityStore.getSnapshot(), item),
+          : item.unreadable
+            ? activityStore.discardUnreadable(item.id)
+            : Promise.resolve(),
+      save: (item) => activityStore.saveKeptRecording(item.id),
+      state: (item) =>
+        item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
     });
   }
-  for (const store of [nutrition.store, history.queue, journal.controller, training.store]) {
+  for (const store of [
+    nutrition.store,
+    history.queue,
+    journal.controller,
+    training.store,
+    health,
+    home,
+  ]) {
     if (store) {
       queues.push({
         failed: store.failed(),
         retry: (item) => store.retryRejected(item.id),
-        discard: (item) => store.discardRejected(item.id),
+        discard: (item) => store.discardRejected(item.id, item.unreadable),
         state: (item) => store.retryState(item.id),
+      });
+    }
+  }
+  for (const device of [strap, scale]) {
+    if (device) {
+      queues.push({
+        failed: device.failed(),
+        retry: (item) => device.retryRejected(item.id),
+        discard: (item) => device.discardRejected(item.id),
+        state: (item) => device.retryState(item.id),
       });
     }
   }
@@ -59,13 +99,41 @@ export function SyncHealthCard() {
   const queues = useSetAsideQueues(),
     [busy, setBusy] = useState(false),
     [discarding, setDiscarding] = useState<FailedItem | null>(null),
-    [notice, setNotice] = useState<string | null>(null);
+    [notice, setNotice] = useState<string | null>(null),
+    strap = useStrapSession(),
+    scale = useScaleSession();
+  const unsaved = unsavedNote(useUnsaved(scale), useUnsaved(strap));
   const failed = queues.flatMap((queue) => queue.failed);
+  const history = useHistoryQueue();
+  const activityState = useActivities();
+  const training = useTrainingSync();
+  const journal = useWorkoutJournal();
+  const replacedNotices = [
+    ...history.setAside,
+    ...activityState.setAside,
+    ...(training.setAside ?? []),
+    ...(journal.data.notices ?? []),
+  ];
+  // The notice is kept until the card has been on screen, then goes.
+  const seen = replacedNotices.length > 0;
+  useEffect(
+    () => () => {
+      if (seen) {
+        void history.queue?.acknowledgeSetAside().catch(() => {});
+        void activityState.store?.acknowledgeSetAside().catch(() => {});
+        void training.store?.acknowledgeSetAside().catch(() => {});
+        void journal.controller?.acknowledgeSetAside().catch(() => {});
+      }
+    },
+    [seen, history.queue, activityState.store, training.store, journal.controller],
+  );
+  // A change that could not be read has no Retry: it cannot be sent as it is (#4720).
+  const retryable = failed.filter((item) => !item.unreadable);
   const queueOf = (item: FailedItem) =>
     queues.find((queue) =>
       queue.failed.some((entry) => entry.list === item.list && entry.id === item.id),
     );
-  if (failed.length === 0 && !notice) {
+  if (failed.length === 0 && !notice && !unsaved && replacedNotices.length === 0) {
     return null;
   }
   async function retry(items: FailedItem[]) {
@@ -85,6 +153,26 @@ export function SyncHealthCard() {
       setNotice(retryNotice(retried.map(({ item, queue }) => queue.state(item))));
     } catch (cause) {
       setNotice(cause instanceof Error && cause.message === RETRY_SLOW ? RETRY_SLOW : 'Retry failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function save(item: FailedItem) {
+    const queue = queueOf(item);
+    if (!queue?.save) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const saved = await queue.save(item);
+      setNotice(
+        saved?.copyLeft
+          ? 'Recording saved. A copy is still listed here: discard it.'
+          : 'Recording saved',
+      );
+    } catch {
+      setNotice('Could not save that recording');
     } finally {
       setBusy(false);
     }
@@ -118,12 +206,21 @@ export function SyncHealthCard() {
                   {itemDetail(item)}
                 </AppText>
                 <Stack direction="row">
-                  <AppButton
-                    title="Retry"
-                    variant="secondary"
-                    disabled={busy}
-                    onPress={() => void retry([item])}
-                  />
+                  {item.saveable && (
+                    <AppButton
+                      title="Save to that day"
+                      disabled={busy}
+                      onPress={() => void save(item)}
+                    />
+                  )}
+                  {!item.unreadable && (
+                    <AppButton
+                      title="Retry"
+                      variant="secondary"
+                      disabled={busy}
+                      onPress={() => void retry([item])}
+                    />
+                  )}
                   <AppButton
                     title="Discard"
                     variant="danger"
@@ -133,15 +230,25 @@ export function SyncHealthCard() {
                 </Stack>
               </Stack>
             ))}
-            {failed.length > 1 && (
+            {retryable.length > 1 && (
               <AppButton
-                title={`Retry all ${failed.length}`}
+                title={`Retry all ${retryable.length}`}
                 busy={busy}
-                onPress={() => void retry(failed)}
+                onPress={() => void retry(retryable)}
               />
             )}
           </>
         )}
+        {unsaved && (
+          <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            {unsaved}
+          </AppText>
+        )}
+        {replacedNotices.map((text) => (
+          <AppText key={text} variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            {text}
+          </AppText>
+        ))}
         {notice && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
             {notice}
@@ -151,8 +258,20 @@ export function SyncHealthCard() {
       {discarding && (
         <ConfirmationCard
           danger
-          title="Discard this change?"
-          message="It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is."
+          title={
+            discarding.copyOfSaved
+              ? SAVED_COPY_DISCARD_TITLE
+              : typeof discarding.saveable === 'boolean'
+                ? STALE_RECORDING_DISCARD_TITLE
+                : 'Discard this change?'
+          }
+          message={
+            discarding.copyOfSaved
+              ? SAVED_COPY_DISCARD_MESSAGE
+              : typeof discarding.saveable === 'boolean'
+              ? STALE_RECORDING_DISCARD_MESSAGE
+              : 'It is removed from the list waiting to upload and will not be sent. Anything already on the server is left as it is.'
+          }
           confirmLabel="Discard"
           cancelLabel="Keep it"
           onConfirm={() => void discard(discarding)}

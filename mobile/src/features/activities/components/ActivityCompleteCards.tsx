@@ -79,6 +79,7 @@ export function HeartRateCard({ heartRate }: { heartRate: NonNullable<ActivityCa
       {chart && (
         <LineChart
           label="Heart rate over time"
+          unit="bpm"
           points={chart.points}
           domain={chart.domain}
           xDomain={chart.xDomain}
@@ -153,6 +154,7 @@ export function StepRateCard({ stepRate }: { stepRate: NonNullable<ActivityCards
       </Stack>
       <LineChart
         label="Steps per minute over time"
+        unit="steps per minute"
         points={stepRate.series.map((p) => ({ label: '', value: p.spm, x: p.tSec / 60 }))}
         xDomain={[0, Math.max(1, lastSec / 60)]}
         axisLabels={['0', `${Math.round(lastSec / 120)} min`, `${Math.round(lastSec / 60)} min`]}

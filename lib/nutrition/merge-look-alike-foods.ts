@@ -110,7 +110,7 @@ async function loadFoods(db: Db, userId: string): Promise<(MergeFood & { name: s
     .select({ id: s.savedMealItems.foodItemId, n: sql<number>`count(*)::int` })
     .from(s.savedMealItems)
     .innerJoin(s.savedMeals, eq(s.savedMealItems.savedMealId, s.savedMeals.id))
-    .where(eq(s.savedMeals.userId, userId)).groupBy(s.savedMealItems.foodItemId)
+    .where(and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt))).groupBy(s.savedMealItems.foodItemId)
   const logQty = await db
     .selectDistinct({ id: s.foodLogs.foodItemId, q: s.foodLogs.quantityMultiplier })
     .from(s.foodLogs).where(and(eq(s.foodLogs.userId, userId), isNull(s.foodLogs.deletedAt)))
@@ -118,7 +118,7 @@ async function loadFoods(db: Db, userId: string): Promise<(MergeFood & { name: s
     .selectDistinct({ id: s.savedMealItems.foodItemId, q: s.savedMealItems.quantityMultiplier })
     .from(s.savedMealItems)
     .innerJoin(s.savedMeals, eq(s.savedMealItems.savedMealId, s.savedMeals.id))
-    .where(eq(s.savedMeals.userId, userId))
+    .where(and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
   const quantities = new Map<string, Set<number>>()
   for (const r of [...logQty, ...mealQty]) {
     const set = quantities.get(r.id) ?? new Set<number>()
@@ -259,7 +259,8 @@ async function applyGroup(
       logsMoved += moved.length
       for (const m of moved) groupDates.push(m.date)
 
-      const mealMeals = tx.select({ id: s.savedMeals.id }).from(s.savedMeals).where(eq(s.savedMeals.userId, userId))
+      // Live meals only (#4312): the plan counted them, and a deleted meal's items are left as they are.
+      const mealMeals = tx.select({ id: s.savedMeals.id }).from(s.savedMeals).where(and(eq(s.savedMeals.userId, userId), isNull(s.savedMeals.deletedAt)))
       const movedItems = await tx.update(s.savedMealItems)
         .set({
           foodItemId: g.keeperId,

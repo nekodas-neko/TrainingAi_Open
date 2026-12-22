@@ -23,6 +23,9 @@ export type SupplementForReminder = {
   reminderEnabled: boolean
   reminderTime?: string | null
   loggedToday: boolean
+  /** The course's first and last day (`YYYY-MM-DD`), both inclusive, as the Supplements list reads them. */
+  startedOn?: string | null
+  stoppedOn?: string | null
 }
 
 /** What a meal reminder reads off a meal group. */
@@ -44,8 +47,14 @@ export const END_OF_DAY_MINUTES_BEFORE_BEDTIME = 30
 export const DAY_REVIEW_MINUTES_BEFORE_BEDTIME = 50
 export const WEEKLY_RECAP_HOUR = 18
 
-/** True when a supplement wants today's reminder: on, timed, still taken, and not logged yet. */
-export function supplementReminderDue(s: SupplementForReminder): boolean {
+/**
+ * True when a supplement wants `day`'s reminder: on, timed, inside its course dates (#4303), and
+ * not logged yet. The dates are inclusive on both ends, as the Supplements list reads them, so a
+ * reminder never fires for a supplement the list has hidden. Dates compare as `YYYY-MM-DD` text.
+ */
+export function supplementReminderDue(s: SupplementForReminder, day: string): boolean {
+  if (s.startedOn && day < s.startedOn) return false
+  if (s.stoppedOn && day > s.stoppedOn) return false
   return s.active && s.reminderEnabled && !!s.reminderTime && !s.loggedToday
 }
 

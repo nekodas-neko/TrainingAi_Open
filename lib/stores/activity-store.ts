@@ -214,7 +214,7 @@ export const useActivityStore = create<ActivityStore>()(
         // to be the span from the first GPS fix to the last, which keeps running through a pause,
         // so a 10-minute pause added 10 minutes to the pace. Splits and the pace series stay on fix
         // time: they are per-stretch, and a pause sits between their stretches.
-        const route = s.isDistanceBased ? summariseRoute(s.rawPoints, activeMs / 1000) : null
+        const route = s.isDistanceBased ? summariseRoute(s.rawPoints, activeMs / 1000, { smooth: false }) : null
         if (route) draftSummary = { ...draftSummary, ...route }
 
         // Cadence is measured, not derived from the route, so it applies to every

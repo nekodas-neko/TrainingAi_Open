@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Share } from 'react-native';
 import { AppText, IconButton, Stack, StatusIndicator } from '../../../shared/ui';
+import { friendCodeShareText } from '../friend-code-share';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 export function FriendCode({ code }: { code: string | null | undefined }) {
   const share = useWorkoutAction(),
@@ -57,9 +58,9 @@ export function FriendCode({ code }: { code: string | null | undefined }) {
             disabled={!code}
             busy={share.busy}
             onPress={() =>
-              void share.run(() =>
-                Share.share({ message: `Add me on TrainingAi with friend code ${code}` }),
-              )
+              void share.run(async () => {
+                if (code) await Share.share({ message: friendCodeShareText(code) });
+              })
             }
           />
         </>

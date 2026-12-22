@@ -19,9 +19,10 @@ import { PaceTicker, pacerHrTargets } from './walk-pace';
 import { useWorkoutResource, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
-import { healthReadPaths } from '../../../core/sync/health-invalidation';
+import { activityChanged } from './activity-changed';
 import {
   ActivityStore,
+  type ActivityState,
   activityServiceNotification,
   elapsedMs,
   emptyActivity,
@@ -31,9 +32,18 @@ import {
 import { activityServiceHost } from '../../../integrations/activity-service/platform';
 import { activityHistorySpec, hrProfileSpec } from '../../health/data/models';
 import { overlayCalories, walkSegmentStatsSpec } from './models';
-import { failedItems, waitingCount } from './sync-health';
+import {
+  failedItems,
+  KEPT_RECORDING_DETAIL,
+  KEPT_RECORDING_LABEL,
+  staleRecordingItems,
+  waitingCount,
+} from './sync-health';
+import { unreadableItems } from '../../../core/sync/unreadable';
+import { keptItems } from '../../../core/sync/kept-record';
 import type { HealthActivity } from '../../health/components/ActivityDetails';
 import { onResume } from '../../../core/sync/resume';
+import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 
 const Context = createContext<ActivityStore | null>(null);
 const noSubscribe = () => () => {};
@@ -48,26 +58,9 @@ export function ActivityProvider({ children }: PropsWithChildren) {
       dataReader
         ? new ActivityStore(
             storage.account(dataReader.origin, dataReader.userId),
-            dataReader,
+            queueConnection(dataReader, 'activities'),
             randomUUID,
-            () => {
-              resources?.invalidate([
-                ...healthReadPaths,
-                '/api/day-log',
-                '/api/calendar-data',
-                '/api/streak-data',
-                '/api/cardio-week',
-                '/api/cardio-trends',
-                '/api/running-plan',
-                '/api/fitness-tests',
-                '/api/running-bests',
-                '/api/running-plan/run-type-stats',
-                '/api/guided-walk/segment-stats',
-                '/api/activity-detection/walks',
-              ]);
-              void resources?.refreshVisible();
-              invalidateWorkouts();
-            },
+            activityChanged(resources, invalidateWorkouts),
           )
         : null,
     [dataReader, storage, resources, invalidateWorkouts],
@@ -80,15 +73,15 @@ export function ActivityStateProvider({
 }: PropsWithChildren<{ store: ActivityStore | null }>) {
   useEffect(() => {
     void store?.initialize();
-    const listener = onResume(() => {
-      void store?.sync();
-    });
+    const pace = pacedSync(() => void store?.sync(), 'activities', () => AppState.currentState === 'active');
+    const listener = onResume(pace.resume);
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void store?.sync();
+        pace.automatic();
       }
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(timer);
       store?.cancel();
@@ -168,6 +161,7 @@ function ActivityStrapHold() {
         route: store.getSnapshot().route,
         treadmill: config.treadmill,
         strap: strap.getSnapshot(),
+        lastUsableMs: store.lastUsableMs,
       });
       // The tally goes to the checkpoint, so a kill keeps this walk's adherence (#3549).
       if (counted) store.pacerUpdated();
@@ -216,6 +210,15 @@ function ActivityStrapHold() {
   }, [strap, store, freeStartMs, paused]);
   return null;
 }
+/**
+ * One value from the activity store, re-rendering the caller only when that value changes. `select`
+ * must return a primitive or a stable reference (#4708).
+ */
+export function useActivitySelector<T>(select: (state: ActivityState) => T): T {
+  const store = useContext(Context);
+  const read = () => select(store?.getSnapshot() ?? emptyActivity);
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, read, () => select(emptyActivity));
+}
 export function useActivities() {
   const store = useContext(Context);
   const state = useSyncExternalStore(
@@ -228,7 +231,17 @@ export function useActivities() {
     store,
     // A dead-lettered row is not waiting to upload; Sync health lists it apart.
     pending: waitingCount(state),
-    failed: failedItems(state),
+    failed: [
+      ...failedItems(state),
+      ...unreadableItems('unreadable', state.unreadable),
+      ...keptItems(
+        'unreadable',
+        state.kept.filter((record) => !record.stale),
+        KEPT_RECORDING_LABEL,
+        KEPT_RECORDING_DETAIL,
+      ),
+      ...staleRecordingItems(state.kept),
+    ],
   };
 }
 export function useActivityLogs(remote: HealthActivity[], from: string, to: string) {

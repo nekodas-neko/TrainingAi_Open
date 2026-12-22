@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  ANY_ACTIVITY_COUNTS,
   dayWhy,
   floorLine,
   sessionWhy,
@@ -85,10 +84,6 @@ test('a day with one session shows that session; with several, the day total', (
 });
 
 test('the card line and the floor line', () => {
-  assert.equal(
-    ANY_ACTIVITY_COUNTS,
-    'Any activity counts for its minutes at moderate effort or above',
-  );
   assert.equal(floorLine(106), 'Moderate starts at 106 bpm for you');
   assert.equal(floorLine(105.6), 'Moderate starts at 106 bpm for you');
   assert.equal(floorLine(null), null);

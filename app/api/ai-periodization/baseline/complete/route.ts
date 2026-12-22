@@ -6,8 +6,15 @@ import type { Baseline1rmEntry } from '@trainingai/shared/types/ai-periodization
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isBusyError } from '@trainingai/shared/errors'
 import { logError } from '@/lib/observability/log-error'
+import { errorLog } from '@trainingai/shared/logger'
+import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { takePrescribeAnyBudget, generateWithModelBudget } from '@/lib/prescribe-budget'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // A baseline completion marker.
+// The prescription it asks for makes a model call, so it gets the prescribe route's own time limit.
+export const maxDuration = 30
 const MAX_BODY_BYTES = 8 * 1024
 
 // The only real caller (ai-periodization-status-card.tsx) always sends
@@ -22,6 +29,7 @@ export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-periodization-baseline-complete`, 20, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof BodySchema>
   try {
@@ -50,11 +58,27 @@ export async function POST(req: NextRequest) {
   // periodization signals look baseline up by session-exercise id, not name). If none of
   // the session's exercises have a PR there's nothing to seed — tell the caller to run a
   // real AMRAP baseline instead of silently completing with an empty, unusable anchor.
-  const [prMap, program, estimates] = await Promise.all([
-    repo.listPersonalRecords(userId),
-    repo.getActiveProgram(userId),
-    repo.getExerciseEstimates(userId).catch(() => []),
-  ])
+  // A read that fails here must stop the request before anything is written (#4546). The typed
+  // starting estimates used to fall back to an empty list, so a baseline was stored without every
+  // lift whose start weight was an estimate, and the second call answered 409 so it could never be
+  // corrected. Nothing has been written yet at this point, so the retry stores the full baseline.
+  // An empty result (no PRs, no estimates) is not a failure and still takes the paths below.
+  let prMap: Awaited<ReturnType<typeof repo.listPersonalRecords>>
+  let program: Awaited<ReturnType<typeof repo.getActiveProgram>>
+  let estimates: Awaited<ReturnType<typeof repo.getExerciseEstimates>>
+  try {
+    ;[prMap, program, estimates] = await Promise.all([
+      repo.listPersonalRecords(userId),
+      repo.getActiveProgram(userId),
+      repo.getExerciseEstimates(userId),
+    ])
+  } catch (err) {
+    errorLog(err instanceof Error ? err : new Error(String(err)), 'API /ai-periodization/baseline/complete', { stage: 'baseline reads' })
+    return NextResponse.json(
+      { error: 'Could not finish your baseline right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
   // Q-5: `personal_records` is log-derived, so a brand-new user has none — the starting 1RMs
   // they typed in the builder now live in `exercise_estimates`. Without this the skip-baseline
   // flow became unreachable for exactly the users it exists for. Tagged so the prescription
@@ -97,20 +121,15 @@ export async function POST(req: NextRequest) {
     throw err
   }
 
-  // Fire prescription generation (best effort)
+  // Ask for the first prescription (best effort). In-process, with the same two allowances the
+  // prescribe route spends: this used to call that route over HTTP with the caller's cookie, so a
+  // bearer-token caller (the native app) was unauthenticated and quietly got nothing (#4602).
+  // Any refusal or failure leaves `prescription` null and never fails the baseline, as before.
   let prescription = null
   try {
-    const origin = req.nextUrl.origin
-    const prescribeRes = await fetch(
-      `${origin}/api/ai-periodization/session/${sessionId}/prescribe`,
-      {
-        method: 'POST',
-        headers: { cookie: req.headers.get('cookie') ?? '' },
-      },
-    )
-    if (prescribeRes.ok) {
-      const data = await prescribeRes.json()
-      prescription = data.prescription ?? null
+    if (takePrescribeAnyBudget(userId)) {
+      const generated = await generateWithModelBudget(userId, sessionId, repo, session.user?.timezone ?? DEFAULT_TZ)
+      if (!generated.limited && generated.result.ok) prescription = generated.result.prescription ?? null
     }
   } catch (err) {
     logError('Baseline prescription generation failed (non-fatal):', err)

@@ -148,3 +148,14 @@ export function barcodeError(error: unknown): string {
 export function photoRetryAllowed(error: unknown): boolean {
   return !(error instanceof ApiError && !!error.notice);
 }
+
+/**
+ * The scans of a multi-result photo, for the draft. The draft's own `imageDataUri` already holds
+ * the one thumbnail, and choosing a candidate falls back to it, so a candidate carries no copy
+ * (one photo is stored once, not once per candidate). Without a thumbnail the scans are kept as
+ * read, so a picture a scan came with is not lost.
+ */
+export function candidatesForDraft(scans: Scan[], thumbnail?: string | null): Scan[] {
+  if (!thumbnail) return scans;
+  return scans.map(({ imageDataUri: _own, ...rest }) => rest);
+}

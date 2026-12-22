@@ -3,6 +3,7 @@
 // the coach contradicting the widget is worse than either being slightly wrong.
 
 import { countedEstimates } from '@trainingai/shared/nutrition/meal-estimate'
+import { READ } from '@trainingai/shared/health/read-names'
 import { countedIntakeKcal, countedEstimateTotal, type CountedEstimateRow } from '@trainingai/shared/nutrition/counted-intake'
 import { unrecordedMealEstimatesAllowed } from '@trainingai/shared/nutrition/meal-logging-status'
 import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
@@ -157,12 +158,21 @@ export function sharedEstimateReads(
 }
 
 /**
+ * The read names (as `onReadFailure` gives them) that the day's intake is built from: logged food and
+ * the counted plan-meal estimates. A caller that only needs "eaten" can keep `intakeKcal` when some
+ * other read failed, and must not when one of these did (#4516, the daily digest).
+ */
+export const INTAKE_READS: readonly string[] = [READ.food, READ.mealEstimates]
+
+/**
  * The day's counted plan-meal estimates (#2122 step 8′(3)), one row per meal. Exported for the other
  * server route that reports the day's intake (`/api/body-metadata`), so it adds the same estimates
- * rather than its own reading of them (#2863). A failed read is no estimate, never an error.
+ * rather than its own reading of them (#2863). A failed read is no estimate, never an error; a caller
+ * that needs to tell the two apart (the Coach's trend series) passes `onReadFailure` and is told.
  */
 export async function countedEstimatesFor(
   repo: WorkoutRepository, userId: string, date: string, shared?: SharedEstimateReads,
+  onReadFailure?: (read: string) => void,
 ): Promise<CountedEstimateRow[]> {
   try {
     // The two per-day reads are independent, so a day with no estimate costs one round trip, not two.
@@ -171,6 +181,7 @@ export async function countedEstimatesFor(
     ])
     return await estimatesForDay(repo, userId, date, tracking, answers, shared)
   } catch {
+    onReadFailure?.(READ.mealEstimates)
     return []
   }
 }
@@ -179,10 +190,12 @@ export async function countedEstimatesFor(
  * `countedEstimatesFor` for the days `from`..`to` at once: the answers and the tracking rows are one
  * range read each, so a Sunday costs the same two reads as a Monday. Only a day that holds an
  * "estimated" answer reads further (the plan and meal types once, through `shared`; that day's logs).
- * A failed read is no estimate for the days it covered, as in the single-day version.
+ * A failed read is no estimate for the days it covered, as in the single-day version, and is reported
+ * through `onReadFailure` when the caller passes one.
  */
 export async function countedEstimatesForRange(
   repo: WorkoutRepository, userId: string, dates: readonly string[], shared?: SharedEstimateReads,
+  onReadFailure?: (read: string) => void,
 ): Promise<Map<string, CountedEstimateRow[]>> {
   const out = new Map<string, CountedEstimateRow[]>(dates.map(d => [d, []]))
   if (dates.length === 0) return out
@@ -196,9 +209,9 @@ export async function countedEstimatesForRange(
       if (!dayAnswers.some(a => a.answer === 'estimated')) return
       try {
         out.set(d, await estimatesForDay(repo, userId, d, tracking.filter(t => t.date === d), dayAnswers, shared))
-      } catch { /* this day counts no estimate */ }
+      } catch { onReadFailure?.(READ.mealEstimates) /* this day counts no estimate */ }
     }))
-  } catch { /* no estimates for the window */ }
+  } catch { onReadFailure?.(READ.mealEstimates) /* no estimates for the window */ }
   return out
 }
 
@@ -229,7 +242,11 @@ export async function computeEnergyBalance(
   userId: string,
   tz: string,
   date: string,
+  /** Called with the read's name when one of the reads below fails and is answered with its empty value. Optional; the result is the same either way. */
+  onReadFailure?: (read: string) => void,
 ): Promise<EnergyBalanceResult> {
+  // A failed read still costs only its own part of the balance; the caller that cares (the Coach's trend series) learns of it here.
+  const soft = <T>(read: string, empty: T) => (): T => { onReadFailure?.(read); return empty }
   // MAX_WINDOW_DAYS of COMPLETED days ending yesterday — `date` is excluded from the calibration
   // (see windowDays below), so the window starts one day further back than the span it covers.
   const windowStart = shiftDateStr(date, -MAX_WINDOW_DAYS)
@@ -240,19 +257,19 @@ export async function computeEnergyBalance(
   // The whole window is fetched, not just the requested day: a calibrated maintenance needs the
   // window's average movement to separate resting burn from habitual movement (see below).
   const [metrics, foodSummary, activityLogs, workouts, targets, userGoals, profile, dayCheckins, bodyFatCalibration, measuredRmr] = await Promise.all([
-    repo.listBodyMetrics(userId, metricsStart, date).catch(() => []),
-    repo.listFoodLogsSummary(userId, windowStart, date).catch(() => []),
-    repo.listActivityLogs(userId, windowStart, date).catch(() => []),
-    repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(windowStart, tz)).catch(() => []),
-    repo.getNutritionTargets(userId).catch(() => null),
-    repo.getUserGoals(userId).catch(() => null),
-    repo.getUserById(userId).catch(() => null),
+    repo.listBodyMetrics(userId, metricsStart, date).catch(soft(READ.bodyMetrics, [])),
+    repo.listFoodLogsSummary(userId, windowStart, date).catch(soft(READ.food, [])),
+    repo.listActivityLogs(userId, windowStart, date).catch(soft(READ.activity, [])),
+    repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(windowStart, tz)).catch(soft(READ.workouts, [])),
+    repo.getNutritionTargets(userId).catch(soft(READ.targets, null)),
+    repo.getUserGoals(userId).catch(soft(READ.goals, null)),
+    repo.getUserById(userId).catch(soft(READ.profile, null)),
     // Q-387: which days the user marked "I have finished logging". Only those may enter the
     // maintenance mean — a day abandoned after lunch is indistinguishable from a completed light
     // one, and counting it dragged the estimate 86 kcal lower per partial day.
-    repo.listDayCheckins(userId, windowStart, date, 'evening').catch(() => []),
-    repo.getBodyFatCalibration(userId).catch(() => null),
-    repo.getLatestMeasuredRmr(userId).catch(() => null),
+    repo.listDayCheckins(userId, windowStart, date, 'evening').catch(soft(READ.checkIns, [])),
+    repo.getBodyFatCalibration(userId).catch(soft(READ.bodyFat, null)),
+    repo.getLatestMeasuredRmr(userId).catch(soft(READ.restingRate, null)),
   ])
   // #2184. Read beside the window, never into it: the caveat names a dose change, and nothing the
   // estimator computes sees this. Wrapped so a repository without the method (a test double) or a
@@ -265,11 +282,12 @@ export async function computeEnergyBalance(
   // usable HR are absent from the map and fall back to the MET estimate inside `computeActiveEnergy`.
   const avgBpmBySession = await repo
     .getAvgBpmBySession(userId, workouts.filter(w => w.completedAt != null).map(w => w.id))
-    .catch(() => new Map<string, number>())
+    .catch(soft(READ.heartRate, new Map<string, number>()))
 
   const intakeByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
   const { complete: loggingCompleteByDate, zeroIntake } = await foodLoggingCoverage(repo, userId, windowStart, date,
-    dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate))
+    dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
+    () => onReadFailure?.(READ.loggingCompleteness))
   const metricByDate = new Map(metrics.map(m => [m.date, m]))
 
   // Last known weight in the window, however old — a stale weight still beats having no BMR at all.
@@ -288,7 +306,8 @@ export async function computeEnergyBalance(
   // and breaks outright for two same-named sessions in one day.
   // #3087: Oura's own workouts the app did not log count too, costed like a logged activity.
   // #3044: a Health Connect copy of an in-app workout is not paid twice.
-  const movement = await budgetMovement(repo, userId, windowStart, date, tz, { activityLogs, sessions: workouts })
+  const movement = await budgetMovement(repo, userId, windowStart, date, tz, { activityLogs, sessions: workouts },
+    () => onReadFailure?.(READ.movement))
   const budgetActivities = [...movement.logs, ...movement.oura]
   const activeEnergyFor = (day: string) => activeEnergyForDay({
     day, dayStartUtc: dateStrMidnightInTz(day, tz), dayEndUtc: dateStrMidnightInTz(shiftDateStr(day, 1), tz), profile: energyProfile,
@@ -303,7 +322,7 @@ export async function computeEnergyBalance(
   }
 
   const loggedIntakeKcal = Math.round(intakeByDate.get(date) ?? 0)
-  const estimatedMeals = await countedEstimatesFor(repo, userId, date)
+  const estimatedMeals = await countedEstimatesFor(repo, userId, date, undefined, onReadFailure)
   const estimatedKcal = countedEstimateTotal(estimatedMeals)
   const intakeKcal = countedIntakeKcal({ loggedKcal: loggedIntakeKcal, estimates: estimatedMeals })
   // The RECOMMENDATION's offset (`target.recommendedKcal`, the TDEE nudge). Unchanged by #2071: it is

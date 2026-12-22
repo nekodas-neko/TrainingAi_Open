@@ -112,6 +112,18 @@ export async function fetchMinimumBuild(
   return parseMinimumBuild(await fetchVersionBody(baseUrl, fetcher));
 }
 
+/**
+ * Like `fetchMinimumBuild`, but says whether the server answered, so a caller that keeps an answer
+ * for a while (#4467) can tell "no minimum" from "could not ask".
+ */
+export async function fetchMinimumBuildAnswer(
+  baseUrl: string | undefined,
+  fetcher: typeof fetch = fetch,
+): Promise<{ answered: boolean; minimum: number | null }> {
+  const body = await fetchVersionBody(baseUrl, fetcher);
+  return { answered: body !== null && body !== undefined, minimum: parseMinimumBuild(body) };
+}
+
 /** The real app. Preview (.preview) and development (.dev) builds never show the notice. */
 export const RELEASE_APPLICATION_ID = 'com.trainingai.app';
 

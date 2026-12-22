@@ -251,8 +251,30 @@ describe('weightTrendWindowStart (#2480)', () => {
 describe('goalRemaining', () => {
   it('rounds to one decimal and flags a reached goal', async () => {
     const { goalRemaining } = await import('../long-term-goal-progress')
-    expect(goalRemaining(82.34, 80)).toEqual({ diff: 2.3, reached: false })
-    expect(goalRemaining(80, 80)).toEqual({ diff: 0, reached: true })
-    expect(goalRemaining(79, 80)).toEqual({ diff: -1, reached: true })
+    expect(goalRemaining(82.34, 80)).toMatchObject({ diff: 2.3, reached: false })
+    expect(goalRemaining(80, 80)).toMatchObject({ diff: 0, reached: true })
+    expect(goalRemaining(79, 80, 95)).toMatchObject({ diff: -1, reached: true })
+  })
+})
+
+describe('goalRemaining direction (#4328)', () => {
+  it('a gain goal is not reached below the target', async () => {
+    const { goalRemaining, goalGapText } = await import('../long-term-goal-progress')
+    const gap = goalRemaining(80, 85, 70)
+    expect(gap).toEqual({ diff: 5, reached: false, direction: 'gain' })
+    expect(goalGapText(gap, ' kg')).toBe('↑ 5 kg to go')
+    expect(goalRemaining(85.4, 85, 70)).toMatchObject({ reached: true, direction: 'gain' })
+  })
+  it('a loss goal reads as before, with the start given', async () => {
+    const { goalRemaining, goalGapText } = await import('../long-term-goal-progress')
+    const gap = goalRemaining(82.34, 80, 95)
+    expect(gap).toEqual({ diff: 2.3, reached: false, direction: 'lose' })
+    expect(goalGapText(gap, '%')).toBe('↓ 2.3% to go')
+    expect(goalRemaining(79, 80, 95)).toMatchObject({ reached: true })
+  })
+  it('with no start, a reading below the target is a gain still to make', async () => {
+    const { goalRemaining } = await import('../long-term-goal-progress')
+    expect(goalRemaining(80, 85)).toMatchObject({ diff: 5, reached: false, direction: 'gain' })
+    expect(goalRemaining(80, 80)).toMatchObject({ reached: true })
   })
 })

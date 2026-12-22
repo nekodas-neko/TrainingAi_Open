@@ -1,5 +1,4 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { formatVolumeKg } from '@trainingai/shared/format/number';
 import { useState } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { ExerciseHistory } from '../components/ExerciseHistory';
@@ -24,7 +23,8 @@ import { dayHistory, unitKeyForLog } from '../data/workout-view';
 import { useWeightUnits, useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { formatSetLoad } from '../logging/targets';
-import { exerciseVolume } from '../logging/summary';
+import { repsSummary, workoutDaySummary } from '../logging/summary';
+import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 
 export function HistoryDay({
   date,
@@ -43,6 +43,7 @@ export function HistoryDay({
   const state = useWorkoutResource(daySpec(date));
   const queue = useHistoryQueue();
   const journal = useWorkoutJournal();
+  const bodyweightKg = useLatestBodyweightKg();
   const action = useWorkoutAction();
   const [edit, setEdit] = useState<DayExercise | null>(null);
   const [weights, setWeights] = useState<string[]>([]);
@@ -59,6 +60,7 @@ export function HistoryDay({
     journal.data.workouts,
     queue.operations,
     Date.now(),
+    bodyweightKg,
   );
   const units = useWeightUnits();
   // The unit a row is logged in, where this phone knows it; kilograms otherwise.
@@ -198,7 +200,7 @@ export function HistoryDay({
             .filter((entry) => entry.workoutSessionId === id)
             .map((entry) =>
               compact ? (
-                <Stack key={entry.exerciseLogId} direction="row" align="center" gap="xs">
+                <Stack key={entry.exerciseLogId} direction="row" align="center" gap="sm">
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={entry.name + ' history'}
@@ -210,7 +212,7 @@ export function HistoryDay({
                     <AppText variant="caption">{entry.name}</AppText>
                   </Pressable>
                   <AppText variant="micro" tone="muted">
-                    {entry.sets ?? entry.reps.length} × {entry.reps[0] ?? '—'}
+                    {repsSummary(entry.reps, entry.sets)}
                   </AppText>
                   <AppText variant="micro">
                     {entry.exerciseType === 'bodyweight'
@@ -293,38 +295,32 @@ export function HistoryDay({
                 </Stack>
               ),
             )}
-          {compact && (
-            <Stack direction="row" justify="space-between">
-              <AppText variant="micro" tone="muted">
-                {formatVolumeKg(
-                  entries
-                    .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + exerciseVolume(e.setWeights, e.reps), 0),
-                )}{' '}
-                volume
-              </AppText>
-              <AppText variant="micro" tone="muted">
-                {plural(entries.filter((e) => e.workoutSessionId === id).length, 'exercise', 'exercises')}
-              </AppText>
-              <AppText variant="micro" tone="muted">
-                {plural(
-                  entries
-                    .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + e.reps.length, 0),
-                  'set',
-                  'sets',
+          {compact && (() => {
+            const summary = workoutDaySummary(
+              entries.filter((e) => e.workoutSessionId === id),
+              bodyweightKg,
+              sessionEnergy?.find((e) => e.id === id),
+            );
+            return (
+              <Stack gap="xs">
+                <Stack direction="row" justify="space-between">
+                  {summary.counts.map((count) => (
+                    <Stack key={count.label} direction="row" gap="xs" align="baseline">
+                      <AppText variant="micro">{count.value}</AppText>
+                      <AppText variant="micro" tone="muted">
+                        {count.value === '1' ? count.label.toLowerCase().replace(/s$/, '') : count.label.toLowerCase()}
+                      </AppText>
+                    </Stack>
+                  ))}
+                </Stack>
+                {summary.energy && (
+                  <AppText variant="micro" tone="muted">
+                    {summary.energy}
+                  </AppText>
                 )}
-              </AppText>
-              {sessionEnergy?.find((e) => e.id === id && e.kcal > 0) && (
-                <AppText variant="micro" tone="muted">
-                  ~{Math.round(sessionEnergy.find((e) => e.id === id)!.kcal)} kcal estimated{' '}
-                  {sessionEnergy.find((e) => e.id === id)!.source === 'hr'
-                    ? 'from heart rate'
-                    : 'from the exercises'}
-                </AppText>
-              )}
-            </Stack>
-          )}
+              </Stack>
+            );
+          })()}
         </Card>
       ))}
       {state.data && entries.length === 0 && (

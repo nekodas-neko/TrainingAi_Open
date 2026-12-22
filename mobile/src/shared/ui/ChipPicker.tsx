@@ -12,16 +12,21 @@ export function ChipPicker<T extends string | number>({
   horizontal = false,
   showLabel = true,
   solid = false,
+  clearable = false,
 }: {
   label: string;
   value: T | null;
-  options: readonly { label: string; value: T }[];
+  /** `accessibilityLabel` is the spoken name when the visible text alone is ambiguous ("Keep" on 20 cards). */
+  options: readonly { label: string; value: T; accessibilityLabel?: string; accessibilityHint?: string }[];
   onChange: (value: T | null) => void;
   disabled?: boolean;
   horizontal?: boolean;
   showLabel?: boolean;
   /** The chosen chip is filled with the brand colour (the current app's view pills), not tinted. */
   solid?: boolean;
+  /** A second tap on the chosen chip clears it, and the chip says so. Only for callers whose
+   *  `onChange(null)` really clears something; elsewhere the hint would be false. */
+  clearable?: boolean;
 }) {
   const { theme } = useTheme();
   const choices = (
@@ -32,7 +37,12 @@ export function ChipPicker<T extends string | number>({
           disabled={disabled}
           accessibilityRole="button"
           accessibilityState={{ selected: value === option.value, disabled }}
-          accessibilityLabel={option.label}
+          accessibilityLabel={option.accessibilityLabel ?? option.label}
+          accessibilityHint={
+            [option.accessibilityHint, clearable && value === option.value ? 'Double tap again to clear' : undefined]
+              .filter(Boolean)
+              .join('. ') || undefined
+          }
           onPress={() => {
             feedback();
             onChange(value === option.value ? null : option.value);

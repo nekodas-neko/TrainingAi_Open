@@ -182,7 +182,7 @@ export function WalkSummary({ config, samples, cadence, elapsedSec, startedAtMs,
     const rawPoints = routeUntil(useGuidedWalkStore.getState().rawPoints, walkEndMs)
     const hasRoute = !isTreadmill && rawPoints.length >= 2
     // The pace denominator is the walk's own elapsed time, not the GPS fix span.
-    const route = hasRoute ? summariseRoute(rawPoints, actualSec) : null
+    const route = hasRoute ? summariseRoute(rawPoints, actualSec, { smooth: false }) : null
     const distanceKm = route?.distanceKm ?? null
     const routePolyline = route?.routePolyline ?? null
     const splits = route?.splits ?? null

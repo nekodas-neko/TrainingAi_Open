@@ -13,3 +13,9 @@
  * Not configurable. These are physiological constants, not tuning.
  */
 export const KCAL_PER_G = { protein: 4, carbs: 4, fat: 9 } as const
+
+/** What a macro split costs in calories, by Atwater. The one definition (#4255); the macro wrappers
+ *  in `calorie-balance.ts`, `macro-energy.ts` and `goal-recommendation.ts` all call it. */
+export function macroKcal(m: { proteinG: number; carbsG: number; fatG: number }): number {
+  return m.proteinG * KCAL_PER_G.protein + m.carbsG * KCAL_PER_G.carbs + m.fatG * KCAL_PER_G.fat
+}

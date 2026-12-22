@@ -165,7 +165,7 @@ object PipPresenter {
 
   const val READY_COLOR = "#cfd8dc"
   const val LIFT_COLOR = "#56ee66"
-  const val OVER_COLOR = "#ff6467"
+  const val OVER_COLOR = "#ff6b6e"
   /** The heart-rate red for an app that sends none; the app's own token arrives as `heartColor`. */
   const val HEART_COLOR = OVER_COLOR
   /** The dark warning status token (#3441), as the in-app chips. */

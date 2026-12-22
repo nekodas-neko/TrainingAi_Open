@@ -78,7 +78,7 @@ export function readinessPrompt(
   return {
     kind: 'ask',
     line,
-    eyebrow: low ? 'Readiness is low today' : 'Readiness is high today',
+    eyebrow: low ? 'Readiness is below your usual' : 'Readiness is above your usual',
     title: `${score} is ${low ? 'under' : 'over'} your usual ${range(verdict)}. How do you feel?`,
     answered: false,
   };

@@ -1,4 +1,5 @@
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { insetFill } from '../../../shared/theme/inset-fill';
 import { AppButton, AppText, Stack, TouchSurface } from '../../../shared/ui';
 import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { APPLY_PRIOR_DATA_LABEL, periodizationRow } from '../data/training-view';
@@ -38,7 +39,7 @@ export function PeriodizationRow({
           gap="md"
           style={{
             borderRadius: theme.radii.control,
-            backgroundColor: `${theme.colors.background}99`,
+            backgroundColor: insetFill(theme, '99'),
             paddingHorizontal: theme.spacing.md,
             paddingVertical: theme.spacing.sm,
           }}

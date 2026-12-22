@@ -22,11 +22,23 @@ describe('supplement reminders', () => {
   const s = { name: 'Creatine', active: true, reminderEnabled: true, reminderTime: '08:00', loggedToday: false }
 
   it('is due only while on, timed, still taken and not yet ticked', () => {
-    expect(supplementReminderDue(s)).toBe(true)
-    expect(supplementReminderDue({ ...s, loggedToday: true })).toBe(false)
-    expect(supplementReminderDue({ ...s, reminderEnabled: false })).toBe(false)
-    expect(supplementReminderDue({ ...s, reminderTime: null })).toBe(false)
-    expect(supplementReminderDue({ ...s, active: false })).toBe(false)
+    expect(supplementReminderDue(s, '2026-07-06')).toBe(true)
+    expect(supplementReminderDue({ ...s, loggedToday: true }, '2026-07-06')).toBe(false)
+    expect(supplementReminderDue({ ...s, reminderEnabled: false }, '2026-07-06')).toBe(false)
+    expect(supplementReminderDue({ ...s, reminderTime: null }, '2026-07-06')).toBe(false)
+    expect(supplementReminderDue({ ...s, active: false }, '2026-07-06')).toBe(false)
+  })
+
+  it('is not due before the course starts or after it stops, and is due on both boundary days (#4303)', () => {
+    const course = { ...s, startedOn: '2026-07-01', stoppedOn: '2026-07-10' }
+    expect(supplementReminderDue(course, '2026-06-30')).toBe(false) // day before the start
+    expect(supplementReminderDue(course, '2026-07-01')).toBe(true) // first day, inclusive
+    expect(supplementReminderDue(course, '2026-07-10')).toBe(true) // last day, inclusive
+    expect(supplementReminderDue(course, '2026-07-11')).toBe(false) // day after the stop
+    // Either date may be missing or empty: an open-ended course is bounded only on the side it has.
+    expect(supplementReminderDue({ ...s, startedOn: null, stoppedOn: '' }, '2030-01-01')).toBe(true)
+    expect(supplementReminderDue({ ...s, startedOn: '2026-07-10' }, '2026-07-09')).toBe(false)
+    expect(supplementReminderDue({ ...s, stoppedOn: '2026-07-10' }, '2026-07-11')).toBe(false)
   })
 
   it('fires at the stored time in the user\'s zone, whatever zone the phone is in', () => {

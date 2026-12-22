@@ -7,13 +7,32 @@ import { CoachAboutSchema, CoachIntentSchema } from '@trainingai/shared/coach/ch
 
 export const scopes = ['general', 'nutrition'] as const;
 export type CoachScope = (typeof scopes)[number];
+/**
+ * A conversation saved before the Done/Undone line opened its own step (#4593) has `text` straight after
+ * a tool part. A model reply never has that, and resending it would put the text before the tool's
+ * response; the step marker puts it back in the shape the model's own turns have.
+ */
+export function repairLocalLines<T extends { role: string; parts: { type: string }[] }>(message: T): T {
+  if (message.role !== 'assistant') return message;
+  const parts: { type: string }[] = [];
+  let changed = false;
+  for (const part of message.parts) {
+    const before = parts.at(-1)?.type;
+    if (part.type === 'text' && before && (before.startsWith('tool-') || before === 'dynamic-tool')) {
+      parts.push({ type: 'step-start' });
+      changed = true;
+    }
+    parts.push(part);
+  }
+  return changed ? { ...message, parts } : message;
+}
 export const messageSchema = z
   .object({
     id: z.string(),
     role: z.enum(['user', 'assistant']),
     parts: z.array(z.object({ type: z.string() }).passthrough()).max(80),
   })
-  .transform((value) => value as unknown as UIMessage);
+  .transform((value) => repairLocalLines(value) as unknown as UIMessage);
 export const conversationSchema = z.object({
   localId: z.uuid().optional(),
   stopped: z.boolean().default(false),
@@ -26,7 +45,18 @@ export const conversationSchema = z.object({
   // #3896 review: the button that started the exchange under way, sent with each of its requests
   // until the user types or taps another button.
   intent: CoachIntentSchema.nullable().optional().catch(null),
+  // #4405: whether the server holds every message here. Absent in frames an older build wrote; those
+  // count as saved once they have a thread.
+  synced: z.boolean().optional(),
+  // #4408: the revision of the server's copy when `synced` was written, what a delta is cut against.
+  revision: z.string().max(40).optional(),
+  // #4407: when `input` was last changed. The unsent text also has its own key (`inputSchema`), written
+  // on a typing pause without the messages; whichever of the two is newer wins on reading. Absent in
+  // frames written before this: those count as oldest.
+  inputAt: z.number().optional(),
 });
+/** The unsent text on its own, saved after a typing pause so the messages are not rewritten with it. */
+export const inputSchema = z.object({ value: z.string().max(12000), at: z.number() });
 export const archiveSchema = z
   .array(
     z.object({
@@ -34,6 +64,8 @@ export const archiveSchema = z
       updatedAt: z.string(),
       title: z.string(),
       frame: conversationSchema,
+      // #4405: set when the entry was kept because something in it is not on the server.
+      unsaved: z.boolean().optional(),
     }),
   )
   .max(20);
@@ -121,9 +153,29 @@ export const coachPaths = [
   '/api/calendar',
   '/api/goal-recommendations',
 ];
+export const COACH_STOPPED_TEXT = 'This reply was stopped. Retry to get the rest of the answer.';
+export const COACH_INTERRUPTED_TEXT =
+  'This reply was interrupted because you left Coach. Retry to get the answer. Your earlier messages and any change you applied stay.';
 export const COACH_BUSY_TEXT =
   'Coach is busy saving another change. Nothing was changed. Try again in a moment.';
+/**
+ * An Apply that ended without a clean answer, settled by asking the server what it holds (#4404).
+ * `unknown`: the check itself failed; `partial`: some accepted rows hold and some do not;
+ * `not_applied`: the check found nothing written; `undetermined`: the server's preview cannot tell
+ * for at least one accepted row, so the change may have been applied. The message is the sentence the card shows.
+ */
+export class CoachApplyOutcomeError extends Error {
+  constructor(
+    readonly outcome: 'unknown' | 'partial' | 'not_applied' | 'undetermined',
+    message: string,
+  ) {
+    super(message);
+  }
+}
 export function coachError(error: unknown, action = 'get a reply') {
+  if (error instanceof CoachApplyOutcomeError) return error.message;
+  // The phone's own check of what it was about to send; nothing left the phone, so it is no network fault.
+  if (error instanceof z.ZodError) return 'Coach could not use this suggestion. Ask for a fresh one.';
   if ((error as { code?: string })?.code === 'pending_local_changes')
     return 'Finish uploading your saved changes before applying this suggestion.';
   const status = (error as { status?: number })?.status;
@@ -137,6 +189,17 @@ export function coachError(error: unknown, action = 'get a reply') {
   if (status === 404)
     return 'What this chat was opened about is no longer in your program. Start a new conversation.';
   return aiFailureText(error, `Could not ${action}. Check your connection and retry.`);
+}
+/**
+ * What to say when an Undo is refused. The Undo route's 400 carries its own sentence (for one, that
+ * another active injury now holds the area, #4453), and that sentence is the thing to show: the
+ * general 400 text is about a suggestion, which an Undo is not.
+ */
+export function undoError(error: unknown) {
+  const said = error as { status?: number; validation?: boolean; serverMessage?: unknown };
+  if (said?.status === 400 && said.validation === true && typeof said.serverMessage === 'string' && said.serverMessage.trim())
+    return said.serverMessage;
+  return coachError(error, 'undo this change');
 }
 export function when(iso: string, timezone: string) {
   try {

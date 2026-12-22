@@ -19,11 +19,11 @@ export type Block =
 const INLINE =
   /`([^`]+)`|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|__(?=\S)(.+?)(?<=\S)__|\*(?=[^\s*])(.+?)(?<=[^\s*])\*|(?<![\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w])/;
 
-/** Only web links are opened; anything else (javascript:, intent:, file:) is shown as plain text. */
+/** Only https links are opened; anything else (javascript:, intent:, file:) is shown as plain text. */
 export function safeLinkHref(href: string): string | null {
   try {
     const url = new URL(href);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+    return url.protocol === 'https:' ? url.href : null;
   } catch {
     return null;
   }
@@ -95,4 +95,39 @@ export function parseMarkdown(source: string): Block[] {
     blocks.push({ type: 'paragraph', children: parseInline(line.trim()) });
   }
   return blocks;
+}
+
+const plainText = (nodes: Inline[]): string =>
+  nodes.map((n) => ('text' in n ? n.text : plainText(n.children))).join('');
+
+// A drawn bubble is parsed once per text, not once per redraw. Streaming fills this with one entry
+// per update, so it is small and drops the oldest first.
+const PARSED_LIMIT = 100;
+const parsed = new Map<string, Block[]>();
+let parses = 0;
+/** How many texts `parseMarkdownCached` has actually parsed (the rest were answered from memory). */
+export const markdownParseCount = () => parses;
+/** `parseMarkdown`, remembered by text. The blocks are shared between callers: do not change them. */
+export function parseMarkdownCached(source: string): Block[] {
+  const hit = parsed.get(source);
+  if (hit) {
+    parsed.delete(source);
+    parsed.set(source, hit);
+    return hit;
+  }
+  parses++;
+  const blocks = parseMarkdown(source);
+  parsed.set(source, blocks);
+  if (parsed.size > PARSED_LIMIT) parsed.delete(parsed.keys().next().value as string);
+  return blocks;
+}
+
+/**
+ * What a screen reader says for a speaker's first block: who spoke, then the words without markdown
+ * marks (#4405). Only the first block of a reply carries it; every block stays its own element, so
+ * a person can still swipe paragraph by paragraph and reach a link in any of them.
+ */
+export function firstBlockLabel(speaker: string, block: Block): string {
+  const words = block.type === 'table' ? plainText(block.header[0] ?? []) : plainText(block.children);
+  return `${speaker}: ${words}`;
 }

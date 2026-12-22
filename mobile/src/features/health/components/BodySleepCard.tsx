@@ -1,41 +1,41 @@
+import { memo } from 'react';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { currentSleepScore, pickSleepCardNight } from '@trainingai/shared/health/sleep-card-night';
 import { sleepCoverageNote } from '@trainingai/shared/health/sleep-coverage-note';
 import { AppButton, AppText, Badge, Stack } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock, useHealthSelector, useHealthSleep } from '../data/HealthDataProvider';
 import { readinessSpec } from '../data/models';
 import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
 import { sleepChips, sleepTimeRange } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
 import { useCueColor } from './RangeBar';
-import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { bodyCardColors, bodyHeadingColors } from '../../../shared/theme/tokens';
+import { bodyCardColors } from '../../../shared/theme/tokens';
 
 /**
  * Health > Body > Sleep: duration and bed-to-wake range, the score badge, the stage chips and the
  * efficiency, onset, overnight HRV, lowest heart rate and breathing chips, as the current app's card.
  */
-export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
-  const { theme } = useTheme();
+function BodySleepCardImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
   const cueColor = useCueColor();
-  const health = useHealthData();
-  const readiness = useWorkoutResource(readinessSpec(health.today));
+  const sleep = useHealthSleep();
+  const { today, timezone } = useHealthClock();
+  const sleepError = useHealthSelector((state) => state.sleepError);
+  const readiness = useWorkoutResource(readinessSpec(today));
   // Same rule and caption as the current app's card (issue 2906): the canonical latest night when
   // dated today or yesterday, with its date named.
-  const { night: lastNight, label: nightLabel } = pickSleepCardNight(health.sleep, health.today, health.timezone);
+  const { night: lastNight, label: nightLabel } = pickSleepCardNight(sleep, today, timezone);
   // Our computed score, the number Home shows, and nothing else: a night's stored `sleepScore` could
   // only be Oura's (#3011). #3667: and only when the night it scored may be shown as last night.
-  const score = currentSleepScore(readiness.data, health.today);
+  const score = currentSleepScore(readiness.data, today);
   const note = score !== null ? sleepCoverageNote(readiness.data?.sleepScoreCoverage) : null;
-  const range = sleepTimeRange(lastNight ?? undefined, health.timezone);
+  const range = sleepTimeRange(lastNight ?? undefined, timezone);
   const chips = lastNight ? sleepChips(lastNight) : null;
   return (
     <HealthMetricCard
       title="Sleep"
       accent={bodyCardColors.sleep}
-      headingColor={bodyHeadingColors[theme.mode].sleep}
       onOpen={() => openDetail('sleep')}
       caption={nightLabel}
     >
@@ -82,12 +82,13 @@ export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetai
           </Stack>
         </>
       )}
-      {health.sleepError && (
+      {sleepError && (
         <AppText tone="muted" variant="caption">
-          {health.sleepError}
+          {sleepError}
         </AppText>
       )}
       <AppButton title="Sleep details →" variant="ghost" onPress={() => openDetail('sleep')} />
     </HealthMetricCard>
   );
 }
+export const BodySleepCard = memo(BodySleepCardImpl);

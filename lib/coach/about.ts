@@ -60,6 +60,8 @@ async function libraryRow(db: Db, target: TargetRow) {
  */
 export type NextPlan =
   | { kind: 'none' }
+  /** #4547: the typed starting 1RMs could not be read, so the weight is not quoted (it would be lower). */
+  | { kind: 'unread' }
   /** A deload or a test: the workout screen lightens or replaces what is stored, so no numbers. */
   | { kind: 'deload'; test: boolean }
   | {
@@ -90,6 +92,7 @@ export async function readNextPlan(
     // numbers would disagree with it.
     if (plan.deloaded) return { kind: 'deload', test: false }
     const bodyweight = lib?.exerciseType === 'bodyweight'
+    if (plan.weightUnread && !bodyweight) return { kind: 'unread' }
     const weightKg = bodyweight ? null : plan.weightKg
     return {
       kind: 'plan',
@@ -110,6 +113,7 @@ export async function readNextPlan(
   const style = ex?.progressionStyle
   if (!ex || !style || style.length === 0) return { kind: 'none' }
   const bodyweight = ex.exerciseType === 'bodyweight'
+  if (next.estimatesLost && !bodyweight) return { kind: 'unread' }
   return {
     kind: 'plan',
     source: 'program',
@@ -130,6 +134,7 @@ export async function liftLine(db: Db, repo: StaticReads & WorkoutRepository, us
   const name = target.exerciseName
   const plan = await readNextPlan(db, repo, userId, target, tz, today)
   if (plan.kind === 'none') return target.phaseMode === 'ai_dynamic' ? `${name} · next plan is made when you start` : name
+  if (plan.kind === 'unread') return `${name} · next weight could not be read just now`
   if (plan.kind === 'deload') return plan.test ? `${name} · next session is a deload or a test` : `${name} · next session is a deload`
   const text = prescriptionText(plan.sets)
   return text ? `${name} · next ${text}` : name
@@ -174,6 +179,7 @@ export async function whyThisWeight(
       ? `${name} has no plan for next time yet. The app makes it when you start the session, and the workout screen shows the weight then.`
       : `${name} has no sets written in your program yet, so there is no weight to explain.`
   }
+  if (plan.kind === 'unread') return `Could not read your typed starting 1RMs just now, so ${name}'s weight cannot be explained. Try again in a moment; the workout screen shows the weight.`
   if (plan.kind === 'deload') {
     return plan.test
       ? `${name}'s next session is a deload or a test, so your program sets lighter or different work for it. The workout screen shows the weight.`

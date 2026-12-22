@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
-import { CHANGELOG } from '@trainingai/shared/changelog';
 import { OFF_ATTRIBUTION } from '@trainingai/shared/nutrition/open-food-facts';
 import {
   appCodeSha,
@@ -21,6 +20,7 @@ import {
 import {
   AppButton,
   AppText,
+  BulletRow,
   Card,
   Disclosure,
   PageLayout,
@@ -28,6 +28,7 @@ import {
   TabPanel,
 } from '../../../shared/ui';
 import { changelogPreview } from '../data/changelog-preview';
+import { LATEST_CHANGELOG } from '../data/latest-changelog';
 import { FeedbackSheet } from '../components/FeedbackSheet';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
@@ -54,7 +55,7 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
       active = false;
     };
   }, []);
-  const changelog = changelogPreview(CHANGELOG[0].changes);
+  const changelog = changelogPreview(LATEST_CHANGELOG.changes);
   const notice = releaseBuildNotice(
     nativeApplicationId,
     { version: nativeAppVersion, buildCode: nativeBuildCode },
@@ -111,18 +112,14 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
             </AppText>
           </Card>
           <Card>
-            <AppText variant="heading">What’s new in v{CHANGELOG[0].version}</AppText>
+            <AppText variant="heading">What’s new in v{LATEST_CHANGELOG.version}</AppText>
             {changelog.first.map((change) => (
-              <AppText key={change} variant="caption" tone="muted">
-                · {change}
-              </AppText>
+              <BulletRow key={change} text={change} />
             ))}
             {changelog.rest.length > 0 && (
               <Disclosure title="Show all">
                 {changelog.rest.map((change) => (
-                  <AppText key={change} variant="caption" tone="muted">
-                    · {change}
-                  </AppText>
+                  <BulletRow key={change} text={change} />
                 ))}
               </Disclosure>
             )}

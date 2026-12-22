@@ -6,6 +6,9 @@ export async function foodLoggingCoverage(
   from: string,
   to: string,
   legacyDates: string[],
+  // Called when the read failed and the answer falls back to the check-in dates alone, so a caller
+  // that must not show a figure built on a lesser answer can tell (#4445).
+  onReadFailure?: () => void,
 ) {
   const complete = new Set(legacyDates);
   const zeroIntake = new Set<string>();
@@ -18,6 +21,7 @@ export async function foodLoggingCoverage(
     }
     return { complete, zeroIntake };
   } catch {
+    onReadFailure?.();
     return { complete: new Set(legacyDates), zeroIntake: new Set<string>() };
   }
 }

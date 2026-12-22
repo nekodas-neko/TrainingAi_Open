@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { homeWidgets } from '../../integrations/widgets/platform';
-import { useHealthData } from '../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSelector } from '../health/data/HealthDataProvider';
 import { drainPendingWater } from './pending-water';
 
 /**
@@ -9,14 +9,18 @@ import { drainPendingWater } from './pending-water';
  * health records are ready, and each time the app comes to the front. One drain runs at a time.
  */
 export function useWidgetWaterDrain(userId: string) {
-  const { store, ready, denied } = useHealthData();
+  const { store } = useHealthClock();
+  const ready = useHealthSelector((state) => state.ready);
+  const denied = useHealthSelector((state) => state.denied);
   const running = useRef(false);
   useEffect(() => {
     if (!homeWidgets || !store || !ready || denied) return;
     const drain = () => {
       if (running.current) return;
       running.current = true;
-      void drainPendingWater(homeWidgets!, userId, (ml, date, id) => store.addWater(ml, date, id))
+      void drainPendingWater(homeWidgets!, userId, async (ml, date, id) => {
+        await store.addWater(ml, date, id);
+      })
         .catch(() => {
           // The taps stay queued; the next foreground tries again.
         })

@@ -1,4 +1,4 @@
-import { eq, and, inArray, asc, desc, sql, isNull, gte } from 'drizzle-orm'
+import { eq, and, inArray, asc, desc, sql, isNull, isNotNull, gte } from 'drizzle-orm'
 import { NotFoundError, BusyError } from '@trainingai/shared/errors'
 import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites } from '../../../coach/lock-wait'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
@@ -428,6 +428,8 @@ export async function getSessionExercise1rms(
     .where(and(
       eq(s.exerciseLogs.workoutSessionId, workoutSessionId),
       eq(s.workoutSessions.userId, userId),
+      // #4586: a log the person deleted supplies no anchor and does not count toward completing the baseline.
+      isNull(s.exerciseLogs.deletedAt),
     ))
   return rows
     .filter((r): r is { exerciseName: string; estimated1rm: number } => r.estimated1rm != null && r.estimated1rm > 0)
@@ -455,6 +457,8 @@ export async function recordBaselineAnchors(
   programSessionId: string,
   anchors: Record<string, Baseline1rmEntry>,
   complete: boolean,
+  /** #4581: fill only the exercises with no anchor yet (a set that landed after its workout was finished). */
+  keepStored = false,
 ): Promise<SessionPeriodization | null> {
   const [current] = await db.select().from(s.sessionPeriodization).where(and(
     eq(s.sessionPeriodization.userId, userId),
@@ -465,7 +469,8 @@ export async function recordBaselineAnchors(
   // alone is masked by the other, and removing BOTH is caught.
   if (!current || current.baselineComplete) return current ? mapPeriodization(current) : null
 
-  const merged = { ...((current.baseline1rm ?? {}) as Record<string, Baseline1rmEntry>), ...anchors }
+  const stored = (current.baseline1rm ?? {}) as Record<string, Baseline1rmEntry>
+  const merged = keepStored ? { ...anchors, ...stored } : { ...stored, ...anchors }
   // The completing branch locks every plan row of the program (`joiningPhase`), so it takes the lift-write
   // lock first (#4082 review 2). The partial branch writes this one row, holds nothing else and needs none.
   const write = async (tx: Tx): Promise<SessionPeriodization | null> => {
@@ -1200,7 +1205,18 @@ export async function replaceVolumeTargets(db: Db, userId: string, programId: st
       .limit(1)
     if (owned.length === 0) throw new NotFoundError('Program')
 
-    await tx.delete(s.programVolumeTargets).where(eq(s.programVolumeTargets.programId, programId))
+    // #4621: the owner is in the delete itself, and the rows it must remove are counted first. A program that
+    // left this account after the read above deletes nothing, which would otherwise let the insert below add
+    // targets to someone else's program: the count differs, and the transaction rolls back.
+    const stored = await tx.select({ id: s.programVolumeTargets.id }).from(s.programVolumeTargets)
+      .where(eq(s.programVolumeTargets.programId, programId))
+    const removed = await tx.delete(s.programVolumeTargets)
+      .where(and(
+        eq(s.programVolumeTargets.programId, programId),
+        sql`EXISTS (SELECT 1 FROM programs p WHERE p.id = program_volume_targets.program_id AND p.user_id = ${userId})`,
+      ))
+      .returning({ id: s.programVolumeTargets.id })
+    if (removed.length !== stored.length) throw new NotFoundError('Program')
     if (targets.length > 0) {
       await tx.insert(s.programVolumeTargets).values(targets.map(t => ({ programId, ...t })))
     }
@@ -1266,6 +1282,33 @@ export async function getRecentSessionsOfType(db: Db, userId: string, programSes
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
     .limit(limit)
+}
+
+/**
+ * #4597: the newest COMPLETED workout of each program session, one row per session that has one, for
+ * the Workout card's "Last done". Newest by start, as `getRecentSessionsOfType` orders; a deleted
+ * workout is never one. Read separately from the newest-N list because a run of unfinished workouts
+ * would push an older completed one out of that list and turn "last done" into "never trained".
+ * Scoped to the user, whatever ids the caller passes.
+ */
+export async function getLastCompletedWorkoutBySession(db: Db, userId: string, programSessionIds: string[]): Promise<Map<string, Date>> {
+  if (programSessionIds.length === 0) return new Map()
+  const rows = await db
+    .selectDistinctOn([s.workoutSessions.programSessionId], {
+      programSessionId: s.workoutSessions.programSessionId,
+      completedAt: s.workoutSessions.completedAt,
+    })
+    .from(s.workoutSessions)
+    .where(and(
+      eq(s.workoutSessions.userId, userId),
+      inArray(s.workoutSessions.programSessionId, programSessionIds),
+      isNull(s.workoutSessions.deletedAt),
+      isNotNull(s.workoutSessions.completedAt),
+    ))
+    .orderBy(s.workoutSessions.programSessionId, desc(s.workoutSessions.startedAt))
+  const out = new Map<string, Date>()
+  for (const r of rows) if (r.programSessionId != null && r.completedAt != null) out.set(r.programSessionId, r.completedAt)
+  return out
 }
 
 export async function getSetLogsForSessions(db: Db, workoutSessionIds: string[]): Promise<Array<{

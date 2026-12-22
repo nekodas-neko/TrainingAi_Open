@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, Card, Grid, ProgressBar, Stack, TouchSurface } from '../../../shared/ui';
@@ -9,7 +10,7 @@ import { homeStreak, trainingWeek } from '../data/models';
 import type { HomeSchedule } from '../data/models';
 import { useHome } from '../data/HomeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-export function HomeTrainingSummary({
+function HomeTrainingSummaryImpl({
   days,
   today,
   loaded,
@@ -29,7 +30,7 @@ export function HomeTrainingSummary({
   openStats: () => void;
 }) {
   const { theme } = useTheme();
-  const { preferences } = useHome();
+  const preferences = useHome((home) => home.preferences);
   const count = trainingWeek(days, today).filter((day) => !day.future && day.names.length).length;
   const streak = homeStreak(days, today, schedule);
   const { catalog } = useWorkoutContext();
@@ -151,7 +152,7 @@ export function HomeTrainingSummary({
     </Stack>
   );
 }
-export function HomeWeekStrip({
+function HomeWeekStripImpl({
   days,
   today,
   loaded,
@@ -230,3 +231,5 @@ export function HomeWeekStrip({
     </Stack>
   );
 }
+export const HomeTrainingSummary = memo(HomeTrainingSummaryImpl);
+export const HomeWeekStrip = memo(HomeWeekStripImpl);

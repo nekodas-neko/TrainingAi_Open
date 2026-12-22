@@ -1,4 +1,4 @@
-import { AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
+import { AI_DAILY_LIMIT_MESSAGE, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, aiPausedMessage } from '@trainingai/shared/ai-paused-notice';
 import { reportError } from '../../../core/reporting/index.ts';
 import { connectivity } from '../../../core/sync/Connectivity.ts';
 import { isAllowedLocalHttp } from '../../../core/network/local-backend.ts';
@@ -30,6 +30,8 @@ export class ApiError extends Error {
    * sends no flag, which reads as false.
    */
   busy = false;
+  /** #4469: the server's `Retry-After` on this answer, in milliseconds, when it sent whole seconds. */
+  retryAfterMs?: number;
   constructor(status: number, code?: string, notice?: string, path?: string, validation = false, serverMessage?: string) {
     super(`TrainingAi request failed (${status}).`);
     this.status = status;
@@ -107,8 +109,12 @@ export function isNothingToAnswer(error: unknown): boolean {
  */
 function failedRequest(path: string, status: number, body: unknown, code?: string) {
   const error = (body as { error?: unknown } | null)?.error;
-  if (aiPausedMessage(status, body) !== null)
-    return new ApiError(status, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, path);
+  const paused = aiPausedMessage(status, body);
+  // Still only a fixed sentence: the daily limit's own (#4631), which says when AI comes back.
+  if (paused !== null) {
+    const notice = paused === AI_DAILY_LIMIT_MESSAGE ? AI_DAILY_LIMIT_MESSAGE : AI_PAUSED_MESSAGE;
+    return new ApiError(status, AI_PAUSED_CODE, notice, path);
+  }
   const failure = new ApiError(
     status,
     code,
@@ -124,6 +130,7 @@ function failedRequest(path: string, status: number, body: unknown, code?: strin
 export function aiFailureText(error: unknown, fallback: string): string {
   if (error instanceof ApiError && error.notice) return error.notice;
   // A Coach reply that fails after the stream opened arrives as an error part holding the sentence.
+  if (error instanceof Error && error.message === AI_DAILY_LIMIT_MESSAGE) return AI_DAILY_LIMIT_MESSAGE;
   if (error instanceof Error && error.message === AI_PAUSED_MESSAGE) return AI_PAUSED_MESSAGE;
   return fallback;
 }
@@ -165,6 +172,8 @@ export type AccountProfile = {
   name: string | null;
   timezone: string | null;
   signInProviders: ('apple' | 'google')[];
+  /** Absent from a server that does not say (#4573); the screen then behaves as if there is one. */
+  hasPassword?: boolean;
 };
 /** What this install tells the server about itself at sign-in (#3280), for the device list. */
 export type DeviceInfo = { label?: string; id?: string };
@@ -181,6 +190,9 @@ export { REFRESH_TOKEN_RE };
  * `renew` is asked for a new access token after a 401 on the token it is given. The request is
  * sent again once with what it returns; null, the same token or a second 401 ends it.
  */
+/** The longest an export may run in all, however steadily it is arriving (#4483). */
+export const EXPORT_TOTAL_LIMIT_MS = 30 * 60_000;
+
 export function createApiClient(
   baseUrl: string,
   getToken: () => Promise<string | null>,
@@ -244,15 +256,28 @@ export function createApiClient(
     const expired = new Promise<never>((_, reject) => {
       expire = reject;
     });
-    const timeout = setTimeout(
-      () => {
-        controller.abort();
-        const error = new Error('The request timed out.');
-        error.name = 'TimeoutError';
-        expire(error);
-      },
-      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000,
-    );
+    const limit =
+      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000;
+    let over = false;
+    const fire = () => {
+      over = true;
+      controller.abort();
+      const error = new Error('The request timed out.');
+      error.name = 'TimeoutError';
+      expire(error);
+    };
+    let timeout = setTimeout(fire, limit);
+    // #4483: the export is a long download, so its limit is silence, not total time. Each chunk that
+    // arrives starts the wait again; every other request keeps its one fixed timer.
+    const idle = path === '/api/export';
+    // Silence is the export's limit, but not its only one: a stream that trickles for ever is cut
+    // after half an hour, far beyond any real export.
+    const cap = idle ? setTimeout(fire, EXPORT_TOTAL_LIMIT_MS) : undefined;
+    const touch = () => {
+      if (!idle || over) return;
+      clearTimeout(timeout);
+      timeout = setTimeout(fire, limit);
+    };
     const attempt = async () => {
       const url = new URL(path, base);
       if (query) {
@@ -298,7 +323,10 @@ export function createApiClient(
             code = value.error;
           }
         }
-        throw failedRequest(path, response.status, value, code);
+        const failure = failedRequest(path, response.status, value, code);
+        const wait = response.headers.get('retry-after')?.trim();
+        if (wait && /^\d{1,6}$/.test(wait)) failure.retryAfterMs = Number(wait) * 1000;
+        throw failure;
       }
       if (path === '/api/session-explain/insight') {
         if (!response.headers.get('content-type')?.includes('text/plain'))
@@ -325,7 +353,9 @@ export function createApiClient(
             if (part.done) {
               break;
             }
+            touch();
             await write(part.value);
+            touch();
           }
         } finally {
           await reader.cancel().catch(() => {});
@@ -350,7 +380,9 @@ export function createApiClient(
       if (path !== '/api/client-error') reportError(error, { apiPath: path });
       throw error;
     } finally {
+      over = true;
       clearTimeout(timeout);
+      clearTimeout(cap);
     }
   }
   return {
@@ -541,6 +573,7 @@ export function createApiClient(
       const value = (await request('/api/user/profile', 'GET')) as {
         user?: Record<string, unknown>;
         signInProviders?: unknown;
+        hasPassword?: unknown;
       } | null;
       const user = value?.user;
       if (
@@ -568,6 +601,7 @@ export function createApiClient(
         name: user.name,
         timezone: user.timezone,
         signInProviders,
+        ...(typeof value?.hasPassword === 'boolean' ? { hasPassword: value.hasPassword } : {}),
       };
     },
   };

@@ -1,3 +1,4 @@
+import { STREAK_LOOKBACK_DAYS } from '@trainingai/shared/workout/streak-window'
 // PS-39 — `GET /api/friends/leaderboard`, against real rows.
 //
 // **This route was deliberately left uncovered earlier in the PS-39 sweep**, and the reasoning was
@@ -29,7 +30,7 @@
 //     intent, and it is not testable through this route.
 //
 // Runs only against a real local dev Postgres — skips in CI, like its siblings here.
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { todayInTz, shiftDateStr, weekStartForDay, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
@@ -40,6 +41,8 @@ const STRANGER = '00000000-0000-4000-8000-0000000000e8'
 const TZ = 'Australia/Brisbane'
 
 let sessionUser: { id: string; timezone?: string } | null = { id: ME, timezone: TZ }
+// The route allows 30 calls a minute per user; this file makes more than that, and the limiter is not what it tests.
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 
 describe.skipIf(!canRun)('friends leaderboard — who appears and what they are credited', () => {
@@ -55,8 +58,8 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     // Email and display name derived FROM the id, so changing an id cannot leave a stale one.
     for (const [id, label] of [[ME, 'Me'], [FRIEND, 'Friend'], [STRANGER, 'Stranger']] as const) {
       await pool.query(
-        `INSERT INTO users (id, email, password_hash, timezone, display_name)
-         VALUES ($1, $2, 'x', $3, $4) ON CONFLICT (id) DO NOTHING`,
+        `INSERT INTO users (id, email, password_hash, timezone, display_name, is_active)
+         VALUES ($1, $2, 'x', $3, $4, true) ON CONFLICT (id) DO NOTHING`,
         [id, `lb-${id}@example.com`, TZ, label])
     }
   })
@@ -86,13 +89,15 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
   } = {}) => {
     const at = new Date(`${day}T12:00:00+10:00`)
     const { rows: [ws] } = await pool.query(
-      `INSERT INTO workout_sessions (user_id, session_name, started_at, deleted_at)
-       VALUES ($1, 'Upper', $2, $3) RETURNING id`,
+      // #4315: only finished sessions count, so the fixture finishes its session an hour in.
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at, deleted_at)
+       VALUES ($1, 'Upper', $2, $2::timestamptz + interval '1 hour', $3) RETURNING id`,
       [userId, at, opts.sessionDeleted ? new Date() : null])
     const { rows: [el] } = await pool.query(
-      `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, deleted_at)
-       VALUES ($1, 'Press', ARRAY['chest'], $2, $3) RETURNING id`,
-      [ws.id, at, opts.logDeleted ? new Date() : null])
+      // #4315: the leaderboard sums the STORED volume; a deleted set is a log whose edit left no volume.
+      `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, deleted_at, volume)
+       VALUES ($1, 'Press', ARRAY['chest'], $2, $3, $4) RETURNING id`,
+      [ws.id, at, opts.logDeleted ? new Date() : null, opts.setDeleted ? 0 : (opts.weightKg ?? 100) * (opts.reps ?? 10)])
     await pool.query(
       `INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps, deleted_at)
        VALUES ($1, 1, $2, $3, $4)`,
@@ -129,6 +134,7 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     await trained(ME, today());
     await pool.query(`INSERT INTO set_logs (exercise_log_id,set_number,weight_kg,reps)
       SELECT el.id,2,100,10 FROM exercise_logs el JOIN workout_sessions ws ON ws.id=el.workout_session_id WHERE ws.user_id=$1`,[ME]);
+    await pool.query(`UPDATE exercise_logs SET volume=2000 WHERE workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id=$1)`,[ME]);
     const entry=(await entryFor(ME))!;
     expect(entry.weeklySessions).toBe(1);
     expect(entry.allTimeSessions).toBe(1);
@@ -137,7 +143,7 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
   });
   it('includes local Monday midnight and excludes the preceding instant',async()=>{
     const monday=dateStrMidnightInTz(weekStartForDay(today()),TZ);
-    await pool.query(`INSERT INTO workout_sessions(user_id,session_name,started_at) VALUES ($1,'Before',$2),($1,'After',$3)`,[ME,new Date(monday.getTime()-1),new Date(monday.getTime()+1)]);
+    await pool.query(`INSERT INTO workout_sessions(user_id,session_name,started_at,completed_at) VALUES ($1,'Before',$2,$2),($1,'After',$3,$3)`,[ME,new Date(monday.getTime()-1),new Date(monday.getTime()+1)]);
     const entry=(await entryFor(ME))!;
     expect(entry.weeklySessions).toBe(1);
     expect(entry.allTimeSessions).toBe(2);
@@ -154,6 +160,17 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     expect(await entryFor(FRIEND)).toMatchObject({
       weeklySessions: 0, weeklyVolumeKg: 0, allTimeSessions: 0, allTimeVolumeKg: 0,
     })
+  })
+
+  // #4315: unfinished sessions do not count, and volume is the stored figure, so a bodyweight set priced
+  // at body mass is credited at that price rather than at raw weight x reps (zero for an unloaded set).
+  it('leaves out an unfinished session, and credits the stored volume', async () => {
+    await trained(ME, today(), { weightKg: 0, reps: 10 })
+    await pool.query(`UPDATE exercise_logs SET volume = 800 WHERE workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = $1)`, [ME])
+    await pool.query(`INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1, 'Unfinished', now())`, [ME])
+    const me = (await entryFor(ME))!
+    expect(me.allTimeSessions).toBe(1)
+    expect(me.allTimeVolumeKg).toBe(800)
   })
 
   it('credits volume as weight times reps', async () => {
@@ -293,6 +310,77 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     for (let i = 0; i < 10; i++) await trained(ME, shiftDateStr(today(), -(200 + i)))
 
     expect((await entryFor(ME))!.allTimeStreak).toBe(10)
+  })
+
+  // #4635 — `currentStreak` and `lastTrainedDate`, in the FRIEND's own timezone.
+  describe('current streak and last trained (#4635)', () => {
+    const NZ = 'Pacific/Auckland'
+    afterEach(async () => {
+      vi.useRealTimers()
+      await pool.query(`UPDATE users SET timezone = $1 WHERE id = $2`, [TZ, FRIEND])
+    })
+
+    const trainedAt = async (userId: string, at: Date) => {
+      const { rows: [ws] } = await pool.query(
+        `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
+         VALUES ($1, 'Upper', $2, $2::timestamptz + interval '1 hour') RETURNING id`, [userId, at])
+      await pool.query(
+        `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, volume)
+         VALUES ($1, 'Press', ARRAY['chest'], $2, 100)`, [ws.id, at])
+    }
+
+    it('counts a friend\'s current streak over the same lookback their own Home reads (#4639 review)', async () => {
+      // 400 days unbroken: the all-time streak is unbounded, the current one stops where Home's read does.
+      for (let i = 0; i < 400; i++) await trained(FRIEND, shiftDateStr(today(), -i))
+      const friend = (await entryFor(FRIEND))!
+      expect(friend.allTimeStreak).toBe(400)
+      expect(friend.currentStreak).toBe(STREAK_LOOKBACK_DAYS + 1)
+    })
+
+    it('reports 0 and null for a friend who never trained', async () => {
+      expect(await entryFor(FRIEND)).toMatchObject({ currentStreak: 0, lastTrainedDate: null })
+    })
+
+    it('counts the streak and last day in the friend\'s own zone, at the edge of the local day', async () => {
+      // Clock held at local midday in Auckland (UTC+12/13): 2026-03-10 12:00 NZDT = 2026-03-09 23:00Z.
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-03-09T23:00:00Z'))
+      await pool.query(`UPDATE users SET timezone = $1 WHERE id = $2`, [NZ, FRIEND])
+      // Local 00:30 on the 8th, 9th and 10th (= 11:30Z the day before). In UTC those are the 7th, 8th and
+      // 9th, so a viewer-zone read would put the last day a day behind and the streak a day short.
+      for (const d of ['2026-03-07', '2026-03-08', '2026-03-09']) await trainedAt(FRIEND, new Date(`${d}T11:30:00Z`))
+
+      expect(await entryFor(FRIEND)).toMatchObject({ currentStreak: 3, lastTrainedDate: '2026-03-10' })
+    })
+
+    it('breaks the streak once the rest allowance is passed, and keeps the last day', async () => {
+      await trained(FRIEND, shiftDateStr(today(), -6))
+      expect(await entryFor(FRIEND)).toMatchObject({ currentStreak: 0, lastTrainedDate: shiftDateStr(today(), -6) })
+    })
+
+    it('uses the friend\'s own schedule: Mon/Tue trainer keeps a five-day hole', async () => {
+      const { rows: [p] } = await pool.query(
+        `INSERT INTO programs (user_id, name, is_active) VALUES ($1, 'LB', true) RETURNING id`, [FRIEND])
+      const { rows: [ps] } = await pool.query(
+        `INSERT INTO program_sessions (program_id, name, position) VALUES ($1, 'Upper', 0) RETURNING id`, [p.id])
+      const { rows: [sch] } = await pool.query(
+        `INSERT INTO schedules (program_id, type, rest_after_n) VALUES ($1, 'weekly', 1) RETURNING id`, [p.id])
+      for (const d of [1, 2]) await pool.query(
+        `INSERT INTO schedule_days (schedule_id, day_of_week, session_id) VALUES ($1, $2, $3)`, [sch.id, d, ps.id])
+      await trained(FRIEND, shiftDateStr(today(), -9))
+      await trained(FRIEND, shiftDateStr(today(), -5))
+      // Allowance 5: the -9 → -5 hole (3 rest days) joins and -5 → today (4) is still inside it: span -9..today = 10.
+      expect((await entryFor(FRIEND))!.currentStreak).toBe(10)
+    })
+
+    it('gives a pending or removed friend neither field, because they are not on the board', async () => {
+      await pool.query(`DELETE FROM friendships WHERE requester_id = $1 OR addressee_id = $1`, [ME])
+      await pool.query(`INSERT INTO friendships (requester_id, addressee_id, status) VALUES ($1, $2, 'pending')`, [ME, FRIEND])
+      await trained(FRIEND, today())
+      expect(await entryFor(FRIEND)).toBeUndefined()
+      await pool.query(`DELETE FROM friendships WHERE requester_id = $1 OR addressee_id = $1`, [ME])
+      expect(await entryFor(FRIEND)).toBeUndefined()
+    })
   })
 
   it('answers no-store', async () => {

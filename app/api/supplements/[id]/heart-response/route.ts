@@ -5,8 +5,11 @@ import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { nightVitals } from '@/lib/health/readiness-night-inputs'
+import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read'
+import { lostReads } from '@/lib/degraded-reads'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import type { RecoveryDose, RecoveryNight } from '@trainingai/shared/nutrition/weight-response'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Issue 2152 — the two inputs of `recoveryResponse` for ONE supplement: its dose logs (with the
@@ -25,9 +28,11 @@ const WINDOW_DAYS = 180
 export interface HeartResponseInputs {
   doses: RecoveryDose[]
   nights: RecoveryNight[]
+  /** The reads this answer lost (#4548); present only then. */
+  degraded?: string[]
 }
 
-export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+async function getHandler(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -43,13 +48,16 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
 
   try {
     const repo = await getRepository()
-    const [history, summaries, bodyMetrics, switchDay] = await Promise.all([
+    const [history, summaries, bodyMetrics, switchRead] = await Promise.all([
       repo.listDoseHistory(userId, from, to),
       repo.getOuraDailySummary(userId, from, to),
       repo.listBodyMetrics(userId, from, to),
-      // A failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-      repo.getOuraCloudSwitchDay(userId).catch(() => null),
+      // A failed lookup still reads as no switch here, and is named in the answer (#4548).
+      readSwitchDay(repo, userId),
     ])
+    const reads = lostReads()
+    if (!switchRead.ok) reads.lost(SWITCH_DAY_READ)
+    const switchDay = switchRead.day
     // `listDoseHistory` is already scoped to this user; filtering by the path id only narrows it.
     const doses: RecoveryDose[] = history.logs
       .filter(l => l.supplementId === id)
@@ -61,10 +69,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const nights: RecoveryNight[] = nightVitals({ summaries, bodyMetrics, switchDay, from, to }).map(n => ({
       date: n.date, restingHr: n.restingHr, hrvMs: n.hrvMs, restingHrSource: n.restingHrSource, hrvSource: n.hrvSource,
     }))
-    const body: HeartResponseInputs = { doses, nights }
+    const body: HeartResponseInputs = { doses, nights, ...reads.mark() }
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     reportServerError(err, { userId, url: req.nextUrl.pathname })
     return NextResponse.json({ error: 'Could not load the heart response' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

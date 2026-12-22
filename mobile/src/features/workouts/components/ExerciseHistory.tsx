@@ -9,7 +9,7 @@ import { ResourceStatus } from './ResourceStatus';
 import { formatSetLoad } from '../logging/targets';
 import { oneRmTextIn, weightUnitOf } from '../logging/preferences';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
-import { oneRmTrendEntries } from '../data/exercise-history';
+import { oneRmTrendEntries, unplottedLatestReason } from '../data/exercise-history';
 import { ExerciseHrTrendCard } from './ExerciseHrTrendCard';
 
 /**
@@ -34,6 +34,7 @@ export function ExerciseHistory({
     dated.map((entry) => entry.estimated1rm),
     type,
   ).map((value) => (pounds ? kgToLbs(value) : value));
+  const unplotted = unplottedLatestReason(state.data?.entries ?? []);
   const chartLabel = pounds ? `${oneRmLabel(type)} (lb)` : oneRmLabel(type);
   return (
     <>
@@ -47,10 +48,19 @@ export function ExerciseHistory({
             <LineChart
               label={chartLabel}
               points={dated.map((entry, index) => ({
-                label: entry.date.split(' ')[0],
+                label: formatDateDisplay(entry.date, 'short'),
                 value: values[index],
               }))}
             />
+            {unplotted && (
+              <AppText variant="micro" tone="muted">
+                {`Latest session (${formatDateDisplay(state.data.entries[0].date, 'short')}) is not plotted: ${
+                  unplotted === 'deload'
+                    ? 'deload sessions have no 1RM estimate.'
+                    : 'it has no 1RM estimate.'
+                }`}
+              </AppText>
+            )}
           </Card>
           <ExerciseHrTrendCard name={name} />
           {state.data.entries.length === 0 ? (

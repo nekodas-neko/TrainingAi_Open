@@ -84,7 +84,8 @@ SELECT
   t.fingerprint,
   t.created_at,
   t.payload_bytes,
-  t.cached_input_tokens
+  t.cached_input_tokens,
+  t.outcome
 FROM public.ai_call_log t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
@@ -345,7 +346,6 @@ SELECT
 FROM public.day_checkins t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
--- db_query_log: shared reference data, not row-scoped
 CREATE VIEW claude_ro.db_query_log AS
 SELECT
   t.id,
@@ -358,7 +358,8 @@ SELECT
   t.error,
   t.caller_ip,
   t.scoped_user_id
-FROM public.db_query_log t;
+FROM public.db_query_log t
+WHERE t.scoped_user_id IS NULL OR t.scoped_user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
 CREATE VIEW claude_ro.detection_events AS
 SELECT
@@ -445,7 +446,8 @@ SELECT
   t.label,
   t.category,
   t.synonyms,
-  t.sort_order
+  t.sort_order,
+  t.whole_words
 FROM public.dietary_restrictions t;
 
 CREATE VIEW claude_ro.error_events AS
@@ -632,6 +634,56 @@ SELECT
   t.meal_group_name
 FROM public.food_logs t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.friend_challenge_members AS
+SELECT
+  t.id,
+  t.challenge_id,
+  t.user_id,
+  t.slot,
+  t.state,
+  t.timezone,
+  t.invited_at,
+  t.responded_at,
+  t.accepted_at
+FROM public.friend_challenge_members t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.friend_challenges AS
+SELECT
+  t.id,
+  t.creator_id,
+  t.metric,
+  t.mode,
+  t.starts_on,
+  t.ends_on,
+  t.status,
+  t.created_at,
+  t.target
+FROM public.friend_challenges t
+WHERE t.creator_id = current_setting('app.claude_ro_owner', true)::uuid OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = t.id AND m.user_id = current_setting('app.claude_ro_owner', true)::uuid);
+
+CREATE VIEW claude_ro.friend_reactions AS
+SELECT
+  t.id,
+  t.event_kind,
+  t.event_id,
+  t.from_user_id,
+  t.to_user_id,
+  t.reaction_kind,
+  t.created_at,
+  t.deleted_at
+FROM public.friend_reactions t
+WHERE t.from_user_id = current_setting('app.claude_ro_owner', true)::uuid OR t.to_user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.friend_request_declines AS
+SELECT
+  t.id,
+  t.requester_id,
+  t.recipient_id,
+  t.declined_at
+FROM public.friend_request_declines t
+WHERE t.requester_id = current_setting('app.claude_ro_owner', true)::uuid OR t.recipient_id = current_setting('app.claude_ro_owner', true)::uuid;
 
 CREATE VIEW claude_ro.friendships AS
 SELECT
@@ -1541,6 +1593,7 @@ SELECT
   t.created_at,
   t.servings,
   t.meal_types_seeded,
+  t.deleted_at,
   octet_length(t.image_data_uri) AS image_bytes
 FROM public.saved_meals t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
@@ -1933,6 +1986,26 @@ SELECT
   t.dose_prompt
 FROM public.supplements t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.trainer_program_assignments AS
+SELECT
+  t.id,
+  t.relationship_id,
+  t.program_id,
+  t.created_at
+FROM public.trainer_program_assignments t
+WHERE EXISTS (SELECT 1 FROM public.trainer_relationships tr WHERE tr.id = t.relationship_id AND (tr.trainer_id = current_setting('app.claude_ro_owner', true)::uuid OR tr.trainee_id = current_setting('app.claude_ro_owner', true)::uuid));
+
+CREATE VIEW claude_ro.trainer_relationships AS
+SELECT
+  t.id,
+  t.trainer_id,
+  t.trainee_id,
+  t.status,
+  t.created_at,
+  t.updated_at
+FROM public.trainer_relationships t
+WHERE t.trainer_id = current_setting('app.claude_ro_owner', true)::uuid OR t.trainee_id = current_setting('app.claude_ro_owner', true)::uuid;
 
 CREATE VIEW claude_ro.user_dietary_restrictions AS
 SELECT

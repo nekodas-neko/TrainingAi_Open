@@ -9,7 +9,7 @@ import {
   type DeloadStrength,
 } from '@trainingai/shared/ai-periodization/deload-reasons';
 import { restDayGuidance, type RestDayGuidance } from '@trainingai/shared/health/rest-day-guidance';
-import { currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
+import { currentReadinessScore, currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
 import { formatMinutesOfDay } from '@trainingai/shared/date-utils';
 import type { RecommendationModel } from './recommendation-model.ts';
 
@@ -60,6 +60,7 @@ export function deloadWhy(rec: DeloadReasonInput): DeloadWhy {
 
 export type RestDayReadiness = {
   readinessDisplayScore?: number | null;
+  nightDate?: string | null;
   sleepScore?: number | null;
   sleepScoreDate?: string | null;
   recommendedBedtimeStart?: number | null;
@@ -75,7 +76,8 @@ export function restDayCardModel(input: {
   today: string;
 }): RestDayCardModel {
   const guidance = restDayGuidance({
-    readinessScore: input.readiness?.readinessDisplayScore ?? null,
+    // #4252: no "Recovered" or "Rest fully" reason from a night older than yesterday.
+    readinessScore: currentReadinessScore(input.readiness ?? null, input.today),
     soreMuscles: [...input.soreMuscles],
     // #3667: an older night's score is not last night's.
     sleepScore: currentSleepScore(input.readiness ?? null, input.today),

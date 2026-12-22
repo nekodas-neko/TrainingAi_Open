@@ -141,7 +141,8 @@ export function runBackgroundRecording(
   sink: { appendFix(point: RoutePoint): unknown },
   notification: BackgroundNotification,
   onState: (state: BackgroundState) => void,
-  onFix?: () => void,
+  /** Told of every fix with the store's verdict (`appendFix`'s return: true when it kept the fix). */
+  onFix?: (point: RoutePoint, kept: unknown) => void,
 ) {
   let stopped = false;
   const stop = runForegroundService(
@@ -150,8 +151,7 @@ export function runBackgroundRecording(
         notification,
         fix: (point) => {
           if (!stopped) {
-            sink.appendFix(point);
-            onFix?.();
+            onFix?.(point, sink.appendFix(point));
           }
         },
       }),

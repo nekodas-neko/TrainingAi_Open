@@ -57,9 +57,9 @@ export interface WeeklyDigestMetrics {
   prs: { exerciseName: string; estimated1rm: number; description: string }[]
 
   /**
-   * `source` is chosen for the WHOLE window, never per day — overnight HRV if any night in the
-   * two weeks carries one, otherwise the body-metrics column. Mixing the two within one series
-   * would draw points from two instruments on one line with nothing marking the change.
+   * #4254: the figure is always `body_metrics.hrv_ms`, the HRV card's number, reported as 'overnight'.
+   * 'body-metrics' survives only so a digest cached before the change still parses; it was the old
+   * fallback when no sleep row carried Oura's average.
    */
   hrv: WeekOverWeek & { source: 'overnight' | 'body-metrics' | null }
   readiness: WeekOverWeek

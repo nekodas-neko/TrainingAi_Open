@@ -19,6 +19,8 @@ export const View = box('View');
 export const ScrollView = box('ScrollView');
 export const KeyboardAvoidingView = box('KeyboardAvoidingView');
 export const ReorderScrollView = box('ReorderScrollView');
+export const RevealScrollView = box('RevealScrollView');
+export const useKeyboardAvoidOffset = () => ({ ref: { current: null }, onLayout: () => {}, keyboardVerticalOffset: 0 });
 export const NestedScrollGesture = { Provider: ({ children }: Props) => children };
 export const useNestedScrollBoundary = () => ({ control: {}, locked: false });
 export const useAndroidBack = () => {};

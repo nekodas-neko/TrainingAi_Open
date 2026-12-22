@@ -15,6 +15,7 @@ import {
   partitionUsers,
   userActionConfirm,
   userActions,
+  usersTabLabel,
   type AdminUser,
 } from '../src/features/admin/data/admin-users.ts';
 
@@ -172,4 +173,12 @@ test('an admin reset or delete gets the long client timeout, so a heavy wipe is 
   await client.delete('/api/admin/users', { userId: 'u1', confirmEmail: 'a@b.co' });
   await client.get('/api/admin/users');
   assert.deepEqual(delays, [130_000, 130_000, 15_000]);
+});
+
+test('the Users tab counts only accounts waiting for approval (#4333)', () => {
+  const base = { id: 'x', email: 'x@example.com', name: null, displayName: null, isAdmin: false } as unknown as AdminUser;
+  const mk = (id: string, isActive: boolean, hasData?: boolean): AdminUser => ({ ...base, id, email: `${id}@example.com`, isActive, hasData });
+  assert.equal(usersTabLabel([mk('a', true), mk('b', false, true)]), 'Users');
+  assert.equal(usersTabLabel([mk('a', true), mk('b', false, true), mk('c', false, false)]), 'Users (1)');
+  assert.equal(usersTabLabel([]), 'Users');
 });

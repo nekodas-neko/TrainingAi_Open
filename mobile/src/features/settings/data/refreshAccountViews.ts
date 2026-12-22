@@ -24,7 +24,8 @@ export async function refreshAccountViews(resources: WorkoutResources, restore =
     ...(restore ? restorePaths : []),
   ]);
   await Promise.all(requiredViews.map((view) => resources.load(view, true)));
-  await resources.refreshVisible();
+  // Restore replaces what the phone holds with the server's, so it reads the unmounted views too.
+  await resources.refreshVisible(false, restore);
   const failure = requiredViews.map((view) => resources.state(view).error).find(Boolean);
   if (failure) throw new Error(failure);
 }

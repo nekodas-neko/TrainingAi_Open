@@ -87,7 +87,7 @@ export async function reencodeBodyweightOneRm(args: {
   const toWrite = plan.changes.slice(0, MAX_WRITES)
   let written = 0
   if (!dryRun && toWrite.length > 0) {
-    const applied = await applyOneRmRewrite(toWrite)
+    const applied = await applyOneRmRewrite(userId, toWrite)
     if (!applied.ok) return applied
     written = applied.written
   }

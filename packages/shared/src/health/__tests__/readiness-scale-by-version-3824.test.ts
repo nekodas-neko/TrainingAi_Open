@@ -240,8 +240,8 @@ describe('the prescription prompt states the cut for the score it shows', () => 
     expect(prompt(62, undefined)).toContain('External readiness score: 62/100 (one signal among many)\n')
   })
 
-  it('names the old cut for a score from before the move', () => {
-    expect(prompt(42, V17)).toContain('External readiness score: 42/100 (one signal among many; scored on the earlier scale, so its rest-day cut is 40, not 45)')
-    expect(prompt(42, null)).toContain('its rest-day cut is 40, not 45')
+  it('flags the old scale for a score from before the move', () => {
+    expect(prompt(42, V17)).toContain('External readiness score: 42/100 (one signal among many; scored on the earlier scale, so read it with that in mind)')
+    expect(prompt(42, null)).toContain('scored on the earlier scale, so read it with that in mind')
   })
 })

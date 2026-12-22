@@ -274,6 +274,12 @@ jobs:
           "$RUNNER_TEMP/gradle-retry.sh" ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures="$ABIS"
         working-directory: mobile/android
 
+      # Nothing may ship that another app can start beyond the allowlist, that is debuggable, or that
+      # has an intent filter without android:exported (#4932). Runs before the key is read.
+      - name: Check the release manifest
+        run: node scripts/check-merged-manifest.mjs release
+        working-directory: mobile
+
       # The key is read only from here on, after every step that runs the checked-out code's build.
       # It goes through `env`, not into the script text, and is deleted as soon as it has signed.
       - name: Sign with the stable release key

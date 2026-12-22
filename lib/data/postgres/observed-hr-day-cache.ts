@@ -25,7 +25,7 @@ import { AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
 export type BpmCounts = ReadonlyMap<number, number>
 
 /** The strap rule's bucket, as `preferStrapBuckets` and the SQL both spell it. */
-const STRAP_BUCKET_MS = 10_000
+export const STRAP_BUCKET_MS = 10_000
 /** The furthest a merge rule reaches from a row to the row that decides it. */
 export const MERGE_SEAM_MS = Math.max(AGGREGATOR_COVER_MS, STRAP_BUCKET_MS)
 

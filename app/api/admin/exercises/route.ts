@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { refusalResponse, isRefusal, invalidUuidResponse, isLockWaitTimeout, renameBusyResponse } from "@/lib/api/route-errors";
 import { reportServerError } from "@/lib/observability";
 import { auth } from "@/auth";
+import { adminRateLimited } from '@/lib/admin/rate-limit';
 import { requireAdmin, adminErrorResponse } from "@/lib/admin";
 import { getRepository } from "@/lib/data";
 import { getDb, ensureSchema } from "@/lib/data/postgres/client";
@@ -10,29 +11,63 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { MuscleAssignment } from "@trainingai/shared/types/program";
 import { invalidateExerciseMuscleMap } from "@/lib/data/exercise-muscle-map-cache";
-import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
+import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { exerciseEquipmentList, exerciseMuscleList, MAX_EXERCISE_TAGS } from '@trainingai/shared/validation/exercise-tags'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One exercise: a name, muscles, equipment and 2,000 chars of instructions.
 const MAX_BODY_BYTES = 32 * 1024;
 
+// #4932: a media address the app later renders is https only. `z.string().url()` also takes `javascript:`,
+// `data:`, `file:` and plain `http:`; an empty string still clears the field.
+const mediaUrl = z.string().url()
+  .refine(u => { try { return new URL(u).protocol === 'https:' } catch { return false } }, { message: 'Must be an https URL' })
+  .or(z.literal('')).nullable().optional();
+
 const ExerciseBody = z.object({
-  name:         visibleExerciseName(z.string().min(1).max(120)),
-  equipment:    z.array(z.string()).default([]),
-  muscles:      z.array(z.object({ muscle: z.string(), role: z.enum(['main', 'secondary']) })).default([]),
+  // Cleaned at the write exactly as the user route does: a name is a menu item the program-builder prompt
+  // quotes back, so control characters and invisible formatting go before it is stored. The visible-character
+  // test runs after the clean, so a name that was only invisible characters is refused.
+  name:         z.string().min(1, BLANK_EXERCISE_NAME_MESSAGE).max(120).transform(promptSafeLine)
+                  .refine(hasVisibleCharacter, { message: BLANK_EXERCISE_NAME_MESSAGE }),
+  equipment:    exerciseEquipmentList.default([]),
+  muscles:      exerciseMuscleList.default([]),
   instructions: z.string().max(2000).optional(),
   exerciseType: z.enum(['weighted', 'bodyweight']).default('weighted'),
-  gifUrl:       z.string().url().or(z.literal('')).nullable().optional(),
-  imageUrl:     z.string().url().or(z.literal('')).nullable().optional(),
+  gifUrl:       mediaUrl,
+  imageUrl:     mediaUrl,
 }).strict();
 
-export async function GET() {
+// A 400 the admin can act on: a stored row from before the label rules can fail them on a plain edit,
+// so the refusal names the field, the entry and the rule instead of a bare "Invalid body". #4903.
+function bodyError(issues: z.ZodIssue[]): string {
+  const nameIssue = issues.find(i => i.path[0] === 'name' && i.code === 'custom');
+  if (nameIssue) return nameIssue.message;
+  for (const i of issues) {
+    const field = i.path[0];
+    if (field !== 'equipment' && field !== 'muscles') continue;
+    const label = field === 'muscles' ? 'Muscle' : 'Equipment';
+    if (i.code === 'too_big' && i.path.length === 1) {
+      return `${label} list is too long: at most ${MAX_EXERCISE_TAGS} entries.`;
+    }
+    if (typeof i.path[1] === 'number') {
+      return `${label} #${i.path[1] + 1}: ${i.message}`;
+    }
+  }
+  return 'Invalid body';
+}
+
+async function getHandler() {
   const session = await auth();
   try {
     await requireAdmin(session?.user?.id ?? "", session?.user?.isAdmin);
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const repo = await getRepository();
   const library = await repo.listExerciseLibrary();
@@ -62,6 +97,8 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -71,9 +108,8 @@ export async function POST(req: NextRequest) {
   }
   const body = ExerciseBody.safeParse(read.body);
   if (!body.success) {
-    // #4129: a name with nothing visible in it is the one failure worth saying in words.
-    const nameIssue = body.error.issues.find(i => i.path[0] === 'name' && i.code === 'custom');
-    return NextResponse.json({ error: nameIssue?.message ?? "Invalid body" }, { status: 400 });
+    // #4129: a name with nothing visible in it is worth saying in words; #4903: so is a bad label.
+    return NextResponse.json({ error: bodyError(body.error.issues) }, { status: 400 });
   }
 
   const repo = await getRepository();
@@ -108,6 +144,8 @@ export async function PATCH(req: NextRequest) {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -125,8 +163,7 @@ export async function PATCH(req: NextRequest) {
 
   const body = ExerciseBody.safeParse(rest);
   if (!body.success) {
-    const nameIssue = body.error.issues.find(i => i.path[0] === 'name' && i.code === 'custom');
-    return NextResponse.json({ error: nameIssue?.message ?? "Invalid body" }, { status: 400 });
+    return NextResponse.json({ error: bodyError(body.error.issues) }, { status: 400 });
   }
 
   const repo = await getRepository();
@@ -179,6 +216,8 @@ export async function DELETE(req: NextRequest) {
   } catch (err) {
     return adminErrorResponse(err);
   }
+  const limited = adminRateLimited(session?.user?.id ?? "", 'exercises');
+  if (limited) return limited;
 
   const { searchParams } = new URL(req.url);
   const name = searchParams.get("name");
@@ -197,3 +236,5 @@ export async function DELETE(req: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

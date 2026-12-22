@@ -13,6 +13,7 @@ import type { SleepSession } from '@trainingai/shared/types/body'
 import { gradedNightForDate } from '@trainingai/shared/health/sleep-night'
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 import { doseTimelineText, isMilligramDosed, vialStanding } from '@trainingai/shared/nutrition/vial-plan'
+import { withNoStore } from '@/lib/api/no-store'
 
 export type TimelineEventType = 'wakeup' | 'sleep' | 'workout' | 'meal' | 'walk' | 'bedtime' | 'tag' | 'dose'
 
@@ -62,7 +63,7 @@ function isQualityWalk(w: SourceActivitySession): boolean {
   return avgSpeedKmh >= MIN_AVG_SPEED_KMH
 }
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -352,3 +353,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

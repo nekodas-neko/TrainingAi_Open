@@ -4,12 +4,15 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine, userTextBlock } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
 import type { GeneratedProgram } from '@trainingai/shared/types/builder'
 import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known-styles'
+import { EQUIPMENT_LABEL, exerciseMenuLine } from '@trainingai/shared/workout/exercise-menu-line'
 import { buildEquipmentSet, equipmentEligible } from '@trainingai/shared/workout/equipment'
 import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
 import { cleanModelProgram } from '@trainingai/shared/workout/model-program'
@@ -27,20 +30,22 @@ import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
 
-// Thirteen mostly-scalar fields — but `equipment` and `musclesToFocus` are `z.array(z.string())`
-// with a `.min(1)` and **no `.max()`**, so the schema alone bounds neither their count nor their
-// length. Until those gain caps, this byte limit is the only thing bounding what reaches the model.
+// #4630: `equipment` and `musclesToFocus` hold short labels ("barbell", "Upper chest"), so each item is
+// capped at `MAX_LABEL_CHARS` and each list at `MAX_LABELS`, far above anything the builder sends. The
+// byte limit below still bounds the whole body.
+const MAX_LABEL_CHARS = 60
+const MAX_LABELS = 40
 const MAX_BODY_BYTES = 256 * 1024
 
 const RequestSchema = z.object({
   programName: z.string().min(1).max(100),
-  equipment: z.array(z.string()).min(1),
+  equipment: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   sessionsPerWeek: z.number().int().min(1).max(7),
   timePerSessionMinutes: z.number().int().min(30).max(180).nullable(),
-  musclesToFocus: z.array(z.string()).min(1),
+  musclesToFocus: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']),
   progressionMode: z.enum(['linear', 'phase', 'ai']).default('phase'),
-  phaseStructureName: z.string().optional(),
+  phaseStructureName: z.string().max(100).optional(),
   totalWeeks: z.number().int().min(4).max(52).default(12),
   scheduleType: z.enum(['rotation', 'weekly']).default('rotation'),
   rotationRestAfterN: z.number().int().min(1).max(7).default(3),
@@ -62,11 +67,6 @@ const RequestSchema = z.object({
  */
 const REFERENCE_MAX_SESSIONS = 10
 const REFERENCE_MAX_EXERCISES_PER_SESSION = 20
-
-const EQUIPMENT_LABEL: Record<string, string> = {
-  barbell: 'Barbell', dumbbell: 'Dumbbells', cable: 'Cables',
-  kettlebell: 'Kettlebells', machine: 'Machines', bodyweight: 'Bodyweight',
-}
 
 
 // Work+rest minutes per exercise for a style's set shape — transition overhead is
@@ -165,8 +165,7 @@ export async function POST(req: Request) {
 
   const split = splitForDays(inputs.sessionsPerWeek)
 
-  const exerciseList = filteredExercises.map(ex =>
-    `${ex.name}|${ex.muscles.map(m => `${m.muscle}(${m.role})`).join(',')}|${ex.equipment.map(e => EQUIPMENT_LABEL[e.toLowerCase()] ?? e).join(',')}`)
+  const exerciseList = filteredExercises.map(exerciseMenuLine)
     .join('\n')
 
   // The AI regularly misattributes muscles (e.g. lists Glutes as main for squats), so its
@@ -212,7 +211,7 @@ export async function POST(req: Request) {
   const referenceBlock = referenceProgram
     ? `
 
-REFERENCE PROGRAM — the user's existing "${referenceProgram.name}". Build something in the same
+REFERENCE PROGRAM — the user's existing ${JSON.stringify(promptSafeLine(referenceProgram.name))}. Build something in the same
 spirit: keep exercises they already do where the constraints above still allow it, and change one
 only when there is a reason. Do NOT copy it verbatim — the constraints above win.
 ${referenceProgram.sessions
@@ -223,10 +222,10 @@ ${referenceProgram.sessions
       .map(ex => {
         const canonical = nameResolver.resolve(ex.exerciseName)?.name ?? ex.exerciseName
         const style = userStyles.find(st => st.id === ex.styleId)?.name
-        return `${canonical} (${ex.exerciseRole}${style ? `, ${style}` : ''})`
+        return `${JSON.stringify(promptSafeLine(canonical))} (${ex.exerciseRole}${style ? `, ${JSON.stringify(promptSafeLine(style))}` : ''})`
       })
       .join(', ')
-    return `- ${sess.name}: ${names}`
+    return `- ${JSON.stringify(promptSafeLine(sess.name))}: ${names}`
   })
   .join('\n')}`
     : ''
@@ -265,14 +264,14 @@ ${USER_TEXT_NOTE}`
     ? `PROGRESSION MODE: LINEAR. Do NOT use phases. Generate a flat program where the user adds weight each session. Set phaseStructureName to "Linear Progression" in your response. Set phaseSetId to empty string "". Total program length: ${inputs.totalWeeks} weeks.`
     : inputs.progressionMode === 'ai'
     ? `PROGRESSION MODE: AI DYNAMIC. Do NOT use phases. Generate an optimal exercise structure — load, volume, and periodization will be dynamically adjusted by AI each session. Set phaseStructureName to "AI Dynamic" in your response. Set phaseSetId to empty string "". Total program length: ${inputs.totalWeeks} weeks.`
-    : `PROGRESSION MODE: PHASE-BASED (${inputs.phaseStructureName}). Use Accumulation → Intensification → Peak phase structure. Total program length: ${inputs.totalWeeks} weeks — distribute this across phases as you see fit, but must keep the same phase order.`
+    : `PROGRESSION MODE: PHASE-BASED (${userTextBlock([inputs.phaseStructureName ?? ''])}). Use Accumulation → Intensification → Peak phase structure. Total program length: ${inputs.totalWeeks} weeks — distribute this across phases as you see fit, but must keep the same phase order.`
 
   const userPrompt = `Design a workout program with these constraints:
-- Program name: "${inputs.programName}"
-- Available equipment: ${inputs.equipment.map(e => EQUIPMENT_LABEL[e] ?? e).join(', ')}
+- Program name: ${userTextBlock([inputs.programName])}
+- Available equipment: ${userTextBlock([inputs.equipment.map(e => EQUIPMENT_LABEL[e] ?? e).join(', ')])}
 - Training days per week: ${inputs.sessionsPerWeek}
 - Session volume target: ${targetExercises}
-- Muscles to focus on: ${inputs.musclesToFocus.join(', ')}
+- Muscles to focus on: ${userTextBlock([inputs.musclesToFocus.join(', ')])}
 - Training goal: ${inputs.goal}
 - ${progressionContext}
 - Schedule: ${scheduleDescription}
@@ -320,11 +319,11 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
 
   try {
     const { object: raw } = await loggedGenerateObject(
-      { section: 'generate-program', userId, fingerprint: userPrompt },
+      { section: 'generate-program', abortSignal: req.signal, userId, fingerprint: userPrompt },
       (signal, settings) => generateObject({
         ...settings,
         schema: GeneratedProgramModelSchema,
-        system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}`,
+        system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}\n\n${USER_TEXT_NOTE}`,
         prompt: userPrompt,
         abortSignal: signal,
       }),
@@ -429,7 +428,8 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
 
     return NextResponse.json({ program: programJson, notes: check.notes })
   } catch (err) {
-    reportServerError(err, { userId, url: '/api/generate-program' })
+    if (isPersonLeaving(err, req.signal)) return personLeftResponse()
+    reportAiFailure(err, { userId, url: '/api/generate-program' })
     logError('[generate-program] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to generate program. Please try again.' }, { status: 500 })
   }

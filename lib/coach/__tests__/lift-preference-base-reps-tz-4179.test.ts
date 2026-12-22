@@ -35,10 +35,10 @@ const moreReps = [{ id: 'c1', field: 'repRange' as const, from: null, to: 'more_
 /** A Wednesday at local midday in `tz` (never near midnight, where two zones' weeks can differ). */
 const midday = (tz: string) => new Date(dateStrMidnightInTz('2026-11-18', tz).getTime() + 12 * 3_600_000)
 
-function repo(phaseMode: string, opts: { phase?: string; phaseStartedAt?: Date; earlyDeloadWeekStart?: string } = {}) {
+function repo(phaseMode: string, opts: { phase?: string; phaseStartedAt?: Date; earlyDeloadWeekStart?: string; plan?: object } = {}) {
   const program = { id: 'prog-1', userId: 'user-1', phaseMode, trainingGoal: 'strength', sessions: [session], ...(opts.earlyDeloadWeekStart ? { earlyDeloadWeekStart: opts.earlyDeloadWeekStart } : {}) }
   const state = opts.phase
-    ? { programSessionId: 'sess-1', phase: opts.phase, prescription: null, prescriptionStatus: 'consumed', sessionsInPhase: 0, baselineComplete: true, phaseStartedAt: opts.phaseStartedAt ?? new Date(), pendingTransition: null }
+    ? { programSessionId: 'sess-1', phase: opts.phase, prescription: opts.plan ?? null, prescriptionStatus: 'consumed', sessionsInPhase: 0, baselineComplete: true, phaseStartedAt: opts.phaseStartedAt ?? new Date(), pendingTransition: null }
     : null
   return {
     getActiveProgram: vi.fn(async () => program),
@@ -61,7 +61,8 @@ const ctx = { target, plans: [] } as unknown as Context
 describe('baseRepsFor hands the static reader the profile timezone (#4179)', () => {
   it('the deload check reads the person\'s local training week, not Brisbane\'s', async () => {
     const startedAt = midday(LA)
-    const r = repo('ai_dynamic', { phase: 'deload', phaseStartedAt: startedAt })
+    // A deload with a stored plan: the program read has something to decide (a plan-less type is not read, #4257).
+    const r = repo('ai_dynamic', { phase: 'deload', phaseStartedAt: startedAt, plan: { phase: 'deload', phaseAction: 'deload_recommended', deload: true, exercises: [], reasoning: '', confidence: 1 } })
     await baseRepsFor(ctx, none, moreReps, async () => r as never, 'user-1', todayInTz(LA), LA)
     expect(r.listProgramCompletions).toHaveBeenCalledTimes(1)
     const since = r.listProgramCompletions.mock.calls[0][2] as Date

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
+import { adminRateLimited } from '@/lib/admin/rate-limit'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { requireOwnerSession } from '@/lib/admin/claude-token-auth'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
@@ -16,6 +17,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   } catch (err) {
     return adminErrorResponse(err)
   }
+  const limited = adminRateLimited(session.user.id, 'feedback')
+  if (limited) return limited
   // #3951: deleting feedback is the owner's, as reading it is (see the sibling).
   const owner = await requireOwnerSession(session.user.id)
   if (!owner.ok) return NextResponse.json({ error: owner.error }, { status: owner.status })

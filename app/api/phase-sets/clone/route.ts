@@ -5,6 +5,8 @@ import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PhaseSetCloneBody } from '@trainingai/shared/validation/phase-set'
 import { logError } from '@/lib/observability/log-error'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // A phase set to clone.
 const MAX_BODY_BYTES = 256 * 1024
@@ -13,6 +15,7 @@ export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:phase-sets-clone`, 10, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

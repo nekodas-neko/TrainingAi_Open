@@ -2,7 +2,10 @@ import { z } from 'zod'
 
 export const PrescriptionSchema = z.object({
   phase: z.enum(['accumulation', 'intensification', 'realisation', 'deload']),
-  phase_action: z.enum(['stay', 'transition_recommended', 'deload_recommended', 'session_swap_recommended', 'rest_day_recommended']),
+  // #3718: the model no longer answers rest. "Rest today" comes only from the daily check
+  // (`decideDailyRest`). `rest_day_recommended` stays a legacy value on STORED plans (see
+  // `StoredPhaseAction` in types/ai-periodization.ts); it is not an allowed model output.
+  phase_action: z.enum(['stay', 'transition_recommended', 'deload_recommended', 'session_swap_recommended']),
   exercises: z.array(z.object({
     session_exercise_id: z.string(),
     name: z.string(),

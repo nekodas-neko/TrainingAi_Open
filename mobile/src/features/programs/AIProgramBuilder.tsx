@@ -1,5 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { z } from 'zod';
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program';
@@ -89,6 +89,16 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
   const library = useWorkoutResource(librarySpec);
   const injuries = useWorkoutResource(injurySpec);
   const action = useWorkoutAction();
+  // Set once the screen is closed: a request still queued then is not sent (#4463). An answer to a
+  // request that was sent is still saved to the draft, as before: the program was asked for and
+  // paid for, and is there when the builder is opened again.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const [message, setMessage] = useState('');
   const draft = useWorkoutDraft<z.infer<typeof schema>>('ai-program-builder', schema, {
     inputs: {
@@ -137,7 +147,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         await draft.resources.write('POST', '/api/generate-program', {
           ...inputs,
           weeklyDays: sortedWeekDays(inputs.weeklyDays),
-        }),
+        }, [], undefined, () => alive.current),
       );
       const next = {
         ...value,
@@ -175,7 +185,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           equipment: inputs.equipment,
           goal: inputs.goal,
           timePerSessionMinutes: inputs.timePerSessionMinutes,
-        }),
+        }, [], undefined, () => alive.current),
       );
       const next = {
         ...value,

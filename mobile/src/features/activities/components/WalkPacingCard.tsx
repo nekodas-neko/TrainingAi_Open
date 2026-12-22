@@ -19,6 +19,7 @@ export function WalkPacingCard({
   segment,
   route,
   treadmill,
+  lastUsableMs,
 }: {
   kind: 'fast' | 'slow';
   target: number;
@@ -27,10 +28,11 @@ export function WalkPacingCard({
   segment: Parameters<WalkPace['reading']>[1];
   route: RoutePoint[];
   treadmill: boolean;
+  lastUsableMs?: number | null;
 }) {
   const { theme } = useTheme();
   const { state } = useStrap();
-  const signals = paceSignals({ route, treadmill, strap: state, nowMs: now });
+  const signals = paceSignals({ route, treadmill, strap: state, nowMs: now, lastUsableMs });
   const reading = pace?.reading(now, segment, signals) ?? null;
   const view = pacingView({
     paired: !!state.paired,

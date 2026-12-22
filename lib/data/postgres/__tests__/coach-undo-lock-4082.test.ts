@@ -54,6 +54,8 @@ describe.skipIf(!canRun)("undo takes its domain's lock (#4082 review)", () => {
     ids.session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Day',0) RETURNING id`, [ids.program])).rows[0].id
     ids.exercise = (await pool.query(
       `INSERT INTO session_exercises (session_id, exercise_name, position, exercise_role) VALUES ($1,'Q4082 Fly',0,'secondary') RETURNING id`, [ids.session])).rows[0].id
+    // Three more in the session, so the Coach's move to position 3 lands on an occupied slot (#4329).
+    await pool.query(`INSERT INTO session_exercises (session_id, exercise_name, position) SELECT $1, 'Q4082 Filler ' || g, g FROM generate_series(1,3) g`, [ids.session])
     ids.injury = (await pool.query(
       `INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'shoulder','mild',$2) RETURNING id`, [U, TODAY])).rows[0].id
   })

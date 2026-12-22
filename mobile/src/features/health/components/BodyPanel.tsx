@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { latestDisplayedBodyFat } from '@trainingai/shared/health/body-fat-display';
 import { bmiClassification } from '@trainingai/shared/health/bmi';
 import { computeWeightRateKgPerWeek } from '@trainingai/shared/health/long-term-goal-progress';
@@ -7,7 +7,7 @@ import { AppText, Card, Disclosure, FeatureRow, Grid } from '../../../shared/ui'
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bodyCardColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthBody, useHealthClock } from '../data/HealthDataProvider';
 import { goalsSpec, latestMetric, profileSpec, progressSpec } from '../data/models';
 import { HealthMetricCard } from './HealthMetricCard';
 import { MuscleStatusCard } from './MuscleStatusCard';
@@ -26,6 +26,7 @@ import { HeartTiles, HrvBaselineCard, TrainingLoadCard } from './BodyHeartCards'
 import { ActivityTrendCharts, EnergyBalanceCard, RingCards, WaterCard } from './BodyActivityCards';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
+const NO_ROWS: never[] = [];
 function GroupTitle({ children }: { children: string }) {
   const { theme } = useTheme();
   return (
@@ -34,7 +35,7 @@ function GroupTitle({ children }: { children: string }) {
     </AppText>
   );
 }
-export function BodyPanel({
+function BodyPanelImpl({
   openDetail,
   openPlanProgress,
   openDevices,
@@ -43,17 +44,28 @@ export function BodyPanel({
   openPlanProgress: () => void;
   openDevices: () => void;
 }) {
-  const health = useHealthData();
+  // Only the cached body, the waiting entries and the clock: a sync or refresh publish that changes
+  // none of them does not render the panel (#4790).
+  const body = useHealthBody();
+  const { today: day, timezone } = useHealthClock();
   const imported = useAppleImport();
   const goals = useWorkoutResource(goalsSpec);
   const profile = useWorkoutResource(profileSpec);
   const progress = useWorkoutResource(progressSpec);
   const [log, setLog] = useState<LogMetric | null>(null);
   const [metric, setMetric] = useState<MetricKind | null>(null);
-  const rows = health.body?.recent ?? [];
-  const today = health.body?.today;
-  const weight = health.body?.latestWeightKg ?? latestMetric(rows, 'weightKg')?.weightKg ?? null;
-  const weightDate = health.body?.latestWeightDate ?? latestMetric(rows, 'weightKg')?.date;
+  // Stable, so the memoised cards below keep their render when the panel re-renders for another reason.
+  const logWeight = useCallback(() => setLog('weightKg'), []);
+  const openWeight = useCallback(() => setMetric('weightKg'), []);
+  const logBodyFat = useCallback(() => setLog('bodyFat'), []);
+  const openBodyFat = useCallback(() => setMetric('bodyFat'), []);
+  const openWater = useCallback(() => setMetric('waterMl'), []);
+  const logWater = useCallback(() => setLog('waterMl'), []);
+  const openHeartDetail = useCallback(() => openDetail('heart-rate'), [openDetail]);
+  const rows = body?.recent ?? NO_ROWS;
+  const today = body?.today;
+  const weight = body?.latestWeightKg ?? latestMetric(rows, 'weightKg')?.weightKg ?? null;
+  const weightDate = body?.latestWeightDate ?? latestMetric(rows, 'weightKg')?.date;
   const { value: fat, corrected: fatCorrected } = latestDisplayedBodyFat(rows);
   const { bmi, bmiLabel } = bmiClassification({
     weightKg: weight,
@@ -61,7 +73,7 @@ export function BodyPanel({
     bodyFatPct: fat,
     sex: profile.data?.user.sex,
   });
-  const slope = computeWeightRateKgPerWeek(health.body?.weightTrend ?? rows);
+  const slope = computeWeightRateKgPerWeek(body?.weightTrend ?? rows);
   // #3095: the shared seed — body fat's raw reading, and steps' device count, never the
   // treadmill-inclusive figure a save would write back as a manual reading.
   const rawInitial = log && log !== 'waterMl' ? (logSeedReading(log, today) as number | null) : null;
@@ -74,19 +86,20 @@ export function BodyPanel({
       <GroupTitle>Body</GroupTitle>
       <BodyWeightCard
         rows={rows}
-        weightSeries={health.body?.weightTrend}
-        today={health.today}
+        weightSeries={body?.weightTrend}
+        today={day}
         weight={weight}
         weightDate={weightDate ?? undefined}
         targetWeightKg={targetWeightKg}
+        startWeightKg={progress.data?.bodyBaseline.weightKg ?? null}
         weightRateKgPerWeek={progress.data?.weightRateKgPerWeek ?? null}
-        onLog={() => setLog('weightKg')}
-        onOpen={() => setMetric('weightKg')}
+        onLog={logWeight}
+        onOpen={openWeight}
       />
       <WeightTrendCard
         rows={rows}
-        weightSeries={health.body?.weightTrend}
-        today={health.today}
+        weightSeries={body?.weightTrend}
+        today={day}
         slope={slope}
         weight={weight}
         fat={fat}
@@ -98,20 +111,21 @@ export function BodyPanel({
       <BodyFatCard
         rows={rows}
         targetBfPct={targetBfPct}
-        calibration={health.body?.bodyFatCalibration}
-        onOpen={() => setMetric('bodyFat')}
-        onLog={() => setLog('bodyFat')}
+        startBfPct={progress.data?.bodyBaseline.bodyFatPct ?? null}
+        calibration={body?.bodyFatCalibration}
+        onOpen={openBodyFat}
+        onLog={logBodyFat}
       />
       <LeanMassCard rows={rows} />
-      <ScaleCompositionCard rows={rows} today={health.today} />
+      <ScaleCompositionCard rows={rows} today={day} />
       <Grid columns={2}>
         <HealthMetricCard
           compact
           title="Burned"
           value={
-            health.body?.activeEnergyKcalToday == null
+            body?.activeEnergyKcalToday == null
               ? null
-              : Math.round(health.body.activeEnergyKcalToday)
+              : Math.round(body.activeEnergyKcalToday)
           }
           unit="kcal"
           accent={bodyCardColors.burned}
@@ -144,10 +158,10 @@ export function BodyPanel({
           value={imported.completed.hrv.value}
           unit="ms"
           tone="recovery"
-          caption={`${toAestDay(new Date(imported.completed.hrv.at), health.timezone)} · ${imported.completed.hrv.source}`}
+          caption={`${toAestDay(new Date(imported.completed.hrv.at), timezone)} · ${imported.completed.hrv.source}`}
         />
       )}
-      <HeartTiles rows={rows} onOpen={setMetric} onDetails={() => openDetail('heart-rate')} />
+      <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
       <Card>
         <AppText variant="eyebrow" tone="muted">
           Measure heart rate
@@ -169,6 +183,8 @@ export function BodyPanel({
           compact
           title="Steps"
           value={today?.steps ?? null}
+          answered={body !== null}
+          unit="steps"
           tone="activity"
           onOpen={() => setMetric('steps')}
           onLog={() => setLog('steps')}
@@ -178,17 +194,21 @@ export function BodyPanel({
           compact
           title="Distance"
           value={today?.distanceKm ?? null}
+          answered={body !== null}
           unit="km"
           decimals={1}
           tone="activity"
+          onOpen={() => setMetric('steps')}
+          openLabel="View Steps history"
           caption="Today"
         />
       </Grid>
       <WaterCard
         waterMl={today?.waterMl ?? null}
+        answered={body !== null}
         goalMl={goals.data?.waterGoalMl ?? null}
-        onOpen={() => setMetric('waterMl')}
-        onLog={() => setLog('waterMl')}
+        onOpen={openWater}
+        onLog={logWater}
       />
       <ActivityTrendCharts />
       <RingCards openDetail={openDetail} />
@@ -209,3 +229,5 @@ export function BodyPanel({
     </>
   );
 }
+
+export const BodyPanel = memo(BodyPanelImpl);

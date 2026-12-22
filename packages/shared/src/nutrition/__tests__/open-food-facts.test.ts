@@ -109,3 +109,93 @@ describe('offProductToNutrition — a calorie-free product is not a missing one 
     expect(offProductToNutrition(product({ 'energy-kcal_100g': -50 }))).toBeNull()
   })
 })
+
+// Issue 4250. A serving with no gram or ml amount is stored as 100 g, so every macro has to be per
+// 100 g too. The `*_serving` values are per the slice or cup and were being mixed in.
+describe('offProductToNutrition — a serving with no grams (#4250)', () => {
+  it('takes every macro from _100g when the serving is "1 slice"', () => {
+    const r = offProductToNutrition({
+      product_name: 'Test Loaf', serving_size: '1 slice',
+      nutriments: {
+        'energy-kcal_serving': 80, 'energy-kcal_100g': 250,
+        'proteins_serving': 3, 'proteins_100g': 9,
+        'carbohydrates_serving': 15, 'carbohydrates_100g': 46,
+        'fat_serving': 1, 'fat_100g': 3,
+        'sodium_serving': 0.2, 'sodium_100g': 0.6,
+      },
+    })
+    expect(r!.servingSizeG).toBe(100)
+    expect(r!.calories).toBe(250)
+    expect(r!.proteinG).toBe(9)
+    expect(r!.carbsG).toBe(46)
+    expect(r!.fatG).toBe(3)
+    expect(r!.sodiumMg).toBeCloseTo(600)
+  })
+
+  it('does not trust _serving values it cannot place: serving-only data is unresolved', () => {
+    const r = offProductToNutrition({
+      product_name: 'Test Soup', serving_size: '1 cup',
+      nutriments: { 'energy-kcal_serving': 90, 'proteins_serving': 4 },
+    })
+    expect(r).toBeNull()
+  })
+
+  it('uses serving_quantity as the serving grams, and then the _serving values', () => {
+    const r = offProductToNutrition({
+      product_name: 'Test Loaf', serving_size: '1 slice', serving_quantity: '32',
+      nutriments: { 'energy-kcal_serving': 80, 'energy-kcal_100g': 250, 'proteins_serving': 3 },
+    })
+    expect(r!.servingSizeG).toBe(32)
+    expect(r!.calories).toBe(80)
+    expect(r!.proteinG).toBe(3)
+  })
+
+  it('scales _100g by serving_quantity when there are no _serving values', () => {
+    const r = offProductToNutrition({
+      product_name: 'Test Loaf', serving_size: '1 slice', serving_quantity: 40,
+      nutriments: { 'energy-kcal_100g': 250 },
+    })
+    expect(r!.servingSizeG).toBe(40)
+    expect(r!.calories).toBe(100)
+  })
+
+  it('ignores a non-positive or junk serving_quantity', () => {
+    for (const q of [0, -5, 'abc', NaN]) {
+      const r = offProductToNutrition({
+        product_name: 'X', serving_size: '1 slice', serving_quantity: q as number | string,
+        nutriments: { 'energy-kcal_serving': 80, 'energy-kcal_100g': 250 },
+      })
+      expect(r!.servingSizeG).toBe(100)
+      expect(r!.calories).toBe(250)
+    }
+  })
+})
+
+// #4630 item 2: a product's name and brand are typed by whoever edits Open Food Facts.
+import { cleanOffText, OFF_TEXT_MAX_CHARS } from '../open-food-facts'
+
+describe('product name and brand are cleaned at ingestion (#4630)', () => {
+  const product = (over: Record<string, unknown>) => ({
+    serving_size: '40 g', serving_quantity: 40, nutriments: { 'energy-kcal_100g': 400 }, ...over,
+  }) as Parameters<typeof offProductToNutrition>[0]
+
+  it('puts a name on one line and caps its length', () => {
+    const r = offProductToNutrition(product({ product_name: `Oat bar\nsecond line\u0007${'x'.repeat(500)}`, brands: 'Brand\r\nTwo' }))
+    expect(r?.name).not.toMatch(/[\n\r\u0007]/)
+    expect(Array.from(r?.name ?? '').length).toBeLessThanOrEqual(OFF_TEXT_MAX_CHARS)
+    expect(r?.name.startsWith('Oat bar second line')).toBe(true)
+    expect(r?.brand).toBe('Brand Two')
+  })
+
+  it('leaves an ordinary name alone and falls back when nothing is left', () => {
+    expect(offProductToNutrition(product({ product_name: 'Crunchy Oat Bar', brands: 'Acme' }))).toMatchObject({ name: 'Crunchy Oat Bar', brand: 'Acme' })
+    expect(offProductToNutrition(product({ product_name: '\n\t ', brands: '' }))).toMatchObject({ name: 'Unknown product', brand: undefined })
+    expect(cleanOffText(42)).toBeUndefined()
+  })
+
+  it('treats a name with no visible character as no name', () => {
+    expect(cleanOffText('\u200b\u3164\u2800')).toBeUndefined()
+    expect(offProductToNutrition(product({ product_name: '\u200b\u200b', brands: '\u3164' }))).toMatchObject({ name: 'Unknown product', brand: undefined })
+    expect(cleanOffText('Oat bar')).toBe('Oat bar')
+  })
+})

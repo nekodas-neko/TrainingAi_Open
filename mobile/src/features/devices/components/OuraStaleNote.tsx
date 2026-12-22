@@ -1,6 +1,6 @@
 import { ouraStaleLine } from '@trainingai/shared/health/oura-freshness';
 import { AppText } from '../../../shared/ui';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useOuraFeed } from '../OuraFeedProvider';
 
 /**
@@ -9,7 +9,7 @@ import { useOuraFeed } from '../OuraFeedProvider';
  * The Devices screen carries the permanent status.
  */
 export function OuraStaleNote() {
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const { lastDataAt, now } = useOuraFeed();
   const line = now > 0 ? ouraStaleLine(lastDataAt, now, timezone) : null;
   if (!line) return null;

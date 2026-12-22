@@ -264,7 +264,11 @@ test('WidgetSync mounts no hook that loads or refreshes', async () => {
   const provider = await readFile(new URL('../src/features/workouts/data/WorkoutDataProvider.tsx', import.meta.url), 'utf8');
   const passive = provider.slice(provider.indexOf('export function usePassiveResource'), provider.indexOf('export function useWorkoutResource<'));
   assert.match(passive, /resources\?\.state\(spec\)/);
-  assert.doesNotMatch(passive, /load\(|useEffect/);
+  // #4427: it registers as a reader so refreshVisible keeps the widget's views current, and that is
+  // all its effect does.
+  assert.doesNotMatch(passive, /load\(/);
+  assert.equal(passive.match(/useEffect\(/g)?.length, 1);
+  assert.match(passive, /useEffect\(\(\) => resources\?\.watch\(/);
 });
 
 test('recordedIntakeOf reads the store as it stands: nothing logged is no intake, not zero', () => {
@@ -318,7 +322,8 @@ test('the snapshot is written only for the signed-in account', async () => {
   const source = await readFile(new URL('../src/features/widgets/WidgetSync.tsx', import.meta.url), 'utf8');
   // Signed out renders nothing; each account remounts with its own id stamped on the snapshot.
   assert.match(source, /return userId \? <AccountWidgetSync key=\{userId\} userId=\{userId\} \/> : null;/);
-  assert.match(source, /user: userId,/);
+  const built = await readFile(new URL('../src/features/widgets/build-snapshot.ts', import.meta.url), 'utf8');
+  assert.match(built, /user: input\.userId,/);
 });
 
 test('kcal is null when the calorie target gives a remaining but the energy budget does not', () => {

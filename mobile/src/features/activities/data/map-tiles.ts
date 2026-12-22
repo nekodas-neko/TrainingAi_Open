@@ -6,7 +6,8 @@ import type { MapTile } from './route-shape';
 // route being looked at covers, and keep each on the phone so it is fetched once.
 const TILE_HOST = 'https://tile.openstreetmap.org';
 const USER_AGENT = 'TrainingAI-Preview/1.0 (personal training app)';
-const DIRECTORY = 'osm-tiles';
+export const TILE_DIRECTORY = 'osm-tiles';
+const DIRECTORY = TILE_DIRECTORY;
 const KEEP = 600;
 
 export const MAP_ATTRIBUTION = '© OpenStreetMap contributors';
@@ -75,5 +76,19 @@ function prune(directory: Directory) {
       .forEach((f) => f.delete());
   } catch {
     // Pruning is housekeeping; a failure must not cost the map.
+  }
+}
+
+// The tiles show where a route ran, so they go with the account: called by the account wipe.
+// Best effort; the folder is recreated on the next map view.
+export async function clearMapTiles(
+  fs?: { Paths: { document: unknown }; Directory: new (base: never, name: string) => { exists: boolean; delete(): void } },
+): Promise<void> {
+  try {
+    const mod = fs ?? ((await import('expo-file-system')) as never as NonNullable<typeof fs>);
+    const directory = new mod.Directory(mod.Paths.document as never, DIRECTORY);
+    if (directory.exists) directory.delete();
+  } catch {
+    // Nothing to clear, or the folder is already gone.
   }
 }

@@ -1,8 +1,9 @@
+import { memo } from 'react';
 import { Linking, View } from 'react-native';
 import { AppText } from './AppText';
 import { Stack } from './Stack';
 import { useTheme } from '../theme/ThemeProvider';
-import { parseMarkdown, type Block, type Inline } from './markdown-model';
+import { firstBlockLabel, parseMarkdownCached, type Block, type Inline } from './markdown-model';
 
 type BodyVariant = 'body' | 'bodyRelaxed';
 type Marks = { bold?: boolean; italic?: boolean };
@@ -69,7 +70,18 @@ function Inlines({
   );
 }
 
-function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVariant }) {
+function BlockView({
+  block,
+  bodyVariant,
+  selectable,
+  label,
+}: {
+  block: Block;
+  bodyVariant: BodyVariant;
+  selectable?: boolean;
+  /** Read aloud in place of the block's own text (the first block, with who is speaking). */
+  label?: string;
+}) {
   const { theme } = useTheme();
   if (block.type === 'table')
     return (
@@ -85,7 +97,11 @@ function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVari
           >
             {row.map((cell, c) => (
               <View key={c} style={{ flex: 1, minWidth: 0, padding: theme.spacing.xs }}>
-                <AppText variant={bodyVariant}>
+                <AppText
+                  variant={bodyVariant}
+                  selectable={selectable}
+                  accessibilityLabel={r === 0 && c === 0 ? label : undefined}
+                >
                   <Inlines nodes={cell} bodyVariant={bodyVariant} marks={r === 0 ? { bold: true } : {}} />
                 </AppText>
               </View>
@@ -98,30 +114,51 @@ function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVari
     return (
       <View style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
         <AppText variant={bodyVariant}>{block.type === 'bullet' ? '•' : block.marker}</AppText>
-        <AppText variant={bodyVariant} style={{ flex: 1, minWidth: 0 }}>
+        <AppText
+          variant={bodyVariant}
+          selectable={selectable}
+          accessibilityLabel={label}
+          style={{ flex: 1, minWidth: 0 }}
+        >
           <Inlines nodes={block.children} bodyVariant={bodyVariant} />
         </AppText>
       </View>
     );
   return (
-    <AppText variant={block.type === 'heading' ? 'label' : bodyVariant}>
+    <AppText
+      variant={block.type === 'heading' ? 'label' : bodyVariant}
+      selectable={selectable}
+      accessibilityLabel={label}
+    >
       <Inlines nodes={block.children} bodyVariant={bodyVariant} />
     </AppText>
   );
 }
 
-export function MarkdownText({
+export const MarkdownText = memo(function MarkdownText({
   children,
   bodyVariant = 'body',
+  selectable,
+  speaker,
 }: {
   children: string;
   bodyVariant?: BodyVariant;
+  /** Lets the person select and copy the text; off unless asked, so other callers are unchanged. */
+  selectable?: boolean;
+  /** Who is speaking, said before the first block only; each block stays its own element. */
+  speaker?: string;
 }) {
   return (
     <Stack>
-      {parseMarkdown(children).map((block, i) => (
-        <BlockView key={i} block={block} bodyVariant={bodyVariant} />
+      {parseMarkdownCached(children).map((block, i) => (
+        <BlockView
+          key={i}
+          block={block}
+          bodyVariant={bodyVariant}
+          selectable={selectable}
+          label={i === 0 && speaker ? firstBlockLabel(speaker, block) : undefined}
+        />
       ))}
     </Stack>
   );
-}
+});

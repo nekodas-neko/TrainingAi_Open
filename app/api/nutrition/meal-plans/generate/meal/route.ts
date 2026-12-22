@@ -2,10 +2,13 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { generateObject } from 'ai'
 import { userTextBlock, sanitiseUserText, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { withoutRestrictedFoods, foodRestrictions } from '@trainingai/shared/nutrition/restricted-foods'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { scaleWithTopUp } from '@/lib/nutrition/meal-top-up'
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
@@ -112,6 +115,7 @@ export async function POST(req: Request) {
     const result = await loggedGenerateObject(
       {
         section: rewriting ? 'meal-plan-edit-meal' : 'meal-plan-generate-meal',
+        abortSignal: req.signal,
         userId,
         // A rounded calorie target alone made every deliberate reroll look like a double trip
         // (Q-471) — it is the same for every slot in a plan and does not change when the user
@@ -170,6 +174,10 @@ export async function POST(req: Request) {
       }))
     meal = result.object
   } catch (err) {
+    if (isPersonLeaving(err, req.signal)) return personLeftResponse()
+    // #4500. Reported, as every sibling AI route does: this catch only answered, so a failure retry.ts
+    // does not report (a reply the SDK could not read, a billing 429) left nothing in `error_events`.
+    reportAiFailure(err, { userId, url: '/api/nutrition/meal-plans/generate/meal' })
     return aiPausedResponse(err) ?? NextResponse.json({
       // PS-37: the else branch said "Could not rewrite that meal" on a FRESH generation, which is
       // the one thing the user did not ask for. The rewriting branch was always correct.
@@ -185,12 +193,13 @@ export async function POST(req: Request) {
   // #3749. Code's per-100 g numbers wherever it knows the food, before portioning on them.
   const resolved = await resolveModelIngredients(userId, meal.ingredients)
   const ingredients = await scaleWithTopUp(
-    resolved.ingredients,
+    // #4630: an ingredient the allergy, avoid or excluded list rules out is dropped in code.
+    withoutRestrictedFoods(resolved.ingredients, foodRestrictions(restrictions, input.excludedFoods)),
     {
       calories: input.targetCalories,
       proteinG: input.targetProteinG, carbsG: input.targetCarbsG, fatG: input.targetFatG,
     },
-    { userId, mealName: meal.name, allergies, avoid, stores: input.stores, excludedFoods: input.excludedFoods },
+    { userId, mealName: meal.name, allergies, avoid, stores: input.stores, excludedFoods: input.excludedFoods, restrictions: foodRestrictions(restrictions, input.excludedFoods), abortSignal: req.signal },
   )
 
   return NextResponse.json({

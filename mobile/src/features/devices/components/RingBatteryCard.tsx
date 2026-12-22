@@ -15,7 +15,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { alertPermission } from '../../../integrations/notifications/platform';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { ringBatterySpec } from '../../health/data/body-models';
 import {
   DEFAULT_RING_ALERT,
@@ -24,10 +24,13 @@ import {
   chargeTimeText,
   daysLeftText,
   drainChart,
+  changeRingAlert,
   notifyRingAlertSaved,
   parseRingAlert,
   readingAge,
   readingState,
+  ringBatteryTone,
+  ringBatteryWord,
   type RingAlertSettings,
 } from '../data/ring-battery';
 
@@ -37,7 +40,7 @@ const dash = '—';
 // health is drain per day over time: a rising line means the ring holds charge for less time.
 export function RingBatteryCard() {
   const battery = useWorkoutResource(ringBatterySpec);
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const { theme } = useTheme();
   const storage = useLocalStorage().device();
   const [alert, setAlert] = useState<RingAlertSettings>(DEFAULT_RING_ALERT);
@@ -55,7 +58,7 @@ export function RingBatteryCard() {
   const change = useCallback(
     async (patch: Partial<RingAlertSettings>) => {
       const current = parseRingAlert(await storage.get(RING_ALERT_KEY).catch(() => null));
-      const next = { ...current, ...patch };
+      const next = changeRingAlert(current, patch);
       setAlert(next);
       await storage.set(RING_ALERT_KEY, JSON.stringify(next)).catch(() => undefined);
       notifyRingAlertSaved();
@@ -68,6 +71,8 @@ export function RingBatteryCard() {
   const chart = drainChart(data?.series ?? []);
   const state = readingState(latest, Date.now());
   const charging = latest?.charging === true;
+  const tone = latest ? ringBatteryTone(latest.percent, alert.level) : 'ok';
+  const word = ringBatteryWord(tone);
   return (
     <>
       <Card>
@@ -83,13 +88,14 @@ export function RingBatteryCard() {
           <>
             <Stack direction="row" align="center" gap="md">
               <Icon
-                name={latest.percent < alert.level ? 'batteryLow' : 'batteryFull'}
-                tone={latest.percent < alert.level ? 'danger' : 'brand'}
+                name={tone === 'low' ? 'batteryLow' : 'batteryFull'}
+                tone={tone === 'low' ? 'danger' : 'brand'}
                 size={theme.sizes.emphasizedIcon}
               />
               <Stack gap="xxs">
                 <AppText variant="wheelValue">{Math.round(latest.percent)}%</AppText>
                 <AppText variant="caption" tone="muted">
+                  {word ? `${word} · ` : ''}
                   {charging ? 'Charging' : 'Not charging'} · synced{' '}
                   {readingAge((Date.now() - latest.tsMs) / 60_000)}
                 </AppText>

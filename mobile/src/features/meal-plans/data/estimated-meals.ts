@@ -1,8 +1,9 @@
 import { localClockTimeToDate } from '@trainingai/shared/date-utils';
 import { countedEstimates, slotCloseHour } from '@trainingai/shared/nutrition/meal-estimate';
-import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time';
+import { planMealTypeId, type MealTypeWindow } from '@trainingai/shared/nutrition/meal-type-for-time';
 import type { MealType } from '@trainingai/shared/types/nutrition';
 import type { MealPlan } from '../../nutrition/data/models.ts';
+import { formatKcal } from '@trainingai/shared/format/number';
 
 // Estimated meals (#2123). A plan meal whose slot has passed with nothing logged is assumed eaten
 // (#2122) and counts toward the day's ring until the owner answers. These are the pure rules for
@@ -11,8 +12,8 @@ import type { MealPlan } from '../../nutrition/data/models.ts';
 export type PlanMeal = MealPlan['variants'][number]['meals'][number];
 type Answer = { planMealId: string; answer?: string; [key: string]: unknown };
 type LogLike = { mealTypeId: string };
-type TypeLike = Pick<MealType, 'id' | 'name' | 'timeEndHour' | 'remindersEnabled'>;
-const types = (list: readonly TypeLike[]) => list as unknown as MealType[];
+// What the phone's meal-type rows carry beyond the shared helpers' three fields.
+type TypeLike = MealTypeWindow & Pick<MealType, 'name' | 'remindersEnabled'>;
 
 /** The kcal the app assumed for an `estimated` answer, else null. */
 export function estimateKcal(answer: Answer | undefined) {
@@ -49,7 +50,7 @@ export function estimatedMeals(input: {
       planMeals: input.meals.flatMap((m) =>
         m.id ? [{ id: m.id, mealTypeId: m.mealTypeId ?? null, suggestedTime: m.suggestedTime ?? null }] : [],
       ),
-      mealTypes: types(input.mealTypes),
+      mealTypes: input.mealTypes,
       loggedMealTypeIds: new Set(input.logs.map((log) => log.mealTypeId)),
     }).map((c) => [c.planMealId, c] as const),
   );
@@ -70,15 +71,15 @@ export function estimatedMeals(input: {
 }
 
 /** The plan meal a reminder is about and its meal group, or null while the plan does not hold it. */
-export function reminderTarget(planMealId: string, meals: readonly PlanMeal[], mealTypes: readonly MealType[]) {
+export function reminderTarget(planMealId: string, meals: readonly PlanMeal[], mealTypes: readonly MealTypeWindow[]) {
   const meal = meals.find((m) => m.id === planMealId);
-  const mealTypeId = meal ? planMealTypeId(meal, mealTypes as MealType[]) : null;
+  const mealTypeId = meal ? planMealTypeId(meal, mealTypes) : null;
   return meal?.id && mealTypeId ? { meal: { ...meal, id: meal.id }, mealTypeId } : null;
 }
 
 /** The line that keeps the assumption visible wherever an estimated meal appears. */
 export function assumedLine(mealName: string, kcal: number) {
-  return `Assumed: ${mealName}, 1 serving · ${Math.round(kcal)} kcal`;
+  return `Assumed: ${mealName}, 1 serving · ${formatKcal(kcal)}`;
 }
 
 /** Plan meals to offer under "From your plan": not the estimated one, with ingredients to log, and
@@ -123,7 +124,7 @@ export function estimateReminders(input: {
   const out: MealEstimateReminder[] = [];
   for (const meal of input.meals) {
     if (!meal.id || !meal.ingredients.length || !(meal.targetCalories > 0)) continue;
-    const mealTypeId = planMealTypeId(meal, types(input.mealTypes));
+    const mealTypeId = planMealTypeId(meal, input.mealTypes);
     const type = input.mealTypes.find((t) => t.id === mealTypeId);
     if (!type?.remindersEnabled || logged.has(type.id)) continue;
     const answer = input.answers.find((a) => a.planMealId === meal.id);
@@ -151,7 +152,7 @@ export function estimateReminders(input: {
 export function reminderText(reminder: MealEstimateReminder) {
   return {
     title: `${reminder.mealTypeName}: ${reminder.mealName}, 1 serving`,
-    body: `Counted as about ${reminder.kcal} kcal until you answer.`,
+    body: `Counted as about ${formatKcal(reminder.kcal)} until you answer.`,
   };
 }
 

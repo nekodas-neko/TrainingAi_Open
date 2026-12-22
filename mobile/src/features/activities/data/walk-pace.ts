@@ -1,4 +1,5 @@
 import { gpsSpeedForPacing } from './gps-fallback.ts';
+import { GPS_LOST_AFTER_MS } from './route-recording.ts';
 import {
   STRAP_STALE_MS,
   STRAP_WINDOW_SEC,
@@ -105,12 +106,23 @@ export function paceSignals(input: {
   nowMs: number;
   /** Fixes before this are ignored, so a speed is never read across a pause. */
   freshSinceMs?: number | null;
+  /** The last fix the filter could use, kept or just standing still (`fixIsUsable`); with it the
+   *  speed follows the clock, so a walker standing still reads 0 and a lost signal reads unknown. */
+  lastUsableMs?: number | null;
 }): PaceSignals {
   const route =
     input.freshSinceMs == null ? input.route : input.route.filter((p) => p.t >= input.freshSinceMs!);
   const view = input.strap ? liveHrView(input.strap, input.nowMs, null, null) : null;
   return {
-    speedKmh: input.treadmill ? null : windowedSpeedKmh(route),
+    speedKmh: input.treadmill
+      ? null
+      : windowedSpeedKmh(route, undefined, {
+          nowMs: input.nowMs,
+          gpsLost:
+            input.lastUsableMs === undefined
+              ? false
+              : input.lastUsableMs === null || input.nowMs - input.lastUsableMs > GPS_LOST_AFTER_MS,
+        }),
     bpm: view && view.live ? view.bpm : null,
     cadenceStatus: cadenceStatusOf(input.strap),
   };
@@ -148,6 +160,7 @@ export class PaceTicker {
     route: RoutePoint[];
     treadmill: boolean;
     strap: StrapState | null;
+    lastUsableMs?: number | null;
   }): boolean {
     if (input.paused) {
       this.wasPaused = true;
@@ -166,6 +179,7 @@ export class PaceTicker {
         strap: input.strap,
         nowMs: input.at,
         freshSinceMs: this.freshSinceMs,
+        lastUsableMs: input.lastUsableMs,
       }),
     );
     return true;
@@ -407,6 +421,7 @@ export function walkSegmentStats(input: {
     rawPoints: input.route,
     cadenceSeries: input.cadenceSeries ?? null,
     pacerTallies: input.tallies ?? null,
+    smooth: true,
   });
 }
 

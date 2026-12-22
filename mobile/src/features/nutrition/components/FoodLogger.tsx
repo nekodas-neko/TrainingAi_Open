@@ -1,15 +1,17 @@
 import { feedback } from '../../../integrations/feedback/haptics';
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload';
-import { macroCalorieWarning, sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
+import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
-import { foodLine } from '../data/display';
+import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { z } from 'zod';
 import { pickNutritionImage } from '../../../integrations/nutrition/photo';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
+import { CameraDeniedError, PHOTO_FAILED } from '../../../integrations/nutrition/camera-permission';
 import {
   AppButton,
   AppText,
@@ -26,7 +28,7 @@ import {
   Stack,
   StatusIndicator,
   TextField,
-  Thumbnail,
+  SheetFooter,
 } from '../../../shared/ui';
 import { energySpec } from '../../health/data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -37,25 +39,27 @@ import {
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
+import { clearDraftsInBackground, logOnceThenClose, pressLock, takeStaleDraft } from '../data/press-guards';
 import { foodValidationMessage, normaliseFood } from '../data/food-values';
 import { countedIntakeKcal, readEstimateRows } from '@trainingai/shared/nutrition/counted-intake';
 import {
   FoodItemPushSchema,
-  foodSchema,
   scanSchema,
   type Food,
   type SavedMeal,
   type Scan,
 } from '../data/models';
-import { qtyFromInput, type QtyUnit } from '../data/quantities';
+import { numberFromTyped } from '../../../shared/decimal-input';
+import { type QtyUnit } from '../data/quantities';
+import { QuantityStepper } from './QuantityStepper';
 import { ingredientItems, sharedMealIngredients } from '../data/recipes';
-import { useSearchTerm } from './IngredientPicker';
 import { SavedMealList } from './SavedMealList';
+import { FoodSearchPanel } from './FoodSearchPanel';
 import {
   barcodeError,
+  candidatesForDraft,
   foodScanError,
   ingredientEntries,
-  lookupBarcodeScan,
   photoRetryAllowed,
   readFoodScan,
   savedSource,
@@ -64,10 +68,16 @@ import {
   type ScanBasis,
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
+import { analyseFood } from '../data/analysis-guards';
+import { claimDraft, draftAccount, saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
-import { librarySearch, librarySearchSpec, recentFoods, savedFoodForBarcode } from '../data/food-library';
-import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
+import { settleBarcodeLookup } from '../data/barcode-lookup';
+import { resolveBarcode } from '../data/food-library';
+import { MacroLine, foodFields, macroKeys } from './NutritionElements';
+import { DescribeFood, RefineEstimate, ReviewFields, newTyped } from './FoodLoggerFields';
+import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 const draftSchema = z.object({
   step: z.enum(['capture', 'review', 'assign']),
   recipeServings: z.number().default(1),
@@ -137,6 +147,7 @@ export function FoodLogger({
   const resources = useWorkoutResources();
   const loggerKey = `food-logger:${date}:${library ? 'library' : 'log'}`;
   const photoKey = `food-photo:${date}:${library ? 'library' : 'log'}`;
+  const account = draftAccount(resources?.connection);
   const photoScope = resources
     ? JSON.stringify([resources.connection.origin, resources.connection.userId, photoKey])
     : '';
@@ -156,30 +167,99 @@ export function FoodLogger({
     const next = openingDraft(latest.value, { mealTypeId, tab: initialTab });
     if (next) latest.setValue(next);
   }, [draft.ready, mealTypeId, initialTab]);
-  const update = (patch: Partial<typeof d>) => draft.setValue({ ...d, ...patch });
+  // #4431. A draft whose delete failed after its food was logged is dropped on the next open,
+  // not offered as an unsaved food.
+  useEffect(() => {
+    if (!draft.ready) return;
+    const loggedBefore = takeStaleDraft(account, loggerKey);
+    const photoBefore = takeStaleDraft(account, photoKey);
+    if (loggedBefore) {
+      draft.setValue({
+        ...initial,
+        mealTypeId: mealTypeId ?? latestDraft.current.value.mealTypeId,
+        tab: initialTab ?? (library ? 'meals' : 'recent'),
+      });
+    }
+    if ((loggedBefore || photoBefore) && resources) {
+      void clearDraftsInBackground(
+        [loggedBefore ? loggerKey : null, photoBefore ? photoKey : null].filter(
+          (key): key is string => key !== null,
+        ),
+        (key) => resources.clearDraft(key),
+        reportError,
+        account,
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.ready, loggerKey, photoKey, account]);
+  // Merged onto the newest draft, not this render's: a box may have sent its typing up since.
+  const update = (patch: Partial<typeof d>) => commitDraft(patch);
+  const commitDraft = useCallback((patch: Record<string, unknown>) => {
+    const cur = latestDraft.current;
+    const next = { ...cur.value, ...patch } as typeof cur.value;
+    cur.value = next;
+    cur.setValue(next);
+  }, []);
+  // Editing a macro figure by hand ends the ingredient breakdown that computed it.
+  const commitFields = useCallback(
+    (patch: Record<string, unknown>) => {
+      const fields = patch.fields as Record<string, string>;
+      const before = latestDraft.current.value.fields;
+      commitDraft(macroKeys.some((k) => fields[k] !== before[k]) ? { ...patch, ingredients: [] } : patch);
+    },
+    [commitDraft],
+  );
+  // #4791. Text boxes hold their own typing; before the sheet acts on the draft, or the app
+  // leaves the foreground, they send it up.
+  const typed = useRef(newTyped());
+  const flushTyped = () => [...typed.current.flushers].map((flush) => flush()).some(Boolean);
+  const loggerKeyRef = useRef(loggerKey);
+  loggerKeyRef.current = loggerKey;
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        flushTyped();
+        if (!abandoned.current && resources) {
+          void resources.saveDraft(loggerKeyRef.current, latestDraft.current.value).catch(reportError);
+        }
+      }
+    });
+    return () => {
+      listener.remove();
+      // The sheet goes away with typing the draft has not seen: the draft keeps it, as it would
+      // have when each key was sent up.
+      if (flushTyped() && !abandoned.current && resources) {
+        void resources.saveDraft(loggerKeyRef.current, latestDraft.current.value).catch(reportError);
+      }
+    };
+  }, [resources]);
   const [busy, setBusy] = useState(false);
   const [captureStage, setCaptureStage] = useState<string | null>(null);
   const capturedPhoto = useRef<Awaited<ReturnType<typeof pickNutritionImage>>>(null);
   const capturedResult = useRef<{ image: string; scans: Scan[] } | null>(null);
   // Set once the sheet is closed, so an analysis still running cannot write the draft back.
   const abandoned = useRef(false);
+  // A parent that unmounts the sheet without ✕ or a log abandons it too (#4446).
+  useEffect(() => {
+    abandoned.current = false;
+    return () => {
+      abandoned.current = true;
+    };
+  }, []);
   const [photoRetry, setPhotoRetry] = useState(false);
   const [photoLoadedScope, setPhotoLoadedScope] = useState<string | null>(null);
   const photoReady = photoLoadedScope === photoScope && !!resources;
-  const [failure, setFailure] = useState<{ message: string; retryPhoto: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; retryPhoto: boolean; settings?: boolean } | null>(null);
   const error = failure?.message ?? null;
-  function setError(message: string | null, retryPhoto = false) {
-    setFailure(message ? { message, retryPhoto } : null);
+  function setError(message: string | null, retryPhoto = false, settings = false) {
+    setFailure(message ? { message, retryPhoto, settings } : null);
   }
-  const [query, setQuery] = useState('');
+  // The Recent / Search text, kept here so it survives a tab switch; the panel owns the state.
+  const heldQuery = useRef('');
   // The My Foods filter lives here, not in the list, so hiding this screen with the sheet open keeps it.
-  const [mealQuery, setMealQuery] = useState('');
-  const term = useSearchTerm(query);
+  const heldMealQuery = useRef('');
   const [unit, setUnit] = useState<QtyUnit>('serving');
-  const recent = useWorkoutResource(
-    { path: '/api/nutrition/recent-for-meal', ttl: 300000, schema: z.array(foodSchema) },
-    d.tab === 'recent',
-  );
+  const [chipEpoch, setChipEpoch] = useState(0);
   const [barcode, setBarcode] = useState('');
   const [scanner, setScanner] = useState(false);
   const candidates = d.scanCandidates;
@@ -218,19 +298,6 @@ export function FoodLogger({
   // #3651 / #3652. The phone keeps part of the library; the rest is searched on the server, and
   // a food the look-alike merge retired is never offered.
   const retired = new Set(n.view.retiredFoodIds);
-  const savedSearch = useWorkoutResource(
-    librarySearchSpec(term.trim()),
-    term.trim().length >= 2 && d.tab === 'search',
-  );
-  const database = useWorkoutResource(
-    {
-      path: '/api/nutrition/food-search',
-      query: { q: term.trim(), region: n.region },
-      ttl: 3600000,
-      schema: z.object({ results: z.array(scanSchema), unavailable: z.boolean().optional() }),
-    },
-    term.trim().length >= 2 && d.tab === 'search',
-  );
   function pick(food: Food) {
     if (!draft.ready || busy) {
       return;
@@ -251,8 +318,11 @@ export function FoodLogger({
   function review(scan: Scan, thumbnail?: string | null) {
     setError(null);
     const fields = foodFields(scan as Partial<Food>);
+    // The draft as it stands now, not as this render saw it: a box commits its text up to 150 ms
+    // after the last key, so a render's `d` can miss what was just typed (#4818).
+    const base = latestDraft.current.value;
     const next = {
-      ...d,
+      ...base,
       itemId: null,
       fields,
       source:
@@ -264,7 +334,7 @@ export function FoodLogger({
               ? 'text'
               : 'ai',
       barcode: scan.barcode ?? null,
-      imageDataUri: thumbnail ?? scan.imageDataUri ?? d.imageDataUri,
+      imageDataUri: thumbnail ?? scan.imageDataUri ?? base.imageDataUri,
       ingredients: scan.ingredients ?? [],
       scanCandidates: [],
       scanSource: scanSource(scan),
@@ -295,35 +365,49 @@ export function FoodLogger({
         typeof input.image === 'string' && capturedResult.current?.image === input.image
           ? capturedResult.current.scans
           : null;
-      const scans =
-        cached ??
-        readFoodScan(
-          await resources.connection.post('/api/nutrition/scan', {
-            ...input,
-            region: n.region,
-          }),
-        );
-      if (abandoned.current) return;
-      if (typeof input.image === 'string') {
-        capturedResult.current = { image: input.image, scans };
-      }
-      let next: typeof d;
-      if (scans.length > 1) {
-        next = {
-          ...d,
-          imageDataUri: thumbnail ?? d.imageDataUri,
-          scanCandidates: scans.map((scan) => ({
-            ...scan,
-            imageDataUri: thumbnail ?? scan.imageDataUri,
-          })),
-        };
-        draft.setValue(next);
-      } else {
-        next = review(scans[0], thumbnail);
-      }
-      savingResult = true;
-      await resources.saveDraft(loggerKey, next);
-      await resources.clearDraft(photoKey);
+      // A closed sheet makes no model call, and a close during it drops the answer (#4458, #4463).
+      const kept = await analyseFood({
+        scan: async () =>
+          cached ??
+          readFoodScan(
+            await resources.connection.post('/api/nutrition/scan', {
+              ...input,
+              region: n.region,
+            }),
+          ),
+        build: (scans) => {
+          if (typeof input.image === 'string') {
+            capturedResult.current = { image: input.image, scans };
+          }
+          let next: typeof d;
+          if (scans.length > 1) {
+            const base = latestDraft.current.value;
+            next = {
+              ...base,
+              imageDataUri: thumbnail ?? base.imageDataUri,
+              // One thumbnail in the draft, not one per candidate: choosing one falls back to it.
+              scanCandidates: candidatesForDraft(scans, thumbnail),
+            };
+            draft.setValue(next);
+          } else {
+            next = review(scans[0], thumbnail);
+          }
+          savingResult = true;
+          return next;
+        },
+        save: (next) => ({
+          saveLogger: () => resources.saveDraft(loggerKey, next),
+          clearPhoto: () => resources.clearDraft(photoKey),
+          discardLogger: () => resources.clearDraft(loggerKey),
+          discardPhoto: () => resources.clearDraft(photoKey),
+          loggerLatest: claimDraft(loggerKey, account),
+          photoLatest: claimDraft(photoKey, account),
+          abandoned: () => abandoned.current,
+        }),
+        abandoned: () => abandoned.current,
+      });
+      // Closed while it was saving: both drafts are gone and the next opening starts clean (#4458).
+      if (!kept) return;
       capturedPhoto.current = null;
       capturedResult.current = null;
     } catch (error) {
@@ -374,20 +458,27 @@ export function FoodLogger({
     }
     setBusy(true);
     setError(null);
-    try {
-      // #3651: a food already saved, on the phone or anywhere in the library, before the database.
-      const saved = await savedFoodForBarcode(resources.connection, n.view.foods, code, retired);
-      if (saved) {
+    // #4446: an answer that arrives after the sheet is closed changes nothing.
+    await settleBarcodeLookup({
+      // #3651 / #4432: a saved food, on the phone or in the library, beats the database; both are
+      // asked together.
+      resolve: () =>
+        resolveBarcode(
+          resources.connection,
+          n.view.foods,
+          code,
+          retired,
+          setCaptureStage,
+        ),
+      abandoned: () => abandoned.current,
+      onSaved: pick,
+      onScan: (scan) => review(scan),
+      onError: (cause) => setError(barcodeError(cause)),
+      settled: () => {
         setBusy(false);
-        pick(saved);
-        return;
-      }
-      review(await lookupBarcodeScan(resources.connection, code));
-    } catch (cause) {
-      setError(barcodeError(cause));
-    } finally {
-      setBusy(false);
-    }
+        setCaptureStage(null);
+      },
+    });
   }
   async function photo(camera: boolean) {
     if (!draft.ready || !photoReady || busy) {
@@ -401,45 +492,58 @@ export function FoodLogger({
       const image = await pickNutritionImage(camera, () => setCaptureStage('Preparing photo…'));
       if (image) {
         setCaptureStage('Saving photo…');
-        await resources!.saveDraft(photoKey, photoDraftSchema.parse(image));
+        // #4457: a close during the save removes the photo again and stops here.
+        const kept = await saveCapturedPhoto({
+          key: photoKey,
+          account,
+          save: () => resources!.saveDraft(photoKey, photoDraftSchema.parse(image)),
+          discard: () => resources!.clearDraft(photoKey),
+          abandoned: () => abandoned.current,
+        });
+        if (!kept) return;
         capturedPhoto.current = image;
         capturedResult.current = null;
         update({ imageDataUri: image.thumbnail });
         await analyse({ image: image.base64, mimeType: image.mimeType }, image.thumbnail, true);
       }
     } catch (error) {
-      setError(
-        error instanceof PhotoPreparationError
-          ? error.message
-          : 'Could not prepare or save the photo. Check camera/photo permission and the latest development build, then try again.',
-      );
+      if (abandoned.current) {
+        reportError(error);
+      } else if (error instanceof CameraDeniedError) {
+        setError(error.message, false, true);
+      } else {
+        setError(error instanceof PhotoPreparationError ? error.message : PHOTO_FAILED);
+      }
     } finally {
       setBusy(false);
       setCaptureStage(null);
     }
   }
-  function formBasis(): ScanBasis {
+  function formBasis(fields: Record<string, string>): ScanBasis {
     return {
-      calories: Number(d.fields.calories),
-      proteinG: Number(d.fields.proteinG),
-      carbsG: Number(d.fields.carbsG),
-      fatG: Number(d.fields.fatG),
-      servingSizeG: Number(d.fields.servingSizeG),
+      calories: numberFromTyped(fields.calories ?? ''),
+      proteinG: numberFromTyped(fields.proteinG ?? ''),
+      carbsG: numberFromTyped(fields.carbsG ?? ''),
+      fatG: numberFromTyped(fields.fatG ?? ''),
+      servingSizeG: numberFromTyped(fields.servingSizeG ?? ''),
     };
   }
   function value() {
+    // What is typed in the review boxes reaches the draft first.
+    flushTyped();
+    const fields = latestDraft.current.value.fields;
     const food = {
       id: '10000000-0000-4000-8000-000000000001',
-      name: d.fields.name?.trim(),
-      brand: d.fields.brand?.trim() || undefined,
-      servingSizeG: Number(d.fields.servingSizeG),
-      source: savedSource(d.scanSource, d.scanBasis, formBasis(), d.source),
+      name: fields.name?.trim(),
+      brand: fields.brand?.trim() || undefined,
+      servingSizeG: numberFromTyped(fields.servingSizeG ?? ''),
+      source: savedSource(d.scanSource, d.scanBasis, formBasis(fields), d.source),
       barcode: d.barcode ?? undefined,
       imageDataUri: d.imageDataUri,
     };
     for (const key of [...macroKeys, 'fiberG', 'sugarG', 'sodiumMg', 'satFatG']) {
       Object.assign(food, {
-        [key]: Number(d.fields[key] ?? ''),
+        [key]: numberFromTyped(fields[key] ?? ''),
       });
     }
     const valid = FoodItemPushSchema.parse(food);
@@ -456,6 +560,8 @@ export function FoodLogger({
       valid.id,
     );
   }
+  const logOnce = useRef(logOnceThenClose()).current;
+  const saveRecipeLock = useRef(pressLock()).current;
   async function save() {
     if (!n.store || busy) {
       return;
@@ -465,8 +571,12 @@ export function FoodLogger({
     try {
       const food = value();
       const entries =
-        d.ingredients.length > 1
-          ? ingredientEntries(d.ingredients, Number(d.quantity), d.scanSource ?? d.source)
+        latestDraft.current.value.ingredients.length > 1
+          ? ingredientEntries(
+              latestDraft.current.value.ingredients,
+              Number(d.quantity),
+              d.scanSource ?? d.source,
+            )
           : [
               {
                 ...food,
@@ -479,11 +589,28 @@ export function FoodLogger({
                 quantityMultiplier: Number(d.quantity),
               },
             ];
-      await n.store.logFoods(entries, date, d.mealTypeId, { name: food.name });
-      feedback('success');
-      await resources?.clearDraft(photoKey);
-      await resources?.clearDraft(loggerKey);
-      onClose();
+      // #4431. Closed as soon as the log write resolves: the entry is saved, so nothing after it
+      // may leave a live Log Food button on screen. The drafts are cleared behind the close.
+      await logOnce(
+        async () => {
+          await n.store!.logFoods(entries, date, d.mealTypeId, { name: food.name });
+        },
+        () => {
+          // Close first: nothing after it may leave a live button over a saved food.
+          abandoned.current = true;
+          onClose();
+          feedback('success');
+          if (resources) {
+            void clearDraftsInBackground(
+              [photoKey, loggerKey],
+              (key) => resources.clearDraft(key),
+              reportError,
+              account,
+            );
+          }
+        },
+        reportError,
+      );
     } catch (cause) {
       setError(
         cause instanceof z.ZodError
@@ -507,8 +634,7 @@ export function FoodLogger({
     );
     onClose();
   }
-  const title =
-    d.step === 'capture' ? 'Log Food' : d.step === 'review' ? 'Review' : 'Assign to Meal';
+  const title = logFoodTitle(d.step);
   return (
     <>
       <Sheet
@@ -547,11 +673,10 @@ export function FoodLogger({
         }
         footer={
           d.step !== 'capture' ? (
-            <Stack direction="row">
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() =>
+            <SheetFooter
+              back={{
+                title: 'Previous',
+                onPress: () =>
                   update({
                     step:
                       d.step === 'assign' && d.itemId
@@ -559,9 +684,9 @@ export function FoodLogger({
                         : d.step === 'assign'
                           ? 'review'
                           : 'capture',
-                  })
-                }
-              />
+                  }),
+              }}
+            >
               <AppButton
                 title={d.step === 'review' ? 'Next' : 'Log Food'}
                 busy={busy}
@@ -599,12 +724,13 @@ export function FoodLogger({
                   }
                 }}
               />
-            </Stack>
+            </SheetFooter>
           ) : undefined
         }
       >
         {d.step === 'capture' ? (
           <>
+            {failure?.settings && <OpenSettingsButton />}
             <SegmentedControl
               label="Food library"
               value={d.tab}
@@ -656,20 +782,13 @@ export function FoodLogger({
                 }}
               />
             </Grid>
-            <Disclosure title="Describe food">
-              <TextField
-                label="What did you eat?"
-                value={d.text}
-                multiline
-                onChangeText={(text) => update({ text })}
-              />
-              <AppButton
-                title="Analyse description"
-                disabled={!d.text.trim()}
-                busy={busy}
-                onPress={() => void analyse({ text: d.text })}
-              />
-            </Disclosure>
+            <DescribeFood
+              value={d.text}
+              busy={busy}
+              typed={typed}
+              commit={commitDraft}
+              onAnalyse={(text) => void analyse({ text })}
+            />
             {d.tab === 'meals' ? (
               <>
                 <AppButton
@@ -680,71 +799,18 @@ export function FoodLogger({
                 <SavedMealList
                   date={date}
                   onOpen={onRecipes}
-                  query={mealQuery}
-                  onQueryChange={setMealQuery}
+                  held={heldMealQuery}
                 />
               </>
             ) : (
               <>
-                <TextField
-                  label={
-                    d.tab === 'search' ? 'Search the food database' : 'Search recent foods'
-                  }
-                  hideLabel
-                  placeholder={
-                    d.tab === 'search' ? 'Search the food database…' : 'Search recent foods'
-                  }
-                  leadingIcon="search"
-                  value={query}
-                  onChangeText={setQuery}
+                <FoodSearchPanel
+                  date={date}
+                  tab={d.tab === 'search' ? 'search' : 'recent'}
+                  held={heldQuery}
+                  onPick={pick}
+                  onReview={review}
                 />
-                {(d.tab === 'recent'
-                  ? recentFoods(
-                      recent.data ?? n.view.logs.map((log) => log.foodItem),
-                      n.view.foods,
-                      retired,
-                    )
-                      .filter((food) => food.name.toLowerCase().includes(query.toLowerCase()))
-                      .slice(0, 50)
-                  : librarySearch(n.view.foods, savedSearch.data, query, retired)
-                ).map((food) => (
-                    <ListRow
-                      key={food.id}
-                      leading={<Thumbnail uri={food.imageDataUri} label={food.name} />}
-                      density="compact"
-                      title={food.name}
-                      subtitle={foodLine(food.brand, food.servingSizeG, food.calories)}
-                      onPress={() => pick(food)}
-                    />
-                  ))}
-                {d.tab === 'search' && (
-                  <>
-                    <StatusIndicator
-                      label="Food search"
-                      busy={database.loading && query.length >= 2}
-                      error={database.error}
-                      onRetry={database.refresh}
-                    />
-                    {database.data?.unavailable && (
-                      <AppText tone="muted">
-                        The food database is temporarily unavailable.
-                      </AppText>
-                    )}
-                    {database.data?.results.map((scan, index) => (
-                      <ListRow
-                        key={scan.barcode ?? index}
-                        title={scan.name}
-                        subtitle={foodLine(scan.brand, scan.servingSizeG, scan.calories)}
-                        warning={
-                          macroCalorieWarning(scan)
-                            ? 'Its macros and calories disagree — check before using'
-                            : undefined
-                        }
-                        onPress={() => review(scan)}
-                      />
-                    ))}
-                  </>
-                )}
               </>
             )}
           </>
@@ -761,12 +827,15 @@ export function FoodLogger({
               <AppButton
                 title="Save shared recipe to My Foods"
                 variant="surface"
-                onPress={async () => {
+                onPress={() =>
+                  void saveRecipeLock(async () => {
                   try {
-                    const items = ingredientItems(d.ingredients, d.recipeServings, randomUUID);
+                    flushTyped();
+                    const cur = latestDraft.current.value;
+                    const items = ingredientItems(cur.ingredients, d.recipeServings, randomUUID);
                     await n.store!.saveMeal(
                       {
-                        name: d.fields.name,
+                        name: cur.fields.name,
                         servings: d.recipeServings,
                         items: items.map((i) => ({
                           foodItemId: i.foodItemId,
@@ -783,21 +852,11 @@ export function FoodLogger({
                   } catch (failure) {
                     setError(failureNotice('Could not save this recipe.', failure));
                   }
-                }}
+                  })
+                }
               />
             )}
-            <NutritionFieldsForm
-              value={d.fields}
-              calorieCheck
-              onChange={(fields) =>
-                update({
-                  fields,
-                  ingredients: macroKeys.some((k) => fields[k] !== d.fields[k])
-                    ? []
-                    : d.ingredients,
-                })
-              }
-            />
+            <ReviewFields value={d.fields} typed={typed} commit={commitFields} />
             {!!d.ingredients.length && (
               <Disclosure title="Ingredients" defaultOpen>
                 {d.ingredients.map((ingredient, index) => (
@@ -810,14 +869,16 @@ export function FoodLogger({
                       max={5000}
                       step={5}
                       onChange={(weight) => {
-                        const ingredients = d.ingredients.map((item, i) =>
+                        flushTyped();
+                        const cur = latestDraft.current.value;
+                        const ingredients = cur.ingredients.map((item, i) =>
                           i === index ? { ...item, weightG: Number(weight) } : item,
                         );
                         const computed = sumIngredients(ingredients);
                         update({
                           ingredients,
                           fields: {
-                            ...d.fields,
+                            ...cur.fields,
                             ...Object.fromEntries(
                               Object.entries(computed).map(([key, value]) => [
                                 key,
@@ -833,27 +894,24 @@ export function FoodLogger({
               </Disclosure>
             )}
             {d.source !== 'manual' && (
-              <Disclosure title="Refine estimate">
-                <TextField
-                  label="Correction"
-                  value={d.text}
-                  onChangeText={(text) => update({ text })}
-                />
-                <AppButton
-                  title="Refine"
-                  busy={busy}
-                  onPress={() =>
-                    // A portion ("it was 300 g") is rescaled here; only the rest asks the model.
-                    refineEstimate(
-                      { correction: d.text, fields: d.fields, ingredients: d.ingredients },
-                      {
-                        applyLocal: (local) => update({ ...local, text: '' }),
-                        askModel: () => void analyse({ text: `${d.fields.name}. ${d.text}` }),
-                      },
-                    )
-                  }
-                />
-              </Disclosure>
+              <RefineEstimate
+                value={d.text}
+                busy={busy}
+                typed={typed}
+                commit={commitDraft}
+                onRefine={(text) => {
+                  flushTyped();
+                  const cur = latestDraft.current.value;
+                  // A portion ("it was 300 g") is rescaled here; only the rest asks the model.
+                  refineEstimate(
+                    { correction: text, fields: cur.fields, ingredients: cur.ingredients },
+                    {
+                      applyLocal: (local) => update({ ...local, text: '' }),
+                      askModel: () => void analyse({ text: `${cur.fields.name}. ${text}` }),
+                    },
+                  );
+                }}
+              />
             )}
           </>
         ) : (
@@ -874,22 +932,21 @@ export function FoodLogger({
               ]}
               onChange={setUnit}
             />
-            <NumericStepper
+            <QuantityStepper
+              key={`${unit}:${chipEpoch}`}
               label={unit === 'g' ? 'Grams' : 'Servings'}
-              value={
+              shown={
                 unit === 'g'
-                  ? String(Number(d.quantity) * Number(d.fields.servingSizeG))
+                  ? String(Number(d.quantity) * numberFromTyped(d.fields.servingSizeG ?? ''))
                   : d.quantity
               }
+              quantity={Number(d.quantity)}
+              unit={unit}
+              servingSizeG={numberFromTyped(d.fields.servingSizeG ?? '')}
               min={QUANTITY_MULTIPLIER_MIN}
               max={unit === 'g' ? 5000 : QUANTITY_MULTIPLIER_MAX}
               step={unit === 'g' ? 5 : 0.5}
-              onChange={(raw) => {
-                const q = qtyFromInput(raw, unit, Number(d.fields.servingSizeG));
-                if (q != null) {
-                  update({ quantity: String(q) });
-                }
-              }}
+              onQuantity={(q) => update({ quantity: String(q) })}
             />
             <Stack direction="row" wrap>
               {[0.5, 1, 1.5, 2].map((q) => (
@@ -897,12 +954,16 @@ export function FoodLogger({
                   key={q}
                   title={String(q) + '×'}
                   variant={Number(d.quantity) === q ? 'primary' : 'surface'}
-                  onPress={() => update({ quantity: String(q) })}
+                  onPress={() => {
+                    // A chip sets the amount: the box shows it, not what was typed before.
+                    setChipEpoch((n) => n + 1);
+                    update({ quantity: String(q) });
+                  }}
                 />
               ))}
             </Stack>
             <AppText variant="caption" tone="muted">
-              {date}
+              {logDayLabel(date, n.today)}
             </AppText>
             {date === n.today &&
               n.view.totals &&
@@ -911,7 +972,7 @@ export function FoodLogger({
                 // #2863: the shared counted intake, with this food superseding its meal's estimate.
                 const after = countedIntakeKcal({
                   loggedKcal:
-                    n.view.totals.calories + Number(d.fields.calories) * Number(d.quantity),
+                    n.view.totals.calories + numberFromTyped(d.fields.calories ?? '') * Number(d.quantity),
                   estimates: readEstimateRows(energy.data.balance.estimatedMeals),
                   loggedMealTypeIds: [...n.view.logs.map((x) => x.mealTypeId), d.mealTypeId],
                 });
@@ -919,7 +980,7 @@ export function FoodLogger({
                   <Card>
                     <AppText variant="caption">Today after logging</AppText>
                     <AppText>
-                      {after} / {Math.round(energy.data.balance.budgetKcal)} kcal
+                      {formatCount(after)} / {formatKcal(energy.data.balance.budgetKcal)}
                     </AppText>
                     <ProgressBar
                       value={after / energy.data.balance.budgetKcal}
@@ -930,10 +991,10 @@ export function FoodLogger({
               })()}
             <MacroLine
               value={{
-                calories: Number(d.fields.calories) || 0,
-                proteinG: Number(d.fields.proteinG) || 0,
-                carbsG: Number(d.fields.carbsG) || 0,
-                fatG: Number(d.fields.fatG) || 0,
+                calories: numberFromTyped(d.fields.calories ?? '') || 0,
+                proteinG: numberFromTyped(d.fields.proteinG ?? '') || 0,
+                carbsG: numberFromTyped(d.fields.carbsG ?? '') || 0,
+                fatG: numberFromTyped(d.fields.fatG ?? '') || 0,
               }}
               portion={Number(d.quantity) || 1}
             />
@@ -1001,7 +1062,7 @@ function NativeBarcodeScanner({
   ) : (
     <AppText tone="muted">
       {failed
-        ? 'Camera scanning needs the latest development build. You can enter the barcode below.'
+        ? 'Camera scanning is not available on this phone. You can enter the barcode below.'
         : 'Opening camera…'}
     </AppText>
   );

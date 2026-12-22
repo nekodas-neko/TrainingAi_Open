@@ -67,7 +67,7 @@ test('a development or side-by-side build never takes the real ID', async () => 
 const FULL = `<?xml version="1.0"?>\n<full-backup-content>\n${exclusions.map(([d, p]: string[]) => `<exclude domain="${d}" path="${p}"/>`).join('\n')}\n</full-backup-content>`;
 const lists = exclusions.map(([d, p]: string[]) => `<exclude domain="${d}" path="${p}"/>`).join('\n');
 const EXTRACTION = `<data-extraction-rules>\n<cloud-backup>\n${lists}\n</cloud-backup>\n<device-transfer>\n${lists}\n</device-transfer>\n</data-extraction-rules>`;
-const MANIFEST = '<application android:fullBackupContent="@xml/trainingai_backup_rules" android:dataExtractionRules="@xml/trainingai_data_extraction_rules">';
+const MANIFEST = '<application android:allowBackup="false" android:fullBackupContent="@xml/trainingai_backup_rules" android:dataExtractionRules="@xml/trainingai_data_extraction_rules">';
 
 test('backups leave out the session token, the health database and the other private stores', () => {
   const listed = exclusions.map(([domain, path]: string[]) => `${domain}:${path}`);
@@ -80,6 +80,8 @@ test('backups leave out the session token, the health database and the other pri
     'sharedpref:workout-status.xml',
     // fitnessai.sqlite, its -wal and -shm: expo-sqlite keeps them in filesDir/SQLite.
     'file:SQLite',
+    // Downloaded map tiles: where routes ran.
+    'file:osm-tiles',
   ]) assert.ok(listed.includes(entry), `${entry} is backed up`);
 });
 
@@ -164,7 +166,7 @@ test('the compiled backup rules read through aapt2 xmltree give the same exclusi
   assert.deepEqual(excludedPaths(xmlFromTree(FULL_BACKUP_TREE)), ['root:app_webview', 'sharedpref:SecureStore.xml']);
   const xml = xmlFromTree(EXTRACTION_TREE);
   const problems = backupProblems({
-    manifest: 'android:fullBackupContent="@ref/0x7f150010" android:dataExtractionRules="@ref/0x7f150011"',
+    manifest: 'android:allowBackup="false" android:fullBackupContent="@ref/0x7f150010" android:dataExtractionRules="@ref/0x7f150011"',
     fullBackupXml: xmlFromTree(FULL_BACKUP_TREE),
     extractionXml: xml,
     exclusions: [
@@ -355,9 +357,29 @@ test("the old-channel list matches the old app's code and shares no id with the 
   assert.deepEqual([...OLD_APP_CHANNELS].sort(), [...old].sort());
   const native = [
     ...quoted(read('mobile/src/integrations/notifications/platform.native.ts'), /(?:setNotificationChannelAsync\(|channelId: )'([^']+)'/g),
+    ...quoted(read('mobile/src/integrations/notifications/health-alert-channel.ts'), /CHANNEL_ID = '([^']+)'/g),
     ...quoted(read('mobile/modules/activity-service/android/src/main/java/expo/modules/activityservice/ActivityNotification.kt'), /CHANNEL_ID = "([^"]+)"/g),
     ...quoted(read('mobile/modules/workout-status/android/src/main/java/expo/modules/workoutstatus/WorkoutStatusNotifier.kt'), /CHANNEL_ID = "([^"]+)"/g),
   ];
-  assert.ok(native.includes('health-alerts') && native.length >= 6);
+  assert.ok(native.includes('health-alerts-private') && native.length >= 6);
   for (const id of native) assert.ok(!OLD_APP_CHANNELS.includes(id), `${id} is a native channel and would be deleted`);
+});
+
+test('the account wipe removes the downloaded map tiles', async () => {
+  const { clearMapTiles, TILE_DIRECTORY } = await import('../src/features/activities/data/map-tiles.ts');
+  const seen: string[] = [];
+  class Directory {
+    exists = true;
+    constructor(_base: never, public name: string) {}
+    delete() { seen.push(`delete ${this.name}`); }
+  }
+  await clearMapTiles({ Paths: { document: 'doc' }, Directory: Directory as never });
+  assert.deepEqual(seen, [`delete ${TILE_DIRECTORY}`]);
+  class Missing extends Directory { exists = false; }
+  await clearMapTiles({ Paths: { document: 'doc' }, Directory: Missing as never });
+  assert.equal(seen.length, 1);
+  assert.match(readFileSync(new URL('../src/integrations/auth/platform.native.ts', import.meta.url), 'utf8'), /wipeAccountData[\s\S]*?clearMapTiles\(\)/);
+  // Deleting the account clears them too (#4624 review).
+  const actions = readFileSync(new URL('../src/features/settings/data/useNativeDataActions.ts', import.meta.url), 'utf8');
+  assert.match(actions.slice(actions.indexOf('clearAccount(connection.origin')), /^[^}]*?await clearMapTiles\(\)/);
 });

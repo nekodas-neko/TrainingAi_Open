@@ -98,3 +98,12 @@ export function movementPattern(muscle: string): MovementPattern {
 
 /** Every muscle this module classifies, for a caller that needs the vocabulary rather than a lookup. */
 export const CLASSIFIED_MUSCLES = Object.keys(PATTERN_BY_MUSCLE)
+
+/**
+ * True when `raw` is a muscle the app knows, by `normalizeMuscle`'s folding (`pecs` → `chest`,
+ * `core` → `abs`, …). The one vocabulary check: a schema that takes a muscle label from outside
+ * (the trainer's program assignment) asks this instead of keeping its own list.
+ */
+export function isKnownMuscle(raw: string): boolean {
+  return CLASSIFIED_MUSCLES.includes(normalizeMuscle(raw))
+}

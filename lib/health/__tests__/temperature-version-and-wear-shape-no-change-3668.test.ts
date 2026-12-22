@@ -277,6 +277,16 @@ describe('no readiness output moves when temperature is version-keyed and wear b
             ...fixtureRepo(fx),
             listBodyMetrics: vi.fn(async (_u: string, from: string, to: string) => s.bodyMetrics.filter(r => r.date >= from && r.date <= to)),
             listSleepSessions: vi.fn(async (_u: string, from: string, to: string) => s.nights.filter(n => n.date >= from && n.date <= to).map(sleepRow)),
+            // #4548: the payload now names a swallowed read, so a fake repository has to answer it.
+            getRecoveryContributors: vi.fn(async () => []),
+            getOvernightRecoveryHours: vi.fn(async () => []),
+            getOuraCloudMetChangedAt: vi.fn(async () => []),
+            listDoseEvents: vi.fn(async () => []),
+            getPerMinuteMovementSeries: vi.fn(async () => []),
+            listActivityLogs: vi.fn(async () => []),
+            getUserGoals: vi.fn(async () => null),
+            getObservedHrProfile: vi.fn(async () => ({ min: null, max: null, avg: null, sampleCount: 0, isReliable: false, outOfBandRejected: 0, highestPlausible: null })),
+            listFitnessTests: vi.fn(async () => []),
             getOuraDailySummary: vi.fn(async (_u: string, from: string, to: string) => s.summaries.filter(r => r.date >= from && r.date <= to)),
             getOuraDaily: vi.fn(async (_u: string, from: string, to: string) => s.ouraDaily.filter(r => r.date >= from && r.date <= to)),
             getOuraCloudSwitchDay: vi.fn(async () => s.switchDay),
@@ -285,7 +295,8 @@ describe('no readiness output moves when temperature is version-keyed and wear b
           // `sleepScoreDate` is a field #3667 adds in the same PR (the date of the night the existing
           // `sleepScore` scored), not a score; it is left out of the digest so the recording from
           // `main` still stands for every value that was there.
-          const { sleepScoreDate: _added, ...payloadOnMain } = p
+          // #4252 adds `nightDate` the same way (the night the readiness inputs came from).
+          const { sleepScoreDate: _added, nightDate: _added2, ...payloadOnMain } = p
           out[`v${v} switch=${sw}`] = {
             all: digest(payloadOnMain),
             readinessDisplayScore: p.readinessDisplayScore,

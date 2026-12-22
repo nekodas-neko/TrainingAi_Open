@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -14,6 +15,7 @@ import {
   isPointAlignedAxis,
   smoothPath,
   DENSE_AXIS_POINTS,
+  isDenseAxis,
   pointCentreX,
   dotMask,
   lineSegments,
@@ -256,4 +258,24 @@ test('the 14-day trend y axis is the current app\'s: 8 px, four ticks, thousands
   for (const [lo, hi] of [[0, 7], [3, 3.4], [100, 4500], [-20, 35], [12000, 15500]]) {
     assert.ok(niceScale(lo, hi, WEB_TREND_Y_AXIS.maxTicks).ticks.length <= 4, `${lo}..${hi}`);
   }
+});
+
+test('a fortnight chart with dated labels keeps the dense type size and ticks (#4416)', () => {
+  const dated = ['6 Oct', '', '', '', '', '', '', '13 Oct', '', '', '', '', '', ''];
+  // Three labels on 14 points is not dense by label count alone: the caller says the chart is.
+  assert.equal(isDenseAxis(dated), false);
+  assert.equal(isDenseAxis(dated, true), true);
+  // Ten or more labels are dense with no flag, as before.
+  assert.equal(isDenseAxis(Array.from({ length: 14 }, () => 'Mon')), true);
+  assert.equal(isDenseAxis(undefined), false);
+});
+
+test('every chart that takes dateAxis says it is dense', () => {
+  const read = (file: string) =>
+    readFileSync(new URL(`../src/features/health/components/${file}`, import.meta.url), 'utf8');
+  const cards = read('BodyActivityCards.tsx');
+  const heart = read('HeartDetails.tsx');
+  assert.equal((cards.match(/axisLabels: ?dateAxis\(|axisLabels=\{dateAxis\(/g) ?? []).length, 2);
+  assert.equal((cards.match(/denseAxis/g) ?? []).length, 2);
+  assert.match(heart, /axisLabels: dateAxis[\s\S]{0,80}denseAxis: true|denseAxis: true[\s\S]{0,80}axisLabels: dateAxis/);
 });

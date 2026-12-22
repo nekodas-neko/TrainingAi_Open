@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import { AccountSession } from './session';
 import type { AccountState } from './session';
@@ -7,6 +7,7 @@ import {
   nativeAuthAvailable,
   nativeAppleAuthAvailable,
 } from '../../integrations/auth/platform';
+import { reportError } from '../../core/reporting/index';
 
 export function useAccount() {
   const [setup] = useState(() => {
@@ -22,9 +23,10 @@ export function useAccount() {
       return { controller: null, reason: 'Account sign-in is available in the native app.' };
     }
     if (!nativeAuthAvailable()) {
+      reportError(new Error('Native sign-in module is missing from this install'));
       return {
         controller: null,
-        reason: 'Install a native development build to enable sign-in.',
+        reason: 'Sign-in is not available on this install. Update TrainingAi to the latest version.',
       };
     }
     try {
@@ -96,17 +98,23 @@ export function useAccount() {
     );
     return () => clearTimeout(timeout);
   }, [controller, state.expiresAt]);
-  return {
-    state,
-    dataReader: controller?.dataReader ?? null,
-    reason: setup.reason,
-    appleAvailable: nativeAppleAuthAvailable(),
-    diagnostics: () =>
-      controller ? { ...controller.diagnostics, displayedStatus: state.status } : null,
-    signInWithApple: () => controller?.signInWithApple(),
-    signIn: () => controller?.signIn(),
-    cancel: () => controller?.cancel(),
-    retry: () => controller?.refresh(),
-    signOut: () => controller?.signOut(),
-  };
+  const dataReader = controller?.dataReader ?? null;
+  // One object per change, so account readers re-render only when the account does (#4708).
+  return useMemo(
+    () => ({
+      state,
+      dataReader,
+      reason: setup.reason,
+      appleAvailable: nativeAppleAuthAvailable(),
+      diagnostics: () =>
+        controller ? { ...controller.diagnostics, displayedStatus: state.status } : null,
+      signInWithApple: () => controller?.signInWithApple(),
+      signIn: () => controller?.signIn(),
+      cancel: () => controller?.cancel(),
+      retry: () => controller?.refresh(),
+      signOut: () => controller?.signOut(),
+      answerAccountSwitch: (proceed: boolean) => controller?.answerAccountSwitch(proceed),
+    }),
+    [state, dataReader, controller, setup.reason],
+  );
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { MAX_RR_PER_SAMPLE } from '@trainingai/shared/devices/hr-sample-limits'
 
 /**
  * TN-51 — the server half. Ambient thinning now carries every dropped sample's RR intervals onto
@@ -68,11 +69,10 @@ describe('TN-51 — the two caps are in different languages and must not drift',
     // Nothing else compares these two numbers, and they sit in different toolchains.
     const kt = readFileSync(join(__dirname,
       '../../../android/app/src/main/java/com/trainingai/app/polar/PolarAmbientThinner.kt'), 'utf8')
-    const ts = readFileSync(join(__dirname, '../hr-ingest/route.ts'), 'utf8')
     const ktCap = Number(/const val MAX_RR_PER_SAMPLE = (\d+)/.exec(kt)?.[1])
-    const tsCap = Number(/const MAX_RR_PER_SAMPLE = (\d+)/.exec(ts)?.[1])
+    // The route and the phone's outbox import this one constant; only Kotlin has its own copy.
+    const tsCap = MAX_RR_PER_SAMPLE
     expect(ktCap, 'PolarAmbientThinner.MAX_RR_PER_SAMPLE not found — renamed?').toBeGreaterThan(0)
-    expect(tsCap, 'hr-ingest MAX_RR_PER_SAMPLE not found — renamed?').toBeGreaterThan(0)
     expect(tsCap).toBe(ktCap)
   })
 })

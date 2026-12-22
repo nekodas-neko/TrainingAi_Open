@@ -1,11 +1,13 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { memo } from 'react';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import type { BodyBatteryLabel } from "@trainingai/shared/health/body-battery-band";
 import { useTheme } from "../../../shared/theme/ThemeProvider";
 import { AppText, ProgressBar, Stack } from "../../../shared/ui";
 import { energySpec } from "../../health/data/models";
 import { useWorkoutResource } from "../../workouts/data/WorkoutDataProvider";
 import { batteryColor, dayTotalFigures } from "../data/display";
-import { useNutrition } from "../data/NutritionProvider";
+import { BatteryDrained } from "./BatteryDrained";
+import { useNutritionView } from "../data/NutritionProvider";
 import { useRecordedIntake } from "../data/useRecordedIntake";
 
 /**
@@ -15,20 +17,20 @@ import { useRecordedIntake } from "../data/useRecordedIntake";
  * counted as estimated, #2949), so the sheet agrees with the energy ring. The budget is the energy
  * balance's own (never the typed goal), and with none the card says kcal only.
  */
-export function DayTotals({
+function DayTotalsImpl({
   date,
   battery,
 }: {
   date: string;
   battery: { current: number; label: string; drained: number } | null;
 }) {
-  const n = useNutrition(date);
+  const view = useNutritionView(date);
   const { theme } = useTheme();
   const energy = useWorkoutResource(energySpec(date));
-  const totals = n.view.totals;
+  const totals = view.totals;
   const data = energy.data?.date === date ? energy.data : null;
   const resolved = useRecordedIntake(date, data?.balance);
-  const targets = data?.macroTargets?.scaled ?? n.view.targets;
+  const targets = data?.macroTargets?.scaled ?? view.targets;
   if (!totals) {
     return <AppText tone="muted">Food records are unavailable.</AppText>;
   }
@@ -53,7 +55,7 @@ export function DayTotals({
             {formatCount(calories)}
             <AppText variant="caption" tone="muted">
               {budget != null
-                ? ` / ${formatCount(budget)} kcal`
+                ? ` / ${formatKcal(budget)}`
                 : " kcal"}
             </AppText>
           </AppText>
@@ -110,12 +112,12 @@ export function DayTotals({
             {battery.current}
           </AppText>
           {battery.drained > 0 && (
-            <AppText variant="micro" tone="danger">
-              down {Math.round(battery.drained)}
-            </AppText>
+            <BatteryDrained drained={battery.drained} />
           )}
         </Stack>
       )}
     </Stack>
   );
 }
+
+export const DayTotals = memo(DayTotalsImpl);

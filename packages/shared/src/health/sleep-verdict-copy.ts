@@ -1,4 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize'
+import { plural } from '@trainingai/shared/format/plural'
 import type { SleepComponent, SleepVerdict } from '@trainingai/shared/health/sleep-verdict'
 import { formatMinutesOfDay } from '@trainingai/shared/date-utils'
 
@@ -106,7 +107,7 @@ export function componentDelta(v: StoredSleepVerdict, component: SleepComponent)
   if (c.efficiency == null || b.efficiencyLow == null || b.efficiencyHigh == null) return null
   const over = c.efficiency > b.efficiencyHigh
   const delta = Math.round(over ? c.efficiency - b.efficiencyHigh : b.efficiencyLow - c.efficiency)
-  return `${delta} points ${over ? 'above' : 'below'} your usual`
+  return `${plural(delta, 'point', 'points')} ${over ? 'above' : 'below'} your usual`
 }
 
 export interface VerdictCopy {

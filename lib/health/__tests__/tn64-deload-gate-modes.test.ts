@@ -55,6 +55,12 @@ describe('the early-deload gate covers the modes the app periodizes (TN-64b)', (
   })
 })
 
+describe('the early-deload gate reads the night its score was built on (#4252)', () => {
+  it('passes the stale-night flag, so a score built on an old night cannot open it', () => {
+    expect(payload).toContain('earlyDeloadFires(score, acwr, nightIsStale)')
+  })
+})
+
 describe('the app still never deloads him on its own (TN-64c)', () => {
   it('the read path recommends and does not apply', () => {
     // The whole reversibility of (b) rests on this: widening the gate widens who is ASKED, not

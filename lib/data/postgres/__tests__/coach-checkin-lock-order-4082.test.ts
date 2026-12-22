@@ -12,7 +12,7 @@
  * Coach apply is queued behind it. Runs only against a real Postgres (DATABASE_URL). Made-up names only.
  */
 import { randomUUID, randomInt } from 'node:crypto'
-import { ddlUnderLock, holdDdlLockSharedPerTest } from './test-ddl-lock'
+import { ddlUnderLock, stampGate, dropStaleGates, holdDdlLockSharedPerTest } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -110,8 +110,11 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
     }
     // The gate: while the test holds this advisory lock exclusively, an insert of a history row for the
     // test user waits (shared, so waiters do not block each other). Dropped in afterAll.
+    // Leftovers of a run that was killed before its afterAll (an hour or older; a run beside this one is newer).
+    await dropStaleGates(pool, 'test_4082_gate_')
     await pool.query(`CREATE OR REPLACE FUNCTION ${GATE_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$
       BEGIN IF NEW.user_id = '${U}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 1); END IF; RETURN NEW; END $f$`)
+    await stampGate(pool, GATE_FN)
     await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`)
     await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
@@ -232,6 +235,12 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
       const other = await pool.connect()
       try {
         await other.query('BEGIN')
+        // Which side of a lock cycle Postgres cancels is whichever backend's deadlock timer fires first with the
+        // cycle in view. Both sides share the default 1 s, and this side asks only a few ms after the writer under
+        // test is queued, so on a loaded machine its timer could win: it would be the victim (an unhandled
+        // "deadlock detected" here) and the writer under test would never be cancelled. Give this side a timer
+        // far longer than the writer's, so the writer under test is always the one that is cancelled.
+        await other.query(`SET LOCAL deadlock_timeout = '20s'`)
         await other.query(`UPDATE session_periodization SET updated_at = now() WHERE user_id = $1 AND program_session_id = $2`, [U, ids.session])
         const pid = (await other.query(`SELECT pg_backend_pid() AS pid`)).rows[0].pid as number
         const running = start()

@@ -1,4 +1,5 @@
 import type { RoutePoint } from './route-encoding'
+import { MAX_PACE_SEC_PER_KM } from '../validation/plausibility'
 
 const EARTH_RADIUS_KM = 6371
 
@@ -34,24 +35,48 @@ export interface Split {
   paceSec: number
 }
 
-/** Per-completed-km pace, computed from cumulative distance crossing each km boundary. */
-export function computeSplits(points: RoutePoint[]): Split[] {
+/** A stretch of wall-clock time an activity was paused (epoch ms). */
+export interface PausedRange {
+  startMs: number
+  endMs: number
+}
+
+/** Milliseconds of `ranges` that fall at or before `t`. */
+function pausedMsBefore(t: number, ranges: PausedRange[]): number {
+  let paused = 0
+  for (const range of ranges) {
+    if (t > range.startMs) paused += Math.min(t, range.endMs) - range.startMs
+  }
+  return paused
+}
+
+/** Each point's time with every pause before it taken out, in ms. Fixes are dropped while paused,
+ *  so the first fix after Resume carries the whole pause in its raw timestamp (#4253). */
+function activeTimesMs(points: RoutePoint[], ranges: PausedRange[]): number[] {
+  return points.map(point => point.t - pausedMsBefore(point.t, ranges))
+}
+
+/** Per-completed-km pace, computed from cumulative distance crossing each km boundary. The crossing
+ *  time is interpolated along the leg that crosses it, so a leg longer than a km (a GPS gap) yields
+ *  one split per km at the leg's own pace, and any pause in `pausedRanges` is not part of a split. */
+export function computeSplits(points: RoutePoint[], pausedRanges: PausedRange[] = []): Split[] {
   if (points.length < 2) return []
 
+  const active = activeTimesMs(points, pausedRanges)
   const splits: Split[] = []
   let cumDist = 0
-  let splitStartTime = points[0].t
-  let splitStartDist = 0
+  let splitStartActive = active[0]
   let nextSplitKm = 1
 
   for (let i = 1; i < points.length; i++) {
-    cumDist += haversineDistanceKm(points[i - 1], points[i])
-    if (cumDist >= nextSplitKm) {
-      const splitDistKm = cumDist - splitStartDist
-      const splitTimeSec = (points[i].t - splitStartTime) / 1000
-      splits.push({ km: nextSplitKm, paceSec: Math.round(splitTimeSec / splitDistKm) })
-      splitStartTime = points[i].t
-      splitStartDist = cumDist
+    const legKm = haversineDistanceKm(points[i - 1], points[i])
+    const prevDist = cumDist
+    cumDist += legKm
+    while (cumDist >= nextSplitKm) {
+      const frac = (nextSplitKm - prevDist) / legKm
+      const crossActive = active[i - 1] + frac * (active[i] - active[i - 1])
+      splits.push({ km: nextSplitKm, paceSec: Math.round((crossActive - splitStartActive) / 1000) })
+      splitStartActive = crossActive
       nextSplitKm += 1
     }
   }
@@ -98,22 +123,39 @@ export interface PacePoint {
   paceSec: number
 }
 
-/** Pace bucketed every `bucketSec` seconds (default 30s) for a pace-over-time chart. */
-export function computePaceSeries(points: RoutePoint[], bucketSec = 30): PacePoint[] {
+/** The pace a pause is saved at in a pace series: the slowest the save schema allows, so a scrub
+ *  integrating the series counts a pause as next to no distance (#3093 review). */
+export const PAUSE_BUCKET_PACE_SEC = MAX_PACE_SEC_PER_KM
+
+/** Pace bucketed every `bucketSec` seconds (default 30s) for a pace-over-time chart. Buckets are
+ *  30 seconds of moving time and `tSec` stays wall-clock elapsed, which the route map's scrub reads.
+ *  A pause inside a bucket is taken out of that bucket's pace and written as its own entry at the
+ *  pause's weight, at `PAUSE_BUCKET_PACE_SEC`, so the series still adds up to elapsed time. */
+export function computePaceSeries(points: RoutePoint[], bucketSec = 30, pausedRanges: PausedRange[] = []): PacePoint[] {
   if (points.length < 2) return []
 
   const cum = cumulativeDistancesKm(points)
+  const active = activeTimesMs(points, pausedRanges)
   const startTime = points[0].t
   const series: PacePoint[] = []
   let bucketStartIdx = 0
   let nextBucketSec = bucketSec
 
   for (let i = 1; i < points.length; i++) {
-    const elapsedSec = (points[i].t - startTime) / 1000
-    if (elapsedSec >= nextBucketSec) {
+    const activeElapsedSec = (active[i] - active[0]) / 1000
+    if (activeElapsedSec >= nextBucketSec) {
       const distKm = cum[i] - cum[bucketStartIdx]
-      const timeSec = (points[i].t - points[bucketStartIdx].t) / 1000
-      series.push({ tSec: Math.round(elapsedSec), paceSec: distKm > 0 ? Math.round(timeSec / distKm) : 0 })
+      const activeSec = (active[i] - active[bucketStartIdx]) / 1000
+      const wallSec = (points[i].t - points[bucketStartIdx].t) / 1000
+      const pauseSec = Math.max(0, wallSec - activeSec)
+      const elapsedSec = (points[i].t - startTime) / 1000
+      const paceSec = distKm > 0 ? Math.round(activeSec / distKm) : 0
+      if (pauseSec >= 1) {
+        series.push({ tSec: Math.round(elapsedSec - pauseSec), paceSec })
+        series.push({ tSec: Math.round(elapsedSec), paceSec: PAUSE_BUCKET_PACE_SEC })
+      } else {
+        series.push({ tSec: Math.round(elapsedSec), paceSec })
+      }
       bucketStartIdx = i
       nextBucketSec += bucketSec
     }
@@ -122,17 +164,27 @@ export function computePaceSeries(points: RoutePoint[], bucketSec = 30): PacePoi
   return series
 }
 
-/** Total elevation gain and loss in meters, ignoring points without elevation data. */
+/** A rise or fall counts only once altitude has moved this far from the last counted level. GPS
+ *  altitude wanders a metre or two either way, and summing every step turned that into climbing. */
+export const ELEVATION_HYSTERESIS_M = 3
+
+/** Total elevation gain and loss in meters, ignoring points without elevation data. Altitude must
+ *  move `ELEVATION_HYSTERESIS_M` from the last counted level before it counts. */
 export function computeElevationChange(points: RoutePoint[]): { gainM: number; lossM: number } {
   let gain = 0
   let loss = 0
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1].ele
-    const curr = points[i].ele
-    if (prev == null || curr == null) continue
-    const diff = curr - prev
+  let level: number | null = null
+  for (const { ele } of points) {
+    if (ele == null) continue
+    if (level === null) {
+      level = ele
+      continue
+    }
+    const diff = ele - level
+    if (Math.abs(diff) < ELEVATION_HYSTERESIS_M) continue
     if (diff > 0) gain += diff
     else loss += -diff
+    level = ele
   }
   return { gainM: Math.round(gain), lossM: Math.round(loss) }
 }

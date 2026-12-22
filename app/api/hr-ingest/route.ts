@@ -3,30 +3,22 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimit, rateLimitRetryAfterSeconds } from '@/lib/rate-limit'
 import {
   MIN_PLAUSIBLE_BPM, MAX_PLAUSIBLE_BPM,
   MIN_PLAUSIBLE_RR_MS, MAX_PLAUSIBLE_RR_MS,
   rrContradictsBpm,
 } from '@trainingai/shared/validation/plausibility'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { MAX_RR_PER_SAMPLE, HR_RETENTION_DAYS, RR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { toAestDay, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 
 // 2,000 samples of `{at, bpm, rr[<=16]}` is ~240 KB of JSON at the schema's own limit. 512 KB
 // matches the `oura-ble/samples` sibling.
 const MAX_BODY_BYTES = 512 * 1024
 
-// TN-51 raised this from 16. Ambient wear now carries every dropped sample's RR intervals forward
-// onto the kept one (`PolarAmbientThinner`), so a single 30-second sample legitimately holds ~30
-// beats at rest and ~100 at 200 bpm, where before it held one or two. 16 would reject the very
-// payload that fixes the bug.
-//
-// **It is not the DoS bound and never was.** `readJsonLimited(req, MAX_BODY_BYTES)` rejects at
-// 512 KB before parsing, so the total work is bounded by the body regardless of how it is divided
-// between `samples` and `rr`. This cap bounds one sample's share of that, and the native client
-// splits rather than truncates when a window exceeds it — truncating would be the same data loss
-// TN-51 is about. Keep the two numbers in step: `PolarAmbientThinner.MAX_RR_PER_SAMPLE`.
-const MAX_RR_PER_SAMPLE = 100
+// The per-sample RR cap is shared with the phone's outbox: see `MAX_RR_PER_SAMPLE`. It is not the DoS
+// bound: `readJsonLimited(req, MAX_BODY_BYTES)` rejects at 512 KB before parsing.
 
 // Structural validation only — value ranges are filtered per-sample below, never rejected as a
 // batch. The H10 routinely emits bpm=0 during signal acquisition at strap-on and RR artifacts
@@ -54,17 +46,23 @@ const RR_MIN = MIN_PLAUSIBLE_RR_MS, RR_MAX = MAX_PLAUSIBLE_RR_MS
 // 5 s is out of band as a heartbeat but is still real elapsed time and must move the cursor.
 const RR_WALK_MAX_MS = 60_000
 // SEC-I1: reject timestamps a bad phone clock (or a crafted call) would plant far
-// outside the window the strap could actually cover — mirrors accel-chunks. Dropped
-// per-sample, so one bad row doesn't lose the flush.
+// outside the window the strap could actually cover. Dropped per-sample, so one bad
+// row doesn't lose the flush, and counted in the answer so the phone keeps them (#5008).
 const FUTURE_TOLERANCE_MS = 60_000
-const PAST_TOLERANCE_MS = 7 * 24 * 60 * 60_000
+// A strap backlog can be days or weeks old (a phone with no signal), so anything the server still
+// keeps is accepted. One day short of each clean-up, so it does not delete what was just taken.
+const DAY_MS = 24 * 60 * 60_000
+const HR_PAST_TOLERANCE_MS = (HR_RETENTION_DAYS - 1) * DAY_MS
+const RR_PAST_TOLERANCE_MS = (RR_RETENTION_DAYS - 1) * DAY_MS
 
 export async function POST(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const userId = session.user.id
   if (!rateLimit(`hr-ingest:${userId}`, 120, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    return NextResponse.json({ error: 'Too many requests' }, {
+      status: 429, headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(`hr-ingest:${userId}`, 60_000)) },
+    })
   }
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -77,17 +75,21 @@ export async function POST(req: Request) {
 
   const repo = await getRepositoryAsync()
   const now = Date.now()
-  const inWindow = (at: number) => at >= now - PAST_TOLERANCE_MS && at <= now + FUTURE_TOLERANCE_MS
-  const samples = parsed.data.samples.filter(s => inWindow(s.at))
-  // Exact-timestamp collisions with ring rollup rows keep the first writer
-  // (onConflictDoNothing); the read-side bucket precedence is the real merge rule.
+  const oldest = now - HR_PAST_TOLERANCE_MS
+  const newest = now + FUTURE_TOLERANCE_MS
+  const rrOldest = now - RR_PAST_TOLERANCE_MS
+  const samples = parsed.data.samples.filter(s => s.at >= oldest && s.at <= newest)
+  const refusedOld = parsed.data.samples.filter(s => s.at < oldest).length
+  const refusedFuture = parsed.data.samples.filter(s => s.at > newest).length
+  // On an exact-timestamp collision the strap's reading replaces what is stored, and the same reading
+  // sent again changes nothing. The read-side bucket precedence is the real merge rule.
   const hrSamples = samples
     .filter(s => s.bpm >= BPM_MIN && s.bpm <= BPM_MAX)
     .map(s => ({ timestamp: new Date(s.at), bpm: s.bpm, source: 'chest_strap' as const }))
   if (hrSamples.length > 0) {
     await repo.upsertOuraHeartrate(userId, hrSamples)
     // #2439. A day's time-in-zone is cached the first time it is read and trusted afterwards, and
-    // this route accepts samples up to seven days old: a strap backlog (phone offline overnight,
+    // this route accepts samples up to months old: a strap backlog (phone offline overnight,
     // then a flush) for a day that was already read would leave its split stale for good. The
     // rollup and the Health Connect writer drop the cached days their data touches; a ring user
     // never noticed because the rollup wipes the last 14 on every pass. After the write, never
@@ -109,11 +111,11 @@ export async function POST(req: Request) {
     let end = s.at
     for (let i = s.rr.length - 1; i >= 0; i--) {
       const rrMs = s.rr[i]
-      if (rrMs >= RR_MIN && rrMs <= RR_MAX) rrRows.push({ at: new Date(end), rrMs })
+      if (rrMs >= RR_MIN && rrMs <= RR_MAX && end >= rrOldest) rrRows.push({ at: new Date(end), rrMs })
       if (rrMs > 0 && rrMs <= RR_WALK_MAX_MS) end -= rrMs
     }
   }
   if (rrRows.length > 0) await repo.insertRrIntervals(userId, rrRows)
 
-  return NextResponse.json({ ok: true, stored: hrSamples.length, rrStored: rrRows.length })
+  return NextResponse.json({ ok: true, stored: hrSamples.length, rrStored: rrRows.length, refusedOld, refusedFuture })
 }

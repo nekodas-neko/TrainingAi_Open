@@ -4,6 +4,9 @@ import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { readJsonLimited } from "@trainingai/shared/http/request-guards";
 import { isCalendarDate } from '@trainingai/shared/date-utils'
+import { rateLimit } from '@/lib/rate-limit';
+import { tooManyRequests } from '@/lib/api/route-errors';
+import { withNoStore } from '@/lib/api/no-store'
 
 // BF-33: where a clinically measured RMR lands. The owner has a DEXA + RMR test booked and the app
 // had nowhere to put the result — every resting rate it uses today is predicted.
@@ -23,7 +26,7 @@ const PostSchema = z.object({
   notes: z.string().max(2000).nullish(),
 }).strict();
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -38,6 +41,7 @@ export async function POST(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:measured-rmr`, 20, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -58,3 +62,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

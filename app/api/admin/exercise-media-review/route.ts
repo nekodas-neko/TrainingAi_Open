@@ -8,6 +8,7 @@ import { exerciseMedia } from '@/lib/data/postgres/schema'
 import { and, eq, ne } from 'drizzle-orm'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * BF-147 — record whether a generated GIF actually shows the exercise.
@@ -31,7 +32,7 @@ const BodySchema = z.object({
 }).strict()
 
 /** The flagged set: what the owner asked to be able to decide about. */
-export async function GET() {
+async function getReview() {
   const session = await auth()
   try {
     await requireAdmin(session?.user?.id ?? '', session?.user?.isAdmin)
@@ -58,6 +59,8 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+// The 403/503 from `adminErrorResponse` carry no header of their own.
+export const GET = withNoStore(getReview)
 
 export async function PATCH(req: Request) {
   const session = await auth()

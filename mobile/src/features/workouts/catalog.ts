@@ -90,6 +90,11 @@ export type WorkoutCatalog = {
   origin: string;
   userId: string;
   savedAt: number;
+  /**
+   * Built from an answer the server marked as missing a read (#4547), typed starting weights among
+   * them. Never trusted as fresh, and never held over a good copy.
+   */
+  partial?: true;
   program: WorkoutProgram | null;
   recommendation: {
     sessionId: string | null;
@@ -433,9 +438,13 @@ export function buildCatalog(
           ? object(phaseStatus.phase).phaseType === 'deload'
             ? 'Deload Week'
             : 'Recovery Week'
-          : phaseStatus.openEnded && typeof phaseStatus.phaseSessionNumber === 'number'
-            ? `${phase} · Session ${phaseStatus.phaseSessionNumber}`
-            : typeof phaseStatus.cycleInPhase === 'number' &&
+          : phaseStatus.openEnded &&
+              typeof phaseStatus.weekNumber === 'number' &&
+              typeof phaseStatus.windowWeeks === 'number'
+            ? `${phase} · week ${phaseStatus.weekNumber} of ${phaseStatus.windowWeeks}`
+            : phaseStatus.openEnded && typeof phaseStatus.phaseSessionNumber === 'number'
+              ? `${phase} · Session ${phaseStatus.phaseSessionNumber}`
+              : typeof phaseStatus.cycleInPhase === 'number' &&
                 typeof phaseStatus.totalPhaseCycles === 'number'
               ? `${phase} · Cycle ${phaseStatus.cycleInPhase}/${phaseStatus.totalPhaseCycles}`
               : phase;
@@ -462,7 +471,10 @@ export function buildCatalog(
         isBaseline: data.phaseStatus != null && object(data.phaseStatus).isBaseline === true,
         icon: optionalText(session.icon),
         phaseDetail,
-        lastTrained: dates.at(-1) ?? null,
+        // #4597: the server's date for this session itself. An exercise's `lastDate` is that lift's last
+        // log in any session, so a lift Legs shares with Lower gave Legs Lower's date. A server that
+        // does not send the field yet (an older release) still gets the lift-based answer.
+        lastTrained: 'lastTrainedDate' in data ? optionalDate(data.lastTrainedDate) : (dates.at(-1) ?? null),
         trainedDate: array(data.exercises).some(
           (value) => object(value).loggedTodayInSession === true,
         )

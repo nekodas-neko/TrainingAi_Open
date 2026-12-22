@@ -5,6 +5,7 @@ import { resolveSelfReportedSick, loadFigureSignals } from '@trainingai/shared/a
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
 import { sessionSoreness } from '@trainingai/shared/ai-periodization/session-soreness'
 import { moodMuscleMatches } from '@trainingai/shared/muscles'
+import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import { rehold } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
 import { resolveWorkingBasis } from '@trainingai/shared/1rm'
 import type { ProgramDeloadCheck } from '@trainingai/shared/ai-periodization/phase-guards'
@@ -99,7 +100,7 @@ export async function reevaluateStoredPlanForToday(i: ReevaluateForTodayInputs):
   const activeInjuredMusclesInSession = [...new Set(
     injuries
       .filter(i => !i.resolvedDate)
-      .map(i => i.muscleName)
+      .map(i => normalizeInjuryArea(i.muscleName))
       .filter(muscle => sessionMuscleGroups.some(mg => moodMuscleMatches(mg, muscle)))
   )]
   const moodLogToUse = todayMoodLog ?? yesterdayMoodLog

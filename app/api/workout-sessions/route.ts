@@ -4,6 +4,8 @@ import { deleteWorkoutSessionAndReconcile, WorkoutSessionDeleteSchema } from "@/
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
+import { rateLimit } from '@/lib/rate-limit';
+import { tooManyRequests } from '@/lib/api/route-errors';
 
 // One workout-session id.
 const MAX_BODY_BYTES = 4 * 1024;
@@ -13,6 +15,7 @@ export async function DELETE(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:workout-sessions-delete`, 30, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {

@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { DEFAULT_TZ, normalizeDateParamIso, todayInTz } from '@trainingai/shared/date-utils'
 import { historyDayRejection } from '@trainingai/shared/health/health-connect-sync-limits'
+import { withNoStore } from '@/lib/api/no-store'
 
 // issue 2169. Where the signed-in user's explicit Health Connect "Import more history" run has got
 // to: the oldest local calendar day imported, one value per account. The device walks back 30 days a
@@ -22,7 +23,7 @@ const BodySchema = z.object({
   oldestDate: z.string().regex(/^\d{4}[-/]\d{2}[-/]\d{2}$/),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const userId = session.user.id
@@ -66,3 +67,5 @@ export async function POST(req: NextRequest) {
   const oldestDate = await repo.advanceHealthConnectHistoryOldest(userId, normalizeDateParamIso(parsed.data.oldestDate)!)
   return NextResponse.json({ oldestDate }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

@@ -69,7 +69,7 @@ export async function drainPendingWater(
   const finished = unreadableIds(raw, taps);
   let recorded = 0;
   for (const tap of taps) {
-    if (tap.user !== user || validWaterMlDeltaOrNull(tap.ml) === null) {
+    if (tap.user !== user || validWaterMlDeltaOrNull(tap.ml) === null || tap.ml <= 0) {
       finished.push(tap.id);
       continue;
     }

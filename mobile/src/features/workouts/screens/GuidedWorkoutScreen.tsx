@@ -1,4 +1,5 @@
-import { skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
+import { CONFIRMATION_COPY, type ConfirmationKind } from '../logging/confirmation-copy';
+import { lastSetsLine, oneRmLine, setsRemain, skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -23,7 +24,12 @@ import {
   Stack,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import {
+  selectBusy,
+  selectController,
+  selectSaveStatus,
+} from '../logging/journal-selectors';
 import { workoutFlow } from '../logging/flow';
 import { workoutBack } from '../logging/back';
 import { recordedSets, type WorkoutRecord } from '../logging/workout';
@@ -55,7 +61,6 @@ import { ExerciseHistory } from '../components/ExerciseHistory';
 import { InjuryControls } from '../components/InjuryControls';
 import { oneRmTextIn } from '../logging/preferences';
 
-type ConfirmationKind = 'finish' | 'discard' | 'leave' | 'skip';
 type WorkoutPanel =
   | ConfirmationKind
   | 'options'
@@ -66,6 +71,19 @@ type WorkoutPanel =
   | 'details'
   | 'history';
 
+// The one place the screen shows the save status: it waits for a save before it minimizes.
+function MinimizeButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+  const saveStatus = useJournalSelector(selectSaveStatus);
+  return (
+    <AppButton
+      title="Minimize workout"
+      variant="surface"
+      disabled={saveStatus !== 'saved' || busy}
+      onPress={onPress}
+    />
+  );
+}
+
 export function GuidedWorkoutScreen({
   workout,
   closeWorkout,
@@ -73,8 +91,10 @@ export function GuidedWorkoutScreen({
   workout: WorkoutRecord;
   closeWorkout: () => void;
 }) {
-  const journal = useWorkoutJournal();
-  const controller = journal.controller!;
+  // Only the open workout (a prop) and `busy` are read here; the save status has its own leaf, so
+  // a status publish no longer re-renders the whole screen (#4952).
+  const controller = useJournalSelector(selectController)!;
+  const busy = useJournalSelector(selectBusy);
   const { theme, brand, customHue } = useTheme();
   const pip = useWorkoutPip(workout, controller, pipAccent(brand, customHue));
   const setSource = usePipSourceRect();
@@ -215,7 +235,7 @@ export function GuidedWorkoutScreen({
       title="Resume"
       icon="play"
       variant="warning"
-      busy={journal.busy}
+      busy={busy}
       onPress={() => {
         void controller.resume(workout.id);
       }}
@@ -229,7 +249,7 @@ export function GuidedWorkoutScreen({
               ? 'Complete Workout'
               : 'Next Exercise'
         }
-        busy={journal.busy}
+        busy={busy}
         onPress={() => {
           void next();
         }}
@@ -237,11 +257,11 @@ export function GuidedWorkoutScreen({
     ) : (
       <Stack direction="row" gap="md">
         <AppButton
-          title="Skip"
+          title="Skip exercise"
           icon="skip"
           variant="surface"
           accessibilityLabel={`Skip ${exercise.name}`}
-          disabled={journal.busy}
+          disabled={busy}
           onPress={() => setPanel('skip')}
         />
         <View style={{ flex: 1 }}>
@@ -290,7 +310,7 @@ export function GuidedWorkoutScreen({
           flow.stage === 'summary' && !last ? 'Continue to next exercise' : 'Back to session'
         }
         actions={
-          <Stack direction="row" gap="xs">
+          <Stack direction="row" gap="sm">
             <IconButton
               icon="more"
               label="Workout options"
@@ -304,7 +324,7 @@ export function GuidedWorkoutScreen({
             <AppButton
               title="Begin Exercises"
               icon="workout"
-              busy={journal.busy}
+              busy={busy}
               onPress={() => {
                 void controller.beginExercises(workout.id);
               }}
@@ -325,7 +345,7 @@ export function GuidedWorkoutScreen({
             exercise={exercise}
             next={nextExercise}
             onEdit={openEdit}
-            busy={journal.busy}
+            busy={busy}
             onEffort={(exerciseId, value) => {
               void controller.answerEffort(workout.id, exerciseId, value);
             }}
@@ -350,19 +370,20 @@ export function GuidedWorkoutScreen({
             <Stack direction="row" align="center" gap="sm">
               <View style={{ flex: 1, minWidth: 0 }}>
                 <AppText variant="pageTitle">{exercise.name}</AppText>
-                {exercise.lastDate && (
-                  <AppText variant="micro" tone="muted">
-                    Last: {exercise.lastReps.join(', ')} reps · {formatDateDisplay(exercise.lastDate, 'short')}
+                {exercise.lastDate && exercise.lastReps.length > 0 && (
+                  <AppText variant="caption" tone="muted">
+                    {lastSetsLine(exercise, formatDateDisplay(exercise.lastDate, 'short'))}
                   </AppText>
                 )}
                 <AppText variant="caption" tone="brand">
-                  {oneRmLabel(exercise.exerciseType)}:{' '}
-                  {oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit) ?? 'Unavailable'}
-                  {exercise.exerciseType === 'weighted' &&
-                  set &&
-                  barShareOfOneRm(Number(set.weight), exercise.estimated1rm) !== null
-                    ? ` - Load ${barShareOfOneRm(Number(set.weight), exercise.estimated1rm)}%`
-                    : ''}
+                  {oneRmLine(
+                    `${oneRmLabel(exercise.exerciseType)}: ${
+                      oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit) ?? 'Unavailable'
+                    }`,
+                    exercise.exerciseType === 'weighted' && set
+                      ? barShareOfOneRm(Number(set.weight), exercise.estimated1rm)
+                      : null,
+                  )}
                 </AppText>
               </View>
               <IconButton
@@ -449,13 +470,7 @@ export function GuidedWorkoutScreen({
     );
   }
   const sheetTitle = confirmation
-    ? confirmation === 'skip'
-      ? 'Skip this exercise?'
-      : confirmation === 'leave'
-        ? 'Leave this exercise?'
-        : confirmation === 'discard'
-          ? 'Discard workout?'
-          : 'Finish workout?'
+    ? CONFIRMATION_COPY[confirmation].title
     : {
         options: 'Workout options',
         timers: 'Workout timers',
@@ -492,35 +507,18 @@ export function GuidedWorkoutScreen({
           <>
             <WorkoutSaveNotice />
             <ConfirmationCard
-              title={
-                confirmation === 'skip'
-                  ? 'Skip this exercise?'
-                  : confirmation === 'leave'
-                    ? 'Return to session?'
-                    : confirmation === 'discard'
-                      ? 'Discard this workout?'
-                      : 'Finish this workout?'
-              }
               message={
                 confirmation === 'discard'
-                  ? 'Discard this unfinished workout? It cannot be resumed and will not upload.'
+                  ? 'This workout cannot be resumed once discarded, and it will not upload.'
                   : confirmation === 'skip'
                     ? skipExerciseMessage(exercise.name, skipGoesTo(workout))
                     : confirmation === 'finish'
-                    ? `${plural(count, 'set', 'sets')} recorded. Save these sets and finish?`
+                    ? `${plural(count, 'set', 'sets')} recorded. Your logged sets are saved and the workout ends.`
                     : 'Your recorded progress stays saved on this phone.'
               }
-              confirmLabel={
-                confirmation === 'skip'
-                  ? 'Skip'
-                  : confirmation === 'leave'
-                    ? 'Leave'
-                    : confirmation === 'discard'
-                      ? 'Discard workout'
-                      : 'Save finished workout'
-              }
+              confirmLabel={CONFIRMATION_COPY[confirmation].confirmLabel}
               danger={confirmation === 'discard'}
-              busy={journal.busy}
+              busy={busy}
               onConfirm={() =>
                 afterDismiss(() => {
                   void confirm(confirmation);
@@ -550,7 +548,7 @@ export function GuidedWorkoutScreen({
                 title={paused ? 'Resume workout' : 'Pause workout'}
                 icon={paused ? 'play' : 'pause'}
                 variant="surface"
-                busy={journal.busy}
+                busy={busy}
                 onPress={() => {
                   void (paused ? controller.resume(workout.id) : controller.pause(workout.id));
                   setPanel(null);
@@ -562,14 +560,10 @@ export function GuidedWorkoutScreen({
               variant="surface"
               onPress={() => setPanel('timers')}
             />
-            <AppButton
-              title="Minimise workout"
-              variant="surface"
-              disabled={journal.saveStatus !== 'saved' || journal.busy}
-              onPress={() => afterDismiss(closeWorkout)}
-            />
+            <MinimizeButton busy={busy} onPress={() => afterDismiss(closeWorkout)} />
             <AppButton
               title="Finish early"
+              variant={setsRemain(workout) ? 'surface' : 'primary'}
               disabled={count === 0 || !!workout.runningSet}
               onPress={() => setPanel('finish')}
             />

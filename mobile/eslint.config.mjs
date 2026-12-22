@@ -8,7 +8,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: ['node_modules/**', 'dist/**', 'android/**', 'ios/**', '.expo/**', 'modules/*/android/**', 'modules/*/ios/**'],
+    ignores: ['node_modules/**', 'dist/**', 'android/**', 'ios/**', '.expo/**', 'generated/**', 'modules/*/android/**', 'modules/*/ios/**'],
   },
   {
     files: ['**/*.{ts,tsx}'],

@@ -441,16 +441,16 @@ test('account and backend partitions cannot show or push another account’s wor
   assert.equal(f.requests.length, 0);
 });
 
-test('corrupt saved workouts block writes and preserve the original data', async (t) => {
+test('corrupt saved workouts are kept raw on their own key and the journal opens empty (#4725)', async (t) => {
   const f = await setup(t);
   f.controller.cancel();
   await f.scope.set('workout-journal.v1', '{broken');
   const controller = new WorkoutJournalStore(f.scope, f.connection, f.uuid);
   await controller.initialize();
-  assert.equal(controller.getSnapshot().ready, false);
-  assert.equal(await controller.start(f.session, programId), null);
-  await controller.retrySave();
-  assert.equal(await f.scope.get('workout-journal.v1'), '{broken');
+  const state = controller.getSnapshot();
+  assert.equal(state.ready, true);
+  assert.equal(state.kept.length, 1);
+  assert.equal(await f.scope.get(state.kept[0].id), '{broken', 'the original bytes are kept');
 });
 
 test('offline starts require an explicit saved plan; unauthorized prescriptions cannot start', async (t) => {
@@ -1234,12 +1234,20 @@ test('a refused workout upload is set aside and the next workout still uploads',
   assert.equal(await f.controller.recordSet(secondId, exerciseId, secondSet.id), true);
   await f.controller.finish(secondId);
   const second = { id: secondId };
+  // Let the upload that finish() started fail offline first, so the counted syncs below do not
+  // depend on how many ticks that one takes.
+  await f.controller.sync();
   offline = false;
+  f.clock(2 * 3_600_000);
+  await f.controller.sync();
+  // The refused log is counted and waits out its back-off; the other workout goes up at once, and
+  // the first workout's completion stays behind its log (#4720).
+  assert.ok(!accepted.includes(completion.id), 'the completion waits behind its log');
+  assert.ok(accepted.length > 0, 'the next workout did not wait for it');
   for (let n = 0; n < 4; n++) {
+    f.clock(2 * 3_600_000);
     await f.controller.sync();
   }
-  assert.equal(accepted.length, 0, 'held while the refusal is counted');
-  await f.controller.sync();
   const workouts = f.controller.getSnapshot().data.workouts;
   const byId = (id: string) => workouts.find((workout) => workout.id === id)!;
   assert.equal(byId(second.id).pending.length, 0, 'the next workout uploaded');
@@ -1326,6 +1334,30 @@ test('uploaded workouts are pruned after the retention; anything unsent never is
     [recent.id, unsent.id],
   );
   assert.equal(openJournal(JSON.stringify(journal), f.connection, now).rewrite, false);
+});
+
+test('a lift\'s pound unit is kept after its workout is pruned (#4226)', async (t) => {
+  const { f, uploaded } = await finishedJournal(t);
+  const now = f.clock();
+  const pounds = (id: string, at: number) => {
+    const w = uploaded(at, id);
+    return { ...w, exercises: w.exercises.map((e) => ({ ...e, weightUnit: 'lb' as const })) };
+  };
+  const old = pounds(wid(6), now - UPLOADED_WORKOUT_RETENTION_MS - 1);
+  const name = old.exercises[0].name;
+  const raw = JSON.stringify({ ...emptyJournal(f.connection), workouts: [old] });
+  const first = openJournal(raw, f.connection, now);
+  assert.equal(first.journal.workouts.length, 0, 'the workout is pruned');
+  assert.equal(first.rewrite, true);
+  assert.equal(first.journal.preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  // A saved journal from before this build has no map and still parses.
+  const legacy = JSON.parse(raw);
+  delete legacy.preferences.unitsByName;
+  assert.equal(readJournal(JSON.stringify(legacy), f.connection, now).preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  // The pruned journal reopens with the unit still there, and a saved toggle is never overwritten.
+  const again = openJournal(JSON.stringify(first.journal), f.connection, now);
+  assert.equal(again.journal.preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  assert.equal(again.rewrite, false);
 });
 
 test('an unreadable uploaded workout is dropped, an unreadable unsent one set aside, and the rest still load (#3671)', async (t) => {

@@ -38,13 +38,15 @@ export function weekWithToday<T extends WeekDay>(days: readonly T[], today: Toda
   });
 }
 
+export type WeekMetric = 'calories' | 'proteinG' | 'carbsG' | 'fatG';
+
 /** The caption's "avg of N logged days": unlogged days are left out, never averaged in as zero. */
-export function loggedAverage(days: readonly WeekDay[]) {
+export function loggedAverage(days: readonly WeekDay[], metric: WeekMetric = 'calories') {
   const logged = days.filter((day) => day.logged !== false);
   return {
     days: logged.length,
-    calories: logged.length
-      ? Math.round(logged.reduce((sum, day) => sum + day.calories, 0) / logged.length)
+    average: logged.length
+      ? Math.round(logged.reduce((sum, day) => sum + day[metric], 0) / logged.length)
       : null,
   };
 }

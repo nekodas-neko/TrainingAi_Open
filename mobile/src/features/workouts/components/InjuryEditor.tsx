@@ -18,6 +18,8 @@ import {
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { injurySpec } from '../data/models';
 import { useWorkoutAction } from '../data/useWorkoutAction';
+import { refuseSecondActiveInjury, secondActiveInjuryMessage } from '../data/injury-area-guard';
+import { injuryRefusal, type InjuryRefusal } from '../data/injury-refusal';
 import { useWorkoutDraft } from '../data/useWorkoutDraft';
 import { useWorkoutContext } from '../WorkoutProvider';
 
@@ -49,10 +51,13 @@ const schema = z.object({
 });
 export function InjuryEditor({
   injury,
+  injuries = [],
   onSaved,
   stable = false,
 }: {
   injury?: InjuryRecord;
+  /** The injuries on this phone, so a save into an area that already has an active one is refused (#4453). */
+  injuries?: readonly InjuryRecord[];
   onSaved: () => void;
   stable?: boolean;
 }) {
@@ -67,15 +72,39 @@ export function InjuryEditor({
     notes: injury?.notes ?? null,
     startedDate: injury?.startedDate ?? todayInTz(workouts.timezone),
   });
+  // A save the one-active-injury rule refuses (#4453). Kept apart from a failed save: this sheet shows
+  // those as a status icon with the text behind a tap, and a refusal the person has to act on must be
+  // readable where they are looking, above the button.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // What the schema refused, said under the field it is about (#4961).
+  const [invalid, setInvalid] = useState<InjuryRefusal | null>(null);
+  const fixed = (field: keyof InjuryRefusal) =>
+    setInvalid((old) => (old ? { ...old, [field]: null } : null));
   async function save() {
+    const taken = secondActiveInjuryMessage(injuries, {
+      id: recordId,
+      muscleName: draft.value.muscleName,
+      current: injury,
+    });
+    setRefusal(taken);
+    setInvalid(null);
+    if (taken) return;
     await action.run(async () => {
       if (!resources) {
         throw new Error('Sign in to save this injury.');
       }
-      const body = InjuryCreateSchema.parse({
+      const parsed = InjuryCreateSchema.safeParse({
         ...draft.value,
         notes: draft.value.notes?.trim() || null,
       });
+      if (!parsed.success) {
+        const why = injuryRefusal(parsed.error);
+        setInvalid(why);
+        if (why.other) throw new Error(why.other);
+        return;
+      }
+      const body = parsed.data;
+      refuseSecondActiveInjury(injuries, { id: recordId, muscleName: body.muscleName, current: injury });
       await resources.changes.saveInjury(
         { ...body, startedDate: draft.value.startedDate, notes: body.notes ?? null },
         recordId,
@@ -107,7 +136,12 @@ export function InjuryEditor({
             options={[
               ...new Set([...muscles, ...(injury ? [injury.muscleName.toLowerCase()] : [])]),
             ].map((value) => ({ value, label: value }))}
-            onChange={(muscleName) => draft.setValue({ ...draft.value, muscleName })}
+            error={invalid?.muscle ?? undefined}
+            onChange={(muscleName) => {
+              setRefusal(null);
+              fixed('muscle');
+              draft.setValue({ ...draft.value, muscleName });
+            }}
           />
           <Picker
             label="Severity"
@@ -126,17 +160,26 @@ export function InjuryEditor({
           <DateField
             label="Started date"
             value={draft.value.startedDate}
-            onChange={(startedDate) => draft.setValue({ ...draft.value, startedDate })}
+            error={invalid?.date ?? undefined}
+            onChange={(startedDate) => {
+              fixed('date');
+              draft.setValue({ ...draft.value, startedDate });
+            }}
             timezone={workouts.timezone}
           />
           <TextField
             label="Notes"
             multiline
             value={draft.value.notes ?? ''}
-            onChangeText={(notes) => draft.setValue({ ...draft.value, notes })}
+            error={invalid?.notes ?? undefined}
+            onChangeText={(notes) => {
+              fixed('notes');
+              draft.setValue({ ...draft.value, notes });
+            }}
             maxLength={1000}
           />
         </Stack>
+        {refusal && <Notice title="Injury not saved" message={refusal} />}
         <AppButton
           title="Save Injury"
           busy={action.busy}

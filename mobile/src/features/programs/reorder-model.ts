@@ -88,3 +88,26 @@ export function reorderSupersetMembers(
     item.supersetGroup === group ? { ...members[index++], position } : item,
   );
 }
+
+/** The draft without session `id`, and where it was, so an undo can put it back in place (#4361). */
+export function withoutSession(draft: ProgramDraft, id: string) {
+  const index = draft.sessions.findIndex((session) => session.id === id);
+  if (index < 0) return null;
+  return {
+    next: { ...draft, sessions: draft.sessions.filter((session) => session.id !== id) },
+    session: draft.sessions[index],
+    index,
+  };
+}
+
+/** `withoutSession` undone: the session returns at its old place, or the end if the list has shrunk. */
+export function withSession(
+  draft: ProgramDraft,
+  session: ProgramDraft['sessions'][number],
+  index: number,
+): ProgramDraft {
+  if (draft.sessions.some((item) => item.id === session.id)) return draft;
+  const sessions = [...draft.sessions];
+  sessions.splice(Math.min(index, sessions.length), 0, session);
+  return { ...draft, sessions };
+}

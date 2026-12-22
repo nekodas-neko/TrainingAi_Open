@@ -12,7 +12,7 @@ import type { z } from 'zod'
 import { COACH_MODEL_ID } from '@/lib/ai/instrument'
 
 type Body = {
-  tools?: Array<{ functionDeclarations?: Array<{ name: string; parameters?: unknown }> }>
+  tools?: Array<{ functionDeclarations?: Array<{ name: string; parameters?: unknown }>; [providerTool: string]: unknown }>
   generationConfig?: { responseSchema?: unknown }
 }
 
@@ -33,6 +33,12 @@ async function captureBody(run: (model: ReturnType<ReturnType<typeof createGoogl
   return body
 }
 
+/** The whole `tools` array Gemini would receive: function declarations and provider tools (`googleSearch`). */
+export async function requestToolsFor(tools: ToolSet) {
+  const body = await captureBody(model => generateText({ model, tools, prompt: 'x', maxRetries: 0 }))
+  return body.tools ?? []
+}
+
 /** The function declarations Gemini would receive for this tool set. */
 export async function functionDeclarationsFor(tools: ToolSet) {
   const body = await captureBody(model => generateText({ model, tools, prompt: 'x', maxRetries: 0 }))
@@ -46,33 +52,56 @@ export async function responseSchemaFor(schema: z.ZodType) {
 }
 
 /**
- * Everything in a converted schema Gemini is known to refuse, as `path: reason`.
+ * What Gemini has refused so far, one row per refusal. A row is `{ rule, probe, refuses }`: the rule in
+ * words, a schema that breaks it (the test proves the walker catches every probe, and only with its own
+ * row), and the check on one node. Only add a row for something Google has actually refused us, with
+ * the error it gave; a guessed rule makes a schema fail here that Gemini would take.
  *
- * - `enum` with a value that is not a string. Gemini's Schema documents `enum` as "possible values
- *   of the element of Type.STRING", and refuses anything else: "Invalid value at
- *   '…any_of[0].enum[0]' (TYPE_STRING), -1" (#4056). The provider rewrites every `const` to a
- *   one-value `enum`, so a number or boolean `z.literal` lands here too.
- * - `enum` on a node whose `type` is not "string", for the same documented reason.
- * - `const` left in the output (the provider's converter should never emit one).
+ * Where the next one goes: append a row below, with the Google error in its `rule` text.
  */
-export function geminiRefusals(schema: unknown, path = '$'): string[] {
+export type GeminiRule = { rule: string; probe: unknown; refuses: (node: Record<string, unknown>) => string | null }
+
+export const GEMINI_RULES: GeminiRule[] = [
+  {
+    // Gemini's Schema documents `enum` as "possible values of the element of Type.STRING", and refuses
+    // anything else: "Invalid value at '…any_of[0].enum[0]' (TYPE_STRING), -1" (#4056). The provider
+    // rewrites every `const` to a one-value `enum`, so a number or boolean `z.literal` lands here too.
+    rule: 'enum with a value that is not a string',
+    probe: { enum: [-1] },
+    refuses: node => {
+      if (!('enum' in node)) return null
+      const bad = (node.enum as unknown[]).filter(v => typeof v !== 'string')
+      return bad.length ? `enum: non-string value(s) ${JSON.stringify(bad)}` : null
+    },
+  },
+  {
+    rule: 'enum on a node whose type is not "string"',
+    probe: { type: 'number', enum: ['a'] },
+    refuses: node => ('enum' in node && node.type !== undefined && node.type !== 'string' ? `enum: on type ${JSON.stringify(node.type)}` : null),
+  },
+  {
+    rule: 'const left in the converted schema (the provider\'s converter should never emit one)',
+    probe: { const: true },
+    refuses: node => ('const' in node ? `const: ${JSON.stringify(node.const)}` : null),
+  },
+]
+
+/** Everything in a converted schema Gemini is known to refuse (`GEMINI_RULES`), as `path.reason`. */
+export function geminiRefusals(schema: unknown, path = '$', rules: GeminiRule[] = GEMINI_RULES): string[] {
   if (schema == null || typeof schema !== 'object') return []
-  if (Array.isArray(schema)) return schema.flatMap((s, i) => geminiRefusals(s, `${path}[${i}]`))
+  if (Array.isArray(schema)) return schema.flatMap((s, i) => geminiRefusals(s, `${path}[${i}]`, rules))
   const node = schema as Record<string, unknown>
   const out: string[] = []
-  if ('enum' in node) {
-    const values = node.enum as unknown[]
-    const bad = values.filter(v => typeof v !== 'string')
-    if (bad.length) out.push(`${path}.enum: non-string value(s) ${JSON.stringify(bad)}`)
-    if (node.type !== undefined && node.type !== 'string') out.push(`${path}.enum: on type ${JSON.stringify(node.type)}`)
+  for (const r of rules) {
+    const hit = r.refuses(node)
+    if (hit) out.push(`${path}.${hit}`)
   }
-  if ('const' in node) out.push(`${path}.const: ${JSON.stringify(node.const)}`)
   for (const [key, value] of Object.entries(node)) {
     if (key === 'enum' || key === 'const') continue
     if (key === 'properties' && value && typeof value === 'object') {
-      for (const [prop, sub] of Object.entries(value)) out.push(...geminiRefusals(sub, `${path}.properties.${prop}`))
+      for (const [prop, sub] of Object.entries(value)) out.push(...geminiRefusals(sub, `${path}.properties.${prop}`, rules))
     } else if (typeof value === 'object') {
-      out.push(...geminiRefusals(value, `${path}.${key}`))
+      out.push(...geminiRefusals(value, `${path}.${key}`, rules))
     }
   }
   return out

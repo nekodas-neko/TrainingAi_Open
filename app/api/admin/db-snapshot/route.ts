@@ -14,6 +14,7 @@ import {
   resolveRequestedTables, bulkWindowFor, quoteIdent,
 } from '@/lib/export/db-snapshot'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Admin DB snapshot: a prod-shaped copy of the owner's own data, for migration rehearsal and
@@ -99,7 +100,7 @@ async function logSnapshot(entry: { tables: string[]; bulk: string | null; ip: s
   }
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const authed = await authorize(req)
   if (!authed.ok) return NextResponse.json({ error: authed.error }, { status: authed.status })
 
@@ -229,3 +230,5 @@ export async function GET(req: NextRequest) {
     },
   })
 }
+
+export const GET = withNoStore(getHandler)

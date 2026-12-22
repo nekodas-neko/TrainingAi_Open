@@ -72,6 +72,7 @@ export function aiPlanCardState(
     applied,
     // From the phase and the action, never the model's own flag (#3877).
     deloadPrescribed: applied && (isOneDayDeload(prescription) || sessionPhase === 'deload'),
+    // 'rest_day_recommended' is a legacy stored value: read only, never written again (#3718).
     suggestion: prescription?.phaseAction === 'rest_day_recommended' ? 'rest_day'
       : prescription?.phaseAction === 'session_swap_recommended' ? 'session_swap'
       : null,

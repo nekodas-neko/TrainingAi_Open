@@ -33,7 +33,7 @@ beforeEach(async () => {
 describe('exercise-image-gen writes ai_call_log', () => {
   it('logs a successful Gemini image request under its own section, with the model and token counts', async () => {
     generateContent.mockResolvedValue({ data: png, usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 1290, totalTokenCount: 1301 } })
-    await generateExerciseImage('a squat', 'gemini-3.1-flash-image-preview')
+    await generateExerciseImage('u1', 'a squat', 'gemini-3.1-flash-image-preview')
     await flush()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
@@ -48,7 +48,7 @@ describe('exercise-image-gen writes ai_call_log', () => {
       .mockResolvedValueOnce({ text: 'sorry', usageMetadata: {} })
       .mockResolvedValueOnce({ data: png, usageMetadata: {} })
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const p = generateExerciseImage('a squat')
+    const p = generateExerciseImage('u1', 'a squat')
     await vi.advanceTimersByTimeAsync(2500)
     await p
     vi.useRealTimers()
@@ -59,7 +59,7 @@ describe('exercise-image-gen writes ai_call_log', () => {
 
   it('logs a request that threw, and rethrows it', async () => {
     generateContent.mockRejectedValue(new Error('quota'))
-    await expect(generateExerciseImage('a squat')).rejects.toThrow('quota')
+    await expect(generateExerciseImage('u1', 'a squat')).rejects.toThrow('quota')
     await flush()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ section: 'exercise-image', ok: false })
@@ -67,7 +67,7 @@ describe('exercise-image-gen writes ai_call_log', () => {
 
   it('logs an Imagen request too', async () => {
     generateImages.mockResolvedValue({ generatedImages: [{ image: { imageBytes: png } }] })
-    await generateExerciseImage('a squat', 'imagen-4.0-generate-001')
+    await generateExerciseImage('u1', 'a squat', 'imagen-4.0-generate-001')
     await flush()
     expect(rows[0]).toMatchObject({ section: 'exercise-image', model: 'imagen-4.0-generate-001', ok: true })
   })
@@ -75,7 +75,7 @@ describe('exercise-image-gen writes ai_call_log', () => {
   it('makes three attempts at most, as before (one try and two retries)', async () => {
     generateContent.mockResolvedValue({ text: 'no', usageMetadata: {} })
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const p = generateExerciseImage('a squat').catch(e => e)
+    const p = generateExerciseImage('u1', 'a squat').catch(e => e)
     await vi.advanceTimersByTimeAsync(10_000)
     expect((await p) as Error).toBeInstanceOf(Error)
     vi.useRealTimers()

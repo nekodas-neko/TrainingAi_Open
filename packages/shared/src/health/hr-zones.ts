@@ -21,13 +21,44 @@ export function hrMaxFromAge(age: number | null | undefined): number {
  */
 export function zoneMaxFromTests(
   ageMax: number,
-  tests: readonly { testType: string; date: string; maxHr?: number | null }[],
+  tests: readonly CooperPickable[],
 ): { maxHr: number; cooperPeak: number | null; cooperDate: string | null } {
-  const latest = tests
-    .filter(t => t.testType === 'cooper12' && t.maxHr != null && Number.isFinite(t.maxHr) && t.maxHr > 0)
-    .reduce<(typeof tests)[number] | null>((best, t) => (best == null || t.date > best.date ? t : best), null)
+  const latest = newestFullCooperWithPeak(tests)
   if (!latest) return { maxHr: ageMax, cooperPeak: null, cooperDate: null }
   return { maxHr: Math.round((latest.maxHr! + ageMax) / 2), cooperPeak: latest.maxHr!, cooperDate: latest.date }
+}
+
+export interface CooperPickable {
+  testType: string
+  date: string
+  maxHr?: number | null
+  durationSec?: number | null
+  vo2maxEst?: number | null
+}
+
+/** The Cooper 12-minute test is 12 minutes; a row shorter than 90% of that was ended early. */
+const COOPER_FULL_FRACTION = 0.9
+const COOPER_DURATION_SEC = 12 * 60
+
+/**
+ * #4306: a `cooper12` row is a full test when it carries a `vo2maxEst` or ran at least 90% of 12
+ * minutes. The guided test saves early-ended runs on purpose (their effort can be kept), and an early
+ * run's peak is not a maximal one. `vo2maxEst` is written only for a full, scoreable test; `durationSec`
+ * is written on every guided save. Either one proves it, so a full test saved without a distance (no
+ * `vo2maxEst`) still counts by its duration.
+ */
+export function isFullCooperTest(t: CooperPickable): boolean {
+  if (t.testType !== 'cooper12') return false
+  if (t.vo2maxEst != null && Number.isFinite(t.vo2maxEst) && t.vo2maxEst > 0) return true
+  return t.durationSec != null && Number.isFinite(t.durationSec) && t.durationSec >= COOPER_DURATION_SEC * COOPER_FULL_FRACTION
+}
+
+/** #4304: the one rule for which Cooper test counts: the newest full `cooper12` row that has a peak.
+ *  Same-date ties go to the later row in the list. */
+export function newestFullCooperWithPeak<T extends CooperPickable>(tests: readonly T[]): T | null {
+  return tests
+    .filter(t => isFullCooperTest(t) && t.maxHr != null && Number.isFinite(t.maxHr) && t.maxHr > 0)
+    .reduce<T | null>((best, t) => (best == null || t.date >= best.date ? t : best), null)
 }
 
 /** The resting heart rate assumed when none has been measured — every resolver falls back to this one. */

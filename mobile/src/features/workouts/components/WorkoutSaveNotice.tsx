@@ -1,23 +1,26 @@
 import { AppButton, Notice } from '../../../shared/ui';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import { selectController, selectMessage, selectSaveStatus } from '../logging/journal-selectors';
 
 export function WorkoutSaveNotice() {
-  const journal = useWorkoutJournal();
+  const message = useJournalSelector(selectMessage);
+  const saveStatus = useJournalSelector(selectSaveStatus);
+  const controller = useJournalSelector(selectController);
   return (
     <>
-      {journal.message && (
+      {message && (
         <Notice
-          title={journal.saveStatus === 'error' ? 'Save needs attention' : 'Workout'}
-          message={journal.message}
-          error={journal.saveStatus === 'error'}
+          title={saveStatus === 'error' ? 'Save needs attention' : 'Workout'}
+          message={message}
+          error={saveStatus === 'error'}
         />
       )}
-      {journal.saveStatus === 'error' && (
+      {saveStatus === 'error' && (
         <AppButton
           title="Retry saving"
           variant="secondary"
           onPress={() => {
-            void journal.controller?.retrySave();
+            void controller?.retrySave();
           }}
         />
       )}

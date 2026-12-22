@@ -88,7 +88,15 @@ export const METRIC_GROUPS: MetricGroup[] = [
 ]
 
 
-export function latestReading(rows: MetricRow[], spec: MetricSpec): MetricReading | null {
+/** Sets one figure as text. The default is the web's: `dp` places, or a rounded whole number with
+ *  thousands separators, then the unit. A client that words figures differently passes its own. */
+export type ValueFormatter = (value: number, spec: MetricSpec) => string
+
+export function latestReading(
+  rows: MetricRow[],
+  spec: MetricSpec,
+  formatValue: ValueFormatter = format,
+): MetricReading | null {
   let best: { value: number; date: string } | null = null
   for (const row of rows) {
     const raw = row[spec.field]
@@ -98,20 +106,83 @@ export function latestReading(rows: MetricRow[], spec: MetricSpec): MetricReadin
   if (!best) return null
   return {
     label: spec.label,
-    value: format(best.value, spec),
+    value: formatValue(best.value, spec),
     asOf: best.date,
     note: spec.note,
   }
 }
 
 
-export function readingGroups(rows: MetricRow[], groups: MetricGroup[] = METRIC_GROUPS): ReadingGroup[] {
+export function readingGroups(
+  rows: MetricRow[],
+  groups: MetricGroup[] = METRIC_GROUPS,
+  formatValue: ValueFormatter = format,
+): ReadingGroup[] {
   return groups
     .map(g => ({
       title: g.title,
-      readings: g.specs.map(s => latestReading(rows, s)).filter((r): r is MetricReading => r !== null),
+      readings: g.specs.map(s => latestReading(rows, s, formatValue)).filter((r): r is MetricReading => r !== null),
     }))
     .filter(g => g.readings.length > 0)
+}
+
+/** One metric's newest real value and the day it was taken. */
+export interface LatestValue {
+  value: number
+  date: string
+}
+
+/**
+ * The year of body rows the profile overview used to download, cut down to what `readingGroups`
+ * reads (#4481). `window` holds the rows from `windowFrom` on whole, because the phone lays its own
+ * newest rows over them by date and a local row can hide a field the server row had. `older` holds,
+ * per metric, the newest real value dated before `windowFrom`: all that is ever read of the rest of
+ * the year. `bodyFat` is the figure a screen displays (the corrected one where a calibration
+ * applied), not the raw reading.
+ */
+export interface MeasuredLatest {
+  windowFrom: string
+  window: MetricRow[]
+  older: Record<string, LatestValue>
+}
+
+/** The row fields the overview reads, by the name a row carries them under. */
+export const OVERVIEW_FIELDS: string[] = [
+  ...new Set(METRIC_GROUPS.flatMap(g => g.specs.map(s => (s.field === 'bodyFatPct' ? 'bodyFat' : s.field)))),
+]
+
+function displayedField(row: MetricRow, field: string): number | null {
+  const raw = field === 'bodyFat' ? (row.bodyFatCorrected ?? row.bodyFat) : row[field]
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
+}
+
+/** Cuts a year of rows (any order) down to a `MeasuredLatest`. The server calls it. */
+export function measuredLatest(rows: MetricRow[], windowFrom: string): MeasuredLatest {
+  const older: Record<string, LatestValue> = {}
+  for (const row of rows) {
+    if (row.date >= windowFrom) continue
+    for (const field of OVERVIEW_FIELDS) {
+      const value = displayedField(row, field)
+      if (value === null) continue
+      const best = older[field]
+      if (!best || row.date > best.date) older[field] = { value, date: row.date }
+    }
+  }
+  return { windowFrom, window: rows.filter(r => r.date >= windowFrom), older }
+}
+
+/**
+ * Rows `readingGroups` reads to the same answer as over the full year: the window rows, and one
+ * sparse row per day that holds some metric's newest older value. The phone calls it.
+ */
+export function rowsFromMeasuredLatest(latest: MeasuredLatest): MetricRow[] {
+  const byDate = new Map<string, MetricRow>()
+  for (const [field, { value, date }] of Object.entries(latest.older)) {
+    const row = byDate.get(date) ?? { date }
+    row[field] = value
+    byDate.set(date, row)
+  }
+  return [...byDate.values(), ...latest.window]
 }
 
 function format(value: number, spec: MetricSpec): string {

@@ -1,3 +1,5 @@
+import { clearMapTiles } from '../../activities/data/map-tiles';
+import { noteAccountWipe } from '../../../core/account-caches.ts';
 import { useSyncExternalStore } from 'react';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useHome } from '../../home/data/HomeProvider';
@@ -14,8 +16,10 @@ import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useHistoryDownload } from './HistoryDownloadProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
-import { pendingChanges, useQueued } from './device-uploads';
+import { phoneOnlyLines, pendingChanges, refusedSamplesNote, cutReadingsNote, useQueued, useDroppedSamples, useCutReadings, useUnsaved, unsavedNote, useLost, lostNote } from './device-uploads';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
+import { useTrials } from '../../trials/data/useTrials';
+import { TRIAL_IDS } from '../../trials/registry';
 import { runSyncNow } from './sync-now-steps';
 import { syncNowShared } from './sync-now-state';
 export function useNativeDataActions() {
@@ -29,7 +33,7 @@ export function useNativeDataActions() {
     resources = useWorkoutResources(),
     storage = useLocalStorage(),
     account = useAccountContext();
-  const { busy, error, message } = useSyncExternalStore(
+  const { busy, error, message, finishedAt } = useSyncExternalStore(
     syncNowShared.subscribe,
     syncNowShared.getSnapshot,
     syncNowShared.getSnapshot,
@@ -41,6 +45,11 @@ export function useNativeDataActions() {
     scale = useScaleSession();
   const strapSamples = useQueued(strap),
     scaleReadings = useQueued(scale);
+  const dropped = useDroppedSamples(strap);
+  const strapRefused = refusedSamplesNote(dropped.refused, dropped.cut);
+  const scaleCut = cutReadingsNote(useCutReadings(scale));
+  const unsaved = unsavedNote(useUnsaved(scale), useUnsaved(strap));
+  const lost = lostNote(useLost(scale), useLost(strap));
   const pending = pendingChanges({
     health,
     home,
@@ -52,6 +61,9 @@ export function useNativeDataActions() {
     history,
     devices: { strapSamples, scaleReadings },
   });
+  const trials = useTrials().state;
+  const trialNotes = trials ? TRIAL_IDS.filter((id) => trials[id].note.trim() !== '').length : 0;
+  const phoneOnly = phoneOnlyLines({ journal: journal.data ? journal : { data: { workouts: [] } }, trialNotes });
   async function sync(restore = false) {
     if (!resources) {
       return;
@@ -96,7 +108,11 @@ export function useNativeDataActions() {
     history.queue?.cancel();
     download?.stop();
     resources?.cancel();
+    // #4964. Counted on the way in and out, so typing waiting on a timer is not written back.
+    noteAccountWipe();
     await storage.clearAccount(connection.origin, connection.userId);
+    await clearMapTiles();
+    noteAccountWipe();
   }
-  return { pending, busy, error, message, sync, clearAccount };
+  return { pending, phoneOnly, strapRefused, scaleCut, unsaved, lost, dismissLost: () => { scale?.dismissLost(); strap?.dismissLost(); }, busy, error, message, finishedAt, sync, clearAccount };
 }

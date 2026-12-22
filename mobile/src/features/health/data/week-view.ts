@@ -1,5 +1,6 @@
-import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
+import { estimatedOneRmLine } from '../../workouts/logging/preferences';
 import { rankedContributors } from '@trainingai/shared/health/contributor-ranking';
 
 // Week in review wording and figures, kept out of the screen so they can be tested (#2935).
@@ -11,6 +12,14 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 export function weekRangeLabel(weekStart: string, weekEnd: string | undefined) {
   if (!weekEnd) return `${formatDateDisplay(weekStart, 'short')} ${weekStart.slice(0, 4)}`;
   return `${formatDateDisplay(weekStart, 'short')} – ${formatDateDisplay(weekEnd, 'short')} ${weekEnd.slice(0, 4)}`;
+}
+
+// "this week" only for the week that holds today. The review opens on last week, and its figures
+// are that week's, so the labels name it instead of claiming it is the current one.
+export function weekRelativeWord(weekStart: string, currentWeekStart: string) {
+  if (weekStart === currentWeekStart) return 'this week';
+  if (weekStart === shiftDateStr(currentWeekStart, -7)) return 'last week';
+  return 'that week';
 }
 
 // M T W T F S S under the training bars, read from the date so a week that does not start on a
@@ -80,9 +89,21 @@ export function digestLines(digest: string) {
     .join('\n');
 }
 
-/** `description` already opens with the exercise name, which the row shows on its left. */
-export function prDetail(pr: { exerciseName: string; description: string }) {
-  return pr.description.startsWith(pr.exerciseName)
+/**
+ * `description` already opens with the exercise name, which the row shows on its left. A weighted
+ * record's figure is read again from the raw estimate in the lift's unit, through the same helper
+ * the Year screen uses, so one lift reads one way on both (#4345). A bodyweight record ("7 RM") keeps
+ * the server's words.
+ */
+export function prDetail(
+  pr: { exerciseName: string; description: string; estimated1rm?: number },
+  unit: 'kg' | 'lb' = 'kg',
+) {
+  const detail = pr.description.startsWith(pr.exerciseName)
     ? pr.description.slice(pr.exerciseName.length).trim()
     : pr.description;
+  if (pr.estimated1rm != null && /\d ?kg est\. 1RM$/.test(pr.description)) {
+    return estimatedOneRmLine(pr.estimated1rm, 'weighted', unit) ?? detail;
+  }
+  return detail;
 }

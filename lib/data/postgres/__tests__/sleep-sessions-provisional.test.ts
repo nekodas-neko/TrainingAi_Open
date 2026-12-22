@@ -77,7 +77,7 @@ describe.skipIf(!canRun)('sleep-sessions marks a night the rollup has not derive
 
   async function payload(): Promise<Payload> {
     const { GET } = await import('@/app/api/sleep-sessions/route')
-    const res = await GET()
+    const res = await GET(new Request('http://localhost/api/sleep-sessions'))
     expect(res.status).toBe(200)
     return await res.json()
   }

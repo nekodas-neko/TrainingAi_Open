@@ -1,5 +1,7 @@
 import { formatLifetimeVolume, formatVolumeKg } from '@trainingai/shared/format/number';
+import { formatLoadKg } from '@trainingai/shared/format/units';
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { titleName } from '../../rewards/data/view.ts';
 export const userSchema = z.object({
   id: z.string(),
@@ -56,6 +58,9 @@ export const feedSpec = {
             badgeLabel: z.string().optional(),
           })
           .passthrough(),
+        // #4680: the row the event comes from, which a reaction names. Newer servers only.
+        eventKind: z.enum(['pr', 'session']).optional(),
+        eventId: z.string().optional(),
       }),
     ),
   }),
@@ -78,6 +83,9 @@ export const leaderboardSpec = {
         allTimeSessions: count,
         allTimeVolumeKg: z.number().finite(),
         allTimeStreak: count,
+        // #4635: newer servers only; optional so an older server's response still parses.
+        currentStreak: count.optional(),
+        lastTrainedDate: z.string().nullable().optional(),
       }),
     ),
   }),
@@ -131,7 +139,12 @@ export const friendProfileSpec = (id: string) => ({
   path: `/api/profile/${z.uuid().parse(id)}`,
   ttl: 60000,
   cache: () => false,
+  // The trophies were judged without a read (#4553): such an answer never replaces a good copy of this
+  // profile held for under half an hour. The profile is never saved, so only the one on screen is held.
+  degraded: isMarked,
   schema: z.object({
+    // Present only when a read was lost.
+    degraded: z.array(z.string()).optional(),
     id: z.string(),
     displayName: z.string().nullable(),
     name: z.string().nullable(),
@@ -158,7 +171,7 @@ export function titleLabel(key: string | null | undefined) {
 export function feedText(event: z.infer<typeof feedSpec.schema>['events'][number]) {
   const p = event.payload;
   if (event.type === 'pr') {
-    return `Hit a new PR on ${p.exerciseName ?? 'an exercise'}${p.weightKg == null ? '' : ` — ${Math.round(p.weightKg)} kg`}`;
+    return `Hit a new PR on ${p.exerciseName ?? 'an exercise'}${p.weightKg == null ? '' : ` — ${formatLoadKg(p.weightKg)}`}`;
   }
   if (event.type === 'level_up') {
     return `Reached level ${p.level ?? '—'}`;

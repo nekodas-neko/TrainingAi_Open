@@ -2,12 +2,12 @@ import { formatDayShort } from '@trainingai/shared/date-utils';
 import { AppText, Stack, StatusIndicator } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { trainingStressSpec } from '../../workouts/data/models';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 
 export function TrainingStressLine() {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme, textScale } = useTheme();
   const state = useWorkoutResource({
     ...trainingStressSpec(today),

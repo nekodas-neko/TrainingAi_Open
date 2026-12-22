@@ -1,3 +1,4 @@
+import { reportError } from '../../../core/reporting/index.ts';
 import { z } from 'zod';
 import {
   parseBatteryLevel,
@@ -93,6 +94,16 @@ export type StrapState = {
    * Data & Sync's "waiting to upload" count reads it, as it reads the scale's `queued` (#3655).
    */
   queued: number;
+  /** Samples the server refused for good and the outbox dropped (#4350); Data & Sync says so. */
+  refused: number;
+  /** Samples the outbox's four-hour cap cut while offline (#4565); Data & Sync says so too. */
+  cut: number;
+  /** Samples held in memory only because the saved queue could not be read (#4719). */
+  unsaved: number;
+  /** Samples held in memory that an account change or sign-out dropped; Data & Sync says so until dismissed. */
+  lost: number;
+  /** Batches the server kept refusing, set aside for Sync health (#4719). */
+  setAside: number;
 };
 type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 export type StrapDeps = {
@@ -102,6 +113,8 @@ export type StrapDeps = {
   now?: () => number;
   timers?: Timers;
   notifyLowBattery?: (percent: number) => Promise<void>;
+  /** True while a failing upload route is being left alone (#4478): samples are saved, not sent. */
+  uploadWaiting?: () => boolean;
 };
 
 export class StrapSession {
@@ -159,6 +172,11 @@ export class StrapSession {
       found: [],
       scanError: null,
       queued: 0,
+      refused: 0,
+      cut: 0,
+      unsaved: 0,
+      lost: 0,
+      setAside: 0,
     };
   }
 
@@ -212,7 +230,12 @@ export class StrapSession {
   setOutbox(outbox: HrOutbox | null) {
     if (outbox === this.outbox) return;
     this.flush();
+    const dropped = this.outbox?.unsavedSamples() ?? 0;
     this.outbox = outbox;
+    if (dropped > 0) {
+      reportError(new Error(`Strap samples held in memory were dropped: ${dropped}`));
+      this.publish({ lost: this.current.lost + dropped });
+    }
     if (outbox) {
       // Samples kept through a sign-out or an expired session belong to whoever recorded them.
       if (this.bufferAccount !== null && this.bufferAccount !== outbox.account)
@@ -223,24 +246,66 @@ export class StrapSession {
     this.publishQueued(outbox ? outbox.sync() : null);
   }
 
+  /** The person dismissed the note about samples that could not be saved. */
+  dismissLost() {
+    if (this.current.lost !== 0) this.publish({ lost: 0 });
+  }
+
   /** Uploads whatever is saved. The provider calls it on a timer and when the app returns. */
   sync() {
     if (this.outbox) this.publishQueued(this.outbox.sync());
+  }
+
+  /** What Sync health lists for the strap, and its Retry and Discard (#4719). */
+  failed() {
+    return this.outbox?.failed() ?? [];
+  }
+  retryState(id: string) {
+    return this.outbox?.retryState(id) ?? 'synced';
+  }
+  async retryRejected(id: string) {
+    const outbox = this.outbox;
+    await outbox?.retryRejected(id);
+    this.publishQueued(null);
+  }
+  async discardRejected(id: string) {
+    await this.outbox?.discardRejected(id);
+    this.publishQueued(null);
   }
 
   /** Publishes what the outbox still holds once `after` settles; zero with no account. */
   private publishQueued(after: Promise<unknown> | null) {
     const outbox = this.outbox;
     if (!outbox) {
-      if (this.current.queued !== 0) this.publish({ queued: 0 });
+      if (
+        this.current.queued !== 0 ||
+        this.current.refused !== 0 ||
+        this.current.cut !== 0 ||
+        this.current.unsaved !== 0 ||
+        this.current.setAside !== 0
+      )
+        this.publish({ queued: 0, refused: 0, cut: 0, unsaved: 0, setAside: 0 });
       return;
     }
     const update = () => {
       // Only the outbox still in use: an account change meanwhile has published its own count.
       if (outbox !== this.outbox) return;
       const queued = outbox.pending();
-      if (queued !== this.current.queued) this.publish({ queued });
+      const refused = outbox.refusedSamples();
+      const cut = outbox.cutSamples();
+      const unsaved = outbox.unsavedSamples();
+      const setAside = outbox.failed().length;
+      if (
+        queued !== this.current.queued ||
+        refused !== this.current.refused ||
+        cut !== this.current.cut ||
+        unsaved !== this.current.unsaved ||
+        setAside !== this.current.setAside
+      )
+        this.publish({ queued, refused, cut, unsaved, setAside });
     };
+    // At once, so a new account never shows the previous account's count while its upload runs.
+    update();
     void (after ?? Promise.resolve()).then(update, update);
   }
 
@@ -383,7 +448,7 @@ export class StrapSession {
     const appended = outbox.append(samples);
     // Counted as soon as they are saved, and again once the upload has tried.
     this.publishQueued(appended);
-    this.publishQueued(appended.then(() => outbox.sync()));
+    this.publishQueued(appended.then(() => (this.deps.uploadWaiting?.() ? undefined : outbox.sync())));
   }
 
   private updateWanted() {

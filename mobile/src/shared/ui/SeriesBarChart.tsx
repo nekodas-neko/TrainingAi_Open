@@ -35,6 +35,7 @@ export function SeriesBarChart({
       <View style={{ flexDirection: 'row' }}>
         <YAxisLabels height={plotHeight} items={ticks.map((t, i) => ({ y: toY(t), text: tickTexts[i] }))} />
         <View style={{ flex: 1 }}>
+          <ChartGuides part="grid" height={plotHeight} gridYs={ticks.map(toY)} />
           <Svg
             viewBox={`0 0 ${bars.length * slot} ${plotHeight}`}
             width="100%"
@@ -55,7 +56,6 @@ export function SeriesBarChart({
               );
             })}
           </Svg>
-          <ChartGuides height={plotHeight} gridYs={ticks.map(toY)} />
         </View>
       </View>
       <Stack

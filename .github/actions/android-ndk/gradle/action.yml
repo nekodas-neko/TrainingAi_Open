@@ -10,11 +10,21 @@ description: >
   all four. Wrap only a Gradle build or test with the helper, never a signing or publishing step. It lives under android-ndk/ so the
   path filters that already watch that folder also watch this one.
 
+inputs:
+  maven-mirror:
+    description: >
+      'true' fetches Maven Central's files from Google's mirror of it (maven-central-mirror.gradle, #4967), for a
+      check whose runs keep meeting Maven Central's 429. Leave it off for a build that ships.
+    required: false
+    default: 'false'
+
 runs:
   using: composite
   steps:
     - name: Gradle heap and retry helper
       shell: bash
+      env:
+        MAVEN_MIRROR: ${{ inputs.maven-mirror }}
       run: |
         set -euo pipefail
         # The user-level gradle.properties wins over the project's, so prebuild cannot overwrite it.
@@ -31,4 +41,8 @@ runs:
         # test) and for GRADLE_RETRY_WAITS, the waits between attempts.
         cp "$GITHUB_ACTION_PATH/gradle-retry.sh" "$RUNNER_TEMP/gradle-retry.sh"
         chmod +x "$RUNNER_TEMP/gradle-retry.sh"
+        if [ "$MAVEN_MIRROR" = "true" ]; then
+          cp "$GITHUB_ACTION_PATH/maven-central-mirror.gradle" "$HOME/.gradle/init.d/maven-central-mirror.gradle"
+          echo "::notice::Maven Central is fetched from Google's mirror for this job (#4967)."
+        fi
         free -g | head -2

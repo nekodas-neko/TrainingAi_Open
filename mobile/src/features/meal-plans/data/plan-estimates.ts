@@ -1,6 +1,6 @@
 import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import { planEstimateAnswers } from '@trainingai/shared/nutrition/plan-estimate-answers';
-import type { MealPlan as SharedMealPlan, MealType } from '@trainingai/shared/types/nutrition';
+import type { MealPlan as SharedMealPlan } from '@trainingai/shared/types/nutrition';
 import type { MealPlan } from '../../nutrition/data/models.ts';
 import type { NutritionStore } from '../../nutrition/data/NutritionStore.ts';
 
@@ -45,7 +45,7 @@ export async function materialisePlanEstimates(input: {
   const due = planEstimateAnswers({
     plan: plan as unknown as SharedMealPlan,
     isTrainingDay: input.isTrainingDay,
-    mealTypes: view.mealTypes as unknown as MealType[],
+    mealTypes: view.mealTypes,
     loggedMealTypeIds: new Set(view.logs.map((log) => log.mealTypeId)),
     answeredPlanMealIds: new Set(view.answers.map((a) => a.planMealId)),
     localHour: h + m / 60,

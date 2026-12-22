@@ -20,6 +20,7 @@ import {
   type ResourceSpec,
 } from './WorkoutResources';
 import { onResume, useConnectivityProbe } from '../../../core/sync/resume';
+import { pacedSync } from '../../../core/sync/UploadPacer';
 
 const Context = createContext<WorkoutResources | null>(null);
 const noSubscribe = () => () => {};
@@ -50,16 +51,24 @@ export function WorkoutResourcesProvider({
 }: PropsWithChildren<{ resources: WorkoutResources | null }>) {
   useEffect(() => {
     void resources?.changes.initialize().catch(() => {});
+    const pace = pacedSync(() => void resources?.changes.sync(), 'training', () => AppState.currentState === 'active');
     const listener = onResume(() => {
-      void resources?.changes.sync();
+      pace.resume();
       void resources?.refreshVisible();
     });
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void resources?.changes.sync();
+        pace.automatic();
+        void resources?.retryFailed();
       }
     }, 60_000);
+    // A saved view waits up to a short window to be written; the app going to the background sends it.
+    const backgrounded = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') resources?.flushWrites();
+    });
     return () => {
+      pace.remove();
+      backgrounded.remove();
       listener.remove();
       clearInterval(retry);
       resources?.cancel();
@@ -74,7 +83,7 @@ const emptyTraining = { ready: false, syncing: false, error: null, operations: [
 export function useTrainingSync() {
   const resources = useWorkoutResources();
   const state = useSyncExternalStore<
-    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations'>
+    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations' | 'setAside'>
   >(
     resources?.changes.subscribe ?? noSubscribe,
     resources?.changes.getSnapshot ?? (() => emptyTraining),
@@ -85,6 +94,11 @@ export function useTrainingSync() {
 /** What is already loaded for `spec`, kept current; it never loads or requests anything itself. */
 export function usePassiveResource<T>(spec: ResourceSpec<T>) {
   const resources = useWorkoutResources();
+  const key = resourceKey(spec);
+  const specRef = useRef(spec);
+  specRef.current = spec;
+  // A passive reader still shows the view, so it counts as one for `refreshVisible` (#4427).
+  useEffect(() => resources?.watch(specRef.current), [resources, key]);
   return useSyncExternalStore(
     resources?.subscribe ?? noSubscribe,
     () => resources?.state(spec) ?? emptyResource<T>(),

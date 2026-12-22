@@ -20,6 +20,7 @@ import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { ProgramDraftSchema, programDraft, programPayload } from './editor-model';
 import { ProgramSessionList } from './ProgramSessionList';
+import { scheduleModeLine } from './schedule-copy';
 import { ProgramPhaseRow } from './ProgramPhaseRow';
 
 export function ProgramEditor({
@@ -139,6 +140,9 @@ export function ProgramEditor({
               })
             }
           />
+          <AppText variant="caption" tone="muted">
+            {scheduleModeLine(mode, value.schedule?.restAfterN ?? undefined)}
+          </AppText>
           {mode === 'rotation' && (
             <NumericStepper
               label="Rest after (sessions)"

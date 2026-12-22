@@ -1,12 +1,13 @@
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { preserveHiddenOrder } from '../../../shared/ui/reorder';
-import { useActivities } from '../../activities/data/ActivityProvider';
+import { useActivitySelector } from '../../activities/data/ActivityProvider';
 import { HomeSection, HiddenHomeSections } from '../components/HomeSection';
 import { HomeHeader } from '../components/HomeHeader';
 import { HomeEnergy } from '../components/HomeEnergy';
 import { UnusualDayCard } from '../components/UnusualDayCard';
 import { WeeklyCheckin } from '../components/WeeklyCheckin';
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
+import { useStableCallbacks } from '../../../app/navigation/useStableCallbacks';
 import { View } from 'react-native';
 import { getScheduledSessionsPerWeek } from '@trainingai/shared/schedule-utils';
 import type { Program } from '@trainingai/shared/types/program';
@@ -20,12 +21,15 @@ import {
   TabPanel,
   SortableStack,
 } from '../../../shared/ui';
+import { waitingCount as waitingChangeCount } from '../../../core/sync/set-aside';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
 import { homeSections, sectionLabels } from '../data/models';
+import { pullHome } from '../data/pull-refresh';
 import { useTrainingDays } from '../data/useTrainingDays';
 import { setAsideShown, storeHeaderMessages } from '../data/set-aside-seen';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
+import { overlayBody } from '../../health/data/HealthStore';
 import { readinessSpec, profileSpec } from '../../health/data/models';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import { MorningCheckinSheet } from '../../health/components/MorningCheckinSheet';
@@ -36,9 +40,9 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { programSpec } from '../../workouts/data/models';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import type { SessionPreview } from '../../workouts/catalog';
-import { useNutrition } from '../../nutrition/data/NutritionProvider';
+import { useNutritionSelector, waitingChanges } from '../../nutrition/data/NutritionProvider';
 import { HomeRecommendation } from '../components/HomeRecommendation';
 import { HomeTrainingSummary, HomeWeekStrip } from '../components/HomeTrainingSummary';
 import { HomeMetricTiles, HomeWidget } from '../components/HomeWidgets';
@@ -48,7 +52,8 @@ import { HomeLayoutSheet } from '../components/HomeLayoutSheet';
 import { useAdminPending } from '../data/admin-pending';
 import { profileDestination } from '../data/admin-pending-counts';
 import { HomeBanners } from '../components/HomeBanners';
-import { useAppleImport } from '../../health/HealthProvider';
+import { useAppleImportSelector, useAppleSleep } from '../../health/HealthProvider';
+import { waitingCount } from '../../activities/data/sync-health';
 import { CoachFab } from '../../coach/components/CoachFab';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
@@ -63,6 +68,7 @@ export type HomeNavigation = {
   openSession: (id: string, fullOverride?: boolean) => void;
   openWorkout: (id: string) => void;
   openMore: () => void;
+  openAccount: () => void;
   openAdmin: () => void;
   openPrograms: () => void;
   openStats: () => void;
@@ -70,21 +76,35 @@ export type HomeNavigation = {
   openExplanation: (id: string) => void;
 };
 
-export function HomeScreen(navigation: HomeNavigation) {
+const noSessions: string[] = [];
+
+function HomeScreenImpl(navigation: HomeNavigation) {
   const { theme } = useTheme();
   const home = useHome();
-  const health = useHealthData();
-  const apple = useAppleImport();
+  // One primitive per field the screen reads, so a publish in these stores that changes none of
+  // them leaves Home alone (#4708).
+  const { store: healthStore, today, timezone } = useHealthClock();
+  const healthOps = useHealthSelector((state) => waitingChangeCount(state.operations));
+  const healthDenied = useHealthSelector((state) => state.denied);
+  const healthError = useHealthSelector((state) => state.error);
+  const healthSetAside = useHealthSelector((state) => state.setAside);
+  const bodyError = useHealthSelector((state) => state.bodyError);
+  const sleepError = useHealthSelector((state) => state.sleepError);
+  const appleSleep = useAppleSleep();
+  const applePending = useAppleImportSelector((state) => state.pending);
+  const appleError = useAppleImportSelector((state) => state.error);
   const workout = useWorkoutContext();
   const { refreshIfStale } = workout;
-  const journal = useWorkoutJournal();
-  const activity = useActivities();
-  const nutrition = useNutrition();
+  const journalController = useJournalSelector((_, controller) => controller);
+  const activityPending = useActivitySelector(waitingCount);
+  const activityError = useActivitySelector((state) => state.error);
+  const nutritionStore = useNutritionSelector((_, store) => store);
+  const nutritionWaiting = useNutritionSelector(waitingChanges);
   const resources = useWorkoutResources();
-  const readiness = useWorkoutResource(readinessSpec(health.today));
+  const readiness = useWorkoutResource(readinessSpec(today));
   const profile = useWorkoutResource(profileSpec);
   const programs = useWorkoutResource(programSpec);
-  const { days, calendar, lastCalendar, streakData } = useTrainingDays(health.today);
+  const { days, calendar, lastCalendar, streakData } = useTrainingDays(today);
   const [manual, setManual] = useState(false);
   const [editing, setEditing] = useState(false);
   const undo = useUndo();
@@ -92,12 +112,12 @@ export function HomeScreen(navigation: HomeNavigation) {
   const [selectedSession, setSelectedSession] = useState<SessionPreview>();
   const [metric, setMetric] = useState<LogMetric | null>(null);
   useEffect(() => {
-    void health.store?.refresh();
+    void healthStore?.refresh();
     refreshIfStale();
     for (const kind of ['logs', 'targets'] as const) {
-      void nutrition.store?.refresh(kind, health.today);
+      void nutritionStore?.refresh(kind, today);
     }
-  }, [health.store, health.today, refreshIfStale, nutrition.store]);
+  }, [healthStore, today, refreshIfStale, nutritionStore]);
   async function refresh() {
     if (manual) {
       return;
@@ -106,42 +126,55 @@ export function HomeScreen(navigation: HomeNavigation) {
     workout.refresh();
     try {
       await Promise.all([
-        resources?.refreshVisible(true),
-        health.store?.refresh(true),
-        health.appleSleep.refresh(true),
-        home.store?.refresh('mood', health.today, true),
-        home.store?.refresh('preferences', health.today, true),
-        nutrition.store?.refresh('logs', health.today, true),
-        nutrition.store?.refresh('targets', health.today, true),
+        pullHome(resources),
+        healthStore?.refresh(true),
+        appleSleep.refresh(true),
+        home.store?.refresh('mood', today, true),
+        home.store?.refresh('preferences', today, true),
+        nutritionStore?.refresh('logs', today, true),
+        nutritionStore?.refresh('targets', today, true),
         home.store?.sync(),
-        nutrition.store?.sync(),
-        journal.controller?.sync(),
+        nutritionStore?.sync(),
+        journalController?.sync(),
       ]);
     } finally {
       setManual(false);
     }
   }
-  function openReadiness(session?: SessionPreview) {
+  const openReadiness = useCallback((session?: SessionPreview) => {
     setSelectedSession(session);
     setModal('readiness');
-  }
+  }, []);
+  // The same function every render, so the section components that take it can skip a render.
+  const { openNutrition } = navigation;
+  const openNutritionToday = useCallback(() => openNutrition(), [openNutrition]);
+  const startEditing = useCallback(() => setEditing(true), []);
+  const openMorning = useCallback(() => setModal('morning'), []);
+  const recommendedSession = workout.catalog?.program?.sessions.find(
+    (session) => session.id === workout.catalog?.recommendation.sessionId,
+  );
+  const openRecommendedReadiness = useCallback(
+    () => openReadiness(recommendedSession),
+    [openReadiness, recommendedSession],
+  );
   const program = programs.data?.programs.find((p) => p.id === workout.catalog?.program?.id);
   const schedule = program?.schedule ?? null;
   const target = program ? getScheduledSessionsPerWeek(program as Program) : null;
   const scores = readiness.data;
   const pending =
-    home.operations.length ||
-    health.operations.length ||
-    nutrition.waiting;
-  const allPending = pending || apple.pending || activity.pending;
+    waitingChangeCount(home.operations) ||
+    healthOps ||
+    nutritionWaiting;
+  const healthNotes = { error: healthError, setAside: healthSetAside };
+  const allPending = pending || applePending || activityPending;
   const error =
     [
-      ...storeHeaderMessages(home, health),
-      health.bodyError,
-      health.sleepError,
-      health.appleSleep.error,
-      apple.error,
-      activity.error,
+      ...storeHeaderMessages(home, healthNotes),
+      bodyError,
+      sleepError,
+      appleSleep.error,
+      appleError,
+      activityError,
       readiness.error,
       calendar.error,
       lastCalendar.error,
@@ -155,20 +188,37 @@ export function HomeScreen(navigation: HomeNavigation) {
   const sections = homeSections(home.preferences).filter(
     (key) => !home.preferences.homeHiddenSections?.includes(key),
   );
-  const showHome = workout.signedIn && !health.denied && !home.denied;
+  const showHome = workout.signedIn && !healthDenied && !home.denied;
   // The header lists each store's set-aside notice beside its errors, behind its status icon. The
   // notice is seen once the owner has opened those details and closed them, and only the store that
   // showed one is acknowledged. A timer on the icon used to clear it unread (#3669 item 7).
-  const shown = setAsideShown(showHome, home, health);
+  const shown = setAsideShown(showHome, home, healthNotes);
   const acknowledgeSetAside = () => {
     if (shown.home) {
       home.store?.acknowledgeSetAside().catch(() => {});
     }
     if (shown.health) {
-      health.store?.acknowledgeSetAside().catch(() => {});
+      healthStore?.acknowledgeSetAside().catch(() => {});
     }
   };
+  // Read when the sheet opens: the seed is the day's value at that moment, not a live reading.
+  function bodyToday() {
+    const state = healthStore?.getSnapshot();
+    return state && !state.denied ? overlayBody(state.body, state.operations, today)?.today : undefined;
+  }
   const { signups: adminSignups } = useAdminPending();
+  // Identical functions on every render, so the memoised sections below skip a render when
+  // nothing they show has changed.
+  const stable = useStableCallbacks({
+    refresh: () => void refresh(),
+    toggleEditing: () => setEditing((value) => !value),
+    acknowledgeSetAside,
+    openMorning: () => setModal('morning'),
+    openReview: () => navigation.openNutrition(true),
+    openNutritionOn: (date: string) => navigation.openNutrition(false, date),
+    openSleep: (date: string) =>
+      navigation.openSleep ? navigation.openSleep(date) : navigation.openHealthDetail('sleep'),
+  });
   return (
     <PageLayout
       landing
@@ -182,10 +232,10 @@ export function HomeScreen(navigation: HomeNavigation) {
             title="Connect your account"
             message="Sign in to see your training, health and nutrition together."
           />
-          <AppButton title="Account settings" onPress={navigation.openMore} />
+          <AppButton title="Sign in" onPress={navigation.openAccount} />
         </View>
       ) : (
-        <TabPanel refreshing={manual} onRefresh={() => void refresh()}>
+        <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>
           <Stack
             style={{
               paddingHorizontal: theme.spacing.lg,
@@ -195,18 +245,18 @@ export function HomeScreen(navigation: HomeNavigation) {
             gap="md"
           >
             <HomeHeader
-              today={health.today}
-              timezone={health.timezone}
+              today={today}
+              timezone={timezone}
               user={profile.data?.user}
               avatar={profile.data?.user.avatar}
               error={error}
               pending={!!allPending}
               refreshing={manual || workout.refreshingManually}
-              onRefresh={() => void refresh()}
-              onLayout={() => setEditing((value) => !value)}
+              onRefresh={stable.refresh}
+              onLayout={stable.toggleEditing}
               editing={editing}
               onProfile={profileDestination(adminSignups) === 'admin' ? navigation.openAdmin : navigation.openMore}
-              onDetailsSeen={acknowledgeSetAside}
+              onDetailsSeen={stable.acknowledgeSetAside}
               badge={adminSignups}
             />
             <UnusualDayCard />
@@ -238,9 +288,9 @@ export function HomeScreen(navigation: HomeNavigation) {
               />
             )}
             <HomeBanners
-              openMorning={() => setModal('morning')}
+              openMorning={stable.openMorning}
               openWeek={navigation.openWeek}
-              openReview={() => navigation.openNutrition(true)}
+              openReview={stable.openReview}
             />
             <WeeklyCheckin />
             <SortableStack
@@ -267,13 +317,13 @@ export function HomeScreen(navigation: HomeNavigation) {
                   key={key}
                   id={key}
                   editing={editing}
-                  onEdit={() => setEditing(true)}
+                  onEdit={startEditing}
                   dragHandle={handle}
                 >
                   {key === 'recommendation' ? (
                     <HomeRecommendation
                       key={key}
-                      trained={days[health.today] ?? []}
+                      trained={days[today] ?? noSessions}
                       onReadiness={openReadiness}
                       onStart={navigation.openSession}
                       onResume={navigation.openWorkout}
@@ -284,7 +334,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                     <HomeTrainingSummary
                       key={key}
                       days={days}
-                      today={health.today}
+                      today={today}
                       loaded={loaded}
                       streakLoaded={streakLoaded}
                       schedule={schedule}
@@ -296,7 +346,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                     <HomeWeekStrip
                       key={key}
                       days={days}
-                      today={health.today}
+                      today={today}
                       loaded={loaded}
                       hasProgram={!!workout.catalog?.program}
                       openDay={navigation.openDay}
@@ -305,7 +355,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                     <HomeMetricTiles
                       key={key}
                       openBody={navigation.openHealthBody}
-                      openNutrition={() => navigation.openNutrition()}
+                      openNutrition={openNutritionToday}
                       log={setMetric}
                     />
                   ) : (
@@ -313,18 +363,11 @@ export function HomeScreen(navigation: HomeNavigation) {
                       key={key}
                       id={key.replace(/^card_/, '')}
                       openBody={navigation.openHealthBody}
-                      openNutrition={() => navigation.openNutrition()}
+                      openNutrition={openNutritionToday}
                       openDetail={navigation.openHealthDetail}
-                      openReadiness={() =>
-                        openReadiness(
-                          workout.catalog?.program?.sessions.find(
-                            (session) =>
-                              session.id === workout.catalog?.recommendation.sessionId,
-                          ),
-                        )
-                      }
+                      openReadiness={openRecommendedReadiness}
                       openTraining={navigation.openStats}
-                      openMorning={() => setModal('morning')}
+                      openMorning={openMorning}
                       openCollection={navigation.openCollection}
                     />
                   )}
@@ -334,8 +377,8 @@ export function HomeScreen(navigation: HomeNavigation) {
             {editing && <HiddenHomeSections />}
             <HomeTimeline
               openDay={navigation.openDay}
-              openNutrition={(date) => navigation.openNutrition(false, date)}
-              openSleep={navigation.openSleep ?? (() => navigation.openHealthDetail('sleep'))}
+              openNutrition={stable.openNutritionOn}
+              openSleep={stable.openSleep}
             />
           </Stack>
         </TabPanel>
@@ -344,7 +387,7 @@ export function HomeScreen(navigation: HomeNavigation) {
         <MorningCheckinSheet
           onClose={() => {
             setModal(null);
-            void home.store?.mark(`morning-prompt:${health.today}`).catch(() => {});
+            void home.store?.mark(`morning-prompt:${today}`).catch(() => {});
           }}
         />
       )}
@@ -355,10 +398,12 @@ export function HomeScreen(navigation: HomeNavigation) {
       {metric && (
         <MetricLogSheet
           field={metric}
-          initial={metric === 'waterMl' ? null : (logSeedReading(metric, health.body?.today) as number | null)}
+          initial={metric === 'waterMl' ? null : (logSeedReading(metric, bodyToday()) as number | null)}
           onClose={() => setMetric(null)}
         />
       )}
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const HomeScreen = memo(HomeScreenImpl);

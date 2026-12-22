@@ -12,7 +12,6 @@ import { diagnosticsAvailable } from '../../../development/diagnostics/client';
 import { AccountPanel } from '../../account/components/AccountPanel';
 import { useState } from 'react';
 import { HomeLayoutSheet } from '../../home/components/HomeLayoutSheet';
-import { ListRow } from '../../../shared/ui';
 
 export function SettingsScreen() {
   const account = useAccountContext();
@@ -38,10 +37,9 @@ export function SettingsScreen() {
         <AppText variant="heading">Preferences</AppText>
         <ReminderPreferenceSwitch name="dayReviewReminders" />
         <HealthAlertsSetting />
-        <ListRow
-          title="Live workout status"
-          subtitle="Shown as an Android Live Update while a workout runs"
-        />
+        <AppText variant="caption" tone="muted">
+          Live workout status: shown as an Android Live Update while a workout runs.
+        </AppText>
       </Card>
       <AccountPanel />
       {diagnosticsAvailable && (

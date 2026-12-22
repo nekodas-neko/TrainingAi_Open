@@ -15,8 +15,8 @@
  *     `users` row — email and every auth column with it — and only the named fields are returned.
  *   · **`friends/feed` scopes to the caller's own friend ids**, and short-circuits to an empty feed
  *     without querying at all when there are none.
- *   · **A friend request is rate-limited because the 201/400 split is an email-enumeration oracle** —
- *     the route's own comment says so, which makes the limit a security control rather than a
+ *   · **A friend request is rate-limited because a request is a way to probe for accounts** —
+ *     the route's comment says so, which makes the limit a security control rather than a
  *     courtesy.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -168,7 +168,7 @@ describe('GET/POST /api/friends', () => {
     expect((await post({ emailOrCode: '' })).status).toBe(400)
     expect(sendFriendRequest).not.toHaveBeenCalled()
 
-    expect((await post({ emailOrCode: '  sam@example.com  ' })).status).toBe(201)
+    expect((await post({ emailOrCode: '  sam@example.com  ' })).status).toBe(202)
     expect(sendFriendRequest).toHaveBeenCalledWith(ME, 'sam@example.com')
   })
 
@@ -177,22 +177,62 @@ describe('GET/POST /api/friends', () => {
     expect(sendFriendRequest).not.toHaveBeenCalled()
   })
 
-  // The route's own comment: the 201/400 split lets an account be used to enumerate registered
-  // emails. The limit is the control, so its number is load-bearing rather than a courtesy.
-  it('rate-limits the eleventh request in the window, because the split is an enumeration oracle', async () => {
+  // The answer no longer separates real accounts from made-up ones (#4756), so the limit is a second
+  // layer rather than the only control; its number is still load-bearing, so its number is load-bearing rather than a courtesy.
+  it('rate-limits the eleventh request in the window, as a second layer behind the one answer', async () => {
     freshUser()  // its own budget: the cases above already spent some of the default user's
-    for (let i = 0; i < 10; i++) expect((await post({ emailOrCode: `p${i}@x.co` })).status).toBe(201)
+    for (let i = 0; i < 10; i++) expect((await post({ emailOrCode: `p${i}@x.co` })).status).toBe(202)
     const res = await post({ emailOrCode: 'p10@x.co' })
     expect(res.status).toBe(429)
     expect(sendFriendRequest).toHaveBeenCalledTimes(10)
   })
 
-  it('echoes a refusal without recording it as a server fault', async () => {
+  // #4744: the body is Zod-checked, 3 to 254 characters after trimming.
+  it('refuses a body that is too short, too long, not a string or padded to nothing', async () => {
     freshUser()
-    sendFriendRequest.mockRejectedValue(new UserFacingError('Already friends', 409))
+    for (const emailOrCode of ['ab', '   ab   ', ' '.repeat(10), 'x'.repeat(255), ['a@b.co'], { a: 1 }, null]) {
+      const res = await post({ emailOrCode })
+      expect(res.status).toBe(400)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    }
+    expect((await post([])).status).toBe(400)
+    expect((await post({ emailOrCode: 'abc', role: 'admin' })).status).toBe(400)
+    expect(sendFriendRequest).not.toHaveBeenCalled()
+    freshUser()
+    expect((await post({ emailOrCode: 'abc' })).status).toBe(202)
+    expect((await post({ emailOrCode: `${'x'.repeat(242)}@example.com` })).status).toBe(202)
+  })
+
+  // #4744, #4756: a real account, no account, already requested and already friends are one answer,
+  // and so is the accepting of a request they had already sent you.
+  it('answers the same status and body whether the account exists or not', async () => {
+    freshUser()
+    const outcomes: Array<() => void> = [
+      () => sendFriendRequest.mockResolvedValueOnce({ id: 'fr-1', status: 'pending' }),
+      () => sendFriendRequest.mockResolvedValueOnce({ id: 'fr-1', status: 'accepted' }),
+      () => sendFriendRequest.mockRejectedValueOnce(new NotFoundError('User')),
+      () => sendFriendRequest.mockRejectedValueOnce(new UserFacingError('Friend request already exists', 409)),
+      () => sendFriendRequest.mockRejectedValueOnce(new UserFacingError('You are already friends', 409)),
+    ]
+    const answers: unknown[] = []
+    for (const arrange of outcomes) {
+      arrange()
+      const res = await post({ emailOrCode: 'sam@example.com' })
+      expect(res.status).toBe(202)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      answers.push(await res.json())
+    }
+    expect(answers).toEqual(Array(outcomes.length).fill({ message: 'If that account exists, the request was sent or is already there' }))
+    expect(JSON.stringify(answers)).not.toContain('friendship')
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
+  it('still echoes another refusal, such as adding yourself, without recording a fault', async () => {
+    freshUser()
+    sendFriendRequest.mockRejectedValue(new UserFacingError('Cannot add yourself'))
     const res = await post({ emailOrCode: 'sam@example.com' })
-    expect(res.status).toBe(409)
-    expect(await res.json()).toEqual({ error: 'Already friends' })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Cannot add yourself' })
     expect(reportServerError).not.toHaveBeenCalled()
   })
 
@@ -223,7 +263,10 @@ describe('PATCH/DELETE /api/friends/[id]', () => {
   // The caller's id comes from the SESSION, never the body — it is what stops one user accepting
   // or deleting a friendship that is not theirs.
   it('acts on the request as the session user, not as anyone the body names', async () => {
-    await patch({ action: 'accept', userId: STRANGER })
+    // #4942: the body is a strict schema, so a stray user id is refused outright, not ignored.
+    expect((await patch({ action: 'accept', userId: STRANGER })).status).toBe(400)
+    expect(acceptFriendRequest).not.toHaveBeenCalled()
+    await patch({ action: 'accept' })
     expect(acceptFriendRequest).toHaveBeenCalledWith(REQUEST_ID, ME)
 
     await patch({ action: 'decline' })

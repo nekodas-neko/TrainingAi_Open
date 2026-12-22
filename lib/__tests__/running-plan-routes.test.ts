@@ -58,7 +58,8 @@ vi.mock('@trainingai/shared/running/prescription', async (orig) => ({
   prescribeNextRun: (...a: unknown[]) => prescribeNextRun(...a),
   prescribeOverride: (c: unknown, g: unknown, b: Row) => prescribeOverride(c, g, b),
 }))
-vi.mock('@trainingai/shared/running/assemble-plan-context', () => ({
+vi.mock('@trainingai/shared/running/assemble-plan-context', async importOriginal => ({
+  trackDegraded: (await importOriginal<typeof import('@trainingai/shared/running/assemble-plan-context')>()).trackDegraded,
   assembleInputs: (...a: unknown[]) => assembleInputs(...a),
   resolveSnapshot: (...a: unknown[]) => resolveSnapshot(...a),
   resolvePushContext: (...a: unknown[]) => resolvePushContext(...a),
@@ -360,12 +361,13 @@ describe('GET /api/running-plan/run-type-stats', () => {
     expect(body.easy.count).toBe(0)
   })
 
-  // Both reads are best-effort: a stats panel is not worth a 500.
-  it('degrades to empty rather than failing when a read throws', async () => {
+  // #4547: a lost read is not "no runs of this type". The phone parses this answer as a record of
+  // objects, so it cannot carry a mark: it is a retryable 503 instead.
+  it('answers a retryable 503 rather than empty stats when a read throws', async () => {
     getPrescribedRuns.mockRejectedValue(new Error('timeout'))
     listActivityLogs.mockRejectedValue(new Error('timeout'))
     const res = await runTypeStats()
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(503)
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
 

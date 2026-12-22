@@ -1,6 +1,7 @@
 import { classifyZone, hrReserveTarget, walkFastBandBpm } from '@trainingai/shared/health/hr-zones'
 import { haversineDistanceKm } from '../activity/route-metrics'
 import type { RoutePoint } from '../activity/route-encoding'
+import { routePointsForDistance } from '../activity/route-fix-filter'
 
 /**
  * The guided walk's live pacer (Q-410).
@@ -236,15 +237,25 @@ export const SPEED_WINDOW_SEC = 20
  * Null under two points or a zero-length span — an unknown speed, which drops the pacer to the heart
  * rate rung rather than reading zero and announcing "Stopped".
  *
- * **It reads the points and nothing else, deliberately.** Adding a wall clock would let the figure
- * decay toward zero while the walker stands still and produces no new fixes — which is right when
- * they have stopped and wrong in a tunnel, and the store only recomputes when a point arrives
- * anyway. A GPS dropout therefore freezes this reading, exactly as it already freezes the cumulative
- * one.
+ * **With no clock it reads the points and nothing else**, so a standing walker, whose fixes the
+ * movement floor drops, kept the last moving speed for ever and "Stopped" never fired (#4253). Pass
+ * `clock.nowMs` and the reading follows the wall clock: when the newest kept point is older than the
+ * window the walker has not moved in it, and the speed is 0. A walker in a tunnel looks the same
+ * from the points alone, so the caller says so with `clock.gpsLost` and the speed is then null, an
+ * unknown, which drops the pacer to the heart rate rung rather than announcing "Stopped".
+ *
+ * It sums the same filtered, smoothed route the live distance uses (`routePointsForDistance`), so
+ * a walker standing inside the phone's error circle reads about 0 rather than the fixes' jitter.
  */
-export function windowedSpeedKmh(points: RoutePoint[], windowSec: number = SPEED_WINDOW_SEC): number | null {
+export function windowedSpeedKmh(
+  raw: RoutePoint[],
+  windowSec: number = SPEED_WINDOW_SEC,
+  clock?: { nowMs: number; gpsLost?: boolean },
+): number | null {
+  const points = routePointsForDistance(raw, 'walk')
   if (points.length < 2) return null
   const last = points[points.length - 1]
+  if (clock && clock.nowMs - last.t > windowSec * 1000) return clock.gpsLost ? null : 0
   const cutoff = last.t - windowSec * 1000
 
   let start = points.findIndex(p => p.t >= cutoff)

@@ -28,7 +28,8 @@ export interface ExpiryContext {
  * True when the prescription answers today's readiness rather than the training block, so it must
  * not outlive the local day it was written on.
  *
- * - `rest_day_recommended`: the model's answer to how the lifter is today. Its exercise list is
+ * - `rest_day_recommended`: LEGACY, read only, never written again (#3718: "rest today" is the daily
+ *   check's alone). A row stored before that was the model's answer to how the lifter is today. Its exercise list is
  *   offered "for reference", never as next week's plan.
  * - `session_swap_recommended`: "train a different session today" (`prompt.ts`), on today's
  *   soreness and the hours since the last session. Tomorrow it answers nothing (#3716).

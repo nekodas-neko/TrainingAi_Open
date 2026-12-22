@@ -53,10 +53,9 @@ describe('illness in the periodization prompt', () => {
     expect(buildUserPrompt(baseSignals, state, '2026-07-16')).toContain('Illness radar: no data')
   })
 
-  it('system prompt gates rest_day_recommended on elevated/fever and keeps watch advisory-only', () => {
+  it('system prompt no longer asks the model for a rest day (#3718: the daily check owns it)', () => {
     const s = buildSystemPrompt('strength')
-    expect(s).toContain('illness radar is elevated or fever')
-    expect(s).toContain('"watch" is context only')
+    expect(s).not.toContain('rest_day_recommended')
   })
 })
 

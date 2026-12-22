@@ -9,7 +9,7 @@ import type { PrescriptionSignals } from '../signals'
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import {
-  trainingWeekOf, programPhaseView, workoutCountsInPhase, applyProgramPhaseCap, programMoveTarget, collectVotes,
+  trainingWeekOf, programPhaseView, workoutCountsInPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, NEXT_PROGRAM_PHASE,
   planSwitchOver, syncProgramPhase, isProgramAligned, programMoveMark, switchOverPendingTransition, PROGRAM_PHASE_CAP_WEEKS,
   type PhaseRow, type ProgramCompletion, type PhaseVote, type PhaseAnswer, type ProgramPhaseRepo,
 } from '../program-phase'
@@ -21,7 +21,10 @@ vi.mock('../signals', async importOriginal => ({
 }))
 vi.mock('@/lib/ai/instrument', () => ({
   // A copy: generation rewrites the answer in place.
-  loggedGenerateObject: async () => ({ object: structuredClone(mocks.modelAnswer) }),
+  loggedGenerateObject: async () => {
+    if (mocks.modelAnswer === 'fail') throw new Error('model unreachable')
+    return { object: structuredClone(mocks.modelAnswer) }
+  },
 }))
 const { generatePrescriptionForSession } = await import('../generate-prescription')
 
@@ -179,6 +182,17 @@ describe('the early move: half of this week\'s session types, none asking to sta
 
   it('agreement is on the SAME move', () => {
     expect(programMoveTarget([v('a', 'transition_recommended'), v('b', 'transition_recommended', 'realisation')], 'accumulation')).toBeNull()
+  })
+
+  it('counts a vote only for the NEXT phase, in every phase (#4257)', () => {
+    const phases = ['baseline', 'accumulation', 'intensification', 'realisation', 'deload'] as const
+    for (const current of phases) {
+      const next = NEXT_PROGRAM_PHASE[current]
+      expect(programMoveTarget([v('a', 'transition_recommended', next), v('b', 'transition_recommended', next)], current)).toBe(next)
+      for (const other of phases.filter(p => p !== next)) {
+        expect(programMoveTarget([v('a', 'transition_recommended', other), v('b', 'transition_recommended', other)], current)).toBeNull()
+      }
+    }
   })
 
   describe('who votes, and with which answer', () => {
@@ -567,8 +581,8 @@ const planned = (id: string, phase: string, phaseAction: string): PhaseAnswer =>
   ({ programSessionId: id, phase, phaseAction, createdAt: new Date(at(TRAINED[id]).getTime() - 4 * 3_600_000) })
 
 let n = 0
-function harness(opts: { answers?: PhaseAnswer[]; trainedThisWeek?: string[]; waiting?: boolean; storeResult?: boolean } = {}) {
-  const start = opts.waiting ? at('2026-10-05T12:00:00') : PHASE_START
+function harness(opts: { answers?: PhaseAnswer[]; trainedThisWeek?: string[]; waiting?: boolean; storeResult?: boolean; startedAt?: Date; completions?: ProgramCompletion[] } = {}) {
+  const start = opts.startedAt ?? (opts.waiting ? at('2026-10-05T12:00:00') : PHASE_START)
   const mark = opts.waiting ? null : programMoveMark('accumulation')
   const state = {
     programSessionId: 'push', phase: 'accumulation', phaseStartedAt: start, baselineComplete: true, sessionsInPhase: 2,
@@ -595,7 +609,7 @@ function harness(opts: { answers?: PhaseAnswer[]; trainedThisWeek?: string[]; wa
     getSessionPeriodization: async () => state,
     reconcileSessionsInPhase: async () => undefined,
     listSessionPeriodizationForProgram: async () => [state, ...others],
-    listProgramCompletions: async () => (opts.trainedThisWeek ?? []).map(id => done(id, TRAINED[id])),
+    listProgramCompletions: async () => opts.completions ?? (opts.trainedThisWeek ?? []).map(id => done(id, TRAINED[id])),
     listModelPhaseAnswers: async () => opts.answers ?? [],
     setProgramPhase: async () => true,
     setProgramPendingTransition: async () => undefined,
@@ -669,6 +683,26 @@ describe('generation follows the program', () => {
     const r = await h.run()
     expect(r.ok && r.prescription.phaseAction).toBe('transition_recommended')
     expect(r.ok && r.prescription.phase).toBe('intensification')
+  })
+
+  it('the rules plan (model call failed) runs the window cap too (#4257)', async () => {
+    mocks.modelAnswer = 'fail'
+    // Six training weeks of accumulation done: the cap of 6 is reached.
+    const weeks = ['2026-10-06', '2026-10-13', '2026-10-20', '2026-10-27', '2026-11-03', '2026-11-10']
+    const h = harness({ startedAt: at('2026-10-05T00:00:00'), completions: weeks.map(d => done('legs', `${d}T12:00:00`)) })
+    const r = await h.run()
+    expect(r.ok && r.prescription.confidence).toBe(0.3) // the rules plan, not the model's
+    expect(r.ok && r.prescription.phaseAction).toBe('transition_recommended')
+    expect(r.ok && r.prescription.phase).toBe('intensification')
+    // The program's own loads are the current phase's, so the move waits for a tap.
+    expect(r.ok && r.prescriptionStatus).toBe('pending')
+  })
+
+  it('a rules plan under the cap stays a stay (#4257)', async () => {
+    mocks.modelAnswer = 'fail'
+    const h = harness({ trainedThisWeek: ['legs'] })
+    const r = await h.run()
+    expect(r.ok && r.prescription.phaseAction).toBe('stay')
   })
 
   it('while the program waits for its switch-over, no type moves', async () => {

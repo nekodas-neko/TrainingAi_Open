@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ, startOfWeekInTz, todayInTz } from "@trainingai/shared/date-utils";
@@ -12,7 +13,9 @@ import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-pr
 import { rateLimit } from "@/lib/rate-limit";
 import { readSessionFromStoredState } from "@trainingai/shared/workout/read-session";
 import { NO_PHASE_STATE } from "@/lib/data/repository";
+import { lostReads } from "@/lib/degraded-reads";
 import type { ExerciseType } from "@trainingai/shared/types/program";
+import { withNoStore } from '@/lib/api/no-store'
 
 
 export interface NextSessionSetPreview {
@@ -41,6 +44,8 @@ export interface NextSessionPrescriptionResponse {
   // `prescriptionSource`. 'rules' = the model failed and the program as written was stored (RV-202).
   prescriptionSource?: 'model' | 'rules';
   exercises?: NextSessionExercisePreview[];
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[];
 }
 
 const REST_DAY_RESPONSE: NextSessionPrescriptionResponse = { isRestDay: true };
@@ -52,7 +57,7 @@ const CACHE_HEADERS = { "Cache-Control": "private, no-store" };
 // which would corrupt a future session's prescription if called at completion time.
 // This route only reads; it never calls updatePrescriptionStatus/
 // updatePrescriptionExercisesCache or fires a regenerate POST.
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -86,6 +91,7 @@ export async function GET() {
   const isAiDynamic = program.phaseMode === 'ai_dynamic';
   const todayStr = todayInTz(tz);
 
+  const reads = lostReads({ userId, route: 'next-session-prescription', tz });
   const [phaseState, lastLogs, lastRealOneRm, prMap, periodization, estimates, liftPreferences] = await Promise.all([
     // The phase a static program's session is in, read as /api/workout-data reads it: its phases and
     // its sessions' counts in one query (#4050).
@@ -100,7 +106,7 @@ export async function GET() {
           // #3900 review (H): a plan left `pending` from before the AI plan applied every plan by itself.
           .then(st => st && adoptPendingAiPlan(userId, programSession.id, repo, tz, program, st))
       : Promise.resolve(null),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
     // #4019 / #3890: the lift preferences and this week's check-in hold, as the session screen reads them.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
   ]);
@@ -108,7 +114,7 @@ export async function GET() {
 
   // #3876: an aligned program's deload ends at the program's cap, not the type's count.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, periodization, tz, undefined, program).catch(() => null)
+    ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, periodization, tz, undefined, program), null)
     : null;
 
   // #4019: the card takes every lift's sets, reps and bar from the same function the session screen's
@@ -152,5 +158,8 @@ export async function GET() {
     source,
     ...(read.aiDrivesLoad && read.aiPrescription!.source ? { prescriptionSource: read.aiPrescription!.source } : {}),
     exercises,
+    ...reads.mark(),
   } satisfies NextSessionPrescriptionResponse, { headers: CACHE_HEADERS });
 }
+
+export const GET = withNoStore(getHandler)

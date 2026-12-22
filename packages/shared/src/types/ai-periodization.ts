@@ -113,6 +113,8 @@ export interface PrescriptionFigures {
 
 export interface AiPrescription {
   phase: PeriodizationPhase
+  /** #3718: legacy-read only, never written again. The model can no longer answer rest (see prescription-schema.ts), so no new row carries it.
+   *  Rows stored before that still hold `rest_day_recommended`, and every read keeps accepting it. */
   phaseAction: 'stay' | 'transition_recommended' | 'deload_recommended' | 'session_swap_recommended' | 'rest_day_recommended'
   /** #3766: the move on offer is this session type's own (a deload's way out while the program waits
    *  for its switch-over to one phase), so the screens do not call it the program's. Absent: a

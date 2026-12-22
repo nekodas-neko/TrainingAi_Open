@@ -2,13 +2,17 @@
 // read fails it fell back to `metrics.find(m => m.weightKg != null)`: the first row with a weight in
 // the 7-day list, which is the latest only while the list arrives newest first. The fallback now
 // picks by date (`latestWeightKg`).
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { NextRequest } from 'next/server'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { bodyRecentFromDay } from '@trainingai/shared/health/body-recent-window'
 
 const TZ = 'Australia/Brisbane'
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(today, TZ)
+afterAll(() => { vi.useRealTimers() })
 const recentFrom = bodyRecentFromDay(today)
 
 const state = vi.hoisted(() => ({ rows: [] as { date: string; weightKg?: number; steps?: number }[] }))
@@ -34,6 +38,7 @@ vi.mock('@/lib/data', () => ({
 }))
 
 import { GET } from '@/app/api/body-metadata/route'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 // Enough steps that the passive-steps part of the estimate is above zero and scales with weight.
 const TODAY_STEPS = { date: today, steps: 15_000 }

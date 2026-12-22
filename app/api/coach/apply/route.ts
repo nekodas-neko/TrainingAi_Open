@@ -75,7 +75,7 @@ export async function POST(req: Request) {
       if (result.reason === 'busy') {
         // 409 with its own sentence, not the `stale` one: nothing is out of date, another save held the
         // lift for longer than the wait and nothing was written. The same request can be sent again.
-        return NextResponse.json({ error: COACH_BUSY_MESSAGE, busy: true }, { status: 409 })
+        return NextResponse.json({ error: result.detail ?? COACH_BUSY_MESSAGE, busy: true }, { status: 409 })
       }
       return NextResponse.json({ error: result.detail }, { status: 400 })
     }
@@ -85,7 +85,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ changeId: result.changeId, summary: result.summary })
   } catch (error) {
     errorLog(error, 'API /coach/apply')
-    // A timeout after a non-transactional write lands here with the outcome unknown; it must be seen.
+    // A failure here rolled the whole apply back (the write and its record are one transaction, #4411), but the
+    // answer may not have reached the phone, which then asks the preview. It must be seen.
     reportServerError(error, { userId, url: '/api/coach/apply' })
     return NextResponse.json({ error: 'Apply failed' }, { status: 500 })
   }

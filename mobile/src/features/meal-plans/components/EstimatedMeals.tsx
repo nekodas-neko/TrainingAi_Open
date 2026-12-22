@@ -1,5 +1,4 @@
 import { randomUUID } from 'expo-crypto';
-import type { MealType } from '@trainingai/shared/types/nutrition';
 import { useEffect, useRef, useState } from 'react';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import { z } from 'zod';
@@ -25,6 +24,8 @@ import {
   slotOf,
   type Slot,
 } from '../data/resolve-estimate';
+import { saveErrorMessage } from '../../nutrition/data/food-values';
+import { formatKcal } from '@trainingai/shared/format/number';
 
 type Nutrition = ReturnType<typeof useNutrition>;
 type Step = 'choices' | 'picker';
@@ -85,7 +86,7 @@ export function EstimatedMeals({
       then?.();
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this change.');
+      setError(saveErrorMessage(cause, 'Could not save this change.'));
       return false;
     } finally {
       guard.current = false;
@@ -111,7 +112,7 @@ export function EstimatedMeals({
       return;
     // Not claimed until the meal is found: on a cold start it can be missing until the plan has
     // loaded, and the effect has to run again for it.
-    const target = reminderTarget(request.planMealId, meals, n.view.mealTypes as unknown as MealType[]);
+    const target = reminderTarget(request.planMealId, meals, n.view.mealTypes);
     if (!target) return;
     const { meal, mealTypeId } = target;
     handled.current = request.id;
@@ -266,7 +267,7 @@ function Picker({
               title={food.name}
               subtitle={food.brand ?? undefined}
               trailing={
-                <AppText tone="muted">{Math.round(food.calories)} kcal</AppText>
+                <AppText tone="muted">{formatKcal(food.calories)}</AppText>
               }
               divider={index < list.length - 1}
               disabled={busy}
@@ -289,7 +290,7 @@ function Picker({
               <ListRow
                 key={meal.id ?? meal.position}
                 title={meal.name}
-                trailing={<AppText tone="muted">{Math.round(meal.targetCalories)} kcal</AppText>}
+                trailing={<AppText tone="muted">{formatKcal(meal.targetCalories)}</AppText>}
                 divider={index < fromPlan.length - 1}
                 disabled={busy}
                 onPress={() => void run(() => ateOtherPlanMeal(n, slot, meal, date, randomUUID))}

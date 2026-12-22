@@ -131,6 +131,20 @@ describe('adherence', () => {
     expect(a.weeks[0]).toMatchObject({ done: 0, planned: 2, missedTypeIds: ['upper', 'lower'] })
   })
 
+  it('#4258: a workout that ran over a Sunday midnight counts in the week it was completed, as the phase view buckets it', () => {
+    // Started Sun 7 Jun, finished Mon 8 Jun (week 2); `done` is its completion, as the view reads it.
+    const v = programPhaseView(row('accumulation'), [done('2026-06-02'), done('2026-06-08', 'lower')], TZ, now, SET_4321)
+    const logs = [
+      log('2026-06-02', 'Bench'),
+      log('2026-06-07', 'Bench', { workoutSessionId: 'lower-long' }, undefined, 'lower'),
+      log('2026-06-08', 'Row', { workoutSessionId: 'lower-long' }, undefined, 'lower'),
+    ]
+    const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs }).adherence
+    expect(a.weeks.map(w => [w.weekStart, w.done, w.missedTypeIds])).toEqual([
+      ['2026-06-01', 1, ['lower']], ['2026-06-08', 1, ['upper']],
+    ])
+  })
+
   it('counts a workout once, whatever number of its lifts were logged', () => {
     const logs = [log('2026-06-02', 'Bench'), log('2026-06-02', 'Row')]
     expect(readPlanProgress(input(logs)).adherence.sessions.done).toBe(1)
@@ -145,11 +159,19 @@ describe('adherence', () => {
     expect(readPlanProgress(input(logs)).adherence.sessions).toEqual({ done: 0, planned: 4 })
   })
 
-  it('a phase begun after its Monday starts counting at the next Monday', () => {
+  it('a phase begun after its Monday, with a session before the move that week, starts counting at the next Monday', () => {
     const thursday = at('2026-06-04T09:00:00')
-    const v = programPhaseView(row('accumulation', { phaseStartedAt: thursday }), [], TZ, now, SET_4321)
+    const v = programPhaseView(row('accumulation', { phaseStartedAt: thursday }), [done('2026-06-02')], TZ, now, SET_4321)
     const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs: [log('2026-06-05', 'Bench')] }).adherence
     expect(a.weeks.map(w => w.weekStart)).toEqual(['2026-06-08'])
+  })
+
+  it('a phase begun after its Monday with no earlier session that week counts that week, as the timeline does (#4249)', () => {
+    const wednesday = at('2026-06-03T09:00:00')
+    const v = programPhaseView(row('accumulation', { phaseStartedAt: wednesday }), [done('2026-06-04')], TZ, now, SET_4321)
+    const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs: [log('2026-06-04', 'Bench')] }).adherence
+    expect(a.weeks.map(w => w.weekStart)).toEqual(['2026-06-01', '2026-06-08'])
+    expect(v.firstCountedWeek).toBe('2026-06-01')
   })
 
   it('the share of reps hit and of rest kept', () => {
@@ -280,8 +302,17 @@ describe('what changes next time', () => {
     const beat = [set(1), set(2), set(3, { reps: 7 })] // the last set beaten by 2
     const [bench] = next([log('2026-06-02', 'Bench', {}, beat)], [['Bench', 102.5]])
     expect(bench).toEqual({
-      exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5, why: 'more_load', reason: 'You beat the plan, so the bar goes up',
+      exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5, sets: null, reps: null, why: 'more_load', reason: 'You beat the plan, so the bar goes up',
     })
+  })
+
+  it('carries the stored plan\'s sets and reps beside the bar', () => {
+    const beat = [set(1), set(2), set(3, { reps: 7 })]
+    const [bench] = readPlanProgress({
+      view, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs: [log('2026-06-02', 'Bench', {}, beat)],
+      nextBars: new Map([['Bench', 102.5]]), nextSets: new Map([['Bench', { sets: 3, reps: 8 }]]),
+    }).nextTime
+    expect(bench).toMatchObject({ sets: 3, reps: 8, toKg: 102.5 })
   })
 
   it('a lift that holds, and one that comes down, each with the read\'s reason', () => {
@@ -297,6 +328,27 @@ describe('what changes next time', () => {
   it('a lift with no next bar, or no comparable last session, is left out', () => {
     expect(next([log('2026-06-02', 'Bench')], [])).toEqual([])
     expect(next([], [['Bench', 100]])).toEqual([])
+  })
+
+  it('#4258: a reason that disagrees with the bar is not shown (missed reps under a bar that went up)', () => {
+    // The newest session read says missed reps (no rise earned), but the stored plan's bar went up anyway.
+    const small = [set(1), set(2), set(3, { reps: 4 })]
+    const [bench] = next([log('2026-06-02', 'Bench', {}, small)], [['Bench', 102.5]])
+    expect(bench).toMatchObject({ direction: 'up', why: null, reason: 'The plan moves the bar up' })
+    expect(bench.reason).not.toContain('does not go up')
+  })
+
+  it('#4258: "the bar goes up" is not said under a bar that held, and a hold with no agreeing reason is not listed', () => {
+    const beat = [set(1), set(2), set(3, { reps: 7 })]
+    const out = next([log('2026-06-02', 'Bench', {}, beat)], [['Bench', 100]])
+    expect(out).toEqual([expect.objectContaining({ direction: 'hold', why: null, reason: 'The plan holds the bar' })])
+  })
+
+  it('#4258: a reason is shown only beside a bar that does what it says', () => {
+    expect(reasonLine('more_load', 'hold')).toBe('The plan holds the bar')
+    expect(reasonLine('missed_reps', 'up')).toBe('The plan moves the bar up')
+    expect(reasonLine('missed_reps', 'down')).toContain('does not go up')
+    expect(reasonLine('felt_hard', 'down')).toBe('The plan brings the bar down')
   })
 
   it('every reason has a line, and a direction with no reason has a plain one', () => {

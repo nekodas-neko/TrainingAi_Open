@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Svg, {
   Circle,
@@ -12,6 +12,7 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { AppText } from './AppText';
+import { lineChartSpokenLabel } from './chart-spoken';
 import { Stack } from './Stack';
 import { ChartGuides, YAxisLabels, yAxisColumnWidth } from './ChartGuides';
 import {
@@ -32,7 +33,7 @@ import {
   niceTicks,
   boundedTicks,
   smoothPath,
-  DENSE_AXIS_POINTS,
+  isDenseAxis,
   FADE_FILL_OPACITY,
   tickLabels,
   type ChartTarget,
@@ -52,10 +53,11 @@ import type { Tone } from '../theme/theme';
 //              responsive Sparkline (Strength Trend); no side inset, so the line meets both edges
 // Weekday labels: pass `axisLabels` with one label per point and '' for the ones to skip; each
 // non-blank label is centred under its own point. Any other length is spread across the row.
-const AXIS_LABEL_WIDTH = 40;
-export function LineChart({
+const AXIS_LABEL_WIDTH = 48;
+function LineChartImpl({
   points,
   label,
+  unit,
   showLabels = true,
   fill = false,
   height,
@@ -80,6 +82,7 @@ export function LineChart({
   dots = 'all',
   gaps = 'break',
   compactAxisLabels = false,
+  denseAxis: denseProp = false,
   tickCount,
   dotRadius = 3,
   niceBounds = false,
@@ -92,6 +95,8 @@ export function LineChart({
 }: {
   points: readonly { label: string; value: number | null; x?: number }[];
   label: string;
+  /** The unit spoken after each value ("bpm"); not drawn. */
+  unit?: string;
   showLabels?: boolean;
   fill?: boolean;
   height?: number;
@@ -128,6 +133,8 @@ export function LineChart({
   /** 'break' (default) leaves a gap where a day has no reading; 'connect' draws the line across it. */
   gaps?: GapMode;
   compactAxisLabels?: boolean;
+  /** Take the dense axis style (9 px ticks, at most four y ticks) although few labels are drawn: a dated fortnight. */
+  denseAxis?: boolean;
   /** About how many gridlines / y labels to aim for on a fixed domain; 3 unless a chart asks for more. */
   tickCount?: number;
   /** Radius of a reading's dot in viewBox units; the newest reading of a connected line is larger. */
@@ -154,17 +161,33 @@ export function LineChart({
   // Three-letter weekdays do not fit 14 columns at the readable size, so the x axis can drop to 10 px.
   // A label on every day of a fortnight does not fit at 12 px either, so a dense axis takes the
   // current app's 9 px ticks whether or not the caller asked.
-  const denseAxis =
-    (axisLabels?.filter((text) => text !== '').length ?? 0) >= DENSE_AXIS_POINTS;
+  const denseAxis = isDenseAxis(axisLabels, denseProp);
   const axisVariant = compactAxisLabels || denseAxis ? 'axisTick' : labelVariant;
   const plotHeight = height ?? theme.sizes.chartHeight;
   const target = drawableTarget(targetProp);
   const curve = tension ?? (smooth ? 0.4 : undefined);
   const guides = gridlines || yAxis || zone !== undefined || target !== undefined;
-  const valid = points.filter(
-    (point): point is typeof point & { value: number } =>
-      point.value !== null && Number.isFinite(point.value),
+  // Built once per data change: a heart-rate trace is thousands of points.
+  const spokenLabel = useMemo(() => lineChartSpokenLabel(label, points, unit), [label, points, unit]);
+  // The parts that depend only on the data are rebuilt when it changes, not on every render.
+  const valid = useMemo(
+    () =>
+      points.filter(
+        (point): point is typeof point & { value: number } =>
+          point.value !== null && Number.isFinite(point.value),
+      ),
+    [points],
   );
+  const all = useMemo(
+    () => [
+      ...valid.map((point) => point.value),
+      ...series
+        .filter((s) => !s.domain)
+        .flatMap((s) => s.points.flatMap((p) => (p.value != null ? [p.value] : []))),
+    ],
+    [valid, series],
+  );
+  const xs = useMemo(() => points.map((point, index) => point.x ?? index), [points]);
   if (!valid.length) {
     return (
       <View
@@ -182,12 +205,6 @@ export function LineChart({
       </View>
     );
   }
-  const all = [
-    ...valid.map((point) => point.value),
-    ...series
-      .filter((s) => !s.domain)
-      .flatMap((s) => s.points.flatMap((p) => (p.value != null ? [p.value] : []))),
-  ];
   const [dataMin, dataMax] = includeTarget(
     domain?.[0] ?? Math.min(...all),
     domain?.[1] ?? Math.max(...all),
@@ -206,7 +223,6 @@ export function LineChart({
   // The viewBox x of the first and last point: inset 12 each side, or the full width when stretched.
   const xLo = stretch ? 0 : 12;
   const xSpan = stretch ? 320 : 296;
-  const xs = points.map((point, index) => point.x ?? index);
   const xMin = xDomain?.[0] ?? Math.min(...xs);
   const xMax = xDomain?.[1] ?? Math.max(...xs);
   const ticks = gridlines || yAxis ? (scale
@@ -282,7 +298,8 @@ export function LineChart({
       onResponderRelease={() => onRelease?.()}
       onResponderTerminate={() => onRelease?.()}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      accessibilityLabel={`${label}: ${valid.map((point) => `${point.label}: ${point.value}`).join('; ')}${guides ? guideSummary(min, max, target) : ''}`}
+      accessible
+      accessibilityLabel={`${spokenLabel}${guides ? guideSummary(min, max, target) : ''}`}
     >
       {(yAxis || zone) && width <= 1 ? (
         // Held until measured: before layout the plot would be 1 px wide.
@@ -517,3 +534,6 @@ export function LineChart({
     </View>
   );
 }
+
+// Pure in its props, so a parent that re-renders with the same data does not redraw the plot (#4790).
+export const LineChart = memo(LineChartImpl);

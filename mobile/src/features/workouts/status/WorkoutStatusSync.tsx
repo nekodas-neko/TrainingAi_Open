@@ -6,7 +6,8 @@ import {
 } from '../../../integrations/notifications/platform';
 import { workoutStatus } from '../../../integrations/workout-status/platform';
 import { useAccountContext } from '../../account/AccountProvider';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import { selectJournalReady, selectReadyActiveWorkout } from '../logging/journal-selectors';
 import {
   accountScopeDecision,
   routeOpen,
@@ -51,11 +52,10 @@ export function WorkoutStatusSync({
   onWorkout: (id: string) => void;
   onWorkoutTab: () => void;
 }) {
-  const journal = useWorkoutJournal();
+  const ready = useJournalSelector(selectJournalReady);
+  const controllerNow = useJournalSelector((_, controller) => controller);
   const reporter = useMemo(() => createWorkoutStatusReporter(workoutStatus), []);
-  const active = journal.ready
-    ? (journal.data.workouts.find((workout) => workout.status === 'active') ?? null)
-    : null;
+  const active = useJournalSelector(selectReadyActiveWorkout);
   const activeId = active?.id ?? null;
   const latest = useRef(active);
   latest.current = active;
@@ -64,7 +64,7 @@ export function WorkoutStatusSync({
   // for the burst to settle, except away from the app, where no timer would fire.
   const reconciled = useRef(false);
   useEffect(() => {
-    if (!journal.ready) return;
+    if (!ready) return;
     const send = () => {
       reconciled.current = true;
       reporter.update(active);
@@ -76,14 +76,14 @@ export function WorkoutStatusSync({
     }
     const timer = setTimeout(send, delay);
     return () => clearTimeout(timer);
-  }, [journal.ready, active, reporter]);
+  }, [ready, active, reporter]);
 
   // The permission is asked when a workout is started in this session, never at launch: a workout
   // already open when the app starts was reconciled above without asking.
   const baseline = useRef<{ id: string | null } | null>(null);
   const asked = useRef<string | null>(null);
   useEffect(() => {
-    if (!journal.ready) return;
+    if (!ready) return;
     if (!baseline.current) {
       baseline.current = { id: activeId };
       return;
@@ -107,7 +107,7 @@ export function WorkoutStatusSync({
     return () => {
       live = false;
     };
-  }, [journal.ready, activeId, reporter]);
+  }, [ready, activeId, reporter]);
 
   // A permission or Live Updates switch changed in system settings takes effect on return. Leaving
   // the app sends the latest state at once: a change made just before Home is still waiting on the
@@ -115,20 +115,20 @@ export function WorkoutStatusSync({
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
-        if (journal.ready) reporter.update(latest.current);
+        if (ready) reporter.update(latest.current);
         return;
       }
       reporter.invalidate();
-      if (journal.ready) reporter.update(latest.current);
+      if (ready) reporter.update(latest.current);
     });
     return () => listener.remove();
-  }, [journal.ready, reporter]);
+  }, [ready, reporter]);
 
   const pending = useRef<{ workoutId: string; resume: boolean } | null>(null);
   const open = useRef({ onWorkout, onWorkoutTab });
   open.current = { onWorkout, onWorkoutTab };
-  const controller = useRef(journal.controller);
-  controller.current = journal.controller;
+  const controller = useRef(controllerNow);
+  controller.current = controllerNow;
   function route({ workoutId, resume }: { workoutId: string; resume: boolean }) {
     if (routeOpen(latest.current?.id ?? null, workoutId) === 'workout') {
       open.current.onWorkout(workoutId);
@@ -140,14 +140,14 @@ export function WorkoutStatusSync({
     let subscription: { remove(): void } | undefined;
     try {
       subscription = workoutStatus?.addListener('onOpen', (event) => {
-        if (journal.ready) route(event);
+        if (ready) route(event);
         else pending.current = event;
       });
     } catch {}
     return () => subscription?.remove();
-  }, [journal.ready]);
+  }, [ready]);
   useEffect(() => {
-    if (!journal.ready) return;
+    if (!ready) return;
     let taken: { workoutId: string; resume: boolean } | null = null;
     try {
       taken = workoutStatus?.takeOpenRequest() ?? null;
@@ -155,6 +155,6 @@ export function WorkoutStatusSync({
     const request = pending.current ?? taken;
     pending.current = null;
     if (request) route(request);
-  }, [journal.ready]);
+  }, [ready]);
   return null;
 }

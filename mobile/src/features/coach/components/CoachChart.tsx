@@ -12,9 +12,11 @@ import type { ChartArgs, WidgetResult } from '../data/widgets';
 export function ChartCard({
   args,
   onResult,
+  caption,
 }: {
   args: ChartArgs;
   onResult?: (result: WidgetResult) => void;
+  caption?: string;
 }) {
   const { theme } = useTheme(),
     sent = useRef(false);
@@ -99,6 +101,11 @@ export function ChartCard({
             {s.label}
           </AppText>
         ))}
+      {caption && (
+        <AppText variant="caption" tone="muted">
+          {caption}
+        </AppText>
+      )}
     </Card>
   );
 }

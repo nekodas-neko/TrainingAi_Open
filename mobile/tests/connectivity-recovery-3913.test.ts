@@ -190,6 +190,8 @@ test('#3913: offline then online without a restart, the failed view recovers wit
   t.after(unsubscribe);
 
   await resources.load(spec);
+  // The failed view is on screen (#4427), so the reconnect re-reads it.
+  resources.watch(spec);
   assert.equal(resources.state(spec).data, null);
   assert.match(resources.state(spec).error ?? '', /no connection/);
   assert.equal(connectivity.isOffline(), true);

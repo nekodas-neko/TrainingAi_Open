@@ -77,7 +77,7 @@ export function CreateExercise({
       const result = generatedSchema.parse(
         await draft.resources.write('POST', '/api/exercises/generate', {
           name: value.name.trim(),
-        }),
+        }, [], undefined, () => alive.current),
       );
       if (!alive.current) return;
       update({

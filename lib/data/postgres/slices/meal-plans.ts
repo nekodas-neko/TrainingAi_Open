@@ -138,7 +138,9 @@ async function assertOwnedMealRefs(
 
   if (mealTypeIds.length > 0) {
     // Soft-deleted types are excluded, matching writeSavedMeal — a deleted type is not one the user
-    // can still choose. `saved_meals` has no `deleted_at`, so its check below has no such clause.
+    // can still choose. `saved_meals` tombstones (#4312) are deliberately NOT excluded below: a plan
+    // queued on a phone that has not synced a delete still lands, rather than 400ing and jamming
+    // that phone's outbox.
     const owned = await db.select({ id: s.mealTypes.id }).from(s.mealTypes)
       .where(and(
         eq(s.mealTypes.userId, userId), inArray(s.mealTypes.id, mealTypeIds),
@@ -420,8 +422,14 @@ export async function updateMealPlanMeal(
     return row ? rowToMeal(row) : null
   }
 
+  // The owner is in the write itself (#4601): the ownership read above and this statement are
+  // separate, and `meal_plan_meals` has no `user_id`, so the plan's owner is proved by EXISTS.
   const [row] = await db.update(s.mealPlanMeals).set(set)
-    .where(eq(s.mealPlanMeals.id, mealId)).returning()
+    .where(and(
+      eq(s.mealPlanMeals.id, mealId),
+      sql`EXISTS (SELECT 1 FROM meal_plan_variants v JOIN meal_plans mp ON mp.id = v.meal_plan_id
+        WHERE v.id = meal_plan_meals.variant_id AND mp.user_id = ${userId} AND mp.deleted_at IS NULL)`,
+    )).returning()
   return row ? rowToMeal(row) : null
 }
 
@@ -447,6 +455,8 @@ export interface ReplaceStructureInput {
  * plan vanish and reappear. Callers pass meal names through from the existing plan — this function
  * decides nothing about content.
  */
+class PlanNotOwned extends Error {}
+
 export async function replaceMealPlanStructure(
   db: Db, id: string, userId: string, input: ReplaceStructureInput,
 ): Promise<MealPlan | null> {
@@ -454,11 +464,12 @@ export async function replaceMealPlanStructure(
   if (!owned) return null
   const mealTypes = await listMealTypes(db, userId)
 
+  try {
   await db.transaction(async tx => {
     // RV-42. Before the delete below, so a refused request does not destroy the existing structure.
     await assertOwnedMealRefs(tx, userId, input.variants.flatMap(v => v.meals))
 
-    await tx.update(s.mealPlans).set({
+    const touched = await tx.update(s.mealPlans).set({
       mealsPerDay: input.mealsPerDay,
       trainingTime: input.trainingTime,
       targetCalories: input.targetCalories,
@@ -466,10 +477,18 @@ export async function replaceMealPlanStructure(
       targetCarbsG: input.targetCarbsG,
       targetFatG: input.targetFatG,
       updatedAt: new Date(),
-    }).where(and(eq(s.mealPlans.id, id), eq(s.mealPlans.userId, userId)))
+    }).where(and(eq(s.mealPlans.id, id), eq(s.mealPlans.userId, userId))).returning({ id: s.mealPlans.id })
+    // #4601: no row means the plan is not this user's any more. The update also holds the plan's row
+    // until commit, so nothing below can be written under a plan that changed hands.
+    if (touched.length === 0) throw new PlanNotOwned()
 
-    // Meals cascade from their variant, so deleting the variants clears both.
-    await tx.delete(s.mealPlanVariants).where(eq(s.mealPlanVariants.mealPlanId, id))
+    // Meals cascade from their variant, so deleting the variants clears both. The owner is in the
+    // delete itself (#4601), not only in the `ownedPlan` read that opened this call.
+    await tx.delete(s.mealPlanVariants).where(and(
+      eq(s.mealPlanVariants.mealPlanId, id),
+      sql`EXISTS (SELECT 1 FROM meal_plans mp WHERE mp.id = meal_plan_variants.meal_plan_id
+        AND mp.user_id = ${userId} AND mp.deleted_at IS NULL)`,
+    ))
 
     for (const v of input.variants) {
       const [variant] = await tx.insert(s.mealPlanVariants).values({
@@ -500,6 +519,10 @@ export async function replaceMealPlanStructure(
       }
     }
   })
+  } catch (err) {
+    if (err instanceof PlanNotOwned) return null
+    throw err
+  }
   return getMealPlan(db, id, userId)
 }
 
@@ -532,6 +555,8 @@ export async function listUserDietaryRestrictions(db: Db, userId: string): Promi
     code: s.dietaryRestrictions.code,
     label: s.dietaryRestrictions.label,
     category: s.dietaryRestrictions.category,
+    synonyms: s.dietaryRestrictions.synonyms,
+    wholeWords: s.dietaryRestrictions.wholeWords,
   })
     .from(s.userDietaryRestrictions)
     .innerJoin(s.dietaryRestrictions, eq(s.dietaryRestrictions.id, s.userDietaryRestrictions.restrictionId))
@@ -543,6 +568,8 @@ export async function listUserDietaryRestrictions(db: Db, userId: string): Promi
     label: r.label,
     category: r.category as DietaryCategory,
     severity: r.severity as DietarySeverity,
+    synonyms: (r.synonyms as string[] | null) ?? [],
+    wholeWords: (r.wholeWords as string[] | null) ?? [],
   }))
 }
 
@@ -636,11 +663,23 @@ export async function savePlanMealAnswer(
     .returning()
   if (revived) return rowToAnswer(revived)
 
+  // A client-supplied id that already names a row (another user's, or this user's row for a different
+  // meal or day) would collide on the primary key, which the conflict target below does not cover,
+  // and surface as a 500. Another user's id is answered as not found; our own is just a stale
+  // device id, so the row gets a fresh one.
+  let id = input.id
+  if (id) {
+    const [taken] = await db.select({ userId: s.planMealAnswers.userId })
+      .from(s.planMealAnswers).where(eq(s.planMealAnswers.id, id)).limit(1)
+    if (taken && taken.userId !== userId) return null
+    if (taken) id = undefined
+  }
+
   // No row yet. `onConflictDoUpdate` is the race guard, not the normal path: two devices replaying
   // the same outbox mutation can both reach this insert.
   const [row] = await db.insert(s.planMealAnswers)
     .values({
-      ...(input.id ? { id: input.id } : {}),
+      ...(id ? { id } : {}),
       userId, planMealId: input.planMealId, logDate: input.logDate, answer: 'no',
     })
     .onConflictDoUpdate({
@@ -680,9 +719,16 @@ export async function upsertEstimatedAnswers(
   db: Db, userId: string, logDate: string, estimates: readonly EstimateToStore[], basis: string,
 ): Promise<number> {
   if (estimates.length === 0) return 0
+  // A device id that already names any row would collide on the primary key, which the conflict
+  // target below does not cover, and surface as a 500 (another user's row, this user's row for a
+  // different meal or day, or a tombstone for the same slot). Such an estimate takes a fresh id; a
+  // replay of a live slot still no-ops on the unique index.
+  const wanted = estimates.flatMap(e => (e.id ? [e.id] : []))
+  const taken = new Set(wanted.length === 0 ? [] : (await db.select({ id: s.planMealAnswers.id })
+    .from(s.planMealAnswers).where(inArray(s.planMealAnswers.id, wanted))).map(r => r.id))
   const rows = await db.insert(s.planMealAnswers)
     .values(estimates.map(e => ({
-      ...(e.id ? { id: e.id } : {}),
+      ...(e.id && !taken.has(e.id) ? { id: e.id } : {}),
       userId, planMealId: e.planMealId, logDate, answer: 'estimated',
       estCalories: e.calories, estProteinG: e.proteinG, estCarbsG: e.carbsG, estFatG: e.fatG,
       estBiasKcal: e.biasKcal, estBasis: basis,

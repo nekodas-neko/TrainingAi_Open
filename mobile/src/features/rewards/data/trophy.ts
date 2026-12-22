@@ -105,6 +105,20 @@ export async function carryOverTrophyCase(
   await storage.remove(key).catch(() => {});
 }
 
+/**
+ * The carry-over as the screen runs it: look at this phone's old list first and only ask the server
+ * when there is one. Nothing writes that list any more, so most phones settle without a request.
+ */
+export async function carryOverIfOldList(
+  resources: Pick<WorkoutResources, 'write' | 'state' | 'replace'>,
+  storage: ScopedStorage,
+  connection: { get(path: string): Promise<unknown> },
+  unlockedIds: ReadonlySet<string>,
+) {
+  if ((await readTrophyCase(storage)).length === 0) return;
+  await carryOverTrophyCase(resources, storage, unlockedIds, await readFreshTrophyPins(connection));
+}
+
 // The pins read this session, per account, so a screen that mounts again paints them at once
 // instead of three empty slots until the phone has answered.
 const known = new Map<string, string[]>();

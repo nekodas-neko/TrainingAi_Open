@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal'
-import { invalidBodyResponse, invalidUuidResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidBodyResponse, invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { isSavedMealDeletedError } from '@trainingai/shared/errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Same shape as the create route.
 // 64 KB, raised from 32 KB with Q-396. A capped thumbnail is 16 KB DECODED, which is ~21.3 KB of
@@ -15,6 +17,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:saved-meals-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -33,8 +36,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   // Same reasoning as the POST route: a refused write answers 400 with a message, not 500 — which
   // also keeps the offline outbox quarantining it instead of retrying it forever.
   return withRouteErrors(async () => {
-    const updated = await repo.updateSavedMeal(id, userId, name, items, servings, imageDataUri, mealTypeIds)
-    return NextResponse.json(updated)
+    try {
+      const updated = await repo.updateSavedMeal(id, userId, name, items, servings, imageDataUri, mealTypeIds)
+      return NextResponse.json(updated)
+    } catch (err) {
+      // #4312: a replayed edit for a meal deleted since is accepted and changes nothing.
+      if (isSavedMealDeletedError(err)) return NextResponse.json({ id, deleted: true })
+      throw err
+    }
   })
 }
 
@@ -42,6 +51,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:saved-meals-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId

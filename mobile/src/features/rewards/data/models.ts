@@ -1,8 +1,12 @@
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { achievementSchema } from '../../social/data/models.ts';
 
 /** `GET /api/achievements`: the server's XP, level and unlock state. Preview only reads it. */
 export const achievementsSchema = z.object({
+  // The reads the server could not make when judging the trophies (#4553); present only then. A trophy
+  // judged without them can read locked, so such an answer never replaces a good copy (#4547).
+  degraded: z.array(z.string()).optional(),
   level: z.number(),
   levelLabel: z.string(),
   xp: z.number(),
@@ -24,6 +28,7 @@ export const achievementsSpec = {
   path: '/api/achievements',
   schema: achievementsSchema,
   ttl: 300000,
+  degraded: isMarked,
 };
 
 export const seasonSchema = z.object({

@@ -120,8 +120,11 @@ export const MuscleMap = memo(
   function MuscleMap({
     assignments,
     fit = 'width',
+    label = 'Session muscles',
   }: {
     assignments: readonly MuscleActivation[];
+    /** What the figure shows, for a screen reader: "Session muscles" unless the card is about something else. */
+    label?: string;
     fit?: 'width' | 'contain';
   }) {
     const { theme } = useTheme();
@@ -135,7 +138,7 @@ export const MuscleMap = memo(
     return (
       <View
         accessible
-        accessibilityLabel={`Session muscles: ${assignments.map((item) => (item.role ? `${item.muscle}, ${item.role}` : item.muscle)).join('; ') || 'unavailable'}`}
+        accessibilityLabel={`${label}: ${assignments.map((item) => (item.role ? `${item.muscle}, ${item.role}` : item.muscle)).join('; ') || 'unavailable'}`}
         style={{ flex: 1, minHeight: 0, flexDirection: 'row', gap: theme.spacing.lg }}
       >
         {(['front', 'back'] as const).map((side) => (
@@ -146,6 +149,7 @@ export const MuscleMap = memo(
   },
   (previous, next) =>
     (previous.fit ?? 'width') === (next.fit ?? 'width') &&
+    previous.label === next.label &&
     previous.assignments.length === next.assignments.length &&
     previous.assignments.every(
       (item, index) =>
