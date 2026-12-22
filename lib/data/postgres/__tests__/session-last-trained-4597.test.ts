@@ -136,8 +136,8 @@ describe.skipIf(!canRun).each(ZONES)('the last-trained edge cases, in %s (#4597)
   // [days ago the session was last completed (workout-data), days ago the overview reads]
   const WANT: Record<(typeof NAMES)[number], [number | null, number | null]> = {
     Never: [null, null], DeletedNewest: [4, 4], UnfinishedNewest: [5, 5], Late: [3, 3], Early: [2, 2],
-    // The overview reads only the newest three workouts: three unfinished hide the older completed one.
-    ThreeUnfinished: [9, null],
+    // #4610: three unfinished workouts no longer hide the older completed one from the overview.
+    ThreeUnfinished: [9, 9],
   }
   let pool: import('pg').Pool
   let workoutData: typeof import('@/app/api/workout-data/route').GET
@@ -210,7 +210,7 @@ describe.skipIf(!canRun).each(ZONES)('the last-trained edge cases, in %s (#4597)
     }
   })
 
-  it('the AI Periodization card keeps the answer it had before this change', async () => {
+  it('the AI Periodization card gives the same answer as the Workout card', async () => {
     authUser.current = { id: user, timezone: zone }
     const body = (await (await overview()).json()) as { sessions: Array<{ sessionId: string; lastTrainedDaysAgo: number | null }> }
     for (const n of NAMES) {

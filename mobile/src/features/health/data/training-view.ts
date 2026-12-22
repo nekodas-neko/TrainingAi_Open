@@ -1,4 +1,4 @@
-import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, toAestDateStr } from '@trainingai/shared/date-utils';
 import { activityRowText } from '@trainingai/shared/format/activity-row';
 import { formatActivityTitle } from '@trainingai/shared/format/activity-title';
 import { plural } from '@trainingai/shared/format/plural';
@@ -217,7 +217,13 @@ export function calendarMarks(input: {
   trainedDays: CalendarDays;
   activityDays: CalendarDays;
   activities: readonly { date: string; title: string }[];
-  workouts: readonly { date: string; status: string; sessionName: string }[];
+  workouts: readonly {
+    date: string;
+    status: string;
+    sessionName: string;
+    completedAt?: number | null;
+  }[];
+  timezone: string;
   sessionColor: (name: string) => string;
   activityColor: string;
 }) {
@@ -233,9 +239,12 @@ export function calendarMarks(input: {
     if (row.date.startsWith(input.month)) add(active, row.date, [row.title]);
   }
   for (const workout of input.workouts) {
-    if (workout.status === 'completed' && workout.date.startsWith(input.month)) {
-      add(trained, workout.date, [workout.sessionName]);
-    }
+    if (workout.status !== 'completed') continue;
+    // #4610: the day it finished, as the server reads it; `date` is the day it started.
+    const day = workout.completedAt
+      ? toAestDateStr(new Date(workout.completedAt), input.timezone).replace(/\//g, '-')
+      : workout.date;
+    if (day.startsWith(input.month)) add(trained, day, [workout.sessionName]);
   }
   const markers: Record<string, string[]> = {};
   const dots: Record<string, string[]> = {};
