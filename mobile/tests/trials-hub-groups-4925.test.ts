@@ -14,7 +14,7 @@ test('the hub opens with seven closed groups and no Trial drawn', async () => {
   await showHub();
   assert.equal(groups().length, 7);
   TRIAL_GROUPS.forEach(({ id, name }, index) => {
-    assert.equal(groups()[index], `${name}${groupLine(inGroup(id).length, 0)}`);
+    assert.equal(groups()[index], `${name}${groupLine(inGroup(id).length, 0, 0)}`);
     assert.equal(group(name).getAttribute('aria-expanded'), 'false');
     assert.equal(group(name).getAttribute('aria-label'), `${name}, ${inGroup(id).length} Trials, 0 on`);
   });

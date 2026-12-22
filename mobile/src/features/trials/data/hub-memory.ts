@@ -1,15 +1,25 @@
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
-import { TRIAL_GROUPS, type TrialGroupId } from '../registry.ts';
+import { TRIAL_GROUPS, TRIAL_IDS, type TrialGroupId, type TrialId } from '../registry.ts';
 
-/** How the hub was left (#4925): which groups are open. Kept on this phone per account, never sent. */
+/**
+ * How the hub was left (#4925): which groups are open, and which Trials count as seen. Kept on this phone per
+ * account, never sent.
+ */
 export const HUB_KEY = 'trials.hub.v1';
-export type HubMemory = { open: TrialGroupId[] };
+export type HubMemory = {
+  open: TrialGroupId[];
+  /** Trials that no longer count as new; null until the hub has first loaded on this phone. */
+  seen: string[] | null;
+};
 
-export const emptyHub = (): HubMemory => ({ open: [] });
+export const emptyHub = (): HubMemory => ({ open: [], seen: null });
 
-const schema = z.object({ open: z.array(z.string()).catch([]) });
+const schema = z.object({
+  open: z.array(z.string()).catch([]),
+  seen: z.array(z.string()).nullable().catch(null),
+});
 
 /** Nothing typed is kept here, so anything unreadable is simply a hub that has not been used. */
 export function parseHub(raw: string | null): HubMemory {
@@ -17,7 +27,7 @@ export function parseHub(raw: string | null): HubMemory {
   try {
     const saved = schema.safeParse(JSON.parse(raw));
     if (!saved.success) return emptyHub();
-    return { open: TRIAL_GROUPS.map((group) => group.id).filter((id) => saved.data.open.includes(id)) };
+    return { open: TRIAL_GROUPS.map((group) => group.id).filter((id) => saved.data.open.includes(id)), seen: saved.data.seen };
   } catch {
     return emptyHub();
   }
@@ -27,6 +37,23 @@ export const toggledGroup = (hub: HubMemory, group: TrialGroupId): HubMemory => 
   ...hub,
   open: hub.open.includes(group) ? hub.open.filter((id) => id !== group) : [...hub.open, group],
 });
+
+/**
+ * The first load records every Trial there is as seen, so the tag only marks Trials added after that, never the
+ * whole list at once. The record is of ids, not dates: a Trial added the same day still counts as new.
+ */
+export const withBaseline = (hub: HubMemory, ids: readonly string[] = TRIAL_IDS): HubMemory =>
+  hub.seen ? hub : { ...hub, seen: [...ids] };
+
+export const markedSeen = (hub: HubMemory, id: TrialId): HubMemory =>
+  !hub.seen || hub.seen.includes(id) ? hub : { ...hub, seen: [...hub.seen, id] };
+
+/**
+ * New until first opened: its card from the hub (kept in `seen`), or its own screen (which records the day in
+ * the Trial's `lastOpened`). With no record yet, nothing is new.
+ */
+export const isNewTrial = (hub: HubMemory, id: TrialId, lastOpened: string | null) =>
+  hub.seen !== null && !hub.seen.includes(id) && lastOpened === null;
 
 // Kept for this run of the app, so a repeat visit paints as it was left without waiting for the read.
 const held = new Map<string, HubMemory>();

@@ -6,17 +6,19 @@ import type { TrialState } from './trial-state.ts';
 export const countOn = (state: TrialState) => TRIAL_IDS.filter((id) => state[id].on).length;
 
 /** The hub's subtitle. Until the switches are read, only the number there is to try is known. */
-export const hubSubtitle = (state: TrialState | null) =>
-  state ? `${countOn(state)} on of ${TRIAL_IDS.length} to try` : `${TRIAL_IDS.length} to try`;
+export const hubSubtitle = (state: TrialState | null, fresh = 0) =>
+  state ? `${countOn(state)} on of ${TRIAL_IDS.length} to try${fresh ? ` · ${fresh} new` : ''}` : `${TRIAL_IDS.length} to try`;
 
 /** The line under Trials on More. */
 export const moreTrialsLine = (state: TrialState | null) =>
   state ? `${countOn(state)} on · ${TRIAL_IDS.length} to try` : `${TRIAL_IDS.length} to try`;
 
-export const groupLine = (total: number, on: number) => `${total} Trials · ${on} on`;
+export const groupLine = (total: number, on: number, fresh: number) =>
+  `${total} Trials · ${on} on${fresh ? ` · ${fresh} new` : ''}`;
 
 /** What TalkBack reads for a group row in one stop; the row's own state adds expanded or collapsed. */
-export const groupSpoken = (name: string, total: number, on: number) => `${name}, ${total} Trials, ${on} on`;
+export const groupSpoken = (name: string, total: number, on: number, fresh: number) =>
+  `${name}, ${total} Trials, ${on} on${fresh ? `, ${fresh} new` : ''}`;
 
 // A typed ' finds the ’ the names are written with.
 const fold = (text: string) => text.replace(/’/g, "'").toLowerCase();
@@ -24,7 +26,7 @@ const fold = (text: string) => text.replace(/’/g, "'").toLowerCase();
 type Trial = (typeof TRIALS)[number];
 
 export type HubItem =
-  | { kind: 'group'; key: string; group: TrialGroupId; name: string; total: number; on: number; open: boolean; toggles: boolean }
+  | { kind: 'group'; key: string; group: TrialGroupId; name: string; total: number; on: number; fresh: number; open: boolean; toggles: boolean }
   | { kind: 'trial'; key: string; trial: Trial };
 
 /**
@@ -37,11 +39,13 @@ export function hubItems({
   open,
   query,
   onOnly,
+  isNew,
 }: {
   state: TrialState;
   open: readonly TrialGroupId[];
   query: string;
   onOnly: boolean;
+  isNew: (id: (typeof TRIALS)[number]['id']) => boolean;
 }): HubItem[] {
   const needle = fold(query.trim());
   const filtering = needle !== '' || onOnly;
@@ -60,6 +64,7 @@ export function hubItems({
       name,
       total: trials.length,
       on: trials.filter((trial) => state[trial.id].on).length,
+      fresh: trials.filter((trial) => isNew(trial.id)).length,
       open: filtering || open.includes(id),
       toggles: !filtering,
     };

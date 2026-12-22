@@ -6,6 +6,7 @@ import { TRIALS, TRIALS_GLOSS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type 
 import { saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useTrialsHub } from '../data/useTrialsHub';
+import { isNewTrial } from '../data/hub-memory';
 import { countOn, groupLine, groupSpoken, hubItems, hubSubtitle, type HubItem } from '../data/hub-list';
 import { useListScroller } from '../components/useListScroller';
 import { StartAgain } from '../components/StartAgain';
@@ -40,15 +41,24 @@ export function TrialsScreen({
   const setNote = useCallback((id: TrialId, note: string) => change(id, { note }), [change]);
   const listRef = useRef<FlatList<never>>(null);
   useListScroller(listRef);
-  const { hub, toggleGroup } = useTrialsHub();
+  const { hub, toggleGroup, markSeen } = useTrialsHub();
+  const isNew = useCallback((id: TrialId) => !!state && !!hub && isNewTrial(hub, id, state[id].lastOpened), [state, hub]);
+  const fresh = useMemo(() => TRIALS.filter((trial) => isNew(trial.id)).length, [isNew]);
   const [query, setQuery] = useState('');
   const [show, setShow] = useState<'all' | 'on'>('all');
   // The one Trial whose full card is showing.
   const [expanded, setExpanded] = useState<TrialId | null>(null);
+  const expand = useCallback(
+    (id: TrialId) => {
+      markSeen(id);
+      setExpanded(id);
+    },
+    [markSeen],
+  );
   const ready = signedIn && !!state && !!hub;
   const items = useMemo(
-    () => (signedIn && state && hub ? hubItems({ state, open: hub.open, query, onOnly: show === 'on' }) : []),
-    [signedIn, state, hub, query, show],
+    () => (signedIn && state && hub ? hubItems({ state, open: hub.open, query, onOnly: show === 'on', isNew }) : []),
+    [signedIn, state, hub, query, show, isNew],
   );
   const renderItem = useCallback(
     ({ item, index }: { item: HubItem; index: number }) => {
@@ -73,8 +83,8 @@ export function TrialsScreen({
             <ListRow
               divider={false}
               title={item.name}
-              subtitle={groupLine(item.total, item.on)}
-              accessibilityLabel={groupSpoken(item.name, item.total, item.on)}
+              subtitle={groupLine(item.total, item.on, item.fresh)}
+              accessibilityLabel={groupSpoken(item.name, item.total, item.on, item.fresh)}
               expanded={item.toggles ? item.open : undefined}
               trailing={item.toggles ? <DisclosureIcon expanded={item.open} /> : <View />}
               onPress={item.toggles ? () => toggleGroup(item.group) : undefined}
@@ -109,16 +119,16 @@ export function TrialsScreen({
               <AppButton title="Show less" accessibilityLabel={`Show less of ${trial.name}`} variant="surface" onPress={() => setExpanded(null)} />
             </View>
           ) : (
-            <TrialShortRow {...props} onExpand={setExpanded} />
+            <TrialShortRow {...props} isNew={isNew(trial.id)} onExpand={expand} />
           )}
         </View>
       );
     },
-    [items.length, theme, state, failedId, expanded, toggle, open, setVerdict, setNote, toggleGroup],
+    [items.length, theme, state, failedId, expanded, toggle, open, setVerdict, setNote, toggleGroup, isNew, expand],
   );
   const onCount = state ? countOn(state) : 0;
   return (
-    <PageLayout title="Trials" subtitle={hubSubtitle(signedIn ? state : null)} onBack={onBack}>
+    <PageLayout title="Trials" subtitle={hubSubtitle(signedIn ? state : null, fresh)} onBack={onBack}>
       {/* A list: an open group, or a search, can be long. A closed group has no rows at all. */}
       <FlatList
         ref={listRef as never}

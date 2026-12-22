@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import type { TrialGroupId } from '../registry';
-import { HUB_KEY, emptyHub, heldHub, holdHub, parseHub, saveHub, toggledGroup, type HubMemory } from './hub-memory';
+import type { TrialGroupId, TrialId } from '../registry';
+import {
+  HUB_KEY,
+  emptyHub,
+  heldHub,
+  holdHub,
+  markedSeen,
+  parseHub,
+  saveHub,
+  toggledGroup,
+  withBaseline,
+  type HubMemory,
+} from './hub-memory';
 import { trialsAccountKey } from './trial-state';
 
 /** This account's hub memory; null only on the first visit of a run, until the phone answers. */
@@ -29,7 +40,11 @@ export function useTrialsHub() {
     if (scoped && !heldHub(accountKey)) {
       void scoped.get(HUB_KEY).then(
         (raw) => {
-          if (live && !heldHub(accountKey)) keep(parseHub(raw));
+          if (!live || heldHub(accountKey)) return;
+          const saved = parseHub(raw);
+          const next = withBaseline(saved);
+          keep(next);
+          if (next !== saved) void saveHub(scoped, next);
         },
         // Unread: the hub opens closed, and nothing is written over what is there until the person changes it.
         () => {
@@ -50,5 +65,16 @@ export function useTrialsHub() {
     },
     [scoped, hub, keep],
   );
-  return { hub, toggleGroup };
+  const markSeen = useCallback(
+    (id: TrialId) => {
+      const base = heldHub(accountKey);
+      if (!scoped || !base) return;
+      const next = markedSeen(base, id);
+      if (next === base) return;
+      keep(next);
+      void saveHub(scoped, next);
+    },
+    [scoped, accountKey, keep],
+  );
+  return { hub, toggleGroup, markSeen };
 }

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
-import { AppButton, AppText, Stack, SwitchRow } from '../../../shared/ui';
+import { AppButton, AppText, Badge, Stack, SwitchRow } from '../../../shared/ui';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { TrialId } from '../registry';
@@ -16,13 +16,14 @@ export type TrialShortRowProps = {
   name: string;
   sentence: string;
   on: boolean;
+  isNew: boolean;
   failed: boolean;
   onToggle: (id: TrialId, on: boolean) => void;
   onOpen: (id: TrialId) => void;
   onExpand: (id: TrialId) => void;
 };
 
-function TrialShortRowView({ id, name, sentence, on, failed, onToggle, onOpen, onExpand }: TrialShortRowProps) {
+function TrialShortRowView({ id, name, sentence, on, isNew, failed, onToggle, onOpen, onExpand }: TrialShortRowProps) {
   const { theme } = useTheme();
   const toggle = useCallback((next: boolean) => onToggle(id, next), [onToggle, id]);
   const open = useCallback(() => onOpen(id), [onOpen, id]);
@@ -37,13 +38,18 @@ function TrialShortRowView({ id, name, sentence, on, failed, onToggle, onOpen, o
       <Stack direction="row" align="center" gap="sm">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${name}. ${sentence}`}
+          accessibilityLabel={`${name}${isNew ? ', new' : ''}. ${sentence}`}
           accessibilityHint="Shows Keep, Drop and your note"
           accessibilityState={{ expanded: false }}
           onPress={expand}
           style={{ flex: 1, minWidth: 0, minHeight: theme.sizes.touchTarget, justifyContent: 'center' }}
         >
-          <AppText variant="label">{name}</AppText>
+          <Stack direction="row" align="center" gap="sm">
+            <AppText variant="label" style={{ flexShrink: 1 }}>
+              {name}
+            </AppText>
+            {isNew && <Badge label="NEW" tone="checkin" />}
+          </Stack>
           <AppText variant="caption" tone="muted" numberOfLines={1}>
             {sentence}
           </AppText>
