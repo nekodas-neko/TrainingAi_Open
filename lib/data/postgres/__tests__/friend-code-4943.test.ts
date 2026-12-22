@@ -42,7 +42,7 @@ describe.skipIf(!canRun)('friend codes (#4943)', () => {
   describe('making a code', () => {
     it('a new account gets eight characters with no look-alikes', async () => {
       const { PostgresWorkoutRepository } = await import('@/lib/data/postgres/adapter')
-      const user = await new PostgresWorkoutRepository().upsertUser({ email: NEW_EMAIL, name: 'New Person' }, true)
+      const user = await new PostgresWorkoutRepository().upsertUser({ email: NEW_EMAIL, name: 'New Person', timezone: 'Australia/Brisbane' }, true)
       expect(user.friendCode).toMatch(FORMAT)
       expect(await codeOf(user.id)).toBe(user.friendCode)
     })
