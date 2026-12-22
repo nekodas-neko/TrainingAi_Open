@@ -78,17 +78,26 @@ export function TrialsScreen({
         overflow: 'hidden' as const,
       };
       if (item.kind === 'group') {
+        const spoken = groupSpoken(item.name, item.total, item.on, item.fresh);
+        const row = (
+          <ListRow
+            divider={false}
+            title={item.name}
+            subtitle={groupLine(item.total, item.on, item.fresh)}
+            accessibilityLabel={spoken}
+            expanded={item.toggles ? item.open : undefined}
+            trailing={item.toggles ? <DisclosureIcon expanded={item.open} /> : <View />}
+            onPress={item.toggles ? () => toggleGroup(item.group) : undefined}
+          />
+        );
         return (
           <View style={frame}>
-            <ListRow
-              divider={false}
-              title={item.name}
-              subtitle={groupLine(item.total, item.on, item.fresh)}
-              accessibilityLabel={groupSpoken(item.name, item.total, item.on, item.fresh)}
-              expanded={item.toggles ? item.open : undefined}
-              trailing={item.toggles ? <DisclosureIcon expanded={item.open} /> : <View />}
-              onPress={item.toggles ? () => toggleGroup(item.group) : undefined}
-            />
+            {/* While searching there is nothing to open or close: a heading, still read in one stop. */}
+            {item.toggles ? row : (
+              <View accessible accessibilityRole="header" accessibilityLabel={spoken}>
+                {row}
+              </View>
+            )}
           </View>
         );
       }
