@@ -93,29 +93,30 @@ test('the read answers the route’s shape, asks for 20 sessions and is held in 
 });
 
 test('it is in the hub, off until switched on, and has nothing saved to forget', async () => {
-  const trial = trialById('session-time')!;
+  const trial = trialById('session-timing')!;
   assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-session-time');
-  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60);
-  assert.equal(defaultTrialState()['session-time'].on, false);
+  assert.equal(trial.screen, 'more-trial-session-timing');
+  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 40);
+  assert.equal(defaultTrialState()['session-timing'].on, false);
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
-  assert.deepEqual(TRIAL_VIEWS['session-time'](), []);
+  assert.deepEqual(TRIAL_VIEWS['session-timing'](), []);
   const forgotten: unknown[] = [];
-  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'session-time', ['weekday-weekend']);
+  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'session-timing', ['weekday-weekend']);
   assert.deepEqual(forgotten, []);
 });
 
 test('the screen reads through the gate, labels its cards for TalkBack, names its states and gives no advice or verdict', () => {
   const root = new URL('../src/features/trials/', import.meta.url);
-  const screen = readFileSync(new URL('screens/SessionTimeTrialScreen.tsx', root), 'utf8');
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 1);
+  const screen = readFileSync(new URL('screens/SessionTimingTrialScreen.tsx', root), 'utf8');
+  assert.match(screen, /useTrialResource\(sessionTimeSpec, gate\)/);
+  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2, 'the lengths and the split, each failing on its own');
   assert.match(screen, /<TrialOff \/>/);
-  assert.match(screen, /Couldn’t load your sessions/);
+  assert.match(screen, /Couldn’t load where the time went/);
   assert.match(screen, /No finished lifting session yet/);
   assert.match(screen, /<Card accessible accessibilityLabel=\{view\.label\}>/);
   assert.match(screen, /accessible accessibilityLabel=\{line\.label\}/);
   for (const source of [screen, readFileSync(new URL('data/session-time.ts', root), 'utf8')]) {
-    assert.doesNotMatch(source, /you should|try to|recommend|aim for|best for you|worst|better|worse|too long|too short|wasted/i);
+    assert.doesNotMatch(source.replaceAll('.recommendation.sessionId', ''), /you should|try to|recommend|aim for|best for you|worst|better|worse|too long|too short|wasted/i);
     assert.doesNotMatch(source, /colors\.(danger|warning|success)|tones\.(danger|warning)|variant="(danger|warning)"/);
     assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(/);
   }

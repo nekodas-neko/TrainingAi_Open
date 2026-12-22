@@ -122,8 +122,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 56 counted days are shared with Weekday versus weekend and the other trials that read them; the stored meal times and the
   // lifting days are held in memory only, so the counted days go with the last trial that reads them.
   'eating-window': () => [countedDaysView()],
-  // The rolled-up sessions are held in memory only, so a trial turned off has no saved copy to forget.
-  'session-time': () => [],
+  'session-timing': () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
   'run-pacing': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
@@ -150,8 +149,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'weekly-targets': () => [countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The lifting sessions are held in memory only; the 56 nights are shared with the night Trials, so they go with the last of them. The notes and tags are the person's and stay.
   'day-notes': () => [sleep56View()],
-  // The lifting sessions are held in memory only, so there is no saved copy to forget.
-  'session-length': () => [],
   // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.

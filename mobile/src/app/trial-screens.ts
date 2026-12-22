@@ -60,8 +60,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/PacePlannerTrialScreen') as typeof import('../features/trials/screens/PacePlannerTrialScreen')).PacePlannerTrialScreen,
   'more-trial-checklist': () =>
     (require('../features/trials/screens/ChecklistTrialScreen') as typeof import('../features/trials/screens/ChecklistTrialScreen')).ChecklistTrialScreen,
-  'more-trial-session-length': () =>
-    (require('../features/trials/screens/SessionLengthTrialScreen') as typeof import('../features/trials/screens/SessionLengthTrialScreen')).SessionLengthTrialScreen,
   'more-trial-day-notes': () =>
     (require('../features/trials/screens/DayNotesTrialScreen') as typeof import('../features/trials/screens/DayNotesTrialScreen')).DayNotesTrialScreen,
   'more-trial-weekly-targets': () =>
@@ -168,8 +166,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/DataCoverageTrialScreen') as typeof import('../features/trials/screens/DataCoverageTrialScreen')).DataCoverageTrialScreen,
   'more-trial-eating-window': () =>
     (require('../features/trials/screens/EatingWindowTrialScreen') as typeof import('../features/trials/screens/EatingWindowTrialScreen')).EatingWindowTrialScreen,
-  'more-trial-session-time': () =>
-    (require('../features/trials/screens/SessionTimeTrialScreen') as typeof import('../features/trials/screens/SessionTimeTrialScreen')).SessionTimeTrialScreen,
+  'more-trial-session-timing': () =>
+    (require('../features/trials/screens/SessionTimingTrialScreen') as typeof import('../features/trials/screens/SessionTimingTrialScreen')).SessionTimingTrialScreen,
   'more-trial-run-pacing': () =>
     (require('../features/trials/screens/RunPacingTrialScreen') as typeof import('../features/trials/screens/RunPacingTrialScreen')).RunPacingTrialScreen,
   'more-trial-together-days': () =>

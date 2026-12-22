@@ -298,12 +298,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'session-time',
-    name: 'Where the session time goes',
-    sentence: 'Where your last 20 lifting sessions go: under load, resting, and moving between lifts.',
-    screen: 'more-trial-session-time',
+    id: 'session-timing',
+    name: 'Session time',
+    sentence: 'How long each program session usually runs against its budget, and where the time goes.',
+    screen: 'more-trial-session-timing',
     group: 'lifting',
-    added: '2026-12-15',
+    added: '2026-12-22',
   },
   {
     id: 'run-pacing',
@@ -423,14 +423,6 @@ export const TRIALS = [
     sentence: 'Typical minutes from your last food to a session and from it to your next food, over 30 days.',
     screen: 'more-trial-meals-around-training',
     group: 'food',
-    added: '2026-12-16',
-  },
-  {
-    id: 'session-length',
-    name: 'How long each session runs',
-    sentence: 'How long each program session has taken, beside its time budget, and when a start time ends.',
-    screen: 'more-trial-session-length',
-    group: 'lifting',
     added: '2026-12-16',
   },
   {
@@ -792,6 +784,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'plate-loader', name: 'Plate loader', screen: 'more-trial-plates' },
       { id: 'warm-up-ladder', name: 'Warm-up ladder', screen: 'more-trial-warm-up-ladder' },
+    ],
+  },
+  {
+    into: 'session-timing',
+    from: [
+      { id: 'session-time', name: 'Where the session time goes', screen: 'more-trial-session-time' },
+      { id: 'session-length', name: 'How long each session runs', screen: 'more-trial-session-length' },
     ],
   },
 ];
