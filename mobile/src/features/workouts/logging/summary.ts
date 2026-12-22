@@ -4,7 +4,7 @@ import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates'
 import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
 import { setValues, type WorkoutExercise, type WorkoutRecord } from './workout';
 import { loadLabel, weightUnitOf } from './preferences';
-import { formatSetLoad, isUnloadedSet } from './targets';
+import { formatSetLoad, isUnloadedSet, uploadedPlannedWeight } from './targets';
 
 /**
  * One exercise's volume in kg, as the server stores it: `computeSetAggregates`, rounded to 0.1.
@@ -88,7 +88,7 @@ export function exerciseResult(
                     useFor1rm: set.planned!.useFor1rm,
                   }))
                 : undefined,
-              recorded.map((set) => set.plannedWeight),
+              recorded.map((set) => uploadedPlannedWeight(set, exercise.weightUnit)),
               exercise.estimated1rm,
             ),
           },

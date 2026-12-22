@@ -60,6 +60,15 @@ export function droppedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
   return droppedLoad(kg, unit).kg;
 }
 
+/**
+ * #4231: a set's planned weight as it is uploaded and scored: the kg of the weight the phone showed
+ * for a lift logged in `unit`. The upload and the phone's own summary both read it, so they give one
+ * estimate. The set keeps its raw plan.
+ */
+export function uploadedPlannedWeight(set: Pick<WorkoutSet, 'plannedWeight'>, unit: 'kg' | 'lb') {
+  return set.plannedWeight === null ? null : plannedKg(set.plannedWeight, unit);
+}
+
 /** The weight a set opens on for a lift logged in `unit` (#4072). */
 export function initialWeightIn(
   exercise: Parameters<typeof initialWeight>[0],
