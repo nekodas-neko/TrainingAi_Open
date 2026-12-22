@@ -126,7 +126,7 @@ test('a clip over 30 seconds is refused in plain words; 30 seconds and the conta
   assert.equal(clipTooLongLine(41_000), 'That clip is 41 seconds long. Pick a clip of 30 seconds or less.');
 });
 
-test('pick a clip: the intro, three tips as three stops, the lift picker and the privacy note exactly as the mockup words it', async () => {
+test('pick a clip: the intro, each tip as its own stop, the lift picker and the privacy note exactly as the mockup words it', async () => {
   setReads(session('Test Press'), [rec('e-curl', 'Test Curl', '2026-12-01')]);
   await mount();
   assert.match(text(), /Film one set side-on, then pick the clip here\./);

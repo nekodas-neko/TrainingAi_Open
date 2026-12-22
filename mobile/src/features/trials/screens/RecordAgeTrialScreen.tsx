@@ -11,6 +11,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { E1RM_GLOSS } from '../data/terms';
 
 /**
  * Trial: each main lift sorted by how long since its best estimated one-rep max. Elapsed days only: it
@@ -79,7 +80,7 @@ export function RecordAgeTrialScreen({ onBack }: { onBack: () => void }) {
                 );
               })}
               <AppText variant="caption" tone="muted">
-                Sorted by days since each lift’s best estimated one-rep max, longest first. It counts days only. Nothing in the app reads it.
+                Sorted by days since each lift’s best estimated one-rep max, longest first. It counts days only. Nothing in the app reads it. {E1RM_GLOSS}
               </AppText>
             </>
           )}
