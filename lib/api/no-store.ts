@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withReadLimit } from '@/lib/api/read-limit'
 
 const NO_STORE = 'private, no-store'
 
@@ -46,9 +47,12 @@ function noStoreUnlessSet<T extends Response>(res: T): T {
  * keeps it, the wrapper only fills the gap; `scripts/check-api-no-store.js` requires every GET to be
  * exported this way (#4939). It does not catch a throw: that is `withFaultAnswers`, which applies
  * this to what it returns. Around it the order is `withNoStore(withFaultAnswers(url, handler))`.
+ *
+ * #4991: being the one wrapper every GET passes through, it also holds the per-account read limit
+ * (`lib/api/read-limit.ts`). Only a GET request counts; a write wrapped in this is untouched.
  */
 export function withNoStore<A extends unknown[], R extends Response>(
   handler: (...args: A) => Promise<R> | R,
 ): (...args: A) => Promise<R> {
-  return async (...args: A) => noStoreUnlessSet(await handler(...args))
+  return async (...args: A) => noStoreUnlessSet(await withReadLimit(args[0], async () => handler(...args)))
 }

@@ -112,6 +112,7 @@ export default function ActivityTypeManager() {
     setLoading(true);
     try {
       const res = await fetch("/api/admin/activity-types");
+      if (!res.ok) throw new Error("activity type load refused");
       const data = await res.json();
       setTypes(data.activityTypes ?? []);
     } catch {
