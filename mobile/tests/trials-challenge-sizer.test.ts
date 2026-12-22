@@ -99,7 +99,7 @@ test('it is a Trial in the hub with its own screen, and the page starts and send
   const trial = trialById('challenge-sizer');
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-challenge-sizer');
-  assert.match(read('../../app/App.tsx'), /case 'more-trial-challenge-sizer':/);
+  assert.match(read('../../app/trial-screens.ts'), /'more-trial-challenge-sizer': \(\) =>/);
   for (const file of ['data/challenge-sizer.ts', 'screens/ChallengeSizerTrialScreen.tsx']) {
     const source = read(file);
     assert.doesNotMatch(source, /\.write\(|\.post\(|\bfetch\(|FriendChallengeActions|StartChallengeSheet/, `${file} sends nothing and does not touch the start sheet`);

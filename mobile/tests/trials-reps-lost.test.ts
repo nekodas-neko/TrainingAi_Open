@@ -85,7 +85,7 @@ test('it is registered, off by default, owns no saved view, and its sentence is 
   assert.equal(defaultTrialState()['reps-lost'].on, false);
   assert.deepEqual(TRIAL_VIEWS['reps-lost'](), []);
   assert.match(src('features/trials/screens/RepsLostTrialScreen.tsx'), /useTrialGate\('reps-lost'/);
-  assert.match(src('app/App.tsx'), /more-trial-reps-lost/);
+  assert.match(src('app/trial-screens.ts'), /more-trial-reps-lost/);
 });
 
 test('the screen says it is a proxy, not a measurement', () => {

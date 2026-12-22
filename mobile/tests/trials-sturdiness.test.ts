@@ -149,10 +149,9 @@ test('every trial screen passes its own gate, and every trial is remounted for a
     assert.doesNotMatch(source, /measuredOverview \?\? \[\]/, `${name} does not read a failed history as no days`);
   }
   const app = readFileSync(join(import.meta.dirname, '../src/app/App.tsx'), 'utf8');
-  // Each trial element, from its opening tag to its end (it may span lines).
-  const trialCases = [...app.matchAll(/<\w+TrialScreen\b/g)].map((m) => app.slice(m.index, app.indexOf('/>', m.index) + 2));
-  assert.ok(trialCases.length >= screens.length, 'each trial screen is opened from App');
-  for (const element of trialCases) assert.match(element, /key=\{accountKey\}/, `remounted on an account change: ${element.replace(/\s+/g, ' ')}`);
+  // Every trial screen is drawn by one element in App, keyed on the account.
+  const element = app.slice(app.indexOf('<TrialScreenView'), app.indexOf('/>', app.indexOf('<TrialScreenView')) + 2);
+  assert.match(element, /key=\{accountKey\}/, 'remounted on an account change');
   assert.match(read('data/useExperiment.ts'), /read\.key === accountKey \? read\.value/, 'an experiment read for one account is never shown for another');
 });
 

@@ -73,5 +73,5 @@ test('it is registered, off by default, owns no saved view and reads through its
   assert.match(screen, /useTrialGate\('nutrient-days'/);
   assert.match(screen, /<ReadFailedCard/, 'a failed read shows the shared card, with its Retry');
   assert.match(screen, /accessibilityLabel=\{row\.spoken\}/);
-  assert.match(src('app/App.tsx'), /more-trial-nutrient-days/);
+  assert.match(src('app/trial-screens.ts'), /more-trial-nutrient-days/);
 });

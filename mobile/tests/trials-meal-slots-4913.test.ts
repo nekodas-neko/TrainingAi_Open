@@ -41,7 +41,7 @@ test('it is registered, off by default, owns no saved view, reads through its ga
   assert.match(screen, /useTrialGate\('meal-slots'/);
   assert.match(screen, /<ReadFailedCard/, 'a failed read shows the shared card, with its Retry');
   assert.match(screen, /accessibilityLabel=\{row\.spoken\}/);
-  assert.match(src('app/App.tsx'), /more-trial-meal-slots/);
+  assert.match(src('app/trial-screens.ts'), /more-trial-meal-slots/);
   const words = src('features/trials/data/meal-slots.ts') + screen;
   assert.doesNotMatch(words, /\b(high|low|too much|too little|should|recommended|healthy|target|limit)\b/i);
 });

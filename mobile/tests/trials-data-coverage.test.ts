@@ -166,7 +166,7 @@ test('the trial is in the hub, off until switched on, reads nothing new, and for
   const trial = trialById('data-coverage')!;
   assert.equal(trial.screen, 'more-trial-data-coverage');
   assert.equal(defaultTrialState()['data-coverage'].on, false);
-  assert.match(src('app/App.tsx'), /case 'more-trial-data-coverage':/);
+  assert.match(src('app/trial-screens.ts'), /'more-trial-data-coverage': \(\) =>/);
   const forgotten: { path: string }[] = [];
   const resources = { forgetViews: async (views: typeof forgotten) => void forgotten.push(...views) } as never;
   await forgetTrialViews(resources, 'data-coverage', []);

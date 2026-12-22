@@ -102,7 +102,7 @@ test('it is a Trial in the hub, reads only the two trainer routes and sends noth
   const trial = trialById('programs-sent');
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-programs-sent');
-  assert.match(read('../../app/App.tsx'), /case 'more-trial-programs-sent':/);
+  assert.match(read('../../app/trial-screens.ts'), /'more-trial-programs-sent': \(\) =>/);
   for (const file of ['data/programs-sent.ts', 'screens/ProgramsSentTrialScreen.tsx']) {
     assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(|TrainerActions/, `${file} sends nothing`);
   }

@@ -133,7 +133,7 @@ test('the trial is in the hub, off until switched on, and says how it differs fr
   assert.equal(defaultTrialState()['training-days'].on, false);
   assert.match(trial.sentence, /8 weeks/);
   assert.match(HOW_DIFFERENT, /not Weekday versus weekend/);
-  assert.match(src('app/App.tsx'), /case 'more-trial-training-days':/);
+  assert.match(src('app/trial-screens.ts'), /'more-trial-training-days': \(\) =>/);
 });
 
 test('turning it off forgets its saved reads, but keeps one a trial still on reads', async () => {

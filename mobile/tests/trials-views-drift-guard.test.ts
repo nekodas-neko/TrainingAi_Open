@@ -19,7 +19,7 @@ import { TRIAL_VIEWS, forgetTrialViews, viewKey } from '../src/features/trials/d
  */
 const root = join(import.meta.dirname, '..');
 const srcDir = join(root, 'src');
-const app = readFileSync(join(srcDir, 'app/App.tsx'), 'utf8');
+const app = readFileSync(join(srcDir, 'app/trial-screens.ts'), 'utf8');
 
 const resolveModule = (from: string, spec: string) => {
   const base = join(dirname(from), spec);
@@ -162,8 +162,8 @@ async function appKeys() {
 }
 
 const screenFileOf = (screen: string) => {
-  const match = new RegExp(`case '${screen}':\\s*return\\s*\\(?\\s*<(\\w+)`).exec(app);
-  assert.ok(match, `${screen} is routed in App.tsx`);
+  const match = new RegExp(`'${screen}': \\(\\) =>\\s*\\(require\\('[^']*/(\\w+)'\\)`).exec(app);
+  assert.ok(match, `${screen} is routed in trial-screens.ts`);
   return join(srcDir, 'features/trials/screens', `${match[1]}.tsx`);
 };
 

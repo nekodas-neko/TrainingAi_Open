@@ -255,6 +255,10 @@ export class NutritionPersistence {
   private stale: string[] = [];
   // Whether `read` found the current saved shape, as opposed to moving an older one.
   private current = false;
+  // The frame the store opened, held until the first write builds the baseline from it (#4952).
+  // `oldest` is read when it opens, so a window that slides before the write cannot change what
+  // counts as on disk.
+  private pending: { frame: NutritionFrame; oldest: string | null } | null = null;
   // `oldest` is the first day of the window kept on the phone, or null to keep every day.
   constructor(
     private storage: ScopedStorage,
@@ -348,6 +352,7 @@ export class NutritionPersistence {
   // The saved frame, or null when nothing is saved. Reads the newest saved shape present; an
   // earlier one is moved across by `opened`.
   async read(): Promise<unknown> {
+    this.pending = null;
     const raw = await this.storage.get(coreKey);
     if (raw) {
       const core = JSON.parse(raw) as Core;
@@ -417,8 +422,9 @@ export class NutritionPersistence {
   // frame is what is on disk, so the first change rewrites only what it touched.
   async opened(frame: NutritionFrame) {
     if (!this.stale.length) {
-      this.remember(frame);
-      this.core = JSON.stringify(split(frame, keeper(this.oldest(), frame)).core);
+      // The frame is what is on disk. Serialising it again only builds the baseline a write
+      // compares against, so that waits for the first write instead of running at launch.
+      this.pending = { frame, oldest: this.oldest() };
       return;
     }
     // Opened from the current shape with leftovers to remove (a day that slid out of the window,
@@ -426,13 +432,14 @@ export class NutritionPersistence {
     // record, which still lists the removed days, is rewritten. A move from an older shape
     // rewrites everything.
     if (this.current) {
-      this.remember(frame);
+      this.remember(frame, this.oldest());
     }
     await this.write(frame).catch(reportError);
   }
   // Records the kept part of the frame as what is on disk, except the core record.
-  private remember(frame: NutritionFrame) {
-    const { library, days } = split(frame, keeper(this.oldest(), frame));
+  private remember(frame: NutritionFrame, oldest: string | null) {
+    this.pending = null;
+    const { library, days } = split(frame, keeper(oldest, frame));
     this.library = {
       refs: [library.foods, library.meals],
       json: JSON.stringify(stripLibrary(library)),
@@ -445,7 +452,18 @@ export class NutritionPersistence {
       ]),
     );
   }
+  // Builds the deferred baseline from the opened frame, so the write that follows sends exactly
+  // what changed since the disk was read.
+  private settle() {
+    const opened = this.pending;
+    if (!opened) {
+      return;
+    }
+    this.remember(opened.frame, opened.oldest);
+    this.core = JSON.stringify(split(opened.frame, keeper(opened.oldest, opened.frame)).core);
+  }
   async write(frame: NutritionFrame) {
+    this.settle();
     const { core: coreValue, library, days } = split(frame, keeper(this.oldest(), frame));
     const current = this.collect(frame, days);
     const core = JSON.stringify(coreValue);
