@@ -1,6 +1,6 @@
 // #2439 — `daily_zone_minutes` caches a past day's time-in-zone the first time it is read and trusts
 // it afterwards. Of the three heart-rate writers, the BLE rollup and Health Connect drop the cached
-// days their new data touches; the chest strap did not, and it accepts samples up to seven days old.
+// days their new data touches; the chest strap did not, and it accepts samples that are days or months old.
 // So a strap backlog for an earlier day (phone offline overnight, then a flush) arriving after that
 // day was read left the old split in place for good. A ring user never saw it: the rollup wipes the
 // last 14 cached days on every pass.
@@ -62,7 +62,7 @@ describe('POST /api/hr-ingest drops the cached zone minutes its samples touch (#
   it('ignores a sample that was not stored: out of band, or out of window', async () => {
     const stored = Date.now() - 2 * 86_400_000
     await post({ samples: [
-      { at: Date.now() - 20 * 86_400_000, bpm: 120 },   // beyond the 7-day tolerance, dropped
+      { at: Date.now() - 200 * 86_400_000, bpm: 120 },  // past what the server keeps, dropped
       { at: Date.now() - 4 * 86_400_000, bpm: 0 },      // bpm out of band, dropped
       { at: stored, bpm: 126 },
     ] })
