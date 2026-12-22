@@ -1,36 +1,18 @@
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import { test } from 'node:test';
-import { createElement, type ReactElement } from 'react';
 import { z } from 'zod';
 import { ActivityLogBody } from '@trainingai/shared/validation/activity-log';
 import { maxPlausibleDistanceKm } from '@trainingai/shared/validation/plausibility';
 import { saveRefusal, savedDurationMin, shownLimitKm } from '../src/features/activities/data/save-refusal.ts';
 
-// #4960: a refused save said why only behind the header icon. The reason now belongs to the
-// distance field: the recorded time and the longest distance that fits it, from the save's own rule.
-const dir = (path: string) => new URL(path, import.meta.url).href;
-const field = dir('../src/features/activities/components/ActivityDistanceField.tsx');
-registerHooks({
-  resolve(specifier, context, next) {
-    if (context.parentURL === field && specifier === '../../../shared/ui')
-      return { url: dir('./fixtures/activity-distance-field-stubs.ts'), shortCircuit: true };
-    return next(specifier, context);
-  },
-});
-const server = 'react-dom/server';
-const { renderToStaticMarkup } = (await import(server)) as { renderToStaticMarkup: (element: ReactElement) => string };
-const { ActivityDistanceField } = await import(field);
-
+// #4960: a refused save said why only behind the header icon. These are the sentences; the screen and
+// editor tests show them under the real field.
 const base = { date: '2026-03-02', activityType: 'run', title: 'Easy run', durationMin: 20 };
 const refuse = (distanceKm: number | undefined, durationMin = 20) => {
   const result = ActivityLogBody.safeParse({ ...base, durationMin, ...(distanceKm === undefined ? {} : { distanceKm }) });
   assert.equal(result.success, false);
   return (result as { error: z.ZodError }).error;
 };
-const render = (error: string | null, value = '900') =>
-  renderToStaticMarkup(createElement(ActivityDistanceField, { label: 'Distance covered (km)', value, error, onChange: () => {} }));
-
 test('a distance that does not fit the time names the time and the longest distance', () => {
   const refusal = saveRefusal(refuse(900), 20, 'fallback');
   assert.equal(
@@ -88,16 +70,4 @@ test('a refusal that is not about distance stays in the header', () => {
 
 test('the saved length is the one the payload sends', () => {
   assert.equal(savedDurationMin(20 * 60_000 + 2_000), 20);
-});
-
-test('a refused save shows the reason as text beside the field, and the typed value stays', () => {
-  const reason = saveRefusal(refuse(900), 20, 'x').distance as string;
-  const html = render(reason);
-  assert.ok(html.includes('role="alert"'));
-  assert.ok(html.includes(reason));
-  assert.ok(html.includes('value="900"'));
-});
-
-test('a field with no refusal draws no reason line', () => {
-  assert.equal(render(null, '3').includes('role="alert"'), false);
 });

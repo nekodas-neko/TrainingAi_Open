@@ -7,6 +7,8 @@ const distanceField = here('../../src/features/activities/components/ActivityDis
 const textField = here('../../src/shared/ui/TextField.tsx');
 const stubs = here('./activity-save-stubs.ts');
 const fieldStubs = here('./textfield-stubs.ts');
+const activityScreen = here('../../src/features/activities/screens/ActivityScreen.tsx');
+const screenStubs = here('./activity-screen-stubs.ts');
 export const dom = await loadDom([
   {
     from: editor,
@@ -18,6 +20,29 @@ export const dom = await loadDom([
       '../../workouts/data/useWorkoutAction',
       '../../workouts/data/useWorkoutDraft',
       '../../health/data/models',
+    ],
+  },
+  {
+    from: activityScreen,
+    to: screenStubs,
+    specifiers: [
+      '../../../shared/ui',
+      '../../health/data/models',
+      '../data/models',
+      '../components/ActivityCompleteCards',
+      '../../../integrations/device-health/readSteps',
+      './GuidedActivityScreen',
+      '../components/ElapsedClock',
+      '../data/ActivityProvider',
+      '../../health/data/HealthDataProvider',
+      '../../workouts/data/WorkoutDataProvider',
+      '../../platform/useTrainingKeepAwake',
+      '../../devices/strap/StrapProvider',
+      '../../devices/strap/labels',
+      '../components/ActivityPreStart',
+      '../components/LiveStrapBpm',
+      '../data/useRouteRecording',
+      '../components/RouteMap',
     ],
   },
   { from: distanceField, to: stubs, specifiers: ['../../../shared/ui'] },
@@ -56,5 +81,13 @@ export async function openEditor(log: Record<string, unknown>) {
   sim.closed = 0;
   await dom.act(async () =>
     dom.root.render(dom.h(ActivityEditor, { key: ++drawn, log, onClose: () => void sim.closed++ })),
+  );
+}
+
+export const { screen } = await import('./activity-screen-stubs.ts');
+export async function openScreen() {
+  const { ActivityScreen } = await import(activityScreen);
+  await dom.act(async () =>
+    dom.root.render(dom.h(ActivityScreen, { key: ++drawn, onBack() {}, onSaved() {} })),
   );
 }

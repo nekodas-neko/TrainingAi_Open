@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dom, errorUnder, headerText, openEditor, sim, type } from './fixtures/activity-save-harness.ts';
+import { dom, errorUnder, headerText, input, openEditor, sim, type } from './fixtures/activity-save-harness.ts';
 
 // #4960: a refusal that is not about distance named the title and notes, which were not the cause.
 const log = {
@@ -52,3 +52,19 @@ test('an empty title is named in the header', async () => {
   await save();
   assert.equal(headerText(), 'Check the title, then save again.');
 });
+
+const tooFar = 'That distance does not fit the recorded time of 30 min. The longest distance that fits is 60.0 km.';
+
+for (const edited of ['Distance (km)', 'Duration (min)']) {
+  test(`a distance refused in the editor is said under its field, and editing ${edited} clears it`, async () => {
+    await openEditor(log);
+    await type('Distance (km)', '900');
+    await save();
+    assert.equal(errorUnder('Distance (km)'), tooFar);
+    assert.equal(input('Distance (km)').value, '900');
+    assert.equal(headerText(), '', 'no validator output in the header');
+    assert.equal(sim.closed, 0);
+    await type(edited, '31');
+    assert.equal(errorUnder('Distance (km)'), '');
+  });
+}
