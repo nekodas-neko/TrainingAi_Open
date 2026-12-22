@@ -519,7 +519,8 @@ test('a rep with no path to draw offers Play the path, greyed, even while anothe
   assert.ok(unread, 'one rep has no score');
   await dom.act(async () => (unread.click(), dom.wait(10)));
   assert.match(text(), /Bar height/);
-  assert.equal(buttonWith('Hide the path'), undefined);
+  // Compared to a boolean: a failed assert on an element prints the whole page and runs out of memory.
+  assert.equal(buttonWith('Hide the path') === undefined, true, 'Hide the path is not offered');
   assert.equal(buttonWith('Play the path')?.disabled, true);
 });
 
@@ -530,7 +531,7 @@ test('a lift whose path is the machine\u2019s offers no Play the path', async ()
   await mount();
   await press();
   await dom.act(async () => dom.wait(20));
-  assert.equal(buttonWith('Play the path'), undefined);
+  assert.equal(buttonWith('Play the path') === undefined, true, 'Play the path is not offered');
   assert.ok(buttonWith('Keep the numbers'));
 });
 
