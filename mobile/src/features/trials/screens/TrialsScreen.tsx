@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { AccessibilityInfo, FlatList, View } from 'react-native';
 import { AppButton, AppText, Card, ChipPicker, DisclosureIcon, ListRow, PageLayout, Skeleton, Stack, StateCard, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { TRIALS, TRIALS_GLOSS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, trialById, type TrialId, type TrialScreen } from '../registry';
@@ -48,8 +48,18 @@ export function TrialsScreen({
   const [show, setShow] = useState<'all' | 'on'>('all');
   // The one Trial whose full card is showing.
   const [expanded, setExpanded] = useState<TrialId | null>(null);
+  // The row that was pressed goes away, so TalkBack is moved to the card that took its place. Once: a card
+  // the list draws again after scrolling must not take focus back.
+  const focusCard = useRef(false);
+  const cardHeader = useCallback((node: View | null) => {
+    if (!node || !focusCard.current) return;
+    focusCard.current = false;
+    // The web preview has no such call.
+    AccessibilityInfo.sendAccessibilityEvent?.(node, 'focus');
+  }, []);
   const expand = useCallback(
     (id: TrialId) => {
+      focusCard.current = true;
       markSeen(id);
       setExpanded(id);
     },
@@ -124,8 +134,15 @@ export function TrialsScreen({
                 note={record.note}
                 onVerdict={setVerdict}
                 onNote={setNote}
+                headerRef={cardHeader}
               />
-              <AppButton title="Show less" accessibilityLabel={`Show less of ${trial.name}`} variant="surface" onPress={() => setExpanded(null)} />
+              <AppButton
+                title="Show less"
+                accessibilityLabel={`Show less of ${trial.name}`}
+                accessibilityState={{ expanded: true }}
+                variant="surface"
+                onPress={() => setExpanded(null)}
+              />
             </View>
           ) : (
             <TrialShortRow {...props} isNew={isNew(trial.id)} onExpand={expand} />
@@ -133,7 +150,7 @@ export function TrialsScreen({
         </View>
       );
     },
-    [items.length, theme, state, failedId, expanded, toggle, open, setVerdict, setNote, toggleGroup, isNew, expand],
+    [items.length, theme, state, failedId, expanded, toggle, open, setVerdict, setNote, toggleGroup, isNew, expand, cardHeader],
   );
   const onCount = state ? countOn(state) : 0;
   return (

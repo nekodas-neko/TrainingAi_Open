@@ -24,7 +24,12 @@ export const FlatList = ({ data, renderItem, keyExtractor, ListHeaderComponent, 
     data.length ? data.map((item: unknown, index: number) => h(Fragment, { key: keyExtractor(item) }, renderItem({ item, index }))) : element(ListEmptyComponent),
     element(ListFooterComponent));
 export const View = ({ children }: Props) => h('div', null, children);
-export const AccessibilityInfo = { announceForAccessibility: () => {} };
+/** The labels TalkBack was moved to, in order. */
+export const focused: (string | null)[] = [];
+export const AccessibilityInfo = {
+  announceForAccessibility: () => {},
+  sendAccessibilityEvent: (node: { getAttribute(name: string): string | null }) => void focused.push(node.getAttribute('aria-label')),
+};
 export const AppState = { addEventListener: () => ({ remove: () => {} }) };
 
 export const AppText = ({ children }: Props) => h('p', null, children);
@@ -36,8 +41,8 @@ export const DisclosureIcon = () => null;
 export const PageLayout = ({ children, subtitle }: Props) => h('main', null, h('h1', null, subtitle), children);
 export const StateCard = ({ title, action, onAction }: Props) =>
   h('section', null, h('p', null, title), action ? h('button', { onClick: () => onAction?.() }, action) : null);
-export const AppButton = ({ title, accessibilityLabel, onPress }: Props) =>
-  h('button', { 'aria-label': accessibilityLabel ?? title, onClick: () => onPress?.() }, title);
+export const AppButton = ({ title, accessibilityLabel, accessibilityState, onPress }: Props) =>
+  h('button', { 'aria-label': accessibilityLabel ?? title, 'aria-expanded': accessibilityState?.expanded, onClick: () => onPress?.() }, title);
 export const Pressable = ({ children, accessibilityLabel, onPress }: Props) =>
   h('button', { 'data-ui': 'RowArea', 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);
 export const ListRow = ({ title, subtitle, accessibilityLabel, expanded, onPress }: Props) =>
