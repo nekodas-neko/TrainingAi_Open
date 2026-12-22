@@ -218,12 +218,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'deload-lookback',
-    name: 'Deload look-back',
-    sentence: 'Past deload weeks, with strength, resting heart rate and HRV in the 2 weeks either side.',
-    screen: 'more-trial-deload-lookback',
+    id: 'deload',
+    name: 'Deload',
+    sentence: 'Your next deload at your pace, the next 8 weeks, and 2 weeks either side of past ones.',
+    screen: 'more-trial-deload',
     group: 'lifting',
-    added: '2026-12-15',
+    added: '2026-12-22',
   },
   {
     id: 'readiness-lifts',
@@ -447,14 +447,6 @@ export const TRIALS = [
     sentence: 'Counts tomorrow’s wake time back over your own usual sleep hours and time to fall asleep.',
     screen: 'more-trial-bedtime',
     group: 'sleep',
-    added: '2026-12-16',
-  },
-  {
-    id: 'deload-preview',
-    name: 'Deload preview',
-    sentence: 'Your automatic program’s next 8 weeks of phases at your real pace, and when its deload starts.',
-    screen: 'more-trial-deload-preview',
-    group: 'lifting',
     added: '2026-12-16',
   },
   {
@@ -791,6 +783,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'session-time', name: 'Where the session time goes', screen: 'more-trial-session-time' },
       { id: 'session-length', name: 'How long each session runs', screen: 'more-trial-session-length' },
+    ],
+  },
+  {
+    into: 'deload',
+    from: [
+      { id: 'deload-preview', name: 'Deload preview', screen: 'more-trial-deload-preview' },
+      { id: 'deload-lookback', name: 'Deload look-back', screen: 'more-trial-deload-lookback' },
     ],
   },
 ];

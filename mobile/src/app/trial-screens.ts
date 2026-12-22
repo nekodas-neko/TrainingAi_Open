@@ -38,8 +38,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WeekdayWeekendTrialScreen') as typeof import('../features/trials/screens/WeekdayWeekendTrialScreen')).WeekdayWeekendTrialScreen,
   'more-trial-supplement-adherence': () =>
     (require('../features/trials/screens/SupplementAdherenceTrialScreen') as typeof import('../features/trials/screens/SupplementAdherenceTrialScreen')).SupplementAdherenceTrialScreen,
-  'more-trial-deload-lookback': () =>
-    (require('../features/trials/screens/DeloadLookbackTrialScreen') as typeof import('../features/trials/screens/DeloadLookbackTrialScreen')).DeloadLookbackTrialScreen,
   'more-trial-readiness-lifts': () =>
     (require('../features/trials/screens/ReadinessLiftsTrialScreen') as typeof import('../features/trials/screens/ReadinessLiftsTrialScreen')).ReadinessLiftsTrialScreen,
   'more-trial-best-time': () =>
@@ -52,8 +50,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/BeforeRecordsTrialScreen') as typeof import('../features/trials/screens/BeforeRecordsTrialScreen')).BeforeRecordsTrialScreen,
   'more-trial-food-gap': () =>
     (require('../features/trials/screens/FoodGapTrialScreen') as typeof import('../features/trials/screens/FoodGapTrialScreen')).FoodGapTrialScreen,
-  'more-trial-deload-preview': () =>
-    (require('../features/trials/screens/DeloadPreviewTrialScreen') as typeof import('../features/trials/screens/DeloadPreviewTrialScreen')).DeloadPreviewTrialScreen,
+  'more-trial-deload': () =>
+    (require('../features/trials/screens/DeloadTrialScreen') as typeof import('../features/trials/screens/DeloadTrialScreen')).DeloadTrialScreen,
   'more-trial-bedtime': () =>
     (require('../features/trials/screens/BedtimePlanTrialScreen') as typeof import('../features/trials/screens/BedtimePlanTrialScreen')).BedtimePlanTrialScreen,
   'more-trial-pace-planner': () =>

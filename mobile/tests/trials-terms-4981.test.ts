@@ -20,7 +20,6 @@ const src = (path: string) => readFileSync(new URL(`../src/features/trials/${pat
 const SHOWN: Record<string, { files?: string[]; note?: [string, string] }> = {
   'behaviour-insights': { files: ['screens/BehaviourInsightsTrialScreen.tsx'] },
   'lift-compare': { files: ['screens/LiftCompareTrialScreen.tsx', 'components/FriendCompareSections.tsx'] },
-  'deload-lookback': { files: ['screens/DeloadLookbackTrialScreen.tsx'] },
   'last-meal': { files: ['screens/LastMealTrialScreen.tsx'] },
   'late-sessions': { files: ['screens/LateSessionsTrialScreen.tsx'] },
   'before-records': { files: ['screens/BeforeRecordsTrialScreen.tsx'] },

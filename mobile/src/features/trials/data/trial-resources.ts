@@ -86,8 +86,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   ],
   // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
   'supplement-adherence': () => [],
-  // The sessions and lifts are held in memory only; the year of body rows (resting heart rate, HRV) is shared.
-  'deload-lookback': yearRows,
+  'deload': yearRows,
   // The lifting sessions, the nights and their food times are each held in memory only (their specs save nothing), so a
   // trial turned off has no saved copy to forget; its own switch and note are the hub's.
   'readiness-lifts': () => [],
@@ -155,8 +154,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The nights are the app's own; the typed wake time is the person's and stays.
   'bedtime-plan': () => [],
-  // The programs and phase sets are the app's own; the lifting sessions are held in memory only. Nothing is typed or saved.
-  'deload-preview': () => [],
   // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
   'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
