@@ -129,7 +129,11 @@ export async function POST(req: Request) {
     // Readiness is the own BLE-derived composite (contributors still come from the derived row),
     // never the frozen Cloud score the Health screen no longer shows (F8).
     const readinessMap = liveReadinessByDay(derivedRows)
-    const todayReadiness = readinessMap.get(date) ?? (todayOura ? readinessMap.get(todayOura.date) ?? null : null)
+    // #4260: a day whose score was withheld has its contributors and no score. An earlier day's number
+    // must not stand in for it.
+    const withheld = derivedRows.some(r => r.day === date && r.readinessScore == null && r.readinessContributors != null)
+    const todayReadiness = withheld ? null
+      : readinessMap.get(date) ?? (todayOura ? readinessMap.get(todayOura.date) ?? null : null)
     const todayDerived = derivedRows.find(r => r.day === date) ?? derivedRows[derivedRows.length - 1] ?? null
     // No cast. The derived row's contributors are `{score, input, gap, provisional}` objects;
     // asserting plain numbers is what let `[object Object]` reach the model for every readiness

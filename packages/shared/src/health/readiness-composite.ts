@@ -83,6 +83,12 @@ export interface ReadinessCompositeInputs {
 /** The contributors scored against a personal normal. */
 export type BaselineContributorKey = 'restingHeartRate' | 'hrvBalance' | 'temperature' | 'sleepBalance'
 
+export const BASELINE_CONTRIBUTOR_KEYS: readonly BaselineContributorKey[] = ['restingHeartRate', 'hrvBalance', 'temperature', 'sleepBalance']
+
+/** #4260: how many of the four must have a value before there is a composite at all. One whose
+ *  normal is still being learned, or has no spread to give a z yet, counts: a value was recorded. */
+export const READINESS_MIN_CORE_INPUTS = 2
+
 /** Why a contributor could not be scored. See {@link ReadinessContributor.gap}. */
 export type ContributorGap = 'no_input' | 'awaiting_baseline'
 
@@ -133,7 +139,11 @@ export interface ReadinessContributor {
 }
 
 export interface ReadinessCompositeResult {
-  score: number // 0-100, weighted composite
+  /** 0-100, weighted composite. Null with fewer than `READINESS_MIN_CORE_INPUTS` of the four baseline
+   *  inputs (#4260): the rest would be neutral values, not a reading of the person. */
+  score: number | null
+  /** How many of the four baseline inputs had a value tonight, scored or not. */
+  coreInputs: number
   contributors: Record<keyof typeof READINESS_WEIGHTS, ReadinessContributor>
 }
 
@@ -498,12 +508,15 @@ export function computeReadinessComposite(input: ReadinessCompositeInputs): Read
     if (source && contributors[key].gap !== 'no_input') contributors[key] = { ...contributors[key], source }
   }
 
-  const score = Math.round(
+  const z = { restingHeartRate: input.rhrZ, hrvBalance: input.hrvZ, temperature: input.tempZ, sleepBalance: input.sleepBalanceZ }
+  // `baselineNights` is set for every input with a value tonight (see its doc), z or no z.
+  const coreInputs = BASELINE_CONTRIBUTOR_KEYS.filter(key => z[key] != null || nights[key] != null).length
+  const score = coreInputs < READINESS_MIN_CORE_INPUTS ? null : Math.round(
     (Object.keys(READINESS_WEIGHTS) as (keyof typeof READINESS_WEIGHTS)[])
       .reduce((sum, key) => sum + contributors[key].score * READINESS_WEIGHTS[key], 0)
   )
 
-  return { score, contributors }
+  return { score, contributors, coreInputs }
 }
 
 /** A contributor as it comes back out of `oura_daily_derived.readiness_contributors` (JSONB, so its
@@ -587,9 +600,8 @@ function rederiveContributor(
 export function storedReadinessLearning(stored: unknown): boolean | null {
   if (stored == null || typeof stored !== 'object' || Array.isArray(stored)) return null
   const map = stored as Record<string, unknown>
-  const keys: BaselineContributorKey[] = ['restingHeartRate', 'hrvBalance', 'temperature', 'sleepBalance']
   let scored = 0
-  for (const key of keys) {
+  for (const key of BASELINE_CONTRIBUTOR_KEYS) {
     const c = map[key]
     if (c == null || typeof c !== 'object' || !('gap' in c)) return null
     if ((c as { gap: unknown }).gap === null) scored++

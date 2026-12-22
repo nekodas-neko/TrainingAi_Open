@@ -149,12 +149,14 @@ describe('GET /api/readiness-score — degradation for non-ring users', () => {
     expect(readinessWrite![2].readinessSource).toBe('generic-derived')
   })
 
-  it('scores sleep-only history without inventing recovery signals it does not have', async () => {
+  // #4260: sleep alone is at most one of the four baseline inputs, so there is no readiness number.
+  it('scores the night on sleep-only history and serves no readiness', async () => {
     repo.sleepSessions = sleepHistory(21)
 
     const d = await call()
     expect(d.sleepScore).toBeGreaterThan(0)
-    expect(d.readinessDisplayScore).not.toBeNull()
+    expect(d.readinessDisplayScore).toBeNull()
+    expect(d.score).toBeNull()
     expect(d.scoreConfidence).toBe('minimal')
     expect(d.inputsMissing).toEqual(expect.arrayContaining(['hrv', 'restingHeartRate', 'temperature']))
     // Contributors with no input stay at the composite's neutral rather than being filled in.
