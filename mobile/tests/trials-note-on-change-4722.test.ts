@@ -12,7 +12,7 @@ import {
   updateTrialOrRestore,
   writeTrialChange,
 } from '../src/features/trials/data/trial-state.ts';
-import { TRIALS_LOCAL_ONLY } from '../src/features/trials/registry.ts';
+import { TRIALS_INTRO } from '../src/features/trials/registry.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 // #4952: the write waits for a 400 ms pause (tests/trial-note-debounce-4952.test.ts runs it) and is
@@ -47,9 +47,9 @@ test('a write that fails hands back what is on the phone, not the change', async
 });
 
 test('the hub says notes live on this phone', () => {
-  assert.equal(TRIALS_LOCAL_ONLY, 'Notes and choices here are kept on this phone only.');
+  assert.match(TRIALS_INTRO, /Your choices stay on this phone\.$/);
   const screen = readFileSync(new URL('../src/features/trials/screens/TrialsScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /TRIALS_LOCAL_ONLY/);
+  assert.match(screen, /TRIALS_INTRO/);
 });
 
 // #4743: a failed write does a second (restore) read before it settles. If that read is slow, a newer

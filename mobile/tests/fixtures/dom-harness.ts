@@ -18,10 +18,11 @@ export async function loadDom(redirects: Redirect[]): Promise<Dom> {
   const rnw = createRequire(import.meta.url).resolve('react-native-web');
   registerHooks({
     resolve(specifier, context, next) {
-      if (specifier === 'react-native') return { url: `file://${rnw}`, shortCircuit: true };
       for (const r of redirects)
         if (context.parentURL === r.from && r.specifiers.includes(specifier))
           return { url: r.to, shortCircuit: true };
+      // After the redirects, so a test may stand in for React Native too (a list that draws every row).
+      if (specifier === 'react-native') return { url: `file://${rnw}`, shortCircuit: true };
       // The Trials' shared failed-read card and inline retry draw the same UI kit a Trial screen does, so a test that stubs
       // the kit for a screen stubs it for them too.
       if (specifier === '../../../shared/ui' && /\/features\/trials\/components\/(ReadFailedCard|InlineRetry)\.tsx$/.test(context.parentURL ?? '')) {

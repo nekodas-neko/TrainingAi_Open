@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { TRIALS, TRIALS_GLOSS, trialById } from '../src/features/trials/registry.ts';
+import { TRIALS, trialById } from '../src/features/trials/registry.ts';
 
 // #4825: plain words, one name per thing. Names and sentences change; ids (and so switches and saved values) do not.
 const screens = new URL('../src/features/trials/screens/', import.meta.url);
@@ -49,10 +49,8 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
   }
 });
 
-test('the hub and the screens do not use words the hub does not explain', () => {
+test('the cards and screens keep off the terms the audit replaced', () => {
   for (const trial of TRIALS) assert.doesNotMatch(trial.sentence, /median|DOTS points|Recomp/i, trial.id);
-  assert.match(TRIALS_GLOSS, /Median:/);
-  assert.match(TRIALS_GLOSS, /DOTS:/);
   for (const file of readdirSync(screens)) assert.doesNotMatch(screenFile(file), /est\. 1RM|DOTS points|Pause the ledger/, file);
 });
 

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef, type Ref } from 'react';
 import { SaveFailedNote } from './SaveFailedNote';
 import { AccessibilityInfo, View } from 'react-native';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -26,6 +26,8 @@ export type TrialCardProps = {
   onOpen: (id: TrialId) => void;
   onVerdict: (id: TrialId, verdict: Verdict | null) => void;
   onNote: (id: TrialId, note: string) => void;
+  /** The card's one spoken heading, for a screen that moves TalkBack to it. */
+  headerRef?: Ref<View>;
 };
 
 function TrialCardView({
@@ -41,6 +43,7 @@ function TrialCardView({
   onOpen,
   onVerdict,
   onNote,
+  headerRef,
 }: TrialCardProps) {
   const { theme } = useTheme();
   // The note's writer: a change to the Trial from this card writes a waiting note first, in order.
@@ -75,6 +78,7 @@ function TrialCardView({
     <Card>
       {/* One stop for the name, state, sentence and last opened; the pieces inside are not read again. */}
       <View
+        ref={headerRef}
         accessible
         accessibilityRole="header"
         accessibilityLabel={trialGroupLabel(name, on, sentence, opened)}
