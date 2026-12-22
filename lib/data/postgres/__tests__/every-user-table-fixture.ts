@@ -215,8 +215,10 @@ export async function seedEveryUserTable(
       if (fk.parent === 'users') {
         // trainer_relationships refuses a user training themself (CHECK trainer_id <> trainee_id), so
         // its trainee side is a second, made-up account. The caller removes it with the catalogue.
-        // friend_reactions refuses a reaction to your own event the same way (from_user_id <> to_user_id).
-        if ((table === 'trainer_relationships' && fk.column === 'trainee_id') || (table === 'friend_reactions' && fk.column === 'to_user_id')) {
+        // friend_reactions refuses a reaction to your own event the same way (from_user_id <> to_user_id),
+        // and friend_request_declines a decline of yourself (requester_id <> recipient_id).
+        if ((table === 'trainer_relationships' && fk.column === 'trainee_id') || (table === 'friend_reactions' && fk.column === 'to_user_id')
+          || (table === 'friend_request_declines' && fk.column === 'recipient_id')) {
           values[fk.column] = (await catalogueRow(pool, g, 'users', createdCatalogue)).id
         } else values[fk.column] = userId
         continue

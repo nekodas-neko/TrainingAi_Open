@@ -80,6 +80,18 @@ function pairWhere(a: string, b: string) {
   )
 }
 
+/**
+ * #4654, #4946. How long after a no the same person cannot ask the same person again: a trainee's
+ * revoke on the trainer path, a declined request on the friend path. Elapsed time from the moment of
+ * the no, not a calendar window, so it does not start at local midnight.
+ */
+export const REQUEST_COOLDOWN_DAYS = 14
+
+/** A no said at or before this moment no longer blocks a new request. */
+export function requestCoolOffEnds(now: number = Date.now()): Date {
+  return new Date(now - REQUEST_COOLDOWN_DAYS * 86_400_000)
+}
+
 /** The advisory-lock key for one friendship pair, order-free. Challenge accepts take it too. */
 export function pairLockKey(a: string, b: string): string {
   return `friendship-pair:${a < b ? `${a}:${b}` : `${b}:${a}`}`
@@ -119,7 +131,16 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
   return db.transaction(async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(requesterId, targetId)}, 0))`)
     const rows = await tx.select().from(s.friendships).where(pairWhere(requesterId, targetId))
+    // #4946. Read on every path, a made-up address included, for the same reason as the pair read.
+    const declines = await tx.select().from(s.friendRequestDeclines).where(or(
+      and(eq(s.friendRequestDeclines.requesterId, requesterId), eq(s.friendRequestDeclines.recipientId, targetId)),
+      and(eq(s.friendRequestDeclines.requesterId, targetId), eq(s.friendRequestDeclines.recipientId, requesterId)),
+    ))
     if (!target) throw new NotFoundError('User')
+    // The caller once declined the target and is now asking them: they changed their mind, so their
+    // old no stops holding the target back. Nothing blocks the one who said no from asking.
+    const mine = declines.find(d => d.requesterId === target.id)
+    if (mine) await tx.delete(s.friendRequestDeclines).where(eq(s.friendRequestDeclines.id, mine.id))
     if (rows.some(r => r.requesterId === requesterId)) {
       throw new UserFacingError('Friend request already exists', 409)
     }
@@ -133,6 +154,13 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
         .returning()
       if (!accepted) throw new UserFacingError('Friend request already exists', 409)
       return rowToFriendship(accepted, target)
+    }
+    // #4946. The target declined the caller within the cool-off: nothing is created, and the refusal
+    // is the duplicate's 409, which the route answers with the same 202 as everything else, so the
+    // caller is not told they were declined.
+    const declined = declines.find(d => d.requesterId === requesterId)
+    if (declined && declined.declinedAt > requestCoolOffEnds()) {
+      throw new UserFacingError('Friend request already exists', 409)
     }
     const [f] = await tx.insert(s.friendships)
       .values({ requesterId, addresseeId: target.id, status: 'pending' })
@@ -153,9 +181,25 @@ export async function acceptFriendRequest(db: Db, friendshipId: string, userId: 
   return rowToFriendship(f, other)
 }
 
+/**
+ * The request's row goes, as it always has, so no read of `friendships` sees a decline. #4946: the
+ * no is remembered in `friend_request_declines`, so the same person cannot ask again for
+ * REQUEST_COOLDOWN_DAYS. A second decline after the cool-off moves the time forward.
+ */
 export async function declineFriendRequest(db: Db, friendshipId: string, userId: string): Promise<void> {
-  await db.delete(s.friendships)
-    .where(and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending')))
+  await db.transaction(async tx => {
+    const [gone] = await tx.delete(s.friendships)
+      .where(and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending')))
+      .returning({ requesterId: s.friendships.requesterId })
+    if (!gone) return
+    const declinedAt = new Date()
+    await tx.insert(s.friendRequestDeclines)
+      .values({ requesterId: gone.requesterId, recipientId: userId, declinedAt })
+      .onConflictDoUpdate({
+        target: [s.friendRequestDeclines.requesterId, s.friendRequestDeclines.recipientId],
+        set: { declinedAt },
+      })
+  })
 }
 
 export async function removeFriend(db: Db, friendshipId: string, userId: string): Promise<void> {

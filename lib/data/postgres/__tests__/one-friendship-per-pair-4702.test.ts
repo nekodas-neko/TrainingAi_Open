@@ -1,6 +1,6 @@
 // #4702: one friendship per pair, whichever way it points. Made-up accounts on a real local Postgres;
 // skips without DATABASE_URL.
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
 const canRun = !!process.env.DATABASE_URL
 const A = '00000000-0000-4000-8000-000000004702'
@@ -11,7 +11,10 @@ describe.skipIf(!canRun)('one friendship per pair (#4702)', () => {
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
   const rows = async () => (await pool.query('SELECT id, requester_id, addressee_id, status FROM friendships WHERE requester_id = ANY($1::uuid[])', [ids])).rows
-  const clear = () => pool.query('DELETE FROM friendships WHERE requester_id = ANY($1::uuid[]) OR addressee_id = ANY($1::uuid[])', [ids])
+  const clear = async () => {
+    await pool.query('DELETE FROM friendships WHERE requester_id = ANY($1::uuid[]) OR addressee_id = ANY($1::uuid[])', [ids])
+    await pool.query('DELETE FROM friend_request_declines WHERE requester_id = ANY($1::uuid[]) OR recipient_id = ANY($1::uuid[])', [ids])
+  }
 
   beforeAll(async () => {
     pool = (await import('@/lib/data/postgres/client')).getPool()
@@ -53,11 +56,21 @@ describe.skipIf(!canRun)('one friendship per pair (#4702)', () => {
     await expect(repo.sendFriendRequest(A, 'PAIR4702B')).rejects.toMatchObject({ status: 409 })
   })
 
-  it('re-asking after a decline is still allowed (a decline deletes the row)', async () => {
-    const f = await repo.sendFriendRequest(A, 'PAIR4702B')
-    await repo.declineFriendRequest(f.id, B)
-    const again = await repo.sendFriendRequest(A, 'PAIR4702B')
-    expect(again.status).toBe('pending')
+  it('a decline deletes the row; re-asking waits out the cool-off (#4946), then is allowed', async () => {
+    const { REQUEST_COOLDOWN_DAYS } = await import('@/lib/data/postgres/slices/social')
+    const t0 = new Date().setHours(12, 0, 0, 0)
+    vi.useFakeTimers({ toFake: ['Date'], now: t0 })
+    try {
+      const f = await repo.sendFriendRequest(A, 'PAIR4702B')
+      await repo.declineFriendRequest(f.id, B)
+      expect(await rows()).toHaveLength(0)
+      await expect(repo.sendFriendRequest(A, 'PAIR4702B')).rejects.toMatchObject({ status: 409 })
+      vi.setSystemTime(t0 + (REQUEST_COOLDOWN_DAYS + 1) * 86_400_000)
+      const again = await repo.sendFriendRequest(A, 'PAIR4702B')
+      expect(again.status).toBe('pending')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('remove deletes both rows of an old duplicate pair, so neither side keeps a friend', async () => {

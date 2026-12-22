@@ -159,6 +159,8 @@ const VIA = {
   trainer_relationships:  t => `${t}.trainer_id = $OWNER OR ${t}.trainee_id = $OWNER`,
   trainer_program_assignments: t => `EXISTS (SELECT 1 FROM public.trainer_relationships tr WHERE tr.id = ${t}.relationship_id AND (tr.trainer_id = $OWNER OR tr.trainee_id = $OWNER))`,
   friendships:            t => `${t}.requester_id = $OWNER OR ${t}.addressee_id = $OWNER`,
+  // #4946. A declined request is seen by the two people it is between, like the friendship it was.
+  friend_request_declines: t => `${t}.requester_id = $OWNER OR ${t}.recipient_id = $OWNER`,
   // #4680. A reaction is seen by the person who gave it and the owner of the event, nobody else.
   friend_reactions:       t => `${t}.from_user_id = $OWNER OR ${t}.to_user_id = $OWNER`,
   // #4694. A challenge is seen by whoever made it or is a member; a membership row only by its own person.

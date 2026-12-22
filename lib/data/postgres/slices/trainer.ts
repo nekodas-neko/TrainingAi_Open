@@ -13,7 +13,7 @@ import type {
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { progressionStyleIdsOwned, saveProgram } from './programs'
-import { pairLockKey } from './social'
+import { pairLockKey, requestCoolOffEnds } from './social'
 
 type Db = ReturnType<typeof getDb>
 
@@ -68,8 +68,6 @@ function view(
 
 // ── The handshake ─────────────────────────────────────────────────────────────
 
-/** #4654: how long after a revoke the same trainer cannot ask the same person again. */
-export const REQUEST_COOLDOWN_DAYS = 14
 /** #4654: assigned programs a trainer may have live on one trainee at once. */
 export const MAX_LIVE_ASSIGNED_PROGRAMS = 10
 
@@ -110,7 +108,7 @@ export async function requestTrainee(db: Db, trainerId: string, emailOrCode: str
     // afresh; a pending or accepted one is a duplicate. #4654: not within REQUEST_COOLDOWN_DAYS of the
     // revoke (`updated_at` is when it was revoked), so a trainee who said no is not asked again at
     // once. The refusal is the same 409 a duplicate gets, so it does not say the pair was ever revoked.
-    const coolOffEnds = new Date(Date.now() - REQUEST_COOLDOWN_DAYS * 86_400_000)
+    const coolOffEnds = requestCoolOffEnds()
     const [revived] = await tx.update(s.trainerRelationships)
       .set({ status: 'pending', updatedAt: new Date() })
       .where(and(

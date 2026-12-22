@@ -44,6 +44,7 @@
     "friendships": {"class":"SERVER-ONLY","note":"social; writer: social.ts"},
     "friend_challenges": {"class":"SERVER-ONLY","note":"social (#4694): a 7-day challenge between friends, behind the Friends' challenges Trial; scores are computed on read, never stored; the phone reads over the API and holds none; writer: slices/friend-challenges.ts"},
     "friend_challenge_members": {"class":"SERVER-ONLY","note":"social (#4694): who is in a challenge and where they stand; writer: slices/friend-challenges.ts"},
+    "friend_request_declines": {"class":"SERVER-ONLY","note":"social (#4946): who declined whose friend request and when, so the same person cannot ask again for 14 days; read only by sendFriendRequest; writer: slices/social.ts"},
     "friend_reactions": {"class":"SERVER-ONLY","note":"social (#4680): reactions on a friend's record or finished session, behind the Friends' reactions Trial; the phone reads them over the API and holds none; writer: slices/friend-reactions.ts"},
     "trainer_program_assignments": {"class":"SERVER-ONLY","note":"trainer role (#2300): which program a trainer built for which trainee; writer: slices/trainer.ts"},
     "trainer_relationships": {"class":"SERVER-ONLY","note":"trainer role (#2300): trainer requests, trainee accepts, either revokes; writer: slices/trainer.ts"},
