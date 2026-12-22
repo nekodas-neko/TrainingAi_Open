@@ -47,6 +47,15 @@ describe.skipIf(!canRun)('the confirm card counts what the filter would remove (
     return preview.consequences.find(c => c.kind === 'warn')?.text ?? null
   }
 
+  it('does not add a second injury when a proposal would move a logged one to another area', async () => {
+    const { injuryHandler } = await import('@/lib/coach/domains/injury')
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'Left shoulder','mild','2026-11-20')`, [U])
+    const changes = [{ id: 'c1', field: 'muscleName' as const, from: 'Left shoulder', to: 'shoulders' }]
+    const result = await injuryHandler('2026-12-01').apply(db, U, { domain: 'injury', targetId: null, changes }, changes)
+    expect(result).toMatchObject({ ok: false, reason: 'invalid' })
+    expect((await pool.query(`SELECT 1 FROM injuries WHERE user_id = $1`, [U])).rowCount).toBe(1)
+  })
+
   it('counts an exercise that uses the area in any role', async () => {
     expect(await warning('shoulders')).toBe(`1 exercise in your program trains this: ${PRESS}`)
   })

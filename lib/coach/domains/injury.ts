@@ -347,6 +347,12 @@ export const injuryHandler = (today: string): DomainHandler => ({
     return db.transaction(async tx => {
       const t = tx as unknown as Db
       await lockInjuryAreaKey(t, userId, injuryAreaKeySql(muscleName))
+      // #4452: an injury's area is not changed here. A proposal from one logged area to another would leave
+      // that injury active and add a second one, so it is refused; the person edits it on the injury screen.
+      const from = typeof muscleChange.from === 'string' ? muscleChange.from : null
+      if (from !== null && injuryAreaKey(from) !== injuryAreaKey(muscleName) && await activeInjury(t, userId, from)) {
+        return { ok: false, reason: 'invalid', detail: 'The area of a logged injury is changed in Health → Injuries' }
+      }
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
         // #4411: a repeat is refused, an update is not. A change that names no stored area (`from` null) for an

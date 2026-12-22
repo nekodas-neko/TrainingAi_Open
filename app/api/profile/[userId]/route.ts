@@ -35,7 +35,8 @@ async function getHandler(_req: Request, { params }: { params: Promise<{ userId:
   }
 
   const db = getDb()
-  const userRead = db.select().from(s.users).where(eq(s.users.id, userId)).limit(1)
+  // `.then` runs it once: a query builder awaited twice would read twice.
+  const userRead = db.select().from(s.users).where(eq(s.users.id, userId)).limit(1).then(rows => rows)
   // #5011: badges count in their owner's days, not the viewer's. With the viewer's, changing your own
   // timezone and watching which badges move would narrow down what time of day a friend trains.
   const badgesRead = userId === session.user.id

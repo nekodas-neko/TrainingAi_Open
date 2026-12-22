@@ -112,15 +112,17 @@ const toolCalls = (step: Step | undefined) => contentOf(step).filter(c => c.type
  *  - a chart was refused (its extra try);
  *  - no sentence was written with the chart. A chart alone reads as unfinished, so the model writes it
  *    under the chart, as every chart reply did before.
- * The sentence may sit in the chart's own step or in a step just before it whose chart was refused,
- * which is already on screen when the second try lands.
+ * The sentence may sit in the chart's own step or in a step just before it that only tried a chart and
+ * had it refused, which is already on screen when the second try lands. Text in a step that also read
+ * data was written before the data was in, so it does not count.
  */
 export function chartEndsReply(steps: Step[]): boolean {
   const last = steps[steps.length - 1]
   const calls = toolCalls(last)
   if (calls.length === 0 || calls.some(c => c.toolName !== 'renderChart')) return false
   if (contentOf(last).some(c => c.type === 'tool-error')) return false
-  for (let i = steps.length - 1; i >= 0 && toolCalls(steps[i]).some(c => c.toolName === 'renderChart'); i--) {
+  const onlyCharts = (step: Step) => toolCalls(step).length > 0 && toolCalls(step).every(c => c.toolName === 'renderChart')
+  for (let i = steps.length - 1; i >= 0 && onlyCharts(steps[i]); i--) {
     if (contentOf(steps[i]).some(c => c.type === 'text' && c.text?.trim())) return true
   }
   return false

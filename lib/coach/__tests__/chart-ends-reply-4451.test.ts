@@ -122,6 +122,12 @@ describe('a chart reply', () => {
     expect(r.shown).toEqual(['text: Let me look.', 'chart', 'text: Down a little.'])
   })
 
+  it('does not count a preamble written with a read and a chart tried too early', async () => {
+    const r = await ask([[{ text: 'Let me look.' }, read, badChart], [chart], [{ text: 'Down a little.' }]])
+    expect(r.calls).toBe(3)
+    expect(r.shown.at(-1)).toBe('text: Down a little.')
+  })
+
   it('ends on the sentence when the model writes it after the chart in the same step', async () => {
     const r = await ask([[read], [chart, { text: 'Down a little.' }]])
     expect(r.calls).toBe(2)
