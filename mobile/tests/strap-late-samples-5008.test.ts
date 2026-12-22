@@ -48,8 +48,12 @@ test('a mixed queue uploads the new and keeps the refused across a restart', asy
   await reopened.open();
   const [old, ahead] = reopened.failed();
   assert.equal(itemTitle(old), 'Strap heart rate');
-  assert.equal(itemDetail(old), '1 sample is older than the server keeps.');
-  assert.match(itemDetail(ahead), /dated ahead of the server/);
+  assert.equal(itemDetail(old), '1 sample is older than the server keeps. Discard removes it.');
+  // Correcting the clock leaves the sample's time wrong, so the line never says that fixes it.
+  assert.equal(
+    itemDetail(ahead),
+    "1 sample is dated ahead: the phone's clock was wrong. Once that time has passed, Retry saves it at that wrong time. Discard removes it.",
+  );
 });
 
 test('later batches join the same line, and the cap keeps the newest', async () => {
@@ -60,11 +64,11 @@ test('later batches join the same line, and the cap keeps the newest', async () 
   await outbox.append(late(0, 1200));
   await outbox.sync();
   assert.equal(outbox.failed().length, 1);
-  assert.equal(outbox.failed()[0].error, '1,200 samples are older than the server keeps.');
+  assert.equal(outbox.failed()[0].error, '1,200 samples are older than the server keeps. Discard removes them.');
 
   await outbox.append(late(1200, MAX_SAVED_SAMPLES));
   await outbox.sync();
-  assert.equal(outbox.failed()[0].error, '14,400 samples are older than the server keeps.');
+  assert.equal(outbox.failed()[0].error, '14,400 samples are older than the server keeps. Discard removes them.');
   assert.equal(outbox.refusedSamples(), 1200);
   // The set-aside pile does not eat into the room for the recording in progress.
   await outbox.append([sample(NOW)]);
@@ -84,7 +88,7 @@ test('Retry sends only what is kept, and only what the server stores leaves the 
   keepDays = 179;
   await outbox.retryRejected(id);
   assert.deepEqual(api.stored, [NOW - 150 * DAY]);
-  assert.equal(outbox.failed()[0].error, '1 sample is older than the server keeps.');
+  assert.equal(outbox.failed()[0].error, '1 sample is older than the server keeps. Discard removes it.');
 
   await outbox.discardRejected(id);
   assert.equal(outbox.failed().length, 0);
@@ -114,4 +118,21 @@ test('an answer from a server that says nothing about refusals is a plain succes
   await outbox.sync();
   assert.equal(outbox.pending(), 0);
   assert.equal(outbox.failed().length, 0);
+});
+
+test('a Retry answered by a server that says nothing about refusals keeps the samples', async () => {
+  let counts = true;
+  const api = server(() => 100);
+  const outbox = new HrOutbox(
+    memoryStorage(),
+    { ...account, post: async (p, b) => (counts ? api.post(p, b) : { ok: true, stored: 0 }) },
+    undefined,
+    options,
+  );
+  await outbox.append([sample(NOW + DAY)]);
+  await outbox.sync();
+  counts = false;
+  const { id } = outbox.failed()[0];
+  await outbox.retryRejected(id);
+  assert.equal(outbox.retryState(id), 'failing');
 });

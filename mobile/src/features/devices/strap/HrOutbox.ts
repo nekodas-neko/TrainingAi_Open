@@ -49,10 +49,12 @@ type HeldBatch = { id: string; samples: StrapSample[]; rejected: Rejection; reas
 const count = z.number().int().nonnegative().catch(0);
 const answerSchema = z.object({ refusedOld: count, refusedFuture: count }).catch({ refusedOld: 0, refusedFuture: 0 });
 function refusedWords(reason: Reason, samples: number) {
-  const what = `${formatCount(samples)} ${samples === 1 ? 'sample is' : 'samples are'}`;
+  const [what, it] =
+    samples === 1 ? ['1 sample is', 'it'] : [`${formatCount(samples)} samples are`, 'them'];
+  // A sample keeps the time the phone's clock gave it, so correcting the clock does not correct the sample.
   return reason === 'old'
-    ? `${what} older than the server keeps.`
-    : `${what} dated ahead of the server. Check the phone's time, then Retry.`;
+    ? `${what} older than the server keeps. Discard removes ${it}.`
+    : `${what} dated ahead: the phone's clock was wrong. Once that time has passed, Retry saves ${it} at that wrong time. Discard removes ${it}.`;
 }
 const saved = z.object({
   version: z.literal(1),
@@ -227,9 +229,15 @@ export class HrOutbox {
     return (this.options.now ?? Date.now)();
   }
 
-  /** Posts one batch. Answers with the samples the server left out for their time, which it did not store. */
-  private async send(batch: StrapSample[]): Promise<Record<Reason, StrapSample[]>> {
-    const answer = answerSchema.parse(await this.connection.post('/api/hr-ingest', { samples: batch }));
+  /**
+   * Posts one batch. Answers with the samples the server left out for their time, which it did not store.
+   * `needCounts`: an answer without the counts, from a server before #5008, says nothing about them.
+   */
+  private async send(batch: StrapSample[], needCounts = false): Promise<Record<Reason, StrapSample[]>> {
+    const body = await this.connection.post('/api/hr-ingest', { samples: batch });
+    if (needCounts && !(body && typeof body === 'object' && 'refusedOld' in body && 'refusedFuture' in body))
+      throw new Error('the server did not say what it stored');
+    const answer = answerSchema.parse(body);
     // The server refuses by time alone, so its counts name the oldest and the newest of the batch.
     const byTime = [...batch].sort((a, b) => a.at - b.at);
     return {
@@ -362,8 +370,8 @@ export class HrOutbox {
     return !found ? 'synced' : deadLettered(found) ? 'failing' : 'waiting';
   }
   // Retry never has a newer batch to yield to (#4736): `/api/hr-ingest` stores each sample by its
-  // timestamp and keeps the first write (`onConflictDoNothing`), so a set-aside batch sent after a
-  // later one replaces nothing. That is why this does not go through `supersededOnRetry`; a test
+  // timestamp, and a batch sent again carries the same readings, so a set-aside batch sent after a
+  // later one replaces nothing with something else. That is why this does not go through `supersededOnRetry`; a test
   // holds it.
   async retryRejected(id: string) {
     await this.load();
@@ -389,7 +397,7 @@ export class HrOutbox {
       const batch = samples.slice(from, from + UPLOAD_BATCH);
       let left: Record<Reason, StrapSample[]>;
       try {
-        left = await this.send(batch);
+        left = await this.send(batch, true);
       } catch {
         break;
       }

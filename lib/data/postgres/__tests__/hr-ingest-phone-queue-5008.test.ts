@@ -66,8 +66,8 @@ describe.skipIf(!canRun)('the phone strap queue against /api/hr-ingest (#5008)',
     expect(Number(rows[0].n)).toBe(4)
     expect(outbox.pending()).toBe(0)
     expect(outbox.failed().map(x => x.error)).toEqual([
-      '1 sample is older than the server keeps.',
-      "1 sample is dated ahead of the server. Check the phone's time, then Retry.",
+      '1 sample is older than the server keeps. Discard removes it.',
+      "1 sample is dated ahead: the phone's clock was wrong. Once that time has passed, Retry saves it at that wrong time. Discard removes it.",
     ])
     const saved = JSON.parse(values.get('strap-hr-outbox.v1')!)
     expect(saved.samples).toEqual([])

@@ -81,8 +81,8 @@ export async function POST(req: Request) {
   const samples = parsed.data.samples.filter(s => s.at >= oldest && s.at <= newest)
   const refusedOld = parsed.data.samples.filter(s => s.at < oldest).length
   const refusedFuture = parsed.data.samples.filter(s => s.at > newest).length
-  // Exact-timestamp collisions with ring rollup rows keep the first writer
-  // (onConflictDoNothing); the read-side bucket precedence is the real merge rule.
+  // On an exact-timestamp collision the strap's reading replaces what is stored, and the same reading
+  // sent again changes nothing. The read-side bucket precedence is the real merge rule.
   const hrSamples = samples
     .filter(s => s.bpm >= BPM_MIN && s.bpm <= BPM_MAX)
     .map(s => ({ timestamp: new Date(s.at), bpm: s.bpm, source: 'chest_strap' as const }))
