@@ -169,6 +169,7 @@ import * as shadowReadinessSlice from './slices/shadow-readiness'
 import * as nativeRefreshTokens from './slices/native-refresh-tokens'
 import * as assistantKeys from './slices/assistant-keys'
 import * as ouraCloudTokens from './slices/oura-cloud-tokens'
+import { assignFriendCode } from './friend-code'
 import { mergeSet, initialSourceMap, HEALTH_SOURCES, type HealthSource, type SourceColumn } from '@/lib/data/health-source'
 import type {
   PeriodizationPhase,
@@ -649,16 +650,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }
   }
 
-  private async generateUniqueFriendCode(): Promise<string> {
-    for (let i = 0; i < 100; i++) {
-      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-      const code = 'TAI-' + Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-      const existing = await this.db.select({ id: s.users.id }).from(s.users).where(eq(s.users.friendCode, code)).limit(1)
-      if (existing.length === 0) return code
-    }
-    throw new Error('Could not generate unique friend code')
-  }
-
   async upsertUser(user: Omit<User, 'id' | 'createdAt' | 'isActive' | 'isAdmin'>, forceActive?: boolean): Promise<User> {
     // LA-61: normalised here, at the boundary, so no caller can store or match a raw provider value.
     const email = normalizeEmail(user.email)
@@ -707,11 +698,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return this.ensureUserDefaults(this.rowToUser(r))
   }
 
+  async regenerateFriendCode(userId: string): Promise<string | null> {
+    return assignFriendCode(this.db, userId)
+  }
+
   private async ensureUserDefaults(returnedUser: User): Promise<User> {
     if (!returnedUser.friendCode) {
-      const code = await this.generateUniqueFriendCode()
-      await this.db.update(s.users).set({ friendCode: code }).where(eq(s.users.id, returnedUser.id))
-      returnedUser.friendCode = code
+      returnedUser.friendCode = await assignFriendCode(this.db, returnedUser.id, { onlyIfMissing: true }) ?? undefined
     }
 
     // Gate all seeding behind a single existence check — established users skip 4+ queries per login.
