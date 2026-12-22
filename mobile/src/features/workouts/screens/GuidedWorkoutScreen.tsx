@@ -24,7 +24,12 @@ import {
   Stack,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../logging/WorkoutJournalProvider';
+import {
+  selectBusy,
+  selectController,
+  selectSaveStatus,
+} from '../logging/journal-selectors';
 import { workoutFlow } from '../logging/flow';
 import { workoutBack } from '../logging/back';
 import { recordedSets, type WorkoutRecord } from '../logging/workout';
@@ -66,6 +71,19 @@ type WorkoutPanel =
   | 'details'
   | 'history';
 
+// The one place the screen shows the save status: it waits for a save before it minimizes.
+function MinimizeButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+  const saveStatus = useJournalSelector(selectSaveStatus);
+  return (
+    <AppButton
+      title="Minimize workout"
+      variant="surface"
+      disabled={saveStatus !== 'saved' || busy}
+      onPress={onPress}
+    />
+  );
+}
+
 export function GuidedWorkoutScreen({
   workout,
   closeWorkout,
@@ -73,8 +91,10 @@ export function GuidedWorkoutScreen({
   workout: WorkoutRecord;
   closeWorkout: () => void;
 }) {
-  const journal = useWorkoutJournal();
-  const controller = journal.controller!;
+  // Only the open workout (a prop) and `busy` are read here; the save status has its own leaf, so
+  // a status publish no longer re-renders the whole screen (#4952).
+  const controller = useJournalSelector(selectController)!;
+  const busy = useJournalSelector(selectBusy);
   const { theme, brand, customHue } = useTheme();
   const pip = useWorkoutPip(workout, controller, pipAccent(brand, customHue));
   const setSource = usePipSourceRect();
@@ -215,7 +235,7 @@ export function GuidedWorkoutScreen({
       title="Resume"
       icon="play"
       variant="warning"
-      busy={journal.busy}
+      busy={busy}
       onPress={() => {
         void controller.resume(workout.id);
       }}
@@ -229,7 +249,7 @@ export function GuidedWorkoutScreen({
               ? 'Complete Workout'
               : 'Next Exercise'
         }
-        busy={journal.busy}
+        busy={busy}
         onPress={() => {
           void next();
         }}
@@ -241,7 +261,7 @@ export function GuidedWorkoutScreen({
           icon="skip"
           variant="surface"
           accessibilityLabel={`Skip ${exercise.name}`}
-          disabled={journal.busy}
+          disabled={busy}
           onPress={() => setPanel('skip')}
         />
         <View style={{ flex: 1 }}>
@@ -304,7 +324,7 @@ export function GuidedWorkoutScreen({
             <AppButton
               title="Begin Exercises"
               icon="workout"
-              busy={journal.busy}
+              busy={busy}
               onPress={() => {
                 void controller.beginExercises(workout.id);
               }}
@@ -325,7 +345,7 @@ export function GuidedWorkoutScreen({
             exercise={exercise}
             next={nextExercise}
             onEdit={openEdit}
-            busy={journal.busy}
+            busy={busy}
             onEffort={(exerciseId, value) => {
               void controller.answerEffort(workout.id, exerciseId, value);
             }}
@@ -498,7 +518,7 @@ export function GuidedWorkoutScreen({
               }
               confirmLabel={CONFIRMATION_COPY[confirmation].confirmLabel}
               danger={confirmation === 'discard'}
-              busy={journal.busy}
+              busy={busy}
               onConfirm={() =>
                 afterDismiss(() => {
                   void confirm(confirmation);
@@ -528,7 +548,7 @@ export function GuidedWorkoutScreen({
                 title={paused ? 'Resume workout' : 'Pause workout'}
                 icon={paused ? 'play' : 'pause'}
                 variant="surface"
-                busy={journal.busy}
+                busy={busy}
                 onPress={() => {
                   void (paused ? controller.resume(workout.id) : controller.pause(workout.id));
                   setPanel(null);
@@ -540,12 +560,7 @@ export function GuidedWorkoutScreen({
               variant="surface"
               onPress={() => setPanel('timers')}
             />
-            <AppButton
-              title="Minimize workout"
-              variant="surface"
-              disabled={journal.saveStatus !== 'saved' || journal.busy}
-              onPress={() => afterDismiss(closeWorkout)}
-            />
+            <MinimizeButton busy={busy} onPress={() => afterDismiss(closeWorkout)} />
             <AppButton
               title="Finish early"
               variant={setsRemain(workout) ? 'surface' : 'primary'}

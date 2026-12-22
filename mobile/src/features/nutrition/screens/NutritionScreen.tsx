@@ -39,7 +39,8 @@ import {
   Thumbnail,
 } from '../../../shared/ui';
 import { MetricLogSheet } from '../../health/components/MetricLogSheet';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
+import { overlayBody } from '../../health/data/HealthStore';
 import { energySpec } from '../../health/data/models';
 import { ActiveMealPlan, MealPlansSheet } from '../../meal-plans/components/MealPlansSheet';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -126,7 +127,12 @@ function NutritionScreenImpl({
     [n0.store, date],
   );
   const openGoals = useCallback(() => setModal('goals'), []);
-  const health = useHealthData();
+  // The store handle and today's water alone: a health publish of anything else leaves the Nutrition
+  // day alone (#4952). The water is a number, so it re-renders only when the figure changes.
+  const { store: healthStore } = useHealthClock();
+  const waterMl = useHealthSelector((state, clock) =>
+    state.denied ? null : (overlayBody(state.body, state.operations, clock.today)?.today?.waterMl ?? null),
+  );
   const { theme } = useTheme();
   const [planSeed, setPlanSeed] = useState<MealPlan | null>(null);
   const [setupPlan, setSetupPlan] = useState(false);
@@ -189,8 +195,8 @@ function NutritionScreenImpl({
   }, [n0.today]);
   useEffect(() => {
     void refreshNutrition();
-    void health.store?.refresh();
-  }, [refreshNutrition, health.store]);
+    void healthStore?.refresh();
+  }, [refreshNutrition, healthStore]);
   // Only while this tab is in view: a hidden tab's effects are torn down (#4468).
   useEffect(() => {
     const listener = reloadDayOnResume(n.store, date);
@@ -345,7 +351,7 @@ function NutritionScreenImpl({
             setManualRefresh(true);
             void Promise.all([
               n.refresh(true),
-              health.store?.refresh(true),
+              healthStore?.refresh(true),
               ...[energySpec(date), planSpec, weeklySpec, adherenceSpec].map((spec) =>
                 energy.resources?.load<unknown>(spec, true),
               ),
@@ -397,7 +403,7 @@ function NutritionScreenImpl({
                       layout="row"
                       title="Water"
                       icon="water"
-                      caption={waterTileCaption(health.body?.today?.waterMl)}
+                      caption={waterTileCaption(waterMl)}
                       onPress={() => setModal('water')}
                     />
                   </Grid>

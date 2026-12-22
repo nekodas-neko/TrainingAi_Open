@@ -34,6 +34,8 @@ export const layoutMotion = () => undefined;
 export const randomUUID = () => 'id';
 export const scaleAlpha = (c: string) => c;
 export const useHealthData = () => ({ store: null });
+export const useHealthClock = () => ({ store: null, today: '', timezone: '' });
+export const useHealthSelector = () => null;
 export const useReducedMotion = () => true;
 export const useUndo = () => ({ perform: async () => {} });
 export const useWorkoutDraft = (_k: string, _s: unknown, initial: unknown) => ({ value: initial, setValue: () => {} });

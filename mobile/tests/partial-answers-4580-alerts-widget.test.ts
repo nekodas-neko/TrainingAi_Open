@@ -175,7 +175,10 @@ test('#4580 widget: the snapshot is built from the held readiness and battery, n
   assert.match(source, /useHeldAnswer\(batteryState\.data,/);
   assert.doesNotMatch(source, /readinessState\.data \?|battery: batteryState/);
   assert.match(source, /battery: batteryData,/);
-  assert.match(source, /homeScoreChips\(readinessData,/);
+  assert.match(source, /readiness: readinessData,/);
+  // #4952: the chips are built in build-snapshot.ts, at the debounced write, from that held answer.
+  const built = await readFile(new URL('../src/features/widgets/build-snapshot.ts', import.meta.url), 'utf8');
+  assert.match(built, /homeScoreChips\(input\.readiness,/);
 });
 
 // The held-answer timer would keep the runner alive; unmount ends it.
@@ -185,5 +188,5 @@ test('#4580 widget hook: unmounted', async () => {
 
 test('#4580 home: the readiness question is not put on a marked answer\'s score', async () => {
   const source = await readFile(new URL('../src/features/home/data/useReadinessQuestion.ts', import.meta.url), 'utf8');
-  assert.match(source, /isMarked\(readiness\.data\) \? null : currentReadinessScore\(readiness\.data, health\.today\)/);
+  assert.match(source, /isMarked\(readiness\.data\) \? null : currentReadinessScore\(readiness\.data, today\)/);
 });

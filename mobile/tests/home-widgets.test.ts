@@ -27,9 +27,10 @@ test('kcal left is Home\'s nutrition card: the budget alone, with no fall back t
 });
 
 test('WidgetSync takes kcal from budgetEnergyModel and the macro targets from the Nutrition screen\'s model', async () => {
-  const source = await read('../src/features/widgets/WidgetSync.tsx');
+  // #4952: the snapshot is built in build-snapshot.ts, when the debounce fires.
+  const source = await read('../src/features/widgets/build-snapshot.ts');
   // The two models are built together in widgetEnergyModels (tests/widget-marked-energy-4547.test.ts runs it).
-  assert.match(source, /widgetEnergyModels\(\{/);
+  assert.match(source, /widgetEnergyModels\(input\.energyInputs\)/);
   const holder = await read('../src/features/widgets/energy-hold.ts');
   assert.match(holder, /budgetEnergyModel\(\{[^}]*budgetKcal/s);
   assert.match(holder, /nutritionEnergyModel\(\{/);

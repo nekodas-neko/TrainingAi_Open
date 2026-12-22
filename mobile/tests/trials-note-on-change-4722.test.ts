@@ -15,10 +15,13 @@ import {
 import { TRIALS_LOCAL_ONLY } from '../src/features/trials/registry.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
-test('a note is written on each change, with no timer in front of it', () => {
+// #4952: the write waits for a 400 ms pause (tests/trial-note-debounce-4952.test.ts runs it) and is
+// flushed on blur, unmount and background. The field itself holds no timer; the saver does.
+test('a note is written when typing pauses, and on blur, through the saver', () => {
   const source = readFileSync(new URL('../src/features/trials/components/TrialNote.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /setTimeout|setInterval/);
-  assert.match(source, /onChangeText=\{[\s\S]*onSave\(text\)/);
+  assert.match(source, /onChangeText=\{[\s\S]*saver\.type\(text\)/);
+  assert.match(source, /onBlur=\{saver\.flush\}/);
 });
 
 test('a note read back never rewinds text the person has typed', () => {
