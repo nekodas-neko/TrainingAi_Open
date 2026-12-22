@@ -179,6 +179,8 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   // Offered only when the camera's track gives a path for some rep; off for a rep that has none.
   const anyPath = shown ? shown.outcome.result.reps.some((rep) => repPathsDrawn(rep).length > 0) : false;
   const hasPath = shown ? repPathsDrawn(shown.outcome.result.reps[selected]).length > 0 : false;
+  // A rep with no path shows the height chart, so the button must not still offer to hide one.
+  const pathShown = playing && hasPath;
 
   function keep() {
     if (!shown) return;
@@ -213,7 +215,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         !on ? undefined : shown ? (
           <Stack direction="row" gap="sm">
             {anyPath ? (
-              <AppButton title={playing ? HIDE_LABEL : PLAY_LABEL} variant="surface" disabled={!hasPath} style={{ flex: 1 }} onPress={() => setPlaying((on) => !on)} />
+              <AppButton title={pathShown ? HIDE_LABEL : PLAY_LABEL} variant="surface" disabled={!hasPath} style={{ flex: 1 }} onPress={() => setPlaying((on) => !on)} />
             ) : null}
             <AppButton title={keeping === 'kept' ? KEPT_LABEL : KEEP_LABEL} busy={keeping === 'saving'} disabled={keeping === 'kept'} style={{ flex: 1 }} onPress={keep} />
           </Stack>
@@ -263,7 +265,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
                 result={shown.outcome.result}
                 clipMs={shown.outcome.clipMs}
                 selected={selected}
-                playing={playing}
+                playing={pathShown}
                 onSelect={setTapped}
               />
               {keeping === 'failed' ? <SaveFailedNote /> : null}

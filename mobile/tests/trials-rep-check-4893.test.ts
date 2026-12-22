@@ -502,6 +502,27 @@ test('Play the path is offered when the track gives a path, and Hide the path pu
   assert.match(text(), /Bar height/);
 });
 
+test('a rep with no path to draw offers Play the path, greyed, even while another rep\u2019s path was showing', async () => {
+  // The wrists are out of sight for a stretch, so one of the reps found has no score and no path.
+  const track = pressTrack(5);
+  for (const frame of track.slice(66, 86)) {
+    frame.points.left_wrist!.visibility = 0.1;
+    frame.points.right_wrist!.visibility = 0.1;
+  }
+  nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis({ track, framesWithPose: track.length }) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  await tap('Play the path');
+  assert.match(text(), /Bar path, rep/);
+  const reps = [...doc().querySelectorAll('button[aria-pressed]')] as HTMLButtonElement[];
+  const unread = reps.find((button) => /^Rep \d$/.test(button.textContent ?? ''))!;
+  assert.ok(unread, 'one rep has no score');
+  await dom.act(async () => (unread.click(), dom.wait(10)));
+  assert.match(text(), /Bar height/);
+  assert.equal(buttonWith('Hide the path'), undefined);
+  assert.equal(buttonWith('Play the path')?.disabled, true);
+});
+
 test('a lift whose path is the machine\u2019s offers no Play the path', async () => {
   setReads(session('Old Row'));
   nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
