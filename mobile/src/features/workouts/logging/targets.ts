@@ -17,6 +17,7 @@ import {
   weightStepFor,
 } from '@trainingai/shared/workout/load-rounding';
 import { kgToLbs } from '@trainingai/shared/workout/units';
+import { MAX_BAR_ROUNDING_KG } from '@trainingai/shared/1rm';
 import type { ExercisePreview, SetPreview } from '../catalog';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout';
 import { loadLabel, oneRmTextIn } from './preferences';
@@ -67,6 +68,29 @@ export function droppedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
  */
 export function uploadedPlannedWeight(set: Pick<WorkoutSet, 'plannedWeight'>, unit: 'kg' | 'lb') {
   return set.plannedWeight === null ? null : plannedKg(set.plannedWeight, unit);
+}
+
+/**
+ * The planned weights a lift's recorded sets are scored against. The server reads a planned weight
+ * more than `MAX_BAR_ROUNDING_KG` over its percentage of the basis as not coming from that basis, and
+ * scores the set on the percentage alone, which raises the estimate. A barbell plan rounded up in kg
+ * and again in pounds can cross that, so such a lift keeps its raw plan.
+ */
+export function uploadedPlannedWeights(
+  exercise: Pick<WorkoutExercise, 'sets' | 'estimated1rm' | 'weightUnit'>,
+  recorded: readonly WorkoutSet[],
+) {
+  const basis = exercise.estimated1rm;
+  const overshoots = exercise.sets.some((set) => {
+    const shown = uploadedPlannedWeight(set, exercise.weightUnit);
+    return (
+      basis !== null &&
+      shown !== null &&
+      set.planned !== null &&
+      shown - (basis * set.planned.percent) / 100 > MAX_BAR_ROUNDING_KG + 1e-6
+    );
+  });
+  return recorded.map((set) => uploadedPlannedWeight(set, overshoots ? 'kg' : exercise.weightUnit));
 }
 
 /** The weight a set opens on for a lift logged in `unit` (#4072). */

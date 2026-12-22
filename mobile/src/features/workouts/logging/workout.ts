@@ -13,7 +13,7 @@ import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catal
 import { workoutFlow } from './flow.ts';
 import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
 import { measuredExerciseTiming } from './timing.ts';
-import { expectedRpe, initialWeight, prescribedWeight, uploadedPlannedWeight } from './targets.ts';
+import { expectedRpe, initialWeight, prescribedWeight, uploadedPlannedWeights } from './targets.ts';
 import {
   defaultTimers,
   defaultWorkoutPreferences,
@@ -732,7 +732,7 @@ export function mutationFor(
   const rpeValues = prefix(sets, (set) => set.rpe);
   // #4231: the plan goes up as the weight the phone showed. A set does not record the unit it was done
   // in, so the lift's unit at upload is used.
-  const plannedWeights = sets.map((set) => uploadedPlannedWeight(set, exercise.weightUnit));
+  const plannedWeights = uploadedPlannedWeights(exercise, sets);
   const measured = measuredExerciseTiming(workout, exercise);
   const effort = effortPayload(exercise);
   const payload = LogExercisePayloadSchema.parse({

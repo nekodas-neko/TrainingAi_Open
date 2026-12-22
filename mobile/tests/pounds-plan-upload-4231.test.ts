@@ -66,3 +66,14 @@ test('the phone’s summary gives a pounds lift the estimate the server will sto
     'below the estimate the raw plan gave',
   );
 });
+
+test('a pounds barbell lift whose shown bar is too far over its percentage keeps today’s estimate', () => {
+  const l = lift('lb', ['barbell'], 100, 53);
+  const body = uploaded(l);
+  assert.equal(l.bar, 55, '53 kg of 100, up to the 2.5 kg plate step');
+  assert.deepEqual(body.plannedWeights, [55, 55, 55], 'the raw plan, not 122.5 lb');
+  const today = serverEstimate(body, [55, 55, 55]);
+  assert.equal(serverEstimate(body), today);
+  assert.equal(exerciseResult(l.workout, l.exercise).estimate, today);
+  assert.ok(serverEstimate(body, body.plannedWeights.map(() => l.done)) > today, 'converting would raise it');
+});
