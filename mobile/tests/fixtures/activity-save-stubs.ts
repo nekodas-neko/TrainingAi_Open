@@ -11,6 +11,9 @@ export const StatusIndicator = ({ error }: Props) => h('i', { 'data-ui': 'status
 export const AppButton = ({ title, onPress }: Props) =>
   h('button', { onClick: onPress as () => void }, title as string);
 
+// The text the real TextField draws under its box, keeping whether it is announced.
+export const AppText = ({ children, accessibilityLiveRegion }: Props) =>
+  h('span', { 'aria-live': accessibilityLiveRegion as 'polite' | undefined }, children);
 export const sim: { saved: Record<string, unknown>[]; closed: number; heightCm: number } = {
   saved: [],
   closed: 0,

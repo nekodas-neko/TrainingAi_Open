@@ -169,12 +169,11 @@ function ManualActivityScreen({
       );
       // The distance field is only drawn without a recorded route; elsewhere the header says it.
       const fieldShown = !route && !!session && (session.type.isDistanceBased || session.type.id === 'treadmill');
-      if (fieldShown && refusal.distance) {
-        setDistanceError(refusal.distance);
-        setError(refusal.other);
-      } else {
-        setError(refusal.other ?? refusal.distance ?? 'Could not save this activity.');
-      }
+      // A recorded route has no box to correct, so there is no limit to offer.
+      const unfielded = refusal.distance ? 'The recorded distance looks wrong for this time.' : null;
+      if (fieldShown) setDistanceError(refusal.distance);
+      // This screen has no duration field, so the header says that one.
+      setError(refusal.other ?? refusal.duration ?? (fieldShown ? null : unfielded));
     } finally {
       setBusy(false);
     }

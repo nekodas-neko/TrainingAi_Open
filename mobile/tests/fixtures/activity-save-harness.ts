@@ -21,10 +21,11 @@ export const dom = await loadDom([
     ],
   },
   { from: distanceField, to: stubs, specifiers: ['../../../shared/ui'] },
+  { from: textField, to: stubs, specifiers: ['./AppText'] },
   {
     from: textField,
     to: fieldStubs,
-    specifiers: ['./AppText', './Icon', './Stack', '../theme/ThemeProvider', '../theme/text-scale', '../theme/fonts'],
+    specifiers: ['./Icon', './Stack', '../theme/ThemeProvider', '../theme/text-scale', '../theme/fonts'],
   },
 ]);
 

@@ -21,7 +21,8 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
   const profile = useWorkoutResource(profileSpec);
   const activity = useActivities(),
     action = useWorkoutAction();
-  const [distanceError, setDistanceError] = useState<string | null>(null);
+  const [distanceError, setDistanceError] = useState<string | null>(null),
+    [durationError, setDurationError] = useState<string | null>(null);
   const draft = useWorkoutDraft(`activity-edit:${log.id}`, schema, {
     title: log.title ?? log.activityType,
     duration: log.durationMin?.toString() ?? '',
@@ -44,6 +45,7 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
         }[key];
         const onChange = (value: string) => {
           if (key === 'distance' || key === 'duration') setDistanceError(null);
+          if (key === 'duration') setDurationError(null);
           draft.setValue((old) => ({ ...old, [key]: value }));
         };
         return key === 'distance' ? (
@@ -59,6 +61,7 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
             key={key}
             label={label}
             value={draft.value[key]}
+            error={key === 'duration' ? (durationError ?? undefined) : undefined}
             keyboardType={key === 'duration' ? 'decimal-pad' : 'default'}
             maxLength={key === 'notes' ? 1000 : key === 'title' ? 120 : 20}
             onChangeText={onChange}
@@ -72,6 +75,7 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
         onPress={() =>
           void action.run(async () => {
             setDistanceError(null);
+            setDurationError(null);
             const value = draft.value;
             const payload: Record<string, unknown> = {
               ...Object.fromEntries(Object.entries(log).filter(([, value]) => value != null)),
@@ -118,9 +122,10 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
                 Number(payload.durationMin) > 0 ? Number(payload.durationMin) : 0,
                 'Could not save this change.',
               );
-              if (refusal.distance) setDistanceError(refusal.distance);
-              // The sentence is on the distance field; the header only speaks for anything else.
-              if (refusal.other || !refusal.distance) throw new Error(refusal.other ?? 'Could not save this change.');
+              setDistanceError(refusal.distance);
+              setDurationError(refusal.duration);
+              // Those are said under their fields; the header only speaks for anything else.
+              if (refusal.other) throw new Error(refusal.other);
               return;
             }
             onClose();
