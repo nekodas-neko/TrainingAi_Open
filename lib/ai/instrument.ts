@@ -305,6 +305,11 @@ export async function withAiLogging<T extends { usage?: unknown }>(
         left?.throwIfAborted()
         // Each attempt is a billed request, the retry included (#4631 counts it here).
         const reservation = await reserveAiCall(meta.userId)
+        // The count is a database round trip: they may have left during it, and then nothing is sent.
+        if (left?.aborted) {
+          await releaseAiCall(reservation)
+          left.throwIfAborted()
+        }
         sent = true
         recordDevAiCall()
         try {
@@ -384,6 +389,11 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
           refused = !sent
           throw err
         })
+        const gone = callerParams.abortSignal ?? meta.abortSignal
+        if (gone?.aborted) {
+          await releaseAiCall(reservation)
+          gone.throwIfAborted()
+        }
         sent = true
         if (countRequests) recordDevAiCall()
         try {

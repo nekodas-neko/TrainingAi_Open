@@ -80,6 +80,7 @@ async function query(sql: string, params: unknown[]): Promise<Record<string, unk
 }
 
 async function localDay(userId: string): Promise<string> {
+  if (!ACCOUNT_ID.test(userId)) return todayInTz(DEFAULT_TZ)
   try {
     const [row] = await query('SELECT timezone FROM users WHERE id = $1', [userId])
     if (typeof row?.timezone === 'string') zones.set(userId, row.timezone)
@@ -148,6 +149,7 @@ export async function reserveAiCall(userId: string): Promise<AiCallReservation> 
 export async function releaseAiCall({ key }: AiCallReservation): Promise<void> {
   const tally = tallies.get(key)
   if (tally && tally.count > 0) tally.count--
+  if (!ACCOUNT_ID.test(key.split(':')[1])) return
   try {
     await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key = $1', [key])
   } catch {
@@ -163,7 +165,7 @@ export async function assertAiCallAvailable(userId: string): Promise<void> {
   const date = await localDay(userId)
   const tally = tallyFor(userId, date)
   let used = tally.count
-  try {
+  if (ACCOUNT_ID.test(userId)) try {
     const [row] = await query('SELECT count FROM rate_limits WHERE key = $1', [keyFor(userId, date)])
     used = Number(row?.count ?? 0) + tally.unsaved
   } catch {

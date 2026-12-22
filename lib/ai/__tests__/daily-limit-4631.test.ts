@@ -153,6 +153,17 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(h.calls).toHaveLength(0)
   })
 
+  it('sends and counts nothing when the person leaves while the request is being counted', async () => {
+    const { withAiLogging } = await instrument()
+    const leave = new AbortController()
+    const model = vi.fn(async () => ({ usage }))
+    const call = withAiLogging({ section: 'nutrition-scan', userId: USER, abortSignal: leave.signal }, model)
+    leave.abort()
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' })
+    expect(model).not.toHaveBeenCalled()
+    expect(await stored()).toBe(0)
+  })
+
   it('tells the owner once a day at 200, with the account id and the count and nothing else', async () => {
     const { reserveAiCall, resetAiDailyLimitForTests } = await limiter()
     await setCount(198)
