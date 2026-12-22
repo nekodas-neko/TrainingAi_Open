@@ -14,8 +14,10 @@ import {
 } from '../src/features/trials/data/trainer-notes.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
+import { trialsAccountKey } from '../src/features/trials/data/trial-state.ts';
+import { pruneTrainerStores } from '../src/features/trials/data/trainer-stores.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, phone, reads, userId, gateNow } from './fixtures/trials-trainer-stubs.ts';
+import { control, phone, reads, userId, gateNow, useLocalStorage } from './fixtures/trials-trainer-stubs.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 // Stored entries are keyed by the relationship's id; the fixtures give each person a relationship id equal to the id used here.
@@ -260,4 +262,18 @@ test('a save that fails says so with the shared note', async () => {
   await settle();
   phone.set = original;
   assert.match(text(), /SAVE FAILED/);
+});
+
+test('a note removed while the page is open leaves its card, and the next save does not put it back (#4943)', async () => {
+  phone.set(TRAINER_NOTES_KEY, JSON.stringify({ [A]: { note: 'Old note from before', reviewOn: null }, [B]: { note: 'Shoulder next', reviewOn: null } }));
+  listOf(person(A, 'Aroha Test'), person(B, 'Sam Test'));
+  await mount();
+  // Accepted again under the same id: the person stays listed while their old note is taken away.
+  await dom.act(async () => pruneTrainerStores(useLocalStorage().account() as never, trialsAccountKey('https://example.test', 'user-a'), (id) => id !== A));
+  await settle();
+  assert.equal(doc().querySelector<HTMLInputElement>('input[aria-label="Note on Aroha Test"]')!.value, '');
+  await type('Note on Sam Test', 'Knee is fine now');
+  await pressLabelled('Save note on Sam Test');
+  await settle();
+  assert.deepEqual(Object.keys(JSON.parse(phone.get(TRAINER_NOTES_KEY)!)), [B]);
 });

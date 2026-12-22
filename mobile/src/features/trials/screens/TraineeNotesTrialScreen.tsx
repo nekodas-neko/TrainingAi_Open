@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Avatar, Card, ConfirmationCard, DateField, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -47,6 +47,15 @@ function PersonCard({
   const name = personName(row.otherUser);
   const [note, setNote] = useState(saved?.note ?? '');
   const [reviewOn, setReviewOn] = useState(saved?.reviewOn ?? '');
+  // The note can be taken away under the card (the relationship ended, #4943): the draft goes with it.
+  const had = useRef(!!saved);
+  useEffect(() => {
+    if (had.current && !saved) {
+      setNote('');
+      setReviewOn('');
+    }
+    had.current = !!saved;
+  }, [saved]);
   const review = saved?.reviewOn ? reviewLine(saved.reviewOn, today) : null;
   const spoken = [name, saved?.note.trim() ? `Note: ${saved.note.trim()}` : 'No note yet', review ?? 'No review day'].join('. ');
   const changed = note !== (saved?.note ?? '') || reviewOn !== (saved?.reviewOn ?? '');
@@ -98,7 +107,7 @@ function PersonCard({
 
 /**
  * Trial: your own note on each person you train, with an optional day to come back to it. Kept on this phone under
- * the account's key and never sent anywhere; a note goes when you end that relationship here. Reads only the
+ * the account's key and never sent anywhere; a note goes when that relationship ends. Reads only the
  * list of people you train; nothing about how they train.
  */
 export function TraineeNotesTrialScreen({ onBack }: { onBack: () => void }) {

@@ -98,10 +98,15 @@ export const setLoadedRelationships = (data: unknown) => {
   snapshot = { data };
   prunedListeners.forEach((listener) => listener());
 };
-export const useWorkoutResources = () => ({
+const listedResources = {
+  ...sharedResources,
+  connection: sharedResources.connection,
   subscribe: (listener: () => void) => {
     prunedListeners.add(listener);
     return () => void prunedListeners.delete(listener);
   },
   state: () => snapshot,
-});
+};
+/** A test that needs the real reader (live against cached answers) puts it here. */
+export const hostResources: { current: unknown } = { current: null };
+export const useWorkoutResources = () => hostResources.current ?? listedResources;

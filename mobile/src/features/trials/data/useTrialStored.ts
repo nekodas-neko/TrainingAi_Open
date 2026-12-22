@@ -5,7 +5,7 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { trialsAccountKey } from './trial-state';
 import { removeWithCopies, startAgain } from './damaged';
 import { loadStored, mayWriteStored } from './stored-read';
-import { held, heldStoredKey } from './held-stored';
+import { held, heldStoredKey, watchHeld } from './held-stored';
 
 export { clearHeldTrialStored, heldStoredKey } from './held-stored';
 
@@ -60,6 +60,14 @@ export function useTrialStored<T>(
     // `read` is a module-level function of the caller: it never changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoped, accountKey, storageKey, attempt]);
+  // A prune while this screen is open: without this its next save would write the removed entries back (#4943).
+  useEffect(
+    () =>
+      watchHeld((changed) => {
+        if (accountKey && changed === heldStoredKey(accountKey, storageKey)) setState({ key: accountKey, value: held.get(changed) as T });
+      }),
+    [accountKey, storageKey],
+  );
   const heldValue = accountKey ? (held.get(heldStoredKey(accountKey, storageKey)) as T | undefined) : undefined;
   const current = state && state.key === accountKey ? state.value : (heldValue ?? null);
   const change = useCallback(
