@@ -697,6 +697,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return this.ensureUserDefaults(this.rowToUser(r))
   }
 
+  async regenerateFriendCode(userId: string): Promise<string | null> {
+    return assignFriendCode(this.db, userId)
+  }
+
   private async ensureUserDefaults(returnedUser: User): Promise<User> {
     if (!returnedUser.friendCode) {
       returnedUser.friendCode = await assignFriendCode(this.db, returnedUser.id, { onlyIfMissing: true }) ?? undefined

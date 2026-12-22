@@ -140,8 +140,9 @@ export default function MoreContent({ friendCode }: MoreContentProps) {
   //   `activityLevel` write (`invalidateGoalRecommendations`), the avatar, the equipped title and
   //   the details save (`invalidateUserProfile`), and — closed by THIS change — the goal-review
   //   touch, the password set and the preference-bag PATCH. The remaining two cannot be reached from
-  //   a client write and cannot go stale here: `friendCode` is generated inside `upsertUser` at
-  //   sign-in and returned by that same call, and `isActive` is an admin action on another account.
+  //   a client write today: `friendCode` is made at sign-in, or by POST `/api/user/friend-code`, which
+  //   no screen calls yet (#4943) and whose caller must run `invalidateUserProfile`; and `isActive`
+  //   is an admin action on another account.
   //
   // The other three readers of this key deliberately keep revalidating — `edit-profile-sheet` is
   // where `hasPassword` is acted on, and the two one-shot reads save nothing worth the risk.

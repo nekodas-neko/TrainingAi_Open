@@ -639,6 +639,8 @@ export interface WorkoutRepository {
 
   // ── Users ──────────────────────────────────────────────────────────────────
   upsertUser(user: Omit<User, 'id' | 'createdAt' | 'isActive' | 'isAdmin'>, forceActive?: boolean): Promise<User>
+  /** #4943: replaces this user's friend code and returns the new one; null when there is no such user. */
+  regenerateFriendCode(userId: string): Promise<string | null>
   listUsers(limit?: number, offset?: number): Promise<User[]>
   /** Inactive accounts with no data under them: the console's "Pending approval" group. */
   countPendingApprovalUsers(): Promise<number>
