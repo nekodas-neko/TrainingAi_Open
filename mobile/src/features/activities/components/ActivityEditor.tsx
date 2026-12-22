@@ -8,7 +8,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { profileSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { treadmillSteps } from '../data/guidance';
+import { savableStepEstimate, treadmillSteps } from '../data/guidance';
 import { useState } from 'react';
 import { useActivities } from '../data/ActivityProvider';
 const schema = z.object({
@@ -91,11 +91,13 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
               delete payload.avgPaceSecPerKm;
               delete payload.caloriesBurned;
               if (log.activityType === 'treadmill' && !log.cadenceSource) {
-                payload.steps =
+                payload.steps = savableStepEstimate(
                   treadmillSteps(
                     payload.distanceKm as number | undefined,
                     profile.data?.user.heightCm,
-                  ) ?? undefined;
+                  ),
+                  payload.durationMin as number | undefined,
+                );
               }
             }
             if (!(Number(payload.caloriesBurned) > 0)) {
