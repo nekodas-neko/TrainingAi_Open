@@ -13,6 +13,7 @@ export function SwitchRow({
   inline = false,
   labelHidden = false,
   hint,
+  bare = false,
 }: {
   label: string;
   value: boolean;
@@ -24,8 +25,26 @@ export function SwitchRow({
   labelHidden?: boolean;
   /** Spoken after the switch's name and state. */
   hint?: string;
+  /** Only the switch, on a 48 dp target, for a row that shows the label itself. `label` is still its spoken name. */
+  bare?: boolean;
 }) {
   const { theme } = useTheme();
+  const control = (
+    <Switch
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      value={value}
+      onValueChange={(next) => {
+        feedback();
+        onValueChange(next);
+      }}
+      disabled={disabled}
+      trackColor={{ false: theme.off.track, true: theme.colors.brand }}
+      thumbColor={theme.off.thumb}
+      style={bare ? { minWidth: theme.sizes.touchTarget, minHeight: theme.sizes.touchTarget } : undefined}
+    />
+  );
+  if (bare) return control;
   return (
     <Stack
       direction="row"
@@ -43,18 +62,7 @@ export function SwitchRow({
       >
         {label}
       </AppText>
-      <Switch
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        value={value}
-        onValueChange={(next) => {
-          feedback();
-          onValueChange(next);
-        }}
-        disabled={disabled}
-        trackColor={{ false: theme.off.track, true: theme.colors.brand }}
-        thumbColor={theme.off.thumb}
-      />
+      {control}
     </Stack>
   );
 }

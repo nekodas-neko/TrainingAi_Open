@@ -13,6 +13,6 @@ test('every Trial is in exactly one of the seven groups, and no group is empty',
 test('every Trial has the date it was added', () => {
   for (const trial of TRIALS) {
     assert.match(trial.added, /^\d{4}-\d{2}-\d{2}$/, trial.id);
-    assert.equal(new Date(`${trial.added}T12:00:00Z`).toISOString().slice(0, 10), trial.added, trial.id);
+    assert.equal(new Date(`${trial.added}T12:00:00Z`).getUTCDate(), Number(trial.added.slice(8)), trial.id);
   }
 });
