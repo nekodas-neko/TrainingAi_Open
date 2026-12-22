@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm'
 import { lbsToKg } from '@trainingai/shared/workout/units'
+import { toAestDay } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 
@@ -142,7 +143,7 @@ describe.skipIf(!canRun)('editExerciseLog keeps the logged style (issue 3663)', 
       progressionStyle: Array.from({ length: 3 }, () => ({ pct, reps: 8, restSec: 90, useFor1rm: true })),
       plannedWeights,
       prescriptionBasisKg: 37.5,
-      localDate: new Date(at).toISOString().slice(0, 10),
+      localDate: toAestDay(new Date(at), TZ),
       workoutStartedAt: at,
       setEndTimes: [at, at, at],
     }, TZ)
