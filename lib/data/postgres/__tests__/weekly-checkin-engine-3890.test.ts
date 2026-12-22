@@ -230,7 +230,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(liftOf(redo.state, BP)).toMatchObject({ offerStatus: 'declined' })
   })
 
-  it('pain: accept logs an injury through the Coach writer (this user\'s, with no free text); undo removes it', async () => {
+  it('pain: accept logs an injury through the Coach writer (this user\'s, where it hurt as its note); undo removes it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'pain')!
     expect(offer).toMatchObject({ muscles: ['chest'] })
@@ -238,7 +238,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
     const injury = (await pool.query(`SELECT id, user_id, muscle_name, notes, deleted_at FROM injuries WHERE user_id = $1`, [A])).rows
     expect(injury).toHaveLength(1)
-    expect(injury[0]).toMatchObject({ muscle_name: 'chest', notes: null, deleted_at: null })
+    expect(injury[0]).toMatchObject({ muscle_name: 'chest', notes: 'front of the shoulder', deleted_at: null })
     expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: injury[0].id })
     // Changing the pain answer while the injury stands is refused until it is undone.
     await expect(fullSave({ pain: false })).rejects.toMatchObject({ status: 409, code: 'undo_first' })

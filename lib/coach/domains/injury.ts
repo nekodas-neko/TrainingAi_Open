@@ -1,7 +1,7 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import * as s from '@/lib/data/postgres/schema'
-import { normalizeMuscle } from '@trainingai/shared/muscles'
+import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
 import { INJURY_AREA_WHITESPACE, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
 import type { PatchChange } from '../patch'
@@ -197,20 +197,14 @@ function injuryDrift(
 }
 
 /**
- * Muscle groups on a program row are unsided and often plural ("shoulders"); an injury is written
- * the way a person says it ("left shoulder"). Strip the side and match on the singular stem, or
- * the affected-exercise count silently reads zero for every side-qualified injury — which is most
- * of them, and looks identical to "nothing in your program trains this".
+ * The program's exercises the injury keeps out of the builders and the swap lists, by the filter those
+ * use (`excludeInjuredExercises` over the exercise library), so the card's count can promise nothing the
+ * filter will not do. An area no library muscle is named after, and an exercise not in the library,
+ * count nothing (#4452).
  */
-function injuryMuscleKey(raw: string): string {
-  const stripped = raw.trim().toLowerCase().replace(/^(left|right|l|r)\s+/, '')
-  return normalizeMuscle(stripped).replace(/s$/, '')
-}
-
-/** How many exercises in the active program train the injured muscle — a count, not advice. */
 async function affectedExercises(db: Db, userId: string, muscleName: string): Promise<string[]> {
   const rows = await db
-    .select({ name: s.sessionExercises.exerciseName, muscles: s.sessionExercises.muscleGroups })
+    .select({ name: s.sessionExercises.exerciseName })
     .from(s.sessionExercises)
     .innerJoin(s.programSessions, eq(s.sessionExercises.sessionId, s.programSessions.id))
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
@@ -221,8 +215,15 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
       isNull(s.sessionExercises.deletedAt),
       isNull(s.programSessions.deletedAt),
     ))
-  const target = injuryMuscleKey(muscleName)
-  return rows.filter(r => (r.muscles ?? []).some(m => injuryMuscleKey(m) === target)).map(r => promptSafeLine(r.name))
+  if (rows.length === 0) return []
+  const library = await db
+    .select({ name: s.exerciseLibrary.name, muscles: s.exerciseLibrary.muscles, equipment: s.exerciseLibrary.equipment })
+    .from(s.exerciseLibrary)
+    .where(inArray(s.exerciseLibrary.name, rows.map(r => r.name)))
+  const entries = library.map(e => ({ name: e.name, muscles: (e.muscles ?? []) as { muscle: string; role: string }[], equipment: e.equipment ?? [] }))
+  const kept = new Set(excludeInjuredExercises(entries, [muscleName]).map(e => e.name))
+  const removed = new Set(entries.filter(e => !kept.has(e.name)).map(e => e.name))
+  return rows.filter(r => removed.has(r.name)).map(r => promptSafeLine(r.name))
 }
 
 // `today` is the person's day in their own zone (see `handlerFor`), never computed here.

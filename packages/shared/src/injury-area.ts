@@ -1,5 +1,6 @@
 /**
- * The one rule for an injury's body area (#4426, from #4420), importable by the server and the phone.
+ * The one rule for an injury's body area (#4426, from #4420), importable by the server and the phone, and
+ * the one list of areas a new one is picked from ({@link INJURY_AREAS}).
  *
  * Surrounding whitespace is trimmed, every run of inner whitespace becomes one space, and case is ignored
  * when two areas are compared. "Left  shoulder", " left shoulder" and "LEFT SHOULDER" are one area.
@@ -9,6 +10,17 @@
  * The SQL form of the key lives on the server (`injuryAreaKeySql` in `lib/coach/domains/injury.ts`) and is
  * built from `INJURY_AREA_WHITESPACE` below, so the two cannot disagree about what a space is.
  */
+
+/**
+ * #4452. The areas an injury can be logged against from the editors, the Coach and the weekly check-in.
+ * An injury filters exercises only when its area is exactly a muscle name the exercise library uses.
+ */
+export const INJURY_AREAS = [
+  'chest', 'shoulders', 'biceps', 'triceps', 'forearms',
+  'abs', 'obliques', 'hip flexors',
+  'quads', 'hamstrings', 'glutes', 'calves', 'adductors',
+  'traps', 'upper back', 'lats', 'lower back',
+] as const
 
 /**
  * What counts as whitespace in an injury's area: JavaScript's `\s`, written out once. Postgres' own `\s`

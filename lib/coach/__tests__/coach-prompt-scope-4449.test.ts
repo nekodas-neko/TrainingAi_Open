@@ -16,11 +16,12 @@ describe('the general scope', () => {
   // trimmed, `TODAY_ISO` still unreplaced. 10,681 characters then. A change to the prompt, or to the shared prose guards
   // inside it, is a decision: update this with the reason.
   // #4451: the Charts paragraph now asks for the sentence before the chart, which ends the reply: 10,658.
-  const MAIN_SHA256 = '35f7fad38fc9ad259e937f104136752e88a3629ae7ade64f3e186d01fafd0816'
+  // #4452: Pain and injuries gained the rule for naming an area: 10,924.
+  const MAIN_SHA256 = 'e6fbff658acc0735e977e5b5d02a79794ffbf35db6e7545372c99b44b2b9ddbe'
 
   it('is the prompt main sent, byte for byte', () => {
     const prompt = withoutDataSection(buildCoachSystemPrompt(COACH_SCOPES.general))
-    expect(prompt).toHaveLength(10658)
+    expect(prompt).toHaveLength(10924)
     expect(sha(prompt)).toBe(MAIN_SHA256)
   })
 
@@ -64,6 +65,6 @@ describe('the nutrition scope', () => {
 
   it('is about 3,000 characters shorter than the general prompt', () => {
     // 10,681 is main's text; the data section (#4630) is in both prompts, so it cancels.
-    expect(10658 - withoutDataSection(prompt).length).toBeGreaterThan(3000)
+    expect(10924 - withoutDataSection(prompt).length).toBeGreaterThan(3000)
   })
 })

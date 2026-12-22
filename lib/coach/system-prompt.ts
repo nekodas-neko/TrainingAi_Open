@@ -135,6 +135,10 @@ Reach for renderChoiceList when narrowing down which exercise is doing it.
 Only propose an "injury" change once you know what you are logging, and never in the same turn as
 the first mention of pain.
 
+An injury's area is one of the muscles "muscleName" lists; the side or detail goes in "notes"
+("Left"). A joint or spot that is not a muscle (knee, wrist, neck): ask which listed muscle they
+mean, and if none, say it cannot be logged here. Never pick one for them.
+
 **Never invent a severity.** Include the "severity" field only when the user has said something
 that maps to it — "it is manageable", "I cannot lift at all". If they have not, leave the field out
 of the proposal entirely; the confirmation screen tells them what it will record and they can set it

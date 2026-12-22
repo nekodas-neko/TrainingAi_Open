@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
+import { INJURY_AREAS } from '@trainingai/shared/injury-area';
 /** #4310: the patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
 export const WHOLE_GOAL_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal']);
 function wholeInPatch(field: string, n: ReturnType<typeof goalBoundSchema>) {
@@ -242,13 +243,27 @@ const APPLIED_LIFT_PREFERENCE_CHANGES = [
 ] as const;
 export const PatchChangeSchema = z.discriminatedUnion('field', [...BASE_PATCH_CHANGES, ...APPLIED_LIFT_PREFERENCE_CHANGES]);
 /**
+ * #4452. The model may name only an area the exercise filters know. `from` stays any text (an injury
+ * already logged keeps its own), and so does the schema Preview and Apply parse against, so a card saved
+ * before this change still applies.
+ */
+const MODEL_AREA_CHANGE = z.object({
+  id: z.string().min(1),
+  field: z.literal('muscleName'),
+  from: z.string().nullable(),
+  to: z.enum(INJURY_AREAS),
+});
+const MODEL_BASE_CHANGES = BASE_PATCH_CHANGES.map((v) =>
+  v.shape.field.value === 'muscleName' ? MODEL_AREA_CHANGE : v,
+) as unknown as typeof BASE_PATCH_CHANGES;
+/**
  * The change union a scope hands the model. Without `lift_preference` it is built from the same
  * variants `main` had, so the tool JSON of a client that never declares the domain does not grow.
  */
 export function patchChangeSchemaFor(withLiftPreference: boolean) {
   return withLiftPreference
-    ? z.discriminatedUnion('field', [...BASE_PATCH_CHANGES, ...LIFT_PREFERENCE_CHANGES])
-    : z.discriminatedUnion('field', [...BASE_PATCH_CHANGES]);
+    ? z.discriminatedUnion('field', [...MODEL_BASE_CHANGES, ...LIFT_PREFERENCE_CHANGES])
+    : z.discriminatedUnion('field', [...MODEL_BASE_CHANGES]);
 }
 /**
  * #4449. The fields the dial (`askForNumber`) can offer: those whose `to` is an amount the person sets on a
@@ -267,7 +282,7 @@ export const NUMERIC_PATCH_FIELDS: ReadonlySet<string> = new Set([
   'sessionsPerCycle',
   'restSec',
 ]);
-const MODEL_PATCH_CHANGES = [...BASE_PATCH_CHANGES, ...LIFT_PREFERENCE_CHANGES] as const;
+const MODEL_PATCH_CHANGES = [...MODEL_BASE_CHANGES, ...LIFT_PREFERENCE_CHANGES] as const;
 /**
  * #4449. The change union a scope's patch domains hand the model: only the variants whose field belongs to
  * one of those domains (`DOMAIN_FIELDS`), in the order `patchChangeSchemaFor` has them, so a scope that offers

@@ -5,6 +5,7 @@
 // `renderChart` description gained one sentence in #4406 (the server now checks a chart's numbers)
 // and two in #4412 (a chart is one field of one result; a day with no value is skipped in every series).
 // #4451: the same description now asks for the sentence before the chart, which ends the reply.
+// #4452: an injury's area is the 17 the exercise filters know, in the schema and in one sentence of the description.
 // #4449: the change tools' input schemas are the one thing that moved since: `askForNumber` (every scope) and
 // the nutrition `proposeChange` carry only their scope's variants now (`change-tool-variants-4449.test.ts`).
 // Their descriptions, and every other tool, are still compared byte for byte.

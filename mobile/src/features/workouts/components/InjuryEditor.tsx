@@ -1,4 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
+import { INJURY_AREAS } from '@trainingai/shared/injury-area';
 import { z } from 'zod';
 import { useState } from 'react';
 import { randomUUID } from 'expo-crypto';
@@ -24,25 +25,6 @@ import { useWorkoutDraft } from '../data/useWorkoutDraft';
 import { useWorkoutContext } from '../WorkoutProvider';
 
 export type InjuryRecord = z.infer<typeof injurySpec.schema>[number];
-const muscles = [
-  'chest',
-  'shoulders',
-  'biceps',
-  'triceps',
-  'forearms',
-  'abs',
-  'obliques',
-  'hip flexors',
-  'quads',
-  'hamstrings',
-  'glutes',
-  'calves',
-  'adductors',
-  'traps',
-  'upper back',
-  'lats',
-  'lower back',
-];
 const schema = z.object({
   muscleName: z.string(),
   severity: z.enum(['mild', 'moderate', 'severe']),
@@ -134,7 +116,7 @@ export function InjuryEditor({
             label="Muscle"
             value={draft.value.muscleName.toLowerCase()}
             options={[
-              ...new Set([...muscles, ...(injury ? [injury.muscleName.toLowerCase()] : [])]),
+              ...new Set([...INJURY_AREAS, ...(injury ? [injury.muscleName.toLowerCase()] : [])]),
             ].map((value) => ({ value, label: value }))}
             error={invalid?.muscle ?? undefined}
             onChange={(muscleName) => {

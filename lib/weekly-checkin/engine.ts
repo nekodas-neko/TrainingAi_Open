@@ -49,7 +49,8 @@
  * same no-model duration re-fit a picked preset length uses).
  *
  * `pain_where` is user text: stored, bounded to 200 characters by Zod and the CHECK, returned to its
- * owner, and never put in a prompt or into the injury's notes here.
+ * owner, and never put in a prompt here. An accepted pain offer that logs a new injury writes it as that
+ * injury's note (#4452), where the side or the detail belongs; a note already logged is left alone.
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
@@ -81,6 +82,8 @@ import { goalRange } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { checkinHoldBar, preferredRepBand } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences } from '@trainingai/shared/ai-periodization/lift-preference-read'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { INJURY_AREAS } from '@trainingai/shared/injury-area'
+import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { listExercisePreferences } from '@/lib/data/postgres/slices/exercise-preferences'
 
@@ -246,7 +249,9 @@ async function swapAlternatives(ctx: EngineCtx, lift: LiftId): Promise<SwapAlter
 async function painMuscles(ctx: EngineCtx, lift: LiftId): Promise<string[]> {
   const slot = (await listProgramLifts(ctx.db, ctx.userId)).find(l => sameLift(l, lift))
   const { mainMuscles } = await libraryMuscles(ctx, lift, slot?.muscleGroups ?? [])
-  return [...new Set(mainMuscles)]
+  // #4452: only the areas the injury editor offers, so what is logged can filter exercises.
+  const areas: readonly string[] = INJURY_AREAS
+  return [...new Set(mainMuscles.map(normalizeMuscle))].filter(m => areas.includes(m))
 }
 
 /**
@@ -769,6 +774,7 @@ export async function resolveOffer(
           const marker = changeMarker(row.id, 'pain')
           const patch = coachPatch('injury', null, [
             { id: marker, field: 'muscleName', from: null, to: muscle },
+            ...(!logged && row.painWhere ? [{ id: `${marker}:notes`, field: 'notes' as const, from: null, to: row.painWhere }] : []),
             ...(offer.severity ? [{ id: `${marker}:severity`, field: 'severity' as const, from: null, to: offer.severity }] : []),
           ])
           const res = await applyCoachPatch(tx, ctx.userId, patch, patch.changes.map(c => c.id), today, ctx.tz)
