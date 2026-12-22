@@ -202,8 +202,9 @@ test('a refused refresh signs out cleanly and clears secure storage', async () =
   assert.match(f.controller.state.message ?? '', /Sign in again/);
   assert.equal(f.storage.has(KEY), false);
   assert.equal(f.controller.dataReader, null);
-  // An automatic sign-out does not call the revoke route; the server already refused the token.
-  assert.equal(f.revoked.length, 0);
+  // #4904: an automatic sign-out also asks the server to end the sign-in (a no-op if it already did).
+  assert.equal(f.revoked.length, 1);
+  assert.equal(f.revoked[0].refreshToken, refreshToken(0));
 });
 
 test('our own JSON 400 from the refresh route (a refused token body) signs out', async () => {
@@ -270,6 +271,49 @@ test('sign-out sends the refresh token so the sign-in is revoked even after the 
   await f.controller.signOut();
   assert.deepEqual(f.revoked, [{ accessToken: 'access-0', refreshToken: refreshToken(0) }]);
   assert.equal(f.storage.has(KEY), false);
+});
+
+test('a forced sign-out (account mismatch) also revokes the sign-in on the server (#4904)', async () => {
+  const f = fixture(renewable(86_000));
+  f.valid.add('access-0');
+  await f.controller.initialize(null);
+  await f.controller.signOut('Your session ended. Sign in again.');
+  assert.deepEqual(f.revoked, [{ accessToken: 'access-0', refreshToken: refreshToken(0) }]);
+  assert.equal(f.storage.has(KEY), false);
+  assert.equal(f.controller.state.status, 'signedOut');
+});
+
+test('a forced sign-out completes at once when the revoke call hangs or fails (#4904)', async () => {
+  for (const mode of ['hang', 'fail'] as const) {
+    const f = fixture(renewable(86_000));
+    f.valid.add('access-0');
+    await f.controller.initialize(null);
+    const platform = (f.controller as unknown as { platform: AuthPlatform }).platform;
+    platform.revokeSession = () =>
+      mode === 'hang' ? new Promise<void>(() => {}) : Promise.reject(new Error('offline'));
+    const outcome = await Promise.race([
+      f.controller.signOut('Your session expired. Sign in again.').then(() => 'done'),
+      new Promise((resolve) => setTimeout(() => resolve('blocked'), 200)),
+    ]);
+    assert.equal(outcome, 'done', mode);
+    assert.equal(f.storage.has(KEY), false, mode);
+    assert.equal(f.controller.state.status, 'signedOut', mode);
+  }
+});
+
+test('a sign-out whose secure-storage delete fails still revokes on the server (#4904)', async () => {
+  for (const message of [null, 'Your session expired. Sign in again.']) {
+    const f = fixture(renewable(86_000));
+    f.valid.add('access-0');
+    await f.controller.initialize(null);
+    const platform = (f.controller as unknown as { platform: AuthPlatform }).platform;
+    platform.remove = async () => {
+      throw new Error('keystore unavailable');
+    };
+    await f.controller.signOut(message);
+    assert.deepEqual(f.revoked, [{ accessToken: 'access-0', refreshToken: refreshToken(0) }], String(message));
+    assert.equal(f.controller.state.status, 'storageError', String(message));
+  }
 });
 
 test('a session saved before #2076 keeps working until it expires, and never tries to refresh', async () => {
