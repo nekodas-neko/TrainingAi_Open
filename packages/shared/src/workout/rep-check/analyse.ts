@@ -91,6 +91,9 @@ export interface RepCheckResult {
   compared: boolean
   unread: UnreadStretch[]
   skipped: SkippedCycle[]
+  /** The smoothed height of what drove detection, frame by frame, for drawing the clip. Pixels, up positive;
+   *  a new `segment` starts after a stretch nobody could read. */
+  heights: { tMs: number; heightPx: number; segment: number }[]
   /** The clip ends part-way through a rep. It is not counted. */
   incompleteTail: Detection['incompleteTail']
   noClearReps: boolean
@@ -183,6 +186,7 @@ export function analyseRepClip(track: LandmarkTrack, options: RepCheckOptions): 
     compared: relative.compared,
     unread: signal.unread,
     skipped: detection.skipped,
+    heights: signal.samples.map(s => ({ tMs: s.tMs, heightPx: s.value, segment: s.segment })),
     incompleteTail: detection.incompleteTail,
     noClearReps: reps.length === 0,
     metersPerPixel: mPerPx,
