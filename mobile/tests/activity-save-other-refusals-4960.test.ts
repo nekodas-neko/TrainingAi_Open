@@ -85,11 +85,11 @@ test('a time with a decimal is shown as it is, beside the limit worked from it',
 });
 
 for (const duration of ['0', '']) {
-  test(`with a duration of "${duration}" no limit is offered`, async () => {
+  test(`with a duration of "${duration}" only the distance ceiling is named`, async () => {
     await openEditor(log);
     await type('Duration (min)', duration);
     await type('Distance (km)', '5000');
     await save();
-    assert.equal(errorUnder('Distance (km)'), 'There is no recorded time to check the distance against.');
+    assert.match(errorUnder('Distance (km)'), /^The distance cannot be more than 2,?880(\.0)? km\.$/);
   });
 }

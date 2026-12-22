@@ -72,7 +72,10 @@ export function saveRefusal(cause: unknown, durationMin: number, fallback: strin
   const other = rest ? otherSentence(rest) : null;
   let distance: string | null = null;
   // `custom` is the speed rule, which needs both figures; `too_big` is the single-field ceiling.
-  if (onDistance?.code === 'custom' || onDistance?.code === 'too_big') {
+  if (onDistance?.code === 'too_big' && !(durationMin > 0)) {
+    // No time to compare against, so the single-field ceiling is the only limit that applies.
+    distance = `The distance cannot be more than ${formatDistanceKm(MAX_ACTIVITY_DISTANCE_KM)}.`;
+  } else if (onDistance?.code === 'custom' || onDistance?.code === 'too_big') {
     distance = tooFarSentence(durationMin);
   } else if (onDistance) {
     distance = onDistance.code === 'invalid_type'
