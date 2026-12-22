@@ -175,7 +175,9 @@ describe('the ref and the backup floor', () => {
     )
     const own = (loaded.exports.exclusions ?? []).map(([domain, path]) => `${domain}:${path}`)
     expect(own.length).toBeGreaterThan(8)
-    expect([...own].sort()).toEqual([...pinned()].sort())
+    // The release check requires these; the plugin may exclude more (map tiles, #4623).
+    for (const entry of pinned()) expect(own).toContain(entry)
+    expect(own).toContain('file:osm-tiles')
   })
 
   it('pins the permission floor, the forbidden list and both foreground services (#3722)', () => {

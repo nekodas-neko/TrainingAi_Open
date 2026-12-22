@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const now = new Date();
   const year  = parseInt(searchParams.get("year")  ?? String(now.getFullYear()), 10);
@@ -31,3 +32,5 @@ export async function GET(req: NextRequest) {
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
+
+export const GET = withNoStore(getHandler)

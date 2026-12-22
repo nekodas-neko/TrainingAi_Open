@@ -19,7 +19,7 @@ vi.mock('@trainingai/shared/health/hr-profile', async (orig) => ({
 }))
 
 import {
-  applyWalkingChoice, resetWalkingSettleThrottle, settleWalkingPlan, settleWalkingPlanSoon, walkingPlanStartDate, WALK_DAY_RUN_TYPE, WALKING_STATE_KEY,
+  applyWalkingChoice, resetWalkingSettleThrottle, settleWalkingPlan, settleWalkingPlanSoon, whenWalkingSettleIdle, walkingPlanStartDate, WALK_DAY_RUN_TYPE, WALKING_STATE_KEY,
 } from '../walking-plan-service'
 import { heartHealthDays } from '../heart-health-service'
 
@@ -121,7 +121,8 @@ describe.each(['Australia/Brisbane', 'America/Los_Angeles'])('the walking plan o
     lastMonday = shiftDateStr(thisMonday, -7)
     resetWalkingSettleThrottle()
   })
-  afterEach(() => { vi.useRealTimers() })
+  // #4568: a fire-and-forget settle a test started is finished before the next test clears the tables.
+  afterEach(async () => { await whenWalkingSettleIdle(); vi.useRealTimers() })
 
   it('sets its starting targets from the person\'s own history, and stores them on the plan', async () => {
     const f = fakeRepo(tz, { planStart: today })

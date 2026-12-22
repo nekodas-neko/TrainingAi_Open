@@ -3,10 +3,11 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { rateLimit } from '@/lib/rate-limit'
-import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState, ThreadBusyError } from '@/lib/coach/threads'
+import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState } from '@/lib/coach/threads'
 import { CoachDeltaSchema, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // The same payload `coach` takes, on the way back to storage: 120 messages of up to 80 `z.unknown()`
 // parts each. Sized by the same production measurement (max message 52,571 bytes) and the same
@@ -26,7 +27,7 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const BodySchema = z.union([SaveSchema, CoachDeltaSchema])
 
 /** History: applied changes (nearly free — the rows already exist) plus recent conversations. */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -40,17 +41,7 @@ export async function GET(req: Request) {
       if (!z.uuid().safeParse(threadId).success) {
         return NextResponse.json({ error: 'Invalid thread id' }, { status: 400, headers: NO_STORE })
       }
-      let thread
-      try {
-        thread = await loadThreadState(db, userId, threadId)
-      } catch (error) {
-        // Saves kept landing between the reads. The thread exists, so this is not "not found": the
-        // phone is told to try again, and the person reads its usual "could not load, try again".
-        if (error instanceof ThreadBusyError) {
-          return NextResponse.json({ error: 'Busy, try again' }, { status: 503, headers: { ...NO_STORE, 'Retry-After': '1' } })
-        }
-        throw error
-      }
+      const thread = await loadThreadState(db, userId, threadId)
       if (!thread) return NextResponse.json({ error: 'Not found' }, { status: 404 })
       return NextResponse.json(thread, { headers: NO_STORE })
     }
@@ -99,3 +90,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

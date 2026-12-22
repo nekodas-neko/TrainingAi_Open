@@ -141,6 +141,12 @@ DO $$
 DECLARE
   uid        uuid;
   fid        uuid;
+  coach_id   uuid;
+  pal_id     uuid;
+  guest_id   uuid;
+  rel_id     uuid;
+  prog_id    uuid;
+  sess_id    uuid;
   tz         text := 'Australia/Brisbane';
   today      date := (now() AT TIME ZONE 'Australia/Brisbane')::date;
   week_start date := ((now() AT TIME ZONE 'Australia/Brisbane')::date
@@ -250,8 +256,8 @@ BEGIN
   UPDATE users SET friend_code = 'PREVIEW1' WHERE id = uid AND friend_code IS NULL;
   SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
   IF fid IS NULL THEN
-    INSERT INTO users (email, name, display_name, friend_code)
-    VALUES ('friend@local.dev', 'Sample Friend', 'Sample Friend', 'FRIEND01')
+    INSERT INTO users (email, name, display_name, friend_code, is_active)
+    VALUES ('friend@local.dev', 'Sample Friend', 'Sample Friend', 'FRIEND01', true)
     RETURNING id INTO fid;
   END IF;
   IF NOT EXISTS (
@@ -260,6 +266,103 @@ BEGIN
   ) THEN
     INSERT INTO friendships (requester_id, addressee_id, status) VALUES (fid, uid, 'accepted');
   END IF;
+
+  -- ── The friend shares a made-up meal library (#2218), and the viewer already has one of them ──
+  UPDATE users SET preferences = preferences || '{"shareMealLibrary": true}'::jsonb
+    WHERE id = fid AND preferences->>'shareMealLibrary' IS DISTINCT FROM 'true';
+  IF NOT EXISTS (SELECT 1 FROM saved_meals WHERE user_id = fid) THEN
+    DECLARE
+      f1 uuid; f2 uuid; f3 uuid; f4 uuid; m1 uuid; m2 uuid;
+    BEGIN
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample chicken breast', 100, 165, 31, 0, 3.6, 'manual') RETURNING id INTO f1;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample cooked rice', 100, 130, 2.7, 28, 0.3, 'manual') RETURNING id INTO f2;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample rolled oats', 100, 370, 13, 60, 7, 'manual') RETURNING id INTO f3;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample natural yoghurt', 100, 60, 4, 5, 3, 'manual') RETURNING id INTO f4;
+      INSERT INTO saved_meals (user_id, name, servings, created_at)
+        VALUES (fid, 'Sample chicken rice bowl', 2, now() - interval '3 days') RETURNING id INTO m1;
+      INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier)
+        VALUES (m1, f1, 3), (m1, f2, 4);
+      INSERT INTO saved_meals (user_id, name, servings, created_at)
+        VALUES (fid, 'Sample overnight oats', 1, now() - interval '5 days') RETURNING id INTO m2;
+      INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier)
+        VALUES (m2, f3, 0.6), (m2, f4, 1.5);
+    END;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM saved_meals WHERE user_id = uid AND name = 'Sample overnight oats') THEN
+    DECLARE
+      g1 uuid; g2 uuid; n1 uuid;
+    BEGIN
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (uid, 'Sample rolled oats', 100, 370, 13, 60, 7, 'manual') RETURNING id INTO g1;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (uid, 'Sample natural yoghurt', 100, 60, 4, 5, 3, 'manual') RETURNING id INTO g2;
+      INSERT INTO saved_meals (user_id, name, servings) VALUES (uid, 'Sample overnight oats', 1) RETURNING id INTO n1;
+      INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier)
+        VALUES (n1, g1, 0.6), (n1, g2, 1.5);
+    END;
+  END IF;
+  -- ── Trials: Training others (#2300). Made-up people: one the preview user trains (the friend above),
+  --    one who trains them and has sent a program (arrives switched off), one asking to be their
+  --    trainer, and one request they sent that nobody has answered yet. ───────────────────────────
+  SELECT id INTO coach_id FROM users WHERE email = 'coach@local.dev';
+  IF coach_id IS NULL THEN
+    INSERT INTO users (email, name, display_name, friend_code, is_active)
+    VALUES ('coach@local.dev', 'Sample Coach', 'Sample Coach', 'COACH001', true) RETURNING id INTO coach_id;
+  END IF;
+  SELECT id INTO pal_id FROM users WHERE email = 'pal@local.dev';
+  IF pal_id IS NULL THEN
+    INSERT INTO users (email, name, display_name, friend_code, is_active)
+    VALUES ('pal@local.dev', 'Sample Pal', 'Sample Pal', 'PAL00001', true) RETURNING id INTO pal_id;
+  END IF;
+  SELECT id INTO guest_id FROM users WHERE email = 'guest@local.dev';
+  IF guest_id IS NULL THEN
+    INSERT INTO users (email, name, display_name, friend_code, is_active)
+    VALUES ('guest@local.dev', 'Sample Guest', 'Sample Guest', 'GUEST001', true) RETURNING id INTO guest_id;
+  END IF;
+  -- The made-up people are active accounts, as real ones are: an inactive trainee refuses an assign.
+  UPDATE users SET is_active = true WHERE id IN (fid, coach_id, pal_id, guest_id) AND NOT is_active;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (uid, fid, 'accepted')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (coach_id, uid, 'accepted')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (pal_id, uid, 'pending')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (uid, guest_id, 'pending')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  SELECT id INTO rel_id FROM trainer_relationships WHERE trainer_id = coach_id AND trainee_id = uid;
+  IF NOT EXISTS (SELECT 1 FROM trainer_program_assignments WHERE relationship_id = rel_id) THEN
+    INSERT INTO programs (user_id, name, is_active, phase_mode, training_goal)
+    VALUES (uid, 'Coach strength block', false, 'manual', 'strength') RETURNING id INTO prog_id;
+    INSERT INTO program_sessions (program_id, name, position, icon) VALUES (prog_id, 'Lower', 0, 'Dumbbell') RETURNING id INTO sess_id;
+    INSERT INTO session_exercises (session_id, exercise_name, muscle_groups, position, exercise_role)
+    VALUES (sess_id, 'Back Squat', '{quads}', 0, 'primary'), (sess_id, 'Romanian Deadlift', '{hamstrings}', 1, 'secondary');
+    INSERT INTO program_sessions (program_id, name, position, icon) VALUES (prog_id, 'Upper', 1, 'Dumbbell') RETURNING id INTO sess_id;
+    INSERT INTO session_exercises (session_id, exercise_name, muscle_groups, position, exercise_role)
+    VALUES (sess_id, 'Bench Press', '{chest}', 0, 'primary'), (sess_id, 'Barbell Row', '{back}', 1, 'primary');
+    INSERT INTO trainer_program_assignments (relationship_id, program_id, created_at)
+    VALUES (rel_id, prog_id, now() - interval '2 days');
+  END IF;
+
+  -- ── Trials: made-up friend records for the PR wall, and tape measurements for their charts ───
+  IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = fid) THEN
+    INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+    VALUES (fid, 'Back Squat', 142.5, now() - interval '1 day'),
+           (fid, 'Bench Press', 101.25, now() - interval '3 days'),
+           (fid, 'Overhead Press', 62.5, now() - interval '12 days'),
+           (fid, 'Romanian Deadlift', 120, now() - interval '20 days');
+  END IF;
+  UPDATE body_metrics SET
+    waist_cm = 88.0 - (d.back / 7) * 0.3,
+    chest_cm = 104.0 + (d.back / 7) * 0.2,
+    arm_cm   = 37.0 + (d.back / 14) * 0.2
+  FROM (SELECT g AS back FROM generate_series(0, 35, 7) AS g) AS d
+  WHERE body_metrics.user_id = uid AND body_metrics.date = today - d.back AND body_metrics.waist_cm IS NULL;
+  UPDATE body_metrics SET thigh_cm = 58.5, neck_cm = 39.0
+  WHERE user_id = uid AND date = today - 14 AND thigh_cm IS NULL;
 
   -- ── Cardio Hub: a few activities with heart rate over the last two weeks ──────────────────────
   FOR plan IN
@@ -335,4 +438,162 @@ BEGIN
   UPDATE readiness_verdicts
      SET verdict = 'good', score = 69, band_median = 60, band_low = 54, band_high = 66
    WHERE user_id = uid AND date = today AND response_state = 'none';
+END $$;
+
+-- ── Trials: friends' progress (#4612). Made-up friends, sessions, records and lifts, so the friend
+--    trials have a week, streaks, a collection and lifts to compare. The first friend (above) trains
+--    twice this week and last week; a second made-up friend trained three times this week; a third
+--    has not trained for ten days. The preview user gets a Back Squat record so there are lifts both
+--    have. Every insert skips what is already there. ────────────────────────────────────────────
+DO $$
+DECLARE
+  uid        uuid;
+  fid        uuid;
+  friend_id  uuid;
+  tz         text := 'Australia/Brisbane';
+  today      date := (now() AT TIME ZONE 'Australia/Brisbane')::date;
+  who        record;
+  back       int;
+  started    timestamptz;
+  ws         uuid;
+BEGIN
+  SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
+  IF uid IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
+
+  IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = uid AND exercise_name = 'Back Squat') THEN
+    INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+    VALUES (uid, 'Back Squat', 135, now() - interval '9 days');
+  END IF;
+
+  FOR who IN
+    SELECT * FROM (VALUES
+      ('lifter@local.dev', 'Sample Lifter', 'LIFTER01', ARRAY[0, 1, 2, 4, 5, 7, 8, 9]),
+      ('rester@local.dev', 'Sample Rester', 'REST0001', ARRAY[10, 11, 12, 14, 15])
+    ) AS p(email, display_name, code, backs)
+  LOOP
+    SELECT id INTO friend_id FROM users WHERE email = who.email;
+    IF friend_id IS NULL THEN
+      INSERT INTO users (email, name, display_name, friend_code, is_active)
+      VALUES (who.email, who.display_name, who.display_name, who.code, true)
+      RETURNING id INTO friend_id;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM friendships
+      WHERE (requester_id = uid AND addressee_id = friend_id) OR (requester_id = friend_id AND addressee_id = uid)
+    ) THEN
+      INSERT INTO friendships (requester_id, addressee_id, status) VALUES (friend_id, uid, 'accepted');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM workout_sessions WHERE user_id = friend_id) THEN
+      FOREACH back IN ARRAY who.backs LOOP
+        started := ((today - back)::timestamp + time '07:00') AT TIME ZONE tz;
+        INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
+        VALUES (friend_id, 'Full body', started, started + interval '50 minutes')
+        RETURNING id INTO ws;
+        INSERT INTO exercise_logs
+          (workout_session_id, exercise_name, style_name, estimated_1rm, target_80, volume, avg_reps,
+           time_to_complete, muscle_groups, logged_at)
+        VALUES (ws, 'Back Squat', 'Standard', 120, 96, 3200, 8, 600, ARRAY['quads'], started);
+      END LOOP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = friend_id) THEN
+      INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+      VALUES (friend_id, 'Back Squat', 120, now() - interval '1 day'),
+             (friend_id, 'Deadlift', 150, now() - interval '9 days');
+    END IF;
+  END LOOP;
+
+  -- The first friend trained this week and last week too.
+  IF fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workout_sessions WHERE user_id = fid) THEN
+    FOREACH back IN ARRAY ARRAY[0, 2, 6, 8] LOOP
+      started := ((today - back)::timestamp + time '06:30') AT TIME ZONE tz;
+      INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
+      VALUES (fid, 'Upper', started, started + interval '55 minutes')
+      RETURNING id INTO ws;
+      INSERT INTO exercise_logs
+        (workout_session_id, exercise_name, style_name, estimated_1rm, target_80, volume, avg_reps,
+         time_to_complete, muscle_groups, logged_at)
+      VALUES (ws, 'Bench Press', 'Standard', 100, 80, 2800, 8, 600, ARRAY['chest'], started);
+    END LOOP;
+  END IF;
+END $$;
+
+-- ── Trials: friends' reactions (#4680). Made-up cheers: the preview user's Back Squat record was
+--    cheered by two friends, and the preview user cheered the first friend's latest finished session,
+--    so the trial's list, a given cheer and the count on Friends all have something to show. Every
+--    insert skips what is already there. ────────────────────────────────────────────────────────
+DO $$
+DECLARE
+  uid   uuid;
+  fid   uuid;
+  lid   uuid;
+  pr    uuid;
+  ws    uuid;
+BEGIN
+  SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
+  SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
+  SELECT id INTO lid FROM users WHERE email = 'lifter@local.dev';
+  IF uid IS NULL OR fid IS NULL OR lid IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT id INTO pr FROM personal_records WHERE user_id = uid AND exercise_name = 'Back Squat';
+  IF pr IS NOT NULL THEN
+    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind, created_at)
+    VALUES ('pr', pr, fid, uid, 'cheer', now() - interval '2 hours'),
+           ('pr', pr, lid, uid, 'cheer', now() - interval '26 hours')
+    ON CONFLICT DO NOTHING;
+  END IF;
+  SELECT id INTO ws FROM workout_sessions
+   WHERE user_id = fid AND completed_at IS NOT NULL AND deleted_at IS NULL
+   ORDER BY started_at DESC LIMIT 1;
+  IF ws IS NOT NULL THEN
+    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
+    VALUES ('session', ws, uid, fid, 'cheer')
+    ON CONFLICT DO NOTHING;
+  END IF;
+END $$;
+
+-- ── Trials: friends' challenges (#4694). Three made-up challenges so the trial screen has each state to
+--    show: one running (the preview user and a friend accepted, the second friend still invited), an
+--    invite from the first friend waiting on the preview user, and one that has ended. The figures come
+--    from the sessions the other seeds already made; nothing here is a score. Skipped when the preview
+--    user already has a challenge, so a repeat run adds nothing. ─────────────────────────────────────
+DO $$
+DECLARE
+  uid   uuid;
+  fid   uuid;
+  lid   uuid;
+  cid   uuid;
+  today date := (now() AT TIME ZONE 'Australia/Brisbane')::date;
+BEGIN
+  SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
+  SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
+  SELECT id INTO lid FROM users WHERE email = 'lifter@local.dev';
+  IF uid IS NULL OR fid IS NULL OR lid IS NULL THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM friend_challenge_members WHERE user_id = uid) THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
+  VALUES (uid, 'sessions', today - 3, today + 3) RETURNING id INTO cid;
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at) VALUES
+    (cid, uid, 1, 'accepted', 'Australia/Brisbane', now()),
+    (cid, fid, 2, 'accepted', 'Australia/Brisbane', now());
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state) VALUES (cid, lid, 3, 'invited');
+
+  INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
+  VALUES (fid, 'volume', today, today + 6) RETURNING id INTO cid;
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at) VALUES
+    (cid, fid, 1, 'accepted', 'Australia/Brisbane', now());
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state) VALUES (cid, uid, 2, 'invited');
+
+  INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
+  VALUES (uid, 'volume', today - 14, today - 8) RETURNING id INTO cid;
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at) VALUES
+    (cid, uid, 1, 'accepted', 'Australia/Brisbane', now()),
+    (cid, fid, 2, 'accepted', 'Australia/Brisbane', now());
 END $$;

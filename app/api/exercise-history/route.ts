@@ -5,6 +5,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import type { ExerciseHistoryLogRow } from "@trainingai/shared/types/log";
 import { rpeTrendFromSets } from "@trainingai/shared/ai-periodization/expected-rpe";
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface ExerciseHistoryResponse {
   entries: ExerciseHistoryEntry[];
@@ -35,7 +36,7 @@ function isDeloadRow(row: ExerciseHistoryLogRow): boolean {
 
 const HISTORY_LIMIT = 20;
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   // Auth first, then the parameter — see the note in `app/api/day-log/route.ts` (Q-454).
   const session = await auth();
   const userId = session?.user?.id;
@@ -71,3 +72,5 @@ export async function GET(req: NextRequest) {
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
+
+export const GET = withNoStore(getHandler)

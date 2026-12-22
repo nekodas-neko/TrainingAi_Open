@@ -75,7 +75,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: mobile
@@ -162,6 +162,8 @@ jobs:
       # Heap, heap log and the one-retry helper: one copy, shared with the other Android build.
       - name: Gradle heap and retry helper
         uses: ./.github/actions/android-ndk/gradle
+        with:
+          maven-mirror: 'true'
 
       # The key is built only from committed files that decide dependencies. Never from
       # mobile/android/**: prebuild generates it, with the minute-based ANDROID_VERSION_CODE in it,
@@ -174,6 +176,11 @@ jobs:
       # time with its own client, into the local Maven repository (MavenDependencyResolver: maven.repo.local,
       # else ~/.m2/repository), and treats a file already there as fetched. The cache did not hold that
       # directory, so every run downloaded the jar from Maven Central however warm ~/.gradle was.
+      # `release1` in the key (#4967): a cache entry is saved only when the key misses, and the entry for the
+      # current lockfile was saved before the release-manifest step below existed, so it holds no release-variant
+      # artifacts (react-android's release .aar among them). That step downloaded them on every run and twice met
+      # Maven Central's 429 for a whole retry cycle. Changing the key makes the next run save an entry that has
+      # them. Change it again whenever a new step needs artifacts the saved entry lacks.
       - name: Restore the Gradle cache
         id: gradle-cache
         uses: actions/cache@v4
@@ -182,7 +189,7 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
-          key: gradle-${{ runner.os }}-compile-${{ hashFiles('mobile/pnpm-lock.yaml', 'mobile/package.json', 'mobile/modules/*/android/build.gradle') }}
+          key: gradle-${{ runner.os }}-compile-release1-${{ hashFiles('mobile/pnpm-lock.yaml', 'mobile/package.json', 'mobile/modules/*/android/build.gradle') }}
           restore-keys: |
             gradle-${{ runner.os }}-compile-
             gradle-${{ runner.os }}-side-by-side-
@@ -195,6 +202,26 @@ jobs:
       - name: Compile unpublished development APK
         run: $RUNNER_TEMP/gradle-retry.sh ./gradlew :app:assembleDebug --no-daemon
         working-directory: mobile/android
+      # Nothing may leave the phone: the pose library's usage-statistics backend must not be in the
+      # release classpath (#4893, tests/pose-landmarker-telemetry.test.ts).
+      - name: No telemetry backend in the release classpath
+        run: |
+          "$RUNNER_TEMP/gradle-retry.sh" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > "$RUNNER_TEMP/release-deps.txt"
+          node ../scripts/check-no-telemetry-backend.mjs "$RUNNER_TEMP/release-deps.txt"
+        working-directory: mobile/android
+      # The removal of those components must also hold in the app's merged manifest, whatever library
+      # brings them (#4908). Lists exported components so a change shows in this log.
+      - name: No usage-statistics components in the merged manifest
+        run: node scripts/check-merged-manifest.mjs
+        working-directory: mobile
+      # The release allowlist is proved on the real release merge here, so a release never meets it
+      # first (#4932). Merging the manifest needs no signing key.
+      - name: Merge the release manifest
+        run: $RUNNER_TEMP/gradle-retry.sh ./gradlew :app:processReleaseMainManifest --no-daemon
+        working-directory: mobile/android
+      - name: Release manifest passes the allowlist
+        run: node scripts/check-merged-manifest.mjs release
+        working-directory: mobile
       # The local modules' JVM unit tests (PipStateTest and any that follow). Every module under
       # mobile/modules is listed, so a module that adds tests is covered without editing this.
       - name: Native module unit tests

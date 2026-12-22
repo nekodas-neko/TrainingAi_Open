@@ -35,6 +35,8 @@ export const useWorkoutResource = (spec: { path?: string; key?: string }, enable
   };
 };
 export const useWorkoutJournal = () => ({ controller: null });
+export const useJournalSelector = (select: (s: object, c: null) => unknown) =>
+  select({ busy: false, message: null, saveStatus: "saved" }, null);
 export const useWorkoutAction = () => ({ run: async () => true, busy: false, error: null });
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: onPress }, title);
 export const AppText = ({ children }: Props) => h('span', null, children);

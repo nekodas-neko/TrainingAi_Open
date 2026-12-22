@@ -68,6 +68,12 @@ const RETRYABLE_MESSAGE_FRAGMENTS = [
  * Deliberately conservative: an unrecognised error stays non-retryable, so the failure mode of a
  * wrong answer here is the *current* behaviour (bounded retry, then dead-letter with the row kept
  * and a retry affordance), never an unbounded loop.
+ *
+ * #4581: a `LostReadError` (a write refused because a read it is built on was lost) is classed like any
+ * other error, by its cause: its `cause` is the read's own error, which the walk below reaches. A read
+ * that fails for a reason that passes (a dropped connection) is held; one that fails the same way every
+ * time is not, so it is counted and set aside like every other write that keeps failing, and the bound
+ * above holds for it too.
  */
 export function isRetryableWriteError(err: unknown, depth = 0): boolean {
   if (depth > 5 || err == null || typeof err !== 'object') return false

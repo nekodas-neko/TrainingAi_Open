@@ -1,5 +1,5 @@
-import { formatCount } from '@trainingai/shared/format/number';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
+import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import type { SleepRow } from '../../health/data/models.ts';
 import type { TimelineEvent } from './timeline.ts';
@@ -28,11 +28,11 @@ export function timelineMetrics(event: TimelineEvent, compact = false) {
   if (event.exerciseCount != null)
     values.push({ label: 'Exercises', value: formatCount(event.exerciseCount) });
   if (event.distanceKm != null)
-    values.push({ label: 'Distance', value: `${event.distanceKm.toFixed(2)} km` });
+    values.push({ label: 'Distance', value: formatDistanceKm(event.distanceKm) });
   if (event.calories != null)
     values.push({
       label: 'Calories',
-      value: `${formatCount(event.calories)} kcal`,
+      value: formatKcal(event.calories),
     });
   if (event.sleepDurationH != null && (!compact || !bedtime)) {
     values.push({ label: 'Time asleep', value: formatHoursMinutes(event.sleepDurationH * 60) });
@@ -146,7 +146,7 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
         parts.length === 2
           ? parts[0]
           : event.calories != null
-            ? `${formatCount(event.calories)} kcal`
+            ? formatKcal(event.calories)
             : null;
       const window = parts.length === 2 ? parts[1] : parts[0];
       if (calories) metrics.push({ icon: 'flame', text: calories });
@@ -180,7 +180,7 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
       if (event.calories != null)
         metrics.push({
           icon: 'flame',
-          text: `${formatCount(event.calories)} kcal`,
+          text: formatKcal(event.calories),
         });
       if (subtitle) metrics.push({ text: subtitle });
     }

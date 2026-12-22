@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -7,6 +8,9 @@ import {
   startOfWeekInTz, weekStartForDay,
 } from '@trainingai/shared/date-utils'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads } from '@/lib/degraded-reads'
+import { withNoStore } from '@/lib/api/no-store'
 
 /** How many completed weeks the window covers, the last being the recap week itself.
  *  Five points is "a monthly scale" with four prior weeks to average against — the same
@@ -55,7 +59,7 @@ export interface MonthWindowResponse {
 // own comment explains what is excluded and why (body composition moves too slowly to read as
 // anything but noise; scores already carry `scoreBand()`'s word), and the reasoning does not change
 // by widening the bucket.
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -80,14 +84,17 @@ export async function GET(req: Request) {
   const to = shiftDateStr(weekStart, 6) // the recap week's Sunday, inclusive
   const repo = await getRepository()
 
-  const [metrics, sessions, activities] = await Promise.all([
+  const reads = lostReads({ userId, route: 'month-window', tz })
+  const [metrics, sessions, indoor] = await Promise.all([
     repo.listBodyMetrics(userId, from, to),
     // Anchored at the window's own local midnight, never `Date.now() - N × 86_400_000` — an
     // ms-offset window straddles two local days and merges them (CLAUDE.md, six prior copies).
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(from, tz)),
     // #3095: indoor (treadmill) steps join each day's count, as on every other surface.
-    repo.listActivityLogs(userId, from, to).catch(() => []),
+    readIndoorSteps(repo, userId, from, to),
   ])
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
+  const activities = indoor.logs
 
   const weekKeys = Array.from({ length: WEEKS }, (_, i) => shiftDateStr(from, i * 7))
   const inWindow = new Set(weekKeys)
@@ -150,7 +157,10 @@ export async function GET(req: Request) {
       sessionVolumeKg: priorMean(w => w.sessionVolumeKg),
       weightKg: priorMean(w => w.weightKg),
     },
+    ...reads.mark(),
   }
 
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

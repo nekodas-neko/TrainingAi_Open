@@ -7,8 +7,9 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { restSignalReasons } from '@trainingai/shared/ai-periodization/deload-reasons'
 import { buildSessionInsightText } from '@trainingai/shared/session-explain/insight-text'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   try {
     const session = await auth()
     const userId = session?.user?.id
@@ -55,3 +56,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

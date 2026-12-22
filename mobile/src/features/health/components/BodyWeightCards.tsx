@@ -1,4 +1,6 @@
+import { memo, useMemo } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatFixed } from '@trainingai/shared/format/number';
 import { correctedSpan } from '@trainingai/shared/health/body-fat-display';
 import {
   WEIGHT_TREND_WINDOW_DAYS,
@@ -41,7 +43,7 @@ function endLabels(points: readonly { label: string; value: number | null }[]) {
     : undefined;
 }
 
-export function BodyWeightCard({
+function BodyWeightCardImpl({
   rows,
   weightSeries,
   today,
@@ -69,11 +71,15 @@ export function BodyWeightCard({
 }) {
   const cueColor = useCueColor();
   // The pace is fitted over the last 14 days, so the line is drawn over those 14 days.
-  const drawn = weightWindow<WeighIn>(weightSeries, rows, today, WEIGHT_PACE_WINDOW_DAYS);
-  const points = trendPoints(
-    drawn.rows,
-    (row) => row.weightKg ?? null,
-  );
+  const { drawn, points, chart } = useMemo(() => {
+    const drawn = weightWindow<WeighIn>(weightSeries, rows, today, WEIGHT_PACE_WINDOW_DAYS);
+    const points = trendPoints(drawn.rows, (row) => row.weightKg ?? null);
+    return {
+      drawn,
+      points,
+      chart: { readable: true, gaps: 'connect', axisLabels: endLabels(points) } as const,
+    };
+  }, [weightSeries, rows, today]);
   const gap =
     weight !== null && targetWeightKg !== null ? goalRemaining(weight, targetWeightKg, startWeightKg) : null;
   const pace = weightPaceLine(weight, targetWeightKg, weightRateKgPerWeek);
@@ -81,6 +87,7 @@ export function BodyWeightCard({
     <HealthMetricCard
       title="Body Weight"
       value={weight}
+      valueText={weight === null ? undefined : formatFixed(weight, 1)}
       unit="kg"
       decimals={1}
       accent={bodyCardColors.weight}
@@ -88,7 +95,7 @@ export function BodyWeightCard({
       onLog={onLog}
       onOpen={onOpen}
       points={points}
-      chart={{ readable: true, gaps: 'connect', axisLabels: endLabels(points) }}
+      chart={chart}
     >
       {gap && (
         <AppText variant="label" style={{ color: cueColor(gap.reached ? 'good' : 'watch') }}>
@@ -104,7 +111,7 @@ export function BodyWeightCard({
   );
 }
 
-export function WeightTrendCard({
+function WeightTrendCardImpl({
   rows,
   weightSeries,
   today,
@@ -130,11 +137,15 @@ export function WeightTrendCard({
 }) {
   const { theme } = useTheme();
   // The slope is fitted over the last 30 days, and the line is drawn over the same 30 days.
-  const drawn = weightWindow<WeighIn>(weightSeries, rows, today, WEIGHT_TREND_WINDOW_DAYS);
-  const points = trendPoints(
-    drawn.rows,
-    (row) => row.weightKg ?? null,
-  );
+  const { drawn, shown, chart } = useMemo(() => {
+    const drawn = weightWindow<WeighIn>(weightSeries, rows, today, WEIGHT_TREND_WINDOW_DAYS);
+    const points = trendPoints(drawn.rows, (row) => row.weightKg ?? null);
+    return {
+      drawn,
+      shown: points.filter((p) => p.value !== null).length >= 2 ? points : undefined,
+      chart: { readable: true, gaps: 'connect', axisLabels: endLabels(points) } as const,
+    };
+  }, [weightSeries, rows, today]);
   return (
     <HealthMetricCard
       title="Weight Trend"
@@ -143,8 +154,8 @@ export function WeightTrendCard({
       unit="kg/wk"
       tone="recovery"
       caption={slope === null ? 'Need more data' : (drawn.fallback ? `Chart shows the last ${drawn.days} days` : `Rate over ${drawn.days} days`)}
-      points={points.filter((p) => p.value !== null).length >= 2 ? points : undefined}
-      chart={{ readable: true, gaps: 'connect', axisLabels: endLabels(points) }}
+      points={shown}
+      chart={chart}
     >
       <Disclosure title="About this trend">
         <AppText variant="caption" tone="muted">
@@ -182,7 +193,7 @@ export function WeightTrendCard({
   );
 }
 
-export function BodyFatCard({
+function BodyFatCardImpl({
   rows,
   targetBfPct,
   startBfPct,
@@ -198,7 +209,13 @@ export function BodyFatCard({
   onOpen: () => void;
 }) {
   const cueColor = useCueColor();
-  const points = trendPoints(rows, displayFat);
+  const { points, chart } = useMemo(() => {
+    const points = trendPoints(rows, displayFat);
+    return {
+      points,
+      chart: { readable: true, fill: true, gaps: 'connect', axisLabels: endLabels(points) } as const,
+    };
+  }, [rows]);
   const readings = points.filter((p): p is typeof p & { value: number } => p.value !== null);
   const latest = readings.at(-1)?.value ?? null;
   if (latest === null) return null;
@@ -215,7 +232,7 @@ export function BodyFatCard({
       onOpen={onOpen}
       onLog={onLog}
       points={points}
-      chart={{ readable: true, fill: true, gaps: 'connect', axisLabels: endLabels(points) }}
+      chart={chart}
     >
       {delta !== null && (
         <Badge tone="nutrition" label={`${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`} />
@@ -245,3 +262,6 @@ export function BodyFatCard({
     </HealthMetricCard>
   );
 }
+export const BodyWeightCard = memo(BodyWeightCardImpl);
+export const WeightTrendCard = memo(WeightTrendCardImpl);
+export const BodyFatCard = memo(BodyFatCardImpl);

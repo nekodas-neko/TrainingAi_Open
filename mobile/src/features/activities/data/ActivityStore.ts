@@ -1,14 +1,28 @@
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
 import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
 import {
+  addNotice,
   countRefusal,
+  noticesSchema,
+  replacedNotice,
   refusalOf,
   rejectionSchema,
   type Rejection,
 } from '../../../core/sync/set-aside.ts';
 import { z } from 'zod';
+import { isolateUnreadable, unreadableSchema } from '../../../core/sync/unreadable.ts';
+import {
+  keepCompanion,
+  keepRaw,
+  keptKey,
+  listKept,
+  removeKept,
+  restoreKept,
+  type KeptRecord,
+} from '../../../core/sync/kept-record.ts';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
-import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
+import { STALE_WORKOUT_MS } from '../../workouts/logging/workout.ts';
+import { DEFAULT_TZ, msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import {
@@ -84,31 +98,29 @@ const localRow = z.object({
   pending: z.boolean(),
   rejected: rejection.optional(),
 });
+const localRun = z.object({
+  date: z.string(),
+  payload: PrescribedRunPatchBody,
+  pending: z.boolean(),
+  rejected: rejection.optional(),
+});
+const localTest = z.object({
+  payload: fitnessPayloadSchema,
+  pending: z.boolean(),
+  rejected: rejection.optional(),
+});
 const savedSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
   userId: z.string(),
   session: sessionSchema.nullable(),
   rows: z.array(localRow),
-  runs: z
-    .array(
-      z.object({
-        date: z.string(),
-        payload: PrescribedRunPatchBody,
-        pending: z.boolean(),
-        rejected: rejection.optional(),
-      }),
-    )
-    .default([]),
-  tests: z
-    .array(
-      z.object({
-        payload: fitnessPayloadSchema,
-        pending: z.boolean(),
-        rejected: rejection.optional(),
-      }),
-    )
-    .default([]),
+  runs: z.array(localRun).default([]),
+  tests: z.array(localTest).default([]),
+  // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
+  unreadable: z.array(unreadableSchema).default([]),
+  // #4726: set-aside rows a newer save of the same record replaced, kept until seen.
+  setAside: noticesSchema.default([]),
 });
 // The recording's GPS points, kept apart from the main record so a fix every few seconds does not
 // rewrite every saved activity with it. Tied to the recording by its start time, which is set once
@@ -143,8 +155,83 @@ const paceSchema = z.object({
   ),
   readings: z.array(z.tuple([z.number(), z.number()])),
 });
-type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs'>;
+// A saved row replaces any row with its id. When the one it replaces was set aside, the person is
+// told, as for every other queue (#4726).
+function replaceRow<T extends { rejected?: Rejection }>(
+  rows: T[],
+  id: string,
+  notices: string[],
+  what: string,
+): { rows: T[]; setAside: string[] } {
+  const idOf = (row: T) => (row as { payload?: { id?: unknown } }).payload?.id;
+  const dropped = rows.some((row) => idOf(row) === id && deadLettered(row));
+  return {
+    rows: rows.filter((row) => idOf(row) !== id),
+    setAside: dropped ? addNotice(notices, replacedNotice(what)) : notices,
+  };
+}
+/** A kept recording, and when it is one that was left open too long to resume (#4745). */
+export type KeptRecording = KeptRecord & {
+  stale?: { title: string; date: string; savable: boolean; saved?: boolean };
+};
+// A recording that has gone unattended this long is not resumed: the same four hours the workout
+// journal uses for an unfinished workout (`STALE_WORKOUT_MS`, #3664).
+export const STALE_RECORDING_MS = STALE_WORKOUT_MS;
+// The last time a recording was doing anything: its end if it is finished, else the later of its
+// start, its last finished pause and its last GPS point, and the moment a pause began. A recording
+// that never began has no clock to go stale.
+// `tallyAtMs` is the time of the last cadence or pace reading kept with the recording: a treadmill or
+// timed indoor session has no route, and that tally is the only clock it keeps while it runs.
+export function recordingLastActivityMs(
+  session: ActivitySession,
+  route: RoutePoint[],
+  tallyAtMs: number | null = null,
+): number | null {
+  if (session.startMs === null) {
+    return null;
+  }
+  if (session.mode === 'done' && session.endMs !== null) {
+    return session.endMs;
+  }
+  return Math.max(
+    session.startMs,
+    session.pauseStartMs ?? 0,
+    ...(session.pausedRanges ?? []).map((range) => range.endMs),
+    ...route.map((point) => point.t),
+    tallyAtMs ?? 0,
+  );
+}
+export function recordingIsStale(
+  session: ActivitySession,
+  route: RoutePoint[],
+  now: number,
+  tallyAtMs: number | null = null,
+) {
+  const last = recordingLastActivityMs(session, route, tallyAtMs);
+  return last !== null && now - last > STALE_RECORDING_MS;
+}
+// A recording that was left open, finished at its last moment of activity: what Save keeps.
+function finishedAsItWas(session: ActivitySession, last: number): ActivitySession {
+  const paused = session.pauseStartMs === null ? 0 : Math.max(0, last - session.pauseStartMs);
+  return {
+    ...session,
+    mode: 'done',
+    endMs: last,
+    pausedMs: session.pausedMs + paused,
+    pausedRanges: closePause(session, last),
+    pauseStartMs: null,
+  };
+}
+const MIN_SAVED_MS = 60_000;
+// A route with the kept points first and the live ones after them, where the kept points end.
+export function keptFirst(kept: RoutePoint[], live: RoutePoint[]): RoutePoint[] {
+  const last = kept.at(-1)?.t ?? -Infinity;
+  return [...kept, ...live.filter((point) => point.t > last)];
+}
+type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside'>;
 export type ActivityState = Data & {
+  /** Saved recordings this version could not read, copied aside whole (#4725). Not saved in the record. */
+  kept: KeptRecording[];
   route: RoutePoint[];
   ready: boolean;
   syncing: boolean;
@@ -155,12 +242,20 @@ export const emptyActivity: ActivityState = {
   rows: [],
   tests: [],
   runs: [],
+  unreadable: [],
+  setAside: [],
+  kept: [],
   route: [],
   ready: false,
   syncing: false,
   error: null,
 };
 const key = 'activities.v1';
+// A saved record whose recording in progress is there but does not read.
+function sessionUnreadable(record: unknown) {
+  const session = (record as { session?: unknown } | null)?.session;
+  return session != null && !sessionSchema.safeParse(session).success;
+}
 const routeKey = 'activities.route.v1';
 const paceKey = 'activities.pace.v1';
 // At most this long between route checkpoints, so a kill loses a few seconds of points at most.
@@ -388,7 +483,32 @@ export class ActivityStore {
     const generation = this.generation;
     try {
       const raw = await this.storage.get(key);
-      const data = raw ? savedSchema.parse(JSON.parse(raw)) : null;
+      let record: unknown = raw ? JSON.parse(raw) : null;
+      // A recording in progress that no longer parses is copied aside whole, with its route and
+      // pace tally, before anything is written over it. The store then opens with no recording; if
+      // a copy cannot be made it stays closed, as it always did (#4725).
+      if (raw && sessionUnreadable(record)) {
+        // The copy may be one an earlier open already made, so its stamp is the one the route and
+        // pace copies are saved under; restore and Discard find them by it.
+        const kept = await keepRaw(this.storage, key, raw, this.now());
+        for (const companion of [routeKey, paceKey]) {
+          const companionRaw = await this.storage.get(companion);
+          if (companionRaw !== null) {
+            await keepCompanion(this.storage, companion, kept.at, companionRaw);
+          }
+        }
+        record = { ...(record as object), session: null };
+      }
+      // One queued change that no longer parses is set aside on its own; the rest open (#4720).
+      const data = raw
+        ? savedSchema.parse(
+            isolateUnreadable(
+              record,
+              { rows: localRow, tests: localTest, runs: localRun },
+              this.now(),
+            ).value,
+          )
+        : null;
       if (
         data &&
         (data.origin !== this.connection.origin || data.userId !== this.connection.userId)
@@ -405,9 +525,22 @@ export class ActivityStore {
           rows: data?.rows ?? [],
           tests: data?.tests ?? [],
           runs: data?.runs ?? [],
+          unreadable: data?.unreadable ?? [],
+          setAside: data?.setAside ?? [],
           route,
           error: null,
         });
+        // A recording kept by an earlier open comes back once this version reads it (#4725).
+        // Its own guard: a storage that cannot list its keys must not close a store that opened.
+        try {
+          const kept = await this.restoreRecordings();
+          if (generation === this.generation) {
+            this.publish({ kept: this.annotated(kept) });
+          }
+        } catch {
+          // Reported with a fixed message: nothing of the record, only that the step failed.
+          reportError(new Error('Kept recordings could not be checked on open.'));
+        }
         void this.sync();
       }
     } catch (failure) {
@@ -419,6 +552,186 @@ export class ActivityStore {
           ),
         });
       }
+    }
+  }
+  // Kept recordings that were left open too long to resume, by copy (#4745).
+  private staleKept = new Map<string, NonNullable<KeptRecording['stale']>>();
+  private annotated(kept: KeptRecord[]): KeptRecording[] {
+    return kept.map((record) => {
+      const stale = this.staleKept.get(record.id);
+      return stale ? { ...record, stale } : record;
+    });
+  }
+  // The kept copy's recording, if it reads, belongs to this account, and its route (the copy saved
+  // under the same stamp) is for that recording.
+  private async readKept(record: KeptRecord) {
+    const raw = await this.storage.get(record.id);
+    if (raw === null) {
+      return null;
+    }
+    const parsed = savedSchema.pick({ session: true }).safeParse(JSON.parse(raw));
+    const owner = JSON.parse(raw) as { origin?: unknown; userId?: unknown };
+    if (
+      !parsed.success ||
+      !parsed.data.session ||
+      owner.origin !== this.connection.origin ||
+      owner.userId !== this.connection.userId
+    ) {
+      return null;
+    }
+    const session = parsed.data.session;
+    const copies: [string, string | null][] = [];
+    for (const companion of [routeKey, paceKey]) {
+      copies.push([companion, await this.storage.get(keptKey(companion, record.at))]);
+    }
+    const routeCopy = copies.find(([name]) => name === routeKey)?.[1] ?? null;
+    const route = routeCopy ? routeSchema.safeParse(JSON.parse(routeCopy)) : null;
+    const points = route?.success && route.data.startMs === session.startMs ? route.data.points : [];
+    // The pace tally's last reading, seconds since the start (`walk-pace.ts` snapshot).
+    const paceCopy = copies.find(([name]) => name === paceKey)?.[1] ?? null;
+    let tallyAtMs: number | null = null;
+    try {
+      const pace = paceCopy ? paceSchema.safeParse(JSON.parse(paceCopy)) : null;
+      if (pace?.success && pace.data.startMs === session.startMs && pace.data.readings.length) {
+        tallyAtMs = session.startMs! + Math.max(...pace.data.readings.map(([sec]) => sec)) * 1000;
+      }
+    } catch {
+      // An unreadable tally is no clock; the recording is judged on what else it has.
+    }
+    return { session, copies, points, tallyAtMs };
+  }
+  // Tries each kept recording again. One that now parses, with no other recording in progress, is
+  // written back with its route and pace tally, and its copy goes only after that write is confirmed.
+  // One left open for over four hours (`STALE_RECORDING_MS`) is not resumed: it would show weeks of
+  // elapsed time. It stays kept, and Sync health offers to save it as it was or discard it (#4745).
+  private async restoreRecordings(): Promise<KeptRecord[]> {
+    const companions = [routeKey, paceKey];
+    this.staleKept.clear();
+    return restoreKept(
+      this.storage,
+      key,
+      async (_raw, record) => {
+        if (this.current.session) {
+          return false;
+        }
+        const read = await this.readKept(record);
+        if (!read) {
+          return false;
+        }
+        const { session, copies, points, tallyAtMs } = read;
+        if (recordingIsStale(session, points, this.now(), tallyAtMs)) {
+          const last = recordingLastActivityMs(session, points, tallyAtMs)!;
+          this.staleKept.set(record.id, {
+            title: session.title,
+            date: toAestDay(new Date(session.startMs!), this.connection.timezone ?? DEFAULT_TZ),
+            savable: elapsedMs(finishedAsItWas(session, last), last) >= MIN_SAVED_MS,
+          });
+          return false;
+        }
+        // Decided inside the write, where no other write can interleave: a recording that is
+        // there by then stays as it is, and the copy is kept.
+        let applied = false;
+        await this.write((data) => {
+          if (data.session) {
+            return data;
+          }
+          applied = true;
+          return { ...data, session };
+        });
+        if (!applied) {
+          return false;
+        }
+        // The route and pace copies go back with the recording, or the recording does not go back
+        // at all: if one cannot be written the recording is taken off again and every copy stays
+        // kept, rather than a live recording whose copy Sync health lists as unreadable (#4745).
+        try {
+          await this.putBackCompanions(session, copies);
+        } catch (failure) {
+          await this.write((data) =>
+            data.session?.id === session.id ? { ...data, session: null } : data,
+          ).catch(() => undefined);
+          throw failure;
+        }
+        const stored = await this.loadRoute(session.startMs ?? null);
+        this.savedPace = await this.loadPace(session.startMs ?? null);
+        // A fix that arrived while this ran is in memory, maybe not yet saved: it stays, after
+        // the kept points.
+        this.publish({ route: keptFirst(stored, this.current.route) });
+        return true;
+      },
+      companions,
+    );
+  }
+  // Puts a kept recording's route and pace tally back. A live copy of the same recording (a fix
+  // landed and was saved since the recording came back) is not skipped and not replaced: the kept
+  // points go first and the live ones follow. A live copy of another recording is left alone.
+  private async putBackCompanions(session: ActivitySession, copies: [string, string | null][]) {
+    for (const [companion, copy] of copies) {
+      if (copy === null) {
+        continue;
+      }
+      const live = await this.storage.get(companion);
+      if (live === null) {
+        await this.storage.set(companion, copy);
+      } else if (companion === routeKey) {
+        const kept = routeSchema.safeParse(JSON.parse(copy));
+        const now = routeSchema.safeParse(JSON.parse(live));
+        if (
+          kept.success &&
+          now.success &&
+          kept.data.startMs === session.startMs &&
+          now.data.startMs === session.startMs
+        ) {
+          await this.storage.set(
+            companion,
+            JSON.stringify({ ...now.data, points: keptFirst(kept.data.points, now.data.points) }),
+          );
+        }
+      }
+    }
+  }
+  /**
+   * Sync health's "Save to that day" for a kept recording that was left open too long (#4745): it
+   * is saved as it stood at its last moment of activity, with its route, and its copy goes only
+   * after that save is written. A recording in progress now is left as it is.
+   */
+  async saveKeptRecording(id: string) {
+    const record = this.current.kept.find((entry) => entry.id === id && entry.stale);
+    if (!record?.stale?.savable) {
+      throw new Error('That recording cannot be saved.');
+    }
+    const read = await this.readKept(record);
+    if (!read) {
+      throw new Error('That recording cannot be saved.');
+    }
+    const last = recordingLastActivityMs(read.session, read.points, read.tallyAtMs)!;
+    const payload = sessionPayload(
+      finishedAsItWas(read.session, last),
+      this.connection.timezone ?? DEFAULT_TZ,
+      read.points,
+    );
+    // The row is written once. If a first Save wrote it but the copy would not go, a second Save
+    // only tries the removal again: it must not replace the row with one rebuilt without the route,
+    // whose copy the first removal may already have taken.
+    await this.write((data) =>
+      data.rows.some((row) => row.payload.id === payload.id)
+        ? data
+        : { ...data, rows: [...data.rows, { payload, pending: true }] },
+    );
+    this.invalidate();
+    void this.sync();
+    // The recording is saved from here on. A copy that will not go is reported as still listed,
+    // never as a failed save; Discard clears it.
+    try {
+      await removeKept(this.storage, key, record, [routeKey, paceKey]);
+      this.staleKept.delete(record.id);
+      this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
+      return { copyLeft: false };
+    } catch {
+      // Only the copy is listed now: Sync health words it so, and offers no second Save.
+      this.staleKept.set(record.id, { ...record.stale, saved: true });
+      this.publish({ kept: this.annotated(this.current.kept) });
+      return { copyLeft: true };
     }
   }
   // A route from another recording, or another account, is never attached to this one. Leftovers
@@ -619,6 +932,8 @@ export class ActivityStore {
         rows: value.rows,
         tests: value.tests,
         runs: value.runs,
+        unreadable: value.unreadable,
+        setAside: value.setAside,
         error: null,
       });
     });
@@ -767,10 +1082,10 @@ export class ActivityStore {
       return {
         ...data,
         session: null,
-        rows: [
-          ...data.rows.filter((row) => row.payload.id !== payload.id),
-          { payload, pending: true },
-        ],
+        ...(() => {
+          const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
+          return { rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
+        })(),
       };
     });
     this.cadence = null;
@@ -780,13 +1095,20 @@ export class ActivityStore {
   }
   async completeRun(date: string, payload: unknown) {
     const record = PrescribedRunPatchBody.parse(payload);
-    if (this.current.runs.some((row) => row.payload.id === record.id)) {
+    // A run already waiting to upload is left as it is. One that was set aside is replaced by this
+    // complete, as a saved activity or fitness test replaces its set-aside row (replaceRow), so the
+    // person is not stuck until they Retry or Discard it in Sync health (#4736).
+    if (this.current.runs.some((row) => row.payload.id === record.id && !deadLettered(row))) {
       return;
     }
-    await this.write((data) => ({
-      ...data,
-      runs: [...data.runs, { date, payload: record, pending: true }],
-    }));
+    await this.write((data) => {
+      const kept = replaceRow(data.runs, record.id, data.setAside, 'prescribed run');
+      return {
+        ...data,
+        runs: [...kept.rows, { date, payload: record, pending: true }],
+        setAside: kept.setAside,
+      };
+    });
     this.invalidate();
     void this.sync();
   }
@@ -839,10 +1161,10 @@ export class ActivityStore {
           ...session,
           guidance: { ...guidance, saved: true, hrReadings: Math.max(readings, guidance.hrReadings ?? 0) },
         },
-        rows: [
-          ...data.rows.filter((row) => row.payload.id !== payload.id),
-          { payload, pending: true },
-        ],
+        ...(() => {
+          const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
+          return { rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
+        })(),
       };
     });
     this.invalidate();
@@ -850,13 +1172,10 @@ export class ActivityStore {
   }
   async saveRecord(payload: unknown) {
     const record = activityPayload.parse(payload);
-    await this.write((data) => ({
-      ...data,
-      rows: [
-        ...data.rows.filter((row) => row.payload.id !== record.id),
-        { payload: record, pending: true },
-      ],
-    }));
+    await this.write((data) => {
+      const kept = replaceRow(data.rows, record.id, data.setAside, 'activity');
+      return { ...data, rows: [...kept.rows, { payload: record, pending: true }], setAside: kept.setAside };
+    });
     this.invalidate();
     void this.sync();
   }
@@ -872,19 +1191,16 @@ export class ActivityStore {
         route: this.current.route,
       });
       const record = result.activity ? activityPayload.parse(result.activity) : null;
+      const savedRow = record
+        ? replaceRow(data.rows, record.id, data.setAside, 'activity')
+        : { rows: data.rows, setAside: data.setAside };
+      const savedTest = replaceRow(data.tests, result.payload.id, savedRow.setAside, 'fitness test');
       return {
         ...data,
         session: null,
-        rows: record
-          ? [
-              ...data.rows.filter((row) => row.payload.id !== record.id),
-              { payload: record, pending: true },
-            ]
-          : data.rows,
-        tests: [
-          ...data.tests.filter((row) => row.payload.id !== result.payload.id),
-          { payload: result.payload, pending: true },
-        ],
+        rows: record ? [...savedRow.rows, { payload: record, pending: true }] : data.rows,
+        tests: [...savedTest.rows, { payload: result.payload, pending: true }],
+        setAside: savedTest.setAside,
       };
     });
     await this.clearRoute().catch(() => {});
@@ -1186,6 +1502,26 @@ export class ActivityStore {
   async retryRejected(list: QueueList, id: string) {
     await this.write((data) => retryRow(data, list, id));
     await this.sync();
+  }
+  // The person has seen the replaced-row notice.
+  async acknowledgeSetAside() {
+    if (this.current.setAside.length) {
+      await this.write((data) => ({ ...data, setAside: [] }));
+    }
+  }
+  // Sync health's Discard of a change that could not be read: dropped from this phone only.
+  async discardUnreadable(id: string) {
+    const record = this.current.kept.find((entry) => entry.id === id);
+    if (record) {
+      await removeKept(this.storage, key, record, [routeKey, paceKey]);
+      this.staleKept.delete(record.id);
+      this.publish({ kept: this.annotated(await listKept(this.storage, key)) });
+      return;
+    }
+    await this.write((data) => ({
+      ...data,
+      unreadable: data.unreadable.filter((entry) => entry.id !== id),
+    }));
   }
   // Sync health's Discard: drop one dead-lettered row from this phone's queue only.
   async discardRejected(list: QueueList, id: string) {

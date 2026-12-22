@@ -453,14 +453,14 @@ describe('/api/cardio-trends', () => {
     expect(span(runFrom, runTo)).toBe(90)
   })
 
-  it('degrades to empty curves rather than failing when a read throws', async () => {
+  it('degrades to empty curves rather than failing when a read throws, and names what it lost (#4547)', async () => {
     getZoneMinutesRange.mockRejectedValue(new Error('db down'))
     listActivityLogs.mockRejectedValue(new Error('db down'))
     const res = await getTrends()
     expect(res.status).toBe(200)
     // `hasHrSource: false` here is the observed read (still answering) finding nothing — the
     // zone-range read failing does not make it unknown.
-    expect(await res.json()).toEqual({ weeklyZoneStacks: [], efficiencyCurve: [], cadenceTrend: [], hasHrSource: false })
+    expect(await res.json()).toEqual({ weeklyZoneStacks: [], efficiencyCurve: [], cadenceTrend: [], hasHrSource: false, degraded: ['runs', 'zone minutes'] })
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
 

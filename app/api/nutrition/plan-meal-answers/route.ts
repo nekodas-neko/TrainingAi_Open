@@ -4,7 +4,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { normalizeDateParam } from '@trainingai/shared/date-utils'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Two uuids and a date.
 const MAX_BODY_BYTES = 4 * 1024
@@ -34,7 +36,7 @@ const DeleteSchema = z.object({
   logDate:    z.string().regex(DATE_RE),
 }).strict()
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -56,6 +58,7 @@ export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:plan-meal-answers`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -88,6 +91,7 @@ export async function DELETE(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:plan-meal-answers`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -108,3 +112,5 @@ export async function DELETE(req: NextRequest) {
   const removed = await repo.deletePlanMealAnswer(userId, parsed.data.planMealId, logDate)
   return NextResponse.json({ removed })
 }
+
+export const GET = withNoStore(getHandler)

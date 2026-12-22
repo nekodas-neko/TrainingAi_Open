@@ -232,7 +232,7 @@ test('strap samples are saved on the phone before they are uploaded', async () =
   assert.equal(uploaded, 1);
 });
 
-test('the outbox survives a restart, keeps to its own account and drops only unacceptable batches', async () => {
+test('the outbox survives a restart, keeps to its own account and keeps unacceptable batches aside', async () => {
   const storage = memoryStorage();
   const account = { origin: 'https://example.test', userId: 'u1' };
   await new HrOutbox(storage, {
@@ -249,7 +249,9 @@ test('the outbox survives a restart, keeps to its own account and drops only una
   await reopened.sync();
   assert.equal(reopened.pending(), 2, 'a rate limit keeps the batch');
   await reopened.sync();
-  assert.equal(reopened.pending(), 0, 'a malformed batch is dropped rather than retried forever');
+  // A malformed batch is counted and kept (#4719); it is set aside after repeated refusals.
+  assert.equal(reopened.pending(), 2);
+  assert.equal(reopened.refusedSamples(), 0);
 
   await new HrOutbox(storage, {
     ...account,
@@ -264,7 +266,7 @@ test('the outbox survives a restart, keeps to its own account and drops only una
   assert.equal(other.pending(), 0);
 });
 
-test('a batch the server refuses for good is dropped and counted, a retryable one is not (#4350)', async () => {
+test('a batch the server refuses for good is kept and counted, a retryable one is not (#4350, #4719)', async () => {
   const failures = [
     new ApiError(400, undefined, undefined, undefined, true),
     new ApiError(413, undefined, undefined, undefined, true),
@@ -279,8 +281,8 @@ test('a batch the server refuses for good is dropped and counted, a retryable on
   });
   await outbox.append(samples(UPLOAD_BATCH + 7));
   await outbox.sync();
-  assert.equal(outbox.pending(), 0);
-  assert.equal(outbox.refusedSamples(), UPLOAD_BATCH + 7);
+  assert.equal(outbox.pending(), UPLOAD_BATCH + 7);
+  assert.equal(outbox.refusedSamples(), 0);
   const retry = new HrOutbox(memoryStorage(), {
     origin: 'https://example.test',
     userId: 'u1',
@@ -292,7 +294,7 @@ test('a batch the server refuses for good is dropped and counted, a retryable on
   assert.equal(retry.refusedSamples(), 0);
 });
 
-test('a save that fails after a drop is reported, not swallowed (#4350)', async () => {
+test('a save that fails after a refusal is reported, not swallowed (#4350)', async () => {
   const reported: unknown[] = [];
   const original = errorReporter.report.bind(errorReporter);
   errorReporter.report = (error) => void reported.push(error);
@@ -308,7 +310,6 @@ test('a save that fails after a drop is reported, not swallowed (#4350)', async 
       throw new Error('disk full');
     };
     await outbox.sync();
-    assert.equal(outbox.refusedSamples(), 3);
     assert.equal(reported.length, 1);
     assert.match(String(reported[0]), /disk full/);
   } finally {
@@ -324,14 +325,28 @@ test('the strap session publishes the refused count and Data & Sync words it', a
     now: clock.now,
     timers: clock.timers,
   });
-  const outbox = new HrOutbox(memoryStorage(), {
-    origin: 'https://example.test',
-    userId: 'u1',
-    post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
-  });
+  let at = 1_000_000;
+  const outbox = new HrOutbox(
+    memoryStorage(),
+    {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+    },
+    undefined,
+    { now: () => (at += 3 * 60 * 60_000) },
+  );
   await outbox.append(samples(3));
   session.setOutbox(outbox);
   await settle();
+  // Set aside after repeated refusals, listed for Sync health; a Discard counts as dropped.
+  for (let i = 0; i < 5; i++) {
+    session.sync();
+    await settle();
+  }
+  assert.equal(session.getSnapshot().setAside, 1);
+  await session.discardRejected(session.failed()[0].id);
+  assert.equal(session.getSnapshot().setAside, 0);
   assert.equal(session.getSnapshot().refused, 3);
   session.setOutbox(null);
   assert.equal(session.getSnapshot().refused, 0);
@@ -1101,6 +1116,15 @@ test('the strap publishes how many samples wait to upload, for Data & Sync to co
 
 // #4373: the dropped-sample line is the signed-in account's own, and it goes away after a clean upload.
 const refusing = () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true));
+// Since #4719 a refused batch is kept and set aside; it counts as dropped when a person discards it.
+const aging = () => {
+  let at = 1_000_000;
+  return { now: () => (at += 3 * 60 * 60_000) };
+};
+async function refuseAndDiscard(outbox: HrOutbox) {
+  for (let i = 0; i < 5; i++) await outbox.sync();
+  for (const item of outbox.failed()) await outbox.discardRejected(item.id);
+}
 
 test('switching account publishes the new outbox\'s own dropped count at once (#4373)', async () => {
   const clock = fakeTimers();
@@ -1110,8 +1134,14 @@ test('switching account publishes the new outbox\'s own dropped count at once (#
     now: clock.now,
     timers: clock.timers,
   });
-  const a = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'a', post: refusing });
+  const a = new HrOutbox(
+    memoryStorage(),
+    { origin: 'https://example.test', userId: 'a', post: refusing },
+    undefined,
+    aging(),
+  );
   await a.append(samples(3));
+  await refuseAndDiscard(a);
   session.setOutbox(a);
   await settle();
   assert.equal(session.getSnapshot().refused, 3);
@@ -1128,13 +1158,18 @@ test('switching account publishes the new outbox\'s own dropped count at once (#
 
 test('a clean upload after a drop clears the dropped count (#4373)', async () => {
   let fail = true;
-  const outbox = new HrOutbox(memoryStorage(), {
-    origin: 'https://example.test',
-    userId: 'u1',
-    post: async () => (fail ? refusing() : { ok: true }),
-  });
+  const outbox = new HrOutbox(
+    memoryStorage(),
+    {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => (fail ? refusing() : { ok: true }),
+    },
+    undefined,
+    aging(),
+  );
   await outbox.append(samples(3));
-  await outbox.sync();
+  await refuseAndDiscard(outbox);
   assert.equal(outbox.refusedSamples(), 3);
   await outbox.sync(); // nothing to send: the line stays until something uploads
   assert.equal(outbox.refusedSamples(), 3);
@@ -1146,15 +1181,85 @@ test('a clean upload after a drop clears the dropped count (#4373)', async () =>
 
 test('a pass that drops again, or stops on a retryable failure, keeps the count (#4373)', async () => {
   let mode: 'refuse' | 'retry' = 'refuse';
-  const outbox = new HrOutbox(memoryStorage(), {
-    origin: 'https://example.test',
-    userId: 'u1',
-    post: async () => (mode === 'refuse' ? refusing() : Promise.reject(new ApiError(429))),
-  });
+  const outbox = new HrOutbox(
+    memoryStorage(),
+    {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => (mode === 'refuse' ? refusing() : Promise.reject(new ApiError(429))),
+    },
+    undefined,
+    aging(),
+  );
   await outbox.append(samples(3));
-  await outbox.sync();
+  await refuseAndDiscard(outbox);
   mode = 'retry';
   await outbox.append(samples(2));
   await outbox.sync();
   assert.equal(outbox.refusedSamples(), 3);
+});
+
+// #4565 item 5: what the four-hour cap cuts is counted, saved with the queue, and said in the note.
+test('the cap counts what it cuts, and the count survives a restart', async () => {
+  const storage = memoryStorage();
+  const connection = { origin: 'https://example.test', userId: 'u1', post: () => Promise.reject(new ApiError(503)) };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_900));
+  assert.equal(outbox.pending(), 14_400);
+  assert.equal(outbox.refusedSamples(), 0);
+  assert.equal(outbox.cutSamples(), 500);
+  const reopened = new HrOutbox(storage, connection);
+  await reopened.append(samples(10));
+  assert.equal(reopened.cutSamples(), 510);
+});
+
+test('another account does not inherit the cut count', async () => {
+  const storage = memoryStorage();
+  const post = () => Promise.reject(new ApiError(503));
+  await new HrOutbox(storage, { origin: 'https://example.test', userId: 'a', post }).append(samples(14_500));
+  const b = new HrOutbox(storage, { origin: 'https://example.test', userId: 'b', post });
+  await b.append(samples(1));
+  assert.equal(b.cutSamples(), 0);
+});
+
+test('a clean upload that empties the queue clears the cut count, a failed one keeps it', async () => {
+  let fail = true;
+  const storage = memoryStorage();
+  const connection = {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? Promise.reject(new ApiError(503)) : { ok: true }),
+  };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_500));
+  await outbox.sync();
+  assert.equal(outbox.cutSamples(), 100);
+  fail = false;
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.cutSamples(), 0);
+  assert.equal(new HrOutbox(storage, connection).cutSamples(), 0);
+});
+
+test('the note names both causes in one line', () => {
+  assert.equal(refusedSamplesNote(0, 0), null);
+  assert.equal(
+    refusedSamplesNote(0, 500),
+    '500 heart-rate samples from your strap were dropped after more than four hours without a connection.',
+  );
+  assert.equal(
+    refusedSamplesNote(3, 500),
+    "503 heart-rate samples from your strap were dropped: 3 couldn't be uploaded, and 500 were dropped after more than four hours without a connection.",
+  );
+  assert.equal(refusedSamplesNote(3), "3 heart-rate samples from your strap couldn't be uploaded and were dropped.");
+});
+
+test('the session publishes the cut count', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({ ble: fakeBle().adapter, storage: memoryStorage(), now: clock.now, timers: clock.timers });
+  const outbox = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'u1', post: () => new Promise(() => {}) });
+  await outbox.append(samples(14_450));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().cut, 50);
 });

@@ -57,7 +57,10 @@ export function LocalStorageProvider({ children }: PropsWithChildren) {
           locate: weatherLocation,
           forecast: fetchWeather,
         });
-        await Promise.all([preferences.load(), weather.initialize()]);
+        await preferences.load();
+        // The weather background draws nothing until it has a scene, so the first screen does not wait
+        // for it; its store publishes `ready` itself and never rejects.
+        void weather.initialize();
         return { storage, preferences, weather };
       })
       .then(

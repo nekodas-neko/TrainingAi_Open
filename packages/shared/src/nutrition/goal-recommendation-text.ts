@@ -9,6 +9,7 @@
 
 import type { ActivityLevel, FitnessGoal } from '../types/user'
 import type { BaselineResult } from './goal-recommendation'
+import { plural } from '../format/plural'
 
 /** Days of history the recommendation reads. The route and the rule below share it. */
 export const RECOMMENDATION_WINDOW_DAYS = 14
@@ -98,7 +99,7 @@ export function buildGoalExplanation(i: GoalExplanationInput): GoalExplanation {
   if (i.suggestedLevel) {
     const perWeek = i.workoutSessionCount / (RECOMMENDATION_WINDOW_DAYS / 7)
     reasoning.push(
-      `You logged ${i.workoutSessionCount} sessions in ${RECOMMENDATION_WINDOW_DAYS} days (about ${perWeek.toFixed(1)} a week), which fits ${LEVEL_LABEL[i.suggestedLevel]} better than ${LEVEL_LABEL[i.activityLevel]}, so the water and steps goals use ${LEVEL_LABEL[i.suggestedLevel]}.`,
+      `You logged ${plural(i.workoutSessionCount, 'session', 'sessions')} in ${RECOMMENDATION_WINDOW_DAYS} days (about ${perWeek.toFixed(1)} a week), which fits ${LEVEL_LABEL[i.suggestedLevel]} better than ${LEVEL_LABEL[i.activityLevel]}, so the water and steps goals use ${LEVEL_LABEL[i.suggestedLevel]}.`,
     )
   }
 

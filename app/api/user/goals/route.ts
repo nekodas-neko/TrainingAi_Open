@@ -8,7 +8,9 @@ import { OWN_TARGET_GOAL_TYPE } from '@trainingai/shared/nutrition/calorie-budge
 import { ownCalorieTargetReason } from '@trainingai/shared/validation/plausibility'
 import type { UserGoals } from '@/lib/data/repository'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Nine numbers and enums. 8 KB is generous.
 const MAX_BODY_BYTES = 8 * 1024
@@ -25,7 +27,7 @@ const GoalsSchema = z.object({
   targetBfPct:     z.number().min(0).max(70).optional().nullable(),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -39,6 +41,7 @@ export async function PATCH(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:user-goals`, 30, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -108,3 +111,5 @@ export async function PATCH(req: NextRequest) {
 
   return NextResponse.json({ success: true })
 }
+
+export const GET = withNoStore(getHandler)

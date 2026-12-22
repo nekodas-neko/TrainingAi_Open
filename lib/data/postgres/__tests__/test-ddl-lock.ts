@@ -141,3 +141,37 @@ export function ddlLockForTimedSteps(getPool: () => Pool | undefined): () => Pro
     if (pool) held = await takeShared(pool)
   }
 }
+
+/** A gate function older than this is left over from a run that was killed before its `afterAll`. */
+export const STALE_GATE_MS = 3_600_000
+
+/**
+ * Stamp a gate function with the time it was made, right after `CREATE FUNCTION`. Postgres keeps no creation time
+ * for a function, so the stamp is how a later run tells a leftover from one a run beside it is using.
+ */
+export async function stampGate(pool: Pool, fn: string, now: number = Date.now()): Promise<void> {
+  await pool.query(`COMMENT ON FUNCTION ${fn}() IS 'test gate made at ${Math.trunc(now)}'`)
+}
+
+/**
+ * #4549: drop the gate functions (and the triggers that call them) left by earlier runs that were killed.
+ * `prefix` is the file's own name stem, for example `test_4082_gate_`; only functions with it, stamped by
+ * `stampGate`, and older than `STALE_GATE_MS` go. A function with no stamp is left alone: it may be a run's
+ * that has made the function and not yet stamped it, or one from before the stamp existed. Returns the names dropped.
+ */
+export async function dropStaleGates(pool: Pool, prefix: string, now: number = Date.now()): Promise<string[]> {
+  const like = prefix.replace(/[\\_%]/g, m => `\\${m}`) + '%'
+  const { rows } = await pool.query(
+    `SELECT p.proname AS name, obj_description(p.oid, 'pg_proc') AS note
+       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = current_schema() AND p.proname LIKE $1`, [like])
+  const dropped: string[] = []
+  for (const r of rows as { name: string; note: string | null }[]) {
+    const made = /^test gate made at (\d+)$/.exec(r.note ?? '')
+    if (!made || now - Number(made[1]) < STALE_GATE_MS) continue
+    // CASCADE takes the trigger with the function, so a stale trigger cannot outlive it.
+    await ddlUnderLock(pool, `DROP FUNCTION IF EXISTS ${r.name}() CASCADE`)
+    dropped.push(r.name)
+  }
+  return dropped
+}

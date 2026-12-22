@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ, toAestDay } from "@trainingai/shared/date-utils";
 import { getCurrentPhase } from "@trainingai/shared/phase-engine";
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface ExerciseSummary {
   exercise: string;
@@ -18,7 +19,7 @@ export interface ExerciseSummary {
   maxReps: number | null;
 }
 
-export async function GET(_req: NextRequest) {
+async function getHandler(_req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -92,3 +93,5 @@ export async function GET(_req: NextRequest) {
 
   return NextResponse.json({ exercises, canonical, phaseName, cycleLabel }, { headers: { "Cache-Control": "private, no-store" } });
 }
+
+export const GET = withNoStore(getHandler)

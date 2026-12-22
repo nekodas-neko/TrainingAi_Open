@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { hrReserve } from '@trainingai/shared/health/hr-zones'
 import { resolveHrProfile, type HrProfile } from '@trainingai/shared/health/hr-profile'
 import type { ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Personal HR-zone anchors for the live workout chart. Every value here now comes from the
 // single resolver (`resolveHrProfile`) rather than being recomputed — this route used to
@@ -26,7 +27,7 @@ export interface HrProfileResponse {
   targetAnchorMax: number
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -52,3 +53,5 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { DEFAULT_TZ, normalizeDateParamIso, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface MuscleSetsWindowEntry {
   muscle: string
@@ -44,7 +45,7 @@ const Query = z.object({ from: DateParam.optional(), to: DateParam.optional() })
  * `from`/`to` on `weekly-muscle-sets`, whose other two fields — the per-muscle target and the
  * week's phase scale — are week-shaped and have no meaning over sixty days.
  */
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -95,3 +96,5 @@ export async function GET(req: Request) {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

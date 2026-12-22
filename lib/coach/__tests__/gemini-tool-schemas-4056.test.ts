@@ -6,23 +6,27 @@
 // tool schemas anywhere.
 import { describe, it, expect, vi } from 'vitest'
 import type { ToolSet } from 'ai'
-import { functionDeclarationsFor, geminiRefusals } from '@/lib/ai/__tests__/gemini-schema-guard'
+import { google } from '@ai-sdk/google'
+import { functionDeclarationsFor, requestToolsFor, geminiRefusals, GEMINI_RULES } from '@/lib/ai/__tests__/gemini-schema-guard'
 
 vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: async () => {} }))
 
 const USER = '00000000-0000-4000-8000-000000000001'
 const TZ = 'Australia/Brisbane'
 
-/** The tool set `app/api/coach/route.ts` hands `streamText`, minus the provider-defined search tool. */
+/** The tool set `app/api/coach/route.ts` hands `streamText`: the scope's trend metrics, the same wrapper,
+ *  and the provider's search tool, built the way the route builds them (#4502). */
 async function coachTools(scopeId: string, declared: string[] | undefined): Promise<ToolSet> {
   const { buildChatTools } = await import('@/lib/ai-chat/tools')
   const { buildWidgetTools } = await import('@/lib/coach/tools')
   const { coachScope, pickTools, withClientDomains } = await import('@/lib/coach/scopes')
+  const { guardWritingStep } = await import('@/lib/coach/step-limit')
   const scope = withClientDomains(coachScope(scopeId), declared)
-  return {
-    ...pickTools(buildChatTools({} as never, USER, TZ, '2026-11-22'), scope.readTools),
+  return guardWritingStep({
+    ...pickTools(buildChatTools({} as never, USER, TZ, '2026-11-22', scope.trendMetrics), scope.readTools),
     ...buildWidgetTools({} as never, USER, scope, TZ),
-  } as ToolSet
+    google_search: google.tools.googleSearch({}),
+  }) as ToolSet
 }
 
 async function cases() {
@@ -73,10 +77,41 @@ describe('Coach tool schemas as Gemini receives them (#4056)', () => {
     expect(JSON.stringify(propose?.parameters)).toContain('-1 or 1, never 0')
   })
 
+  // #4502: the whole `tools` array of the request, not just the function declarations: the search tool
+  // rides beside them, and the nutrition scope's `getTrendSeries` enum is the narrower one.
+  it('sends the search tool beside the function declarations, in both scopes', async () => {
+    for (const scopeId of ['general', 'nutrition']) {
+      const tools = await requestToolsFor(await coachTools(scopeId, undefined))
+      expect(tools.some(t => 'googleSearch' in t), scopeId).toBe(true)
+      expect(tools.flatMap(t => t.functionDeclarations ?? []).length, scopeId).toBeGreaterThan(5)
+    }
+  })
+
+  it('the nutrition scope offers getTrendSeries only its own metrics', async () => {
+    const enumOf = async (scopeId: string) => {
+      const d = (await functionDeclarationsFor(await coachTools(scopeId, undefined))).find(x => x.name === 'getTrendSeries')
+      return JSON.stringify(d?.parameters)
+    }
+    const { NUTRITION_TREND_METRICS, TREND_METRICS } = await import('@/lib/ai-chat/trend-series')
+    expect(NUTRITION_TREND_METRICS.length).toBeLessThan(TREND_METRICS.length)
+    const nutrition = await enumOf('nutrition')
+    for (const m of NUTRITION_TREND_METRICS) expect(nutrition).toContain(`"${m}"`)
+    for (const m of TREND_METRICS.filter(x => !(NUTRITION_TREND_METRICS as readonly string[]).includes(x))) expect(nutrition, m).not.toContain(`"${m}"`)
+  })
+
   it('the walker catches what Gemini refused in #4056', () => {
     expect(geminiRefusals({ anyOf: [{ type: 'number', enum: [-1] }] })).toHaveLength(2)
     expect(geminiRefusals({ type: 'object', properties: { a: { const: true } } })).toEqual(['$.properties.a.const: true'])
     expect(geminiRefusals({ type: 'string', enum: ['a', 'b'] })).toEqual([])
+  })
+})
+
+// One row per refusal Gemini has given us (lib/ai/__tests__/gemini-schema-guard.ts). A new refusal is a new row.
+describe('the refusal table', () => {
+  it('has the three rules Google has shown us', () => expect(GEMINI_RULES).toHaveLength(3))
+  it.each(GEMINI_RULES.map(r => [r.rule, r] as const))('catches its probe, and only its own: %s', (_name, row) => {
+    expect(geminiRefusals(row.probe, '$', [row])).not.toEqual([])
+    for (const other of GEMINI_RULES.filter(r => r !== row)) expect(geminiRefusals(row.probe, '$', [other]), other.rule).toEqual([])
   })
 })
 

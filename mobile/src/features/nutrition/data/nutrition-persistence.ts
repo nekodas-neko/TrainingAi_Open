@@ -255,6 +255,10 @@ export class NutritionPersistence {
   private stale: string[] = [];
   // Whether `read` found the current saved shape, as opposed to moving an older one.
   private current = false;
+  // The frame the store opened, held until the first write builds the baseline from it (#4952).
+  // `oldest` is read when it opens, so a window that slides before the write cannot change what
+  // counts as on disk.
+  private pending: { frame: NutritionFrame; oldest: string | null } | null = null;
   // `oldest` is the first day of the window kept on the phone, or null to keep every day.
   constructor(
     private storage: ScopedStorage,
@@ -269,6 +273,25 @@ export class NutritionPersistence {
     }
     return value;
   }
+  // Every entry the index lists, in one read where storage allows; a missing one still means damage.
+  private async needAll(keys: string[]) {
+    let found = new Map<string, string>();
+    if (this.storage.getMany) {
+      found = await this.storage.getMany(keys);
+    } else {
+      for (const key of keys) {
+        const value = await this.storage.get(key);
+        if (value !== null) found.set(key, value);
+      }
+    }
+    return keys.map((key) => {
+      const value = found.get(key);
+      if (value === undefined) {
+        throw new Error(`Saved nutrition entry ${key} is missing.`);
+      }
+      return value;
+    });
+  }
   private async readPhotos(days: Record<string, Log[] | undefined>, library: Library) {
     const refs = new Set<string>();
     eachItem(days, library, (ref, item) => {
@@ -277,8 +300,12 @@ export class NutritionPersistence {
       }
     });
     const saved = new Map<string, string>();
-    for (const ref of refs) {
-      const value = await this.storage.get(photoKey(ref));
+    const list = [...refs];
+    const found = this.storage.getMany
+      ? await this.storage.getMany(list.map(photoKey))
+      : null;
+    for (const ref of list) {
+      const value = found ? found.get(photoKey(ref)) : await this.storage.get(photoKey(ref));
       if (value) {
         saved.set(ref, value);
       }
@@ -325,15 +352,16 @@ export class NutritionPersistence {
   // The saved frame, or null when nothing is saved. Reads the newest saved shape present; an
   // earlier one is moved across by `opened`.
   async read(): Promise<unknown> {
+    this.pending = null;
     const raw = await this.storage.get(coreKey);
     if (raw) {
       const core = JSON.parse(raw) as Core;
       const stored = JSON.parse(await this.need(libraryKey)) as Library;
       const keep = keeper(this.oldest(), core);
       const days = new Map<string, Day>();
-      for (const date of core.dayKeys.filter(keep)) {
-        days.set(date, JSON.parse(await this.need(dayKey(date))) as Day);
-      }
+      const dates = core.dayKeys.filter(keep);
+      const values = await this.needAll(dates.map(dayKey));
+      dates.forEach((date, index) => days.set(date, JSON.parse(values[index]) as Day));
       const saved = await this.readPhotos(
         Object.fromEntries([...days].map(([date, entry]) => [date, entry.logs])),
         stored,
@@ -356,9 +384,9 @@ export class NutritionPersistence {
       const core = JSON.parse(v2) as NutritionFrame & { dayKeys: string[] };
       const keep = keeper(this.oldest(), core);
       const logs: Record<string, Log[]> = {};
-      for (const date of core.dayKeys.filter(keep)) {
-        logs[date] = JSON.parse(await this.need(v2DayKey(date))) as Log[];
-      }
+      const dates = core.dayKeys.filter(keep);
+      const values = await this.needAll(dates.map(v2DayKey));
+      dates.forEach((date, index) => (logs[date] = JSON.parse(values[index]) as Log[]));
       const library = { foods: core.data.foods, meals: core.data.meals };
       const saved = await this.readPhotos(logs, library);
       // The photo entries are already in their final place: the move leaves them as they are.
@@ -394,8 +422,9 @@ export class NutritionPersistence {
   // frame is what is on disk, so the first change rewrites only what it touched.
   async opened(frame: NutritionFrame) {
     if (!this.stale.length) {
-      this.remember(frame);
-      this.core = JSON.stringify(split(frame, keeper(this.oldest(), frame)).core);
+      // The frame is what is on disk. Serialising it again only builds the baseline a write
+      // compares against, so that waits for the first write instead of running at launch.
+      this.pending = { frame, oldest: this.oldest() };
       return;
     }
     // Opened from the current shape with leftovers to remove (a day that slid out of the window,
@@ -403,13 +432,14 @@ export class NutritionPersistence {
     // record, which still lists the removed days, is rewritten. A move from an older shape
     // rewrites everything.
     if (this.current) {
-      this.remember(frame);
+      this.remember(frame, this.oldest());
     }
     await this.write(frame).catch(reportError);
   }
   // Records the kept part of the frame as what is on disk, except the core record.
-  private remember(frame: NutritionFrame) {
-    const { library, days } = split(frame, keeper(this.oldest(), frame));
+  private remember(frame: NutritionFrame, oldest: string | null) {
+    this.pending = null;
+    const { library, days } = split(frame, keeper(oldest, frame));
     this.library = {
       refs: [library.foods, library.meals],
       json: JSON.stringify(stripLibrary(library)),
@@ -422,7 +452,18 @@ export class NutritionPersistence {
       ]),
     );
   }
+  // Builds the deferred baseline from the opened frame, so the write that follows sends exactly
+  // what changed since the disk was read.
+  private settle() {
+    const opened = this.pending;
+    if (!opened) {
+      return;
+    }
+    this.remember(opened.frame, opened.oldest);
+    this.core = JSON.stringify(split(opened.frame, keeper(opened.oldest, opened.frame)).core);
+  }
   async write(frame: NutritionFrame) {
+    this.settle();
     const { core: coreValue, library, days } = split(frame, keeper(this.oldest(), frame));
     const current = this.collect(frame, days);
     const core = JSON.stringify(coreValue);

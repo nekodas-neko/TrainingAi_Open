@@ -241,6 +241,18 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     }
     const programId = pRow.id
 
+    // #4621: the owner is in each write below. The program above was written under `user_id = userId`, so a
+    // child row is proved to be this person's by the program it hangs from, inside the write itself, not by the
+    // id lists read a moment earlier.
+    const sessionOwned = sql`EXISTS (SELECT 1 FROM programs p WHERE p.id = program_sessions.program_id
+      AND p.id = ${programId} AND p.user_id = ${userId})`
+    const exerciseOwned = sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+      WHERE ps.id = session_exercises.session_id AND p.id = ${programId} AND p.user_id = ${userId})`
+    const scheduleDayOwned = sql`EXISTS (SELECT 1 FROM schedules sc JOIN programs p ON p.id = sc.program_id
+      WHERE sc.id = schedule_days.schedule_id AND p.id = ${programId} AND p.user_id = ${userId})`
+    const scheduleOwned = sql`EXISTS (SELECT 1 FROM programs p WHERE p.id = schedules.program_id
+      AND p.id = ${programId} AND p.user_id = ${userId})`
+
     const [ownedPhaseSet] = await tx.select({
       id: s.phaseSets.id, name: s.phaseSets.name, templateBaseName: s.phaseSets.templateBaseName,
     })
@@ -316,14 +328,17 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     if (removedIds.length) {
       const now = new Date()
       await tx.update(s.sessionExercises).set({ deletedAt: now })
-        .where(and(inArray(s.sessionExercises.sessionId, removedIds), isNull(s.sessionExercises.deletedAt)))
-      await tx.update(s.programSessions).set({ deletedAt: now })
-        .where(inArray(s.programSessions.id, removedIds))
+        .where(and(inArray(s.sessionExercises.sessionId, removedIds), isNull(s.sessionExercises.deletedAt), exerciseOwned))
+      const tombstoned = await tx.update(s.programSessions).set({ deletedAt: now })
+        .where(and(inArray(s.programSessions.id, removedIds), sessionOwned))
+        .returning({ id: s.programSessions.id })
+      // A session that is no longer this program's wrote nothing: the whole save rolls back (#4621).
+      if (tombstoned.length !== removedIds.length) throw new NotFoundError('Program')
       // The FK used to do this: `schedule_days.session_id` is ON DELETE SET NULL, so the hard
       // delete cleared the slot. A tombstone does not fire it, and a schedule day pointing at a
       // session the user removed would still resolve on the workout screen.
       await tx.update(s.scheduleDays).set({ sessionId: null })
-        .where(inArray(s.scheduleDays.sessionId, removedIds))
+        .where(and(inArray(s.scheduleDays.sessionId, removedIds), scheduleDayOwned))
     }
     if (replacedIds.length) {
       // Captured for the rows actually being deleted. Tombstoned sessions are deliberately not in
@@ -335,8 +350,11 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       savedPeriodizationRows = await tx.select()
         .from(s.sessionPeriodization)
         .where(inArray(s.sessionPeriodization.programSessionId, replacedIds))
-      await tx.delete(s.sessionExercises).where(inArray(s.sessionExercises.sessionId, replacedIds))
-      await tx.delete(s.programSessions).where(inArray(s.programSessions.id, replacedIds))
+      await tx.delete(s.sessionExercises).where(and(inArray(s.sessionExercises.sessionId, replacedIds), exerciseOwned))
+      const replaced = await tx.delete(s.programSessions)
+        .where(and(inArray(s.programSessions.id, replacedIds), sessionOwned))
+        .returning({ id: s.programSessions.id })
+      if (replaced.length !== replacedIds.length) throw new NotFoundError('Program')
     }
 
     const sessionsWithIds = program.sessions.map(sess => ({
@@ -415,7 +433,16 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       for (const ws of orphanedWorkoutSessions) {
         const newId = ws.programSessionId ? newIdByOldId.get(ws.programSessionId) : undefined
         if (newId) {
-          await tx.update(s.workoutSessions).set({ programSessionId: newId }).where(eq(s.workoutSessions.id, ws.id))
+          const relinked = await tx.update(s.workoutSessions).set({ programSessionId: newId })
+            .where(and(eq(s.workoutSessions.id, ws.id), eq(s.workoutSessions.userId, userId)))
+            .returning({ id: s.workoutSessions.id })
+          if (relinked.length === 0) {
+            // #4634 review: a workout hard-deleted since it was read is skipped, as before; one that now
+            // belongs to another account is refused, and the save rolls back.
+            const [still] = await tx.select({ id: s.workoutSessions.id }).from(s.workoutSessions)
+              .where(eq(s.workoutSessions.id, ws.id))
+            if (still) throw new NotFoundError('Workout session')
+          }
         }
       }
     }
@@ -438,8 +465,11 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     if (schedulePayload === null) {
       const [existing] = await tx.select({ id: s.schedules.id }).from(s.schedules).where(eq(s.schedules.programId, programId))
       if (existing) {
-        await tx.delete(s.scheduleDays).where(eq(s.scheduleDays.scheduleId, existing.id))
-        await tx.delete(s.schedules).where(eq(s.schedules.id, existing.id))
+        await tx.delete(s.scheduleDays).where(and(eq(s.scheduleDays.scheduleId, existing.id), scheduleDayOwned))
+        const gone = await tx.delete(s.schedules)
+          .where(and(eq(s.schedules.id, existing.id), eq(s.schedules.programId, programId), scheduleOwned))
+          .returning({ id: s.schedules.id })
+        if (gone.length === 0) throw new NotFoundError('Schedule')
       }
     } else if (schedulePayload) {
       const [schedRow] = await tx.insert(s.schedules)
@@ -462,7 +492,7 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
         .returning()
       const scheduleId = schedRow.id
       const savedSessionIds = new Set(savedSessions.map(sess => sess.id))
-      await tx.delete(s.scheduleDays).where(eq(s.scheduleDays.scheduleId, scheduleId))
+      await tx.delete(s.scheduleDays).where(and(eq(s.scheduleDays.scheduleId, scheduleId), scheduleDayOwned))
       if (schedulePayload.days) {
         for (const day of schedulePayload.days) {
           await tx.insert(s.scheduleDays)
@@ -571,10 +601,16 @@ export async function removeSessionExercise(db: Db, userId: string, sessionExerc
   // LB-66: tombstone rather than delete, and bump the parent program so the pull delta re-sends
   // the subtree — the delta only carries a program whose `updated_at` moved, and it replaces the
   // client's children wholesale, so the bump is what makes the removal reach other devices at all.
-  await db.update(s.sessionExercises).set({ deletedAt: new Date() })
-    .where(eq(s.sessionExercises.id, sessionExerciseId))
+  // #4601: the owner is in the write too, so it is safe without the read above.
+  const tombstoned = await db.update(s.sessionExercises).set({ deletedAt: new Date() })
+    .where(and(
+      eq(s.sessionExercises.id, sessionExerciseId),
+      sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+        WHERE ps.id = session_exercises.session_id AND p.user_id = ${userId})`,
+    )).returning({ id: s.sessionExercises.id })
+  if (tombstoned.length === 0) return false
   await db.update(s.programs).set({ updatedAt: new Date() })
-    .where(eq(s.programs.id, owned.programId))
+    .where(and(eq(s.programs.id, owned.programId), eq(s.programs.userId, userId)))
   return true
 }
 
@@ -635,6 +671,41 @@ export async function programSessionIdOwned(db: Db, userId: string, id: string):
     .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId)))
     .limit(1)
   return !!row
+}
+
+/**
+ * #4581: the kind of the program a session belongs to, and whether a workout row for it already exists, in
+ * one statement. It stands where `programSessionIdOwned` stood in the log write, so that write asks the
+ * database no more than it did: ownership, the program's kind (decided from the session's OWN program, not
+ * the person's active one) and whether the stored workout row will decide the phase. Null for a session
+ * that is not one of the caller's own (live or tombstoned), or a malformed id.
+ */
+export async function getProgramSessionContext(
+  db: Db, userId: string, id: string, workoutSessionId?: string,
+): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline: boolean } | null> {
+  if (!isUuid(id)) return null
+  const wsId = workoutSessionId && isUuid(workoutSessionId) ? workoutSessionId : null
+  const [row] = await db.select({
+    phaseMode: s.programs.phaseMode,
+    workoutSessionExists: wsId
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL)`
+      : sql<boolean>`false`,
+    // A workout of THIS session, already finished, stored as a baseline one: a set that lands in it now missed
+    // the finish's baseline step, and the log runs that step again (see `log-exercise-core.ts`). Only a workout
+    // finished in the session's CURRENT phase period (`completed_at >= phase_started_at`, the rule
+    // `sessionCountsInPhaseSql` counts by): a resent set of a baseline workout from before a restart of the
+    // baseline must not fill the new baseline's anchors from old training.
+    workoutFinishedInBaseline: wsId
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL AND w.phase_type = 'baseline' AND w.session_id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM session_periodization sp WHERE sp.user_id = ${userId} AND sp.program_session_id = ${id} AND sp.phase_started_at > w.completed_at))`
+      : sql<boolean>`false`,
+  })
+    .from(s.programSessions)
+    .innerJoin(s.programs, eq(s.programs.id, s.programSessions.programId))
+    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId)))
+    .limit(1)
+  if (!row) return null
+  return { phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true, workoutFinishedInBaseline: row.workoutFinishedInBaseline === true }
 }
 
 export async function listPhaseSets(db: Db, userId: string): Promise<PhaseSetWithPhases[]> {
@@ -791,7 +862,11 @@ export async function updatePhaseSet(
 
   return db.transaction(async tx => {
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
-    await tx.update(s.phaseSets).set({ name }).where(eq(s.phaseSets.id, phaseSetId))
+    // #4601: the owner is in the write; no row means the set changed hands since the read, and the
+    // throw rolls the transaction back before its phases are replaced.
+    const renamed = await tx.update(s.phaseSets).set({ name })
+      .where(and(eq(s.phaseSets.id, phaseSetId), eq(s.phaseSets.userId, userId))).returning({ id: s.phaseSets.id })
+    if (renamed.length === 0) throw new NotFoundError('Phase set')
     await tx.delete(s.programPhases).where(eq(s.programPhases.phaseSetId, phaseSetId))
 
     const saved = phases.length
@@ -825,7 +900,7 @@ export async function deletePhaseSet(db: Db, phaseSetId: string, userId: string)
   if (using.length > 0) {
     throw new UserFacingError(`In use by: ${using.map(p => p.name).join(', ')}`, 400)
   }
-  await db.delete(s.phaseSets).where(eq(s.phaseSets.id, phaseSetId))
+  await db.delete(s.phaseSets).where(and(eq(s.phaseSets.id, phaseSetId), eq(s.phaseSets.userId, userId)))
 }
 
 export async function updateProgramPhaseSettings(
@@ -1146,4 +1221,69 @@ export async function saveProgressionStyle(db: Db, userId: string, style: Progre
 export async function deleteProgressionStyle(db: Db, userId: string, styleId: string): Promise<void> {
   await db.delete(s.progressionStyles)
     .where(and(eq(s.progressionStyles.id, styleId), eq(s.progressionStyles.userId, userId)))
+}
+
+/**
+ * #4796. The caller's own finished workouts since `from`, each with the program its session belongs to: the
+ * trainee-side read behind Program follow-through. The owner is checked on `workout_sessions` AND on `programs`
+ * in SQL, so a session pointing at another account's program (or a program of another account's session) never
+ * comes back. A deleted workout, program or program session is left out. Ids and times only, no health value;
+ * newest first, at most `limit` rows.
+ */
+export async function listFinishedSessionsByProgram(
+  db: Db, userId: string, from: Date, limit = 500,
+): Promise<{ programId: string; programSessionId: string; completedAt: Date }[]> {
+  const rows = await db
+    .select({
+      programId: s.programs.id,
+      programSessionId: s.programSessions.id,
+      completedAt: s.workoutSessions.completedAt,
+    })
+    .from(s.workoutSessions)
+    .innerJoin(s.programSessions, eq(s.programSessions.id, s.workoutSessions.programSessionId))
+    .innerJoin(s.programs, and(eq(s.programs.id, s.programSessions.programId), eq(s.programs.userId, userId)))
+    .where(and(
+      eq(s.workoutSessions.userId, userId),
+      isNull(s.workoutSessions.deletedAt),
+      isNull(s.programSessions.deletedAt),
+      isNull(s.programs.deletedAt),
+      isNotNull(s.workoutSessions.completedAt),
+      gte(s.workoutSessions.completedAt, from),
+    ))
+    .orderBy(desc(s.workoutSessions.completedAt))
+    .limit(Math.min(Math.max(1, Math.floor(limit)), 500))
+  return rows.flatMap(r => (r.completedAt ? [{ programId: r.programId, programSessionId: r.programSessionId, completedAt: r.completedAt }] : []))
+}
+
+export type ProgramExerciseIds = { sessions: { position: number; exercises: { position: number; exerciseId: string | null }[] }[] }
+
+/**
+ * #4835. The shared exercise library id of every live exercise of one of the caller's own programs, by session and
+ * exercise position, for the Trials that match exercises by id (What's new in a program I was sent, Friends'
+ * numbers for tonight's lifts). `null` when the program is not the caller's, is deleted or does not exist, so the
+ * route answers 404 for all three alike. The owner is checked on `programs.user_id` in SQL. Deleted sessions and
+ * exercises are left out. An exercise with no library row, or whose library row is a custom entry (`created_by`
+ * set, someone's own addition), answers `exerciseId: null`: a custom row's id never leaves the server. Ids and
+ * positions only: no name, muscle or load.
+ */
+export async function programExerciseIds(db: Db, userId: string, programId: string): Promise<ProgramExerciseIds | null> {
+  const { rows: found } = await db.execute<{ id: string }>(sql`
+    SELECT id FROM programs WHERE id = ${programId}::uuid AND user_id = ${userId}::uuid AND deleted_at IS NULL`)
+  if (found.length === 0) return null
+  const { rows } = await db.execute<{ session_position: number; exercise_position: number | null; exercise_id: string | null }>(sql`
+    SELECT ps.position AS session_position, se.position AS exercise_position,
+           CASE WHEN el.created_by IS NULL THEN el.id END AS exercise_id
+    FROM programs p
+    JOIN program_sessions ps ON ps.program_id = p.id AND ps.deleted_at IS NULL
+    LEFT JOIN session_exercises se ON se.session_id = ps.id AND se.deleted_at IS NULL
+    LEFT JOIN exercise_library el ON el.id = se.exercise_id
+    WHERE p.id = ${programId}::uuid AND p.user_id = ${userId}::uuid AND p.deleted_at IS NULL
+    ORDER BY ps.position, se.position`)
+  const sessions = new Map<number, { position: number; exercises: { position: number; exerciseId: string | null }[] }>()
+  for (const r of rows) {
+    const entry = sessions.get(r.session_position) ?? { position: r.session_position, exercises: [] }
+    sessions.set(r.session_position, entry)
+    if (r.exercise_position !== null) entry.exercises.push({ position: r.exercise_position, exerciseId: r.exercise_id })
+  }
+  return { sessions: [...sessions.values()] }
 }

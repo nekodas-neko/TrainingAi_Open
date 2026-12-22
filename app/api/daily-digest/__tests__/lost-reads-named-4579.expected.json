@@ -1,0 +1,21 @@
+{
+  "healthy": {
+    "digest": "Today was a rest day, with no training logged. You have eaten 600 of your 1,993 kcal budget and 0 g protein. At today's rate that is -1.27 kg a week. Only 0 of the last 14 days have food logged, so one day's totals say little about a trend.",
+    "date": "2026-12-10",
+    "cached": false
+  },
+  "lostBudget": {
+    "digest": "Today was a rest day, with no training logged. You have eaten 600 kcal and 0 g protein. Only 0 of the last 14 days have food logged, so one day's totals say little about a trend.",
+    "date": "2026-12-10",
+    "cached": false
+  },
+  "lostAnswersEmpty": {
+    "status": 200,
+    "digest": "absent"
+  },
+  "lostAnswersSession": {
+    "digest": "You trained Made up session today: 1 exercise, 0 kg of volume.",
+    "date": "2026-12-10",
+    "cached": false
+  }
+}

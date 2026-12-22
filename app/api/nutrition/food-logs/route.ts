@@ -8,11 +8,12 @@ import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A date, two ids and a multiplier. 8 KB is generous for four fields.
 const MAX_BODY_BYTES = 8 * 1024
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -90,3 +91,5 @@ export async function POST(req: Request) {
   })
   return NextResponse.json(log, { status: 201 })
 }
+
+export const GET = withNoStore(getHandler)

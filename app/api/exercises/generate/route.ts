@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { generateObject } from 'ai'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { z } from 'zod'
-import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { getRepository } from '@/lib/data'
@@ -14,6 +14,7 @@ import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-n
 import { equipmentLedByName } from '@trainingai/shared/workout/equipment'
 import { isAdminUser } from '@/lib/admin'
 import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
+import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { ExerciseGenSchema } from '@trainingai/shared/workout/model-output-schemas'
 
 // One exercise name, capped at 120 characters by the schema below.
@@ -35,7 +36,9 @@ const SYSTEM_PROMPT = `You are a fitness expert. Given an exercise name, return:
 - muscles: each with role "main" or "secondary"
 - equipment: the equipment matching the name's prefix must be listed first. Only add further entries if the exercise is commonly performed interchangeably with near-identical form on that equipment (e.g. dumbbell/kettlebell goblet squats).
 
-${PROSE_FIELD_GUARDS}`
+${PROSE_FIELD_GUARDS}
+
+${USER_TEXT_NOTE}`
 
 export async function POST(req: NextRequest) {
   const session = await auth()
@@ -88,7 +91,7 @@ export async function POST(req: NextRequest) {
         ...settings,
         schema: ExerciseGenSchema,
         system: SYSTEM_PROMPT,
-        prompt: `Exercise name: "${body.data.name}"`,
+        prompt: `Exercise name: ${userTextBlock([body.data.name])}`,
         abortSignal: signal,
       }),
     )
@@ -96,7 +99,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...object, equipment: equipmentLedByName(object.normalizedName, object.equipment) })
   } catch (err) {
     if (isPersonLeaving(err, req.signal)) return personLeftResponse()
-    reportServerError(err, { url: '/api/exercises/generate' })
+    reportAiFailure(err, { userId: session.user.id, url: '/api/exercises/generate' })
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Generation failed' }, { status: 500 })
   }
 }

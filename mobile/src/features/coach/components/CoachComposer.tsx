@@ -30,6 +30,7 @@ export function CoachComposer({
   }
   return (
     <ChatComposer
+      placeholder="Ask or tell me anything…"
       value={text}
       onChange={(value) => {
         setText(value);

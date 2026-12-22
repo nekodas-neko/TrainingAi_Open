@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { minutesFromNoon, computeSleepStartConsistency } from '../sleep-consistency'
+import { minutesFromNoon, computeSleepStartConsistency, computeWakeConsistency } from '../sleep-consistency'
 
 // DV-7 — every case here names its zone on BOTH sides, so the file's result does not
 // depend on the machine it runs on. It used to: two cases compared against the device's
@@ -69,5 +69,19 @@ describe('computeSleepStartConsistency', () => {
   it('defaults to the user timezone rather than the device clock (DV-7)', () => {
     const starts = ['2026-07-01T13:30:00Z', '2026-07-01T14:15:00Z']
     expect(computeSleepStartConsistency(starts)).toEqual(computeSleepStartConsistency(starts, BNE))
+  })
+})
+
+describe('computeWakeConsistency', () => {
+  it('reads times either side of midnight as close together', () => {
+    // 23:30, 00:00, 00:30 in Brisbane (UTC+10).
+    const wakes = ['2026-07-01T13:30:00Z', '2026-07-01T14:00:00Z', '2026-07-01T14:30:00Z']
+    const sd = computeWakeConsistency(wakes, BNE).sdMinutes
+    expect(sd).toBeCloseTo(Math.sqrt((30 * 30 * 2) / 3), 0)
+  })
+
+  it('has no spread for identical times and no figure for fewer than 2 nights', () => {
+    expect(computeWakeConsistency(['2026-07-01T20:00:00Z', '2026-07-02T20:00:00Z'], BNE).sdMinutes).toBe(0)
+    expect(computeWakeConsistency(['2026-07-01T20:00:00Z'], BNE).sdMinutes).toBeNull()
   })
 })

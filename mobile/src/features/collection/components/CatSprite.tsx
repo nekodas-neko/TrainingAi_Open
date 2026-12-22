@@ -1,17 +1,16 @@
-import { useState } from 'react';
 import { View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
+import { SvgAst } from 'react-native-svg';
 import { tierGlyph } from '@trainingai/shared/collection/sprites';
 import type { FaucetKey } from '@trainingai/shared/collection/summary';
 import { AppText } from '../../../shared/ui';
-import { catArtFor } from '../art';
+import { catAstFor } from '../art/ast';
 
 // The glyph stands in for art that is missing, drawn at the nearest type token to 60% of the sprite.
 const glyphVariant = (size: number) =>
   size >= 56 ? 'display' : size >= 40 ? 'title' : size >= 28 ? 'hero' : 'heading';
 
 /**
- * One collection tier: the drawn cat, still, or its glyph if the art is missing or will not draw.
+ * One collection tier: the drawn cat, still, or its glyph if the art is missing or will not parse.
  * Decorative: every place it appears names the tier in text beside it.
  */
 export function CatSprite({
@@ -23,9 +22,8 @@ export function CatSprite({
   tier: number;
   size: number;
 }) {
-  const [failed, setFailed] = useState(false);
-  const xml = catArtFor(faucet, tier);
-  if (!xml || failed) {
+  const ast = catAstFor(faucet, tier);
+  if (!ast) {
     return (
       <View
         style={{
@@ -49,7 +47,7 @@ export function CatSprite({
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
     >
-      <SvgXml xml={xml} width={size} height={size} onError={() => setFailed(true)} />
+      <SvgAst ast={ast} override={{ width: size, height: size }} />
     </View>
   );
 }

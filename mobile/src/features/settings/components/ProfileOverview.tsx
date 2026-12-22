@@ -18,6 +18,7 @@ import {
 import { performanceGroups } from '@trainingai/shared/profile/performance-overview';
 import { AppButton, AppText, Card, ListRow, Stack, BodyStatus } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { overviewRowsByDate } from '../data/overview-rows';
 import { bodyOverviewSpec, metricValue } from '../../health/data/models';
 import { METRIC_GROUPS, readingGroups } from '@trainingai/shared/profile/measured-overview';
 import { profileFigure } from '../data/profile';
@@ -27,7 +28,7 @@ import { rmrSpec, dexaSpec } from '../../health/data/clinical';
 import { baselinesSpec } from '../../activities/data/models';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import { StrengthScreen } from '../../progress/StrengthScreen';
-import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { formatBreathingRate, formatHoursMinutes } from '@trainingai/shared/format/units'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
 export function ReadingCards({ groups }: { groups: ReadingGroup[] }) {
   return (
@@ -77,10 +78,11 @@ export function ProfileOverview({
   const rmr = useWorkoutResource(rmrSpec),
     dexa = useWorkoutResource(dexaSpec),
     tests = useWorkoutResource(baselinesSpec);
-  const rows = new Map(
-    (history.data?.measuredOverview ?? history.data?.recent ?? []).map((x) => [x.date, x]),
+  const rows = overviewRowsByDate(
+    history.data?.measuredLatest,
+    health.body?.recent ?? [],
+    history.data?.recent ?? [],
   );
-  for (const row of health.body?.recent ?? []) rows.set(row.date, row);
   const groups = readingGroups(
     [...rows.values()]
       .filter((x) => x.date >= shiftDateStr(health.today, -366))
@@ -133,7 +135,7 @@ export function ProfileOverview({
         onRetry={history.refresh}
       />
       <ReadingCards groups={groups} />
-      {history.data && history.data.measuredOverview == null && (
+      {history.data && history.data.measuredLatest == null && (
         <AppText variant="caption" tone="muted">
           Showing recent saved readings. Older history couldn’t be loaded.
         </AppText>
@@ -165,7 +167,7 @@ export function ProfileOverview({
             ],
             [
               'Breathing rate',
-              sleep.respiratoryRate == null ? null : metricValue(sleep.respiratoryRate, '/min', 1),
+              sleep.respiratoryRate == null ? null : formatBreathingRate(sleep.respiratoryRate),
             ],
           ]
             .filter(([, value]) => value != null)

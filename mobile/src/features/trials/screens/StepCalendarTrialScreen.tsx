@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import { todayInTz } from '@trainingai/shared/date-utils';
+import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { StepCalendarGrid } from '../components/StepCalendarGrid';
+import { TrialOff } from '../components/TrialOff';
+import { spokenCard } from '../data/spoken';
+import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../data/weekday-weekend';
+import {
+  bandLine,
+  bandsNote,
+  calendarMonth,
+  monthOf,
+  shiftMonth,
+  stepCalendar,
+  stepCalendarLogsSpec,
+  stepCalendarRowsSpec,
+  summaryLine,
+  LOG_DAYS,
+} from '../data/step-calendar';
+import { trialView } from '../data/trial-state';
+import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
+import { ReadFailedCard } from '../components/ReadFailedCard';
+
+/**
+ * Trial: a month grid of daily step totals, each day shaded into one of five bands of your own range and named in words.
+ * A day's total is the one the steps goal counts. It sets no target and gives no advice, and it changes no goal or score.
+ * Both reads are needed: a failed one is a failed screen, never a day that looks like it had no treadmill steps.
+ */
+export function StepCalendarTrialScreen({ onBack }: { onBack: () => void }) {
+  const { theme } = useTheme();
+  const { timezone } = useWorkoutContext();
+  const today = todayInTz(timezone);
+  const gate = useTrialGate('step-calendar', today);
+  const body = useTrialResource(stepCalendarRowsSpec(today), gate);
+  const logs = useTrialResource(stepCalendarLogsSpec, gate);
+  // The month on show; null is this month. Switching the Trial off unmounts the screen, so it is never kept.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const rows = body.data?.measuredOverview;
+  const calendar = rows && logs.data ? stepCalendar(rows, logs.data.activityLogs, today) : null;
+  const reads = [body, logs];
+  const busy = reads.some((r) => r.loading);
+  const refreshing = reads.some((r) => r.refreshing);
+  const refresh = () => reads.forEach((r) => r.refresh());
+  const error = reads.find((r) => r.error)?.error ?? null;
+  const shown = trialView({ gate, hasData: !!calendar, loading: busy, empty: !!calendar && calendar.basisDays === 0 });
+  const month = calendar ? calendarMonth(calendar, chosen && chosen >= calendar.first && chosen <= calendar.last ? chosen : monthOf(today)) : null;
+  return (
+    <PageLayout
+      title="Step calendar"
+      subtitle="Trial · one month at a time"
+      onBack={onBack}
+      actions={gate === 'on' ? <StatusIndicator label="Step calendar" busy={busy} error={calendar ? error : null} onRetry={refresh} /> : undefined}
+    >
+      <TabPanel refreshing={refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
+        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
+          {shown === 'off' ? (
+            <TrialOff />
+          ) : shown === 'loading' ? (
+            <Card>
+              <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+            </Card>
+          ) : shown === 'failed' || !calendar || !month ? (
+            <ReadFailedCard
+              title="Couldn’t load your steps"
+              loading={refreshing}
+              onRetry={refresh}
+            />
+          ) : shown === 'empty' ? (
+            <StateCard title="No steps recorded yet" message="Once steps are recorded, each day is shaded on a month grid here." />
+          ) : (
+            <>
+              <Card>
+                <Stack direction="row" justify="space-between" align="center">
+                  <AppButton
+                    title="Earlier month"
+                    variant="surface"
+                    disabled={month.month <= calendar.first}
+                    onPress={() => setChosen(shiftMonth(month.month, -1))}
+                  />
+                  <AppButton
+                    title="Later month"
+                    variant="surface"
+                    disabled={month.month >= calendar.last}
+                    onPress={() => setChosen(shiftMonth(month.month, 1))}
+                  />
+                </Stack>
+                <Stack accessible accessibilityLabel={spokenCard(summaryLine(month))}>
+                  <AppText variant="heading">{month.title}</AppText>
+                  <AppText variant="label">{summaryLine(month)}</AppText>
+                </Stack>
+                <StepCalendarGrid month={month} />
+                <AppText variant="caption" tone="muted">
+                  Each day shows its steps and its band, 1 to 5. Today is left blank until it is over. A dash is a day with no steps recorded. {ZERO_STEPS_RULE_WITH_TREADMILL}
+                </AppText>
+                {month.beyondLogs ? (
+                  <AppText variant="caption" tone="muted">
+                    Treadmill sessions are read for the last {LOG_DAYS} days, so earlier days count the device’s steps only.
+                  </AppText>
+                ) : null}
+              </Card>
+              <Card
+                accessible
+                accessibilityLabel={spokenCard('The bands', calendar.enough ? 'Your own range in five fifths of your days' : bandsNote(calendar), ...calendar.bands.map(bandLine))}
+              >
+                <AppText variant="heading">The bands</AppText>
+                {calendar.enough ? (
+                  <>
+                    <AppText variant="caption" tone="muted">
+                      Your own range, in five fifths of all the days with steps the app holds.
+                    </AppText>
+                    {calendar.bands.map((range) => (
+                      <AppText key={range.band} variant="label">
+                        {bandLine(range)}
+                      </AppText>
+                    ))}
+                  </>
+                ) : (
+                  <AppText variant="caption" tone="muted">
+                    {bandsNote(calendar)}
+                  </AppText>
+                )}
+              </Card>
+              <AppText variant="caption" tone="muted">
+                A record only: it sets no target, changes no goal or score, and nothing in the app reads it.
+              </AppText>
+            </>
+          )}
+        </Stack>
+      </TabPanel>
+    </PageLayout>
+  );
+}

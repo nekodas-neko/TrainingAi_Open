@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A single tuning number (or a short note). The body is optional on all of these.
 const MAX_BODY_BYTES = 4 * 1024
@@ -23,7 +24,7 @@ const MAX_BODY_BYTES = 4 * 1024
 const DEFAULT_MAX_BUCKETS = 25
 const MAX_BUCKETS_CAP = 200
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
@@ -80,3 +81,5 @@ export async function POST(req: Request) {
     )
   }
 }
+
+export const GET = withNoStore(getHandler)

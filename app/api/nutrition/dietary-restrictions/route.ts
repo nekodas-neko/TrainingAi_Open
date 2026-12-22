@@ -4,7 +4,9 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import type { DietaryRestriction, UserDietaryRestriction } from '@trainingai/shared/types/nutrition'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A short list of restrictions.
 const MAX_BODY_BYTES = 16 * 1024
@@ -23,7 +25,7 @@ const PutSchema = z.object({
   }).strict()).max(60),
 }).strict()
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -43,6 +45,7 @@ export async function PUT(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:dietary-restrictions`, 30, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -59,3 +62,5 @@ export async function PUT(req: Request) {
   const mine = await repo.replaceUserDietaryRestrictions(userId, parsed.data.entries)
   return NextResponse.json({ mine })
 }
+
+export const GET = withNoStore(getHandler)

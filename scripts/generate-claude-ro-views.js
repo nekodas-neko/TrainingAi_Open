@@ -151,13 +151,27 @@ const VIA = {
   // whose account was deleted is unlinked (SET NULL) and shows as global; the migration keeps
   // personal data out of `parameters` for exactly that reason.
   agent_action_log:       t => `${t}.target_user_id IS NULL OR ${t}.target_user_id = $OWNER`,
+  // #4744. The audit trail of admin SQL. Only the admin routes write it and the only admin is the
+  // owner, so today it holds the owner's own queries, but a pivoted query's text can name another
+  // user's id (`scoped_user_id`). Null is the owner scope (every row written before the column);
+  // a row scoped to anyone else is not the owner's to read through this view.
+  db_query_log:           t => `${t}.scoped_user_id IS NULL OR ${t}.scoped_user_id = $OWNER`,
+  trainer_relationships:  t => `${t}.trainer_id = $OWNER OR ${t}.trainee_id = $OWNER`,
+  trainer_program_assignments: t => `EXISTS (SELECT 1 FROM public.trainer_relationships tr WHERE tr.id = ${t}.relationship_id AND (tr.trainer_id = $OWNER OR tr.trainee_id = $OWNER))`,
   friendships:            t => `${t}.requester_id = $OWNER OR ${t}.addressee_id = $OWNER`,
+  // #4946. A declined request is seen by the two people it is between, like the friendship it was.
+  friend_request_declines: t => `${t}.requester_id = $OWNER OR ${t}.recipient_id = $OWNER`,
+  // #4680. A reaction is seen by the person who gave it and the owner of the event, nobody else.
+  friend_reactions:       t => `${t}.from_user_id = $OWNER OR ${t}.to_user_id = $OWNER`,
+  // #4694. A challenge is seen by whoever made it or is a member; a membership row only by its own person.
+  friend_challenges:      t => `${t}.creator_id = $OWNER OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = ${t}.id AND m.user_id = $OWNER)`,
+  friend_challenge_members: t => `${t}.user_id = $OWNER`,
 }
 
 /** Shared catalogue/operational tables that carry no personal health data — readable in full. */
 const GLOBAL = new Set([
   'activity_types', 'exercise_library', 'exercise_media', 'exercise_gif_cache',
-  'seasons', 'schema_migrations', 'db_query_log',
+  'seasons', 'schema_migrations',
   // Seeded catalogue of selectable dietary restrictions — labels and synonyms, no personal data.
   // The per-user selections live in `user_dietary_restrictions`, which is user_id-scoped normally.
   'dietary_restrictions',

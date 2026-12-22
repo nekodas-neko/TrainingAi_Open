@@ -1,5 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatKcal } from '@trainingai/shared/format/number';
 import {
   CARB_STAPLES,
   FAT_STAPLES,
@@ -35,6 +35,7 @@ import {
   SheetFooter,
 } from '../../../shared/ui';
 import { MacroComparison, MacroLine } from '../../nutrition/components/NutritionElements';
+import { joinParts, mealTimeText } from '../data/meal-line';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { scanIfOpen } from '../../nutrition/data/analysis-guards';
 import { confirmedCreate, UnconfirmedCreate } from '../../nutrition/data/confirmed-create';
@@ -673,7 +674,7 @@ export function MealPlansSheet({
                           <AppText variant="heading">{m.name}</AppText>
                           <Badge label={m.source ?? 'Generated'} />
                           <AppText variant="caption" tone="muted">
-                            {m.suggestedTime} · target {formatCount(m.targetCalories)} kcal
+                            {joinParts([mealTimeText(m.suggestedTime), `target ${formatKcal(m.targetCalories)}`])}
                           </AppText>
                           <MacroComparison
                             label={m.name + ' versus targets'}
@@ -827,7 +828,7 @@ export function MealPlansSheet({
                 <ListRow
                   divider={false}
                   title={m.name}
-                  subtitle={`${m.suggestedTime ?? ''} · ${formatCount(m.targetCalories)} kcal`}
+                  subtitle={joinParts([mealTimeText(m.suggestedTime), formatKcal(m.targetCalories)])}
                   onPress={() => {
                     setEdit({ plan: current, meal: m });
                     setInstruction('');
@@ -892,7 +893,7 @@ export function MealPlansSheet({
               <ListRow
                 key={plan.id}
                 title={plan.name}
-                subtitle={`${plan.isActive ? 'Active · ' : ''}${plural(plan.mealsPerDay, 'meal', 'meals')} · ${formatCount(plan.targetCalories)} kcal`}
+                subtitle={`${plan.isActive ? 'Active · ' : ''}${plural(plan.mealsPerDay, 'meal', 'meals')} · ${formatKcal(plan.targetCalories)}`}
                 onPress={() => {
                   setSelected(plan);
                   setDay(plan.variants[0]?.dayType ?? 'all');

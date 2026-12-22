@@ -273,7 +273,6 @@ export const threadRevision = (updatedAt: Date) => updatedAt.toISOString()
  * that is someone else's, gone, or never existed: the three read alike, so an id says nothing about
  * whose it is. The revision and the rows are read in one statement (#4450): a save lands its rows
  * and its new `updatedAt` together, so what one statement sees is one consistent copy.
- * `ThreadBusyError` is no longer thrown from here (the callers still handle it).
  */
 export async function loadThreadState(db: Db, userId: string, threadId: string): Promise<ThreadState | null> {
   // #4450: one statement. The thread's `updatedAt` and its messages come out of one snapshot, and a
@@ -291,13 +290,6 @@ export async function loadThreadState(db: Db, userId: string, threadId: string):
     // A thread with no messages comes back as one row with the message columns null.
     messages: rows.filter(r => r.role != null).map(r => ({ role: r.role!, parts: (r.parts as unknown[]) ?? [] })),
     revision: threadRevision(rows[0].updatedAt),
-  }
-}
-
-/** Saves landed back to back for every read: the thread exists, so this is "try again", not "not found". */
-export class ThreadBusyError extends Error {
-  constructor() {
-    super('coach thread is being saved')
   }
 }
 

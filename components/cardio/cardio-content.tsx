@@ -87,7 +87,7 @@ export function CardioContent({ userId }: { userId?: string }) {
     // Reuses the SAME 'running-plan' cache key the /running screen already reads — no new
     // cache entry, no new route. Failure here is non-fatal: the picker just falls back to
     // walk/activity recommendations (handled by the runningPlanForRecommend default below).
-    cachedFetchToday<RunningPlanPayload>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, (d) => setRunningPlan(d)).catch(() => {})
+    cachedFetchToday<RunningPlanPayload>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, (d) => setRunningPlan(d), { shouldCache: (d) => !(d as { degraded?: boolean }).degraded }).catch(() => {})
   }, [])
 
   useEffect(() => {

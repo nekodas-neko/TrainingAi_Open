@@ -2,7 +2,7 @@
 // the readiness composite never ran and every score surface rendered blank. These pin the three
 // boundaries: nothing at all → no score and no fabricated one; generic tables only → a real,
 // explicitly-limited score; the ring's own inputs → byte-for-byte what it produced before.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { computeObservedHr } from '@trainingai/shared/health/observed-hr'
 import { updateBaseline, type Baseline } from '@trainingai/shared/health/personal-baseline'
 
@@ -33,6 +33,12 @@ vi.mock('@/lib/data', () => ({
     getObservedHrProfile: async () => computeObservedHr([]),
     listFitnessTests:        async () => [],
     getOuraDailySummary:     async () => repo.dailySummaries,
+    // #4548: the payload now names a swallowed read, so a fake repository has to answer it.
+    getRecoveryContributors: vi.fn(async () => []),
+    getOvernightRecoveryHours: vi.fn(async () => []),
+    getOuraCloudSwitchDay: vi.fn(async () => null),
+    getOuraCloudMetChangedAt: vi.fn(async () => []),
+    listDoseEvents: vi.fn(async () => []),
     getOuraDailyDerived:     async () => repo.derived,
     getLatestOuraCloudVitals: async () => null,
     getMoodLog:              async () => null,
@@ -45,8 +51,13 @@ vi.mock('@/lib/data', () => ({
 
 import { GET } from '@/app/api/readiness-score/route'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(today, TZ)
+afterAll(() => { vi.useRealTimers() })
 const day = (back: number) => shiftDateStr(today, -back)
 
 /** N days of body metrics ending today, newest first (listBodyMetrics is date-descending). */

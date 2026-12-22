@@ -321,13 +321,15 @@ test('text sizes come only from the tokens, through the scaled primitives', asyn
     'shared/ui/TextField.tsx',
     'shared/ui/ChatComposer.tsx',
   ]);
+  // Reads TextInput.State only, to find the focused box; renders no text.
+  const focusLookups = new Set(['shared/ui/useRevealFocusedBox.ts']);
   const errors: string[] = [];
   for (const { file, text } of await sources()) {
     if (file !== 'shared/theme/tokens.ts' && /(?<![.\w])(fontSize|lineHeight)[ \t]*:/.test(text)) {
       errors.push(`${file}: sets fontSize/lineHeight outside the type tokens`);
     }
     const nativeText = /import\s*\{[^}]*\b(Text|TextInput)\b[^}]*\}\s*from\s*'react-native'/.test(text);
-    if (nativeText && !primitives.has(file)) {
+    if (nativeText && !primitives.has(file) && !focusLookups.has(file)) {
       errors.push(`${file}: renders react-native Text directly; use AppText or TextField`);
     }
     if (primitives.has(file)) {

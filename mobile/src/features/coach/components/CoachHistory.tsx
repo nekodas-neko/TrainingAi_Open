@@ -10,7 +10,7 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useCoach } from '../CoachProvider';
-import { coachError, historySpec, when, type LocalThread } from '../data/models';
+import { historySpec, undoError, when, type LocalThread } from '../data/models';
 import { hasUnsaved, listedLocalThreads, UNSAVED_LINE } from '../data/archive';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function CoachHistory({
@@ -52,7 +52,7 @@ export function CoachHistory({
         [id]:
           moved
             ? 'This change can no longer be undone because your training or settings have moved on.'
-            : coachError(error, 'undo this change'),
+            : undoError(error),
       }));
     } finally {
       guard.current = false;

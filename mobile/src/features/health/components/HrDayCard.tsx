@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { hrChartDomain } from '@trainingai/shared/health/hr-smoothing';
 import {
   clockSkipOnDay,
@@ -14,7 +15,7 @@ import { scaleAlpha } from '../../../shared/theme/alpha';
 import { hrDayChartColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { daySessionsSpec } from '../../workouts/data/models';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock, useHealthSleep } from '../data/HealthDataProvider';
 import {
   hrDayBuckets,
   hrEstimatedPoints,
@@ -26,7 +27,10 @@ import { hrSpec, stressSpec } from '../data/models';
 // hr-day-chart.tsx windowDefs: the sleep window is drawn at 14%, the workout window at 22%.
 const HR_SLEEP_BAND_OPACITY = 0.14;
 const HR_WORKOUT_BAND_OPACITY = 0.22;
-export function HrDayCard({
+// Module constants, so the memoised chart sees the same props every render.
+const DAY_X_DOMAIN = [0, 1440] as const;
+const DAY_AXIS_LABELS = ['12am', '6am', '12pm', '6pm', '12am'];
+function HrDayCardImpl({
   embedded = false,
   color,
   title = 'Heart Rate · Today',
@@ -38,54 +42,105 @@ export function HrDayCard({
   /** Bridge gaps of 20 to 120 minutes with a dashed "Estimated" line: Home's card only, as in the current app. */
   showEstimated?: boolean;
 } = {}) {
-  const { today, timezone, sleep } = useHealthData();
+  const { today, timezone } = useHealthClock();
+  const sleep = useHealthSleep();
   const { theme } = useTheme();
   const state = useWorkoutResource(hrSpec(today));
   const stress = useWorkoutResource(stressSpec(today));
   const workouts = useWorkoutResource(daySessionsSpec(today));
-  const midnight = dateStrMidnightInTz(today, timezone).getTime();
-  // Wall-clock minutes of the day, so the axis is the clock face on a 23- or 25-hour day too (#3445).
-  const wallMinute = wallClockMinuteReader(midnight, timezone);
-  const skip = clockSkipOnDay(midnight, timezone);
-  const minute = (at: string | number) => wallMinute(typeof at === 'string' ? Date.parse(at) : at);
-  const readings = state.data?.readings ?? [];
-  const buckets = hrDayBuckets(readings, midnight, timezone);
-  const points = hrTracePoints(buckets, skip);
+  // The day's geometry is rebuilt only when the day, the readings, the workouts or the stress series
+  // change, not on every render: 17,280 readings cost milliseconds each time on a phone (#4790).
+  const clock = useMemo(() => {
+    const midnight = dateStrMidnightInTz(today, timezone).getTime();
+    // Wall-clock minutes of the day, so the axis is the clock face on a 23- or 25-hour day too (#3445).
+    const wallMinute = wallClockMinuteReader(midnight, timezone);
+    return {
+      midnight,
+      wallMinute,
+      skip: clockSkipOnDay(midnight, timezone),
+      minute: (at: string | number) => wallMinute(typeof at === 'string' ? Date.parse(at) : at),
+    };
+  }, [today, timezone]);
+  const readings = useMemo(() => state.data?.readings ?? [], [state.data?.readings]);
+  const { buckets, points } = useMemo(() => {
+    const buckets = hrDayBuckets(readings, clock.midnight, timezone);
+    return { buckets, points: hrTracePoints(buckets, clock.skip) };
+  }, [readings, clock, timezone]);
   const night = sleep.find((n) => n.date === today);
-  const sleepWindow =
-    state.data?.sleep ??
-    (night?.sleepStart && night.sleepEnd
-      ? bedtimeToMinuteWindow(
-          new Date(night.sleepStart),
-          new Date(night.sleepEnd),
-          today,
-          timezone,
-        )
-      : null);
-  const bands = [
-    ...(sleepWindow
-      ? [
-          {
-            from: sleepWindow.startMin,
-            to: sleepWindow.endMin,
-            label: 'Sleep',
-            color: theme.tones.sleep.foreground,
-            opacity: HR_SLEEP_BAND_OPACITY,
-          },
-        ]
-      : []),
-    ...hrWorkoutWindows(workouts.data?.sessions ?? [], wallMinute).map((window) => ({
-      ...window,
-      label: hrWorkoutLabel(window.name),
-      color: hrDayChartColors.workoutBand,
-      opacity: HR_WORKOUT_BAND_OPACITY,
-    })),
-  ];
+  const sleepStart = night?.sleepStart;
+  const sleepEnd = night?.sleepEnd;
+  const storedWindow = state.data?.sleep;
+  const sleepWindow = useMemo(
+    () =>
+      storedWindow ??
+      (sleepStart && sleepEnd
+        ? bedtimeToMinuteWindow(new Date(sleepStart), new Date(sleepEnd), today, timezone)
+        : null),
+    [storedWindow, sleepStart, sleepEnd, today, timezone],
+  );
+  const sleepColor = theme.tones.sleep.foreground;
+  const sessions = workouts.data?.sessions;
+  const bands = useMemo(
+    () => [
+      ...(sleepWindow
+        ? [
+            {
+              from: sleepWindow.startMin,
+              to: sleepWindow.endMin,
+              label: 'Sleep',
+              color: sleepColor,
+              opacity: HR_SLEEP_BAND_OPACITY,
+            },
+          ]
+        : []),
+      ...hrWorkoutWindows(sessions ?? [], clock.wallMinute).map((window) => ({
+        ...window,
+        label: hrWorkoutLabel(window.name),
+        color: hrDayChartColors.workoutBand,
+        opacity: HR_WORKOUT_BAND_OPACITY,
+      })),
+    ],
+    [sleepWindow, sleepColor, sessions, clock],
+  );
   // Negated, so stress points up as on "When the day ran stressed" (#3935).
-  const stressPoints = stressRuns(stress.data?.series ?? []).flatMap((run, i) => [
-    ...(i ? [{ x: minute(run[0].t) - 1, value: null }] : []),
-    ...run.map((p) => ({ x: minute(p.t), value: 0 - p.level })),
-  ]);
+  const stressSeries = stress.data?.series;
+  const stressPoints = useMemo(
+    () =>
+      stressRuns(stressSeries ?? []).flatMap((run, i) => [
+        ...(i ? [{ x: clock.minute(run[0].t) - 1, value: null }] : []),
+        ...run.map((p) => ({ x: clock.minute(p.t), value: 0 - p.level })),
+      ]),
+    [stressSeries, clock],
+  );
+  const estimated = useMemo(
+    () => (showEstimated ? hrEstimatedPoints(buckets, clock.skip) : []),
+    [showEstimated, buckets, clock],
+  );
+  const estimatedColor = scaleAlpha(
+    theme.mode === 'dark' ? hrDayChartColors.estimated.dark : hrDayChartColors.estimated.light,
+    0.6,
+  );
+  const recoveryColor = theme.tones.recovery.foreground;
+  const series = useMemo(
+    () => [
+      ...(estimated.length
+        ? [{ label: 'Estimated', color: estimatedColor, dashed: true, points: estimated }]
+        : []),
+      ...(stressPoints.length
+        ? [
+            {
+              label: 'Estimated stress',
+              color: recoveryColor,
+              domain: [-1, 1] as const,
+              points: stressPoints,
+            },
+          ]
+        : []),
+    ],
+    [estimated, estimatedColor, stressPoints, recoveryColor],
+  );
+  // Fitted to the day with 10 bpm of headroom either side, as the current app's chart is.
+  const domain = useMemo(() => hrChartDomain(buckets.map((p) => p.y)), [buckets]);
   // With nothing to draw the card is a heading and one line, as the current app's is: no plot box,
   // legend or footnote. The tall plot returns once readings arrive (Home needs two for a line).
   const waiting = state.loading && !state.data;
@@ -116,11 +171,6 @@ export function HrDayCard({
   const hrColor =
     lineColor ?? scaleAlpha(theme.colors.text, theme.mode === 'dark' ? 0.75 : 0.7);
   const workoutBands = bands.filter((b) => b.label !== 'Sleep');
-  const estimated = showEstimated ? hrEstimatedPoints(buckets, skip) : [];
-  const estimatedColor = scaleAlpha(
-    theme.mode === 'dark' ? hrDayChartColors.estimated.dark : hrDayChartColors.estimated.light,
-    0.6,
-  );
   // The legend names what the chart draws, as the current app's does; it carries no source chips.
   const legend = [
     ...(sleepWindow ? [{ label: 'Sleep', color: theme.tones.sleep.foreground }] : []),
@@ -134,8 +184,6 @@ export function HrDayCard({
       : []),
     ...(estimated.length ? [{ label: 'Estimated', color: estimatedColor }] : []),
   ];
-  // Fitted to the day with 10 bpm of headroom either side, as the current app's chart is.
-  const domain = hrChartDomain(buckets.map((p) => p.y));
   return (
     <Card
       padded={!embedded}
@@ -151,9 +199,9 @@ export function HrDayCard({
       <LineChart
         color={hrColor}
         points={points}
-        xDomain={[0, 1440]}
+        xDomain={DAY_X_DOMAIN}
         domain={domain}
-        axisLabels={['12am', '6am', '12pm', '6pm', '12am']}
+        axisLabels={DAY_AXIS_LABELS}
         readable
         gridlines
         yAxis
@@ -165,21 +213,7 @@ export function HrDayCard({
         tone="heart"
         bands={bands}
         interactive={!embedded}
-        series={[
-          ...(estimated.length
-            ? [{ label: 'Estimated', color: estimatedColor, dashed: true, points: estimated }]
-            : []),
-          ...(stressPoints.length
-            ? [
-                {
-                  label: 'Estimated stress',
-                  color: theme.tones.recovery.foreground,
-                  domain: [-1, 1] as const,
-                  points: stressPoints,
-                },
-              ]
-            : []),
-        ]}
+        series={series}
       />
       <Legend items={legend} />
       {!embedded && (
@@ -190,3 +224,4 @@ export function HrDayCard({
     </Card>
   );
 }
+export const HrDayCard = memo(HrDayCardImpl);

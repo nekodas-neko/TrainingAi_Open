@@ -202,12 +202,27 @@ export async function seedEveryUserTable(
   const later: { table: string; column: string; parent: string; parentColumn: string }[] = []
   for (const table of order) {
     const values: Row = { ...(opts.overrides?.[table] ?? {}) }
+    // friend_challenges is exactly seven days (CHECK ends_on = starts_on + 6), and a date column's generic value is one day.
+    if (table === 'friend_challenges') {
+      if (!('starts_on' in values)) values.starts_on = '2026-09-15'
+      if (!('ends_on' in values)) values.ends_on = '2026-09-21'
+    }
     if (table === 'health_connect_records') {
       if (!('record_payload' in values)) values.record_payload = '{}'
       if (!('modified_at' in values)) values.modified_at = opts.at ?? new Date()
     }
     for (const fk of g.fks.filter(f => f.table === table && !(f.column in values))) {
-      if (fk.parent === 'users') { values[fk.column] = userId; continue }
+      if (fk.parent === 'users') {
+        // trainer_relationships refuses a user training themself (CHECK trainer_id <> trainee_id), so
+        // its trainee side is a second, made-up account. The caller removes it with the catalogue.
+        // friend_reactions refuses a reaction to your own event the same way (from_user_id <> to_user_id),
+        // and friend_request_declines a decline of yourself (requester_id <> recipient_id).
+        if ((table === 'trainer_relationships' && fk.column === 'trainee_id') || (table === 'friend_reactions' && fk.column === 'to_user_id')
+          || (table === 'friend_request_declines' && fk.column === 'recipient_id')) {
+          values[fk.column] = (await catalogueRow(pool, g, 'users', createdCatalogue)).id
+        } else values[fk.column] = userId
+        continue
+      }
       if (fk.parent === table) continue
       const parentRow = opts.parentOverride?.[fk.parent]
         ?? rows.get(fk.parent)

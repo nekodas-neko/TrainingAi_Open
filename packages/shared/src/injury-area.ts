@@ -28,3 +28,31 @@ export function normalizeInjuryArea(area: string): string {
 export function injuryAreaKey(area: string): string {
   return normalizeInjuryArea(area).toLowerCase()
 }
+
+/**
+ * Characters that draw nothing: zero-width and joiner marks, the soft hyphen, direction marks, variation
+ * selectors and control characters. (The zero-width no-break space is already in `INJURY_AREA_WHITESPACE`.)
+ * An area made only of these and spaces is blank, like an empty one (#4453, left over from #4433).
+ */
+const INVISIBLE = /[\u0000-\u0008\u000e-\u001f\u007f-\u009f­͏؜ᅟᅠ឴឵᠋-᠏​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]/g
+
+/** True when the area has nothing a person can see: empty, spaces, zero-width or other invisible characters. */
+export function isBlankInjuryArea(area: string): boolean {
+  return normalizeInjuryArea(area.replace(INVISIBLE, '')) === ''
+}
+
+/** What a person is told when a write would give them a second active injury for one area (#4453). Said once, for the server and the phone. */
+export function injuryAreaTakenMessage(area?: string): string {
+  const named = area && !isBlankInjuryArea(area) ? ` for ${normalizeInjuryArea(area)}` : ' for this area'
+  return `You already have an active injury${named}. Edit that one, or mark it recovered first.`
+}
+
+/** The active injury (not recovered, not deleted) of this area other than `selfId`, by the one area key. */
+export function conflictingActiveInjury<T extends { id: string; muscleName: string; resolvedDate?: string | null; deletedAt?: string | null }>(
+  injuries: readonly T[],
+  area: string,
+  selfId?: string,
+): T | undefined {
+  const key = injuryAreaKey(area)
+  return injuries.find(i => i.id !== selfId && !i.resolvedDate && !i.deletedAt && injuryAreaKey(i.muscleName) === key)
+}

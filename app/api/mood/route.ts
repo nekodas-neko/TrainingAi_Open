@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { formatInTimeZone } from 'date-fns-tz'
 import { DEFAULT_TZ, normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { withNoStore } from '@/lib/api/no-store'
 
 // One mood check-in.
 const MAX_BODY_BYTES = 8 * 1024
@@ -14,7 +15,7 @@ const MAX_BODY_BYTES = 8 * 1024
 // through with no validation at all (Q-131).
 const MoodSchema = MoodFieldsSchema
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -67,3 +68,5 @@ export async function POST(req: NextRequest) {
   }, tz)
   return NextResponse.json(log)
 }
+
+export const GET = withNoStore(getHandler)

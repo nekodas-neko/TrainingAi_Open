@@ -62,8 +62,13 @@ export function WorkoutResourcesProvider({
         void resources?.retryFailed();
       }
     }, 60_000);
+    // A saved view waits up to a short window to be written; the app going to the background sends it.
+    const backgrounded = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') resources?.flushWrites();
+    });
     return () => {
       pace.remove();
+      backgrounded.remove();
       listener.remove();
       clearInterval(retry);
       resources?.cancel();
@@ -78,7 +83,7 @@ const emptyTraining = { ready: false, syncing: false, error: null, operations: [
 export function useTrainingSync() {
   const resources = useWorkoutResources();
   const state = useSyncExternalStore<
-    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations'>
+    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations' | 'setAside'>
   >(
     resources?.changes.subscribe ?? noSubscribe,
     resources?.changes.getSnapshot ?? (() => emptyTraining),

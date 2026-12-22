@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
+import { FriendMealLibraries, friendMealLibraries } from '../src/features/social/data/FriendMealLibraries.ts';
 import { SocialActions } from '../src/features/social/data/SocialActions.ts';
+import { reactionsSpec, unseenSpec } from '../src/features/trials/data/friend-reactions.ts';
+import { challengesSpec, scoreboardSpec } from '../src/features/trials/data/friend-challenges.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -52,6 +55,7 @@ function fixture() {
     remove: async (k: string) => {
       values.delete(k);
     },
+    keys: async (prefix: string) => [...values.keys()].filter((k) => k.startsWith(prefix)),
   };
   const connection: AccountConnection = {
     origin: 'https://example.com',
@@ -72,10 +76,13 @@ function fixture() {
       }
       return {};
     },
+    // #4756: the same answer for a real and a made-up address; only a real one adds a row.
     post: async (_, body) => {
       calls.push(body);
-      rows = [outgoing];
-      return { friendship: outgoing };
+      if ((body as { emailOrCode: string }).emailOrCode !== 'NOBODY1') {
+        rows = [outgoing];
+      }
+      return { message: 'If that account exists, the request was sent or is already there' };
     },
     patch: async (_, body) => {
       calls.push(body);
@@ -104,6 +111,21 @@ test('incoming requests and sent requests have distinct available actions', () =
     [outgoing.id],
   );
 });
+test('a sent request that names no other account is still sent, and cancels by its own id', async () => {
+  // #4803: the server puts the friendship's own id where the other account's id used to be.
+  const masked = {
+    ...outgoing,
+    addresseeId: outgoing.id,
+    otherUser: { ...outgoing.otherUser, id: outgoing.id },
+  };
+  const grouped = pendingRequests([incoming, masked]);
+  assert.deepEqual(grouped.outgoing.map((row) => row.id), [masked.id]);
+  assert.deepEqual(grouped.incoming.map((row) => row.id), [incoming.id]);
+  const f = fixture();
+  await f.resources.replace(friendsSpec, { friendships: [masked] });
+  await f.service.change('remove', masked.id, masked);
+  assert.equal(f.calls.length, 1);
+});
 test('cannot accept a sent request as the requester', async () => {
   const f = fixture();
   await f.resources.replace(friendsSpec, { friendships: [outgoing] });
@@ -121,6 +143,24 @@ test('friend request preserves the server masked target', async () => {
   const row = f.resources.state(friendsSpec).data!.friendships[0];
   assert.equal(row.otherUser.displayName, null);
   assert.equal(row.otherUser.friendCode, null);
+});
+test('a send shows the sent request by re-reading the list, and a made-up address adds none (#4756)', async () => {
+  const real = fixture();
+  await real.resources.load(friendsSpec);
+  const realAnswer = await real.service.change('add', 'ALEX12');
+  assert.deepEqual(
+    real.resources.state(friendsSpec).data!.friendships.map((row) => row.id),
+    [outgoing.id],
+  );
+  const made = fixture();
+  await made.resources.load(friendsSpec);
+  const madeAnswer = await made.service.change('add', 'NOBODY1');
+  assert.deepEqual(
+    made.resources.state(friendsSpec).data!.friendships.map((row) => row.id),
+    [incoming.id],
+  );
+  assert.equal(realAnswer, madeAnswer);
+  assert.match(realAnswer ?? '', /If that account exists/);
 });
 test('successful removal clears profile and foreign feed even when refresh fails', async () => {
   const f = fixture(),
@@ -213,4 +253,99 @@ test('weekly streak ranks use weeks and all-time streaks use days', () => {
   assert.equal(rankValue(row, 'weekly', 'streak'), 3);
   assert.equal(rankLabel(3, 'weekly', 'streak'), '3 weeks');
   assert.equal(rankLabel(9, 'alltime', 'streak'), '9 days');
+});
+
+test('removing or declining a friend forgets their meal library (#2218)', async () => {
+  for (const kind of ['remove', 'decline'] as const) {
+    const f = fixture();
+    const row = { ...incoming, status: kind === 'remove' ? ('accepted' as const) : incoming.status };
+    await f.resources.replace(friendsSpec, { friendships: [row] });
+    const forgotten: string[] = [];
+    const real = FriendMealLibraries.prototype.forget;
+    FriendMealLibraries.prototype.forget = function (id: string) {
+      forgotten.push(id);
+      return real.call(this, id);
+    };
+    try {
+      await f.service.change(kind, row.id, row);
+    } finally {
+      FriendMealLibraries.prototype.forget = real;
+    }
+    assert.deepEqual(forgotten, [row.id], kind);
+    assert.ok(friendMealLibraries(f.resources));
+  }
+});
+
+test('removing a friend clears their saved reactions and the unseen count (#4680)', async () => {
+  const f = fixture(),
+    accepted = { ...incoming, status: 'accepted' as const };
+  await f.resources.replace(friendsSpec, { friendships: [accepted] });
+  const reaction = (n: number, otherUserId: string) => ({
+    id: id(n), kind: 'cheer', direction: 'received' as const, eventKind: 'pr' as const, eventId: id(n + 50),
+    createdAt: '2026-10-12T00:00:00Z', otherUserId, otherName: 'Someone',
+    event: { exerciseName: 'Squat', occurredAt: '2026-10-11T00:00:00Z' },
+  });
+  const someoneElse = id(3);
+  await f.resources.replace(reactionsSpec, { reactions: [reaction(20, friend), reaction(21, someoneElse)], asOf: '2026-10-12T00:00:00Z' } as never);
+  await f.resources.replace(unseenSpec('2026-10-01T00:00:00Z'), { count: 2 });
+  await f.service.change('remove', accepted.id, accepted).catch(() => undefined);
+  assert.equal(f.resources.state(reactionsSpec).data, null);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
+  assert.equal(f.resources.state(unseenSpec('2026-10-01T00:00:00Z')).data, null);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions/unseen')));
+});
+
+test('removing a friend drops the saved reactions list even when nothing is loaded in memory (#4687)', async () => {
+  const f = fixture(),
+    accepted = { ...incoming, status: 'accepted' as const };
+  await f.resources.replace(friendsSpec, { friendships: [accepted] });
+  await f.resources.replace(reactionsSpec, {
+    reactions: [
+      {
+        id: id(20), kind: 'cheer', direction: 'received', eventKind: 'pr', eventId: id(70),
+        createdAt: '2026-10-12T00:00:00Z', otherUserId: friend, otherName: 'Alex',
+        event: { exerciseName: 'Squat', occurredAt: '2026-10-11T00:00:00Z' },
+      },
+    ],
+    asOf: '2026-10-12T00:00:00Z',
+  } as never);
+  assert.ok([...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
+  // A new run: same disk, empty memory. Only the friends list is loaded.
+  const storage = {
+    get: async (k: string) => f.values.get(k) ?? null,
+    set: async (k: string, v: string) => void f.values.set(k, v),
+    remove: async (k: string) => void f.values.delete(k),
+    keys: async (prefix: string) => [...f.values.keys()].filter((k) => k.startsWith(prefix)),
+  };
+  const fresh = new WorkoutResources(storage, f.connection);
+  assert.equal(fresh.state(reactionsSpec).data, null);
+  await new SocialActions(fresh).change('remove', accepted.id, accepted).catch(() => undefined);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
+});
+
+test('removing a friend drops the saved challenge list and every saved scoreboard from the disk copy (#4694)', async () => {
+  const f = fixture(),
+    accepted = { ...incoming, status: 'accepted' as const };
+  await f.resources.replace(friendsSpec, { friendships: [accepted] });
+  const challenge = {
+    id: id(60), metric: 'sessions' as const, mode: 'compete' as const, target: null, startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted' as const,
+    finished: false, creatorId: own, creatorName: 'Me', isCreator: true, memberCount: 2,
+  };
+  await f.resources.replace(challengesSpec, { challenges: [challenge], asOf: '2026-12-12T00:00:00Z' });
+  await f.resources.replace(scoreboardSpec(id(60)), {
+    challenge, asOf: '2026-12-12T00:00:00Z',
+    rows: [{ userId: friend, name: 'Alex', isMe: false, state: 'accepted', score: 2, rank: 1 }],
+  });
+  assert.ok([...f.values.keys()].some((k) => k.includes('/api/friends/challenges')), 'saved before');
+  // A new run: same disk, empty memory. Only the friends list is loaded.
+  const storage = {
+    get: async (k: string) => f.values.get(k) ?? null,
+    set: async (k: string, v: string) => void f.values.set(k, v),
+    remove: async (k: string) => void f.values.delete(k),
+    keys: async (prefix: string) => [...f.values.keys()].filter((k) => k.startsWith(prefix)),
+  };
+  const fresh = new WorkoutResources(storage, f.connection);
+  assert.equal(fresh.state(challengesSpec).data, null);
+  await new SocialActions(fresh).change('remove', accepted.id, accepted).catch(() => undefined);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/challenges')), 'the saved copies are gone');
 });

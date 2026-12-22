@@ -1,4 +1,5 @@
 import { formatCount } from '@trainingai/shared/format/number';
+import { formatMs } from '@trainingai/shared/format/units';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { AppText, Card, LoadingIndicator, SegmentedControl, Stack, StateCard } from '../../../shared/ui';
@@ -107,7 +108,7 @@ export function AdminAiUsagePanel() {
                   </AppText>
                   <AppText variant="caption" tone="muted">
                     {formatCount(x.calls)} calls · {formatCount(x.totalTokens)} tokens ·{' '}
-                    {fmtUsd(estCostUsd(x.inputTokens, x.outputTokens))} · {formatCount(x.avgLatencyMs)} ms avg
+                    {fmtUsd(estCostUsd(x.inputTokens, x.outputTokens))} · {formatMs(x.avgLatencyMs)} avg
                   </AppText>
                 </View>
               ))}

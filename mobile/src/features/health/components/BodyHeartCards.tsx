@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatRatio } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
 import { formatDayShort } from '@trainingai/shared/date-utils';
@@ -37,7 +37,7 @@ type Field = 'restingHeartRate' | 'hrvMs' | 'spo2Pct';
  * Resting HR, HRV and SpO2 tiles, the "Vs your recent days" range bars under them and the link to
  * the heart-rate details, as the current app's card.
  */
-export function HeartTiles({
+function HeartTilesImpl({
   rows,
   onOpen,
   onDetails,
@@ -338,7 +338,7 @@ function TrainingLoadCardImpl() {
               color: bandKey ? bandColor(acwrBandByKey(bandKey).color, theme.status) : undefined,
             }}
           >
-            {load.data!.acwr!.toFixed(2)}
+            {formatRatio(load.data!.acwr!)}
           </AppText>
           {zone && (
             <AppText variant="body" tone="muted">
@@ -380,3 +380,4 @@ function TrainingLoadCardImpl() {
 }
 export const HrvBaselineCard = memo(HrvBaselineCardImpl);
 export const TrainingLoadCard = memo(TrainingLoadCardImpl);
+export const HeartTiles = memo(HeartTilesImpl);

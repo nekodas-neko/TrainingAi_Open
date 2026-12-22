@@ -1,6 +1,6 @@
 // Checks a built release APK before native-release.yml uploads it (#2840, docs/native-testing.md).
 // Every check fails the job: a wrong package, certificate or version code would give the owner an
-// APK that cannot install over the app on the phone, and missing backup rules would send the
+// APK that cannot install over the app on the phone, and backup left on would send the
 // session token and the health database to Google.
 //
 //   node scripts/verify-release-apk.mjs --apk app.apk --package com.trainingai.app \
@@ -136,6 +136,7 @@ export function backupProblems({ manifest, fullBackupXml, extractionXml, exclusi
     ['data-extraction-rules cloud-backup', excludedPaths(section(extractionXml ?? '', 'cloud-backup'))],
     ['data-extraction-rules device-transfer', excludedPaths(section(extractionXml ?? '', 'device-transfer'))],
   ];
+  if (!/android:allowBackup="(false|0x0)"/.test(manifest)) problems.push('The manifest does not set android:allowBackup="false".');
   if (!manifestReference(manifest, 'fullBackupContent')) problems.push('The manifest has no android:fullBackupContent.');
   if (!manifestReference(manifest, 'dataExtractionRules')) problems.push('The manifest has no android:dataExtractionRules.');
   for (const [domain, path] of exclusions) {

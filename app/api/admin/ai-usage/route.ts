@@ -4,6 +4,7 @@ import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { z } from 'zod'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Admin AI-usage observability readout — aggregates ai_call_log (calls by section,
 // tokens, latency, and double-trip detection). Read-only; mirrors the admin
@@ -14,7 +15,7 @@ const QuerySchema = z.object({
   bucketHours: z.coerce.number().int().min(1).max(24).default(6),
 }).strict()
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -43,3 +44,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

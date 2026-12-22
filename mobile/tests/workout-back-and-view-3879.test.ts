@@ -228,6 +228,7 @@ test('#3880: Retry upload re-sends a workout whose writes were set aside', async
   const id = await f.toSummary();
   await f.controller.finish(id);
   for (let i = 0; i < 20 && !f.workout().pending.every(deadLettered); i++) {
+    f.clock(2 * 3_600_000); // past each back-off
     await f.controller.sync();
   }
   assert.ok(f.workout().pending.every(deadLettered), 'every write set aside');

@@ -162,12 +162,12 @@ test('3: A\'s leftover text is not shown to B, and A\'s late emit changes nothin
   });
   assert.equal(shared.getSnapshot().busy, true);
   shared.setAccount('https://x|B');
-  assert.deepEqual(shared.getSnapshot(), { busy: false, error: null, message: null }, 'B sees nothing of A');
+  assert.deepEqual(shared.getSnapshot(), { busy: false, error: null, message: null, finishedAt: null }, 'B sees nothing of A');
   release('Sync finished.');
   aLeft = false;
   listeners.forEach((fn) => fn());
   await flush();
-  assert.deepEqual(shared.getSnapshot(), { busy: false, error: null, message: null }, 'A\'s run changes nothing under B');
+  assert.deepEqual(shared.getSnapshot(), { busy: false, error: null, message: null, finishedAt: null }, 'A\'s run changes nothing under B');
 });
 
 test('3: after A\'s run ended with an error, a new session starts clean; the same account keeps it', async () => {

@@ -6,6 +6,7 @@ import { reportServerError } from '@/lib/observability'
 import { offProductToNutrition, offFetchJson, fetchOffThumbDataUri, offThumbUrl, OFF_FIELDS, OFF_TIMEOUT_MS, type OffProduct } from '@trainingai/shared/nutrition/open-food-facts'
 import { FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Built from `searchParams` below, not a raw client body — `.strict()` guards nothing today but
 // costs nothing and catches the day this route reads a spread of the query instead (Q-464).
@@ -16,7 +17,7 @@ const BarcodeSchema = z.object({
     .regex(/^\d+$/, 'Barcode must contain only digits'),
 }).strict()
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -91,3 +92,5 @@ export async function GET(req: Request) {
 
   return NextResponse.json(result)
 }
+
+export const GET = withNoStore(getHandler)

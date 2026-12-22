@@ -18,7 +18,8 @@ export function SegmentedControl<T extends string>({
   scrollGutter,
 }: {
   label: string;
-  options: readonly { label: string; value: T }[];
+  /** `accessibilityLabel` is the spoken name when the visible text (a count in brackets) says little aloud. */
+  options: readonly { label: string; value: T; accessibilityLabel?: string }[];
   value: T;
   onChange: (value: T) => void;
   animated?: boolean;
@@ -71,7 +72,7 @@ export function SegmentedControl<T extends string>({
             <Pressable
               key={option.value}
               accessibilityRole="radio"
-              accessibilityLabel={option.label}
+              accessibilityLabel={option.accessibilityLabel ?? option.label}
               accessibilityState={{ checked: active }}
               aria-checked={active}
               onPress={() => {
@@ -163,7 +164,7 @@ export function SegmentedControl<T extends string>({
             top: (theme.sizes.touchTarget - theme.sizes.control) / 2,
             bottom: (theme.sizes.touchTarget - theme.sizes.control) / 2,
           }}
-          accessibilityLabel={option.label}
+          accessibilityLabel={option.accessibilityLabel ?? option.label}
           accessibilityState={{ checked: value === option.value }}
           aria-checked={value === option.value}
           onPress={() => {

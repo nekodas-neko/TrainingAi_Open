@@ -1,0 +1,258 @@
+{
+  "healthy": {
+    "week": {
+      "from": "2026-12-07",
+      "to": "2026-12-10"
+    },
+    "heart": {
+      "restingHr": 55,
+      "restingHrDeltaBpm": null,
+      "avgHr": null,
+      "avgHrDeltaBpm": null,
+      "maxHr": 190,
+      "maxHrDeltaBpm": null,
+      "isReliable": false,
+      "maxHrSource": "estimated",
+      "restingHrSource": "measured"
+    },
+    "quota": {
+      "zones": [
+        {
+          "zoneId": 1,
+          "targetMin": 30,
+          "doneMin": 0,
+          "remainingMin": 30,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 2,
+          "targetMin": 108,
+          "doneMin": 0,
+          "remainingMin": 108,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 3,
+          "targetMin": 8,
+          "doneMin": 0,
+          "remainingMin": 8,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 4,
+          "targetMin": 5,
+          "doneMin": 0,
+          "remainingMin": 5,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 5,
+          "targetMin": 0,
+          "doneMin": 0,
+          "remainingMin": 0,
+          "pctComplete": 0,
+          "status": "not-required"
+        }
+      ],
+      "trainingTargetMin": 121,
+      "trainingDoneMin": 0,
+      "trainingRemainingMin": 121,
+      "hasHrSource": false
+    },
+    "dayQuota": {
+      "zones": [
+        {
+          "zoneId": 1,
+          "targetMin": 4,
+          "doneMin": 0,
+          "remainingMin": 4,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 2,
+          "targetMin": 15,
+          "doneMin": 0,
+          "remainingMin": 15,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 3,
+          "targetMin": 1,
+          "doneMin": 0,
+          "remainingMin": 1,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 4,
+          "targetMin": 1,
+          "doneMin": 0,
+          "remainingMin": 1,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 5,
+          "targetMin": 0,
+          "doneMin": 0,
+          "remainingMin": 0,
+          "pctComplete": 0,
+          "status": "not-required"
+        }
+      ],
+      "trainingTargetMin": 17,
+      "trainingDoneMin": 0,
+      "trainingRemainingMin": 17,
+      "hasHrSource": false
+    },
+    "guideline": {
+      "frameworkKey": "zone2-base",
+      "totalMinutes": 150,
+      "note": "Meets the 150 min/week moderate-activity guideline (242 moderate-equivalent min).",
+      "meets": true
+    },
+    "steps": {
+      "today": 10000,
+      "todayGoal": 12000,
+      "week": 10000,
+      "weekGoal": 84000,
+      "weekGoalSoFar": 12000
+    },
+    "hasRunningPlan": false,
+    "trainedToday": true
+  },
+  "lost": {
+    "week": {
+      "from": "2026-12-07",
+      "to": "2026-12-10"
+    },
+    "heart": {
+      "restingHr": 55,
+      "restingHrDeltaBpm": null,
+      "avgHr": null,
+      "avgHrDeltaBpm": null,
+      "maxHr": 190,
+      "maxHrDeltaBpm": null,
+      "isReliable": false,
+      "maxHrSource": "estimated",
+      "restingHrSource": "measured"
+    },
+    "quota": {
+      "zones": [
+        {
+          "zoneId": 1,
+          "targetMin": 30,
+          "doneMin": 0,
+          "remainingMin": 30,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 2,
+          "targetMin": 108,
+          "doneMin": 0,
+          "remainingMin": 108,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 3,
+          "targetMin": 8,
+          "doneMin": 0,
+          "remainingMin": 8,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 4,
+          "targetMin": 5,
+          "doneMin": 0,
+          "remainingMin": 5,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 5,
+          "targetMin": 0,
+          "doneMin": 0,
+          "remainingMin": 0,
+          "pctComplete": 0,
+          "status": "not-required"
+        }
+      ],
+      "trainingTargetMin": 121,
+      "trainingDoneMin": 0,
+      "trainingRemainingMin": 121,
+      "hasHrSource": false
+    },
+    "dayQuota": {
+      "zones": [
+        {
+          "zoneId": 1,
+          "targetMin": 4,
+          "doneMin": 0,
+          "remainingMin": 4,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 2,
+          "targetMin": 15,
+          "doneMin": 0,
+          "remainingMin": 15,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 3,
+          "targetMin": 1,
+          "doneMin": 0,
+          "remainingMin": 1,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 4,
+          "targetMin": 1,
+          "doneMin": 0,
+          "remainingMin": 1,
+          "pctComplete": 0,
+          "status": "open"
+        },
+        {
+          "zoneId": 5,
+          "targetMin": 0,
+          "doneMin": 0,
+          "remainingMin": 0,
+          "pctComplete": 0,
+          "status": "not-required"
+        }
+      ],
+      "trainingTargetMin": 17,
+      "trainingDoneMin": 0,
+      "trainingRemainingMin": 17,
+      "hasHrSource": false
+    },
+    "guideline": {
+      "frameworkKey": "zone2-base",
+      "totalMinutes": 150,
+      "note": "Meets the 150 min/week moderate-activity guideline (242 moderate-equivalent min).",
+      "meets": true
+    },
+    "steps": {
+      "today": 10000,
+      "todayGoal": 12000,
+      "week": 10000,
+      "weekGoal": 84000,
+      "weekGoalSoFar": 12000
+    },
+    "hasRunningPlan": false,
+    "trainedToday": true
+  }
+}

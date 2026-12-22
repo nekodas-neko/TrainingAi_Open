@@ -5,6 +5,7 @@ import { DEFAULT_TZ, todayInTz, normalizeDateParam } from '@trainingai/shared/da
 import { readStressDay, type StressDayMethod, type StressDaySpan } from '@/lib/health/stress-day'
 import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * The day's stress series, read back from storage (LB-102).
@@ -48,7 +49,7 @@ export interface StressDayResponse {
   asleep: StressDaySpan[]
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -81,3 +82,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Stress day unavailable' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

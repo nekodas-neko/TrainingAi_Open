@@ -6,8 +6,17 @@ const FINISHED = /^-?(\d+|\d*[.,]\d+)$/;
 // separator as much as a decimal comma. Guessing would store 1.5 for 1,500, so it is refused.
 const AMBIGUOUS_COMMA = /,\d{3}$/;
 
+// A Unicode minus (U+2212) or a dash a keyboard or paste can bring in reads as a plain "-".
+const MINUS_LOOKALIKES = /^[\u2212\u2013\u2012]/;
+
+/** The ± key on a signed box: "1.5" becomes "-1.5", "-1.5" becomes "1.5", "" becomes "-". */
+export function flipSign(raw: string): string {
+  const text = raw.replace(MINUS_LOOKALIKES, '-');
+  return text.startsWith('-') ? text.slice(1) : `-${text}`;
+}
+
 export function parseDecimalInput(raw: string): number | null {
-  const text = raw.trim();
+  const text = raw.trim().replace(MINUS_LOOKALIKES, '-');
   if (!FINISHED.test(text) || AMBIGUOUS_COMMA.test(text)) return null;
   const n = Number(text.replace(',', '.'));
   return Number.isFinite(n) ? n : null;

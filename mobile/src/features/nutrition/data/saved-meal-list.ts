@@ -30,3 +30,15 @@ export function mealTags<T extends { id: string }>(
   const tagged = mealTypes.filter((mt) => mealTypeIds.includes(mt.id));
   return { shown: tagged.slice(0, MEAL_TAG_CAP), extra: Math.max(0, tagged.length - MEAL_TAG_CAP) };
 }
+
+/**
+ * How many saved meals the list draws at first, and each time "Show more" is pressed (#4791). The
+ * list sits inside the sheet's own scroll view, so it cannot be virtualised; a long library draws
+ * a page of rows at a time instead of every row when the tab opens.
+ */
+export const MEAL_LIST_PAGE = 30;
+
+/** The meals to draw for `shown` pages, and how many are left behind the "Show more" row. */
+export function visibleMeals<M>(meals: readonly M[], shownCount: number) {
+  return { rows: meals.slice(0, shownCount), left: Math.max(0, meals.length - shownCount) };
+}

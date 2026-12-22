@@ -13,7 +13,7 @@ import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-com
 import { goalRange } from './goal-ranges'
 import { EFFORT_VS_PLAN_LABELS } from '@trainingai/shared/workout/effort-vs-plan'
 import { hasVisibleCharacter } from '@trainingai/shared/validation/visible-name'
-import { userTextBlock, USER_TEXT_NOTE } from '../ai/untrusted-text'
+import { userTextBlock, USER_TEXT_NOTE, promptSafeLine } from '../ai/untrusted-text'
 // The units, superlative and no-diagnosis rules: `reasoning` is shown to the lifter (#3803).
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 
@@ -312,8 +312,8 @@ export function buildUserPrompt(
   const preferencesApply = state.phase !== 'deload' && state.phase !== 'baseline'
   const exerciseLines = signals.exercises.map(ex => {
     const musclesStr = ex.muscleAssignments.length > 0
-      ? ex.muscleAssignments.map(ma => `${ma.muscle} (${ma.role})`).join(', ')
-      : ex.muscleGroups.join(', ')
+      ? ex.muscleAssignments.map(ma => `${promptSafeLine(ma.muscle)} (${ma.role})`).join(', ')
+      : ex.muscleGroups.map(promptSafeLine).join(', ')
     const tp = ex.timeProfile
     const restBands = tp
       ? PCT_BANDS.filter(b => tp.restSecByBand[b] != null)
@@ -408,7 +408,9 @@ export function buildUserPrompt(
       ? `  Stress resilience level: ${signals.resilienceLevel}/5 (higher = more resilient lately)`
       : signals.resilienceOura
         ? `  Stress resilience (Oura's own level, not a 1-5 score): ${signals.resilienceOura}`
-        : `  Stress resilience: no data`,
+        : signals.resilienceOuraUnread
+          ? `  Stress resilience: unknown`
+          : `  Stress resilience: no data`,
     signals.morningCheckin
       ? `  Morning check-in (1=best, 5=worst): recovery ${signals.morningCheckin.perceivedRecovery ?? '—'}, ` +
         `sleep feel ${signals.morningCheckin.sleepQualityFeel ?? '—'}, soreness ${signals.morningCheckin.restingSoreness ?? '—'}` +

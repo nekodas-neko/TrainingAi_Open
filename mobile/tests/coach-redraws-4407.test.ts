@@ -69,6 +69,7 @@ test('the handlers a bubble gets are made once and reach the conversation and th
     resolve: (i: string) => calls.push(`resolve ${i}`),
     noteOpen: (i: string) => calls.push(`open ${i}`),
     reopen: (i: string) => calls.push(`reopen ${i}`),
+    undone: (i: string) => calls.push(`undone ${i}`),
     stop: () => calls.push('stop'),
   };
   let target = (d: unknown) => calls.push(`first ${JSON.stringify(d)}`);

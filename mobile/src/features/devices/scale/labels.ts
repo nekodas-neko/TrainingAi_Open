@@ -9,7 +9,9 @@ export type WeighResult =
   | { kind: 'pending'; weightKg: number }
   | { kind: 'declined'; weightKg: number }
   | { kind: 'failed' }
-  | { kind: 'saved' };
+  | { kind: 'saved' }
+  /** Weighed, but the phone could not read its saved queue, so the reading is in memory only (#4719). */
+  | { kind: 'unsaved' };
 
 export function resultOfVerdict(verdict: ScaleVerdict, fallbackKg: number): WeighResult {
   const weightKg = verdict.weightKg ?? fallbackKg;
@@ -57,6 +59,11 @@ export function resultText(result: WeighResult): { title: string; description?: 
       return {
         title: 'Weigh-in saved on this phone',
         description: 'It will be filed when the connection is back',
+      };
+    case 'unsaved':
+      return {
+        title: 'Weighed, not yet saved on this phone',
+        description: 'The phone could not read its saved weigh-ins. It will keep trying.',
       };
     case 'failed':
       return { title: 'Didn’t catch that', description: 'Step off and back on to retry' };

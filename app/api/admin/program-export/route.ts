@@ -10,12 +10,13 @@ import {
   type ExportSession,
   type ExportSet,
 } from '@/lib/admin/program-export'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Admin-only, read-only export of the user's ACTIVE program — every session's exercises with
 // role + the assigned progression style's sets/reps/pct/rest + muscles, plus an estimated vs
 // budgeted duration per session. Meant to be copied and shared for programming review.
 // GET ?format=text returns text/plain (readable/copyable in a browser); default returns JSON.
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
@@ -81,3 +82,5 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({ text, program: data })
 }
+
+export const GET = withNoStore(getHandler)

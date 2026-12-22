@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { invalidBodyResponse, invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // A plan rename or a partial update.
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -19,7 +21,7 @@ const PatchSchema = z.object({
   isActive: z.boolean().optional(),
 }).strict()
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -41,6 +43,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-plans-write`, 30, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -77,6 +80,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-plans-write`, 30, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -87,3 +91,5 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (!ok) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json({ success: true })
 }
+
+export const GET = withNoStore(getHandler)

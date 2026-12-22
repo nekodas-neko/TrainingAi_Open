@@ -8,7 +8,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 const OURS = 54
 const OURAS = 61
 const ctx = { toolCallId: 't1', messages: [] }
-const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as T
+const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as Exclude<T, { error: string }> // the tool's refusal branch is not under test here
 
 const night = { date: '2026-11-10', durationHours: 7.2, efficiency: 90, averageHrvMs: OURAS, lowestHeartRate: 49, sleepStart: new Date('2026-11-09T13:00:00Z'), sleepEnd: new Date('2026-11-09T20:30:00Z') }
 

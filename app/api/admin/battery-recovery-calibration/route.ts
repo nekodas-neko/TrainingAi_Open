@@ -10,6 +10,7 @@ import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { generationCensus, modelGeneration } from '@trainingai/shared/health/model-generation'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { withNoStore } from '@/lib/api/no-store'
 
 /**
  * Admin Body-Battery calibration: each day's end-of-day battery next to the recovery rating the
@@ -28,7 +29,7 @@ import { logError } from '@/lib/observability/log-error'
 const MAX_RANGE_DAYS = 180
 const DEFAULT_RANGE_DAYS = 60
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -137,3 +138,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withNoStore(getHandler)

@@ -215,8 +215,9 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
             <AppText tone="muted">No personal records yet.</AppText>
           )}
           {records.data?.records.map((record) => {
-            const type = library.data?.exercises.find(
-              (exercise) => exercise.name === record.exerciseName,
+            // By id when the server sent one (a renamed exercise keeps its records), else by name.
+            const type = library.data?.exercises.find((exercise) =>
+              record.exerciseId ? exercise.id === record.exerciseId : exercise.name === record.exerciseName,
             )?.exerciseType;
             const achievedAt = new Date(record.achievedAt);
             const date = Number.isFinite(achievedAt.getTime())
@@ -224,7 +225,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
               : record.achievedAt;
             return (
               <ListRow
-                key={record.exerciseName}
+                key={record.exerciseId ?? record.exerciseName}
                 title={record.exerciseName}
                 subtitle={
                   (type

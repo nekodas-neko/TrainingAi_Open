@@ -9,7 +9,7 @@ import { injuryHandler } from './domains/injury'
 import { wholeGoal } from './domains/goals'
 import { programPhaseHandler } from './domains/program-phase'
 import { earlyDeloadHandler } from './domains/early-deload'
-import { liftPreferenceHandler, StaleLiftPreference, type LiftPreferenceSource } from './domains/lift-preference'
+import { liftPreferenceHandler, StaleLiftPreference, StartingEstimatesUnreadable, type LiftPreferenceSource } from './domains/lift-preference'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -43,6 +43,9 @@ export function handlerFor(
   }
   return handlers[domain]
 }
+
+/** #4547: what the retryable refusal says when the starting 1RMs could not be read. */
+export const STARTING_ESTIMATES_BUSY_MESSAGE = 'Could not read your starting weights just now. Nothing was changed; try again in a moment.'
 
 /**
  * Apply the accepted subset of a Coach patch.
@@ -84,6 +87,8 @@ export async function applyCoachPatch(
     // changed" holds for all of them, and the same request can be sent again. A caller that holds its own
     // transaction (the weekly check-in) gets the refusal and fails as a whole.
     // Reported, so a lock that stays held shows up: 57014 is also any slow statement.
+    // #4547: the starting 1RMs could not be read; nothing was written, and the same request can be sent again.
+    if (err instanceof StartingEstimatesUnreadable) return { ok: false, reason: 'busy', detail: STARTING_ESTIMATES_BUSY_MESSAGE }
     if (isLockWaitTimeout(err)) {
       reportServerError(err, { userId, url: '/api/coach/apply' })
       return { ok: false, reason: 'busy' }
@@ -285,7 +290,8 @@ export async function undoCoachChange(db: Db, userId: string, changeId: string):
       const drifted = await checkDrift(t)
       if (drifted) return drifted
       const restored = await handler.undo(t, userId, record.targetId, (record.beforeState ?? {}) as Record<string, unknown>)
-      if (!restored.ok) return restored
+      // Thrown, not returned, so anything the handler wrote before refusing rolls back with it (#4620 review).
+      if (!restored.ok) throw new Refused(restored)
       const marked = await t.update(s.coachChanges).set({ undoneAt: new Date() })
         .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId), isNull(s.coachChanges.undoneAt)))
         .returning({ id: s.coachChanges.id })

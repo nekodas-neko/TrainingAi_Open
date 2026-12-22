@@ -1,4 +1,6 @@
 import * as healthConnect from './slices/health-connect'
+import { sumSectionTotals } from './ai-usage-totals'
+import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 import { stampNightHrvMethod } from './slices/night-hrv-method'
 import { chooseNightHrv, nightHrvMethodFromProvenance, type NightHrvMethod } from '@trainingai/shared/health/night-hrv-method'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
@@ -11,7 +13,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
@@ -50,6 +52,7 @@ import { spo2PctFromR } from '@/lib/oura-ble/spo2'
 import { numericField as numArr } from '@trainingai/shared/health/night-vitals'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { fillMissingNightSources } from '@trainingai/shared/health/per-device-normal'
+import { readSwitchDay } from '@trainingai/shared/health/switch-day-read'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
 import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readiness'
 import { extractNightlyTrainingSamples, fitDaytimeHrvModel, MIN_TRAINING_SAMPLES } from '@trainingai/shared/health/daytime-hrv-model'
@@ -95,7 +98,7 @@ import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/ac
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
-import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
+import { isBlankInjuryArea, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, SessionVolume, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
 import { FitnessTestBody } from '@trainingai/shared/validation/fitness-test'
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run'
@@ -127,8 +130,15 @@ import type {
 import type { Injury } from '@trainingai/shared/types/injury'
 import type { Supplement, SupplementWithStatus, SupplementDose, SupplementVial } from '@trainingai/shared/types/supplement'
 import * as n from './slices/nutrition'
+import * as coverageSlice from './slices/input-coverage'
 import * as mp from './slices/meal-plans'
 import * as social from './slices/social'
+import * as friendReactions from './slices/friend-reactions'
+import * as friendChallenges from './slices/friend-challenges'
+import type { CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
+import * as trainer from './slices/trainer'
+import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
+import type { AddReactionBody } from '@trainingai/shared/validation/friend-reactions'
 import * as prog from './slices/programs'
 import * as period from './slices/periodization'
 import { getSessionReadLogs } from './slices/session-read'
@@ -303,7 +313,7 @@ async function touchExerciseLogTree(tx: SqlTx, userId: string, exerciseLogId: st
     WHERE id = ${exerciseLogId}
       AND workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = ${userId})
   `)
-  if (touched.rowCount !== 1) throw new Error('exercise log not owned by user')
+  if (touched.rowCount !== 1) throw new NotFoundError('Exercise log')
   await tx.execute(sql`
     UPDATE set_logs SET updated_at = now()
     WHERE exercise_log_id IN (
@@ -559,6 +569,15 @@ function rowToAnalyte(r: {
 function libraryNameTaken(err: unknown, name: string): unknown {
   const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code
   return code === '23505' ? new UserFacingError(`An exercise named "${name}" already exists`, 409) : err
+}
+
+/** The answer for a workout item held behind an earlier item of the same workout that was held (#4581). */
+const HELD_BEHIND_TEXT = 'An earlier set of this workout is waiting to be saved, so this one waits behind it. Try again in a moment.'
+
+function workoutSessionIdOf(payload: unknown): string | null {
+  const id = (payload as { workoutSessionId?: unknown } | null | undefined)?.workoutSessionId
+  // Lower-cased: the schema takes a uuid in either case and the database folds it, so two spellings are one workout.
+  return typeof id === 'string' && id.length > 0 ? id.toLowerCase() : null
 }
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
@@ -1241,6 +1260,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // ── Progression Styles ────────────────────────────────────────────────────
   async listProgressionStyles(userId: string): Promise<ProgressionStyle[]> { return prog.listProgressionStyles(this.db, userId) }
   async programSessionIdOwned(userId: string, id: string): Promise<boolean> { return prog.programSessionIdOwned(this.db, userId, id) }
+  async getProgramSessionContext(userId: string, id: string, workoutSessionId?: string) { return prog.getProgramSessionContext(this.db, userId, id, workoutSessionId) }
   async phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean> { return prog.phaseSetIdOwned(this.db, userId, id) }
   async progressionStyleIdsOwned(userId: string, ids: (string | null | undefined)[]): Promise<boolean> { return prog.progressionStyleIdsOwned(this.db, userId, ids) }
   async saveProgressionStyle(userId: string, style: ProgressionStyle): Promise<ProgressionStyle> { return prog.saveProgressionStyle(this.db, userId, style) }
@@ -1421,24 +1441,33 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // would otherwise be overwritten (and reassigned into this user's session) by the
       // bare-id upsert below — a cross-user row theft. exercise_logs has no user_id, so
       // ownership is via the workout_sessions join (the assertOwnership pattern).
-      const [existing] = await tx.select({ ownerId: s.workoutSessions.userId })
-        .from(s.exerciseLogs)
-        .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
-        .where(eq(s.exerciseLogs.id, clientExerciseLogId))
-        .limit(1)
+      //
+      // The same statement also proves the session this log is filed under is the caller's (#4666),
+      // so a log aimed at another account's session, or at none, writes no log, no sets and no totals
+      // and answers as not found. It reads without a lock, so the lock rules further down stand, and it
+      // also covers a replay that would re-file the caller's own log under another account's session
+      // through the upsert's `workout_session_id` update. A deleted session counts as not owned (#4671), so the
+      // data layer refuses it on its own. One statement, as the replay read alone was.
+      const probeRes = await tx.execute(sql`SELECT
+          (SELECT ws.user_id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id WHERE el.id = ${clientExerciseLogId} LIMIT 1) AS owner_id,
+          EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed,
+          EXISTS (SELECT 1 FROM workout_sessions WHERE id = ${log.workoutSessionId} AND user_id = ${userId} AND deleted_at IS NULL) AS session_owned`)
+      const probe = (probeRes.rows as { owner_id: string | null; existed: boolean; session_owned: boolean }[])[0]
+      const existing = probe.existed ? { ownerId: probe.owner_id } : undefined
       if (existing && existing.ownerId !== userId) {
-        throw new Error('exercise log not owned by user')
+        throw new NotFoundError('Exercise log')
       }
-      const isReplay = !!existing
+      if (!probe.session_owned) throw new NotFoundError('Workout session')
+      const seenBefore = !!existing
 
       // Issue 2721: a push stamped older than the row's last decided edit is a stale copy — a phone
       // that edited offline before a server-side fix. Skip the write, and touch the row and its sets
       // so `updated_at` moves: the phone's pull cursor may already be past the fix (its local row was
       // pending and refused it), and without the touch the newer copy would never come back down.
       // Locked so a fix landing between this read and the upsert cannot be overwritten either.
-      if (isReplay && stamp.kind === 'client') {
+      if (seenBefore && stamp.kind === 'client') {
         const locked = await lockOwnedExerciseLogStamp(tx, userId, clientExerciseLogId)
-        if (!locked) throw new Error('exercise log not owned by user')
+        if (!locked) throw new NotFoundError('Exercise log')
         if (isSupersededEdit(locked.clientEditedAt, stamp)) {
           await touchExerciseLogTree(tx, userId, clientExerciseLogId)
           return { exerciseLog: { ...log, id: clientExerciseLogId, sets: [] }, setLogs: [], superseded: true as const }
@@ -1456,7 +1485,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
           .where(and(inArray(s.setLogs.id, clientSetIds), ne(s.workoutSessions.userId, userId)))
           .limit(1)
-        if (foreign.length > 0) throw new Error('set log not owned by user')
+        if (foreign.length > 0) throw new NotFoundError('Set log')
       }
 
       const [r] = await tx.insert(s.exerciseLogs)
@@ -1506,9 +1535,18 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             effortVsPlan: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.exerciseLogs.effortVsPlan} ELSE EXCLUDED.effort_vs_plan END`,
             effortSource: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.exerciseLogs.effortSource} ELSE EXCLUDED.effort_source END`,
           },
+          // #4601: the owner is in the write itself. The ownership read above and this upsert are
+          // separate statements; the row it updates must sit under a workout session of this user.
+          setWhere: sql`EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = ${userId})`,
         })
-        .returning()
+        // #4586: `xmax = 0` is true only for a row this statement inserted. A write that waited on a copy
+        // of the same log running at the same instant takes the update branch and reads false, so the
+        // totals below are added once however many copies race (the read above cannot tell: both run
+        // before either commits).
+        .returning({ ...getTableColumns(s.exerciseLogs), wasInserted: sql<boolean>`(xmax = 0)` })
+      if (!r) throw new NotFoundError('Exercise log')
       const exerciseLogId = r.id
+      const isReplay = !r.wasInserted
       const exerciseLog: ExerciseLog = { ...log, id: exerciseLogId, sets: [] }
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
       // consume a lift's one-shot, so a retry after a newer one-shot was set cannot take it.
@@ -1631,12 +1669,38 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             effortVsPlan: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.setLogs.effortVsPlan} ELSE EXCLUDED.effort_vs_plan END`,
             effortSource: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.setLogs.effortSource} ELSE EXCLUDED.effort_source END`,
           },
+          // #4601: as the exercise log's upsert: the row it updates sits under this user's exercise log.
+          setWhere: sql`EXISTS (SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+            WHERE el.id = set_logs.exercise_log_id AND ws.user_id = ${userId})`,
         })
         .returning()
+      // A row skipped by the owner check is missing here, and the rows are zipped by index below.
+      if (setRows.length !== deduped.length) throw new NotFoundError('Set log')
       const setLogs: SetLog[] = setRows.map((sr, i) => ({ ...deduped[i], id: sr.id, exerciseLogId }))
 
       // Maintain running totals — count exercise_logs for this session before our insert
       // to detect first exercise (increments total_sessions once per session).
+      // #4659: two different new logs of one session written at once each saw none of the other's
+      // (uncommitted) log and both counted the session. Lock the session row first so one writer at a
+      // time reaches the count; the count below is a later statement, so after the wait it sees the
+      // winner's committed log. NO KEY UPDATE (not UPDATE): the exercise_logs insert already holds a
+      // key-share lock on this row for its foreign key, and two writers each asking for FOR UPDATE would
+      // wait on each other's key-share and deadlock; NO KEY UPDATE does not conflict with key-share.
+      // Lock order: exercise_logs row (upsert above) -> set_logs rows -> this session row. Taken only
+      // for a NEW log: a replay updates an existing log row, and `deleteWorkoutSession`
+      // (lib/workout/delete-session.ts) and the last-log tombstone (exercise-log-edits-core.ts) lock
+      // the session row and then that log row, so a replay holding the log row and asking for the
+      // session row would close a cycle (40P01). A new log's row is uncommitted and invisible to them,
+      // so it cannot be waited on, and only a new log reaches the count that needs the lock.
+      const wsQ = tx.select({ userId: s.workoutSessions.userId })
+        .from(s.workoutSessions)
+        .where(and(
+          eq(s.workoutSessions.id, log.workoutSessionId),
+          eq(s.workoutSessions.userId, userId),
+          isNull(s.workoutSessions.deletedAt),
+        ))
+        .limit(1)
+      const [ws] = replayed ? await wsQ : await wsQ.for('no key update')
       const [{ prevExCount }] = await tx.select({ prevExCount: sql<number>`COUNT(*)::int` })
         .from(s.exerciseLogs)
         .where(and(
@@ -1644,10 +1708,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           ne(s.exerciseLogs.id, exerciseLogId),
           isNull(s.exerciseLogs.deletedAt),
         ))
-      const [ws] = await tx.select({ userId: s.workoutSessions.userId })
-        .from(s.workoutSessions)
-        .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
-        .limit(1)
       const setsDelta = (await liveSetCount()) - liveBefore
       if (ws && replayed && setsDelta !== 0) {
         // #4188 item 2: the counter follows the live sets: a set tombstoned here takes one off, a set
@@ -1919,11 +1979,30 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rows.map(r => ({ sessionId: r.sessionId ?? undefined, sessionName: r.sessionName, startedAt: r.startedAt, completedAt: r.completedAt ?? undefined }))
   }
 
+  async listFinishedSessionsByProgram(userId: string, from: Date) { return prog.listFinishedSessionsByProgram(this.db, userId, from) }
+  async programExerciseIds(userId: string, programId: string) { return prog.programExerciseIds(this.db, userId, programId) }
   async getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]> {
     const wsRows = await this.db.select().from(s.workoutSessions)
       .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
       .orderBy(asc(s.workoutSessions.startedAt))
     return this.buildWorkoutSessions(wsRows)
+  }
+
+  async getBudgetWorkoutsFrom(userId: string, from: Date): Promise<BudgetWorkout[]> {
+    // The same rows as `getWorkoutSessionsFrom` (same owner, window, tombstone and order), read from
+    // `workout_sessions` alone: the budget uses these five columns and never an exercise or a set (#4480).
+    const rows = await this.db
+      .select({
+        id: s.workoutSessions.id, startedAt: s.workoutSessions.startedAt, completedAt: s.workoutSessions.completedAt,
+        sessionRpe: s.workoutSessions.sessionRpe, pausedSec: s.workoutSessions.pausedSec,
+      })
+      .from(s.workoutSessions)
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .orderBy(asc(s.workoutSessions.startedAt))
+    return rows.map(r => ({
+      id: r.id, startedAt: r.startedAt, completedAt: r.completedAt ?? undefined,
+      sessionRpe: r.sessionRpe ?? null, pausedSec: r.pausedSec ?? null,
+    }))
   }
 
   async getWorkoutSessionDetail(userId: string, id: string): Promise<WorkoutSession | null> {
@@ -1933,7 +2012,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return sessions[0] ?? null
   }
 
-  async getSessionLoadsFrom(userId: string, from: Date): Promise<SessionLoad[]> {
+  async getSessionLoadsFrom(userId: string, from: Date, to?: Date): Promise<SessionLoad[]> {
     const rows = await this.db
       .select({
         startedAt: s.workoutSessions.startedAt,
@@ -1943,7 +2022,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
       .groupBy(s.workoutSessions.id)
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
@@ -1977,14 +2056,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }))
   }
 
-  async getYearReviewTotals(userId: string, from: Date): Promise<YearReviewTotals> {
+  async getYearReviewTotals(userId: string, from: Date, to?: Date): Promise<YearReviewTotals> {
     // #3801: only completed workouts count, and only a span the shared plausibility rule accepts
     // adds minutes (less the time paused, #3266). A workout never finished, or one whose start or
     // end was stored wrongly, used to count and carry its whole span.
     const sessions = await this.db
       .select({ startedAt: s.workoutSessions.startedAt, completedAt: s.workoutSessions.completedAt, pausedSec: s.workoutSessions.pausedSec })
       .from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt)))
     const totalMinutes = sessions.reduce(
       (sum, r) => sum + (plausibleSessionActiveMin(r.startedAt, r.completedAt, r.pausedSec) ?? 0), 0)
@@ -1997,7 +2076,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .innerJoin(s.exerciseLogs, eq(s.exerciseLogs.id, s.setLogs.exerciseLogId))
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
       .where(and(
-        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         // #3801: finished workouts only, as the session count above.
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
         isNull(s.exerciseLogs.deletedAt), isNull(s.setLogs.deletedAt),
@@ -2010,7 +2089,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .from(s.exerciseLogs)
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
       .where(and(
-        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
         isNull(s.exerciseLogs.deletedAt),
       ))
@@ -2023,7 +2102,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }
   }
 
-  async getYearReviewTopExercises(userId: string, from: Date, limit: number): Promise<YearReviewTopExercise[]> {
+  async getYearReviewTopExercises(userId: string, from: Date, limit: number, to?: Date): Promise<YearReviewTopExercise[]> {
     const rows = await this.db
       .select({
         exerciseName: s.exerciseLogs.exerciseName,
@@ -2046,7 +2125,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
       .leftJoin(s.exerciseLibrary, eq(s.exerciseLibrary.id, s.exerciseLogs.exerciseId))
       .where(and(
-        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         // #3801: finished workouts only, as the session count above.
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
         isNull(s.exerciseLogs.deletedAt), isNull(s.setLogs.deletedAt),
@@ -2507,6 +2586,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         loadNightTemperature(this, userId, todayIso, timezone),
         this.getDayCheckin(userId, todayIso, 'morning'),
         // #3077: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
+        // #4548: left as it is. The only thing read from it is `stressHighMinutes`, an input the scorer
+        // does not use (TN-34) and no answer carries, so nothing shown or stored here moves with it; a
+        // throw would only turn the next-session screen into an error for a value nothing reads.
         this.getOuraCloudSwitchDay(userId).catch(() => null),
       ])
 
@@ -2905,6 +2987,28 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       boneMassKg: r.boneMassKg ?? undefined, proteinPct: r.proteinPct ?? undefined,
       bmrKcal: r.bmrKcal ?? undefined, metabolicAge: r.metabolicAge ?? undefined,
       createdAt: r.createdAt,
+    }))
+  }
+
+  async listBudgetBodyMetrics(userId: string, from: string, to: string): Promise<BudgetBodyMetric[]> {
+    // `listBodyMetrics`' rows (same owner, range, tombstone and order) cut to what the budget reads (#4480).
+    const rows = await this.db
+      .select({
+        date: s.bodyMetrics.date, weightKg: s.bodyMetrics.weightKg, bodyFatPct: s.bodyMetrics.bodyFatPct,
+        bodyFatSource: sql<string | null>`${s.bodyMetrics.sourceMap}->>'body_fat_pct'`,
+        steps: s.bodyMetrics.steps,
+      })
+      .from(s.bodyMetrics)
+      .where(and(
+        eq(s.bodyMetrics.userId, userId),
+        gte(s.bodyMetrics.date, from),
+        lte(s.bodyMetrics.date, to),
+        isNull(s.bodyMetrics.deletedAt),
+      ))
+      .orderBy(desc(s.bodyMetrics.date))
+    return rows.map(r => ({
+      date: r.date, weightKg: r.weightKg ?? undefined, bodyFatPct: r.bodyFatPct ?? undefined,
+      bodyFatSource: r.bodyFatSource ?? undefined, steps: r.steps ?? undefined,
     }))
   }
 
@@ -3421,8 +3525,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       await repointStoredExerciseNames(tx, oldName, newName)
       // A concurrent create or rename can take the name between the check above and this write; the
       // unique index then answers 23505, which is the same 409 as the check, not a generic failure.
-      const [row] = await tx.update(s.exerciseLibrary).set({ name: newName }).where(eq(s.exerciseLibrary.id, id)).returning()
+      // #4621: the creator is in the write itself, so a row that changed hands (or went) since the read above
+      // is not renamed; the transaction, with the log and session renames before it, rolls back.
+      const [row] = await tx.update(s.exerciseLibrary).set({ name: newName })
+        .where(and(eq(s.exerciseLibrary.id, id), eq(s.exerciseLibrary.createdBy, userId))).returning()
         .catch(e => { throw libraryNameTaken(e, newName) })
+      if (!row) throw new NotFoundError('Exercise')
       return { id: row.id, name: row.name, muscles: row.muscles as MuscleAssignment[], equipment: row.equipment ?? [], instructions: row.instructions ?? undefined, createdBy: row.createdBy ?? undefined, exerciseType: (row.exerciseType as ExerciseType) ?? 'weighted' }
     })
   }
@@ -3865,7 +3973,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async updateActivityType(id: string, patch: Partial<{ label: string; icon: string; isDistanceBased: boolean; sortOrder: number }>): Promise<ActivityType> {
-    const [row] = await this.db.update(s.activityTypes).set(patch).where(eq(s.activityTypes.id, id)).returning()
+    // #4932: field by field, as updateMealType does. `patch` reaching `.set()` whole was safe only
+    // because the one route validates with a `.strict()` schema; `id` is a settable column key
+    // whatever the Partial<> type says.
+    const set: Partial<typeof s.activityTypes.$inferInsert> = {}
+    if (patch.label !== undefined)           set.label = patch.label
+    if (patch.icon !== undefined)            set.icon = patch.icon
+    if (patch.isDistanceBased !== undefined) set.isDistanceBased = patch.isDistanceBased
+    if (patch.sortOrder !== undefined)       set.sortOrder = patch.sortOrder
+    if (Object.keys(set).length === 0) throw new UserFacingError('No fields to update', 400)
+    const [row] = await this.db.update(s.activityTypes).set(set).where(eq(s.activityTypes.id, id)).returning()
     if (!row) throw new NotFoundError('Activity type')
     return { id: row.id, label: row.label, icon: row.icon, isDistanceBased: row.isDistanceBased, sortOrder: row.sortOrder }
   }
@@ -4145,7 +4262,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return { asOf: new Date(r.as_of), ids: r.ids ?? [] }
   }
 
-  async listSleepSessions(userId: string, from: string, to: string): Promise<SleepSession[]> {
+  async listSleepSessions(userId: string, from: string, to: string, options?: { onSwitchDayUnread?: () => void }): Promise<SleepSession[]> {
     // #3057: Oura's period type rides along so `ouraSecondaryPeriods` can keep a non-`long_sleep`
     // period out of the night. It lives on the Cloud period table, keyed (user_id, oura_id), so a
     // row from any other source joins nothing and reads null.
@@ -4171,7 +4288,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(desc(s.sleepSessions.date))
     // #3001: a row with no provenance key reads as the ring before the switch day, else as the device
     // of its other keys, so it is not an `unknown` device that drops out of the per-device normals.
-    const switchDay = await this.getOuraCloudSwitchDay(userId).catch(() => null)
+    // #4548: a failed lookup still leaves these rows without a device (as "no switch" does); a caller that
+    // stores from the nights hears of it through `onSwitchDayUnread` and withholds.
+    const { day: switchDay, ok: switchDayOk } = await readSwitchDay(this, userId)
+    if (!switchDayOk) options?.onSwitchDayUnread?.()
     const nightSources = (r: (typeof rows)[number]) => {
       if (r.manualEntry) {
         return { durationSource: 'manual', respiratoryRateSource: 'manual', hrvSource: 'manual', avgHeartRateSource: 'manual' }
@@ -4752,7 +4872,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           sleepQuality: sql`EXCLUDED.sleep_quality`,
           bodyState:    sql`EXCLUDED.body_state`,
           soreMuscles:  sql`EXCLUDED.sore_muscles`,
-          suggestedSoreMuscles: sql`EXCLUDED.suggested_sore_muscles`,
+          // #4548: no provenance (a lost read, above) leaves the stored one as it is.
+          ...(provenance == null ? {} : { suggestedSoreMuscles: sql`EXCLUDED.suggested_sore_muscles` }),
         },
       })
       .returning()
@@ -4798,7 +4919,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    */
   private async deriveSuggestedSoreMuscles(
     userId: string, sore: string[], logDate: string, timezone: string,
-  ): Promise<string[]> {
+  ): Promise<string[] | null> {
     if (sore.length === 0) return []
     try {
       const from = dateStrMidnightInTz(shiftDateStr(logDate, -7), timezone)
@@ -4811,8 +4932,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         this.listExerciseMuscleMap(),
       ])
       return suggestedSoreMuscles(computeMuscleRecovery(recentWorkouts, muscleMap), sore)
-    } catch {
-      return []
+    } catch (err) {
+      // #4548: a lost read is not "none were suggestions". `[]` was stored as the provenance, which
+      // reads every ticked muscle as the lifter's own and clamps on it. Null is "unknown" (the
+      // column's legacy value), and the save leaves any provenance already stored as it is.
+      logError('[mood-log] reading what recovery would have suggested failed; storing no provenance:', err)
+      return null
     }
   }
 
@@ -5270,16 +5395,22 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
   }
 
-  async listPersonalRecordsDated(userId: string): Promise<{ exerciseName: string; estimated1rm: number; achievedAt: Date }[]> {
-    return this.db
+  async listPersonalRecordsDated(userId: string): Promise<{ exerciseId: string | null; exerciseName: string; estimated1rm: number; achievedAt: Date; libraryEntryIsCustom: boolean }[]> {
+    const rows = await this.db
       .select({
+        exerciseId: s.personalRecords.exerciseId,
         exerciseName: s.personalRecords.exerciseName,
         estimated1rm: s.personalRecords.estimated1rm,
         achievedAt: s.personalRecords.achievedAt,
+        createdBy: s.exerciseLibrary.createdBy,
       })
       .from(s.personalRecords)
+      .leftJoin(s.exerciseLibrary, eq(s.exerciseLibrary.id, s.personalRecords.exerciseId))
       .where(eq(s.personalRecords.userId, userId))
       .orderBy(desc(s.personalRecords.achievedAt), s.personalRecords.exerciseName)
+    // A catalogue row someone added (`created_by` set) is a custom exercise: the flag lets a caller
+    // that shows these records to another person keep its id back.
+    return rows.map(({ createdBy, ...r }) => ({ ...r, libraryEntryIsCustom: createdBy != null }))
   }
 
   async listMaxReps(userId: string): Promise<Map<string, number>> {
@@ -5438,13 +5569,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // Issue 2721: `clientEditedAt` marks the fix as the newest decided copy, so a phone that
           // edited this log offline before the fix cannot push the lbs-as-kg weights back over it.
           .set({ estimated1rm: log.newEstimated1rm, target80: log.newTarget80, volume: log.newVolume, unitFixAppliedAt: now, updatedAt: now, clientEditedAt: now })
-          .where(and(eq(s.exerciseLogs.id, log.exerciseLogId), isNull(s.exerciseLogs.unitFixAppliedAt)))
+          .where(and(
+            eq(s.exerciseLogs.id, log.exerciseLogId), isNull(s.exerciseLogs.unitFixAppliedAt),
+            // #4621: the log's session is this person's, in the write itself.
+            sql`EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = ${userId})`,
+          ))
           .returning({ id: s.exerciseLogs.id })
         if (claimed.length === 0) continue
         for (const set of log.sets) {
-          await tx.update(s.setLogs)
+          const written = await tx.update(s.setLogs)
             .set({ weightKg: set.newWeightKg, intensityPct: set.newIntensityPct, updatedAt: now })
-            .where(eq(s.setLogs.id, set.id))
+            .where(and(
+              eq(s.setLogs.id, set.id), eq(s.setLogs.exerciseLogId, log.exerciseLogId),
+              sql`EXISTS (SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+                WHERE el.id = set_logs.exercise_log_id AND ws.user_id = ${userId})`,
+            ))
+            .returning({ id: s.setLogs.id })
+          // #4621: a set that left this account since it was read wrote nothing; the whole fix rolls back
+          // rather than leave a log converted with a set that was not.
+          if (written.length === 0) throw new NotFoundError('Set')
         }
         converted.push(log)
       }
@@ -5493,6 +5636,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async listRetiredFoodItems(userId: string, since: Date) { return n.listRetiredFoodItems(this.db, userId, since) }
   async getSupplementDayLog(userId: string, supplementId: string, date: string) { return n.getSupplementDayLog(this.db, userId, supplementId, date) }
   async listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string) { return n.listSupplementLogsInRange(this.db, userId, supplementId, from, to) }
+  async listSupplementDaysTakenInRange(userId: string, from: string, to: string) { return n.listSupplementDaysTakenInRange(this.db, userId, from, to) }
+  async countRatedSetAndFeltDays(userId: string, from: string, to: string, tz: string) { return coverageSlice.countRatedSetAndFeltDays(this.db, userId, from, to, tz) }
   async listFoodLogs(userId: string, date: string) { return n.listFoodLogs(this.db, userId, date) }
   async createFoodLog(userId: string, data: Pick<FoodLog, 'date' | 'mealTypeId' | 'foodItemId' | 'quantityMultiplier'>
     & { id?: string; loggedAt?: Date; savedMealId?: string | null; mealGroupId?: string | null; mealGroupName?: string | null }) { return n.createFoodLog(this.db, userId, data) }
@@ -5502,6 +5647,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async listFoodLogsSummary(userId: string, from: string, to: string) { return n.listFoodLogsSummary(this.db, userId, from, to) }
   async getRequiredMealTypeLogDays(userId: string, from: string, to: string) { return n.getRequiredMealTypeLogDays(this.db, userId, from, to) }
   async listLatestMealTimes(userId: string, from: string, to: string) { return n.listLatestMealTimes(this.db, userId, from, to) }
+  async latestMealInWindows(userId: string, windows: { from: Date; to: Date }[]) { return n.latestMealInWindows(this.db, userId, windows) }
+  async foodAroundSessions(userId: string, spans: { startedAt: Date; endedAt: Date }[], tz: string, lookMs: number, proteinMs: number) { return n.foodAroundSessions(this.db, userId, spans, tz, lookMs, proteinMs) }
+  async foodsBeforeSessions(userId: string, programSessionId: string, since: Date, count: number, tz: string, nearMs: number, farMs: number) { return n.foodsBeforeSessions(this.db, userId, programSessionId, since, count, tz, nearMs, farMs) }
+  async eatingWindowDays(userId: string, from: string, to: string, tz: string) { return n.eatingWindowDays(this.db, userId, from, to, tz) }
+  async nutrientDaysAndSlots(userId: string, from: string, to: string) { return n.nutrientDaysAndSlots(this.db, userId, from, to) }
+  async foodItemTotals(userId: string, from: string, to: string, onlyDates?: readonly string[]) { return n.foodItemTotals(this.db, userId, from, to, onlyDates) }
+  async usualFoodLogs(userId: string, from: string, to: string, limit?: number) { return n.usualFoodLogs(this.db, userId, from, to, limit) }
   async listRecentFoodItemsForMealType(userId: string, mealTypeId: string, limit: number) { return n.listRecentFoodItemsForMealType(this.db, userId, mealTypeId, limit) }
   async listRecentFoodItems(userId: string, limit: number) { return n.listRecentFoodItems(this.db, userId, limit) }
   async listSavedMeals(userId: string) { return n.listSavedMeals(this.db, userId) }
@@ -5578,6 +5730,31 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async declineFriendRequest(friendshipId: string, userId: string) { return social.declineFriendRequest(this.db, friendshipId, userId) }
   async removeFriend(friendshipId: string, userId: string) { return social.removeFriend(this.db, friendshipId, userId) }
   async getFriendIds(userId: string) { return social.getFriendIds(this.db, userId) }
+
+  // ── Friends' reactions (delegated to slices/friend-reactions.ts, #4680) ──
+  async addFriendReaction(viewerId: string, body: AddReactionBody) { return friendReactions.addFriendReaction(this.db, viewerId, body) }
+  async removeFriendReaction(viewerId: string, reactionId: string) { return friendReactions.removeFriendReaction(this.db, viewerId, reactionId) }
+  async listFriendReactions(viewerId: string, since: string | null) { return friendReactions.listFriendReactions(this.db, viewerId, since) }
+  async countUnseenFriendReactions(viewerId: string, since: string | null) { return friendReactions.countUnseenFriendReactions(this.db, viewerId, since) }
+
+  // ── Friends' challenges (delegated to slices/friend-challenges.ts, #4694) ──
+  async createFriendChallenge(creatorId: string, body: CreateChallengeBody) { return friendChallenges.createFriendChallenge(this.db, creatorId, body) }
+  async acceptFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.acceptFriendChallenge(this.db, viewerId, challengeId) }
+  async declineFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.declineFriendChallenge(this.db, viewerId, challengeId) }
+  async leaveFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.leaveFriendChallenge(this.db, viewerId, challengeId) }
+  async cancelFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.cancelFriendChallenge(this.db, viewerId, challengeId) }
+  async listFriendChallenges(viewerId: string) { return friendChallenges.listFriendChallenges(this.db, viewerId) }
+  async getFriendChallengeScoreboard(viewerId: string, challengeId: string) { return friendChallenges.getFriendChallengeScoreboard(this.db, viewerId, challengeId) }
+
+  // ── Trainer role (delegated to slices/trainer.ts, #2300) ──────────────────
+  async requestTrainee(trainerId: string, emailOrCode: string) { return trainer.requestTrainee(this.db, trainerId, emailOrCode) }
+  async acceptTrainer(relationshipId: string, traineeId: string) { return trainer.acceptTrainer(this.db, relationshipId, traineeId) }
+  async revokeTrainerRelationship(relationshipId: string, userId: string) { return trainer.revokeTrainerRelationship(this.db, relationshipId, userId) }
+  async listTrainerRelationships(userId: string) { return trainer.listTrainerRelationships(this.db, userId) }
+  async acceptedTrainerRelationshipId(trainerId: string, traineeId: string) { return trainer.acceptedTrainerRelationshipId(this.db, trainerId, traineeId) }
+  async assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']) { return trainer.assignProgramToTrainee(this.db, trainerId, traineeId, program) }
+  async listProgramsAssignedBy(trainerId: string, traineeId: string) { return trainer.listProgramsAssignedBy(this.db, trainerId, traineeId) }
+  async listProgramsAssignedTo(traineeId: string) { return trainer.listProgramsAssignedTo(this.db, traineeId) }
   async listFriendSavedMeals(friendshipId: string, viewerId: string) { return social.listFriendSavedMeals(this.db, friendshipId, viewerId) }
   async updateEquippedTitle(userId: string, titleId: string | null) { return social.updateEquippedTitle(this.db, userId, titleId) }
   async getTrophyPins(userId: string) { return social.getTrophyPins(this.db, userId) }
@@ -6376,7 +6553,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
     }
 
+    // #4581: the workouts that already had a set or a finish answered with a retryable hold in this push. The
+    // items of one workout are one story (the finish counts what the sets stored, the baseline step reads
+    // every set's estimate), so once one of them is held the rest of that workout's items in this push are held
+    // too, unrun, with the same answer: the phone sends them again in order, and a finish can never run
+    // without a set the server just refused. Items of other workouts and other domains go on untouched.
+    const heldWorkouts = new Set<string>()
+
     for (const mut of mutations) {
+      const workoutKey = mut.domain === 'workout_log' || mut.domain === 'complete_workout'
+        ? workoutSessionIdOf(mut.payload) : null
+      if (workoutKey && heldWorkouts.has(workoutKey)) {
+        errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: HELD_BEHIND_TEXT, retryable: true })
+        continue
+      }
       try {
         const { syncStatus, updatedAt, deletedAt, ...clean } = mut.payload as Record<string, unknown>
         void syncStatus; void updatedAt; void deletedAt
@@ -6795,7 +6985,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             const mealTypeIds = Array.isArray(rawTags)
               ? rawTags.filter((t): t is string => typeof t === 'string')
               : undefined
-            await this.createSavedMeal(userId, name, items, p.id, servings, imageDataUri, mealTypeIds)
+            try {
+              await this.createSavedMeal(userId, name, items, p.id, servings, imageDataUri, mealTypeIds)
+            } catch (err) {
+              // #4312: the meal was deleted since this write was queued. The delete wins; the
+              // mutation counts as processed so it leaves the phone's outbox instead of jamming it.
+              // The warning tells the phone the write was skipped, so it does not wait for a
+              // read-back that can never show the meal (it would retry and dead-letter the change).
+              if (!isSavedMealDeletedError(err)) throw err
+              warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SAVED_MEAL_DELETED_WARNING })
+            }
           }
           processed++
         } else if (mut.domain === 'activity_logs') {
@@ -6888,7 +7087,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             // Matches the web route's severity enum + muscleName presence check
             // (SYNC-P4) — without this, a corrupted local payload could cast an
             // arbitrary string straight into the `severity` column.
-            const muscleName = typeof p.muscleName === 'string' ? normalizeInjuryArea(p.muscleName) : ''
+            const muscleName = typeof p.muscleName === 'string' && !isBlankInjuryArea(p.muscleName) ? normalizeInjuryArea(p.muscleName) : ''
             const severity = String(p.severity)
             if (!muscleName || !['mild', 'moderate', 'severe'].includes(severity)) {
               errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid injuries payload' })
@@ -6928,6 +7127,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // carries a warning that says it was applied.
           if (stamp.kind === 'unstamped') warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: UNSTAMPED_WARNING })
           if (logged.superseded) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SUPERSEDED_WARNING })
+          if (logged.phaseReadSkipped) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: STORED_WITHOUT_READ_WARNING })
           processed++
         } else if (mut.domain === 'exercise_log_edit') {
           // RV-175. The same write PATCH /api/workout-entry runs, given this repository (#3916).
@@ -7001,7 +7201,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid complete_workout payload' })
             continue
           }
-          await completeWorkoutWithRepo(this, userId, parsed.data)
+          const completed = await completeWorkoutWithRepo(this, userId, parsed.data)
+          if (completed.periodizationReadSkipped) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: STORED_WITHOUT_READ_WARNING })
           // Same post-completion HR pipeline the web route runs — sync the Oura window, then
           // attribute it to the workout and its sets. This branch used to fire only the sync
           // half, and only when `ctx` carried an origin+cookie, so an offline-completed workout
@@ -7362,6 +7563,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           id: mut.id, domain: mut.domain, date: mut.date, error: scrubErrorText(String(err)),
           ...(isRetryableWriteError(err) ? { retryable: true } : {}),
         })
+        if (workoutKey && isRetryableWriteError(err)) heldWorkouts.add(workoutKey)
       }
     }
 
@@ -7505,6 +7707,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       totalTokens: row.totalTokens ?? null,
       latencyMs: row.latencyMs ?? null,
       ok: row.ok,
+      outcome: row.outcome,
       fingerprint: row.fingerprint ?? null,
       payloadBytes: row.payloadBytes ?? null,
       cachedInputTokens: row.cachedInputTokens ?? null,
@@ -7518,17 +7721,35 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async getAiCallUsageSummary(sinceHours: number, windowSeconds: number, bucketHours: number): Promise<AiCallUsageSummary> {
-    // Per-section totals, worst-first by token spend.
-    const sectionRows = (await this.db.execute(sql`
-      SELECT section,
-             count(*)::bigint AS calls,
-             count(*) FILTER (WHERE NOT ok)::bigint AS errors,
-             COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
-             COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
-             COALESCE(sum(total_tokens), 0)::bigint AS total_tokens,
-             COALESCE(round(avg(latency_ms)), 0)::bigint AS avg_latency_ms
+    // #4474. Rows are read the way the migration backfilled them, so a row the PREVIOUS release's code
+    // wrote after the migration (the minutes of a deploy when both run, or a rollback) is read right:
+    // it leaves `outcome` at the default, files a stop under `<section>-stopped`, and marks a failure
+    // only with `ok = false`. Same rule as migration 202612101635.
+    const log = sql`(
+      SELECT user_id, fingerprint, created_at, input_tokens, output_tokens, total_tokens, latency_ms,
+             CASE WHEN outcome = 'ok' AND section LIKE '%-stopped' THEN left(section, length(section) - 8) ELSE section END AS section,
+             CASE WHEN outcome = 'ok' AND section LIKE '%-stopped' THEN 'stopped'
+                  WHEN outcome = 'ok' AND NOT ok THEN 'failed'
+                  ELSE outcome END AS outcome
       FROM ai_call_log
       WHERE created_at > now() - make_interval(hours => ${sinceHours})
+    ) AS log`
+    // Per-section totals, worst-first by token spend. A stopped call (the person left) has no or
+    // partial token counts, so it is kept out of the section's calls, tokens and latency (as when it
+    // was filed under its own `-stopped` section) and counted beside them: `stopped_calls`, and what
+    // tokens it did report in `stopped_total_tokens`, which stay in the grand total as they always
+    // were. Never an estimate of the tokens.
+    const sectionRows = (await this.db.execute(sql`
+      SELECT section,
+             count(*) FILTER (WHERE outcome <> 'stopped')::bigint AS calls,
+             count(*) FILTER (WHERE outcome = 'failed')::bigint AS errors,
+             count(*) FILTER (WHERE outcome = 'stopped')::bigint AS stopped_calls,
+             COALESCE(sum(total_tokens) FILTER (WHERE outcome = 'stopped'), 0)::bigint AS stopped_total_tokens,
+             COALESCE(sum(input_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS input_tokens,
+             COALESCE(sum(output_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS output_tokens,
+             COALESCE(sum(total_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS total_tokens,
+             COALESCE(round(avg(latency_ms) FILTER (WHERE outcome <> 'stopped')), 0)::bigint AS avg_latency_ms
+      FROM ${log}
       GROUP BY section
       ORDER BY total_tokens DESC, calls DESC
     `)).rows as Record<string, string | number>[]
@@ -7546,14 +7767,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
     // Double-trip detection: consecutive calls sharing (user, section, fingerprint)
     // within windowSeconds are redundant repeats. Deterministic — a diagnostic count,
-    // never gates behaviour.
+    // never gates behaviour. A stopped call is left out: a stop followed at once by the same
+    // question asked again is a legitimate re-ask, not a repeat (#4474; it was unpaired before only
+    // because its section name differed).
     const dupRows = (await this.db.execute(sql`
       WITH gaps AS (
         SELECT section, fingerprint,
                EXTRACT(EPOCH FROM (created_at - LAG(created_at) OVER (
                  PARTITION BY user_id, section, fingerprint ORDER BY created_at))) AS gap_sec
-        FROM ai_call_log
-        WHERE created_at > now() - make_interval(hours => ${sinceHours}) AND fingerprint IS NOT NULL
+        FROM ${log}
+        WHERE fingerprint IS NOT NULL AND outcome <> 'stopped'
       )
       SELECT section,
              count(*) FILTER (WHERE gap_sec IS NOT NULL AND gap_sec <= ${windowSeconds})::bigint AS redundant_calls,
@@ -7568,6 +7791,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       section: String(r.section),
       calls: Number(r.calls),
       errors: Number(r.errors),
+      stoppedCalls: Number(r.stopped_calls),
+      stoppedTotalTokens: Number(r.stopped_total_tokens),
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
       totalTokens: Number(r.total_tokens),
@@ -7577,9 +7802,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return {
       sinceHours,
       windowSeconds,
-      totalCalls: sections.reduce((a, s2) => a + s2.calls, 0),
-      totalErrors: sections.reduce((a, s2) => a + s2.errors, 0),
-      totalTokens: sections.reduce((a, s2) => a + s2.totalTokens, 0),
+      ...sumSectionTotals(sections),
       sections,
       timeline: timelineRows.map(r => ({ bucket: String(r.bucket), calls: Number(r.calls), totalTokens: Number(r.total_tokens) })),
       doubleTrips: dupRows.map(r => ({ section: String(r.section), redundantCalls: Number(r.redundant_calls), affectedFingerprints: Number(r.affected_fingerprints) })),
@@ -8436,6 +8659,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }))
   }
 
+  /** Owner-only by its one caller (`DELETE /api/admin/feedback/[id]` requires the admin and the owner session,
+   *  #3951): feedback belongs to the people who sent it and this inbox is the owner's, so the id alone is the
+   *  intended key and no user id is passed. A missing row answers as done, so a retried delete is not a failure.
+   *  Do not call it from a user-facing route (#4621). */
   async deleteFeedback(id: string): Promise<void> {
     await this.db.delete(s.feedbackSubmissions).where(eq(s.feedbackSubmissions.id, id))
   }
@@ -8541,6 +8768,47 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .returning()
     if (!r) throw new NotFoundError('Injury')
     return this.rowToInjury(r)
+  }
+
+  /**
+   * #4453: the PATCH route's update. Same writes as `updateInjury`, plus the rule that no write leaves two active
+   * injuries for one area: under the area lock(s), a change that moves an active injury to another area, or
+   * reopens a recovered one, is refused when another active injury already holds that area. Nothing is written
+   * then, and the answer names the injury in the way. A rename that keeps the area key (case or spacing only) is
+   * allowed. Not used by the sync push, which keeps the phone's row (#4426).
+   */
+  async updateInjuryOneActivePerArea(
+    id: string,
+    userId: string,
+    data: Partial<Omit<Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<{ ok: true; injury: Injury } | { ok: false; conflictingId: string; conflictingArea: string }> {
+    const { injuryAreaKeySql, lockInjuryArea, otherActiveInjury } = await import('@/lib/coach/domains/injury')
+    return this.db.transaction(async tx => {
+      const t = tx as unknown as import('@/lib/coach/domains/types').Db
+      const { row } = await lockInjuryArea(t, userId, id, data.muscleName)
+      if (!row) throw new NotFoundError('Injury')
+      const nextResolved = data.resolvedDate !== undefined ? data.resolvedDate : row.resolvedDate
+      if (nextResolved == null) {
+        const nextArea = data.muscleName ?? row.muscleName
+        const moved = data.muscleName !== undefined && (await t.execute(
+          sql`SELECT ${injuryAreaKeySql(nextArea)} <> ${injuryAreaKeySql(row.muscleName)} AS moved`,
+        )).rows[0]?.moved === true
+        if (row.resolvedDate != null || moved) {
+          const other = await otherActiveInjury(t, userId, nextArea, id)
+          if (other) return { ok: false as const, conflictingId: other.id, conflictingArea: other.muscleName }
+        }
+      }
+      const set: Record<string, unknown> = { updatedAt: new Date() }
+      if (data.muscleName !== undefined) set.muscleName = data.muscleName
+      if (data.notes !== undefined) set.notes = data.notes
+      if (data.severity !== undefined) set.severity = data.severity
+      if (data.startedDate !== undefined) set.startedDate = data.startedDate
+      if (data.resolvedDate !== undefined) set.resolvedDate = data.resolvedDate
+      const [r] = await tx.update(s.injuries).set(set)
+        .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId))).returning()
+      if (!r) throw new NotFoundError('Injury')
+      return { ok: true as const, injury: this.rowToInjury(r) }
+    })
   }
 
   // RV-45. See deleteSupplement — reports the match, does not change it.
@@ -9014,7 +9282,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async ensureSessionPeriodization(userId: string, programSessionId: string, mode?: { read?: boolean }) { return period.ensureSessionPeriodization(this.db, userId, programSessionId, mode) }
   async setBaselineComplete(userId: string, programSessionId: string, baseline1rm: Record<string, Baseline1rmEntry>, mode?: { read?: boolean }) { return period.setBaselineComplete(this.db, userId, programSessionId, baseline1rm, mode) }
   async getSessionExercise1rms(userId: string, workoutSessionId: string) { return period.getSessionExercise1rms(this.db, userId, workoutSessionId) }
-  async recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean) { return period.recordBaselineAnchors(this.db, userId, programSessionId, anchors, complete) }
+  async recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean, keepStored?: boolean) { return period.recordBaselineAnchors(this.db, userId, programSessionId, anchors, complete, keepStored) }
   async revertAutoAdoptedBaseline(userId: string, programSessionId: string) { return period.revertAutoAdoptedBaseline(this.db, userId, programSessionId) }
   async advancePhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase) { return period.advancePhase(this.db, userId, programSessionId, newPhase) }
   async exitDeload(userId: string, programSessionId: string, newPhase: PeriodizationPhase, deloadStartedAt: Date) { return period.exitDeload(this.db, userId, programSessionId, newPhase, deloadStartedAt) }
@@ -9065,6 +9333,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getWorkoutSessionProgramSessionId(userId: string, workoutSessionId: string) { return period.getWorkoutSessionProgramSessionId(this.db, userId, workoutSessionId) }
   async wasProgramSessionTrainedSince(userId: string, programSessionId: string, since: Date) { return period.wasProgramSessionTrainedSince(this.db, userId, programSessionId, since) }
   async getRecentSessionsOfType(userId: string, programSessionId: string, limit: number) { return period.getRecentSessionsOfType(this.db, userId, programSessionId, limit) }
+  async getLastCompletedWorkoutBySession(userId: string, programSessionIds: string[]) { return period.getLastCompletedWorkoutBySession(this.db, userId, programSessionIds) }
   async getSetLogsForSessions(workoutSessionIds: string[]) { return period.getSetLogsForSessions(this.db, workoutSessionIds) }
   async getLatestExerciseEfforts(userId: string, workoutSessionIds: string[], exerciseNames: string[]) { return period.getLatestExerciseEfforts(this.db, userId, workoutSessionIds, exerciseNames) }
   async getSessionReadLogs(userId: string, from: Date, to: Date) { return getSessionReadLogs(this.db, userId, from, to) }

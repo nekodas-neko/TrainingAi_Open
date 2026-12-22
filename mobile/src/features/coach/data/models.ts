@@ -7,13 +7,32 @@ import { CoachAboutSchema, CoachIntentSchema } from '@trainingai/shared/coach/ch
 
 export const scopes = ['general', 'nutrition'] as const;
 export type CoachScope = (typeof scopes)[number];
+/**
+ * A conversation saved before the Done/Undone line opened its own step (#4593) has `text` straight after
+ * a tool part. A model reply never has that, and resending it would put the text before the tool's
+ * response; the step marker puts it back in the shape the model's own turns have.
+ */
+export function repairLocalLines<T extends { role: string; parts: { type: string }[] }>(message: T): T {
+  if (message.role !== 'assistant') return message;
+  const parts: { type: string }[] = [];
+  let changed = false;
+  for (const part of message.parts) {
+    const before = parts.at(-1)?.type;
+    if (part.type === 'text' && before && (before.startsWith('tool-') || before === 'dynamic-tool')) {
+      parts.push({ type: 'step-start' });
+      changed = true;
+    }
+    parts.push(part);
+  }
+  return changed ? { ...message, parts } : message;
+}
 export const messageSchema = z
   .object({
     id: z.string(),
     role: z.enum(['user', 'assistant']),
     parts: z.array(z.object({ type: z.string() }).passthrough()).max(80),
   })
-  .transform((value) => value as unknown as UIMessage);
+  .transform((value) => repairLocalLines(value) as unknown as UIMessage);
 export const conversationSchema = z.object({
   localId: z.uuid().optional(),
   stopped: z.boolean().default(false),
@@ -170,6 +189,17 @@ export function coachError(error: unknown, action = 'get a reply') {
   if (status === 404)
     return 'What this chat was opened about is no longer in your program. Start a new conversation.';
   return aiFailureText(error, `Could not ${action}. Check your connection and retry.`);
+}
+/**
+ * What to say when an Undo is refused. The Undo route's 400 carries its own sentence (for one, that
+ * another active injury now holds the area, #4453), and that sentence is the thing to show: the
+ * general 400 text is about a suggestion, which an Undo is not.
+ */
+export function undoError(error: unknown) {
+  const said = error as { status?: number; validation?: boolean; serverMessage?: unknown };
+  if (said?.status === 400 && said.validation === true && typeof said.serverMessage === 'string' && said.serverMessage.trim())
+    return said.serverMessage;
+  return coachError(error, 'undo this change');
 }
 export function when(iso: string, timezone: string) {
   try {

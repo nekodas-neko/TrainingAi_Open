@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { AppText, Card, Icon, IconButton, Stack, StableContent } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock, useHealthSelector } from '../data/HealthDataProvider';
+import { waitingCount } from '../../../core/sync/set-aside';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const savedInsight = z.object({ insight: z.string(), savedAt: z.number() });
 export function HealthInsight({
@@ -15,14 +16,15 @@ export function HealthInsight({
 }) {
   const resources = useWorkoutResources();
   const { theme } = useTheme();
-  const { today, operations } = useHealthData();
+  const { today } = useHealthClock();
+  const pendingOperations = useHealthSelector((state) => waitingCount(state.operations));
   const [insight, setInsight] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(hasData && !operations.length);
+  const [busy, setBusy] = useState(hasData && !pendingOperations);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
-    if (!resources || !hasData || operations.length) {
+    if (!resources || !hasData || pendingOperations) {
       return;
     }
     const key = `health-insight:${section}:${today}`;
@@ -70,7 +72,7 @@ export function HealthInsight({
     return () => {
       active = false;
     };
-  }, [resources, section, today, hasData, revision, operations.length]);
+  }, [resources, section, today, hasData, revision, pendingOperations]);
   if (!hasData) {
     return null;
   }
@@ -87,7 +89,7 @@ export function HealthInsight({
           icon="refresh"
           label="Refresh insight"
           busy={busy}
-          disabled={operations.length > 0}
+          disabled={pendingOperations > 0}
           onPress={() => setRevision((value) => value + 1)}
         />
       </Stack>
@@ -100,7 +102,7 @@ export function HealthInsight({
             ? insight
             : error
               ? error
-              : operations.length
+              : pendingOperations
                 ? 'Insight will update after your changes upload.'
                 : 'No insight available yet.'}
         </AppText>

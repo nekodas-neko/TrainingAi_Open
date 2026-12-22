@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, Icon, Stack, StatusIndicator, AppButton } from '../../../shared/ui';
@@ -6,7 +6,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { batteryColor } from '../../../shared/battery-color';
 import { layoutMotion } from '../../../shared/ui/layoutMotion';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSleep } from '../../health/data/HealthDataProvider';
 import { batterySpec, readinessSpec } from '../../health/data/models';
 import { BodyBatteryDetails } from '../../health/components/BodyBatteryDetails';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
@@ -32,14 +32,15 @@ const GAUGE = {
 // A lift for the white number over the dark wallpaper; the dark number in light mode needs none.
 const NUMBER_SHADOW = { textShadowRadius: 12, textShadowOffset: { width: 0, height: 1 } };
 
-export function HomeEnergy({ onOpen }: { onOpen: (detail: HealthDetail) => void }) {
+function HomeEnergyImpl({ onOpen }: { onOpen: (detail: HealthDetail) => void }) {
   const { theme } = useTheme();
-  const health = useHealthData();
+  const { today } = useHealthClock();
+  const healthSleep = useHealthSleep();
   const home = useHome();
   const weather = useWeather();
   const reduced = useReducedMotion();
-  const state = useWorkoutResource(batterySpec(health.today));
-  const readiness = useWorkoutResource(readinessSpec(health.today));
+  const state = useWorkoutResource(batterySpec(today));
+  const readiness = useWorkoutResource(readinessSpec(today));
   const [expanded, setExpanded] = useState(false);
   const size = energyHeroSize(home.preferences.energyHeroSize);
   // The dial sits over the wallpaper; with it off, the tide sits on the plain page.
@@ -63,7 +64,7 @@ export function HomeEnergy({ onOpen }: { onOpen: (detail: HealthDetail) => void 
     : state.data
       ? 'No data yet'
       : 'Waiting for readings';
-  const pillars = homePillars(readiness.data, health.sleep, health.today);
+  const pillars = homePillars(readiness.data, healthSleep, today);
   const eyebrow = (
     <Stack direction="row" align="center" gap="xs">
       <Icon
@@ -287,3 +288,5 @@ export function HomeEnergy({ onOpen }: { onOpen: (detail: HealthDetail) => void 
     </View>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const HomeEnergy = memo(HomeEnergyImpl);

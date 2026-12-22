@@ -248,9 +248,11 @@ describe('POST /api/nutrition-goals/recommend — failure and context', () => {
     expect(await res.json()).toEqual({ error: 'recommendation_failed' })
   })
 
-  it('survives a body-fat calibration lookup that fails', async () => {
+  it('refuses, and stores nothing, when the body-fat calibration lookup fails (#4546)', async () => {
     getBodyFatCalibration.mockRejectedValue(new Error('table missing'))
-    expect((await post()).status).toBe(200)
+    const res = await post()
+    expect(res.status).toBe(503)
+    expect(createGoalRecommendation).not.toHaveBeenCalled()
   })
 
   it('records a scheduled run as scheduled and anything else as on-demand', async () => {

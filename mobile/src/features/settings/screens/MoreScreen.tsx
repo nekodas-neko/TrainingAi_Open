@@ -1,9 +1,9 @@
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { FriendsPanel } from '../../social/components/FriendsPanel';
 import { FriendCode } from '../../social/components/FriendCode';
-import { useState } from 'react';
+import { useState, memo } from 'react';
+import { useMoreTab, type MoreTabRequest } from '../../../app/navigation/more-tab';
 import { View } from 'react-native';
-import { z } from 'zod';
 import {
   AppButton,
   AppText,
@@ -27,6 +27,7 @@ import { adminPendingSubtitle } from '../../home/data/admin-pending-counts';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { programWeekSpec } from '../../workouts/data/models';
 import { profileSpec, goalsSpec, metricValue } from '../../health/data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { ProfilePhoto } from '../components/ProfilePhoto';
@@ -34,15 +35,18 @@ import { ProfileStats } from '../components/ProfileStats';
 import { FeedbackSheet } from '../components/FeedbackSheet';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
-import { memberSinceLabel, moreCopy } from '../data/profile';
+import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
+import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reactions';
+import { useUnseenReactions } from '../../trials/data/useFriendReactions';
+import { useTrialGateQuiet } from '../../trials/data/useTrials';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
 import { AchievementsSection } from '../../rewards/components/AchievementsSection';
 import { TrophyCase } from '../../rewards/components/TrophyCase';
 import { TitleButton } from '../../rewards/components/TitleButton';
 import { SeasonBadges } from '../../rewards/components/SeasonBadges';
 import { seasonsSpec } from '../../rewards/data/models';
-export function MoreScreen({
+function MoreScreenImpl({
   openSettings,
   openAccount,
   openPrograms,
@@ -56,7 +60,9 @@ export function MoreScreen({
   openAdmin,
   openYear,
   openCollection,
+  openTrials,
   openFriendProfile,
+  tabRequest = null,
 }: {
   openSettings: () => void;
   openAccount: () => void;
@@ -71,40 +77,32 @@ export function MoreScreen({
   openAdmin: () => void;
   openYear: () => void;
   openCollection: () => void;
+  openTrials: () => void;
   openFriendProfile: (id: string) => void;
+  /** Asks More to show a view; with none, it opens on Profile as it always did. */
+  tabRequest?: MoreTabRequest;
 }) {
   const account = useAccountContext(),
     { theme } = useTheme(),
     { timezone } = useWorkoutContext();
-  const [tab, setTab] = useState('profile'),
-    [modal, setModal] = useState<'feedback' | 'delete' | 'signout' | null>(null);
+  const [tab, setTab] = useMoreTab(tabRequest);
+  const [modal, setModal] = useState<'feedback' | 'delete' | 'signout' | null>(null);
   const profile = useWorkoutResource(profileSpec),
     goals = useWorkoutResource(goalsSpec),
     history = useRewards(),
     seasons = useWorkoutResource(seasonsSpec);
   const user = profile.data?.user;
   const adminPending = useAdminPending();
+  // The Friends' reactions trial (#4680): the count of new cheers on the Friends entry; nothing is read while it is off.
+  const unseen = useUnseenReactions(useTrialGateQuiet('friends-reactions'));
+  const newReactions = unseenLabel(unseen);
   const name =
     typeof user?.displayName === 'string'
       ? user.displayName
       : (user?.name ?? account.state.profile?.name ?? 'Your profile');
   const lifetime = history.data?.lifetimeStats;
   const memberSince = memberSinceLabel(user?.createdAt, timezone);
-  const program = useWorkoutResource({
-    path: '/api/program-week',
-    ttl: 1800000,
-    schema: z
-      .object({
-        mode: z.enum(['cycle', 'tenure']).nullable(),
-        weeksRunning: z.number().optional(),
-        cycleCurrent: z.number().optional(),
-        cycleTotal: z.number().optional(),
-        phaseName: z.string().nullable().optional(),
-        blockComplete: z.boolean().optional(),
-        programName: z.string().nullable(),
-      })
-      .nullable(),
-  });
+  const program = useWorkoutResource(programWeekSpec);
   return (
     <PageLayout
       title="More"
@@ -129,7 +127,11 @@ export function MoreScreen({
           value={tab}
           options={[
             { value: 'profile', label: 'Profile' },
-            { value: 'friends', label: 'Friends' },
+            {
+              value: 'friends',
+              label: newReactions ? `Friends (${newReactions})` : 'Friends',
+              accessibilityLabel: friendsTabSpoken(unseen),
+            },
           ]}
           onChange={setTab}
           appearance="tabs"
@@ -210,7 +212,11 @@ export function MoreScreen({
                     <MetricTile
                       key={String(label)}
                       label={String(label)}
-                      value={metricValue(typeof value === 'number' ? value : null)}
+                      value={
+                        label === 'Target weight'
+                          ? targetWeightValue(typeof value === 'number' ? value : null)
+                          : metricValue(typeof value === 'number' ? value : null)
+                      }
                       unit={String(unit)}
                     />
                   ))}
@@ -260,6 +266,14 @@ export function MoreScreen({
                   leading={<Icon name="cat" tone="muted" size={theme.sizes.iconCompact} />}
                   onPress={openCollection}
                   divider={false}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Trials"
+                  subtitle="Features to try"
+                  leading={<Icon name="rocket" tone="muted" size={theme.sizes.iconCompact} />}
+                  onPress={openTrials}
                 />
               </Section>
               <Section title="App">
@@ -357,3 +371,5 @@ export function MoreScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const MoreScreen = memo(MoreScreenImpl);

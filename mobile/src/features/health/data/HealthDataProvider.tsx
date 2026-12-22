@@ -15,7 +15,13 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { latestMetric } from './models';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
-import { HealthStore, emptyHealthState, overlayBody, overlaySleep } from './HealthStore';
+import {
+  HealthStore,
+  emptyHealthState,
+  overlayBody,
+  overlaySleep,
+  type HealthState,
+} from './HealthStore';
 import { healthChanged } from './health-changed';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
@@ -92,6 +98,8 @@ export function HealthStoreProvider({
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
         pace.automatic();
+        // A marked body answer is read again through the backoff (#4528); a good one costs nothing.
+        void store?.retryMarked();
       }
     }, 60_000);
     return () => {
@@ -120,6 +128,50 @@ function useClockContext() {
  */
 export function useHealthClock() {
   return useClockContext();
+}
+/**
+ * One value derived from the Health store, re-rendering the caller only when that value changes.
+ * `select` must return a primitive or a stable reference for an unchanged input (a field of the
+ * state, or a number computed from it), the same contract as `useNutritionSelector`. The clock
+ * argument carries `today`, so a selector can read the date without a second hook.
+ */
+export function useHealthSelector<T>(
+  select: (state: HealthState, clock: { today: string; timezone: string }) => T,
+): T {
+  const clock = useClockContext();
+  const { store } = clock;
+  const get = () => select(store?.getSnapshot() ?? emptyHealthState, clock);
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, get, () =>
+    select(emptyHealthState, clock),
+  );
+}
+/**
+ * The merged sleep nights `useHealthData().sleep` returns (the store's rows with the waiting
+ * entries laid over them, and the Apple Health nights merged in), re-built only when one of those
+ * inputs changes. For a reader that takes the nights and nothing else of the store (#4777).
+ */
+export function useHealthSleep() {
+  const apple = useAppleSleep();
+  const denied = useHealthSelector((state) => state.denied);
+  const sleep = useHealthSelector((state) => state.sleep);
+  const operations = useHealthSelector((state) => state.operations);
+  const nights = apple.nights;
+  return useMemo(
+    () =>
+      denied ? [] : mergeAppleSleep(overlaySleep(sleep ?? [], operations), nights),
+    [denied, sleep, operations, nights],
+  );
+}
+/** `useHealthData().body`, re-built only when the cached body, the waiting entries or the day change. */
+export function useHealthBody() {
+  const denied = useHealthSelector((state) => state.denied);
+  const body = useHealthSelector((state) => state.body);
+  const operations = useHealthSelector((state) => state.operations);
+  const { today } = useClockContext();
+  return useMemo(
+    () => (denied ? null : overlayBody(body, operations, today)),
+    [denied, body, operations, today],
+  );
 }
 export function useHealthData() {
   const apple = useAppleSleep();
@@ -152,7 +204,10 @@ export function useHealthData() {
  * bodyweight set by it (#4255), the same way the server does at upload.
  */
 export function useLatestBodyweightKg(): number | null {
-  const { body } = useHealthData();
-  const kg = body?.latestWeightKg ?? latestMetric(body?.recent ?? [], 'weightKg')?.weightKg ?? null;
-  return typeof kg === 'number' && kg > 0 ? kg : null;
+  return useHealthSelector((state, { today }) => {
+    const body = state.denied ? null : overlayBody(state.body, state.operations, today);
+    const kg =
+      body?.latestWeightKg ?? latestMetric(body?.recent ?? [], 'weightKg')?.weightKg ?? null;
+    return typeof kg === 'number' && kg > 0 ? kg : null;
+  });
 }

@@ -32,6 +32,16 @@ const repo = {
   getActiveProgram: vi.fn(async (_u: string) => null),
   getHrForWindow: vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[]),
   getOuraDailySummary: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
+  // #4548: the payload now names a swallowed read, so a fake repository has to answer it.
+  getRecoveryContributors: vi.fn(async () => []),
+  getOvernightRecoveryHours: vi.fn(async () => []),
+  getOuraCloudSwitchDay: vi.fn(async () => null),
+  getOuraCloudMetChangedAt: vi.fn(async () => []),
+  listDoseEvents: vi.fn(async () => []),
+  getPerMinuteMovementSeries: vi.fn(async () => []),
+  listActivityLogs: vi.fn(async () => []),
+  getObservedHrProfile: vi.fn(async () => ({ min: null, max: null, avg: null, sampleCount: 0, isReliable: false, outOfBandRejected: 0, highestPlausible: null })),
+  listFitnessTests: vi.fn(async () => []),
   getOuraDailyDerived: vi.fn(async (_u: string, from: string, to: string) =>
     [...derived.values()].filter(r => r.day >= from && r.day <= to).sort((a, b) => (a.day < b.day ? -1 : 1)).map(r => structuredClone(r))),
   getLatestOuraCloudVitals: vi.fn(async (_u: string) => null),

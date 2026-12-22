@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import {
   Carousel,
@@ -15,7 +15,7 @@ import { SessionSelectionCard } from '../components/SessionSelectionCard';
 import { TrainingSyncNotice } from '../components/TrainingSyncNotice';
 import { useTrainingSync } from '../data/WorkoutDataProvider';
 
-export function WorkoutScreen({
+function WorkoutScreenImpl({
   openAccount,
   openWorkout,
   openSession,
@@ -136,3 +136,5 @@ export function WorkoutScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const WorkoutScreen = memo(WorkoutScreenImpl);

@@ -77,7 +77,8 @@ test('logging into a meal whose statuses the phone never read still queues the u
 });
 
 test('a batch of five with the third refused: four acknowledged, one counted, one read of the day', async () => {
-  const t = setup();
+  let clock = Date.now();
+  const t = setup(() => clock);
   await t.open();
   await t.store.refresh('mealStatuses', date);
   let release = () => {};
@@ -99,6 +100,7 @@ test('a batch of five with the third refused: four acknowledged, one counted, on
   assert.equal(t.store.view(date).logs.length, 5);
   // Four more refusals set it aside alone; the four others never go again.
   for (let n = 0; n < 4; n++) {
+    clock += 3_600_000; // past each back-off
     await t.store.sync();
   }
   assert.equal(t.store.failed().length, 1);

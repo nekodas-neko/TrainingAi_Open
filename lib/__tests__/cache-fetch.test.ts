@@ -366,6 +366,30 @@ describe('cachedFetch — shouldCache', () => {
     await cachedFetch('should-cache-absent', '/api/recap', 3600, () => {})
     expect(storage.getItem('ta_cache:should-cache-absent')).toContain('whatever')
   })
+
+  // #4546: `cachedFetchToday` takes the same option; the running-plan callers rely on it to keep a
+  // marked answer off the saved copy of the day.
+  it('cachedFetchToday paints a rejected response but does not store it', async () => {
+    respond({ run: null, degraded: true })
+    const seen: unknown[] = []
+    await cachedFetchToday<{ degraded?: boolean }>(
+      'today-should-cache-degraded', '/api/running-plan', 3600, d => seen.push(d),
+      { shouldCache: d => !d.degraded },
+    )
+    expect(seen).toEqual([{ run: null, degraded: true }])
+    expect(storage.getItem('ta_cache:today-should-cache-degraded')).toBeNull()
+  })
+
+  it('cachedFetchToday stores an accepted response, and everything when no predicate is given', async () => {
+    respond({ run: 'a whole answer' })
+    await cachedFetchToday<{ degraded?: boolean }>(
+      'today-should-cache-ok', '/api/running-plan', 3600, () => {}, { shouldCache: d => !d.degraded },
+    )
+    expect(storage.getItem('ta_cache:today-should-cache-ok')).toContain('a whole answer')
+    respond({ run: 'unmarked store', degraded: true })
+    await cachedFetchToday('today-should-cache-absent', '/api/running-plan', 3600, () => {})
+    expect(storage.getItem('ta_cache:today-should-cache-absent')).toContain('unmarked store')
+  })
 })
 
 // LB-150 — the envelope's "today" is the USER's today. At 20:00 UTC on 2026-07-03 it is already the

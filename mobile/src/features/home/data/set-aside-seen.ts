@@ -6,12 +6,12 @@
  */
 export function setAsideShown(
   show: boolean,
-  home: { setAside: string | null },
-  health: { setAside: string | null },
+  home: { setAside: readonly string[] },
+  health: { setAside: readonly string[] },
 ): { home: boolean; health: boolean } {
   return {
-    home: show && !!home.setAside,
-    health: show && !!health.setAside,
+    home: show && home.setAside.length > 0,
+    health: show && health.setAside.length > 0,
   };
 }
 
@@ -20,8 +20,8 @@ export function setAsideShown(
  * notice. `setAsideShown` counts a notice as seen only because this includes it.
  */
 export function storeHeaderMessages(
-  home: { error: string | null; setAside: string | null; errors: Record<string, string | null | undefined> },
-  health: { error: string | null; setAside: string | null },
+  home: { error: string | null; setAside: readonly string[]; errors: Record<string, string | null | undefined> },
+  health: { error: string | null; setAside: readonly string[] },
 ): (string | null | undefined)[] {
-  return [home.error, home.setAside, ...Object.values(home.errors), health.error, health.setAside];
+  return [home.error, ...home.setAside, ...Object.values(home.errors), health.error, ...health.setAside];
 }

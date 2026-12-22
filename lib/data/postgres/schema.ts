@@ -975,6 +975,9 @@ export const savedMeals = pgTable('saved_meals', {
   // seeded and the meal's tag set, including a deliberately EMPTY one, is entirely the user's.
   mealTypesSeeded: boolean('meal_types_seeded').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // #4312. Tombstone: a delete sets this, never removes the row, so a queued create or edit from a
+  // phone that has not synced cannot bring the meal back. Every reader filters `IS NULL`.
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
 })
 
 // BF-11e — which meal types a saved meal is eligible for, so a plan does not put pancakes at dinner.
@@ -1087,6 +1090,8 @@ export const dietaryRestrictions = pgTable('dietary_restrictions', {
   label:     text('label').notNull(),
   category:  text('category').notNull(),
   synonyms:  jsonb('synonyms').notNull().default([]),
+  // Allergy words matched only as a whole word of the food name (#4653): "oat" is not "goat".
+  wholeWords: jsonb('whole_words').notNull().default([]),
   sortOrder: integer('sort_order').notNull().default(0),
 })
 
@@ -1118,6 +1123,108 @@ export const friendships = pgTable('friendships', {
   createdAt:   timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt:   timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [unique().on(t.requesterId, t.addresseeId)])
+
+// #4946. A declined friend request: `requesterId` asked, `recipientId` said no, at `declinedAt`. Only
+// `sendFriendRequest` reads it, to keep the same person from asking again inside the cool-off. The
+// friendship row itself is still deleted on a decline, so no read of `friendships` changes.
+export const friendRequestDeclines = pgTable('friend_request_declines', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  requesterId: uuid('requester_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  recipientId: uuid('recipient_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  declinedAt:  timestamp('declined_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [unique().on(t.requesterId, t.recipientId)])
+
+// #4680. A reaction on a friend's personal record or finished session. `eventId` names a
+// `personal_records` or `workout_sessions` row by `eventKind`, so it has no foreign key; the routes
+// read it only through the event owner's current events and an accepted friendship.
+export const friendReactions = pgTable('friend_reactions', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  eventKind:    text('event_kind').notNull(),
+  eventId:      uuid('event_id').notNull(),
+  fromUserId:   uuid('from_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  toUserId:     uuid('to_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  reactionKind: text('reaction_kind').notNull(),
+  createdAt:    timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt:    timestamp('deleted_at', { withTimezone: true }),
+}, t => [
+  unique('friend_reactions_one_per_kind_key').on(t.eventKind, t.eventId, t.fromUserId, t.reactionKind),
+  index('friend_reactions_to_user_idx').on(t.toUserId, t.createdAt),
+  index('friend_reactions_from_user_idx').on(t.fromUserId),
+  check('friend_reactions_event_kind_check', sql`${t.eventKind} IN ('pr', 'session')`),
+  check('friend_reactions_reaction_kind_check', sql`${t.reactionKind} IN ('cheer', 'strong', 'fire')`),
+  check('friend_reactions_not_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
+])
+
+// #4694. A 7-day challenge between friends, on one metric. Scores are not stored: they are computed
+// on read from each accepted member's finished sessions inside [startsOn, endsOn], dates taken in
+// the member's own timezone. `mode` is 'versus' (the API's "compete") or 'team' (#4718), a shared
+// weekly `target` that only the group total is measured against; a team week always has a target.
+export const friendChallenges = pgTable('friend_challenges', {
+  id:        uuid('id').primaryKey().defaultRandom(),
+  creatorId: uuid('creator_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  metric:    text('metric').notNull(),
+  mode:      text('mode').notNull().default('versus'),
+  target:    integer('target'),
+  startsOn:  date('starts_on').notNull(),
+  endsOn:    date('ends_on').notNull(),
+  status:    text('status').notNull().default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('friend_challenges_creator_idx').on(t.creatorId),
+  check('friend_challenges_metric_check', sql`${t.metric} IN ('sessions', 'volume')`),
+  check('friend_challenges_mode_check', sql`${t.mode} IN ('versus', 'team')`),
+  check('friend_challenges_target_check', sql`${t.target} IS NULL OR ${t.target} > 0`),
+  check('friend_challenges_team_target_check', sql`(${t.mode} = 'team') = (${t.target} IS NOT NULL)`),
+  check('friend_challenges_status_check', sql`${t.status} IN ('active', 'cancelled')`),
+  check('friend_challenges_seven_days_check', sql`${t.endsOn} = ${t.startsOn} + 6`),
+])
+
+export const friendChallengeMembers = pgTable('friend_challenge_members', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  challengeId: uuid('challenge_id').notNull().references(() => friendChallenges.id, { onDelete: 'cascade' }),
+  userId:      uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  slot:        smallint('slot').notNull(),
+  state:       text('state').notNull().default('invited'),
+  timezone:    text('timezone'),
+  invitedAt:   timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+  // When the member accepted. `responded_at` is overwritten by a leave, so a team week reads this to
+  // count a member's sessions from the accept and to the leave, never from before it. #4718
+  acceptedAt:  timestamp('accepted_at', { withTimezone: true }),
+}, t => [
+  unique('friend_challenge_members_one_per_user_key').on(t.challengeId, t.userId),
+  unique('friend_challenge_members_slot_key').on(t.challengeId, t.slot),
+  index('friend_challenge_members_user_idx').on(t.userId),
+  check('friend_challenge_members_slot_check', sql`${t.slot} BETWEEN 1 AND 5`),
+  check('friend_challenge_members_state_check', sql`${t.state} IN ('invited', 'accepted', 'declined', 'left')`),
+  check('friend_challenge_members_accepted_tz_check', sql`${t.state} <> 'accepted' OR ${t.timezone} IS NOT NULL`),
+])
+
+// #2300. A trainer is a relationship, not a flag on `users`: `isAdmin` is the operator role and is
+// never consulted for this. The friendship handshake with a direction — the trainer requests, the
+// trainee accepts, either party revokes. `(A trains B)` and `(B trains A)` are different rows.
+export const trainerRelationships = pgTable('trainer_relationships', {
+  id:        uuid('id').primaryKey().defaultRandom(),
+  trainerId: uuid('trainer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  traineeId: uuid('trainee_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  status:    text('status').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('trainer_relationships_pair_key').on(t.trainerId, t.traineeId),
+  index('trainer_relationships_trainee_idx').on(t.traineeId),
+  check('trainer_relationships_status_check', sql`${t.status} IN ('pending', 'accepted', 'revoked')`),
+  check('trainer_relationships_not_self_check', sql`${t.trainerId} <> ${t.traineeId}`),
+])
+
+// Provenance only: which program a trainer built for which trainee. The program is the trainee's
+// own row, so deleting it or revoking the relationship never changes the program itself.
+export const trainerProgramAssignments = pgTable('trainer_program_assignments', {
+  id:             uuid('id').primaryKey().defaultRandom(),
+  relationshipId: uuid('relationship_id').notNull().references(() => trainerRelationships.id, { onDelete: 'cascade' }),
+  programId:      uuid('program_id').notNull().unique().references(() => programs.id, { onDelete: 'cascade' }),
+  createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [index('trainer_program_assignments_relationship_idx').on(t.relationshipId)])
 
 export const seasons = pgTable('seasons', {
   id:        uuid('id').primaryKey().defaultRandom(),
@@ -1298,7 +1405,11 @@ export const aiCallLog = pgTable('ai_call_log', {
   outputTokens: integer('output_tokens'),
   totalTokens:  integer('total_tokens'),
   latencyMs:    integer('latency_ms'),
+  /** True for `ok` and `stopped`, false for `failed`: what readers that predate `outcome` know. */
   ok:           boolean('ok').notNull(),
+  /** #4474 (migration 202612101635). `ok`, `failed` or `stopped` (the person left; usually no
+   *  token counts). A CHECK holds it to those three. */
+  outcome:      text('outcome').notNull().default('ok'),
   fingerprint:  text('fingerprint'),
   /** BF-4 (migration 208). The request payload the call carried, for the shapes that have one —
    *  `latency_ms` is the MODEL's time, and the leg the owner reported as slow is the one before it.

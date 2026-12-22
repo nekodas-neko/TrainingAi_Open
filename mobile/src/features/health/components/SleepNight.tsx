@@ -22,7 +22,7 @@ import {
   SwitchRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { metricValue, type SleepRow } from '../data/models';
 import {
   canMarkPartial,
@@ -42,7 +42,7 @@ export function SleepNight({
   compact?: boolean;
   stagesOnly?: boolean;
 }) {
-  const { timezone, store } = useHealthData();
+  const { timezone, store } = useHealthClock();
   const { theme } = useTheme();
   const [saving, setSaving] = useState(false);
   const [partialError, setPartialError] = useState<string | null>(null);
@@ -168,7 +168,7 @@ export function SleepNight({
               ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
-              ['respiratoryRate', 'Breathing rate', 'br/min'],
+              ['respiratoryRate', 'Breathing rate', '/min'],
             ] as const
           )
             .filter(([field]) => shown[field] != null)
@@ -189,7 +189,7 @@ export function SleepNight({
               ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
-              ['respiratoryRate', 'Breathing rate', 'br/min'],
+              ['respiratoryRate', 'Breathing rate', '/min'],
             ] as const
           )
             .filter(([field]) => shown[field] != null)

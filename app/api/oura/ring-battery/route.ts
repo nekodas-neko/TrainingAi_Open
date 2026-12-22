@@ -4,6 +4,7 @@ import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, midnightDaysAgoInTz } from '@trainingai/shared/date-utils'
 import { summariseRingBattery } from '@trainingai/shared/health/ring-battery-health'
+import { withNoStore } from '@/lib/api/no-store'
 
 // The ring's battery and its health (#3069): the newest reading and how old it is, and the drain,
 // days between charges, charge time and days left from every reading we hold, Bluetooth polls and
@@ -12,7 +13,7 @@ import { summariseRingBattery } from '@trainingai/shared/health/ring-battery-hea
 // days so the chart runs back through the Bluetooth history.
 const WINDOW_DAYS = 120
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -26,3 +27,5 @@ export async function GET() {
   const readings = await repo.getRingBatteryReadings(userId, midnightDaysAgoInTz(tz, WINDOW_DAYS - 1, now), now)
   return NextResponse.json(summariseRingBattery(readings, tz, now.getTime()), { headers: { 'Cache-Control': 'private, no-store' } })
 }
+
+export const GET = withNoStore(getHandler)

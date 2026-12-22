@@ -3,8 +3,10 @@ import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import type { ProgressionStyle } from "@trainingai/shared/types";
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { withRouteErrors, invalidUuidResponse } from '@/lib/api/route-errors'
+import { withRouteErrors, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { ProgressionStyleSaveSchema } from "@trainingai/shared/validation/progression-style";
+import { rateLimit } from '@/lib/rate-limit';
+import { withNoStore } from '@/lib/api/no-store'
 
 // A progression style with its per-set rows.
 const MAX_BODY_BYTES = 256 * 1024
@@ -14,7 +16,7 @@ async function getUserId() {
   return session?.user?.id;
 }
 
-export async function GET() {
+async function getHandler() {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -25,6 +27,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:progression-styles`, 30, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -63,6 +66,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:progression-styles`, 30, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -92,3 +96,5 @@ export async function DELETE(req: NextRequest) {
   }
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

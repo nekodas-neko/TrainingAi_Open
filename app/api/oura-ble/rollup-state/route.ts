@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
+import { withNoStore } from '@/lib/api/no-store'
 
 // GET /api/oura-ble/rollup-state — the BLE rollup's persisted watermark (Q-91-followup).
 //
@@ -16,7 +17,7 @@ import { rateLimit } from '@/lib/rate-limit'
 // A single-row read, deliberately not admin-gated: a rollup cursor is not user data. Rate-limited
 // like its polled siblings (`battery-poll`, `live-steps`) because it IS polled — a bug in the
 // caller's backoff would otherwise be free to hammer it.
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -35,3 +36,5 @@ export async function GET() {
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }
+
+export const GET = withNoStore(getHandler)

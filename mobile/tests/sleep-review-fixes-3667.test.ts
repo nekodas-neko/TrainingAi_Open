@@ -43,5 +43,5 @@ test('item 4: a landed night reloads every health read, the verdict and the day 
 test('item 3: the Body Sleep card\'s badge takes the same current-night rule (mobile tests render no components)', async () => {
   const { readFile } = await import('node:fs/promises');
   const card = await readFile(new URL('../src/features/health/components/BodySleepCard.tsx', import.meta.url), 'utf8');
-  assert.match(card, /const score = currentSleepScore\(readiness\.data, health\.today\);/);
+  assert.match(card, /const score = currentSleepScore\(readiness\.data, today\);/);
 });

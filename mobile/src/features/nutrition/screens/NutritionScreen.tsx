@@ -12,7 +12,7 @@ import {
 } from '@trainingai/shared/date-utils';
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
 import { reloadDayOnResume } from '../data/reconnect';
 import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -39,7 +39,8 @@ import {
   Thumbnail,
 } from '../../../shared/ui';
 import { MetricLogSheet } from '../../health/components/MetricLogSheet';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
+import { overlayBody } from '../../health/data/HealthStore';
 import { energySpec } from '../../health/data/models';
 import { ActiveMealPlan, MealPlansSheet } from '../../meal-plans/components/MealPlansSheet';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -60,7 +61,11 @@ import { SupplementsSection } from '../components/SupplementsSection';
 import { WeeklyNutrition } from '../components/WeeklyNutrition';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { nutritionDayReady } from '../data/day-gate';
-import { useNutrition } from '../data/NutritionProvider';
+import {
+  useNutritionBase,
+  useNutritionSelector,
+  useNutritionView,
+} from '../data/NutritionProvider';
 import { pressLock } from '../data/press-guards';
 import {
   type FoodLog,
@@ -73,7 +78,7 @@ import {
 } from '../data/models';
 /** The lock key for a meal group's logs: the group id, else the first log. */
 const groupKey = (logs: readonly FoodLog[]) => logs[0].mealGroupId ?? logs[0].id;
-export function NutritionScreen({
+function NutritionScreenImpl({
   openCoach,
   openAccount,
   reviewRequest = 0,
@@ -87,11 +92,47 @@ export function NutritionScreen({
   /** A reminder's action on an estimated meal (#2123); shown on its own day. */
   estimateRequest?: (EstimateRequest & { date: string }) | null;
 }) {
-  const n0 = useNutrition();
+  const n0 = useNutritionBase();
   const [date, setDate] = useState(n0.today);
-  const n = useNutrition(date);
-  const { refresh: refreshNutrition } = n;
-  const health = useHealthData();
+  // Slices, not the whole store: a status publish that changes none of these does not render the
+  // screen, so it does not walk its children (#4791).
+  const view = useNutritionView(date);
+  const loaded = useNutritionSelector((s) => s.loaded);
+  const errors = useNutritionSelector((s) => s.errors);
+  const ready = useNutritionSelector((s) => s.ready);
+  const error = useNutritionSelector((s) => s.error);
+  const denied = useNutritionSelector((s) => s.denied);
+  const n = useMemo(
+    () => ({
+      store: n0.store,
+      today: n0.today,
+      timezone: n0.timezone,
+      connected: !!n0.store,
+      view,
+      loaded,
+      errors,
+      ready,
+      error,
+      denied,
+      refresh: async (manual = false) => {
+        await n0.store?.refreshAll(date, manual);
+      },
+    }),
+    [n0.store, n0.today, n0.timezone, view, loaded, errors, ready, error, denied, date],
+  );
+  const refreshNutrition = useCallback(
+    async () => {
+      await n0.store?.refreshAll(date, false);
+    },
+    [n0.store, date],
+  );
+  const openGoals = useCallback(() => setModal('goals'), []);
+  // The store handle and today's water alone: a health publish of anything else leaves the Nutrition
+  // day alone (#4952). The water is a number, so it re-renders only when the figure changes.
+  const { store: healthStore } = useHealthClock();
+  const waterMl = useHealthSelector((state, clock) =>
+    state.denied ? null : (overlayBody(state.body, state.operations, clock.today)?.today?.waterMl ?? null),
+  );
   const { theme } = useTheme();
   const [planSeed, setPlanSeed] = useState<MealPlan | null>(null);
   const [setupPlan, setSetupPlan] = useState(false);
@@ -154,8 +195,8 @@ export function NutritionScreen({
   }, [n0.today]);
   useEffect(() => {
     void refreshNutrition();
-    void health.store?.refresh();
-  }, [refreshNutrition, health.store]);
+    void healthStore?.refresh();
+  }, [refreshNutrition, healthStore]);
   // Only while this tab is in view: a hidden tab's effects are torn down (#4468).
   useEffect(() => {
     const listener = reloadDayOnResume(n.store, date);
@@ -310,7 +351,7 @@ export function NutritionScreen({
             setManualRefresh(true);
             void Promise.all([
               n.refresh(true),
-              health.store?.refresh(true),
+              healthStore?.refresh(true),
               ...[energySpec(date), planSpec, weeklySpec, adherenceSpec].map((spec) =>
                 energy.resources?.load<unknown>(spec, true),
               ),
@@ -344,7 +385,7 @@ export function NutritionScreen({
                 </Stack>
               }
             >
-              <NutritionEnergyCard date={date} onGoals={() => setModal('goals')} />
+              <NutritionEnergyCard date={date} onGoals={openGoals} />
               {date === n.today && (
                 <>
                   <Grid columns={2}>
@@ -362,7 +403,7 @@ export function NutritionScreen({
                       layout="row"
                       title="Water"
                       icon="water"
-                      caption={waterTileCaption(health.body?.today?.waterMl)}
+                      caption={waterTileCaption(waterMl)}
                       onPress={() => setModal('water')}
                     />
                   </Grid>
@@ -745,3 +786,5 @@ export function NutritionScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const NutritionScreen = memo(NutritionScreenImpl);

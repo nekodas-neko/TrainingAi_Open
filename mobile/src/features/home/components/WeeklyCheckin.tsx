@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, memo } from 'react';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { connectivity } from '../../../core/sync/Connectivity';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
@@ -43,7 +43,7 @@ const emptyAnswers: CheckinAnswers = {
   length: 'usual',
 };
 
-export function WeeklyCheckin() {
+function WeeklyCheckinImpl() {
   const health = useHealthClock();
   const home = useHome();
   const undo = useUndo();
@@ -186,3 +186,5 @@ export function WeeklyCheckin() {
     </>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const WeeklyCheckin = memo(WeeklyCheckinImpl);

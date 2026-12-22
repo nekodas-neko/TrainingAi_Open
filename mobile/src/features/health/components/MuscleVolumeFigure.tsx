@@ -32,8 +32,11 @@ import {
 // with the bars. Used by Health Training's Muscle Volume card and by Week in review (#2935).
 export function MuscleVolumeFigure({
   muscles,
+  when = 'this week',
 }: {
   muscles: readonly { muscle: string; sets: number; target: number | null }[];
+  // Which week the figure shows, for its spoken label: Week in review can show last week (#4441).
+  when?: string;
 }) {
   const { theme } = useTheme();
   // One row open at a time, as on the web card; the trend is fetched on the first open.
@@ -60,7 +63,7 @@ export function MuscleVolumeFigure({
   return (
     <>
       <Legend centered items={legend} />
-      <MuscleMap assignments={assignments} label="Muscles trained this week" />
+      <MuscleMap assignments={assignments} label={`Muscles trained ${when}`} />
       {/* weekly-muscle-sets-card.tsx: space-y-2 rows, each a text-xs label, mb-0.5, then an h-2 bar. */}
       <Stack gap="sm">
         {rows.map((row) => (

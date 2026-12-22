@@ -6,6 +6,7 @@ import { getScheduledSessionsPerWeek } from "@trainingai/shared/schedule-utils";
 import { computeWeightRateKgPerWeek } from "@trainingai/shared/health/long-term-goal-progress";
 import { nightSessions, canonicalLatestNight, recordsSleep } from "@trainingai/shared/health/sleep-night";
 import { isPartialNight, nightsWithDuration } from "@trainingai/shared/health/partial-night";
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface ProgressSummaryResponse {
   // #2337: `thisWeekHours` is null when no night this week has a duration — "0 h" against a sleep
@@ -19,7 +20,7 @@ export interface ProgressSummaryResponse {
   weightRateKgPerWeek: number | null;
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -90,3 +91,5 @@ export async function GET() {
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }
+
+export const GET = withNoStore(getHandler)

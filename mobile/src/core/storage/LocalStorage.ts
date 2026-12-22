@@ -1,10 +1,13 @@
 import { migrateDatabase, type StorageDatabase } from './migrations.ts';
 import { isAllowedLocalHttp } from '../network/local-backend.ts';
+import { noteWriteFailure } from './write-failure.ts';
 
 export type ScopedStorage = {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
+  // The saved value of each key that exists, in one call. A key with no entry is left out.
+  getMany?(keys: string[]): Promise<Map<string, string>>;
   // Writes (or, for null, removes) every entry in one transaction: all of them land or none do.
   setMany?(entries: [key: string, value: string | null][]): Promise<void>;
   // Every saved key that starts with `prefix`, so entries an index no longer lists can be found.
@@ -26,6 +29,8 @@ function accountScope(origin: string, accountId: string) {
   }
   return JSON.stringify(['account', url.origin, accountId]);
 }
+
+const READ_CHUNK = 400;
 
 export class LocalStorage {
   private database: StorageDatabase;
@@ -51,6 +56,20 @@ export class LocalStorage {
     return this.run(() =>
       this.database.runAsync('DELETE FROM local_values WHERE scope = ?', scope),
     );
+  }
+
+  /** #4721: whose data is on the phone, one entry per account scope. */
+  accounts() {
+    return this.run(async () => {
+      const rows = await this.database.getAllAsync<{ scope: string }>(
+        'SELECT DISTINCT scope FROM local_values WHERE scope <> ?',
+        JSON.stringify(['device']),
+      );
+      return rows.map(({ scope }) => {
+        const [, origin, accountId] = JSON.parse(scope) as [string, string, string];
+        return { origin, accountId };
+      });
+    });
   }
 
   /** #3369: every account's data on the phone, queued writes included. The device scope stays. */
@@ -97,6 +116,17 @@ export class LocalStorage {
     return result;
   }
 
+  /** A write: the value it throws is noted as a failed write on this phone, and thrown unchanged. */
+  private write(operation: () => Promise<void>): Promise<void> {
+    return this.run(async () => {
+      try {
+        await operation();
+      } catch (error) {
+        throw noteWriteFailure(error);
+      }
+    });
+  }
+
   private scope(scope: string): ScopedStorage {
     let storage = this.scopes.get(scope);
     if (!storage) {
@@ -117,8 +147,23 @@ export class LocalStorage {
           );
           return row?.value ?? null;
         }),
-      set: (key, value) =>
+      getMany: (keys) =>
         this.run(async () => {
+          const found = new Map<string, string>();
+          // Stay under SQLite's limit on bound values in one statement.
+          for (let start = 0; start < keys.length; start += READ_CHUNK) {
+            const chunk = keys.slice(start, start + READ_CHUNK);
+            const rows = await this.database.getAllAsync<{ key: string; value: string }>(
+              `SELECT key, value FROM local_values WHERE scope = ? AND key IN (${chunk.map(() => '?').join(',')})`,
+              scope,
+              ...chunk,
+            );
+            for (const row of rows) found.set(row.key, row.value);
+          }
+          return found;
+        }),
+      set: (key, value) =>
+        this.write(async () => {
           await this.database.runAsync(
             `INSERT INTO local_values (scope, key, value) VALUES (?, ?, ?)
            ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value`,
@@ -128,7 +173,7 @@ export class LocalStorage {
           );
         }),
       remove: (key) =>
-        this.run(async () => {
+        this.write(async () => {
           await this.database.runAsync(
             'DELETE FROM local_values WHERE scope = ? AND key = ?',
             scope,
@@ -146,7 +191,7 @@ export class LocalStorage {
           return rows.map((row) => row.key);
         }),
       setMany: (entries) =>
-        this.run(async () => {
+        this.write(async () => {
           await this.database.execAsync('BEGIN IMMEDIATE');
           try {
             for (const [key, value] of entries) {

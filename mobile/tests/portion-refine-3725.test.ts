@@ -92,8 +92,8 @@ test('the rescale keeps the name, scales every figure, and resizes ingredients t
 
 test('the Refine button goes through refineEstimate, and analyse is the only scan post', () => {
   const logger = read('features/nutrition/components/FoodLogger.tsx');
-  const refine = logger.slice(logger.indexOf('title="Refine"'));
-  assert.match(refine.slice(0, 600), /refineEstimate\(/);
+  const refine = logger.slice(logger.indexOf('<RefineEstimate'));
+  assert.match(refine.slice(0, 900), /refineEstimate\(/);
   assert.equal(logger.split("post('/api/nutrition/scan'").length - 1, 1);
 });
 
@@ -108,8 +108,9 @@ test('the review form and the food-database rows warn when calories and macros d
   assert.equal(macroCalorieWarning({ calories: 0, proteinG: 10, carbsG: 10, fatG: 10 }), null);
   assert.equal(macroCalorieWarning({ calories: 50 }), null);
   const logger = read('features/nutrition/components/FoodLogger.tsx');
-  assert.match(logger, /<NutritionFieldsForm\s+value=\{d\.fields\}\s+calorieCheck/);
-  assert.match(logger, /warning=\{\s*macroCalorieWarning\(scan\)/);
+  assert.match(logger, /<ReviewFields\s+value=\{d\.fields\}/);
+  assert.match(read('features/nutrition/components/FoodLoggerFields.tsx'), /<NutritionFieldsForm\s+value=\{fields\}\s+calorieCheck/);
+  assert.match(read('features/nutrition/components/FoodSearchPanel.tsx'), /warning=\{\s*macroCalorieWarning\(scan\)/);
   const elements = read('features/nutrition/components/NutritionElements.tsx');
   assert.match(elements, /calorieCheck && \(\s*<MacroCalorieWarning/);
   assert.match(elements, /onUseMacroCalories=\{\(calories\) => set\('calories', String\(calories\)\)\}/);

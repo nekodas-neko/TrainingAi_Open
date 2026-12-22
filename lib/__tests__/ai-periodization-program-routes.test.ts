@@ -38,6 +38,11 @@ const listSessionPeriodizationForProgram = vi.fn(async (_u: string, _p: string) 
 const getRecentSessionsOfType = vi.fn(async (_u: string, _s: string, _n: number) => [] as Row[])
 
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: 'Australia/Brisbane' }
+// The baseline route asks for its first prescription in-process (#4602): the generator is the seam.
+const generatePrescriptionForSession = vi.fn()
+vi.mock('@trainingai/shared/ai-periodization/generate-prescription', () => ({
+  generatePrescriptionForSession: (...a: unknown[]) => generatePrescriptionForSession(...a),
+}))
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 vi.mock('@/lib/data', () => {
   // Built inside the returned function: `vi.mock` is hoisted above the consts above.
@@ -115,7 +120,7 @@ const freshUser = (over: { timezone?: string } = {}) => {
   sessionUser = { id: `u-${++seq}`, timezone: 'Australia/Brisbane', ...over }
 }
 
-/** The baseline route fires a best-effort self-fetch at /prescribe; never let it reach the network. */
+/** Nothing here may reach the network; the baseline route no longer fetches at all. */
 const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
 
 beforeEach(() => {
@@ -135,9 +140,8 @@ beforeEach(() => {
   // `clearAllMocks` clears CALLS, not implementations — a `mockRejectedValue` from one case
   // otherwise leaks into the next, which is how the success case first read as a failure.
   fetchMock.mockReset()
-  fetchMock.mockResolvedValue(new Response(JSON.stringify({ prescription: prescription() }), {
-    status: 200, headers: { 'Content-Type': 'application/json' },
-  }))
+  generatePrescriptionForSession.mockReset()
+  generatePrescriptionForSession.mockResolvedValue({ ok: true, prescription: prescription() })
   vi.stubGlobal('fetch', fetchMock)
   // The baseline route logs its non-fatal generation failure; captured so the run stays quiet.
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -224,7 +228,7 @@ describe('POST /api/ai-periodization/baseline/complete', () => {
 
   it('survives a prescription generation that fails — it is best effort', async () => {
     listPersonalRecords.mockResolvedValue(new Map([['Squat', 120]]))
-    fetchMock.mockRejectedValue(new Error('fetch failed'))
+    generatePrescriptionForSession.mockRejectedValue(new Error('generation failed'))
     const res = await completePost({ sessionId: SESSION_ID })
     expect(console.error).toHaveBeenCalled()
     expect(res.status).toBe(200)

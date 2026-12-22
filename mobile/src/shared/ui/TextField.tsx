@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { TextInput, View, type TextInputProps, type ViewStyle, type StyleProp } from 'react-native';
 import { AppText } from './AppText';
 import { fieldMessageLiveRegion } from './live-region';
@@ -16,6 +16,7 @@ export function TextField({
   style,
   containerStyle,
   hideLabel = false,
+  trailing,
   leadingIcon,
   variant = 'input',
   ...props
@@ -26,6 +27,8 @@ export function TextField({
   /** Content-sized by default; a field beside others in a row passes `{ flex: 1 }` to share the width. */
   containerStyle?: StyleProp<ViewStyle>;
   hideLabel?: boolean;
+  /** A control drawn beside the box (the ± sign key on a signed number box). */
+  trailing?: ReactNode;
   /** A glyph inside the field's left edge, e.g. 'search'. */
   leadingIcon?: IconName;
   /** The type token for the entered text, so it scales like every other text (text-scale.ts). */
@@ -40,7 +43,8 @@ export function TextField({
           {label}
         </AppText>
       )}
-      <View>
+      <View style={trailing ? { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm } : undefined}>
+        <View style={trailing ? { flex: 1 } : undefined}>
         <TextInput
           allowFontScaling={allowFontScaling}
           maxFontSizeMultiplier={MAX_TEXT_SCALE}
@@ -79,6 +83,8 @@ export function TextField({
             <Icon name={leadingIcon} tone="muted" size={theme.sizes.iconSmall} />
           </View>
         )}
+        </View>
+        {trailing}
       </View>
       {(error || hint) && (
         <AppText

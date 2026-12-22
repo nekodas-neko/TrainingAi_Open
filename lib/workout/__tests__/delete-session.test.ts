@@ -11,6 +11,7 @@ function makeClient(rows: Record<string, unknown[]>) {
       if (text.includes('SELECT 1 FROM workout_sessions')) return { rows: rows.ownership ?? [] }
       if (text.includes('SELECT DISTINCT el.exercise_name')) return { rows: rows.names ?? [] }
       if (text.includes('SELECT session_id, plan_phase')) return { rows: rows.session ?? [] }
+      if (text.startsWith('UPDATE workout_sessions SET deleted_at')) return { rows: [], rowCount: 1 }
       return { rows: [] }
     }),
     release: vi.fn(),

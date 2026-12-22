@@ -14,8 +14,7 @@ import {
 import { ConfirmSheet } from './ConfirmSheet';
 import { formatDateDisplay, toAestDay } from '@trainingai/shared/date-utils';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-
-const fmt = (n: number | null) => (n === null ? '—' : String(n));
+import { fmtKg, setChange } from '../data/unit-fix-text';
 
 /** Converts lbs-logged-as-kg sessions. Preview first; the write sits behind a confirm that says to sync the phone first. */
 export function AdminUnitFixPanel({ exerciseNames }: { exerciseNames: readonly string[] }) {
@@ -109,7 +108,7 @@ export function AdminUnitFixPanel({ exerciseNames }: { exerciseNames: readonly s
               )}
               {result.exercises.map((ex) => (
                 <AppText key={ex.exerciseName} variant="caption">
-                  {ex.exerciseName} PR: {fmt(ex.oldPersonalRecord)}kg → {fmt(ex.newPersonalRecord)}kg
+                  {ex.exerciseName} PR: {fmtKg(ex.oldPersonalRecord)} → {fmtKg(ex.newPersonalRecord)}
                 </AppText>
               ))}
               {result.logs.map((log) => (
@@ -118,10 +117,10 @@ export function AdminUnitFixPanel({ exerciseNames }: { exerciseNames: readonly s
                     {log.exerciseName} — {formatDateDisplay(toAestDay(new Date(log.loggedAt), timezone))}
                   </AppText>
                   <AppText variant="caption" tone="muted">
-                    Sets: {log.sets.map((s) => `${s.oldWeightKg}→${s.newWeightKg}kg×${s.reps}`).join(', ')}
+                    Sets: {log.sets.map((s) => setChange(s)).join(', ')}
                   </AppText>
                   <AppText variant="caption" tone="muted">
-                    1RM: {fmt(log.oldEstimated1rm)} → {fmt(log.newEstimated1rm)}kg · Volume: {fmt(log.oldVolume)} → {fmt(log.newVolume)}kg
+                    1RM: {fmtKg(log.oldEstimated1rm, { unit: false })} → {fmtKg(log.newEstimated1rm)} · Volume: {fmtKg(log.oldVolume, { unit: false })} → {fmtKg(log.newVolume)}
                   </AppText>
                 </View>
               ))}

@@ -2,9 +2,15 @@
 // real piece of React state, so a test can tick it and re-render the provider, as an import does.
 import { useCallback, useMemo, useState } from 'react';
 
-export const control: { tickImport: () => void; setSleepNights: () => void } = {
+export const control: {
+  tickImport: () => void;
+  setSleepNights: () => void;
+  importStore: object | null;
+} = {
   tickImport: () => {},
   setSleepNights: () => {},
+  // A store a test publishes from (#4708); null keeps the original stand-in.
+  importStore: null,
 };
 export const useLocalStorage = () => ({ account: () => ({}), device: () => stored });
 const stored = {
@@ -28,7 +34,7 @@ export function useDeviceHealthImport() {
   control.tickImport = () => setPending((n) => n + 1);
   // Memoised as the real hook is (#4341): a new refresh each render would re-render the readings.
   const refresh = useCallback(async () => {}, []);
-  return useMemo(() => ({ ...emptyAppleImport, pending, store: null, refresh }), [pending, refresh]);
+  return useMemo(() => ({ ...emptyAppleImport, pending, store: control.importStore, refresh }), [pending, refresh]);
 }
 // readHealth / readSleep / platform / reporting
 export const readHealthSnapshot = async () => null;

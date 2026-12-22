@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { plural } from '@trainingai/shared/format/plural';
+import { formatKg } from '@trainingai/shared/format/units';
 import type { MetricSpec } from '@trainingai/shared/profile/measured-overview';
 import { metricValue } from '../../health/data/models.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
@@ -226,3 +227,8 @@ export function bestStreakValue(days: number | null | undefined): string {
  *  "18 %" on both screens. The shared `readingGroups` takes it as its formatter. */
 export const profileFigure = (value: number, spec: MetricSpec): string =>
   metricValue(value, spec.unit ?? '', spec.dp ?? 0);
+
+/** The More screen's "Target weight" figure: one decimal like every body weight (79.5, 80.0), a dash when unset. */
+export function targetWeightValue(kg: number | null | undefined): string {
+  return typeof kg === 'number' && Number.isFinite(kg) ? formatKg(kg, { unit: false }) : '—';
+}

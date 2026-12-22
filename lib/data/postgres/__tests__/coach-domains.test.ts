@@ -273,6 +273,19 @@ describe.skipIf(!canRun)('AI Coach — phase 3 write domains', () => {
     expect(rows[0].resolved_date).toBeNull()
   })
 
+  it("reads another user's injury as no row: currentState is scoped to its owner", async () => {
+    // The undo and drift checks read the stored row through `currentState`. Without its user filter a
+    // stranger holding an injury id would read the owner's severity and notes.
+    const created = await applyCoachPatch(db, OWNER, injuryPatch(), ['i1', 'i2'])
+    expect(created.ok).toBe(true)
+    const { rows: [inj] } = await pool.query(`SELECT id FROM injuries WHERE user_id = $1`, [OWNER])
+    const { injuryHandler } = await import('@/lib/coach/domains/injury')
+    const handler = injuryHandler('2026-12-01') // the day only matters to apply and preview, not to the read
+
+    expect(await handler.currentState(db, OWNER, inj.id)).toMatchObject({ resolvedDate: null })
+    expect(await handler.currentState(db, STRANGER, inj.id)).toBeNull()
+  })
+
   it('counts affected exercises for a side-qualified injury', async () => {
     // The program stores "shoulders"; a person says "left shoulder". Without stripping the side and
     // the plural, this count reads zero for almost every real injury — which looks identical to

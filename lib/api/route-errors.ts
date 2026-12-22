@@ -229,3 +229,11 @@ function isZodDefaultWording(issue: { message: string }): boolean {
     return true
   }
 }
+
+/**
+ * The 429 every rate-limited route answers: the one body the AI and ingest routes already use, and
+ * `private, no-store` like every other API response (#4600), so a refusal is never kept by a cache.
+ */
+export function tooManyRequests(): NextResponse {
+  return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } })
+}

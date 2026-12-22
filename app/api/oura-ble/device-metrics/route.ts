@@ -9,6 +9,7 @@ import { intradaySpo2Curve } from '@trainingai/shared/health/intraday-spo2'
 import { mean as avg } from '@trainingai/shared/stats'
 import { completenessForDay } from '@trainingai/shared/health/wear-confidence'
 import type { OuraRawSampleRow } from '@/lib/data/repository'
+import { withNoStore } from '@/lib/api/no-store'
 
 const HRV_TAG = 0x5d
 const TEMP_TAGS = [0x46, 0x69]
@@ -33,7 +34,7 @@ const numArr = (decoded: unknown, key: string): number[] => {
   return Array.isArray(v) ? (v.filter(n => typeof n === 'number') as number[]) : []
 }
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
@@ -132,3 +133,5 @@ export async function GET(req: Request) {
 
   return NextResponse.json({ days: out } satisfies DeviceMetricsResponse)
 }
+
+export const GET = withNoStore(getHandler)

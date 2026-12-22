@@ -1,17 +1,22 @@
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { effectiveRestSec } from '@trainingai/shared/workout/rest-target';
 import { pushMutation } from '../../../core/sync/pushMutation.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
+  addNotice,
   countRefusal,
   deadLettered,
   failedItem,
   refusalOf,
+  replacedNotice,
+  SUPERSEDED_NOTICE,
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
 import { ApiError } from '../../account/api/client.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { readSessionResponse, type SessionPreview } from '../catalog.ts';
+import { isMarked, isMarkedFor } from '../../../core/sync/marked-answer.ts';
 import { nextExerciseFlow, supersetNext, workoutFlow } from './flow.ts';
 import { answerEffort, askEffort, settleLeftEffort, showEffort } from './effort.ts';
 import type { EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan';
@@ -24,6 +29,14 @@ import {
 } from './targets.ts';
 import { carryWeightForward } from './carry.ts';
 import { liftKey, timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
+import {
+  keepRaw,
+  keptItems,
+  listKept,
+  removeKept,
+  restoreKept,
+  type KeptRecord,
+} from '../../../core/sync/kept-record.ts';
 import { previousValueChanges, reusePreviousValues } from './reuse.ts';
 import { prepareSession, recordedIntensity, type SessionStartOptions } from './session-options.ts';
 import {
@@ -35,10 +48,14 @@ import {
   isStaleWorkout,
   mutationFor,
   pauseWorkout,
+  journalUnreadable,
+  mergeKeptJournal,
+  withRemoved,
   openJournal,
   rereadSetAside,
   resumeWorkout,
   setValues,
+  sharesPendingRow,
   type WorkoutJournal,
   type WorkoutRecord,
   type WorkoutSet,
@@ -59,8 +76,13 @@ export type JournalState = {
   saveStatus: 'saved' | 'saving' | 'error';
   message: string | null;
   savedFallbackFor: string | null;
+  /** Saved journals this version could not read, copied aside whole (#4725). Not saved in the journal. */
+  kept: KeptRecord[];
 };
 const key = 'workout-journal.v1';
+export const KEPT_JOURNAL_LABEL = 'Saved workouts could not be opened by this version';
+const KEPT_JOURNAL_DETAIL =
+  'They are kept on this phone, and a newer version brings them back. Discard removes them.';
 
 /** What cannot happen under a pause: logging, starting a set, moving on or retiming the rest. */
 function running(workout: WorkoutRecord) {
@@ -118,6 +140,22 @@ function replaceSet(
 /** `writeFirst`: from picture-in-picture, which has no save notice or Retry, so the set shows only once saved. */
 export type SetActionOptions = { writeFirst?: boolean };
 
+/** The one extra read Start may make for a marked answer waits no longer than this. */
+export const START_RETRY_MS = 5_000;
+export type StartReadOptions = {
+  /** The preview screen's good copy for a session (and deload choice), or null. */
+  heldPreview?: (sessionId: string, deload: boolean) => unknown;
+  retryMs?: number;
+};
+const withinMs = <T,>(work: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The second read took too long.')), ms);
+    work.then(
+      (value) => (clearTimeout(timer), resolve(value)),
+      (error) => (clearTimeout(timer), reject(error)),
+    );
+  });
+
 export class WorkoutJournalStore {
   private storage: ScopedStorage;
   private connection: AccountConnection;
@@ -138,6 +176,7 @@ export class WorkoutJournalStore {
     uuid: () => string,
     now = Date.now,
     onSynced = () => {},
+    private readonly startOptions: StartReadOptions = {},
   ) {
     this.storage = storage;
     this.connection = connection;
@@ -152,6 +191,7 @@ export class WorkoutJournalStore {
       saveStatus: 'saved',
       message: null,
       savedFallbackFor: null,
+      kept: [],
     };
   }
   getSnapshot = () => this.current;
@@ -201,13 +241,22 @@ export class WorkoutJournalStore {
   };
   private async load(generation: number) {
     try {
-      const { journal: data, rewrite } = openJournal(
-        await this.storage.get(key),
-        this.connection,
-        this.now(),
-      );
+      let raw = await this.storage.get(key);
+      // A saved journal that is not a journal at all is copied aside raw and read back first; the
+      // store then opens an empty one. A failed copy leaves it closed, as before (#4725).
+      if (raw !== null && journalUnreadable(raw)) {
+        await keepRaw(this.storage, key, raw, this.now());
+        raw = null;
+      }
+      const { journal: data, rewrite } = openJournal(raw, this.connection, this.now());
       if (generation === this.generation) {
         this.publish({ data, ready: true, busy: false, message: null });
+        // Its own guard: a storage that cannot list its keys must not close a store that opened.
+        try {
+          await this.restoreKeptJournals(generation);
+        } catch {
+          reportError(new Error('Kept journals could not be checked on open.'));
+        }
         // #3671: pruned or set-aside workouts are written out once, so the next launch reads less.
         // A failure here loses nothing: the next write saves the same journal.
         if (rewrite) {
@@ -228,6 +277,26 @@ export class WorkoutJournalStore {
             ),
         });
       }
+    }
+  }
+  // Each kept journal is read again; one that now reads is merged in as a normal open would read
+  // it (a workout this one does not hold yet is added, a set-aside one joins the list), and its
+  // copy goes only after that write is confirmed.
+  private async restoreKeptJournals(generation: number) {
+    const kept = await restoreKept(this.storage, key, async (raw) => {
+      if (journalUnreadable(raw)) {
+        return false;
+      }
+      const { journal } = openJournal(raw, this.connection, this.now());
+      await this.write((data) => {
+        return mergeKeptJournal(data, journal, this.now());
+      });
+      // A sign-out or account switch while the write waited makes the write return without
+      // writing: the copy then stays, and the next open of this account restores it.
+      return generation === this.generation;
+    });
+    if (generation === this.generation) {
+      this.publish({ kept });
     }
   }
   private write(update?: (data: WorkoutJournal) => WorkoutJournal): Promise<void> {
@@ -378,6 +447,93 @@ export class WorkoutJournalStore {
     return { ...pending, prescriptionPending: false };
   }
 
+  /**
+   * #4557. The answer Start read says its starting weights may be low or missing (one read failed once
+   * on the server). Read once more; if it is still marked, build on the good copy the preview showed,
+   * when that is the same session, the same day and under half an hour old, and of the same plan (the
+   * live answer's plan stamp and phase, and not a pending one). The lost read only lowers or removes
+   * the starting estimate of a lift with no real record, so only such a lift takes anything from the
+   * copy, and only what that estimate feeds: the estimate, the sets worked out from it, and the
+   * pre-deload sets. A lift the live answer has right (same or higher estimate, a deload the copy does
+   * not know of, a different set count) and every other field stay live, because the live answer is
+   * newer than the copy in everything else.
+   * Anything that goes wrong here leaves the answer as read: Start is never blocked by this.
+   */
+  private async steadyStartingWeights(
+    selected: SessionPreview,
+    response: unknown,
+    programId: string,
+    sessionId: string,
+    options: SessionStartOptions,
+  ): Promise<SessionPreview> {
+    let answer = response;
+    let live = selected;
+    let again: unknown;
+    try {
+      again = await withinMs(
+        this.connection.get('/api/workout-data', {
+          tab: sessionId,
+          ...(options.aiDeload ? { aiDeload: '1' } : {}),
+        }),
+        this.startOptions.retryMs ?? START_RETRY_MS,
+      );
+    } catch {
+      // Offline, a server refusal or the short time limit are expected here: keep the first answer, and
+      // do not add reporter noise for them.
+      again = undefined;
+    }
+    if (again !== undefined) {
+      try {
+        live = readSessionResponse(again, this.connection, programId, sessionId);
+        answer = again;
+      } catch (failure) {
+        reportError(failure); // an answer that cannot be read is not an expected case
+      }
+    }
+    if (!isMarkedFor(answer, 'starting estimates')) return live;
+    try {
+      const held = this.startOptions.heldPreview?.(sessionId, !!options.aiDeload);
+      if (!held || isMarked(held)) return live;
+      const copy = readSessionResponse(held, this.connection, programId, sessionId);
+      if (
+        live.prescriptionPending ||
+        copy.prescriptionPending ||
+        (copy.planGeneratedAt ?? null) !== (live.planGeneratedAt ?? null) ||
+        (copy.planPhase ?? null) !== (live.planPhase ?? null)
+      ) {
+        return live;
+      }
+      return {
+        ...live,
+        exercises: live.exercises.map((exercise) => {
+          const good = copy.exercises.find((x) => x.id === exercise.id);
+          const restores =
+            good !== undefined &&
+            good.name === exercise.name &&
+            good.sets.length === exercise.sets.length &&
+            good.setCount === exercise.setCount &&
+            good.deloaded === exercise.deloaded &&
+            (good.estimated1rm ?? 0) > (exercise.estimated1rm ?? 0);
+          return restores
+            ? {
+                ...exercise,
+                estimated1rm: good.estimated1rm,
+                // The sets are where the lost estimate changes a percent (a held bar, a one-shot step)
+                // or a bodyweight lift's reps, so they come with it; and with them the time of the
+                // one-shot they carry, or the log would not tell the server it was used.
+                sets: good.sets,
+                ...(good.preDeloadStyle != null ? { preDeloadStyle: good.preDeloadStyle } : {}),
+                ...(good.liftOneShotSetAt ? { liftOneShotSetAt: good.liftOneShotSetAt } : {}),
+              }
+            : exercise;
+        }),
+      };
+    } catch (failure) {
+      reportError(failure);
+      return live;
+    }
+  }
+
   start = async (
     session: SessionPreview,
     programId: string,
@@ -437,7 +593,12 @@ export class WorkoutJournalStore {
           return null;
         }
         selected = readSessionResponse(response, this.connection, programId, session.id);
+        if (isMarkedFor(response, 'starting estimates')) {
+          selected = await this.steadyStartingWeights(selected, response, programId, session.id, options);
+        }
         if (selected.prescriptionPending) {
+          // The held copy is not applied on this path: a pending plan has no numbers yet, and the copy's
+          // weights belong to the plan it was taken from, not to the one being made now.
           selected = await this.settlePending(selected, programId, options);
         }
       }
@@ -492,8 +653,14 @@ export class WorkoutJournalStore {
     setId: string,
     field: 'weight' | 'reps',
     value: string,
-  ) =>
-    this.edit((data) =>
+  ): Promise<boolean> => {
+    // #4778: edits to a set still being entered go through while Log Set saves, but a set already
+    // logged keeps its tap-time values until that save lands, so a stale id from voice or the
+    // floating window cannot rewrite the set being recorded.
+    if (this.current.busy && this.isLoggedSet(workoutId, exerciseId, setId)) {
+      return Promise.resolve(false);
+    }
+    return this.edit((data) =>
       replaceWorkout(data, workoutId, (workout) =>
         replaceSet(workout, exerciseId, setId, (set) => ({
           ...set,
@@ -501,9 +668,22 @@ export class WorkoutJournalStore {
         })),
       ),
     );
+  };
 
+  private isLoggedSet(workoutId: string, exerciseId: string, setId: string): boolean {
+    return (
+      this.current.data.workouts
+        .find((workout) => workout.id === workoutId)
+        ?.exercises.find((exercise) => exercise.id === exerciseId)
+        ?.sets.find((set) => set.id === setId)?.completedAt != null
+    );
+  }
+
+  // #4778. A field edit is not refused while an action is saving: it shows at once and joins the
+  // one pending write, which reads the newest data when it starts (trailing coalescing, no timer).
+  // The action's own write still lands first, in order, and covers the edit if it ran later.
   private async edit(update: (data: WorkoutJournal) => WorkoutJournal): Promise<boolean> {
-    if (!this.current.ready || this.current.busy) {
+    if (!this.current.ready) {
       return false;
     }
     const generation = this.generation;
@@ -1234,6 +1414,7 @@ export class WorkoutJournalStore {
       return {
         ...data,
         workouts: data.workouts.filter((workout) => workout.id !== workoutId),
+        removed: workout ? withRemoved(data.removed, [workoutId], this.now()) : data.removed,
       };
     });
 
@@ -1299,36 +1480,69 @@ export class WorkoutJournalStore {
       await saved();
       while (generation === this.generation && !this.current.busy) {
         // A write set aside (#3638) is passed over, so the workouts behind it still upload. One
-        // short of that holds the queue, and the next sync tries it again.
-        const workout = this.current.data.workouts.find(
-          (workout) =>
-            workout.status === 'completed' && workout.pending.some((item) => !deadLettered(item)),
-        );
-        if (!workout) {
+        // short of that waits out its back-off (`retryAt`): the later writes of its own workout
+        // stay behind it (the log before its completion), while other workouts go ahead (#4720).
+        const now = this.now();
+        const next = this.current.data.workouts.flatMap((candidate) => {
+          if (candidate.status !== 'completed') {
+            return [];
+          }
+          const head = candidate.pending.find((item) => !deadLettered(item));
+          return head && !(head.rejected?.retryAt !== undefined && head.rejected.retryAt > now)
+            ? [{ workout: candidate, pending: head }]
+            : [];
+        })[0];
+        if (!next) {
           return;
         }
-        const pending = workout.pending.find((item) => !deadLettered(item))!;
+        const { workout, pending } = next;
         if (this.changes !== this.persisted) {
           await saved();
           continue;
         }
         try {
-          await pushMutation(this.connection, mutationFor(workout, pending));
+          const { superseded } = await pushMutation(this.connection, mutationFor(workout, pending));
           if (generation !== this.generation) {
             return;
           }
           const now = this.now();
-          await this.write((data) =>
-            replaceWorkout(data, workout.id, (latest) => {
-              const remaining = latest.pending.filter((item) => item.id !== pending.id);
+          await this.write((data) => {
+            // Set-aside writes for the same row, earlier in the queue, are made obsolete by this
+            // accepted one: Retry would put an older value over it.
+            let replaced = 0;
+            const next = replaceWorkout(data, workout.id, (latest) => {
+              const upTo = latest.pending.slice(
+                0,
+                latest.pending.findIndex((item) => item.id === pending.id) + 1,
+              );
+              const older = latest.pending.filter(
+                (item) =>
+                  item.id !== pending.id &&
+                  supersededOnRetry(upTo, item.id, (a, b) => sharesPendingRow(latest, a, b)) !== null,
+              );
+              replaced = older.length;
+              const remaining = latest.pending.filter(
+                (item) => item.id !== pending.id && !older.some((x) => x.id === item.id),
+              );
               return {
                 ...latest,
                 pending: remaining,
                 syncedAt: remaining.length === 0 ? now : null,
                 syncError: remaining.some(deadLettered) ? setAsideNotice : null,
               };
-            }),
-          );
+            });
+            // The server kept a newer copy of this record (#4739): accepted, so the write leaves
+            // the queue as before, and the person is told in Sync health. Never a value, never
+            // `syncError` (nothing failed).
+            let notices = next.notices ?? [];
+            if (replaced) {
+              notices = addNotice(notices, replacedNotice('workout upload'));
+            }
+            if (superseded) {
+              notices = addNotice(notices, SUPERSEDED_NOTICE);
+            }
+            return notices.length ? { ...next, notices } : next;
+          });
           if (pending.domain === 'complete_workout' && generation === this.generation) {
             this.onSynced();
           }
@@ -1356,7 +1570,8 @@ export class WorkoutJournalStore {
               syncError: message,
             })),
           );
-          if (rejected && deadLettered({ rejected })) {
+          // A counted refusal is held back by its own back-off, and the rest goes on.
+          if (rejected) {
             continue;
           }
           return;
@@ -1382,6 +1597,7 @@ export class WorkoutJournalStore {
           .filter((item) => deadLettered(item))
           .map((item) => failedItem('workout', item.id, item.domain, workout.date, item.rejected!)),
       ),
+      ...keptItems('workout', this.current.kept, KEPT_JOURNAL_LABEL, KEPT_JOURNAL_DETAIL),
       // #3671: a saved workout this version could not read, kept with whatever it had not sent.
       ...this.current.data.setAside.map((item) =>
         failedItem('workout', item.id, 'workout_log', item.date, {
@@ -1393,7 +1609,10 @@ export class WorkoutJournalStore {
     ];
   }
   retryState(id: string): RetryState {
-    if (this.current.data.setAside.some((item) => item.id === id)) {
+    if (
+      this.current.kept.some((entry) => entry.id === id) ||
+      this.current.data.setAside.some((item) => item.id === id)
+    ) {
       return 'failing';
     }
     const item = this.current.data.workouts
@@ -1408,16 +1627,41 @@ export class WorkoutJournalStore {
       await this.sync();
       return;
     }
-    await this.write((data) => ({
-      ...data,
-      workouts: data.workouts.map((workout) => ({
-        ...workout,
-        pending: workout.pending.map((item) =>
-          item.id === id && deadLettered(item) ? { ...item, rejected: undefined } : item,
-        ),
-      })),
-    }));
+    await this.write((data) => {
+      // A later live write sets the same row (queued, or going up now): sending this older one
+      // after it would put the older value over the newer. Drop it and say so.
+      const owner = data.workouts.find((workout) => workout.pending.some((item) => item.id === id));
+      if (owner && supersededOnRetry(owner.pending, id, (a, b) => sharesPendingRow(owner, a, b))) {
+        const now = this.now();
+        const next = replaceWorkout(data, owner.id, (latest) => {
+          const remaining = latest.pending.filter((item) => item.id !== id);
+          return {
+            ...latest,
+            pending: remaining,
+            syncedAt: remaining.length === 0 ? now : null,
+            syncError: remaining.some(deadLettered) ? setAsideNotice : null,
+          };
+        });
+        return { ...next, notices: addNotice(next.notices ?? [], replacedNotice('workout upload')) };
+      }
+      return {
+        ...data,
+        workouts: data.workouts.map((workout) => ({
+          ...workout,
+          pending: workout.pending.map((item) =>
+            item.id === id && deadLettered(item) ? { ...item, rejected: undefined } : item,
+          ),
+        })),
+      };
+    });
     await this.sync();
+  };
+  // The person has seen the notices.
+  acknowledgeSetAside = async () => {
+    if (!this.current.data.notices?.length) {
+      return;
+    }
+    await this.write(({ notices: _seen, ...data }) => data);
   };
   // #3880: the done screen's Retry upload. A plain sync passes over a write set aside (#3638), so
   // this clears the refusals on every write of this one workout and sends them again.
@@ -1440,6 +1684,12 @@ export class WorkoutJournalStore {
   // Discard: that one write is not sent. The workout stays on this phone; once nothing is left to
   // send it counts as uploaded, so it can be deleted from this phone's history.
   discardRejected = async (id: string) => {
+    const record = this.current.kept.find((entry) => entry.id === id);
+    if (record) {
+      await removeKept(this.storage, key, record);
+      this.publish({ kept: await listKept(this.storage, key) });
+      return;
+    }
     if (this.current.data.setAside.some((item) => item.id === id)) {
       await this.write((data) => ({
         ...data,

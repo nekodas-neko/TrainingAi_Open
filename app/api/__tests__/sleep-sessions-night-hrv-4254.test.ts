@@ -31,7 +31,7 @@ describe('/api/sleep-sessions night HRV (#4254)', () => {
   afterEach(() => { vi.useRealTimers() })
 
   it("returns the stored night HRV beside the source's average", async () => {
-    const rows = (await (await GET()).json()) as { overnightHrvMs: number | null; averageHrvMs: number | null }[]
+    const rows = (await (await GET(new Request('http://localhost/api/sleep-sessions'))).json()) as { overnightHrvMs: number | null; averageHrvMs: number | null }[]
     expect(rows[0].overnightHrvMs).toBe(54)
     expect(rows[0].averageHrvMs).toBe(61)
   })

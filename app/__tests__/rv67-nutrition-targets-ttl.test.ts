@@ -31,7 +31,7 @@ describe('RV-67 — the nutrition-targets TTL gate stays safe', () => {
     // If this route ever computes targets from weight or goals, every such write becomes a writer of
     // this key and the proof has to be redone from scratch.
     const route = readFileSync(path.join(ROOT, 'app/api/nutrition/targets/route.ts'), 'utf8')
-    const get = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function PUT'))
+    const get = route.slice(route.indexOf('async function getHandler'), route.indexOf('export async function PUT'))
     expect(get).toMatch(/getNutritionTargets\(/)
     expect(get, 'the GET now derives something — redo the RV-67 proof').not.toMatch(/getBodyMetrics|computeT[dD]ee|getUserGoals/)
   })

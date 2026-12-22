@@ -167,6 +167,8 @@ export type AccountProfile = {
   name: string | null;
   timezone: string | null;
   signInProviders: ('apple' | 'google')[];
+  /** Absent from a server that does not say (#4573); the screen then behaves as if there is one. */
+  hasPassword?: boolean;
 };
 /** What this install tells the server about itself at sign-in (#3280), for the device list. */
 export type DeviceInfo = { label?: string; id?: string };
@@ -183,6 +185,9 @@ export { REFRESH_TOKEN_RE };
  * `renew` is asked for a new access token after a 401 on the token it is given. The request is
  * sent again once with what it returns; null, the same token or a second 401 ends it.
  */
+/** The longest an export may run in all, however steadily it is arriving (#4483). */
+export const EXPORT_TOTAL_LIMIT_MS = 30 * 60_000;
+
 export function createApiClient(
   baseUrl: string,
   getToken: () => Promise<string | null>,
@@ -246,15 +251,28 @@ export function createApiClient(
     const expired = new Promise<never>((_, reject) => {
       expire = reject;
     });
-    const timeout = setTimeout(
-      () => {
-        controller.abort();
-        const error = new Error('The request timed out.');
-        error.name = 'TimeoutError';
-        expire(error);
-      },
-      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000,
-    );
+    const limit =
+      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000;
+    let over = false;
+    const fire = () => {
+      over = true;
+      controller.abort();
+      const error = new Error('The request timed out.');
+      error.name = 'TimeoutError';
+      expire(error);
+    };
+    let timeout = setTimeout(fire, limit);
+    // #4483: the export is a long download, so its limit is silence, not total time. Each chunk that
+    // arrives starts the wait again; every other request keeps its one fixed timer.
+    const idle = path === '/api/export';
+    // Silence is the export's limit, but not its only one: a stream that trickles for ever is cut
+    // after half an hour, far beyond any real export.
+    const cap = idle ? setTimeout(fire, EXPORT_TOTAL_LIMIT_MS) : undefined;
+    const touch = () => {
+      if (!idle || over) return;
+      clearTimeout(timeout);
+      timeout = setTimeout(fire, limit);
+    };
     const attempt = async () => {
       const url = new URL(path, base);
       if (query) {
@@ -330,7 +348,9 @@ export function createApiClient(
             if (part.done) {
               break;
             }
+            touch();
             await write(part.value);
+            touch();
           }
         } finally {
           await reader.cancel().catch(() => {});
@@ -355,7 +375,9 @@ export function createApiClient(
       if (path !== '/api/client-error') reportError(error, { apiPath: path });
       throw error;
     } finally {
+      over = true;
       clearTimeout(timeout);
+      clearTimeout(cap);
     }
   }
   return {
@@ -546,6 +568,7 @@ export function createApiClient(
       const value = (await request('/api/user/profile', 'GET')) as {
         user?: Record<string, unknown>;
         signInProviders?: unknown;
+        hasPassword?: unknown;
       } | null;
       const user = value?.user;
       if (
@@ -573,6 +596,7 @@ export function createApiClient(
         name: user.name,
         timezone: user.timezone,
         signInProviders,
+        ...(typeof value?.hasPassword === 'boolean' ? { hasPassword: value.hasPassword } : {}),
       };
     },
   };

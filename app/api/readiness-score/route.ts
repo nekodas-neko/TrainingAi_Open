@@ -5,6 +5,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 import { scheduleDailyShadowReadiness } from '@/lib/health/shadow-readiness-service'
+import { withNoStore } from '@/lib/api/no-store'
 
 // The payload type is re-exported because ten call sites already import it from this route path.
 // It is defined in the shared module alongside the builder. Deliberately not enumerated here — the
@@ -12,7 +13,7 @@ import { scheduleDailyShadowReadiness } from '@/lib/health/shadow-readiness-serv
 // (`readiness-card.tsx`) had since been deleted.
 export type { ReadinessScoreResponse } from '@/lib/health/readiness-payload'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -35,3 +36,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Readiness score unavailable' }, { status: 500 })
   }
 }
+
+export const GET = withNoStore(getHandler)

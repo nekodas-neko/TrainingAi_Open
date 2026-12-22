@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { fetchLatestApkRelease } from '@/lib/github-release'
+import { withNoStore } from '@/lib/api/no-store'
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -18,3 +19,5 @@ export async function GET() {
 
   return NextResponse.redirect(release.apkUrl)
 }
+
+export const GET = withNoStore(getHandler)

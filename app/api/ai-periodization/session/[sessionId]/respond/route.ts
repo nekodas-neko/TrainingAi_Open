@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { z } from 'zod'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { serveStoredPrescription } from '@trainingai/shared/ai-periodization/program-phase'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One response to a prescription.
 const MAX_BODY_BYTES = 16 * 1024
@@ -21,6 +22,7 @@ export async function POST(
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-periodization-respond`, 30, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof BodySchema>
   try {

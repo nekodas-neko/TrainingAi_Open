@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   NutritionStore,
+  ROW_KEYS,
+  domainSchema,
+  rowKeyOf,
+  assertSameAnswerDate,
   emptyNutrition,
   nutritionView,
 } from '../src/features/nutrition/data/NutritionStore.ts';
@@ -27,6 +31,7 @@ import {
   confirmedCreate,
   UnconfirmedCreate,
 } from '../src/features/nutrition/data/confirmed-create.ts';
+import { SAVED_MEAL_DELETED_WARNING } from '@trainingai/shared/errors';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
 const date = '2026-10-11';
@@ -147,7 +152,11 @@ function fixture() {
       let processed = 0;
       for (const op of (body as { mutations: typeof sent }).mutations) {
       sent.push(op);
-      if (refused.has(String(op.payload.id))) {
+      if (
+        refused.has(String(op.payload.id)) ||
+        refused.has(`${op.domain}:${String(op.payload.supplementId)}:${op.date}`) ||
+        refused.has(`${op.domain}:${op.date}`)
+      ) {
         errors.push({ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' });
         continue;
       }
@@ -193,15 +202,18 @@ function fixture() {
       return { processed, errors };
     },
   };
+  let clock = Date.parse(date + 'T03:00:00Z');
   const make = () =>
     new NutritionStore(
       storage,
       connection,
       () => id(seq++),
       () => {},
-      () => Date.parse(date + 'T03:00:00Z'),
+      () => clock,
     );
   return {
+    // Moves the phone's clock on, past a refused change's back-off.
+    later: (ms = 40 * 60_000) => void (clock += ms),
     disk,
     storage,
     connection,
@@ -966,8 +978,13 @@ test('a server without the retired-foods read still refreshes the library, and k
 });
 
 // #3638. Five counted refusals set a change aside; the changes queued behind it then upload.
-async function syncTimes(store: NutritionStore, times: number) {
+async function syncTimes(
+  store: NutritionStore,
+  times: number,
+  f?: { later: (ms?: number) => void },
+) {
   for (let n = 0; n < times; n++) {
+    f?.later();
     await store.sync();
   }
 }
@@ -983,11 +1000,11 @@ test('a nutrition change the server refuses for good is set aside, and the next 
   await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
   await store.sync();
   f.online(true);
-  await syncTimes(store, 3);
+  await syncTimes(store, 3, f);
   assert.equal(store.failed().length, 0, 'held and retried before it is set aside');
   // #4429: both changes go in one push; the server refuses the first alone, so the second lands.
   assert.equal(f.logs.length, 1, 'only the change the server refused waits');
-  await syncTimes(store, 2);
+  await syncTimes(store, 2, f);
   assert.deepEqual(
     store.failed().map((item) => [item.list, item.label, item.date, item.attempts]),
     [['nutrition', 'Food log', date, 5]],
@@ -1025,7 +1042,7 @@ test('a nutrition change whose read-back never shows it is counted and set aside
   await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
   await store.sync();
   f.online(true);
-  await syncTimes(store, 5);
+  await syncTimes(store, 5, f);
   assert.deepEqual(
     store.failed().map((item) => [item.error, item.attempts]),
     [['Readback not confirmed.', 5]],
@@ -1047,12 +1064,75 @@ test('a nutrition change whose read-back never shows it is counted and set aside
   assert.equal(f.sent.length, pushes);
 });
 
+test('one unreadable queued nutrition change is set aside; the rest upload and new logs save (#4720)', async () => {
+  const f = fixture();
+  f.foods.push(oats);
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 2);
+  const [first, second] = store.getSnapshot().operations;
+  store.cancel();
+  // The phone's saved core record now holds a change the current schema no longer accepts.
+  const coreKey = [...f.disk.keys()].find((key) => key.includes('nutrition-records.v3'))!;
+  const core = JSON.parse(f.disk.get(coreKey)!);
+  core.operations[1] = { ...core.operations[1], payload: { ...core.operations[1].payload, quantityMultiplier: 'many' } };
+  f.disk.set(coreKey, JSON.stringify(core));
+  f.online(true);
+  const reopened = f.make();
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().ready, true);
+  assert.deepEqual(reopened.getSnapshot().operations.map((op) => op.id), [first.id]);
+  await reopened.sync();
+  assert.equal(reopened.getSnapshot().operations.length, 0);
+  assert.deepEqual(f.logs.map((log) => log.foodItemId), [food.id]);
+  // New writes are accepted.
+  await reopened.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  await reopened.sync();
+  assert.equal(f.logs.length, 2);
+  // The unreadable one is kept as stored, listed for Discard only, and survives a restart.
+  const listed = reopened.failed().filter((item) => item.unreadable);
+  assert.deepEqual(listed.map((item) => item.id), [second.id]);
+  const again = f.make();
+  await again.initialize();
+  assert.deepEqual(again.failed().filter((item) => item.unreadable).map((item) => item.id), [second.id]);
+  await again.discardRejected(second.id, true);
+  const last = f.make();
+  await last.initialize();
+  assert.equal(last.failed().length, 0);
+});
+
+test('a refused nutrition change waits out its back-off and the rest of the queue goes ahead (#4720)', async () => {
+  const f = fixture();
+  f.foods.push(oats);
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  const refusedLog = store.getSnapshot().operations[0];
+  f.refused.add(String(refusedLog.payload.id));
+  await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  f.online(true);
+  await store.sync();
+  // The other log went up; the refused one is counted once.
+  assert.deepEqual(f.logs.map((log) => log.foodItemId), [oats.id]);
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 1);
+  const sent = f.sent.length;
+  await store.sync();
+  assert.equal(f.sent.length, sent, 'inside the back-off nothing is sent');
+  f.later(60 * 60_000);
+  await store.sync();
+  assert.ok(f.sent.length > sent, 'past it, the change is tried again');
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 2);
+});
+
 test('a failed read of the day is never counted against the change', async () => {
   const f = fixture();
   const store = await ready(f);
   f.failRead(true);
   await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
-  await syncTimes(store, 8);
+  await syncTimes(store, 8, f);
   assert.equal(store.failed().length, 0);
   assert.equal(store.getSnapshot().operations[0].rejected, undefined);
   f.failRead(false);
@@ -1121,7 +1201,7 @@ test('a backdated dose whose row reads back with another amount is not confirmed
   const store = await ready(f);
   await store.refresh('supplements', date);
   await store.logSupplement(store.view(date).supplements[0], readbackDay);
-  await syncTimes(store, 2);
+  await syncTimes(store, 2, f);
   assert.equal(store.getSnapshot().operations.length, 1);
   assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
 });
@@ -1148,7 +1228,7 @@ function targetsServer(f: ReturnType<typeof fixture>) {
   };
   let seq = 950;
   const make = () => new NutritionStore(f.storage, connection, () => id(seq++));
-  return { puts, make };
+  return { puts, make, connection };
 }
 
 test('a decimal calorie target is queued, sent and read back as whole kcal (#3670)', async () => {
@@ -1308,4 +1388,408 @@ test('the 7-day caption average follows the chosen metric and skips unlogged day
   assert.deepEqual(loggedAverage(week, 'proteinG'), { days: 2, average: 86 });
   assert.deepEqual(loggedAverage(week, 'carbsG'), { days: 2, average: 150 });
   assert.deepEqual(loggedAverage(week, 'fatG'), { days: 2, average: 46 });
+});
+
+// #4726: a request that names a queued change's record waits for that change.
+test('a plan link waits for the saved meal it names: none sent while it is refused, one once accepted', async () => {
+  const f = fixture();
+  const patches: unknown[] = [];
+  (f.connection as { patch?: unknown }).patch = async (_path: string, body: unknown) => {
+    patches.push(body);
+    return {};
+  };
+  // The server keeps the saved meal it accepts, so the read-back shows it.
+  let kept: ReturnType<typeof mealSchema.parse>[] = [];
+  const originalGet = f.connection.get;
+  const originalPost = f.connection.post;
+  f.connection.get = async (path) =>
+    path.endsWith('saved-meals')
+      ? kept
+      : path.endsWith('/api/nutrition/meal-plans')
+        ? { plans: [{ variants: [{ meals: [{ id: id(900), savedMealId: kept[0]?.id ?? null }] }] }] }
+        : originalGet(path);
+  f.connection.post = async (path, body) => {
+    const op = (body as { mutations: { payload: Record<string, unknown>; domain: string }[] })
+      .mutations[0];
+    if (op.domain === 'saved_meals' && !f.refused.has(String(op.payload.id))) {
+      const p = op.payload as { id: string; name: string; servings: number; items: { foodItemId: string; quantityMultiplier: number }[] };
+      const items = p.items.map((i) => ({ ...i, foodItem: f.foods.find((x) => x.id === i.foodItemId)! }));
+      kept = [mealSchema.parse({ ...p, items, totals: recipeTotals(p.items, f.foods) })];
+    }
+    return originalPost(path, body);
+  };
+  const store = await ready(f);
+  f.online(false);
+  const [mealId] = await store.saveMeals(
+    [{ payload: { name: 'Rice meal', servings: 1, items: [{ foodItemId: food.id, quantityMultiplier: 1 }] }, foods: [] }],
+    date,
+  );
+  await store.queueHttp('plan-link', date, { planMealId: id(900), savedMealId: mealId });
+  f.refused.add(String(mealId));
+  f.online(true);
+  await syncTimes(store, 6, f);
+  assert.equal(patches.length, 0, 'the link is not sent while its saved meal is refused');
+  assert.equal(store.getSnapshot().http.length, 1, 'the link stays queued');
+  f.refused.delete(String(mealId));
+  const meal = store.getSnapshot().operations.find((op) => op.domain === 'saved_meals');
+  assert.ok(meal);
+  await store.retryRejected(meal.id);
+  await syncTimes(store, 2, f);
+  assert.equal(patches.length, 1, 'the link follows once the meal is accepted');
+});
+
+test('discarding a set-aside saved meal drops the plan link that names it, so it is not re-sent for ever (#4726)', async () => {
+  const f = fixture();
+  const patches: unknown[] = [];
+  (f.connection as { patch?: unknown }).patch = async (_path: string, body: unknown) => {
+    patches.push(body);
+    return {};
+  };
+  // The server keeps the saved meal it accepts, so the read-back shows it.
+  let kept: ReturnType<typeof mealSchema.parse>[] = [];
+  const originalGet = f.connection.get;
+  const originalPost = f.connection.post;
+  f.connection.get = async (path) =>
+    path.endsWith('saved-meals')
+      ? kept
+      : path.endsWith('/api/nutrition/meal-plans')
+        ? { plans: [{ variants: [{ meals: [{ id: id(900), savedMealId: kept[0]?.id ?? null }] }] }] }
+        : originalGet(path);
+  f.connection.post = async (path, body) => {
+    const op = (body as { mutations: { payload: Record<string, unknown>; domain: string }[] })
+      .mutations[0];
+    if (op.domain === 'saved_meals' && !f.refused.has(String(op.payload.id))) {
+      const p = op.payload as { id: string; name: string; servings: number; items: { foodItemId: string; quantityMultiplier: number }[] };
+      const items = p.items.map((i) => ({ ...i, foodItem: f.foods.find((x) => x.id === i.foodItemId)! }));
+      kept = [mealSchema.parse({ ...p, items, totals: recipeTotals(p.items, f.foods) })];
+    }
+    return originalPost(path, body);
+  };
+  const store = await ready(f);
+  f.online(false);
+  const [mealId] = await store.saveMeals(
+    [{ payload: { name: 'Rice meal', servings: 1, items: [{ foodItemId: food.id, quantityMultiplier: 1 }] }, foods: [] }],
+    date,
+  );
+  await store.queueHttp('plan-link', date, { planMealId: id(900), savedMealId: mealId });
+  f.refused.add(String(mealId));
+  f.online(true);
+  await syncTimes(store, 6, f);
+  assert.equal(patches.length, 0, 'the link is not sent while its saved meal is refused');
+  assert.equal(store.getSnapshot().http.length, 1, 'the link stays queued');
+  const meal = store.getSnapshot().operations.find((op) => op.domain === 'saved_meals');
+  assert.ok(meal);
+  await store.discardRejected(meal.id);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.getSnapshot().http.length, 0, 'the orphaned link goes with its meal');
+  await syncTimes(store, 2, f);
+  assert.equal(patches.length, 0, 'nothing is ever sent for it');
+});
+
+// #4726: a log edit the server refused is set aside; a newer change to the same log must win.
+async function setAsideEdit(f: ReturnType<typeof fixture>, multiplier: number) {
+  const store = await ready(f);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  assert.equal(f.logs.length, 1);
+  const log = store.view(date).logs[0];
+  f.online(false);
+  await store.editLog(log, multiplier);
+  await store.sync();
+  const older = store.getSnapshot().operations[0];
+  f.refused.add(log.id);
+  f.online(true);
+  await syncTimes(store, 5, f);
+  assert.deepEqual(store.failed().map((item) => item.id), [older.id], 'the edit is set aside');
+  f.refused.clear();
+  return { store, log, older };
+}
+test('a newer edit accepted drops the older set-aside edit, so Retry cannot undo it (#4726)', async () => {
+  const f = fixture();
+  const { store, log, older } = await setAsideEdit(f, 2);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1, f);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(), /older food was replaced by a newer entry/);
+  const pushes = f.sent.length;
+  await store.retryRejected(older.id);
+  assert.equal(f.sent.length, pushes, 'nothing older is sent');
+  assert.equal(f.logs[0].quantityMultiplier, 3);
+  // The notice is kept until seen, then goes.
+  await store.acknowledgeSetAside();
+  assert.deepEqual(store.getSnapshot().setAside, []);
+});
+test('a newer delete accepted keeps the log deleted after Retry on an older set-aside edit (#4726)', async () => {
+  const f = fixture();
+  const { store, log, older } = await setAsideEdit(f, 2);
+  await store.removeLogs([log]);
+  await syncTimes(store, 1, f);
+  assert.equal(f.logs.length, 0);
+  await store.retryRejected(older.id);
+  await syncTimes(store, 1, f);
+  assert.equal(f.logs.length, 0, 'the log stays deleted');
+  assert.equal(store.getSnapshot().operations.length, 0);
+});
+test('Retry on a set-aside edit is dropped while a newer change is queued or in flight (#4726)', async () => {
+  const f = fixture();
+  const { store, log, older } = await setAsideEdit(f, 2);
+  // In flight: the newer edit is pushed, its read-back fails, so it stays queued and acknowledged.
+  f.failRead(true);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1, f);
+  assert.equal(store.getSnapshot().operations.some((op) => op.acknowledged), true);
+  const pushes = f.sent.length;
+  await store.retryRejected(older.id);
+  assert.equal(store.getSnapshot().operations.some((op) => op.id === older.id), false);
+  assert.match(store.getSnapshot().setAside.join(), /replaced by a newer entry/);
+  f.failRead(false);
+  await syncTimes(store, 1, f);
+  assert.equal(f.sent.filter((op) => op.id === older.id).length, 5 /* the five refusals */);
+  assert.equal(f.logs[0].quantityMultiplier, 3);
+  assert.ok(f.sent.length >= pushes);
+});
+test('discarding an unreadable nutrition record leaves a set-aside good change that shares its id (#4726)', async () => {
+  const f = fixture();
+  const { store, older } = await setAsideEdit(f, 2);
+  store.cancel();
+  const coreKey = [...f.disk.keys()].find((key) => key.includes('nutrition-records.v3'))!;
+  const core = JSON.parse(f.disk.get(coreKey)!);
+  core.operations.push({ ...core.operations[0], payload: { ...core.operations[0].payload, quantityMultiplier: 'many' } });
+  f.disk.set(coreKey, JSON.stringify(core));
+  const reopened = f.make();
+  await reopened.initialize();
+  const raw = reopened.failed().find((item) => item.unreadable)!;
+  assert.equal(raw.id, older.id, 'the two share an id');
+  await reopened.discardRejected(raw.id, true);
+  assert.equal(reopened.getSnapshot().unreadable.length, 0);
+  assert.deepEqual(reopened.getSnapshot().operations.map((op) => op.id), [older.id]);
+});
+
+// #4726 round 4: rows are matched by an explicit key per domain, never by `payload.id` alone.
+const creatineSupplement = (n: number, name: string) =>
+  supplementSchema.parse({
+    id: id(n),
+    name,
+    dose: null,
+    defaultAmount: 5,
+    unit: 'g',
+    active: true,
+    sortOrder: n,
+    reminderEnabled: false,
+    reminderTime: null,
+    loggedToday: false,
+  });
+test('a set-aside dose of one supplement is kept when another supplement is accepted (#4726)', async () => {
+  const f = fixture();
+  f.supplements.push(creatineSupplement(130, 'Creatine'), creatineSupplement(131, 'Zinc'));
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  const [creatine, zinc] = store.view(date).supplements;
+  f.online(false);
+  await store.logSupplement(creatine, date);
+  f.refused.add(`supplement_logs:${creatine.id}:${date}`);
+  f.online(true);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1, 'the Creatine dose is set aside');
+  await store.logSupplement(zinc, date);
+  await syncTimes(store, 2, f);
+  assert.equal(store.failed().length, 1, 'Creatine stays set aside, with Retry and Discard');
+  assert.doesNotMatch(store.getSnapshot().setAside.join(), /replaced/);
+});
+test('the same supplement taken again drops the older set-aside dose, naming a supplement (#4726)', async () => {
+  const f = fixture();
+  f.supplements.push(creatineSupplement(130, 'Creatine'));
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  const [creatine] = store.view(date).supplements;
+  f.online(false);
+  await store.logSupplement(creatine, date);
+  f.refused.add(`supplement_logs:${creatine.id}:${date}`);
+  f.online(true);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1);
+  f.refused.clear();
+  const [again] = store.view(date).supplements;
+  await store.logSupplement({ ...again, loggedToday: false }, date, 6);
+  await syncTimes(store, 2, f);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(), /older supplement was replaced/);
+});
+test('a set-aside check-in for one day is kept when another day is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const other = '2026-03-14';
+  f.online(false);
+  await store.enqueue([{ domain: 'day_checkins', date, payload: { phase: 'evening', soreMuscles: [], journal: 'a' } }]);
+  f.refused.add(`day_checkins:${date}`);
+  f.online(true);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1, 'the check-in is set aside');
+  await store.enqueue([{ domain: 'day_checkins', date: other, payload: { phase: 'evening', soreMuscles: [], journal: 'b' } }]);
+  await syncTimes(store, 2, f);
+  assert.equal(store.failed().length, 1, 'the other day does not drop it');
+  assert.doesNotMatch(store.getSnapshot().setAside.join(), /replaced/);
+});
+test('an operation missing its key fields matches nothing and is never dropped (#4726)', () => {
+  const op = (n: number, payload: Record<string, unknown>) =>
+    ({ id: id(n), domain: 'supplement_logs', date, payload, acknowledged: false }) as never;
+  assert.equal(rowKeyOf(op(1, {})), `op:${id(1)}`);
+  assert.notEqual(rowKeyOf(op(1, {})), rowKeyOf(op(2, {})));
+  assert.notEqual(rowKeyOf(op(1, { supplementId: id(5) })), rowKeyOf(op(2, { supplementId: id(6) })));
+  assert.equal(rowKeyOf(op(1, { supplementId: id(5) })), rowKeyOf(op(2, { supplementId: id(5) })));
+});
+test('every outbox domain has a row-key entry (#4726)', () => {
+  const domains = domainSchema.options;
+  assert.ok(domains.length >= 7);
+  assert.deepEqual(Object.keys(ROW_KEYS).sort(), [...domains].sort());
+});
+
+// #4726 round 5: http requests carry row keys (complete: kind + date, targets and restrictions:
+// kind, plan-link: planMealId), and a newer accepted request drops an older set-aside one.
+test('complete false set aside, then true accepted: Retry leaves the day complete (#4726)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  let refuseFalse = true;
+  const originalPost = f.connection.post;
+  f.connection.post = async (path, body) => {
+    if (
+      refuseFalse &&
+      path.endsWith('food-logging-complete') &&
+      (body as { complete: boolean }).complete === false
+    ) {
+      throw new ApiError(422, undefined, undefined, path, true);
+    }
+    return originalPost(path, body);
+  };
+  await store.queueHttp('complete', date, { date, complete: false });
+  await syncTimes(store, 6, f);
+  const older = store.getSnapshot().http[0];
+  assert.deepEqual(store.failed().map((item) => item.id), [older.id], 'the request is set aside');
+  refuseFalse = false;
+  await store.queueHttp('complete', date, { date, complete: true });
+  await syncTimes(store, 2, f);
+  assert.equal(f.completions.has(date), true);
+  assert.equal(store.getSnapshot().http.length, 0, 'the older request went with the newer one');
+  assert.match(store.getSnapshot().setAside.join(), /older food logging complete was replaced/);
+  await store.retryRejected(older.id);
+  await syncTimes(store, 2, f);
+  assert.equal(f.completions.has(date), true, 'the day stays complete');
+});
+test('Retry of a set-aside complete request is dropped while a newer one is queued (#4726)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  let refuseFalse = true;
+  const originalPost = f.connection.post;
+  const posted: boolean[] = [];
+  f.connection.post = async (path, body) => {
+    if (path.endsWith('food-logging-complete')) {
+      posted.push((body as { complete: boolean }).complete);
+      if (refuseFalse && (body as { complete: boolean }).complete === false) {
+        throw new ApiError(422, undefined, undefined, path, true);
+      }
+    }
+    return originalPost(path, body);
+  };
+  await store.queueHttp('complete', date, { date, complete: false });
+  await syncTimes(store, 6, f);
+  const older = store.getSnapshot().http[0];
+  refuseFalse = false;
+  f.online(false);
+  await store.queueHttp('complete', date, { date, complete: true });
+  await store.retryRejected(older.id);
+  assert.deepEqual(store.getSnapshot().http.map((op) => op.id === older.id), [false]);
+  assert.match(store.getSnapshot().setAside.join(), /older food logging complete was replaced/);
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assert.equal(f.completions.has(date), true);
+  assert.equal(posted.filter((value) => value === false).length, 5, 'only the five refusals');
+});
+test('targets: a newer accepted request drops the older set-aside one (#4726)', async () => {
+  const f = fixture();
+  const server = targetsServer(f);
+  let clock = Date.parse(date + 'T03:00:00Z');
+  let seq = 970;
+  const store = new NutritionStore(f.storage, server.connection, () => id(seq++), () => {}, () => clock);
+  await store.initialize();
+  const original = server.connection;
+  let refuse = true;
+  const put = original.put;
+  original.put = async (path, body) => {
+    if (refuse) {
+      throw new ApiError(422, undefined, undefined, path, true);
+    }
+    return put(path, body);
+  };
+  await store.queueHttp('targets', date, { proteinG: 80 });
+  await syncTimes(store, 6, { later: () => void (clock += 40 * 60_000) });
+  const older = store.getSnapshot().http[0];
+  assert.deepEqual(store.failed().map((item) => item.id), [older.id]);
+  refuse = false;
+  await store.queueHttp('targets', date, { proteinG: 120 });
+  await syncTimes(store, 2, { later: () => void (clock += 40 * 60_000) });
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.match(store.getSnapshot().setAside.join(), /older target was replaced/);
+  const sentBefore = server.puts.length;
+  await store.retryRejected(older.id);
+  await syncTimes(store, 1, { later: () => void (clock += 40 * 60_000) });
+  assert.equal(server.puts.length, sentBefore, 'the older targets are never re-sent');
+  assert.equal(server.puts.at(-1)?.proteinG, 120);
+});
+
+// #4736: the phone keys a planned-meal answer on its change's date, the server on `logDate ?? date`.
+// They come from one date today; queueing one that disagrees is refused, not keyed two ways.
+test('a planned meal answer is queued only when its payload date matches its change date (#4736)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const planMealId = id(40);
+  await assert.rejects(
+    store.enqueue([
+      { domain: 'plan_meal_answers', date, payload: { planMealId, logDate: '2026-10-12', deleted: true } },
+    ]),
+    /same day/,
+  );
+  assert.equal(store.getSnapshot().operations.length, 0, 'nothing was queued');
+  // The same date, in either separator, and an answer with no logDate (the server uses the change's date).
+  assert.doesNotThrow(() =>
+    assertSameAnswerDate({ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: '2026/10/11' } }),
+  );
+  assert.doesNotThrow(() => assertSameAnswerDate({ domain: 'plan_meal_answers', date, payload: { planMealId } }));
+  assert.throws(() =>
+    assertSameAnswerDate({ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: 5 } }),
+  );
+  // Other domains are not asked.
+  assert.doesNotThrow(() => assertSameAnswerDate({ domain: 'food_logs', date, payload: { logDate: 'x' } }));
+  await store.enqueue([{ domain: 'plan_meal_answers', date, payload: { planMealId, logDate: date, deleted: true } }]);
+  assert.equal(store.getSnapshot().operations.length, 1);
+});
+
+// #4312: the server skips a saved-meal create or edit for a meal deleted since, and says so. The
+// change is settled: it leaves the queue and the list overlay, and is not retried or dead-lettered.
+test('a saved-meal edit the server skipped for a deleted meal leaves the list and the queue (#4312)', async () => {
+  const f = fixture();
+  const originalPost = f.connection.post;
+  f.connection.get = ((get) => async (path: string, query?: Record<string, string>) =>
+    path.endsWith('saved-meals') ? [] : get(path, query))(f.connection.get);
+  f.connection.post = async (path, body) => {
+    const op = (body as { mutations: { id: string; date: string; domain: string }[] }).mutations[0];
+    if (op.domain === 'saved_meals') {
+      return {
+        processed: 1,
+        errors: [],
+        warnings: [{ id: op.id, domain: op.domain, date: op.date, warning: SAVED_MEAL_DELETED_WARNING }],
+      };
+    }
+    return originalPost(path, body);
+  };
+  const store = await ready(f);
+  await store.saveMeals(
+    [{ payload: { name: 'Rice meal', servings: 1, items: [{ foodItemId: food.id, quantityMultiplier: 1 }] }, foods: [] }],
+    date,
+  );
+  assert.equal(store.view(date).meals.length, 1, 'shown while queued');
+  await syncTimes(store, 4, f);
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.operations.length, 0, 'nothing left queued or dead-lettered');
+  assert.equal(store.view(date).meals.length, 0, 'the deleted meal is not back in the library');
 });

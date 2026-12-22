@@ -1,4 +1,5 @@
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatKcal } from '@trainingai/shared/format/number';
 import type { BodyRow } from './models';
 
 const fmt = (value: number | null | undefined, unit: string) => (value == null ? null : `${value}${unit}`);
@@ -15,7 +16,7 @@ export function scaleEstimates(row: BodyRow) {
     { label: 'Body Water', value: fmt(row.bodyWaterPct, '%') },
     { label: 'Bone Mass', value: fmt(row.boneMassKg, ' kg') },
     { label: 'Visceral Fat', value: fmt(row.visceralFatIndex, '') },
-    { label: 'BMR', value: fmt(row.bmrKcal, ' kcal') },
+    { label: 'BMR', value: row.bmrKcal == null ? null : formatKcal(row.bmrKcal) },
     { label: 'Protein', value: fmt(row.proteinPct, '%') },
     { label: 'Subcutaneous Fat', value: fmt(row.subcutaneousFatPct, '%') },
     { label: 'Metabolic Age', value: fmt(row.metabolicAge, ' yrs') },

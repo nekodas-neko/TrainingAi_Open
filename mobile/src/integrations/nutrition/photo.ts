@@ -1,6 +1,7 @@
 import { FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import type { ImageRef } from 'expo-image-manipulator';
+import { isPickerCopy } from '../picker-copy';
 import { CameraDeniedError } from './camera-permission';
 import { imageResize, imageSizeWithinPixels } from './image-size';
 import {
@@ -87,7 +88,7 @@ async function preparePhoto(asset: ImagePickerAsset, scan: boolean) {
     }
     image?.release();
     const pickerCache = new files.Directory(files.Paths.cache, 'ImagePicker').uri;
-    if (asset.uri.startsWith(pickerCache.endsWith('/') ? pickerCache : `${pickerCache}/`)) {
+    if (isPickerCopy(asset.uri, pickerCache)) {
       try {
         new files.File(asset.uri).delete();
       } catch {}

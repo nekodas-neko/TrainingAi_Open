@@ -19,7 +19,14 @@ import { onResume } from '../../../core/sync/resume';
 import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 
 const Context = createContext<HistoryOutbox | null>(null);
-const empty: HistoryQueueState = { ready: false, operations: [], syncing: false, error: null };
+const empty: HistoryQueueState = {
+  ready: false,
+  operations: [],
+  unreadable: [],
+  setAside: [],
+  syncing: false,
+  error: null,
+};
 const noSubscribe = () => () => {};
 export function HistoryQueueProvider({ children }: PropsWithChildren) {
   const account = useAccountContext();
@@ -48,6 +55,9 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
                 '/api/strength-trend',
                 '/api/personal-records',
                 '/api/weekly-stats',
+                // An edited or deleted record changes the weights the next session suggests, and ends
+                // the hold on a session preview taken before it (#4557).
+                '/api/workout-data',
                 ...(!change ? healthReadPaths : []),
               ]);
               if (!change) {

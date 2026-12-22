@@ -19,7 +19,7 @@ const repo = {
 } as unknown as WorkoutRepository
 
 // `execute` is typed as returning a value or a stream; these tools return a plain value.
-const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as T
+const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as Exclude<T, { error: string }> // the tool's refusal branch is not under test here
 
 describe('getRecoveryData chat tool', () => {
   it('includes SpO2 in the body-metrics payload', async () => {

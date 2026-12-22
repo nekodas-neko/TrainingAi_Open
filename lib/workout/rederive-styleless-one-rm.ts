@@ -129,7 +129,7 @@ export async function rederiveStylelessOneRm(args: {
   const toWrite = plan.changes.slice(0, MAX_WRITES)
   let written = 0
   if (!dryRun && toWrite.length > 0) {
-    const applied = await applyOneRmRewrite(toWrite)
+    const applied = await applyOneRmRewrite(userId, toWrite)
     if (!applied.ok) return applied
     written = applied.written
   }
@@ -176,6 +176,7 @@ export async function rederiveStylelessOneRm(args: {
  * write identically.
  */
 export async function applyOneRmRewrite(
+  userId: string,
   toWrite: readonly StylelessLogChange[],
 ): Promise<{ ok: true; written: number } | { ok: false; error: string }> {
   const client = await getPool().connect()
@@ -184,30 +185,65 @@ export async function applyOneRmRewrite(
     await client.query('BEGIN')
     for (const c of toWrite) {
       // Conditional on the value this change was planned from: a log edited since the read is
-      // left alone, and the count check below then rolls the whole run back.
+      // left alone, and the count check below then rolls the whole run back. The owner is in the
+      // statement (#4638): the planned ids came from a read, and a write keyed by id alone would
+      // touch another account's row if one ever got in.
       const res = await client.query(
         // Issue 2939: stamped like every server-decided write, so a stale phone replay cannot undo it.
         `UPDATE exercise_logs SET estimated_1rm = $1, target_80 = $2, updated_at = now(), client_edited_at = now()
-         WHERE id = $3 AND estimated_1rm = $4 AND deleted_at IS NULL`,
-        [c.after.estimated1rm, c.after.target80, c.exerciseLogId, c.before.estimated1rm],
+         WHERE id = $3 AND estimated_1rm = $4 AND deleted_at IS NULL
+           AND EXISTS (SELECT 1 FROM workout_sessions ws
+                       WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = $5)`,
+        [c.after.estimated1rm, c.after.target80, c.exerciseLogId, c.before.estimated1rm, userId],
       )
-      if (res.rowCount !== 1) continue
+      if (res.rowCount !== 1) {
+        // Tell "not this user's" apart from "changed since the read", so the report says which.
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+           WHERE el.id = $1 AND ws.user_id = $2`,
+          [c.exerciseLogId, userId],
+        )
+        await client.query('ROLLBACK')
+        return rows.length === 0
+          ? { ok: false, error: `log ${c.exerciseLogId} is not this user's, or gone; rolled back, nothing written` }
+          : { ok: false, error: `wrote ${written} of ${toWrite.length} planned logs (a log changed during the run); rolled back, nothing written` }
+      }
       written++
       for (const s of c.sets) {
-        await client.query(
-          `UPDATE set_logs SET intensity_pct = $1, updated_at = now() WHERE id = $2 AND exercise_log_id = $3`,
-          [s.intensityPct, s.setLogId, c.exerciseLogId],
+        const sres = await client.query(
+          `UPDATE set_logs SET intensity_pct = $1, updated_at = now()
+           WHERE id = $2 AND exercise_log_id = $3 AND deleted_at IS NULL
+             AND EXISTS (SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+                         WHERE el.id = set_logs.exercise_log_id AND ws.user_id = $4)`,
+          [s.intensityPct, s.setLogId, c.exerciseLogId, userId],
         )
+        if (sres.rowCount !== 1) {
+          // A set tombstoned since the plan read it is skipped, not a failure: the plan only reads
+          // live sets, so a deleted one is outside the expected count. Anything else (not this
+          // user's, hard-deleted) still rolls the run back.
+          const { rows: tomb } = await client.query(
+            `SELECT 1 FROM set_logs sl JOIN exercise_logs el ON el.id = sl.exercise_log_id
+             JOIN workout_sessions ws ON ws.id = el.workout_session_id
+             WHERE sl.id = $1 AND sl.exercise_log_id = $2 AND ws.user_id = $3 AND sl.deleted_at IS NOT NULL`,
+            [s.setLogId, c.exerciseLogId, userId],
+          )
+          if (tomb.length === 1) continue
+          await client.query('ROLLBACK')
+          return { ok: false, error: `set ${s.setLogId} of log ${c.exerciseLogId} was not written (not this user's, or gone); rolled back, nothing written` }
+        }
       }
-    }
-    if (written !== toWrite.length) {
-      await client.query('ROLLBACK')
-      return { ok: false, error: `wrote ${written} of ${toWrite.length} planned logs (a log changed during the run); rolled back, nothing written` }
     }
     await client.query('COMMIT')
     return { ok: true, written }
   } catch (e) {
-    await client.query('ROLLBACK')
+    let rollbackFailed = false
+    try { await client.query('ROLLBACK') } catch { rollbackFailed = true }
+    // Deadlock and serialization failures are a concurrent writer, not a bug: the transaction is
+    // rolled back, so answer like any other "changed during the run". Everything else still throws.
+    const code = (e as { code?: string } | null)?.code
+    if (!rollbackFailed && (code === '40P01' || code === '40001')) {
+      return { ok: false, error: 'rows changed during the run; rolled back, nothing written' }
+    }
     throw e
   } finally {
     client.release()

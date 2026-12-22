@@ -179,9 +179,13 @@ describe('it is fitted to today\'s budget like any other plan', () => {
 describe('the catch branch uses it, and does not persist what it returns', () => {
   const src = readFileSync(
     join(process.cwd(), 'packages/shared/src/ai-periodization/generate-prescription.ts'), 'utf8').replace(/\r\n/g, '\n')
+  // #4548: the branch's body is `settleWithRules`, shared with the week-unread settle; the catch calls it.
   const catchBranch = (() => {
-    const i = src.indexOf("console.error('Gemini prescription generation failed:'")
-    expect(i, 'the model-failure catch not found').toBeGreaterThan(-1)
+    const call = src.indexOf("console.error('Gemini prescription generation failed:'")
+    expect(call, 'the model-failure catch not found').toBeGreaterThan(-1)
+    expect(src.slice(call, src.indexOf('\n  }\n', call))).toMatch(/return settleWithRules\('model'\)/)
+    const i = src.indexOf('const settleWithRules = async')
+    expect(i, 'the settle function not found').toBeGreaterThan(-1)
     return src.slice(i, src.indexOf('\n  }\n', i))
   })()
 

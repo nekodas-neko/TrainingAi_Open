@@ -4,6 +4,8 @@ import { getRepository } from "@/lib/data";
 import { todayInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL, EarlyDeloadNotAvailableError } from '@trainingai/shared/phase-engine'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit';
+import { tooManyRequests } from '@/lib/api/route-errors';
 
 // One program id.
 const MAX_BODY_BYTES = 4 * 1024
@@ -12,6 +14,7 @@ export async function POST(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:confirm-early-deload`, 20, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {

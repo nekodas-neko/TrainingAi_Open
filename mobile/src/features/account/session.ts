@@ -1,5 +1,6 @@
 import { ApiError, backendOrigin, createApiClient, REFRESH_TOKEN_RE } from './api/client.ts';
 import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
+import { clearAccountCaches, noteAccountWipe } from '../../core/account-caches.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
 import { pacedPush, uploadPacer } from '../../core/sync/UploadPacer.ts';
 import {
@@ -63,6 +64,8 @@ export type AccountState = {
   message: string | null;
   /** A browser sign-in has waited past the grace period, so the sign-in button may replace it. */
   attemptStale: boolean;
+  /** #4721: another account's unsent changes, while the sign-in waits for an answer about them. */
+  unsentSwitch?: number | null;
 };
 /**
  * "Retry account check" is for a saved session whose account could not be read: no profile yet, or
@@ -104,6 +107,8 @@ export type AuthPlatform = {
    */
   wipeAccountData?(origin: string, userId: string | null): Promise<void>;
   holdsOtherAccountData?(origin: string, userId: string): Promise<boolean>;
+  /** #4721: unsent changes of every account on the phone, leaving out `keepUserId`'s when given. */
+  unsentAccountChanges?(origin: string, keepUserId: string | null): Promise<number>;
   /** #3396: wipe every account scope except this user's. */
   wipeOtherAccountData?(origin: string, userId: string): Promise<void>;
   /** The phone's owner changed: reset device-scoped state that belonged to the previous owner. */
@@ -150,6 +155,16 @@ export function parseAuthCallback(
   throw new Error('Invalid sign-in return.');
 }
 
+/** Whether a callback carries the state of the attempt in progress. */
+function isReplyTo(raw: string, pending: Pending): boolean {
+  try {
+    const states = new URL(raw).searchParams.getAll('state');
+    return states.length === 1 && states[0] === pending.state;
+  } catch {
+    return false;
+  }
+}
+
 export class AccountSession {
   private origin: string;
   private session: SavedSession | null = null;
@@ -182,6 +197,8 @@ export class AccountSession {
   /** #3369: the account this phone's data belongs to and the admin reset it has wiped for. */
   private device: DeviceRecord | null = null;
   private staleRun: Promise<void> | null = null;
+  /** #4721: the open question about another account's unsent changes. */
+  private switchQuestion: { count: number; answer: (proceed: boolean) => void } | null = null;
   constructor(origin: string, platform: AuthPlatform) {
     this.platform = platform;
     this.client = platform.client ?? 'ios';
@@ -207,10 +224,15 @@ export class AccountSession {
       ? {
           read: () => this.platform.get(DEVICE_RECORD_KEY),
           write: (value: string) => this.platform.set(DEVICE_RECORD_KEY, value),
-          wipe,
+          // #4964. Counted before the wipe starts, so a timer firing while it runs saves nothing.
+          wipe: async (origin: string, accountId: string | null) => {
+            noteAccountWipe();
+            await wipe(origin, accountId);
+          },
           holdsOtherAccounts: this.platform.holdsOtherAccountData?.bind(this.platform),
           wipeOthers: this.platform.wipeOtherAccountData?.bind(this.platform),
           ownerChanged: this.platform.deviceOwnerChanged?.bind(this.platform),
+          unsentChanges: this.platform.unsentAccountChanges?.bind(this.platform),
         }
       : null;
   }
@@ -218,12 +240,42 @@ export class AccountSession {
    * #3369. Settle this phone against the server's reset moment for the account that is signing in,
    * before any of the account's stores can be opened (its user id is not on the session yet).
    */
-  private async settleDevice(userId: string): Promise<'ok' | 'wiped'> {
+  private async settleDevice(
+    userId: string,
+    confirmWipe?: (count: number) => Promise<boolean>,
+  ): Promise<'ok' | 'wiped' | 'declined'> {
     const deps = this.deviceDeps();
     if (!deps) return 'ok';
-    const result = await reconcileDevice(deps, this.origin, userId, await this.api.dataEpoch());
+    const result = await reconcileDevice(
+      { ...deps, confirmWipe },
+      this.origin,
+      userId,
+      await this.api.dataEpoch(),
+    );
+    if (result.outcome === 'declined') return result.outcome;
     this.device = result.record;
+    // A switch to another account, or a wipe, leaves nothing held from the one before. A plain resume
+    // ('ok': same owner, same epoch) keeps them, so a Trial screen still paints at once (#4805).
+    if (result.outcome === 'wiped') {
+      noteAccountWipe();
+      clearAccountCaches();
+    }
     return result.outcome;
+  }
+  /** Waits for the person. A sign-in that has moved on in the meantime answers no. */
+  private askToSwitch(count: number, generation: number, profile: AccountProfile | null) {
+    if (generation !== this.generation) return Promise.resolve(false);
+    return new Promise<boolean>((answer) => {
+      this.switchQuestion = { count, answer };
+      this.publish('checking', null, profile);
+    });
+  }
+  answerAccountSwitch(proceed: boolean) {
+    const question = this.switchQuestion;
+    if (!question) return;
+    this.switchQuestion = null;
+    this.publish(this.current.status, this.current.message, this.current.profile);
+    question.answer(proceed);
   }
   /**
    * The server refused a write because an admin reset this account after the phone last wiped.
@@ -477,6 +529,7 @@ export class AccountSession {
       hasSession: this.session !== null,
       expiresAt: this.session?.expiresAt ?? null,
       attemptStale: status === 'signingIn' && this.stale,
+      unsentSwitch: this.switchQuestion?.count ?? null,
     };
     this.listeners.forEach((listener) => listener(this.current));
   }
@@ -490,6 +543,18 @@ export class AccountSession {
         this[key] = null;
       }
     }
+  }
+  /** Expiry, and the moment the sign-in button may replace the attempt. */
+  private startAttemptTimers(pending: Pending) {
+    const age = Date.now() - pending.createdAt;
+    this.browserTimeout = setTimeout(() => {
+      void this.cancel('Sign-in expired. Start again.');
+    }, TRANSACTION_AGE - age);
+    this.staleTimeout = setTimeout(() => {
+      if (this.pending === pending && this.current.status === 'signingIn') {
+        this.publish('signingIn');
+      }
+    }, Math.max(0, STUCK_ATTEMPT_GRACE - age));
   }
   private write(operation: () => Promise<unknown>) {
     const result = this.writes.then(operation);
@@ -557,7 +622,17 @@ export class AccountSession {
       }
       this.pending = this.validPending(pending) ? pending : null;
       if (initialUrl?.startsWith(this.callback.split(':')[0] + ':') && this.pending) {
+        const restored = this.pending;
         await this.complete(initialUrl);
+        // The link was not this attempt's reply (#4904): the attempt still waits for its own.
+        if (this.pending === restored && generation === this.generation) {
+          if (this.session) {
+            await this.refresh();
+          } else {
+            this.startAttemptTimers(restored);
+            this.publish('signingIn');
+          }
+        }
       } else {
         this.pending = null;
         if (savedPending) {
@@ -698,14 +773,7 @@ export class AccountSession {
         return;
       }
       this.pending = pending;
-      this.browserTimeout = setTimeout(() => {
-        void this.cancel('Sign-in expired. Start again.');
-      }, TRANSACTION_AGE);
-      this.staleTimeout = setTimeout(() => {
-        if (this.pending === pending && this.current.status === 'signingIn') {
-          this.publish('signingIn');
-        }
-      }, STUCK_ATTEMPT_GRACE);
+      this.startAttemptTimers(pending);
       const url = new URL('/mobile-signin/begin', this.origin);
       url.search = new URLSearchParams({ client: this.client, challenge, state }).toString();
       const result = await this.platform.open(url.toString());
@@ -742,6 +810,12 @@ export class AccountSession {
     try {
       if (!this.validPending(pending)) {
         throw new Error('Expired transaction.');
+      }
+      // #4904: another attempt's reply, or a link that is no reply at all, is dropped. Anything on
+      // the phone can open this scheme, so it must not end the sign-in in progress.
+      if (!isReplyTo(rawUrl, pending)) {
+        this.record('callback_rejected');
+        return;
       }
       result = parseAuthCallback(rawUrl, pending, this.callback);
     } catch {
@@ -826,7 +900,18 @@ export class AccountSession {
       // phone behind an admin reset, or last used by another account, is wiped here. If stores were
       // already open (a saved session found at launch) they are not trusted: sign in again.
       const storesOpen = this.session.userId !== null;
-      if ((await this.settleDevice(profile.id)) === 'wiped' && storesOpen) {
+      // #4721: only a new sign-in is asked about another account's unsent changes. Until it is
+      // answered the session has no user id, so no store opens, and a restart asks again.
+      const settled = await this.settleDevice(
+        profile.id,
+        storesOpen ? undefined : (count) => this.askToSwitch(count, generation, previousProfile),
+      );
+      if (settled === 'declined') {
+        // Go back: signed out, with the other account's data as it was.
+        if (generation === this.generation) await this.signOut();
+        return;
+      }
+      if (settled === 'wiped' && storesOpen) {
         if (generation === this.generation) await this.signOut(RESET_MESSAGE);
         return;
       }
@@ -912,6 +997,8 @@ export class AccountSession {
   }
   private clearAccountData() {
     uploadPacer.reset();
+    // #4803. The in-memory reads held per account for the run go with the account's scope.
+    clearAccountCaches();
     try {
       this.platform.clearAccountData?.();
     } catch {}
@@ -923,11 +1010,20 @@ export class AccountSession {
     this.session = null;
     this.pending = null;
     this.clearAttemptTimers();
+    // A sign-out while the question is open answers it: nothing is wiped.
+    this.switchQuestion?.answer(false);
+    this.switchQuestion = null;
     this.publish('checking');
     try {
       this.platform.dismiss();
     } catch {}
     this.clearAccountData();
+    // #4904: every sign-out ends the sign-in on the server, not only the one the person taps. It starts before the
+    // secure-storage write, so a failed write can't skip it; a forced sign-out (message set) never waits for it.
+    const revoke =
+      previous && this.platform.revokeSession
+        ? this.platform.revokeSession(previous.origin, previous.accessToken, previous.refreshToken).catch(() => {})
+        : null;
     try {
       await this.write(async () => {
         await this.platform.remove(SESSION_KEY);
@@ -936,15 +1032,7 @@ export class AccountSession {
       if (generation === this.generation) {
         this.publish(this.session ? 'signedIn' : 'signedOut', message, this.current.profile);
       }
-      if (previous && message === null && this.platform.revokeSession) {
-        try {
-          await this.platform.revokeSession(
-            previous.origin,
-            previous.accessToken,
-            previous.refreshToken,
-          );
-        } catch {}
-      }
+      if (message === null && revoke) await revoke;
     } catch (failure) {
       if (generation === this.generation) {
         this.publish(

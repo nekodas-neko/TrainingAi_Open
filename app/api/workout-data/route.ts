@@ -1,4 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
+import { READ } from '@trainingai/shared/health/read-names';
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
@@ -26,14 +27,17 @@ import { isSessionUnderWay, sessionUnderWayCheck } from "@trainingai/shared/ai-p
 import { slotHoldsPlan } from "@trainingai/shared/ai-periodization/plan-status";
 import { regeneratePrescriptionInBackground as regeneratePrescriptionSingleFlight } from "@trainingai/shared/ai-periodization/regenerate-in-background";
 import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-preference-read";
+import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
+import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
+import { withNoStore } from '@/lib/api/no-store'
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
 // keep resolving after the interfaces moved to lib/workout/session-data.ts.
 export type { WorkoutExercise, PhaseStatus, PerSessionPhaseStatus };
 
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   try {
     return await handleWorkoutData(req);
   } catch (err) {
@@ -161,7 +165,9 @@ async function handleWorkoutData(req: NextRequest) {
   // seeds each per-session `workout-card:<id>` cache key from this; the authoritative single-tab
   // fetch on actual tab-open does the reevaluate/regenerate work.
   if (sessionParam === "all") {
+    // #4547: a lost typed-estimates read is named, so a lower suggested bar is not taken as settled.
     const tz = session?.user?.timezone ?? DEFAULT_TZ
+    const reads = lostReads({ userId, route: 'workout-data', tz })
     const todayStr = todayInTz(tz)
     const isAutomatic = program.phaseMode === 'automatic'
     const isAiDynamic = program.phaseMode === 'ai_dynamic'
@@ -171,14 +177,14 @@ async function handleWorkoutData(req: NextRequest) {
     // per-session calls the single-tab path makes — no partitioning needed (buildWorkoutExercises
     // only ever looks up its own session's exercise names).
     const unionNames = [...new Set(program.sessions.flatMap(s => s.exercises.map(ex => ex.exerciseName)))]
-    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences] = await Promise.all([
+    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences, , lastCompletedBySession] = await Promise.all([
       // The phases and every session's count, in one query (#4050).
       isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
       repo.listPersonalRecords(userId),
       repo.getDayExerciseNames(userId, todayStr.replace(/-/g, '/'), tz),
       repo.getLastExerciseLogsBatch(userId, unionNames),
       repo.getLastRealOneRmBatch(userId, unionNames),
-      repo.getExerciseEstimates(userId).catch(() => []),
+      reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
       // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
       // week's check-in hold (#3890) in the same read.
       loadLiftPreferences(repo, userId, unionNames, { checkinWeekStart: startOfWeekInTz(tz) }),
@@ -187,6 +193,8 @@ async function handleWorkoutData(req: NextRequest) {
       // separately so it costs no extra round-trip; advisory, so a failure must not take the
       // whole workout screen down with it.
       isAiDynamic ? repo.reconcileSessionsInPhase(userId, program.id).catch(() => {}) : Promise.resolve(),
+      // #4597: when each session was last completed, by the session's own id: one read for the whole program.
+      repo.getLastCompletedWorkoutBySession(userId, program.sessions.map(ps => ps.id)),
     ])
     const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]))
 
@@ -198,10 +206,10 @@ async function handleWorkoutData(req: NextRequest) {
     )
     // #3876: an aligned program's deload ends at the program's cap, which every type shares, so one
     // read covers them all. #4257: and so does the cap of any other phase, so any type with a phase will do.
-    // A failed read falls back to the type's count.
+    // A failed read falls back to the type's count, and (#4579) the answer says so: `program deload`.
     const programDeload = isAiDynamic
-      ? await readProgramDeloadCheck(repo, userId, program.id,
-          programDeloadProbe(periodizationBySession.values()), tz, undefined, program).catch(() => null)
+      ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id,
+          programDeloadProbe(periodizationBySession.values()), tz, undefined, program), null)
       : null
 
     // #4291: the week for the phase label. The check above is skipped when no plan is due, so read the
@@ -224,6 +232,7 @@ async function handleWorkoutData(req: NextRequest) {
       prescriptionSource?: AiPrescription['source']
       prescriptionGeneratedAt?: string
       prescriptionPhase?: PeriodizationPhase
+      lastTrainedDate: string | null
     }> = {}
 
     for (const programSession of program.sessions) {
@@ -261,10 +270,12 @@ async function handleWorkoutData(req: NextRequest) {
         prescriptionGeneratedAt: read.aiDrivesLoad ? aiPeriodizationState?.prescriptionGeneratedAt?.toISOString() : undefined,
         // The phase the plan was made for: the session's phase now (a move voids the plan, so a served plan is of it).
         prescriptionPhase: read.aiDrivesLoad ? aiPeriodizationState?.phase : undefined,
+        // #4597: the session's own last workout. Each exercise's `lastDate` is that lift's last log in any session.
+        lastTrainedDate: completedDay(lastCompletedBySession.get(programSession.id), tz),
       }
     }
 
-    return NextResponse.json({ perSession }, { headers: cacheHeaders });
+    return NextResponse.json({ perSession, ...reads.mark() }, { headers: cacheHeaders });
   }
 
   // Resolve strictly by session id (every caller passes the DB id — nav via ?session=<id>,
@@ -286,6 +297,7 @@ async function handleWorkoutData(req: NextRequest) {
   const tz = session?.user?.timezone ?? DEFAULT_TZ
   const todayStr = todayInTz(tz)
 
+  const reads = lostReads({ userId, route: 'workout-data', tz })
   const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences] = await Promise.all([
     // The phases and every session's count, in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
@@ -308,7 +320,7 @@ async function handleWorkoutData(req: NextRequest) {
           }))
       : Promise.resolve(null),
     repo.listPersonalRecords(userId),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
     // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
     // week's check-in hold (#3890) in the same read.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
@@ -348,7 +360,7 @@ async function handleWorkoutData(req: NextRequest) {
   // #3876: an aligned program's deload ends at the program's cap, not the type's count, and the cap can
   // be reached with no new session. A failed read falls back to the type's count.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
+    ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program), null)
     : null
   // #4291: the week for the phase label; the check above is skipped when no plan is due, so read then. Label only.
   const programWeek = isAiDynamic
@@ -437,5 +449,7 @@ async function handleWorkoutData(req: NextRequest) {
   const prescriptionGeneratedAt = aiDrivesLoad ? aiPeriodizationState?.prescriptionGeneratedAt?.toISOString() : undefined
   const prescriptionPhase = aiDrivesLoad ? aiPeriodizationState?.phase : undefined
 
-  return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource, prescriptionGeneratedAt, prescriptionPhase }, { headers: cacheHeaders });
+  return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource, prescriptionGeneratedAt, prescriptionPhase, ...reads.mark() }, { headers: cacheHeaders });
 }
+
+export const GET = withNoStore(getHandler)

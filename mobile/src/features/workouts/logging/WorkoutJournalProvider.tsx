@@ -17,6 +17,7 @@ import { healthReadPaths } from '../../../core/sync/health-invalidation';
 import { emptyJournal } from './workout';
 import { weightUnitsByName, weightUnitForName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
+import { sessionPreparationSpec } from '../data/models';
 import { onResume } from '../../../core/sync/resume';
 import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 
@@ -28,6 +29,7 @@ const empty: JournalState = {
   saveStatus: 'saved',
   message: null,
   savedFallbackFor: null,
+  kept: [],
 };
 const emptySnapshot = () => empty;
 const emptySubscribe = () => () => {};
@@ -72,9 +74,13 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
             randomUUID,
             Date.now,
             uploaded,
+            {
+              heldPreview: (sessionId, deload) =>
+                resources?.heldGoodCopy(sessionPreparationSpec(sessionId, deload)) ?? null,
+            },
           )
         : null,
-    [storage, connection, uploaded],
+    [storage, connection, uploaded, resources],
   );
   return (
     <WorkoutJournalStateProvider controller={controller}>
@@ -113,9 +119,12 @@ export function WorkoutJournalStateProvider({
       controller.cancel();
     };
   }, [controller]);
+  // One object per journal change: this provider re-renders on every workout-context publish, and a
+  // fresh value each time re-rendered every reader of the whole context.
+  const value = useMemo(() => ({ ...state, controller }), [state, controller]);
   return (
     <ControllerContext.Provider value={controller}>
-      <Context.Provider value={{ ...state, controller }}>{children}</Context.Provider>
+      <Context.Provider value={value}>{children}</Context.Provider>
     </ControllerContext.Provider>
   );
 }

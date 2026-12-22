@@ -18,6 +18,7 @@ import {
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { injurySpec } from '../data/models';
 import { useWorkoutAction } from '../data/useWorkoutAction';
+import { refuseSecondActiveInjury, secondActiveInjuryMessage } from '../data/injury-area-guard';
 import { useWorkoutDraft } from '../data/useWorkoutDraft';
 import { useWorkoutContext } from '../WorkoutProvider';
 
@@ -49,10 +50,13 @@ const schema = z.object({
 });
 export function InjuryEditor({
   injury,
+  injuries = [],
   onSaved,
   stable = false,
 }: {
   injury?: InjuryRecord;
+  /** The injuries on this phone, so a save into an area that already has an active one is refused (#4453). */
+  injuries?: readonly InjuryRecord[];
   onSaved: () => void;
   stable?: boolean;
 }) {
@@ -67,7 +71,18 @@ export function InjuryEditor({
     notes: injury?.notes ?? null,
     startedDate: injury?.startedDate ?? todayInTz(workouts.timezone),
   });
+  // A save the one-active-injury rule refuses (#4453). Kept apart from a failed save: this sheet shows
+  // those as a status icon with the text behind a tap, and a refusal the person has to act on must be
+  // readable where they are looking, above the button.
+  const [refusal, setRefusal] = useState<string | null>(null);
   async function save() {
+    const taken = secondActiveInjuryMessage(injuries, {
+      id: recordId,
+      muscleName: draft.value.muscleName,
+      current: injury,
+    });
+    setRefusal(taken);
+    if (taken) return;
     await action.run(async () => {
       if (!resources) {
         throw new Error('Sign in to save this injury.');
@@ -76,6 +91,7 @@ export function InjuryEditor({
         ...draft.value,
         notes: draft.value.notes?.trim() || null,
       });
+      refuseSecondActiveInjury(injuries, { id: recordId, muscleName: body.muscleName, current: injury });
       await resources.changes.saveInjury(
         { ...body, startedDate: draft.value.startedDate, notes: body.notes ?? null },
         recordId,
@@ -107,7 +123,10 @@ export function InjuryEditor({
             options={[
               ...new Set([...muscles, ...(injury ? [injury.muscleName.toLowerCase()] : [])]),
             ].map((value) => ({ value, label: value }))}
-            onChange={(muscleName) => draft.setValue({ ...draft.value, muscleName })}
+            onChange={(muscleName) => {
+              setRefusal(null);
+              draft.setValue({ ...draft.value, muscleName });
+            }}
           />
           <Picker
             label="Severity"
@@ -137,6 +156,7 @@ export function InjuryEditor({
             maxLength={1000}
           />
         </Stack>
+        {refusal && <Notice title="Injury not saved" message={refusal} />}
         <AppButton
           title="Save Injury"
           busy={action.busy}

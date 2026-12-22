@@ -131,6 +131,7 @@ function MuscleStatusCardImpl() {
             stable
             key={editing === 'new' ? 'new' : editing.id}
             injury={editing === 'new' ? undefined : editing}
+            injuries={injuries.data ?? []}
             onSaved={() => setEditing(null)}
           />
         )}

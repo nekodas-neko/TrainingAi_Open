@@ -304,3 +304,24 @@ test('Allow: denied keeps the in-app answer, granted proceeds and says so, a par
   assert.equal(partial.proceed, true);
   assert.match(partial.text, /Still missing: HeartRate/);
 });
+
+test('a set-aside Health or Home change is not counted as waiting or refused; other stores still report it (#4726)', async () => {
+  const { pendingBy } = await import('../src/features/settings/data/device-uploads.ts');
+  const setAside = { rejected: { error: 'no', at: 1, attempts: 5 } };
+  const none = { operations: [] as object[] };
+  const counts = pendingBy({
+    health: { operations: [setAside, {}] },
+    home: { operations: [setAside] },
+    nutrition: { operations: [], http: [] },
+    training: none,
+    journal: { data: { workouts: [] } },
+    imported: { pending: 0 },
+    activities: { pending: 0 },
+    history: none,
+    devices: { strapSamples: 0, scaleReadings: 0 },
+  });
+  assert.equal(counts.Health, 1);
+  assert.equal(counts.Home, 0);
+  assert.equal(queuedReason({ operations: [setAside] }, true), null);
+  assert.deepEqual(queuedReason({ operations: [setAside] }), { refused: 1 });
+});

@@ -1,6 +1,7 @@
 import { bandColor, type statusColors } from '../../shared/theme/tokens';
 import { GENERIC_INSUFFICIENT_INSIGHT } from '@trainingai/shared/health/correlation';
 import { formatCount } from '@trainingai/shared/format/number';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { gainTone, type GainTone } from '@trainingai/shared/health/strength-progress';
 import {
   strengthDeltaText,
@@ -161,4 +162,9 @@ export function trendEmptyLine(insight: string | null | undefined): string | nul
 /** True when the server withheld a correlation: its sentence is shown and its chart is not drawn. */
 export function isWithheld(data: { withheld?: string | null } | null | undefined) {
   return !!data?.withheld;
+}
+
+/** What a screen reader says for one effort bar: the day the way the visible label writes it, not the raw date. */
+export function effortBarDescription(point: { date: string; sessionRpe: number; sessionLoad: number }): string {
+  return `${formatDateDisplay(point.date, 'short')}: RPE ${point.sessionRpe}/10, effort load ${point.sessionLoad}`;
 }

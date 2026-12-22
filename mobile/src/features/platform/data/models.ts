@@ -64,7 +64,7 @@ export type Alert = {
   scope: string;
   title: string;
   body: string;
-  target: 'workout' | 'walk' | 'nutrition' | 'health' | 'review' | 'week';
+  target: 'workout' | 'walk' | 'nutrition' | 'health' | 'review' | 'week' | 'trials';
   recordId?: string;
   restCueId?: string;
   /** A meal reminder that carries the answer actions (#2123): the plan meal and its local day. */

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Svg, {
   Circle,
@@ -54,7 +54,7 @@ import type { Tone } from '../theme/theme';
 // Weekday labels: pass `axisLabels` with one label per point and '' for the ones to skip; each
 // non-blank label is centred under its own point. Any other length is spread across the row.
 const AXIS_LABEL_WIDTH = 48;
-export function LineChart({
+function LineChartImpl({
   points,
   label,
   unit,
@@ -169,10 +169,25 @@ export function LineChart({
   const guides = gridlines || yAxis || zone !== undefined || target !== undefined;
   // Built once per data change: a heart-rate trace is thousands of points.
   const spokenLabel = useMemo(() => lineChartSpokenLabel(label, points, unit), [label, points, unit]);
-  const valid = points.filter(
-    (point): point is typeof point & { value: number } =>
-      point.value !== null && Number.isFinite(point.value),
+  // The parts that depend only on the data are rebuilt when it changes, not on every render.
+  const valid = useMemo(
+    () =>
+      points.filter(
+        (point): point is typeof point & { value: number } =>
+          point.value !== null && Number.isFinite(point.value),
+      ),
+    [points],
   );
+  const all = useMemo(
+    () => [
+      ...valid.map((point) => point.value),
+      ...series
+        .filter((s) => !s.domain)
+        .flatMap((s) => s.points.flatMap((p) => (p.value != null ? [p.value] : []))),
+    ],
+    [valid, series],
+  );
+  const xs = useMemo(() => points.map((point, index) => point.x ?? index), [points]);
   if (!valid.length) {
     return (
       <View
@@ -190,12 +205,6 @@ export function LineChart({
       </View>
     );
   }
-  const all = [
-    ...valid.map((point) => point.value),
-    ...series
-      .filter((s) => !s.domain)
-      .flatMap((s) => s.points.flatMap((p) => (p.value != null ? [p.value] : []))),
-  ];
   const [dataMin, dataMax] = includeTarget(
     domain?.[0] ?? Math.min(...all),
     domain?.[1] ?? Math.max(...all),
@@ -214,7 +223,6 @@ export function LineChart({
   // The viewBox x of the first and last point: inset 12 each side, or the full width when stretched.
   const xLo = stretch ? 0 : 12;
   const xSpan = stretch ? 320 : 296;
-  const xs = points.map((point, index) => point.x ?? index);
   const xMin = xDomain?.[0] ?? Math.min(...xs);
   const xMax = xDomain?.[1] ?? Math.max(...xs);
   const ticks = gridlines || yAxis ? (scale
@@ -526,3 +534,6 @@ export function LineChart({
     </View>
   );
 }
+
+// Pure in its props, so a parent that re-renders with the same data does not redraw the plot (#4790).
+export const LineChart = memo(LineChartImpl);

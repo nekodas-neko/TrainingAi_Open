@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { computeMuscleRecovery } from '@trainingai/shared/ai-periodization/muscle-recovery'
 import { getExerciseMuscleMap } from '@/lib/data/exercise-muscle-map-cache'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface MuscleRecoveryEntry {
   muscle: string
@@ -14,7 +15,7 @@ export interface MuscleRecoveryResponse {
   muscles: MuscleRecoveryEntry[]
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -31,3 +32,5 @@ export async function GET() {
 
   return NextResponse.json({ muscles } satisfies MuscleRecoveryResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

@@ -172,3 +172,13 @@ test('Retry account check is offered only when the account check did not finish 
   assert.equal(canRetryAccountCheck({ ...signedIn, message: 'Could not check your account.' }), true);
   assert.equal(canRetryAccountCheck({ hasSession: false, profile: null, message: null }), false);
 });
+
+test('the More screen Target weight reads to one decimal (#4562)', async () => {
+  const { targetWeightValue } = await import('../src/features/settings/data/profile.ts');
+  assert.equal(targetWeightValue(79.5), '79.5');
+  assert.equal(targetWeightValue(80), '80.0');
+  assert.equal(targetWeightValue(0), '0.0');
+  assert.equal(targetWeightValue(-0.04), '0.0');
+  assert.equal(targetWeightValue(null), '—');
+  assert.equal(targetWeightValue(NaN), '—');
+});

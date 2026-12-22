@@ -12,6 +12,7 @@
 // Runs only against a real local dev Postgres — skips without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
@@ -21,6 +22,10 @@ describe.skipIf(!canRun)('calorie achievements judge each day against that day\'
   let pool: import('pg').Pool
   let ach: typeof import('@/lib/achievements')
   const day = shiftDateStr(todayInTz(TZ), -2)
+  // The live energy balance works a person's age out from the clock, the past-day budget from the day it is
+  // for. Left on the real clock they disagree across a birthday (this fixture is born on 1 January: 2115 vs
+  // 2109 kcal when the run crosses New Year). Hold the clock at local midday of `day`, so both mean the same date.
+  holdClockAtMiddayOf(day, TZ)
 
   /** Male, 180 cm, born 1990, maintaining, weighing 80 kg on `day`, with a typed target of `typed`. */
   const seedUser = async (id: string, typed: number, profile = true) => {

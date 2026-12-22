@@ -30,7 +30,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '
 function render() {
   state.data = data;
   state.chart = null;
-  return text(renderToStaticMarkup(createElement(YearReviewScreen, { onBack: () => {} })));
+  return text(renderToStaticMarkup(createElement(YearReviewScreen, { onBack: () => {}, openAccount: () => {} })));
 }
 
 test('Sessions by month has a value axis, as the week chart does', () => {
@@ -40,4 +40,28 @@ test('Sessions by month has a value axis, as the week chart does', () => {
 test('the biggest record prints the figure as the week row does', () => {
   assert.match(render(), /98 kg est\. 1RM/);
   assert.doesNotMatch(render(), /98\.0 kg|estimated 1RM/);
+});
+
+// #4572 item 2, rendered.
+function renderEmpty(connected: boolean, error: string | null) {
+  state.data = null;
+  state.connected = connected;
+  state.error = error;
+  const html = renderToStaticMarkup(createElement(YearReviewScreen, { onBack: () => {}, openAccount: () => {} }));
+  state.connected = true;
+  state.error = null;
+  return html;
+}
+test('a failed first read draws the retry card, not the skeleton', () => {
+  const html = renderEmpty(true, 'offline');
+  assert.match(html, /Couldn’t load your year[^<]*Retry/);
+  assert.doesNotMatch(html, /data-skeleton/);
+});
+test('signed out draws the connect card', () => {
+  assert.match(renderEmpty(false, null), /Connect your account[^<]*Sign in to see your year[^<]*Sign in/);
+});
+test('a first look still loading keeps the skeleton; saved data never shows it', () => {
+  assert.match(renderEmpty(true, null), /data-skeleton/);
+  state.data = data;
+  assert.doesNotMatch(renderToStaticMarkup(createElement(YearReviewScreen, { onBack: () => {}, openAccount: () => {} })), /data-skeleton/);
 });

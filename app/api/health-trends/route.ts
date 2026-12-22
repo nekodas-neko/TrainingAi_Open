@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -23,6 +24,7 @@ import { isPlausibleSessionDuration } from '@trainingai/shared/health/workout-en
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 import { rowsOfDeviceInUse } from '@trainingai/shared/health/per-device-normal'
 import { ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
+import { withNoStore } from '@/lib/api/no-store'
 
 export interface TrendsResponse {
   view: string
@@ -44,6 +46,12 @@ export interface TrendsResponse {
    * the comment at the emit site.
    */
   restSets?: { plannedRestSec: number; restTimeSec: number }[]
+  /**
+   * `energy-balance` only (#4532). The reads this answer lost and fell back on, sorted; present only
+   * when one failed, so an unmarked answer is byte-for-byte what it was. The phone keeps a good saved
+   * copy of the view rather than a marked one.
+   */
+  degraded?: string[]
 }
 
 // Cut on the CURRENT readiness scale (v18, centre 75; #3778), read from that scale's own band
@@ -111,7 +119,7 @@ function toBucketResponse(buckets: CorrelationBucket[]) {
   return buckets.map(b => ({ label: b.label, avg: b.avg, count: b.count }))
 }
 
-export async function GET(req: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -455,16 +463,23 @@ export async function GET(req: Request) {
     // Counted intake (#2863) on days the user marked food logging finished, against a device active
     // kcal reading. A day missing either is skipped, never read as zero.
     const dates = bodyMetrics.map(m => m.date).sort()
+    // #4532. The reads below that fall back to a lesser answer when they fail, named so the answer can
+    // say so. A lost check-ins read changes which days count as finished, a lost estimate or
+    // completeness read changes what was eaten on them: the chart's median moves with no other sign.
+    // Every other read in this view is loud (a failure is a 500).
+    const failed = new Set<string>()
     const [foodSummary, dayCheckins] = await Promise.all([
       repo.listFoodLogsSummary(userId, from90dIso, todayIso),
-      repo.listDayCheckins(userId, from90dIso, todayIso, 'evening').catch(() => []),
+      repo.listDayCheckins(userId, from90dIso, todayIso, 'evening')
+        .catch(() => { failed.add(READ.checkIns); return [] as Awaited<ReturnType<typeof repo.listDayCheckins>> }),
     ])
     const loggedByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
     const allDates = [...new Set([...dates, ...loggedByDate.keys()])].sort()
     const [estimatesByDate, { complete }] = await Promise.all([
-      countedEstimatesForRange(repo, userId, allDates, sharedEstimateReads(repo, userId)),
+      countedEstimatesForRange(repo, userId, allDates, sharedEstimateReads(repo, userId), read => { failed.add(read) }),
       foodLoggingCoverage(repo, userId, from90dIso, todayIso,
-        dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate)),
+        dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
+        () => { failed.add(READ.loggingCompleteness) }),
     ])
     const balanceByDate = energyBalanceByDay(bodyMetrics.map(m => {
       const logged = loggedByDate.get(m.date)
@@ -499,7 +514,7 @@ export async function GET(req: Request) {
       { insufficient: 'Log food and workouts on the same days to unlock this.' },
       { points, control },
     )
-    result = { view, insight, buckets: toBucketResponse(buckets), hasSufficientData, stats, withheld }
+    result = { view, insight, buckets: toBucketResponse(buckets), hasSufficientData, stats, withheld, ...(failed.size > 0 ? { degraded: [...failed].sort() } : {}) }
 
   } else if (view === 'soreness-volume') {
     const [workoutSessions, checkins] = await Promise.all([
@@ -527,3 +542,5 @@ export async function GET(req: Request) {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
+
+export const GET = withNoStore(getHandler)

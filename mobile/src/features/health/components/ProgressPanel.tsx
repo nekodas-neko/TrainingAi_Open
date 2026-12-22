@@ -1,5 +1,5 @@
 import { HealthResourceHeader } from './HealthResourceHeader';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
 import type { StrengthMode } from '@trainingai/shared/health/strength-progress';
@@ -17,7 +17,7 @@ import {
 import { StrengthScreen } from '../../progress/StrengthScreen';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthBody, useHealthClock, useHealthSelector } from '../data/HealthDataProvider';
 import {
   correlationSpec,
   energySpec,
@@ -46,6 +46,7 @@ import {
   strengthGroups,
   isWithheld,
   trendEmptyLine,
+  effortBarDescription,
   type GoalKey,
 } from '../progressPresentation';
 
@@ -119,7 +120,7 @@ function TrendsCard() {
                 bars={series.map((point) => ({
                   label: formatDateDisplay(point.date, 'short'),
                   value: point.sessionLoad,
-                  description: `${point.date}: RPE ${point.sessionRpe}/10, effort load ${point.sessionLoad}`,
+                  description: effortBarDescription(point),
                 }))}
               />
             ) : (
@@ -339,10 +340,12 @@ function StrengthWorkingCard() {
 }
 function GoalsCard() {
   const { theme } = useTheme();
-  const health = useHealthData();
+  const body = useHealthBody();
+  const { today } = useHealthClock();
+  const bodyError = useHealthSelector((state) => state.bodyError);
   const goals = useWorkoutResource(goalsSpec);
   const progress = useWorkoutResource(progressSpec);
-  const energy = useWorkoutResource(energySpec(health.today));
+  const energy = useWorkoutResource(energySpec(today));
   const [view, setView] = useState<'today' | 'week'>('today');
   const weekly = view === 'week';
   const factor = weekly ? 7 : 1;
@@ -350,17 +353,17 @@ function GoalsCard() {
     {
       label: 'Steps' as GoalKey,
       // Not recorded only once the source has answered, so a loading row never flashes it.
-      ready: !!health.body,
+      ready: !!body,
       icon: 'legs' as const,
-      value: weekly ? health.body?.weekToDate?.steps : health.body?.today?.steps,
+      value: weekly ? body?.weekToDate?.steps : body?.today?.steps,
       goal: goals.data?.stepsGoal != null ? goals.data.stepsGoal * factor : null,
     },
     {
       label: 'Calories' as GoalKey,
       // Not recorded only once the source has answered, so a loading row never flashes it.
-      ready: !!health.body,
+      ready: !!body,
       icon: 'nutrition' as const,
-      value: weekly ? health.body?.weekToDate?.calories : health.body?.today?.calories,
+      value: weekly ? body?.weekToDate?.calories : body?.today?.calories,
       goal:
         energy.data?.balance?.budgetKcal != null
           ? energy.data.balance.budgetKcal * factor
@@ -369,9 +372,9 @@ function GoalsCard() {
     {
       label: 'Water' as GoalKey,
       // Not recorded only once the source has answered, so a loading row never flashes it.
-      ready: !!health.body,
+      ready: !!body,
       icon: 'water' as const,
-      value: weekly ? health.body?.weekToDate?.waterMl : health.body?.today?.waterMl,
+      value: weekly ? body?.weekToDate?.waterMl : body?.today?.waterMl,
       goal: goals.data?.waterGoalMl != null ? goals.data.waterGoalMl * factor : null,
     },
     {
@@ -450,8 +453,8 @@ function GoalsCard() {
       {!visible.length &&
         goals.data &&
         progress.data &&
-        health.body &&
-        !health.bodyError &&
+        body &&
+        !bodyError &&
         !goals.error &&
         !progress.error && (
           <AppText variant="caption" tone="muted">
@@ -461,7 +464,7 @@ function GoalsCard() {
     </Card>
   );
 }
-export function ProgressPanel() {
+function ProgressPanelImpl() {
   return (
     <>
       <StrengthScreen section="trend" />
@@ -471,3 +474,6 @@ export function ProgressPanel() {
     </>
   );
 }
+
+/** No props, so a re-render of the Health screen does not reach it (#4790). */
+export const ProgressPanel = memo(ProgressPanelImpl);

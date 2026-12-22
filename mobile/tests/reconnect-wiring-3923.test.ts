@@ -21,7 +21,7 @@ const { connectivity, PROBE_INTERVAL_MS, RECONNECT_MIN_GAP_MS } = await import(
 const { followHistoryDownload } = await import(
   '../src/features/settings/data/history-download-resume.ts'
 );
-const { reloadDayOnReconnect, dayKinds } = await import('../src/features/nutrition/data/reconnect.ts');
+const { reloadDayOnReconnect } = await import('../src/features/nutrition/data/reconnect.ts');
 const { nutritionRefreshError } = await import('../src/features/nutrition/data/NutritionStore.ts');
 
 const offlineError = () => new TypeError('Network request failed');
@@ -137,10 +137,10 @@ test('a history download stopped by a drop carries on when the connection return
 });
 
 test("Nutrition reloads the day's kinds on a return, without forcing fresh ones", () => {
-  const calls: [string, string, boolean | undefined][] = [];
+  const calls: [string, boolean | undefined][] = [];
   const store = {
-    refresh: (kind: string, date: string, manual?: boolean) => {
-      calls.push([kind, date, manual]);
+    refreshAll: (date: string, manual?: boolean) => {
+      calls.push([date, manual]);
       return Promise.resolve(undefined);
     },
   };
@@ -148,10 +148,8 @@ test("Nutrition reloads the day's kinds on a return, without forcing fresh ones"
   setAppState('active');
   assert.equal(calls.length, 0, 'a return to the foreground is the other listener’s job');
   dropAndReturn();
-  assert.deepEqual(
-    calls,
-    dayKinds.map((kind: string) => [kind, '2026-11-20', undefined]),
-  );
+  // One call for the day and every view that failed (#4594), never forced.
+  assert.deepEqual(calls, [['2026-11-20', undefined]]);
   listener.remove();
 });
 

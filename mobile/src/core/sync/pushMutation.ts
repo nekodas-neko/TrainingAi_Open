@@ -10,8 +10,12 @@ export type PendingWrite = {
 };
 
 // Sends one workout write. A refusal of it in the server's answer throws ChangeRefused, which the
-// journal counts (#3638); anything else that says nothing about it throws a plain error.
-export async function pushMutation(connection: AccountConnection, mutation: PendingWrite) {
+// journal counts (#3638); anything else that says nothing about it throws a plain error. Returns
+// `superseded: true` when the server accepted it but kept a newer copy of the record (#4739).
+export async function pushMutation(
+  connection: AccountConnection,
+  mutation: PendingWrite,
+): Promise<{ superseded: boolean }> {
   const response = await connection.post('/api/sync/push', { mutations: [mutation] });
   if (
     !response ||
@@ -34,4 +38,5 @@ export async function pushMutation(connection: AccountConnection, mutation: Pend
         : 'The backend did not confirm the workout upload. Your workout is kept on this phone.',
     );
   }
+  return { superseded: verdict.kind === 'accepted' && verdict.superseded === true };
 }

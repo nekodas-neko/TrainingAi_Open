@@ -18,10 +18,13 @@ type WorkoutContext = CatalogState & {
   accountLoading: boolean;
   refresh: () => void;
   refreshIfStale: () => void;
-  invalidate: () => void;
+  invalidate: (options?: { background?: boolean }) => void;
   timezone: string;
 };
 const Context = createContext<WorkoutContext | null>(null);
+// `refreshIfStale` alone: it changes only with the account, so a reader of it (the app shell)
+// does not re-render on catalog publishes (#4777).
+const RefreshContext = createContext<(() => void) | null>(null);
 const empty: CatalogState = {
   cacheReady: false,
   status: 'loading',
@@ -92,24 +95,35 @@ export function WorkoutCatalogProvider({
   const refreshIfStale = useCallback(() => {
     void controller?.refreshIfStale();
   }, [controller]);
-  const invalidate = useCallback(() => {
-    void controller?.invalidate();
+  const invalidate = useCallback((options?: { background?: boolean }) => {
+    void controller?.invalidate(options);
   }, [controller]);
-  return (
-    <Context.Provider
-      value={{
-        ...state,
-        signedIn: controller !== null,
-        accountLoading,
-        refresh,
-        refreshIfStale,
-        invalidate,
-        timezone,
-      }}
-    >
-      {children}
-    </Context.Provider>
+  // One object per change, so a re-render of this provider alone does not re-render its readers.
+  const value = useMemo(
+    () => ({
+      ...state,
+      signedIn: controller !== null,
+      accountLoading,
+      refresh,
+      refreshIfStale,
+      invalidate,
+      timezone,
+    }),
+    [state, controller, accountLoading, refresh, refreshIfStale, invalidate, timezone],
   );
+  return (
+    <RefreshContext.Provider value={refreshIfStale}>
+      <Context.Provider value={value}>{children}</Context.Provider>
+    </RefreshContext.Provider>
+  );
+}
+
+export function useWorkoutRefreshIfStale() {
+  const value = useContext(RefreshContext);
+  if (!value) {
+    throw new Error('WorkoutProvider is required.');
+  }
+  return value;
 }
 
 export function useWorkoutContext() {

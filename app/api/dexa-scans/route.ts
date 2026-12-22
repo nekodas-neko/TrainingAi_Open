@@ -4,6 +4,9 @@ import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { readJsonLimited } from "@trainingai/shared/http/request-guards";
 import { isCalendarDate } from '@trainingai/shared/date-utils'
+import { rateLimit } from '@/lib/rate-limit';
+import { tooManyRequests } from '@/lib/api/route-errors';
+import { withNoStore } from '@/lib/api/no-store'
 
 // BF-41 / BF-2: where a DEXA scan lands. Hand entry today; the crop-and-extract surface (Lane B)
 // posts the same shape once the owner has confirmed the parsed fields, which is why `source`
@@ -95,7 +98,7 @@ const PostSchema = z.object({
   regions: z.array(RegionSchema).max(40).optional(),
 }).strict();
 
-export async function GET() {
+async function getHandler() {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -113,6 +116,7 @@ export async function POST(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:dexa-scans`, 20, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -139,3 +143,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withNoStore(getHandler)

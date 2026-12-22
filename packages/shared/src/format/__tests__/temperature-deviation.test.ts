@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  formatTemperatureC,
   formatTemperatureDeviation,
   ouraTemperatureDeviationRow,
 } from '@trainingai/shared/format/temperature-deviation'
@@ -36,5 +37,22 @@ describe('ouraTemperatureDeviationRow', () => {
   it("skips a night the ring's own data produced, whatever the deviation", () => {
     expect(ouraTemperatureDeviationRow({ meanC: null, devC: 0.3, source: 'ble' })).toBeNull()
     expect(ouraTemperatureDeviationRow({ meanC: null, devC: 0.3, source: 'oura_cloud' })).not.toBeNull()
+  })
+})
+
+describe('the written form of a temperature (#4559)', () => {
+  it('writes a deviation with a sign and two places, for a normal and a small value', () => {
+    expect(formatTemperatureDeviation(0.3)).toBe('+0.30 °C')
+    expect(formatTemperatureDeviation(-0.04)).toBe('-0.04 °C')
+    expect(formatTemperatureDeviation(0)).toBe('0.00 °C')
+    expect(formatTemperatureDeviation(-0.001)).toBe('0.00 °C')
+    expect(formatTemperatureDeviation(null)).toBeNull()
+  })
+  it('writes an absolute temperature to one place', () => {
+    expect(formatTemperatureC(36.55)).toBe('36.6 °C')
+    expect(formatTemperatureC(36)).toBe('36 °C')
+    expect(formatTemperatureC(0)).toBe('0 °C')
+    expect(formatTemperatureC(-0.04)).toBe('0 °C')
+    expect(formatTemperatureC(null)).toBe('—')
   })
 })

@@ -575,3 +575,38 @@ test('a program that fails to load says why, so a screenshot names the failure (
   await server.initialize();
   assert.match(server.getSnapshot().notice ?? '', /\(HTTP 500\)$/);
 });
+
+// #4597: a lift two sessions share carries the newest log of either, so a session's "Last done"
+// must come from the server's date for the session itself.
+test("a session's last trained date is the server's for that session, not its lifts' newest log", () => {
+  const f = workoutFixture();
+  // The shared lift was last logged on 9 Dec (by another session); this session was last done 4 Dec.
+  Object.assign(f.all.perSession['session-one'].exercises[0], { lastDate: '2026/12/09' });
+  Object.assign(f.all.perSession['session-one'], { lastTrainedDate: '2026-12-04' });
+  const session = buildCatalog(f.meta, f.next, f.all, f.reader, 1).program!.sessions[0];
+  assert.equal(session.lastTrained, '2026-12-04');
+  const at = new Date('2026-12-12T02:00:00Z');
+  assert.equal(
+    sessionTrainingStatus(session, [], 'Australia/Brisbane', at).lastTrained,
+    'Last done 8 days ago',
+  );
+});
+
+test('a session the server says was never trained reads "Never trained", whatever its lifts did', () => {
+  const f = workoutFixture();
+  Object.assign(f.all.perSession['session-one'].exercises[0], { lastDate: '2026/12/09' });
+  Object.assign(f.all.perSession['session-one'], { lastTrainedDate: null });
+  const session = buildCatalog(f.meta, f.next, f.all, f.reader, 1).program!.sessions[0];
+  assert.equal(session.lastTrained, null);
+  assert.equal(
+    sessionTrainingStatus(session, [], 'Australia/Brisbane', new Date('2026-12-12T02:00:00Z')).lastTrained,
+    'Never trained',
+  );
+});
+
+test("an older server's answer, with no per-session date, keeps the lift-based date", () => {
+  const f = workoutFixture();
+  Object.assign(f.all.perSession['session-one'].exercises[0], { lastDate: '2026/12/09' });
+  const session = buildCatalog(f.meta, f.next, f.all, f.reader, 1).program!.sessions[0];
+  assert.equal(session.lastTrained, '2026-12-09');
+});

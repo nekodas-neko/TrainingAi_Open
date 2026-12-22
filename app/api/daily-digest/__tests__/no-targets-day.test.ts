@@ -16,7 +16,8 @@ vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER_ID, timezone: 'Australia/Brisbane' } })),
 }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/health/energy-balance-service', () => ({
+vi.mock('@/lib/health/energy-balance-service', async orig => ({
+  ...(await orig<typeof import('@/lib/health/energy-balance-service')>()),
   computeEnergyBalance: async () => ({ balance: { budgetKcal: 2400 } }),
 }))
 vi.mock('@/lib/data', () => ({
@@ -27,6 +28,8 @@ vi.mock('@/lib/data', () => ({
     listFoodLogs: async () => foodLogs,
     getNutritionTargets: async () => targets,
     getDayCheckin: async () => null,
+    // The read this route makes on a day with no food; a stub without it was a lost read the route used to swallow (#4579).
+    listPlanMealAnswers: async () => [],
     getUserGoals: async () => ({ stepsGoal: null, stepsGoalType: 'daily' }),
     listBodyMetrics: async () => [],
     listExerciseLibrary: async () => [],

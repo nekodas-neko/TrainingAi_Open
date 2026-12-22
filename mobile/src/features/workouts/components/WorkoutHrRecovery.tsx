@@ -1,4 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
+import { formatMs } from '@trainingai/shared/format/units';
 import { AppText, Disclosure, LineChart, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { formatDuration } from '../../../shared/hooks/useClock';
@@ -83,7 +84,7 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
                 bpm
                 {data.workoutHrvMs == null
                   ? ''
-                  : ` · Rest HRV ${Math.round(data.workoutHrvMs)} ms`}
+                  : ` · Rest HRV ${formatMs(data.workoutHrvMs)}`}
               </AppText>
             )}
             {points.length > 0 ? (

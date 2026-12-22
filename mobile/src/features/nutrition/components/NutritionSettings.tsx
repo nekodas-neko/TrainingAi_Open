@@ -28,12 +28,14 @@ import {
 import { ApiError } from '../../account/api/client';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
-import { useNutrition } from '../data/NutritionProvider';
+import { useNutrition, useNutritionSelector } from '../data/NutritionProvider';
 import { mealTypeBody } from '../data/models';
 import { MEAL_TYPE_ICON_CHOICES, mealTypeIconName } from './meal-type-icon-names';
 import { GoalRecommendation } from './GoalRecommendation';
+import { MealSharingCard } from './MealSharingCard';
 import { NutritionReminders } from '../../platform/components/NutritionReminders';
 import { ReminderPreferenceSwitch } from '../../platform/components/ReminderPreferenceSwitch';
+import { formatKcal } from '@trainingai/shared/format/number';
 const formSchema = z.object({
   name: z.string(),
   emoji: z.string(),
@@ -206,6 +208,7 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
               setEdit('new');
             }}
           />
+          <MealSharingCard />
         </>
       ) : edit !== null ? (
         <>
@@ -387,12 +390,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
       {mismatch && (
         <Card>
           <AppText>
-            Your macros come to {Math.round(implied)} kcal —{' '}
+            Your macros come to {formatKcal(implied)} —{' '}
             {Math.abs(Math.round(implied - goal))} {implied > goal ? 'more' : 'less'} than the
             calorie target.
           </AppText>
           <AppButton
-            title={'Fit carbs to ' + Math.round(goal) + ' kcal'}
+            title={'Fit carbs to ' + formatKcal(goal)}
             variant="secondary"
             onPress={() =>
               draft.setValue({
@@ -421,6 +424,7 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
 }
 export function NutritionTargets({ onClose }: { onClose: () => void }) {
   const n = useNutrition();
+  const targetsLoading = useNutritionSelector((state) => state.loading.includes('targets'));
   // Refresh when the store is replaced; the latest refresh is read through a ref.
   const refreshRef = useRef(n.refresh);
   refreshRef.current = n.refresh;
@@ -437,7 +441,7 @@ export function NutritionTargets({ onClose }: { onClose: () => void }) {
       actions={
         <StatusIndicator
           label="Nutrition targets"
-          busy={n.loading.includes('targets')}
+          busy={targetsLoading}
           error={n.errors.targets}
           onRetry={() => n.refresh(true)}
         />

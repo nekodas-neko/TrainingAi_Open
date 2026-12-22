@@ -1,4 +1,5 @@
 import { getDb } from '@/lib/data/postgres/client'
+import { READ } from '@trainingai/shared/health/read-names'
 import { sql } from 'drizzle-orm'
 import { todayInTz, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import type { AchievementResult } from '@trainingai/shared/types/achievement'
@@ -36,7 +37,17 @@ export interface AchievementsResult {
   nextLevelXp: number
   lifetimeStats: { sessions: number; totalVolumeKg: number; bestStreak: number; totalSets: number; totalDistanceKm: number }
   achievements: AchievementResult[]
+  /** The reads a verdict depended on that failed, sorted. Present only then. */
+  degraded?: string[]
+  /** The achievements whose verdict those reads could have changed, sorted. Present only with
+   *  `degraded`; a caller that would save something on the strength of one of these verdicts must
+   *  refuse instead. Every other verdict in the same answer is as good as on a healthy read. */
+  unsure?: string[]
 }
+
+/** The achievements judged against each day's calorie budget (`pastDayCalorieBudgets`): the two
+ *  built from `calorieGoalStreaks` below. A lost budget read leaves only these in doubt. */
+const BUDGET_JUDGED = ['calorie_goal_30', 'calorie_goal_7']
 
 /**
  * `Promise.all` over an object, so each result keeps the name of the query that produced it. The
@@ -53,9 +64,13 @@ async function allNamed<T extends Record<string, Promise<unknown>>>(queries: T):
 /**
  * #2690. The budget each food-logged day would have shown (`calorieBudgetsByDay`), read once for the
  * whole span. Any failed read costs the budgets, never the achievements: an empty map sends every day
- * back to the typed-target judgement below.
+ * back to the typed-target judgement below. `onDegraded` hears the name of each read that failed (a
+ * person with no food days, targets or budget rows is not a lost read), so a caller that would act
+ * on the verdicts can tell a lost budget from no budget.
  */
-export async function pastDayCalorieBudgets(userId: string, tz: string, days: string[]): Promise<Map<string, number | null>> {
+export async function pastDayCalorieBudgets(
+  userId: string, tz: string, days: string[], onDegraded?: (read: string) => void,
+): Promise<Map<string, number | null>> {
   if (days.length === 0) return new Map()
   try {
     const repo = await getRepository()
@@ -65,18 +80,18 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
     const [profile, goals, metrics, calibration, rmrs, workouts, activities] = await Promise.all([
       repo.getUserById(userId),
       repo.getUserGoals(userId),
-      repo.listBodyMetrics(userId, budgetMetricsStart(first), last),
-      repo.getBodyFatCalibration(userId).catch(() => null),
-      repo.listMeasuredRmr(userId).catch(() => []),
-      repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(first, tz)),
+      repo.listBudgetBodyMetrics(userId, budgetMetricsStart(first), last),
+      repo.getBodyFatCalibration(userId).catch(() => { onDegraded?.(READ.bodyFat); return null }),
+      repo.listMeasuredRmr(userId).catch(() => { onDegraded?.(READ.measuredRmr); return [] }),
+      repo.getBudgetWorkoutsFrom(userId, dateStrMidnightInTz(first, tz)),
       repo.listActivityLogs(userId, first, last),
     ])
     // #3087: Oura's own workouts the app did not log count too.
     // #3044: a Health Connect copy of an in-app workout is not paid twice.
-    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts })
+    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts }, () => onDegraded?.(READ.movement))
     const avgBpmBySession = await repo
       .getAvgBpmBySession(userId, workouts.filter(w => w.completedAt != null).map(w => w.id))
-      .catch(() => new Map<string, number>())
+      .catch(() => { onDegraded?.(READ.heartRate); return new Map<string, number>() })
     return calorieBudgetsByDay({
       days: sorted, tz, metrics, bodyFatCalibration: calibration,
       measuredRmrs: rmrs,
@@ -90,8 +105,109 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
       activities: [...movement.logs, ...movement.oura],
     })
   } catch {
+    onDegraded?.(READ.calorieBudgets)
     return new Map()
   }
+}
+
+/** The figures each achievement is judged against: the one place `computeAchievements` hands its reads to the list. */
+export interface AchievementFigures {
+  totalSessions: number
+  totalVolumeKg: number
+  totalSets: number
+  bestStreak: number
+  prCount: number
+  earlyBirdCount: number
+  nightOwlCount: number
+  monthsActive: number
+  foodDays: number
+  foodBestStreak: number
+  calorieGoalBestStreak: number
+  sleepDays: number
+  sleepBestStreak: number
+  weightLogCount: number
+  maxDailySteps: number
+  prFor: (namePart: string, exclude?: string) => number
+}
+
+export type AchievementDef = {
+  id: string
+  name: string
+  description: string
+  icon: string
+  category: string
+  xpReward: number
+  goal: number
+  current: number
+}
+
+/**
+ * Every achievement, with the figure each one is judged against in `current`. Exported so the "Who sees what" guard
+ * (`lib/__tests__/achievement-figures-shared.test.ts`) can check that each category has a plain label for what a friend
+ * reads through the profile.
+ */
+export function buildAchievementDefs(f: AchievementFigures): AchievementDef[] {
+  return [
+    // WORKOUTS
+    { id: 'first_session',  name: 'First Rep',         description: 'Complete your first workout',    icon: '🏋️', category: 'Workouts',       xpReward: 10,  goal: 1,      current: f.totalSessions },
+    { id: 'sessions_10',    name: 'Getting Started',   description: '10 sessions done',               icon: '💪', category: 'Workouts',       xpReward: 25,  goal: 10,     current: f.totalSessions },
+    { id: 'sessions_25',    name: 'Regular',           description: '25 sessions done',               icon: '🔄', category: 'Workouts',       xpReward: 50,  goal: 25,     current: f.totalSessions },
+    { id: 'sessions_50',    name: 'Dedicated',         description: '50 sessions done',               icon: '⚡', category: 'Workouts',       xpReward: 100, goal: 50,     current: f.totalSessions },
+    { id: 'sessions_100',   name: 'Century',           description: '100 sessions done',              icon: '🏆', category: 'Workouts',       xpReward: 200, goal: 100,    current: f.totalSessions },
+    { id: 'sessions_250',   name: 'Elite',             description: '250 sessions done',              icon: '👑', category: 'Workouts',       xpReward: 500, goal: 250,    current: f.totalSessions },
+    // VOLUME
+    { id: 'volume_1k',      name: 'Foundation',        description: 'Lift 1,000 kg total',            icon: '🏗️', category: 'Volume',         xpReward: 25,  goal: 1000,   current: f.totalVolumeKg },
+    { id: 'volume_10k',     name: 'Ton Club',          description: 'Lift 10,000 kg total',           icon: '💎', category: 'Volume',         xpReward: 75,  goal: 10000,  current: f.totalVolumeKg },
+    { id: 'volume_50k',     name: 'Iron Beast',        description: 'Lift 50,000 kg total',           icon: '🦁', category: 'Volume',         xpReward: 150, goal: 50000,  current: f.totalVolumeKg },
+    { id: 'volume_100k',    name: 'Powerhouse',        description: 'Lift 100,000 kg total',          icon: '🚀', category: 'Volume',         xpReward: 300, goal: 100000, current: f.totalVolumeKg },
+    { id: 'volume_500k',    name: 'Half Million',      description: 'Lift 500,000 kg total',          icon: '⚡', category: 'Volume',         xpReward: 750, goal: 500000, current: f.totalVolumeKg },
+    // SETS
+    { id: 'sets_100',       name: 'Hundred Sets',      description: 'Log 100 sets',                   icon: '🎯', category: 'Sets',           xpReward: 15,  goal: 100,    current: f.totalSets },
+    { id: 'sets_1000',      name: 'Thousand Sets',     description: 'Log 1,000 sets',                 icon: '💪', category: 'Sets',           xpReward: 75,  goal: 1000,   current: f.totalSets },
+    { id: 'sets_5000',      name: 'Set Machine',       description: 'Log 5,000 sets',                 icon: '🏋️', category: 'Sets',           xpReward: 300, goal: 5000,   current: f.totalSets },
+    // STREAKS
+    { id: 'streak_7',       name: 'Week Warrior',      description: '7-day training streak',          icon: '🔥', category: 'Streaks',        xpReward: 50,  goal: 7,      current: f.bestStreak },
+    { id: 'streak_14',      name: 'Fortnight Fighter', description: '14-day training streak',         icon: '💫', category: 'Streaks',        xpReward: 100, goal: 14,     current: f.bestStreak },
+    { id: 'streak_30',      name: 'Month Strong',      description: '30-day training streak',         icon: '🌟', category: 'Streaks',        xpReward: 200, goal: 30,     current: f.bestStreak },
+    { id: 'streak_60',      name: 'Iron Will',         description: '60-day training streak',         icon: '⚔️', category: 'Streaks',        xpReward: 400, goal: 60,     current: f.bestStreak },
+    // PERSONAL RECORDS
+    { id: 'first_pr',       name: 'First PR',          description: 'Break your first personal record', icon: '🏆', category: 'Records',    xpReward: 25,  goal: 1,      current: f.prCount },
+    { id: 'prs_5',          name: 'Record Breaker',    description: 'Break 5 personal records',       icon: '🎯', category: 'Records',        xpReward: 50,  goal: 5,      current: f.prCount },
+    { id: 'prs_10',         name: '10 PRs',            description: 'Break 10 personal records',      icon: '💎', category: 'Records',        xpReward: 100, goal: 10,     current: f.prCount },
+    { id: 'prs_25',         name: 'PR Machine',        description: 'Break 25 personal records',      icon: '🌟', category: 'Records',        xpReward: 250, goal: 25,     current: f.prCount },
+    // TIMING
+    { id: 'early_bird',     name: 'Early Bird',        description: 'Complete a workout before 7am',  icon: '🌅', category: 'Timing',         xpReward: 50,  goal: 1,      current: f.earlyBirdCount },
+    { id: 'early_bird_5',   name: 'Dawn Warrior',      description: '5 workouts before 7am',          icon: '🌄', category: 'Timing',         xpReward: 150, goal: 5,      current: f.earlyBirdCount },
+    { id: 'night_owl',      name: 'Night Owl',         description: 'Complete a workout after 9pm',   icon: '🦉', category: 'Timing',         xpReward: 50,  goal: 1,      current: f.nightOwlCount },
+    // CONSISTENCY
+    { id: 'months_3',       name: '3-Month Club',      description: 'Train across 3 calendar months', icon: '📅', category: 'Consistency',    xpReward: 100, goal: 3,      current: f.monthsActive },
+    { id: 'months_6',       name: 'Half Year',         description: 'Train across 6 calendar months', icon: '📆', category: 'Consistency',    xpReward: 250, goal: 6,      current: f.monthsActive },
+    { id: 'months_12',      name: 'Full Year',         description: 'Train across 12 calendar months',icon: '🗓️', category: 'Consistency',    xpReward: 750, goal: 12,     current: f.monthsActive },
+    // NUTRITION
+    { id: 'food_first',     name: 'Nutrition Start',   description: 'Log food for the first time',    icon: '🥗', category: 'Nutrition',      xpReward: 10,  goal: 1,      current: f.foodDays },
+    { id: 'food_streak_7',  name: 'Food Week',         description: 'Log food 7 days in a row',       icon: '🍎', category: 'Nutrition',      xpReward: 50,  goal: 7,      current: f.foodBestStreak },
+    { id: 'food_streak_30', name: 'Food Month',        description: 'Log food 30 days in a row',      icon: '🥑', category: 'Nutrition',      xpReward: 150, goal: 30,     current: f.foodBestStreak },
+    { id: 'calorie_goal_7', name: 'Calorie Crusher',   description: 'Hit your calorie goal 7 days straight', icon: '🎯', category: 'Nutrition', xpReward: 100, goal: 7,  current: f.calorieGoalBestStreak },
+    { id: 'calorie_goal_30',name: 'Macro Master',      description: 'Hit calorie goal 30 days in a row', icon: '💚', category: 'Nutrition', xpReward: 300, goal: 30,      current: f.calorieGoalBestStreak },
+    // SLEEP
+    { id: 'sleep_first',    name: 'First Rest',        description: 'Log your first sleep session',   icon: '😴', category: 'Sleep',          xpReward: 10,  goal: 1,      current: f.sleepDays },
+    { id: 'sleep_streak_7', name: 'Sleep Week',        description: 'Track sleep 7 days in a row',    icon: '🌙', category: 'Sleep',          xpReward: 50,  goal: 7,      current: f.sleepBestStreak },
+    { id: 'sleep_streak_30',name: 'Sleep Month',       description: 'Track sleep 30 days in a row',   icon: '💤', category: 'Sleep',          xpReward: 150, goal: 30,     current: f.sleepBestStreak },
+    // BODY METRICS
+    { id: 'weight_first',   name: 'Weigh In',          description: 'Log your body weight',           icon: '⚖️', category: 'Body Metrics',   xpReward: 10,  goal: 1,      current: f.weightLogCount },
+    { id: 'weight_30',      name: 'Tracked',           description: 'Log body weight on 30 different days', icon: '📊', category: 'Body Metrics', xpReward: 100, goal: 30, current: f.weightLogCount },
+    // STEPS (best single-day count)
+    { id: 'steps_5k',  name: 'Walker',        description: 'Hit 5,000 steps in a day',  icon: '🚶', category: 'Steps', xpReward: 25,  goal: 5000,  current: f.maxDailySteps },
+    { id: 'steps_10k', name: 'Day Tripper',   description: 'Hit 10,000 steps in a day', icon: '👟', category: 'Steps', xpReward: 50,  goal: 10000, current: f.maxDailySteps },
+    { id: 'steps_20k', name: 'Pacer',         description: 'Hit 20,000 steps in a day', icon: '🏃', category: 'Steps', xpReward: 100, goal: 20000, current: f.maxDailySteps },
+    { id: 'steps_30k', name: 'Road Runner',   description: 'Hit 30,000 steps in a day', icon: '⚡', category: 'Steps', xpReward: 150, goal: 30000, current: f.maxDailySteps },
+    { id: 'steps_40k', name: 'Iron Legs',     description: 'Hit 40,000 steps in a day', icon: '🦾', category: 'Steps', xpReward: 250, goal: 40000, current: f.maxDailySteps },
+    { id: 'steps_50k', name: 'Ultramarathon', description: 'Hit 50,000 steps in a day', icon: '🏅', category: 'Steps', xpReward: 500, goal: 50000, current: f.maxDailySteps },
+    // LIFT MILESTONES
+    { id: 'squat_100',      name: 'Century Squat',     description: 'Achieve 100kg squat 1RM',        icon: '🏋️', category: 'Lift Milestones', xpReward: 10, goal: 100, current: f.prFor('squat', 'split') },
+    { id: 'bench_100',      name: 'Century Bench',     description: 'Achieve 100kg bench press 1RM',  icon: '💪', category: 'Lift Milestones', xpReward: 10, goal: 100, current: f.prFor('bench') },
+    { id: 'deadlift_100',   name: 'Century Pull',      description: 'Achieve 100kg deadlift 1RM',     icon: '🦁', category: 'Lift Milestones', xpReward: 10, goal: 100, current: Math.max(f.prFor('deadlift'), f.prFor('rdl')) },
+  ]
 }
 
 export async function computeAchievements(userId: string, tz: string): Promise<AchievementsResult> {
@@ -283,7 +399,8 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
   // Home showed it — not the old typed goal. A day with no budget (no weigh-in in its window, or an
   // incomplete profile) keeps the behaviour from before: the typed target when there is one, and
   // otherwise it is not a hit.
-  const budgetByDay = await pastDayCalorieBudgets(userId, tz, calorieDays.map(d => String(d.day)))
+  const lost = new Set<string>()
+  const budgetByDay = await pastDayCalorieBudgets(userId, tz, calorieDays.map(d => String(d.day)), read => { lost.add(read) })
   const calorieGoalDates = calorieDays
     .filter(d => {
       const target = budgetByDay.get(String(d.day)) ?? (calorieTarget > 0 ? calorieTarget : null)
@@ -305,78 +422,11 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
     return match ? Number(match.estimated_1rm) : 0
   }
 
-  type AchievementDef = {
-    id: string
-    name: string
-    description: string
-    icon: string
-    category: string
-    xpReward: number
-    goal: number
-    current: number
-  }
-
-  const defs: AchievementDef[] = [
-    // WORKOUTS
-    { id: 'first_session',  name: 'First Rep',         description: 'Complete your first workout',    icon: '🏋️', category: 'Workouts',       xpReward: 10,  goal: 1,      current: totalSessions },
-    { id: 'sessions_10',    name: 'Getting Started',   description: '10 sessions done',               icon: '💪', category: 'Workouts',       xpReward: 25,  goal: 10,     current: totalSessions },
-    { id: 'sessions_25',    name: 'Regular',           description: '25 sessions done',               icon: '🔄', category: 'Workouts',       xpReward: 50,  goal: 25,     current: totalSessions },
-    { id: 'sessions_50',    name: 'Dedicated',         description: '50 sessions done',               icon: '⚡', category: 'Workouts',       xpReward: 100, goal: 50,     current: totalSessions },
-    { id: 'sessions_100',   name: 'Century',           description: '100 sessions done',              icon: '🏆', category: 'Workouts',       xpReward: 200, goal: 100,    current: totalSessions },
-    { id: 'sessions_250',   name: 'Elite',             description: '250 sessions done',              icon: '👑', category: 'Workouts',       xpReward: 500, goal: 250,    current: totalSessions },
-    // VOLUME
-    { id: 'volume_1k',      name: 'Foundation',        description: 'Lift 1,000 kg total',            icon: '🏗️', category: 'Volume',         xpReward: 25,  goal: 1000,   current: totalVolumeKg },
-    { id: 'volume_10k',     name: 'Ton Club',          description: 'Lift 10,000 kg total',           icon: '💎', category: 'Volume',         xpReward: 75,  goal: 10000,  current: totalVolumeKg },
-    { id: 'volume_50k',     name: 'Iron Beast',        description: 'Lift 50,000 kg total',           icon: '🦁', category: 'Volume',         xpReward: 150, goal: 50000,  current: totalVolumeKg },
-    { id: 'volume_100k',    name: 'Powerhouse',        description: 'Lift 100,000 kg total',          icon: '🚀', category: 'Volume',         xpReward: 300, goal: 100000, current: totalVolumeKg },
-    { id: 'volume_500k',    name: 'Half Million',      description: 'Lift 500,000 kg total',          icon: '⚡', category: 'Volume',         xpReward: 750, goal: 500000, current: totalVolumeKg },
-    // SETS
-    { id: 'sets_100',       name: 'Hundred Sets',      description: 'Log 100 sets',                   icon: '🎯', category: 'Sets',           xpReward: 15,  goal: 100,    current: totalSets },
-    { id: 'sets_1000',      name: 'Thousand Sets',     description: 'Log 1,000 sets',                 icon: '💪', category: 'Sets',           xpReward: 75,  goal: 1000,   current: totalSets },
-    { id: 'sets_5000',      name: 'Set Machine',       description: 'Log 5,000 sets',                 icon: '🏋️', category: 'Sets',           xpReward: 300, goal: 5000,   current: totalSets },
-    // STREAKS
-    { id: 'streak_7',       name: 'Week Warrior',      description: '7-day training streak',          icon: '🔥', category: 'Streaks',        xpReward: 50,  goal: 7,      current: bestStreak },
-    { id: 'streak_14',      name: 'Fortnight Fighter', description: '14-day training streak',         icon: '💫', category: 'Streaks',        xpReward: 100, goal: 14,     current: bestStreak },
-    { id: 'streak_30',      name: 'Month Strong',      description: '30-day training streak',         icon: '🌟', category: 'Streaks',        xpReward: 200, goal: 30,     current: bestStreak },
-    { id: 'streak_60',      name: 'Iron Will',         description: '60-day training streak',         icon: '⚔️', category: 'Streaks',        xpReward: 400, goal: 60,     current: bestStreak },
-    // PERSONAL RECORDS
-    { id: 'first_pr',       name: 'First PR',          description: 'Break your first personal record', icon: '🏆', category: 'Records',    xpReward: 25,  goal: 1,      current: prCount },
-    { id: 'prs_5',          name: 'Record Breaker',    description: 'Break 5 personal records',       icon: '🎯', category: 'Records',        xpReward: 50,  goal: 5,      current: prCount },
-    { id: 'prs_10',         name: '10 PRs',            description: 'Break 10 personal records',      icon: '💎', category: 'Records',        xpReward: 100, goal: 10,     current: prCount },
-    { id: 'prs_25',         name: 'PR Machine',        description: 'Break 25 personal records',      icon: '🌟', category: 'Records',        xpReward: 250, goal: 25,     current: prCount },
-    // TIMING
-    { id: 'early_bird',     name: 'Early Bird',        description: 'Complete a workout before 7am',  icon: '🌅', category: 'Timing',         xpReward: 50,  goal: 1,      current: earlyBirdCount },
-    { id: 'early_bird_5',   name: 'Dawn Warrior',      description: '5 workouts before 7am',          icon: '🌄', category: 'Timing',         xpReward: 150, goal: 5,      current: earlyBirdCount },
-    { id: 'night_owl',      name: 'Night Owl',         description: 'Complete a workout after 9pm',   icon: '🦉', category: 'Timing',         xpReward: 50,  goal: 1,      current: nightOwlCount },
-    // CONSISTENCY
-    { id: 'months_3',       name: '3-Month Club',      description: 'Train across 3 calendar months', icon: '📅', category: 'Consistency',    xpReward: 100, goal: 3,      current: monthsActive },
-    { id: 'months_6',       name: 'Half Year',         description: 'Train across 6 calendar months', icon: '📆', category: 'Consistency',    xpReward: 250, goal: 6,      current: monthsActive },
-    { id: 'months_12',      name: 'Full Year',         description: 'Train across 12 calendar months',icon: '🗓️', category: 'Consistency',    xpReward: 750, goal: 12,     current: monthsActive },
-    // NUTRITION
-    { id: 'food_first',     name: 'Nutrition Start',   description: 'Log food for the first time',    icon: '🥗', category: 'Nutrition',      xpReward: 10,  goal: 1,      current: foodDates.length },
-    { id: 'food_streak_7',  name: 'Food Week',         description: 'Log food 7 days in a row',       icon: '🍎', category: 'Nutrition',      xpReward: 50,  goal: 7,      current: foodStreaks.best },
-    { id: 'food_streak_30', name: 'Food Month',        description: 'Log food 30 days in a row',      icon: '🥑', category: 'Nutrition',      xpReward: 150, goal: 30,     current: foodStreaks.best },
-    { id: 'calorie_goal_7', name: 'Calorie Crusher',   description: 'Hit your calorie goal 7 days straight', icon: '🎯', category: 'Nutrition', xpReward: 100, goal: 7,  current: calorieGoalStreaks.best },
-    { id: 'calorie_goal_30',name: 'Macro Master',      description: 'Hit calorie goal 30 days in a row', icon: '💚', category: 'Nutrition', xpReward: 300, goal: 30,      current: calorieGoalStreaks.best },
-    // SLEEP
-    { id: 'sleep_first',    name: 'First Rest',        description: 'Log your first sleep session',   icon: '😴', category: 'Sleep',          xpReward: 10,  goal: 1,      current: sleepDates.length },
-    { id: 'sleep_streak_7', name: 'Sleep Week',        description: 'Track sleep 7 days in a row',    icon: '🌙', category: 'Sleep',          xpReward: 50,  goal: 7,      current: sleepStreaks.best },
-    { id: 'sleep_streak_30',name: 'Sleep Month',       description: 'Track sleep 30 days in a row',   icon: '💤', category: 'Sleep',          xpReward: 150, goal: 30,     current: sleepStreaks.best },
-    // BODY METRICS
-    { id: 'weight_first',   name: 'Weigh In',          description: 'Log your body weight',           icon: '⚖️', category: 'Body Metrics',   xpReward: 10,  goal: 1,      current: weightLogCount },
-    { id: 'weight_30',      name: 'Tracked',           description: 'Log body weight on 30 different days', icon: '📊', category: 'Body Metrics', xpReward: 100, goal: 30, current: weightLogCount },
-    // STEPS (best single-day count)
-    { id: 'steps_5k',  name: 'Walker',        description: 'Hit 5,000 steps in a day',  icon: '🚶', category: 'Steps', xpReward: 25,  goal: 5000,  current: maxDailySteps },
-    { id: 'steps_10k', name: 'Day Tripper',   description: 'Hit 10,000 steps in a day', icon: '👟', category: 'Steps', xpReward: 50,  goal: 10000, current: maxDailySteps },
-    { id: 'steps_20k', name: 'Pacer',         description: 'Hit 20,000 steps in a day', icon: '🏃', category: 'Steps', xpReward: 100, goal: 20000, current: maxDailySteps },
-    { id: 'steps_30k', name: 'Road Runner',   description: 'Hit 30,000 steps in a day', icon: '⚡', category: 'Steps', xpReward: 150, goal: 30000, current: maxDailySteps },
-    { id: 'steps_40k', name: 'Iron Legs',     description: 'Hit 40,000 steps in a day', icon: '🦾', category: 'Steps', xpReward: 250, goal: 40000, current: maxDailySteps },
-    { id: 'steps_50k', name: 'Ultramarathon', description: 'Hit 50,000 steps in a day', icon: '🏅', category: 'Steps', xpReward: 500, goal: 50000, current: maxDailySteps },
-    // LIFT MILESTONES
-    { id: 'squat_100',      name: 'Century Squat',     description: 'Achieve 100kg squat 1RM',        icon: '🏋️', category: 'Lift Milestones', xpReward: 10, goal: 100, current: prFor('squat', 'split') },
-    { id: 'bench_100',      name: 'Century Bench',     description: 'Achieve 100kg bench press 1RM',  icon: '💪', category: 'Lift Milestones', xpReward: 10, goal: 100, current: prFor('bench') },
-    { id: 'deadlift_100',   name: 'Century Pull',      description: 'Achieve 100kg deadlift 1RM',     icon: '🦁', category: 'Lift Milestones', xpReward: 10, goal: 100, current: Math.max(prFor('deadlift'), prFor('rdl')) },
-  ]
+  const defs = buildAchievementDefs({
+    totalSessions, totalVolumeKg, totalSets, bestStreak, prCount, earlyBirdCount, nightOwlCount, monthsActive,
+    foodDays: foodDates.length, foodBestStreak: foodStreaks.best, calorieGoalBestStreak: calorieGoalStreaks.best,
+    sleepDays: sleepDates.length, sleepBestStreak: sleepStreaks.best, weightLogCount, maxDailySteps, prFor,
+  })
 
   const achievements: AchievementResult[] = defs.map(def => {
     const unlocked = def.current >= def.goal
@@ -401,5 +451,6 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
       totalDistanceKm,
     },
     achievements,
+    ...(lost.size > 0 ? { degraded: [...lost].sort(), unsure: [...BUDGET_JUDGED].sort() } : {}),
   }
 }

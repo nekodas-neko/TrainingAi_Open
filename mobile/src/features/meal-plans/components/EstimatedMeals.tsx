@@ -25,6 +25,7 @@ import {
   type Slot,
 } from '../data/resolve-estimate';
 import { saveErrorMessage } from '../../nutrition/data/food-values';
+import { formatKcal } from '@trainingai/shared/format/number';
 
 type Nutrition = ReturnType<typeof useNutrition>;
 type Step = 'choices' | 'picker';
@@ -266,7 +267,7 @@ function Picker({
               title={food.name}
               subtitle={food.brand ?? undefined}
               trailing={
-                <AppText tone="muted">{Math.round(food.calories)} kcal</AppText>
+                <AppText tone="muted">{formatKcal(food.calories)}</AppText>
               }
               divider={index < list.length - 1}
               disabled={busy}
@@ -289,7 +290,7 @@ function Picker({
               <ListRow
                 key={meal.id ?? meal.position}
                 title={meal.name}
-                trailing={<AppText tone="muted">{Math.round(meal.targetCalories)} kcal</AppText>}
+                trailing={<AppText tone="muted">{formatKcal(meal.targetCalories)}</AppText>}
                 divider={index < fromPlan.length - 1}
                 disabled={busy}
                 onPress={() => void run(() => ateOtherPlanMeal(n, slot, meal, date, randomUUID))}

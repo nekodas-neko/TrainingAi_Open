@@ -11,6 +11,8 @@ export function SwitchRow({
   disabled,
   compact = false,
   inline = false,
+  labelHidden = false,
+  hint,
 }: {
   label: string;
   value: boolean;
@@ -18,6 +20,10 @@ export function SwitchRow({
   disabled?: boolean;
   compact?: boolean;
   inline?: boolean;
+  /** The visible label is a duplicate of the switch's spoken name; TalkBack reads it once, from the switch. */
+  labelHidden?: boolean;
+  /** Spoken after the switch's name and state. */
+  hint?: string;
 }) {
   const { theme } = useTheme();
   return (
@@ -32,11 +38,14 @@ export function SwitchRow({
         variant={compact ? 'caption' : 'body'}
         tone={compact ? 'muted' : 'text'}
         style={inline ? { flexShrink: 1 } : { flex: 1 }}
+        accessibilityElementsHidden={labelHidden || undefined}
+        importantForAccessibility={labelHidden ? 'no-hide-descendants' : undefined}
       >
         {label}
       </AppText>
       <Switch
         accessibilityLabel={label}
+        accessibilityHint={hint}
         value={value}
         onValueChange={(next) => {
           feedback();

@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { Client } from 'pg'
-import { SEED_EMAIL, settleRouteBoundary, stableBox, swipeRowLeft, tapCentre } from './fixtures'
+import { SEED_EMAIL, settleRouteBoundary, stableBox, swipeRowLeft, swipeStartPoint, tapCentre } from './fixtures'
 
 /**
  * A logged food swipes left to a Delete that lands on the confirmation (BF-45 ⑤).
@@ -141,7 +141,12 @@ async function tapAt(page: Page, target: Locator) {
  */
 async function tapUntil(page: Page, target: Locator, expected: Locator) {
   await expect(async () => {
-    if (await expected.count() === 0) await tapAt(page, target)
+    // Re-tap only while the target is still on screen to tap (#4618). Once the tap has landed, the
+    // sheet or dialog it opens marks everything behind it `aria-hidden`, so the target stops
+    // resolving by role — and `expected` can still be a moment from rendering. Tapping again then
+    // waited out `tapAt`'s 10 s visibility check on a target that had correctly gone, and failed a
+    // gesture that had worked. A target that is gone means the tap landed: wait for `expected`.
+    if (await expected.count() === 0 && await target.isVisible()) await tapAt(page, target)
     await expect(expected).toBeVisible({ timeout: 3_000 })
   }).toPass({ timeout: 30_000 })
 }
@@ -269,11 +274,10 @@ test('the tray is hit-testable the moment the row moves, not only once it rests 
   const row = diaryRow(page)
   await expect(row).toBeVisible({ timeout: 30_000 })
   await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
-  const box = await stableBox(row)
-  const y = box.y + box.height / 2
   // 16 px in from the right edge, as `swipeRowLeft` does — a drag started at the row's centre lands
-  // on the row's own controls, and the probe below then reports them rather than the tray.
-  const startX = box.x + box.width - 16
+  // on the row's own controls, and the probe below then reports them rather than the tray. Shared
+  // with `swipeRowLeft` so the touch only starts once it would actually land on the row (#4618).
+  const { x: startX, y } = await swipeStartPoint(row)
 
   type TouchType = 'touchStart' | 'touchMove' | 'touchEnd'
   const cdp = await page.context().newCDPSession(page)
@@ -301,30 +305,36 @@ test('the tray is hit-testable the moment the row moves, not only once it rests 
       return surface ? getComputedStyle(surface).transform : 'no surface'
     })
 
-    // 52 px into the tray, the same point the timing test uses: the row uncovers the tray's right
-    // edge first, so a point deep in it is the one that stays covered.
-    const probe = () => page.evaluate(([px, py]) => {
-      const el = document.elementFromPoint(px as number, py as number)
-      const button = el?.closest('button')
+    // 12 px in from the tray's left edge (= 52 px in from its right, ACTION_WIDTH being 64): the
+    // same point the timing test uses. The row uncovers the tray's right edge first, so a point deep
+    // in it is the one that stays covered. **Read off the tray's own live rect each time**, not off a
+    // box measured before the drag: the tray is pinned to the row's right edge and does not move with
+    // the drag, so it is the one reference that cannot be stale if the page re-laid itself out
+    // between the measurement and this read (#4618).
+    const probe = () => row.evaluate(el => {
+      const tray = el.closest('[data-swipe-actions]')?.querySelector('button[aria-label^="Delete "]')
+      if (!tray) return { onTray: false, tag: 'no tray button' }
+      const r = tray.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + 12, r.top + r.height / 2)
+      const button = hit?.closest('button')
       return {
         onTray: !!button && /^Delete /.test(button.getAttribute('aria-label') ?? ''),
-        tag: el ? `${el.tagName}${el.className ? '.' + String(el.className).slice(0, 44) : ''}` : 'null',
+        tag: hit ? `${hit.tagName}${hit.className ? '.' + String(hit.className).slice(0, 44) : ''}` : 'null',
       }
-    }, [box.x + box.width - 52, y])
+    })
 
-    // Issue 2980: poll, rather than read once 16 ms after the last move. The row follows the finger
-    // a frame or two behind (it read 33 px of a 36 px drag when this failed), and the tray is lifted
-    // above it by the commit that follows, so a single read raced that commit and reported the row's
-    // own button. The finger stays DOWN throughout, so the state under test is unchanged, and the
-    // regression this guards (the tray left underneath until the row rests open) never lifts it at
-    // all, so it still fails, after the budget.
-    const deadline = Date.now() + 2_000
-    for (;;) {
+    // Issue 2980, then #4618: wait on the state, not on a clock. The row follows the finger a frame
+    // or two behind (it read 33 px of a 36 px drag when this failed), and the tray is lifted above it
+    // by the commit that follows, so one read raced that commit and reported the row's own button.
+    // The previous fixed 2 s budget was the same race on a slower runner: a loaded one can take
+    // longer than that to commit a render of this screen in dev. The finger stays DOWN throughout, so
+    // the state under test is unchanged, and the regression this guards (the tray left underneath
+    // until the row rests open) never lifts it at all, so it still fails — after the ceiling.
+    await expect.poll(async () => {
       moved = await readTransform()
       hit = await probe()
-      if ((hit.onTray && moved !== 'none') || Date.now() >= deadline) break
-      await page.waitForTimeout(16)
-    }
+      return hit.onTray && moved !== 'none'
+    }, { timeout: 20_000, intervals: [16, 16, 50, 100, 250] }).toBe(true).catch(() => undefined)
   } finally {
     await touch('touchEnd', 0)
     await cdp.detach()

@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { macroCalorieWarning } from '@trainingai/shared/nutrition/scan-totals';
 import { View } from 'react-native';
@@ -15,8 +15,7 @@ import {
   TextField,
 } from '../../../shared/ui';
 import type { Food } from '../data/models';
-import { useNutrition } from '../data/NutritionProvider';
-import { nutritionBusy } from '../data/nutrition-status';
+import { useNutrition, useNutritionBusy } from '../data/NutritionProvider';
 export const macroKeys = ['calories', 'proteinG', 'carbsG', 'fatG'] as const;
 export function MacroComparison({
   actual,
@@ -91,7 +90,7 @@ export function MacroLine({
           {['P', 'C', 'F'][i]} {Math.round(value[key] * portion)} g
         </AppText>
       ))}
-      <AppText variant="caption">{Math.round(value.calories * portion)} kcal</AppText>
+      <AppText variant="caption">{formatKcal(value.calories * portion)}</AppText>
     </Stack>
   );
 }
@@ -117,7 +116,6 @@ export function MacroCalorieWarning({
   });
   if (!warning) return null;
   const amber = theme.status.warning;
-  const kcal = formatCount(warning.fromMacros);
   return (
     <View
       accessibilityRole="alert"
@@ -133,7 +131,7 @@ export function MacroCalorieWarning({
       <Stack direction="row" gap="xs" align="flex-start">
         <Icon name="alert" color={amber} size={14} />
         <AppText variant="label" style={{ flex: 1 }}>
-          These macros come to {kcal} kcal, not {formatCount(calories)}.
+          These macros come to {formatKcal(warning.fromMacros)}, not {formatCount(calories)}.
         </AppText>
       </Stack>
       <AppText variant="caption" tone="muted">
@@ -141,7 +139,7 @@ export function MacroCalorieWarning({
         right. Check the label — high-fibre foods are legitimately a little out.
       </AppText>
       <AppButton
-        title={`Use ${kcal} kcal`}
+        title={`Use ${formatKcal(warning.fromMacros)}`}
         variant="neutral"
         onPress={() => onUseMacroCalories(warning.fromMacros)}
       />
@@ -216,16 +214,22 @@ export function NutritionFieldsForm({
 }
 export function NutritionStatus({ date }: { date?: string }) {
   const n = useNutrition(date);
+  const busy = useNutritionBusy();
   const error =
     [...new Set([n.error, ...Object.values(n.errors)].filter(Boolean))].join('\n\n') || null;
   return (
     <StatusIndicator
       label="Nutrition records"
-      busy={nutritionBusy(n)}
+      busy={busy}
       error={error}
       message={
-        n.waiting ? 'Saved on this phone. Waiting to sync.' : null
+        [n.waiting ? 'Saved on this phone. Waiting to sync.' : null, ...n.setAside]
+          .filter(Boolean)
+          .join('\n\n') || null
       }
+      onDetailsSeen={() => {
+        void n.store?.acknowledgeSetAside().catch(() => {});
+      }}
       onRetry={
         error
           ? () => {

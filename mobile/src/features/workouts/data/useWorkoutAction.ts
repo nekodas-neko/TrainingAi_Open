@@ -6,7 +6,7 @@ export function useWorkoutAction() {
   const running = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const run = useCallback(async (action: () => Promise<unknown>, success?: string) => {
+  const run = useCallback(async (action: () => Promise<unknown>, success?: string | (() => string)) => {
     if (running.current) {
       return false;
     }
@@ -16,7 +16,7 @@ export function useWorkoutAction() {
     setMessage(null);
     try {
       await action();
-      setMessage(success ?? null);
+      setMessage(typeof success === 'function' ? success() : (success ?? null));
       return true;
     } catch (error) {
       setError(

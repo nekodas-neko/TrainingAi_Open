@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -17,6 +17,10 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { SocialActions } from '../data/SocialActions';
 import { friendName, pendingRequests, type Friendship } from '../data/models';
+import { acceptedFriends } from '../../trials/data/friend-compare';
+import { useTrialGateQuiet } from '../../trials/data/useTrials';
+import { StartChallengeSheet } from '../../trials/components/StartChallengeSheet';
+import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer';
 export function ManageFriendsSheet({
   visible,
   onClose,
@@ -33,6 +37,10 @@ export function ManageFriendsSheet({
     }),
     action = useWorkoutAction(),
     { theme } = useTheme();
+  // The Friends' challenges trial (#4694): off, the rows are the ones they have always been and nothing is read.
+  const challengesOn = useTrialGateQuiet('friends-challenges') === 'on';
+  const [challengeWith, setChallengeWith] = useState<string | null>(null);
+  const [challengeStarted, setChallengeStarted] = useState(false);
   const service = useMemo(
     () => (draft.resources ? new SocialActions(draft.resources) : null),
     [draft.resources],
@@ -47,16 +55,17 @@ export function ManageFriendsSheet({
     if (!service) {
       return;
     }
+    let answer: string | null = null;
     if (
       await action.run(
         async () => {
-          await service.change(kind, value, row);
+          answer = await service.change(kind, value, row);
           if (kind === 'add') {
             draft.setValue({ value: '' });
           }
         },
         kind === 'add'
-          ? 'Friend request sent.'
+          ? () => answer ?? FRIEND_REQUEST_ANSWER
           : kind === 'accept'
             ? 'Friend request accepted.'
             : kind === 'decline'
@@ -168,6 +177,11 @@ export function ManageFriendsSheet({
             No friends yet
           </AppText>
         )}
+        {challengesOn && challengeStarted && (
+          <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            Challenge started. It’s in More → Trials → Friends’ challenges.
+          </AppText>
+        )}
         {accepted.map((row) => (
           <Card key={row.id}>
             <Stack direction="row" align="center">
@@ -186,6 +200,14 @@ export function ManageFriendsSheet({
                   openProfile(row.otherUser.id);
                 }}
               />
+              {challengesOn && (
+                <IconButton
+                  icon="swords"
+                  label={`Challenge ${friendName(row)}`}
+                  disabled={action.busy}
+                  onPress={() => setChallengeWith(row.otherUser.id)}
+                />
+              )}
               <IconButton
                 icon="delete"
                 label={`Remove ${friendName(row)}`}
@@ -196,6 +218,15 @@ export function ManageFriendsSheet({
           </Card>
         ))}
       </Sheet>
+      {challengesOn && (
+        <StartChallengeSheet
+          visible={challengeWith !== null}
+          startWith={challengeWith}
+          friends={acceptedFriends(rows)}
+          onClose={() => setChallengeWith(null)}
+          onStarted={() => setChallengeStarted(true)}
+        />
+      )}
     </>
   );
 }

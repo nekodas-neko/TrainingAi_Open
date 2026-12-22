@@ -5,6 +5,7 @@ import { TextField } from './TextField';
 import { useTheme } from '../theme/ThemeProvider';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { IconButton } from './IconButton';
+import { numericKeyboard } from '../numeric-keyboard';
 import { AppText } from './AppText';
 
 export function NumericStepper({
@@ -105,7 +106,7 @@ export function NumericStepper({
         onChangeText={onChange}
         onBlur={onBlur}
         editable={!disabled}
-        keyboardType={step === 1 && min === 0 ? 'number-pad' : 'numbers-and-punctuation'}
+        keyboardType={numericKeyboard({ signed: min < 0, whole: step === 1 && min === 0 })}
         returnKeyType="done"
         selectTextOnFocus
         variant="metric"

@@ -6,6 +6,7 @@ import type { OuraDailyRow } from '@/lib/data/repository'
 import type { DailyWear } from '@trainingai/shared/health/readiness-signals'
 import { wearByDate } from '@trainingai/shared/health/wear-confidence'
 import { ouraDailyWear } from '@/lib/oura/cloud/readiness-signals-map'
+import { withNoStore } from '@/lib/api/no-store'
 
 // Reads today's Oura rollup from our own DB. It deliberately makes NO call to the
 // Oura Cloud API: since the direct-BLE re-key the ring sends the Cloud nothing, so
@@ -30,7 +31,7 @@ export interface OuraStatsResponse {
   daily: OuraDailyRow | null
 }
 
-export async function GET() {
+async function getHandler() {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -61,3 +62,5 @@ export async function GET() {
     daily: ouraRows[0] ?? null,
   } satisfies OuraStatsResponse, { headers: { "Cache-Control": "private, no-store" } })
 }
+
+export const GET = withNoStore(getHandler)

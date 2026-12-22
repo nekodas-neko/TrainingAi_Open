@@ -66,7 +66,7 @@ describe('/api/builder-chat when the person leaves (#4466)', () => {
     expect(res.status).toBe(499)
     expect(h.calls).toBe(1)
     expect(h.reported).toHaveLength(0)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['builder-chat-stopped', true]])
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['builder-chat', 'stopped', true]])
   })
 
   it('a provider failure around a leave is still a failure: logged ok = false, not answered 499', async () => {
@@ -76,7 +76,7 @@ describe('/api/builder-chat when the person leaves (#4466)', () => {
     await settle()
     expect(res.status).toBe(500)
     expect(h.calls).toBe(1)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['builder-chat', false]])
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['builder-chat', 'failed', false]])
     expect(h.reported).toHaveLength(1)
   })
 })

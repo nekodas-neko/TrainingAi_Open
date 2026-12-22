@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { withNoStore } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isCalendarDate } from '@trainingai/shared/date-utils'
-import { invalidBodyResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Eight fields, the longest capped at 100 characters by the schema below. 8 KB is generous.
 const MAX_BODY_BYTES = 8 * 1024
@@ -21,7 +24,9 @@ function isKnownTimeZone(tz: string): boolean {
 }
 
 const ProfileSchema = z.object({
-  displayName:   z.string().min(1).max(100).optional().nullable(),
+  // A display name reaches other people's screens and the trainee's prompts (a copied style is
+  // named after its trainer), so it is stored as one clean line.
+  displayName:   z.string().min(1).max(100).transform(promptSafeLine).refine(v => v.length > 0, 'Display name is empty').optional().nullable(),
   heightCm:      z.number().min(50).max(300).optional().nullable(),
   dateOfBirth:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isCalendarDate, 'Not a real calendar date').optional().nullable(),
   weightGoalKg:  z.number().min(20).max(500).optional().nullable(),
@@ -37,9 +42,11 @@ const PROFILE_FIELDS = Object.keys(ProfileSchema.shape) as (keyof typeof Profile
 // `withRouteErrors`: during a database fault `auth()` throws `AuthCheckUnavailableError`, answered
 // here as a JSON 503. Preview's launch and foreground check reads this route and signs out on its
 // JSON 401, so a fault must never reach it as one.
-export async function GET() {
+async function handleGet() {
   return withRouteErrors(readProfile)
 }
+
+export const GET = withNoStore(handleGet)
 
 async function readProfile() {
   const session = await auth()
@@ -64,6 +71,7 @@ async function readProfile() {
 export async function PATCH(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:user-profile`, 30, 60_000)) return tooManyRequests()
 
   // `safeParse(await req.json())` threw on malformed JSON before the schema could answer, so a bad
   // body was a 500 rather than the 400 the schema would have given it.

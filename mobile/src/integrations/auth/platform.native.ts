@@ -4,6 +4,8 @@ import { Platform } from 'react-native';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { MOBILE_CALLBACKS } from '../../features/account/session';
 import type { AuthPlatform, MobileClient } from '../../features/account/session';
+import { resolveDeviceId } from '../../features/account/device-id';
+import { clearMapTiles } from '../../features/activities/data/map-tiles';
 import { homeWidgets } from '../widgets/platform';
 import { openLocalStorage } from '../../core/storage/open';
 import { RING_ALERT_KEY, clearRingAlertFired } from '../../features/devices/data/ring-battery';
@@ -38,8 +40,6 @@ export function nativeAppleAuthAvailable() {
     !!requireOptionalNativeModule('ExpoAppleAuthentication')
   );
 }
-const DEVICE_KEY = 'fitnessai.device.v1';
-const DEVICE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 /** "Samsung SM-S938B": Android gives the maker and the model code, not the marketing name. */
 function deviceLabel() {
   const constants = Platform.constants as { Manufacturer?: string; Model?: string } | undefined;
@@ -99,11 +99,7 @@ export const authPlatform: AuthPlatform = {
   },
   async device() {
     // A random id made once per install; it identifies nothing about the hardware.
-    let id = await this.get(DEVICE_KEY).catch(() => null);
-    if (!id || !DEVICE_ID_RE.test(id)) {
-      id = await this.random();
-      await this.set(DEVICE_KEY, id).catch(() => undefined);
-    }
+    const id = await resolveDeviceId(this);
     return { label: deviceLabel(), id };
   },
   async challenge(verifier) {
@@ -148,10 +144,13 @@ export const authPlatform: AuthPlatform = {
     const storage = await openLocalStorage();
     if (userId === null) await storage.clearAllAccounts();
     else await storage.clearAccount(origin, userId);
+    await clearMapTiles();
     homeWidgets?.clearSnapshot();
   },
   async wipeOtherAccountData(origin, userId) {
     await (await openLocalStorage()).clearOtherAccounts(origin, userId);
+    // The tiles are the previous account's map imagery; they are not keyed by account.
+    await clearMapTiles();
     homeWidgets?.clearSnapshot();
   },
   async deviceOwnerChanged() {
@@ -159,6 +158,21 @@ export const authPlatform: AuthPlatform = {
     const raw = await device.get(RING_ALERT_KEY);
     const next = clearRingAlertFired(raw);
     if (next !== null && next !== raw) await device.set(RING_ALERT_KEY, next);
+  },
+  async unsentAccountChanges(origin, keepUserId) {
+    const storage = await openLocalStorage();
+    // Loaded here: this opens every feature's store, which sign-in otherwise has no use for.
+    const { countUnsentChanges } = await import('../../features/settings/data/unsent-changes');
+    let total = 0;
+    for (const account of await storage.accounts()) {
+      if (account.origin === new URL(origin).origin && account.accountId === keepUserId) continue;
+      total += await countUnsentChanges(
+        storage.account(account.origin, account.accountId),
+        account.origin,
+        account.accountId,
+      );
+    }
+    return total;
   },
   async holdsOtherAccountData(origin, userId) {
     return (await openLocalStorage()).holdsOtherAccounts(origin, userId);

@@ -1,4 +1,4 @@
-import { isFoodSearch, nutritionPaths } from './models.ts';
+import { isFoodSearch, isUnrelatedToLogs, nutritionPaths } from './models.ts';
 
 type Invalidating = {
   invalidate: (
@@ -35,12 +35,22 @@ export function nutritionChangeRelay(
   let timer: unknown = null;
   let folded = false;
   let library = false;
+  // True while every change in the window was a food log and nothing else (#4791).
+  let logsOnly = true;
   const announce = () => {
     const forLibrary = library;
+    const onlyLogs = logsOnly;
     folded = false;
     library = false;
-    // A logged food leaves searches alone; a change to the food library itself does not.
-    resources?.invalidate(nutritionPaths, forLibrary ? undefined : isFoodSearch);
+    logsOnly = true;
+    // A logged food leaves searches alone, and a change to nothing but food logs also leaves the
+    // meal plans, meal types and targets alone; a change to the food library itself does not.
+    resources?.invalidate(
+      nutritionPaths,
+      forLibrary
+        ? undefined
+        : (spec) => isFoodSearch(spec) || (onlyLogs && isUnrelatedToLogs(spec)),
+    );
     void resources?.refreshVisible();
   };
   const close = () => {
@@ -51,8 +61,9 @@ export function nutritionChangeRelay(
     }
   };
   return {
-    notify(change?: { library?: boolean }) {
+    notify(change?: { library?: boolean; logsOnly?: boolean }) {
       library ||= !!change?.library;
+      logsOnly &&= !!change?.logsOnly;
       if (timer !== null) {
         folded = true;
         return;

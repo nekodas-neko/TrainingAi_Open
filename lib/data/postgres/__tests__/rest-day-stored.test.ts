@@ -16,8 +16,9 @@
  *
  * Runs only against a real local dev Postgres — skips cleanly in CI.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { todayInTz, toAestDay } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
@@ -28,6 +29,10 @@ describe.skipIf(!canRun)('rest_days — the choice is stored, not inferred', () 
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
   const today = todayInTz(TZ)
+  // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+  // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+  holdClockAtMiddayOf(today, TZ)
+  afterAll(() => { vi.useRealTimers() })
   const yesterday = toAestDay(new Date(Date.now() - 86_400_000), TZ)
   let sessionName = ''
 
