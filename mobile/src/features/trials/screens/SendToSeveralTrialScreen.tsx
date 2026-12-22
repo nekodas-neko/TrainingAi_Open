@@ -25,7 +25,14 @@ const SEVERAL_NOTE =
  * Trial: send one of your programs to several people you train. Pick it, read what is sent, tick people, send. Each
  * goes through the same write a single send uses, one at a time, and each person's result is shown on its own.
  */
-export function SendToSeveralTrialScreen({ onBack }: { onBack: () => void }) {
+export function SendToSeveralTrialScreen({
+  onBack,
+  openPrograms,
+}: {
+  onBack: () => void;
+  /** Opens the app's own Programs screen. */
+  openPrograms: () => void;
+}) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const gate = useTrialGate('send-to-several', todayInTz(timezone));
@@ -128,7 +135,10 @@ export function SendToSeveralTrialScreen({ onBack }: { onBack: () => void }) {
                 <InlineRetry message="Your programs could not be loaded, so none can be picked yet." onRetry={programs.refresh} what="your programs" />
               ) : null}
               {!programs.loading && !programs.error && mine.length === 0 ? (
-                <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>
+                <>
+                  <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>
+                  <AppButton title="Open Programs" variant="surface" onPress={openPrograms} />
+                </>
               ) : null}
               {mine.map((program) => {
                 const check = assignable(program);
