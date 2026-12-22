@@ -66,3 +66,14 @@ test('the record is per account, and a damaged one starts over with nothing new'
   assert.equal(isNewTrial(hub, added.id, null), true);
   assert.equal(isNewTrial(markedSeen(hub, added.id), added.id, null), false);
 });
+
+test('a record that shares no Trial with the catalogue takes a new baseline', async () => {
+  for (const seen of [[], ['made-up-trial']]) {
+    const storage = await newPhone();
+    await storage.set(HUB_KEY, JSON.stringify({ open: [], seen }));
+    await showHub();
+    assert.equal(subtitle(), `0 on of ${TRIALS.length} to try`);
+    assert.deepEqual(parseHub(await storage.get(HUB_KEY)).seen, [...TRIAL_IDS]);
+    await leave();
+  }
+});

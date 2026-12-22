@@ -27,7 +27,10 @@ export function parseHub(raw: string | null): HubMemory {
   try {
     const saved = schema.safeParse(JSON.parse(raw));
     if (!saved.success) return emptyHub();
-    return { open: TRIAL_GROUPS.map((group) => group.id).filter((id) => saved.data.open.includes(id)), seen: saved.data.seen };
+    // A record that names no Trial there is was never written by this app: it is damaged, so it starts over
+    // rather than tagging every Trial as new.
+    const seen = saved.data.seen?.some((id) => (TRIAL_IDS as readonly string[]).includes(id)) ? saved.data.seen : null;
+    return { open: TRIAL_GROUPS.map((group) => group.id).filter((id) => saved.data.open.includes(id)), seen };
   } catch {
     return emptyHub();
   }
