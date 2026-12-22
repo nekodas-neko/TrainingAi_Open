@@ -6,7 +6,7 @@ const { counts, rateLimit, createEmailUser, getUserByEmail } = vi.hoisted(() => 
   const counts = new Map<string, number>()
   return {
     counts,
-    rateLimit: vi.fn((key: string, limit: number) => {
+    rateLimit: vi.fn((key: string, limit: number, _windowMs: number) => {
       const n = counts.get(key) ?? 0
       if (n >= limit) return false
       counts.set(key, n + 1)
