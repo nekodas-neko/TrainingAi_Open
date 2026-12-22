@@ -1,3 +1,5 @@
+import { accountWipeCount } from '../../../core/account-caches.ts';
+
 /** How long a note waits after the last keystroke before it is written to the phone. */
 export const NOTE_SAVE_DELAY_MS = 400;
 
@@ -8,8 +10,14 @@ export const NOTE_SAVE_DELAY_MS = 400;
  * background, and before another control on the card changes the Trial, so no character waits behind
  * the timer when the screen goes away.
  */
-export function createNoteSaver(save: (text: string) => void, delayMs = NOTE_SAVE_DELAY_MS) {
+export function createNoteSaver(
+  save: (text: string) => void,
+  delayMs = NOTE_SAVE_DELAY_MS,
+  wipeCount: () => number = accountWipeCount,
+) {
   let pending: string | null = null;
+  // The wipe count when the text was typed: a wipe since then means the account it was typed in is gone.
+  let typedAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     if (timer !== null) {
@@ -19,12 +27,14 @@ export function createNoteSaver(save: (text: string) => void, delayMs = NOTE_SAV
     if (pending === null) return;
     const text = pending;
     pending = null;
+    if (wipeCount() !== typedAt) return;
     save(text);
   };
   return {
     /** Takes the text as typed; the write follows `delayMs` after the last call. */
     type(text: string) {
       pending = text;
+      typedAt = wipeCount();
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(flush, delayMs);
     },

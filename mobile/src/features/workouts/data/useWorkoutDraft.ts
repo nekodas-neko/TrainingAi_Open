@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import type { ZodType } from 'zod';
 import { claimDraft, draftAccount } from './draft-claims';
 import { useWorkoutResources } from './WorkoutDataProvider';
+import { accountWipeCount } from '../../../core/account-caches.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
 
 // A draft is saved this long after the last change, and at once when the editor closes, its key
@@ -66,6 +67,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     identity: string;
     value: T;
     cleared: number;
+    wipes: number;
   } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scopeNow = useRef(scopeKey);
@@ -81,6 +83,10 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     const save = pending.current;
     pending.current = null;
     if (!save) {
+      return;
+    }
+    // The account was wiped after this was typed (#4964): it belongs to an account that is gone.
+    if (accountWipeCount() !== save.wipes) {
       return;
     }
     // clearDraft ran after this value was typed: the draft was discarded, so the value is stale.
@@ -109,6 +115,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
         identity,
         value,
         cleared: cur.resources.draftClearCount(key),
+        wipes: accountWipeCount(),
       };
       if (timer.current !== null) {
         clearTimeout(timer.current);
