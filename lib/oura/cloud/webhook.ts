@@ -174,6 +174,9 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
   if (!isStoredType(event.data_type)) return { result: 'ignored', reason: `data_type ${event.data_type} is not stored` }
   const userId = await deps.repo.getUserIdByOuraUserId(event.user_id)
   if (!userId) return { result: 'unknown_user' }
+  // #4991: nothing is read or written for a switched-off account. Still a final answer, so Oura
+  // neither retries nor drops the subscription, and the connection stays for when it is switched on.
+  if (!(await deps.repo.getUserById(userId))?.isActive) return { result: 'ignored', reason: 'the account is switched off' }
   // #2861: the Devices status says when the feed last spoke, whatever the event turns out to be.
   await stampOuraWebhook(deps.repo, userId)
 
