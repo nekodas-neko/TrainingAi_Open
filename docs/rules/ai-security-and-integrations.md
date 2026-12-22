@@ -92,13 +92,17 @@ tool), so a route cannot forget it; `userId` is required on `AiCallMeta`. The ow
 calls a day (121 calls in 30 days; 255 calls in 24 days, both in `docs/overview/`).
 
 - A request is counted before it is sent, retries and Coach steps included. One the provider answered
-  with an HTTP error, or that never connected, is given back.
+  with an HTTP error, or that never connected, is given back, pictures included
+  (`isUnbilledAiFailure` is the one rule).
 - The day is the account's local day. Someone who changes their timezone can start another day's count.
 - The count is in `rate_limits`. When it cannot be read, each server process counts on its own and still
-  stops at 400.
+  stops at 400. Those requests are added later only when the failed write certainly did not happen; a
+  slow one is waited for. When it cannot be known (the connection dropped under the statement) they are
+  left out, so the count errs low and nobody is refused early.
 - At the limit a route answers `503 {code:'ai_paused'}` with the limit's own sentence; a workout plan
   falls back to the program as written.
-- The alert is an `error_events` row under the owner, message starting `ai_daily_calls_high`.
+- The alert is an `error_events` row under the owner, message starting `ai_daily_calls_high`. If the
+  row cannot be stored, the account's next call that day tries again.
 
 ---
 
