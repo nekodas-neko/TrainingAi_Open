@@ -923,14 +923,13 @@ export class AccountSession {
       if (generation === this.generation) {
         this.publish(this.session ? 'signedIn' : 'signedOut', message, this.current.profile);
       }
-      if (previous && message === null && this.platform.revokeSession) {
-        try {
-          await this.platform.revokeSession(
-            previous.origin,
-            previous.accessToken,
-            previous.refreshToken,
-          );
-        } catch {}
+      if (previous && this.platform.revokeSession) {
+        // #4904: every sign-out ends the sign-in on the server, not only the one the person taps. The phone is
+        // already signed out by here, so a forced sign-out (message set) does not wait for the network.
+        const revoke = this.platform
+          .revokeSession(previous.origin, previous.accessToken, previous.refreshToken)
+          .catch(() => {});
+        if (message === null) await revoke;
       }
     } catch (failure) {
       if (generation === this.generation) {
