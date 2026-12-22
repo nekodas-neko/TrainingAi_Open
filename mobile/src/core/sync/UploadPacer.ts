@@ -168,6 +168,17 @@ export class UploadPacer {
     state.lastAttempt = this.now();
     run();
   }
+  /**
+   * An upload that something other than the queue's provider starts on its own. With no wait running
+   * it runs as it always did; during a wait it keeps the return-to-the-app rule.
+   */
+  alongside<T>(queue: string, run: () => T): T | undefined {
+    if (!this.waiting(queue)) return run();
+    const state = this.queue(queue);
+    if (this.recent(state, PACER_MIN_GAP_MS)) return undefined;
+    state.lastAttempt = this.now();
+    return run();
+  }
   private arm() {
     this.stopTimer();
     const now = this.now();

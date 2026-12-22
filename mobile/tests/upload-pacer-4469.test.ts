@@ -19,6 +19,7 @@ import {
   pacedSync,
   uploadPacer,
 } from '../src/core/sync/UploadPacer.ts';
+import { historyUploads } from '../src/features/settings/data/history-uploads.ts';
 import { STORE_NAMES, world, type Answer, type World } from './upload-world-4469.ts';
 
 const START = Date.parse('2026-10-10T02:00:00Z');
@@ -572,3 +573,24 @@ test('another route failing does not pace the push queues', async () => {
   uploadPacer.reset();
 });
 
+test('a history download carrying on sends healthy queues at once, and failing ones once a minute', async () => {
+  clock();
+  const { pacer } = rig();
+  const sent: string[] = [];
+  const queue = (name: string) => ({ sync: async () => void sent.push(name) });
+  const queues = { history: queue('history'), training: queue('training'), nutrition: queue('nutrition') };
+  await Promise.all(historyUploads(queues, pacer));
+  await Promise.all(historyUploads(queues, pacer));
+  assert.equal(sent.length, 6, 'no wait: every call goes through');
+  sent.length = 0;
+  pacer.attempted('history');
+  pacer.failed('history', 5 * 60_000);
+  await advance(45);
+  await Promise.all(historyUploads(queues, pacer));
+  assert.deepEqual(sent, ['training', 'nutrition'], 'the failing queue was tried under a minute ago');
+  sent.length = 0;
+  await advance(45);
+  await Promise.all(historyUploads(queues, pacer));
+  await Promise.all(historyUploads(queues, pacer));
+  assert.equal(sent.filter((name) => name === 'history').length, 1);
+});
