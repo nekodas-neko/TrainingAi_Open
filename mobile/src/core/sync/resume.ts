@@ -19,6 +19,13 @@ export function onResume(listener: () => void) {
   };
 }
 
+/** `listener` runs when the app leaves the foreground. */
+export function onBackground(listener: () => void) {
+  return AppState.addEventListener('change', (state) => {
+    if (state === 'background') listener();
+  });
+}
+
 /** Only when the connection comes back (not on every return to the foreground). */
 export function onReconnect(listener: () => void) {
   return { remove: connectivity.subscribe(listener) };
