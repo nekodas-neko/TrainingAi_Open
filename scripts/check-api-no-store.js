@@ -66,11 +66,13 @@ const SETS_HEADER = {
  */
 const ANSWERS_THROUGH_JSON = {
   needs: "every answer through its `json()` helper, which sets `'Cache-Control': 'private, no-store'`",
+  // Strays are counted with strings kept: blanking also blanks a template's `${}`, and whatever
+  // follows a regex holding a quote. Quoted code can then only fail the route.
   holds: (code, bare) =>
     /export\s+async\s+function\s+GET\b/.test(bare) &&
     /function json\([^)]*\)\s*\{\s*return NextResponse\.json\([^;]*headers: \{ 'Cache-Control': 'private, no-store' \} \}\);?\s*\}/.test(code) &&
-    (bare.match(/\bnew\s+(?:Next)?Response\b|\b(?:Next)?Response\.(?:json|redirect|error|next|rewrite)\b/g) || []).length === 1 &&
-    [...bare.matchAll(/\breturn\b\s*([\w.]*\(?)/g)].every((m) => m[1] === 'json(' || m[1] === 'NextResponse.json('),
+    (code.match(/\bnew\s+(?:Next)?Response\b|\b(?:Next)?Response\.(?:json|redirect|error|next|rewrite)\b/g) || []).length === 1 &&
+    [...code.matchAll(/\breturn\b\s*([\w.]*\(?)/g)].every((m) => m[1] === 'json(' || m[1] === 'NextResponse.json('),
 };
 
 // `methods` need no wrapper. `mayCache` also lifts the header ban. `pin` is what must stay true.
@@ -122,9 +124,13 @@ function walk(dir, out = []) {
   return out;
 }
 
-/** Any way of exporting `method`. */
+/**
+ * Any way of exporting `method`. The last form is a later declarator, `export const a = 1, POST = h`.
+ * It reads past the end of the statement, which can only fail a file, never pass one.
+ */
 const exportOf = (m) => new RegExp(
-  `export\\s+(?:async\\s+)?function\\s+${m}\\b|export\\s+(?:const|let|var)\\s+(?:${m}\\b|\\{[^}]*\\b${m}\\b[^}]*\\})|export\\s*\\{[^}]*\\b${m}\\b[^}]*\\}`,
+  `export\\s+(?:async\\s+)?function\\s+${m}\\b|export\\s+(?:const|let|var)\\s+(?:${m}\\b|\\{[^}]*\\b${m}\\b[^}]*\\})|export\\s*\\{[^}]*\\b${m}\\b[^}]*\\}` +
+  `|export\\s+(?:const|let|var)\\s[\\s\\S]*?,\\s*${m}\\s*(?::[^=;]*)?=(?![=>])`,
 );
 
 /** The allowed shapes. GET must name `withNoStore` itself. */

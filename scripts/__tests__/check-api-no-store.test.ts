@@ -127,6 +127,21 @@ export async function GET() {
     }
   })
 
+  // The stripper blanks a template's `${}` with the rest of it, and reads a quote inside a regex as
+  // the start of a string. A response hidden either way still has to be seen.
+  it('fails the devices route when the stray answer is inside `${}` or after a regex with a quote', () => {
+    for (const src of [
+      devices('const t = `${new Response(null, { status: 401 })}`;\n  return json({});'),
+      devices(`const re = /'/; const r = new Response(null, { status: 401 });\n  return json({});`),
+      devices(`const re = /'/; if (!x) return tooManyRequests();\n  return json({});`),
+      devices('const t = `${(() => { return tooManyRequests() })()}`;\n  return json({});'),
+    ]) {
+      const r = runOver({ [DEVICES]: src })
+      expect(r.code).not.toBe(0)
+      expect(r.out).toContain(DEVICES)
+    }
+  })
+
   it('fails a sign-in route that stops setting the header', () => {
     const rel = 'mobile-signin/begin/route.ts'
     const src = `export async function GET() { res.headers.set('Cache-Control', 'private, no-store'); return res }`
@@ -154,6 +169,19 @@ describe('write handlers (#4982)', () => {
       'api/a/route.ts': `export const POST = withNoStore(handle)`,
       'api/b/route.ts': `export const PATCH = withFaultAnswers('/api/b', handle)\nexport const DELETE = withNoStore(handle)`,
     }).code).toBe(0)
+  })
+
+  it('sees a handler declared after another in one `export const`', () => {
+    for (const src of [
+      `export const a = 1, POST = handle`,
+      `export const a = withNoStore(h),\n  POST: Handler = handle`,
+    ]) {
+      expect(getExportIsWrapped(src, 'POST')).toBe(false)
+      const r = runOver({ 'api/a/route.ts': src })
+      expect(r.code).not.toBe(0)
+      expect(r.out).toContain('api/a/route.ts POST')
+    }
+    expect(getExportIsWrapped(`export const a = 1\nconst same = POST === other`, 'POST')).toBeNull()
   })
 
   it('lets a listed older handler through, but not a new method beside it', () => {
