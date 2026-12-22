@@ -205,6 +205,87 @@ describe.skipIf(!canRun)('a declined friend request is remembered (#4946)', () =
     })
   })
 
+  describe('removing a pending request with DELETE (#4957)', () => {
+    it('by its recipient counts as a decline', async () => {
+      await ask(ADA, BEN)
+      await unfriend(BEN, await pendingId(ADA, BEN))
+      expect(await requests(ADA, BEN)).toBe(0)
+      expect(await declines(ADA, BEN)).toBe(1)
+      await ask(ADA, BEN)
+      expect(await requests(ADA, BEN)).toBe(0)
+      at(COOLDOWN + 1)
+      await ask(ADA, BEN)
+      expect(await requests(ADA, BEN)).toBe(1)
+    })
+
+    it('by its sender is a withdrawal and records nothing', async () => {
+      await ask(ADA, BEN)
+      await unfriend(ADA, await pendingId(ADA, BEN))
+      expect(await declines(ADA, BEN) + await declines(BEN, ADA)).toBe(0)
+      await ask(ADA, BEN)
+      expect(await requests(ADA, BEN)).toBe(1)
+    })
+
+    it('by someone who is neither end removes and records nothing', async () => {
+      await ask(ADA, BEN)
+      await unfriend(CY, await pendingId(ADA, BEN))
+      expect(await requests(ADA, BEN)).toBe(1)
+      expect(await declines(ADA, BEN)).toBe(0)
+    })
+
+    it('once it is accepted, the recipient removing it is an unfriend and records nothing', async () => {
+      await ask(ADA, BEN)
+      const id = await pendingId(ADA, BEN)
+      await respond(BEN, id, 'accept')
+      await unfriend(BEN, id)
+      expect(await declines(ADA, BEN)).toBe(0)
+    })
+  })
+
+  // #4957. Two connections: one stands in for `deleteAccount` (users FOR UPDATE, then the cascade),
+  // the other is the real slice call. It must wait at the user rows, holding no friend row.
+  describe('against an account deletion running at the same moment', () => {
+    async function whileDeletingAda(act: () => Promise<unknown>) {
+      const deleter = await pool.connect()
+      try {
+        await deleter.query('BEGIN')
+        const { rows: [{ pid }] } = await deleter.query('SELECT pg_backend_pid() AS pid')
+        await deleter.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [ADA])
+        const running = act().then(() => null, (e: unknown) => e)
+        let blocked = 0
+        for (let i = 0; i < 200 && !blocked; i++) {
+          await new Promise(r => setTimeout(r, 25))
+          blocked = await count('SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))', [pid])
+        }
+        expect(blocked).toBe(1)
+        const deletion = await deleter.query('DELETE FROM users WHERE id = $1', [ADA])
+          .then(() => deleter.query('COMMIT')).then(() => null, (e: unknown) => e)
+        expect([deletion, await running]).toEqual([null, null])
+      } finally {
+        await deleter.query('ROLLBACK')
+        deleter.release()
+      }
+    }
+
+    it.each(['declineFriendRequest', 'removeFriend'] as const)('%s and the deletion both succeed', async name => {
+      const social = await import('@/lib/data/postgres/slices/social')
+      await ask(ADA, BEN)
+      const id = await pendingId(ADA, BEN)
+      await whileDeletingAda(() => social[name](db, id, BEN))
+    })
+
+    it('asking someone you once declined, which clears that no, and the deletion both succeed', async () => {
+      const { sendFriendRequest } = await import('@/lib/data/postgres/slices/social')
+      await declinedOnce()
+      await whileDeletingAda(async () => {
+        // The account can be gone by the time the request is written: the foreign key then refuses it.
+        await sendFriendRequest(db, BEN, CODES[ADA]).catch((e: { code?: string; cause?: { code?: string } }) => {
+          if ((e.cause?.code ?? e.code) !== '23503') throw e
+        })
+      })
+    })
+  })
+
   describe('every existing read shows what it showed before', () => {
     it('lists, friend ids, the active-friend check and the feed see no trace of a decline', async () => {
       const social = await import('@/lib/data/postgres/slices/social')
