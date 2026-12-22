@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
   // #3739: which native builds still call the server. Fire-and-forget; never affects this response.
   void recordNativeBuildSighting(req.headers, userId, session.user?.timezone);
   if (!rateLimit(`sync-push:${userId}`, 60, 60_000)) {
-    // #4469: tells the phone's queues when a slot frees, so nine stores stop asking every minute.
+    // #4469: tells the phone's queues when a slot frees, so seven stores stop asking every minute.
     return NextResponse.json(
       { error: 'Too many requests' },
       { status: 429, headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(`sync-push:${userId}`, 60_000)) } },
