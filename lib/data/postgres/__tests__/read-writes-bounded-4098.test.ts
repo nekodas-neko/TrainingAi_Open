@@ -214,12 +214,18 @@ describe.skipIf(!canRun)('writes a read reaches wait at most readLockWait (#4098
   }, 20_000)
 
   it('next-session and the program overview return at once with everything held, a plan pending', async () => {
-    await storePlan(push, plan('pending'), 'pending')
-    await pool.query(`UPDATE session_periodization SET sessions_in_phase = 3 WHERE user_id = $1 AND program_session_id = $2`, [USER, legs])
+    const drift = async () => {
+      await storePlan(push, plan('pending'), 'pending')
+      await pool.query(`UPDATE session_periodization SET sessions_in_phase = 3 WHERE user_id = $1 AND program_session_id = $2`, [USER, legs])
+    }
     asUser()
+    // #4696: as the session-state read above, both reads with nothing held first; the state is put back after.
+    await drift()
+    const free = { next: await timed(() => nextSession()), overview: await timed(() => overview()) }
+    await drift()
     const held = await holding(async () => ({ next: await timed(() => nextSession()), overview: await timed(() => overview()) }))
-    expect(held.next.ms).toBeLessThan(FAST_MS)
-    expect(held.overview.ms).toBeLessThan(FAST_MS)
+    expect(held.next.ms).toBeLessThan(free.next.ms + FAST_MS)
+    expect(held.overview.ms).toBeLessThan(free.overview.ms + FAST_MS)
     expect(held.next.out.status).toBe(200)
     expect(held.overview.out.status).toBe(200)
     expect((await row()).prescription_status).toBe('pending')

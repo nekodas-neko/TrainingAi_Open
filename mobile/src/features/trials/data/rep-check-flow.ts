@@ -12,7 +12,6 @@ export const REP_CHECK_INTRO =
 export const TIPS_TITLE = 'For the best reading';
 export const TIPS = [
   { icon: 'play', text: 'Side-on, phone still, your whole body in the picture' },
-  { icon: 'target', text: 'A 45 cm plate seen face-on lets it show bar speed in m/s' },
   { icon: 'clock', text: `One set, up to ${MAX_CLIP_SECONDS} seconds` },
 ] as const;
 export const PRIVACY_NOTE = 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.';

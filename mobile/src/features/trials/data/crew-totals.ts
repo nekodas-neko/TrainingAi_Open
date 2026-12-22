@@ -2,6 +2,7 @@ import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import { plural } from '@trainingai/shared/format/plural';
 import { bestForId, type FriendFigures } from './tonight-lifts';
 import { oneRmTextIn } from '../../workouts/logging/preferences';
+import { E1RM_GLOSS } from './terms.ts';
 
 /**
  * Crew totals: for each weighted lift, the sum of every person's best estimated one-rep max, over you and the
@@ -54,4 +55,4 @@ export const crewIntro = (sharing: number, none: number) =>
 export const NO_CREW_LINE = 'You have no accepted friends yet, so there is no crew to add up.';
 export const NO_SHARED_LIFT_LINE = 'No lift has an estimate from at least two of you yet.';
 export const CREW_NOTE =
-  'Each total adds the best estimated one-rep max of everyone who has one for that lift, matched on the exercise itself. A lift only one of you has is not shown, and neither are bodyweight lifts, whose figure is a rep max and does not add up. It is a sum, not a ranking, and nothing in your plan or scores changes. Your friends’ figures are not kept on this phone.';
+  `Each total adds the best estimated one-rep max of everyone who has one for that lift, matched on the exercise itself. A lift only one of you has is not shown, and neither are bodyweight lifts, whose figure is a rep max and does not add up. It is a sum, not a ranking, and nothing in your plan or scores changes. Your friends’ figures are not kept on this phone. ${E1RM_GLOSS}`;

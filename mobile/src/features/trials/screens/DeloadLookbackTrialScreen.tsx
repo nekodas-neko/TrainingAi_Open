@@ -12,6 +12,7 @@ import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
 import { TrialOff } from '../components/TrialOff';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { E1RM_GLOSS, HRV_GLOSS } from '../data/terms';
 
 /**
  * Trial: each past deload week with the best estimated one-rep max of the main lifts and the resting heart
@@ -102,7 +103,7 @@ export function DeloadLookbackTrialScreen({ onBack }: { onBack: () => void }) {
                 );
               })}
               <AppText variant="caption" tone="muted">
-                {`A deload week is one the plan set as a deload or one you started early. Each comparison is the best estimated one-rep max in the ${WINDOW} days before it and the ${WINDOW} days after, from sessions that were not deloads; a lift counts as higher when its after figure is above its before figure. Comparisons only, with no advice. Nothing in the app reads it.`}
+                {`A deload week is one the plan set as a deload or one you started early. Each comparison is the best estimated one-rep max in the ${WINDOW} days before it and the ${WINDOW} days after, from sessions that were not deloads; a lift counts as higher when its after figure is above its before figure. Comparisons only, with no advice. Nothing in the app reads it. ${E1RM_GLOSS} ${HRV_GLOSS}`}
               </AppText>
             </>
           )}

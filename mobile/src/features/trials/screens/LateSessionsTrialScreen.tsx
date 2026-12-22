@@ -13,6 +13,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { WEEK_NIGHTS_QUERY } from '../data/weekday-weekend';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { HRV_GLOSS } from '../data/terms';
 
 /**
  * Trial: the last 56 nights grouped by the gap from the end of that evening's last lifting session to the sleep
@@ -69,7 +70,7 @@ export function LateSessionsTrialScreen({ onBack }: { onBack: () => void }) {
                 <AppText key={line} tone="muted">{line}</AppText>
               ))}
               <AppText variant="caption" tone="muted">
-                {`The gap is from the end of the last lifting session that evening, from midday on, to when you fell asleep. A group needs at least 5 nights before a figure is shown. This shows what happened, not what causes it. Nothing in the app reads it.`}
+                {`The gap is from the end of the last lifting session that evening, from midday on, to when you fell asleep. A group needs at least 5 nights before a figure is shown. This shows what happened, not what causes it. Nothing in the app reads it. ${HRV_GLOSS}`}
               </AppText>
             </>
           )}

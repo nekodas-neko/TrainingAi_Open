@@ -13,6 +13,8 @@ import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { bleAdapter } from '../../../integrations/ble/platform';
 import { ScaleOutbox } from './ScaleOutbox';
+import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedUploads, scalePacer } from '../upload-pacing';
 import { ScaleSession, type ScaleHold } from './ScaleSession';
 import { scaleWritePaths } from './data';
 
@@ -35,7 +37,7 @@ export function ScaleProvider({ children }: PropsWithChildren) {
       connection
         ? new ScaleOutbox(
             storage.account(connection.origin, connection.userId),
-            connection,
+            pacedUploads(connection, 'scale', scalePacer),
             (outcome) => {
               session.applyOutcome(outcome);
               // A filed weigh-in changes the weight, the trend and what is derived from them.
@@ -50,17 +52,21 @@ export function ScaleProvider({ children }: PropsWithChildren) {
   );
   useEffect(() => {
     session.setOutbox(outbox);
+    // #4478: the syncs that run by themselves wait out a failing route. A weigh-in just taken and
+    // Sync now are never held.
+    const pace = pacedSync(() => session.sync(), 'scale', () => AppState.currentState === 'active', scalePacer);
     const listener = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       // A permission granted in Android Settings, or Bluetooth turned on, is noticed here.
       void session.retry();
-      session.sync();
+      pace.resume();
     });
     // A weigh-in taken offline is filed once the signal returns.
     const retry = setInterval(() => {
-      if (AppState.currentState === 'active') session.sync();
+      if (AppState.currentState === 'active') pace.automatic();
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(retry);
     };

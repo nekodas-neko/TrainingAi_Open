@@ -10,6 +10,7 @@ import { acceptedFriends } from '../data/friend-compare';
 import { FriendPicker } from '../components/FriendPicker';
 import { TrialOff } from '../components/TrialOff';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { E1RM_GLOSS } from '../data/terms';
 
 /** Trial: your best lifts beside a friend’s. The comparison itself sits on each friend's profile; this opens it. */
 export function LiftCompareTrialScreen({
@@ -57,7 +58,7 @@ export function LiftCompareTrialScreen({
           ) : (
             <FriendPicker
               friends={acceptedFriends(friends.data?.friendships)}
-              intro="Open a friend’s profile to see the exercises you both log, with each of your best estimated one-rep maxes side by side."
+              intro={`Open a friend’s profile to see the exercises you both log, with each of your best estimated one-rep maxes side by side. ${E1RM_GLOSS}`}
               openProfile={openProfile}
             />
           )}
