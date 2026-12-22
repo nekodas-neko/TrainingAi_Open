@@ -28,10 +28,11 @@ async function accountOf(req: Request): Promise<string | null> {
 
 /**
  * Runs a GET handler under the account's read limit. A request with no sign-in (a public route, or
- * one about to answer 401) and anything that is not a GET pass straight through.
+ * one about to answer 401) and a write pass straight through. HEAD counts: Next answers it by
+ * running the GET handler.
  */
 export async function withReadLimit<R extends Response>(req: unknown, run: () => Promise<R>): Promise<R> {
-  if (!(req instanceof Request) || req.method !== 'GET') return run()
+  if (!(req instanceof Request) || (req.method !== 'GET' && req.method !== 'HEAD')) return run()
   const userId = await accountOf(req)
   if (!userId) return run()
 

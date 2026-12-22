@@ -49,6 +49,15 @@ describe('the per-account read limit (#4991)', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
+  it('counts HEAD, which Next answers by running the GET handler, and refuses it past the limit', async () => {
+    const head = () => new Request('http://localhost/api/x', { method: 'HEAD', headers: bearer('made-up-a').headers })
+    await read(READ_LIMIT_PER_MINUTE, head)
+    handler.mockClear()
+    expect((await GET(head())).status).toBe(429)
+    expect((await GET(bearer('made-up-a'))).status).toBe(429)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
   it('counts a browser cookie and the phone token as the same account, and no other', async () => {
     await read(READ_LIMIT_PER_MINUTE - 1, () => bearer('made-up-a'))
     expect((await GET(cookie('made-up-a'))).status).toBe(200)
