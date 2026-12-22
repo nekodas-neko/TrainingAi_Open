@@ -301,6 +301,21 @@ test('a forced sign-out completes at once when the revoke call hangs or fails (#
   }
 });
 
+test('a sign-out whose secure-storage delete fails still revokes on the server (#4904)', async () => {
+  for (const message of [null, 'Your session expired. Sign in again.']) {
+    const f = fixture(renewable(86_000));
+    f.valid.add('access-0');
+    await f.controller.initialize(null);
+    const platform = (f.controller as unknown as { platform: AuthPlatform }).platform;
+    platform.remove = async () => {
+      throw new Error('keystore unavailable');
+    };
+    await f.controller.signOut(message);
+    assert.deepEqual(f.revoked, [{ accessToken: 'access-0', refreshToken: refreshToken(0) }], String(message));
+    assert.equal(f.controller.state.status, 'storageError', String(message));
+  }
+});
+
 test('a session saved before #2076 keeps working until it expires, and never tries to refresh', async () => {
   const f = fixture({ accessToken: 'legacy', expiresAt: now() + 3600 });
   f.valid.add('legacy');

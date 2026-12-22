@@ -915,6 +915,12 @@ export class AccountSession {
       this.platform.dismiss();
     } catch {}
     this.clearAccountData();
+    // #4904: every sign-out ends the sign-in on the server, not only the one the person taps. It starts before the
+    // secure-storage write, so a failed write can't skip it; a forced sign-out (message set) never waits for it.
+    const revoke =
+      previous && this.platform.revokeSession
+        ? this.platform.revokeSession(previous.origin, previous.accessToken, previous.refreshToken).catch(() => {})
+        : null;
     try {
       await this.write(async () => {
         await this.platform.remove(SESSION_KEY);
@@ -923,14 +929,7 @@ export class AccountSession {
       if (generation === this.generation) {
         this.publish(this.session ? 'signedIn' : 'signedOut', message, this.current.profile);
       }
-      if (previous && this.platform.revokeSession) {
-        // #4904: every sign-out ends the sign-in on the server, not only the one the person taps. The phone is
-        // already signed out by here, so a forced sign-out (message set) does not wait for the network.
-        const revoke = this.platform
-          .revokeSession(previous.origin, previous.accessToken, previous.refreshToken)
-          .catch(() => {});
-        if (message === null) await revoke;
-      }
+      if (message === null && revoke) await revoke;
     } catch (failure) {
       if (generation === this.generation) {
         this.publish(
