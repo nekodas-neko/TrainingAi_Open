@@ -39,6 +39,7 @@ import {
   walkSegments,
   walkPlan,
   testDuration,
+  savableStepEstimate,
   type Guidance,
   type FitnessProfile,
 } from './guidance.ts';
@@ -1064,15 +1065,19 @@ export class ActivityStore {
       // activity (#3648); a treadmill's own distance-based steps take precedence, as there. The
       // cadence is extra: if it ever fails the save schema, the activity is still saved.
       const cadence = this.current.session ? this.cadenceFor(session) : null;
-      const build = (withCadence: boolean) =>
-        activityPayload.parse({
-          ...sessionPayload(session, timezone, this.current.route, null, {
-            cadence: withCadence ? cadence : null,
-          }),
+      const build = (withCadence: boolean) => {
+        const base = sessionPayload(session, timezone, this.current.route, null, {
+          cadence: withCadence ? cadence : null,
+        });
+        // `metrics.steps` is the screen's estimate from the typed distance, never a device reading.
+        const steps = savableStepEstimate(metrics.steps, base.durationMin);
+        return activityPayload.parse({
+          ...base,
           ...(metrics.avgHr != null ? { avgHr: Math.round(metrics.avgHr) } : {}),
           ...(metrics.maxHr != null ? { maxHr: Math.round(metrics.maxHr) } : {}),
-          ...(metrics.steps != null ? { steps: metrics.steps } : {}),
+          ...(steps !== undefined ? { steps } : {}),
         });
+      };
       let payload: ActivityPayload;
       try {
         payload = build(true);
