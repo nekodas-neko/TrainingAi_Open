@@ -12,7 +12,11 @@ export const world: { storage: unknown; connection: unknown; type: (text: string
 
 export const useLocalStorage = () => world.storage;
 export const useAccountContext = () => ({ dataReader: world.connection });
-export const useWorkoutResources = () => ({});
+// One object, as the real provider gives: a new one each draw would re-draw every row and hide a broken memo.
+const resources = {};
+export const useWorkoutResources = () => resources;
+/** The label of each switch drawn, one entry per draw. */
+export const drawn: string[] = [];
 export const forgetTrialViews = async () => {};
 export const useListScroller = () => {};
 export const StartAgain = () => null;
@@ -47,8 +51,10 @@ export const Pressable = ({ children, accessibilityLabel, onPress }: Props) =>
   h('button', { 'data-ui': 'RowArea', 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);
 export const ListRow = ({ title, subtitle, accessibilityLabel, expanded, onPress }: Props) =>
   h(onPress ? 'button' : 'div', { 'data-ui': 'GroupRow', 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: onPress }, h('span', null, title), h('span', null, subtitle));
-export const SwitchRow = ({ label, value, onValueChange }: Props) =>
-  h('button', { role: 'switch', 'aria-label': label, 'aria-checked': value, onClick: () => onValueChange(!value) });
+export const SwitchRow = ({ label, value, onValueChange }: Props) => {
+  drawn.push(label);
+  return h('button', { role: 'switch', 'aria-label': label, 'aria-checked': value, onClick: () => onValueChange(!value) });
+};
 export const ChipPicker = ({ options, value, onChange }: Props) =>
   h('div', null, options.map((option: Props) =>
     h('button', { key: option.value, 'aria-label': option.accessibilityLabel ?? option.label, 'aria-pressed': value === option.value, onClick: () => onChange(value === option.value ? null : option.value) }, option.label)));

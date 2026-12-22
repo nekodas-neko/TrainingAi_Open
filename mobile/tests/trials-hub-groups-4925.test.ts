@@ -6,6 +6,7 @@ import { TRIALS, TRIAL_GROUPS, trialById } from '../src/features/trials/registry
 import { groupLine, moreTrialsLine } from '../src/features/trials/data/hub-list.ts';
 import { readTrialState, updateTrial } from '../src/features/trials/data/trial-state.ts';
 
+const stubs = await import('./fixtures/trials-hub-stubs-4925.ts');
 const inGroup = (id: string) => TRIALS.filter((trial) => trial.group === id);
 const running = inGroup('running');
 
@@ -75,6 +76,16 @@ test('switching on from a short row saves it and offers Open', async () => {
   assert.equal(subtitle(), `1 on of ${TRIALS.length} to try`);
   await press(button(`Open ${trial.name}`));
   assert.equal(opened.at(-1), trial.screen);
+  await leave();
+});
+
+test('switching one Trial re-draws its row and no other', async () => {
+  await newPhone();
+  await showHub();
+  await press(group('Running and cardio'));
+  stubs.drawn.length = 0;
+  await press(button(`Try ${running[0].name}`));
+  assert.deepEqual(stubs.drawn, [`Try ${running[0].name}`]);
   await leave();
 });
 
