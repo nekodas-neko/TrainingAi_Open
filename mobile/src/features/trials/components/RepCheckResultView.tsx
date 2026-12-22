@@ -10,18 +10,20 @@ export function RepCheckResultView({
   clipMs,
   selected,
   onSelect,
+  playing = false,
 }: {
   result: RepCheckResult;
   clipMs: number;
   selected: number;
   onSelect: (index: number) => void;
+  playing?: boolean;
 }) {
   const { theme } = useTheme();
   const rep = result.reps[selected];
   const detail = rep ? repDetail(rep) : null;
   return (
     <Stack gap="md">
-      <RepHeightChart result={result} clipMs={clipMs} selected={selected} />
+      <RepHeightChart result={result} clipMs={clipMs} selected={selected} playing={playing} />
       <Stack direction="row" wrap gap="sm">
         {result.reps.map((each, index) => {
           const chosen = index === selected;

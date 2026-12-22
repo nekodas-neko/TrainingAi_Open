@@ -29,7 +29,7 @@ import {
   type LiftChoice,
 } from '../data/rep-check-flow';
 import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, isTooLong, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
-import { firstRepIndex, resultSubtitle } from '../data/rep-check-result';
+import { HIDE_LABEL, PLAY_LABEL, firstRepIndex, repPathsDrawn, resultSubtitle } from '../data/rep-check-result';
 import { keptResult } from '../data/rep-check-kept';
 import { useKeepRepCheck } from '../data/useRepCheckKept';
 import { tonightSessionSpec } from '../data/tonight-lifts';
@@ -65,6 +65,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const [tapped, setTapped] = useState<number | null>(null);
   const [keeping, setKeeping] = useState<'no' | 'saving' | 'kept' | 'failed'>('no');
   const keepNumbers = useKeepRepCheck();
+  const [playing, setPlaying] = useState(false);
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
   // Stops any read and removes the picker's copy of the video.
@@ -110,6 +111,7 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     current.current = { clip, abort };
     setTapped(null);
     setKeeping('no');
+    setPlaying(false);
     setJob({ clip, lift: chosen, status: 'reading' });
     try {
       const outcome = await runRepCheck(clip.uri, chosen, abort.signal);
@@ -173,6 +175,11 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         ? job.lift.name
         : `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs)}`;
 
+  const selected = shown ? (tapped ?? firstRepIndex(shown.outcome.result)) : 0;
+  // Offered only when the camera's track gives a path for some rep; off for a rep that has none.
+  const anyPath = shown ? shown.outcome.result.reps.some((rep) => repPathsDrawn(rep).length > 0) : false;
+  const hasPath = shown ? repPathsDrawn(shown.outcome.result.reps[selected]).length > 0 : false;
+
   function keep() {
     if (!shown) return;
     setKeeping('saving');
@@ -204,7 +211,12 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
       }
       footer={
         !on ? undefined : shown ? (
-          <AppButton title={keeping === 'kept' ? KEPT_LABEL : KEEP_LABEL} busy={keeping === 'saving'} disabled={keeping === 'kept'} onPress={keep} />
+          <Stack direction="row" gap="sm">
+            {anyPath ? (
+              <AppButton title={playing ? HIDE_LABEL : PLAY_LABEL} variant="surface" disabled={!hasPath} style={{ flex: 1 }} onPress={() => setPlaying((on) => !on)} />
+            ) : null}
+            <AppButton title={keeping === 'kept' ? KEPT_LABEL : KEEP_LABEL} busy={keeping === 'saving'} disabled={keeping === 'kept'} style={{ flex: 1 }} onPress={keep} />
+          </Stack>
         ) : !job || job.status === 'done' ? (
           <AppButton title={job ? 'Pick another clip' : PICK_LABEL} busy={picking} onPress={() => (job ? stop() : void choose())} />
         ) : job.status === 'reading' ? (
@@ -250,7 +262,8 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
               <RepCheckResultView
                 result={shown.outcome.result}
                 clipMs={shown.outcome.clipMs}
-                selected={tapped ?? firstRepIndex(shown.outcome.result)}
+                selected={selected}
+                playing={playing}
                 onSelect={setTapped}
               />
               {keeping === 'failed' ? <SaveFailedNote /> : null}

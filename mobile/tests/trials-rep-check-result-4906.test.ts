@@ -12,11 +12,12 @@ beforeEach(() => mock.timers.enable({ apis: ['Date'], now: NOW }));
 afterEach(() => mock.timers.reset());
 
 const stubs = here('./rep-check-stubs.ts');
+const { motion } = await import('./fixtures/rep-check-stubs.ts');
 const dom = await loadDom(
-  ['RepCheckResultView', 'RepHeightChart'].map((name) => ({
+  ['RepCheckResultView', 'RepHeightChart', 'RepPathTrace'].map((name) => ({
     from: here(`../../src/features/trials/components/${name}.tsx`),
     to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', 'react-native-svg'],
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../../shared/ui/useReducedMotion', 'react-native-svg'],
   })),
 );
 const { RepCheckResultView } = await import('../src/features/trials/components/RepCheckResultView.tsx');
@@ -29,12 +30,12 @@ const highlight = () => Number(doc().querySelector('rect[fill="brand-surface"]')
 const stop = (label: string) => doc().querySelector(`[data-stop][aria-label^="${label}:"]`)?.getAttribute('aria-label') ?? null;
 const tapRep = (n: number) => dom.act(async () => repButtons()[n - 1]!.click());
 
-function Harness({ result }: { result: RepCheckResult }) {
+function Harness({ result, playing }: { result: RepCheckResult; playing?: boolean }) {
   const [tapped, setTapped] = useState<number | null>(null);
-  return createElement(RepCheckResultView, { result, clipMs: 14_000, selected: tapped ?? firstRepIndex(result), onSelect: setTapped });
+  return createElement(RepCheckResultView, { result, clipMs: 14_000, selected: tapped ?? firstRepIndex(result), onSelect: setTapped, playing });
 }
 let mounts = 0;
-const show = (result: RepCheckResult) => dom.act(async () => dom.root.render(createElement(Harness, { key: (mounts += 1), result })));
+const show = (result: RepCheckResult, playing = false) => dom.act(async () => dom.root.render(createElement(Harness, { key: (mounts += 1), result, playing })));
 after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
@@ -104,4 +105,27 @@ test('with nothing to compare there are no scores and no verdict against a best;
   assert.deepEqual(detail.figures.map((f) => f.label), ['Dip depth, knee angle']);
   assert.deepEqual(repDetail({ ...lone, readable: false }), { title: 'Rep 1', vsBest: null, phases: [], figures: [] });
   assert.equal(firstRepIndex({ ...result, bestRepIndex: null, reps: [{ ...lone, readable: false }, lone] }), 1);
+});
+
+const tracePoints = () => doc().querySelector('polyline[stroke="text"]')?.getAttribute('points')?.split(' ').length ?? 0;
+
+test('playing the path traces the chosen rep\u2019s wrist path over the chart, point by point at its own pace', async () => {
+  motion.reduced = false;
+  await show(madeUpResult(), true);
+  assert.match(text(), /Bar path, rep 2/);
+  assert.equal(tracePoints(), 1, 'starts at the first point');
+  await dom.act(async () => dom.wait(1200));
+  assert.equal(tracePoints(), 4, 'ends with the whole path');
+});
+
+test('with reduced motion the whole path shows at once; dumbbells get a path per hand; not playing draws none', async () => {
+  motion.reduced = true;
+  const result = madeUpResult();
+  const one = result.reps[1]!.paths!;
+  Object.assign(one, { mode: 'each_wrist', midpoint: null, left: one.midpoint, right: one.midpoint });
+  await show(result, true);
+  assert.equal(doc().querySelectorAll('polyline[stroke="text"]').length, 2);
+  assert.equal(tracePoints(), 4);
+  await show(madeUpResult());
+  assert.equal(tracePoints(), 0);
 });

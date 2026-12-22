@@ -70,7 +70,7 @@ export const useTheme = () => ({
     spacing: { xs: 4, sm: 8, md: 12, lg: 16 },
     radii: { control: 12 },
     sizes: { weekVolumeChart: 100, touchTarget: 48, button: 52 },
-    colors: { border: 'border', brand: 'brand', brandSurface: 'brand-surface', surface: 'surface', grid: 'grid' },
+    colors: { text: 'text', border: 'border', brand: 'brand', brandSurface: 'brand-surface', surface: 'surface', grid: 'grid' },
   },
 });
 export default function Svg({ children }: Props) {
@@ -80,3 +80,5 @@ export const Rect = ({ x, width, fill }: Props) => h('rect', { x, width, fill })
 export const Line = () => h('line');
 export const Polyline = ({ points, stroke }: Props) => h('polyline', { points, stroke });
 export const Circle = ({ cx, cy }: Props) => h('circle', { cx, cy });
+export const motion = { reduced: true };
+export const useReducedMotion = () => motion.reduced;

@@ -48,10 +48,10 @@ const redirects = [
   },
   { from: src('data/rep-check-run.ts'), to: stubs, specifiers: ['../../../integrations/pose-landmarker/platform'] },
   { from: src('data/useRepCheckKept.ts'), to: stubs, specifiers: ['../../../core/storage/StorageProvider', '../../account/AccountProvider'] },
-  ...['RepCheckResultView', 'RepHeightChart'].map((name) => ({
+  ...['RepCheckResultView', 'RepHeightChart', 'RepPathTrace'].map((name) => ({
     from: src(`components/${name}.tsx`),
     to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', 'react-native-svg'],
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../../shared/ui/useReducedMotion', 'react-native-svg'],
   })),
 ];
 const dom = await loadDom(redirects);
@@ -492,6 +492,27 @@ test('Keep the numbers writes only when pressed, says so once kept, and says whe
   phone.clear();
 });
 
+test('Play the path is offered when the track gives a path, and Hide the path puts the chart back', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  await tap('Play the path');
+  assert.match(text(), /Bar path, rep/);
+  await tap('Hide the path');
+  assert.match(text(), /Bar height/);
+});
+
+test('a lift whose path is the machine\u2019s offers no Play the path', async () => {
+  setReads(session('Old Row'));
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await mount();
+  await press();
+  await dom.act(async () => dom.wait(20));
+  assert.equal(buttonWith('Play the path'), undefined);
+  assert.ok(buttonWith('Keep the numbers'));
+});
+
 test('one rep reads as "1 rep"; a body with no clear reps and a clip with no body each get one plain line', async () => {
   nativeFake.current = createFakePoseLandmarker({ result: clipOf(1) });
   await startReading();
@@ -544,6 +565,7 @@ test('the Rep check\u2019s own code opens no camera, makes no request and writes
     '../src/integrations/pose-landmarker/pick-clip.ts',
     '../src/features/trials/components/RepCheckResultView.tsx',
     '../src/features/trials/components/RepHeightChart.tsx',
+    '../src/features/trials/components/RepPathTrace.tsx',
   ];
   const forbidden = /launchCameraAsync|requestCameraPermissions|expo-camera|fetch\(|XMLHttpRequest|WebSocket|writeAsStringAsync|\.write\(|createFile|copyAsync|moveAsync|saveToLibrary|useLocalStorage|resources\.write|AsyncStorage|\.set\(/;
   for (const file of files) {

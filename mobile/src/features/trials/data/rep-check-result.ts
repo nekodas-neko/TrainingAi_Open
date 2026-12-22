@@ -1,5 +1,5 @@
 import type { RepAnalysis, RepCheckResult } from '@trainingai/shared/workout/rep-check/analyse';
-import { deepestKneeDeg } from '@trainingai/shared/workout/rep-check/angles';
+import { deepestKneeDeg, type WristPath } from '@trainingai/shared/workout/rep-check/angles';
 import type { PhaseName } from '@trainingai/shared/workout/rep-check/phases';
 import { plural } from '@trainingai/shared/format/plural';
 import { clipSeconds } from './rep-check-flow';
@@ -14,6 +14,9 @@ export const SCORES_NOTE = 'Scores compare each rep with your best rep in this c
 export const PLATE_NOTE = 'Plate seen face-on, so speeds are in m/s.';
 export const CHART_LABEL = 'Bar height';
 export const UNREADABLE_LINE = 'This rep could not be read.';
+export const PLAY_LABEL = 'Play the path';
+export const HIDE_LABEL = 'Hide the path';
+export const PATH_CHART_LABEL = 'Bar path';
 export const BEST_LINE = 'Your best rep in this clip';
 
 const PHASE_LABEL: Record<PhaseName, string> = { dip: 'Dip', drive: 'Drive', lockout: 'Lockout', lowering: 'Lower', up: 'Up', down: 'Down' };
@@ -78,7 +81,14 @@ export function repDetail(rep: RepAnalysis): RepDetail {
   };
 }
 
-export function chartSpokenLabel(result: RepCheckResult, selected: number): string {
+/** The wrists' path through one rep: one for a bar, one per hand for dumbbells, none when it was not seen. */
+export function repPathsDrawn(rep: RepAnalysis | undefined): WristPath[] {
+  const paths = rep?.paths;
+  return paths ? [paths.midpoint, paths.left, paths.right].filter((path): path is WristPath => path !== null) : [];
+}
+
+export function chartSpokenLabel(result: RepCheckResult, selected: number, tracing: boolean): string {
   const rep = result.reps[selected];
+  if (tracing && rep) return `Bar path of rep ${rep.number}, side to side and up and down`;
   return `Bar height over the clip, ${plural(result.reps.length, 'rep', 'reps')}${rep ? `, rep ${rep.number} highlighted` : ''}`;
 }
