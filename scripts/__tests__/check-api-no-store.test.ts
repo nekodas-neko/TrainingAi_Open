@@ -1,6 +1,7 @@
 /**
- * #4939: a GET route is exported as `withNoStore(...)`, and that is the only shape that passes. The
- * walker is pointed at a temp tree so the real routes are not touched.
+ * #4939: a GET route is exported as `withNoStore(...)`, and that is the only shape that passes. A
+ * write handler is wrapped too (#4982). The walker is pointed at a temp tree standing in for `app/`,
+ * so the real routes are not touched.
  */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -10,7 +11,7 @@ import path from 'node:path'
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { getExportIsWrapped } = require('../check-api-no-store.js') as {
-  getExportIsWrapped: (src: string) => boolean | null
+  getExportIsWrapped: (src: string, method?: string) => boolean | null
 }
 
 const script = path.join(__dirname, '..', 'check-api-no-store.js')
@@ -23,7 +24,7 @@ const runOver = (routes: Record<string, string>): { code: number; out: string } 
       writeFileSync(path.join(dir, rel), src)
     }
     const out = execFileSync('node', [script], {
-      encoding: 'utf8', stdio: 'pipe', env: { ...process.env, NO_STORE_API_DIR: dir },
+      encoding: 'utf8', stdio: 'pipe', env: { ...process.env, NO_STORE_APP_DIR: dir },
     })
     return { code: 0, out }
   } catch (err) {
@@ -84,5 +85,112 @@ describe('the rule over a temp tree', () => {
   })
   it('passes over the real tree', () => {
     expect(execFileSync('node', [script], { encoding: 'utf8' })).toMatch(/0 not exported as withNoStore/)
+  })
+})
+
+describe('exemptions, by path under app/ (#4945)', () => {
+  const CACHED = `export const GET = withNoStore(async () => new Response('x', { headers: { 'Cache-Control': 'public, max-age=60' } }))`
+
+  it('lets an exempt route cache, and fails a look-alike path', () => {
+    expect(runOver({ 'api/version/route.ts': CACHED }).code).toBe(0)
+    for (const rel of ['api/version2/route.ts', 'api/x/api/version/route.ts']) {
+      const r = runOver({ [rel]: CACHED })
+      expect(r.code).not.toBe(0)
+      expect(r.out).toContain(rel)
+    }
+  })
+
+  const devices = (body: string) => `
+function json(body: object, status = 200) {
+  return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+}
+export async function GET() {
+  ${body}
+}`
+  const DEVICES = 'api/auth/native-session/devices/route.ts'
+
+  it('passes the devices route while every answer goes through its json()', () => {
+    expect(runOver({ [DEVICES]: devices(`if (!x) return json({ error: 'Unauthorized' }, 401);\n  return json({ devices: [] });`) }).code).toBe(0)
+  })
+
+  it('fails the devices route when an answer drops the header', () => {
+    for (const src of [
+      devices(`return json({});`).replace('private, no-store', 'private'),
+      devices(`if (!x) return NextResponse.json({}, { status: 401 });\n  return json({});`),
+      devices(`if (!x) return new Response(null, { status: 401 });\n  return json({});`),
+      devices(`if (!x) return tooManyRequests();\n  return json({});`),
+    ]) {
+      const r = runOver({ [DEVICES]: src })
+      expect(r.code).not.toBe(0)
+      expect(r.out).toContain(DEVICES)
+    }
+  })
+
+  it('fails a sign-in route that stops setting the header', () => {
+    const rel = 'mobile-signin/begin/route.ts'
+    const src = `export async function GET() { res.headers.set('Cache-Control', 'private, no-store'); return res }`
+    expect(runOver({ [rel]: src }).code).toBe(0)
+    expect(runOver({ [rel]: `export async function GET() { return res }` }).code).not.toBe(0)
+    expect(runOver({ 'mobile-signin/other/route.ts': src }).code).not.toBe(0)
+  })
+
+  it('says how many routes are exempt', () => {
+    expect(execFileSync('node', [script], { encoding: 'utf8' })).toContain('7 route(s) exempt')
+  })
+})
+
+describe('write handlers (#4982)', () => {
+  const POST_ONLY = `export async function POST() { return NextResponse.json({}) }`
+
+  it('fails a POST-only route that is not wrapped, and names it', () => {
+    const r = runOver({ 'api/sync/other/route.ts': POST_ONLY })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('api/sync/other/route.ts POST')
+  })
+
+  it('passes either wrapper', () => {
+    expect(runOver({
+      'api/a/route.ts': `export const POST = withNoStore(handle)`,
+      'api/b/route.ts': `export const PATCH = withFaultAnswers('/api/b', handle)\nexport const DELETE = withNoStore(handle)`,
+    }).code).toBe(0)
+  })
+
+  it('lets a listed older handler through, but not a new method beside it', () => {
+    expect(runOver({ 'api/account/route.ts': `export async function DELETE() {}` }).code).toBe(0)
+    const r = runOver({ 'api/account/route.ts': `export async function DELETE() {}\nexport async function PUT() {}` })
+    expect(r.out).toContain('api/account/route.ts PUT')
+    expect(r.out).not.toContain('api/account/route.ts DELETE')
+  })
+
+  it('fails a listed line that no longer applies, so the list only shrinks', () => {
+    const r = runOver({ 'api/account/route.ts': `export const DELETE = withNoStore(handle)` })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('api/account/route.ts DELETE')
+  })
+
+  it('keeps GET to withNoStore itself', () => {
+    expect(getExportIsWrapped(`export const GET = withFaultAnswers('/api/x', h)`)).toBe(false)
+    expect(getExportIsWrapped(`export const POST = withFaultAnswers('/api/x', h)`, 'POST')).toBe(true)
+  })
+})
+
+describe('edges (#4945)', () => {
+  it('does not take quoted code for the wrapper', () => {
+    for (const quote of ["'", '"', '`']) {
+      const src = `const s = ${quote}export const GET = withNoStore(h)${quote}\nexport async function GET() {}`
+      expect(getExportIsWrapped(src)).toBe(false)
+    }
+  })
+
+  it('fails `export * from`', () => {
+    const r = runOver({ 'api/a/route.ts': `export * from './handlers'` })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('api/a/route.ts')
+  })
+
+  it('walks outside app/api', () => {
+    const r = runOver({ 'some-page/route.ts': UNWRAPPED_FN })
+    expect(r.code).not.toBe(0)
+    expect(r.out).toContain('some-page/route.ts')
   })
 })

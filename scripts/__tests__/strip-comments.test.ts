@@ -8,7 +8,9 @@ import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require_ = createRequire(import.meta.url)
-const { stripComments } = require_('../lib/strip-comments.js') as { stripComments: (s: string) => string }
+const { stripComments } = require_('../lib/strip-comments.js') as {
+  stripComments: (s: string, opts?: { blankStrings?: boolean }) => string
+}
 
 describe('stripComments', () => {
   it('blanks a line comment', () => {
@@ -74,5 +76,22 @@ describe('every check that strips comments uses the shared one', () => {
       .filter(f => f.startsWith('check-') && f.endsWith('.js'))
       .filter(f => /function stripComments\s*\(/.test(readFileSync(join(dir, f), 'utf8')))
     expect(offenders).toEqual([])
+  })
+})
+
+// #4945: empties string literals, for a check that looks for code which must be there.
+describe('stripComments with blankStrings (#4945)', () => {
+  const src = [`const a = 'x // y' // z`, `const b = "q\\"r"`, 'const c = `one', 'two`', `const d = 'open`, 'f()'].join('\n')
+
+  it('keeps strings by default', () => {
+    expect(stripComments(src)).toContain(`'x // y'`)
+  })
+
+  it('blanks what is between the quotes, keeping quotes, length and lines', () => {
+    const out = stripComments(src, { blankStrings: true })
+    expect(out).toHaveLength(src.length)
+    expect(out.split('\n').map((l) => l.trimEnd())).toEqual(
+      [`const a = '      '`, 'const b = "    "', 'const c = `', '   `', `const d = '`, 'f()'],
+    )
   })
 })

@@ -23,14 +23,18 @@
 //
 // **Known limit:** a regex literal containing a quote character (`/["]/`) reads as a string opener.
 // Rare, and it was equally wrong in all eight copies; a real fix needs a JS lexer, which is more
-// than any of these checks are worth.
+// than any of these checks are worth. With `blankStrings` that limit can blank real code, so a
+// caller must use the blanked text only to require something, never to find that nothing is there.
 
 /**
  * Blanks out `//` and slash-star comments, preserving every newline and the byte length of each
  * line — so a line number computed on the result still points at the right source line.
  *
- * String literals are deliberately kept: a banned identifier inside a raw `sql` template is a real
+ * String literals are kept by default: a banned identifier inside a raw `sql` template is a real
  * hit, not prose, which is the point `check-learning-mode-isolation` makes in its own comment.
+ *
+ * `blankStrings` (#4945) blanks what is between the quotes too, for a check that looks for code
+ * which must be there: the same text quoted in a string is not that code. The quotes stay.
  */
 //
 // #2560: code and strings are copied as whole runs (`slice`) and joined once, rather than appended
@@ -38,7 +42,7 @@
 // scan; `check-memo-prop-stability` holds every stripped file at once, and spent more time in the
 // garbage collector than in its own matching. The output is unchanged character for character —
 // compared over every .ts/.tsx/.js file in the repository when this was rewritten.
-function stripComments(src) {
+function stripComments(src, { blankStrings = false } = {}) {
   const parts = [];
   let i = 0;
   let copied = 0; // everything before this index is already in `parts`
@@ -49,14 +53,19 @@ function stripComments(src) {
 
     if (c === '"' || c === "'" || c === '`') {
       i += 1;
+      const open = i;
+      let close = n;
       while (i < n) {
         if (src[i] === '\\' && i + 1 < n) { i += 2; continue; }
         const ch = src[i];
         i += 1;
-        if (ch === c) break;
         // An unterminated quote must not swallow the rest of the file. A newline ends `'` and `"`
         // (it is invalid JS past that point anyway); a backtick legitimately spans lines.
-        if (c !== '`' && ch === '\n') break;
+        if (ch === c || (c !== '`' && ch === '\n')) { close = i - 1; break; }
+      }
+      if (blankStrings) {
+        parts.push(src.slice(copied, open), src.slice(open, close).replace(/[^\n]/g, ' '));
+        copied = close;
       }
       continue;
     }
