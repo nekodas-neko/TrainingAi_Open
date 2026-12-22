@@ -87,10 +87,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
   'supplement-adherence': () => [],
   'deload': yearRows,
-  // The lifting sessions, the nights and their food times are each held in memory only (their specs save nothing), so a
-  // trial turned off has no saved copy to forget; its own switch and note are the hub's.
-  'readiness-lifts': () => [],
-  'best-time': () => [],
+  'lift-factors': () => [],
   'last-meal': () => [],
   // The lifting sessions are held in memory only; the 56-night read is the one Weekday versus weekend and the other night Trials read, so it goes with the last of them.
   // The records list is the app's own; the lifting sessions and the 91 days of HRV nights are held in memory only. The 56 counted days and the 56 nights are shared with Weekday versus weekend and the other trials that read them, so each goes with the last of them.

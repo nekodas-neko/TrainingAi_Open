@@ -38,10 +38,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WeekdayWeekendTrialScreen') as typeof import('../features/trials/screens/WeekdayWeekendTrialScreen')).WeekdayWeekendTrialScreen,
   'more-trial-supplement-adherence': () =>
     (require('../features/trials/screens/SupplementAdherenceTrialScreen') as typeof import('../features/trials/screens/SupplementAdherenceTrialScreen')).SupplementAdherenceTrialScreen,
-  'more-trial-readiness-lifts': () =>
-    (require('../features/trials/screens/ReadinessLiftsTrialScreen') as typeof import('../features/trials/screens/ReadinessLiftsTrialScreen')).ReadinessLiftsTrialScreen,
-  'more-trial-best-time': () =>
-    (require('../features/trials/screens/BestTimeTrialScreen') as typeof import('../features/trials/screens/BestTimeTrialScreen')).BestTimeTrialScreen,
+  'more-trial-lift-factors': () =>
+    (require('../features/trials/screens/LiftFactorsTrialScreen') as typeof import('../features/trials/screens/LiftFactorsTrialScreen')).LiftFactorsTrialScreen,
   'more-trial-last-meal': () =>
     (require('../features/trials/screens/LastMealTrialScreen') as typeof import('../features/trials/screens/LastMealTrialScreen')).LastMealTrialScreen,
   'more-trial-late-sessions': () =>

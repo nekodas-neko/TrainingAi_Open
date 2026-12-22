@@ -226,20 +226,12 @@ export const TRIALS = [
     added: '2026-12-22',
   },
   {
-    id: 'readiness-lifts',
-    name: 'Readiness and lifts',
-    sentence: 'Lifting days grouped by that morning’s readiness, with lift strength and set heart rate in each.',
-    screen: 'more-trial-readiness-lifts',
+    id: 'lift-factors',
+    name: 'What moves my lifts',
+    sentence: 'How your lifts ran by that morning’s readiness, by start time and by weekday.',
+    screen: 'more-trial-lift-factors',
     group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
-    id: 'best-time',
-    name: 'Training time and strength',
-    sentence: 'Sessions grouped by start time and by weekday, with lift strength and set heart rate in each.',
-    screen: 'more-trial-best-time',
-    group: 'lifting',
-    added: '2026-12-15',
+    added: '2026-12-22',
   },
   {
     id: 'last-meal',
@@ -790,6 +782,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'deload-preview', name: 'Deload preview', screen: 'more-trial-deload-preview' },
       { id: 'deload-lookback', name: 'Deload look-back', screen: 'more-trial-deload-lookback' },
+    ],
+  },
+  {
+    into: 'lift-factors',
+    from: [
+      { id: 'readiness-lifts', name: 'Readiness and lifts', screen: 'more-trial-readiness-lifts' },
+      { id: 'best-time', name: 'Training time and strength', screen: 'more-trial-best-time' },
     ],
   },
 ];

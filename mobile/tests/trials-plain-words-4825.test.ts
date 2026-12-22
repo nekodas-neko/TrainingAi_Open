@@ -10,7 +10,6 @@ const screenFile = (file: string) => readFileSync(new URL(file, screens), 'utf8'
 test('the renamed Trials keep their ids and take the audit’s names', () => {
   const names: Record<string, string> = {
     streaks: 'Streaks beyond lifting',
-    'best-time': 'Training time and strength',
     'food-sources': 'Where your protein and fibre come from',
     'recomp-lens': 'Body change lens',
   };
@@ -20,7 +19,7 @@ test('the renamed Trials keep their ids and take the audit’s names', () => {
 test('each renamed Trial’s screen, and its status line, carry the hub name', () => {
   const files: Record<string, string> = {
     streaks: 'StreaksTrialScreen.tsx',
-    'best-time': 'BestTimeTrialScreen.tsx',
+    'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
     'food-sources': 'FoodSourcesTrialScreen.tsx',
     'recomp-lens': 'RecompLensTrialScreen.tsx',
