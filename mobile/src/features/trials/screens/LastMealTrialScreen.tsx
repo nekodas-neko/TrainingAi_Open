@@ -10,6 +10,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { ReadFailedCard } from '../components/ReadFailedCard';
+import { HRV_GLOSS } from '../data/terms';
 
 /**
  * Trial: the last 30 nights grouped by the gap between the last food eaten and the sleep start, with each group's
@@ -59,7 +60,7 @@ export function LastMealTrialScreen({ onBack }: { onBack: () => void }) {
                 <AppText key={line} tone="muted">{line}</AppText>
               ))}
               <AppText variant="caption" tone="muted">
-                {`The gap is from the last food you logged that evening, at the time you ate it, to when you fell asleep. Only food eaten from midday on counts. A group needs at least 5 nights before a figure is shown. This shows what happened, not what causes it. Nothing in the app reads it.`}
+                {`The gap is from the last food you logged that evening, at the time you ate it, to when you fell asleep. Only food eaten from midday on counts. A group needs at least 5 nights before a figure is shown. This shows what happened, not what causes it. Nothing in the app reads it. ${HRV_GLOSS}`}
               </AppText>
             </>
           )}

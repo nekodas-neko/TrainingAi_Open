@@ -126,12 +126,14 @@ test('a clip over 30 seconds is refused in plain words; 30 seconds and the conta
   assert.equal(clipTooLongLine(41_000), 'That clip is 41 seconds long. Pick a clip of 30 seconds or less.');
 });
 
-test('pick a clip: the intro, three tips as three stops, the lift picker and the privacy note exactly as the mockup words it', async () => {
+test('pick a clip: the intro, each tip as its own stop, the lift picker and the privacy note exactly as the mockup words it', async () => {
   setReads(session('Test Press'), [rec('e-curl', 'Test Curl', '2026-12-01')]);
   await mount();
   assert.match(text(), /Film one set side-on, then pick the clip here\./);
-  assert.deepEqual(stops().slice(0, 3), TIPS.map((t) => t.text));
-  assert.equal(stops()[3], PRIVACY_NOTE);
+  assert.deepEqual(stops().slice(0, TIPS.length), TIPS.map((t) => t.text));
+  assert.equal(stops()[TIPS.length], PRIVACY_NOTE);
+  // #4986: nothing measures a plate yet, so the pick screen promises no speed in metres per second.
+  assert.equal(/m\/s|plate|metres per second/i.test(text()), false);
   assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.');
   assert.equal(liftSelect().value, 'e-press', 'opens on today\u2019s first lift');
   assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Test Press (From today\u2019s session)', 'Test Curl', 'Another lift']);

@@ -8,6 +8,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { loadLabel } from '../../workouts/logging/preferences.ts';
 import { agoText, type LiftBest } from './record-age.ts';
 import { parseEntered } from './plates-trial.ts';
+import { E1RM_GLOSS } from './terms.ts';
 
 /**
  * Lift targets (#4788). A target is a number the person types (an estimated one-rep max, in kilograms
@@ -172,4 +173,4 @@ const stripUnit = (text: string) => text.replace(/ (kg|lb)$/, '');
 export const TARGETS_LOCAL_NOTE =
   'Your targets are kept on this phone only. They are not sent anywhere, a friend is never told you set one, and they are lost if the app is reinstalled. Turning this Trial off keeps them.';
 export const TARGETS_NOTE =
-  'The figure is your best estimated one-rep max for the lift, from your personal records. A target is reached at or above it. There is no date and no forecast, and nothing in your plan or scores changes.';
+  `The figure is your best estimated one-rep max for the lift, from your personal records. A target is reached at or above it. There is no date and no forecast, and nothing in your plan or scores changes. ${E1RM_GLOSS}`;
