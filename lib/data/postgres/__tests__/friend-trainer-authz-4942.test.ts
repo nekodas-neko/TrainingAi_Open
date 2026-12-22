@@ -236,9 +236,11 @@ describe.skipIf(!canRun)('friend and trainer authorisation (#4942)', () => {
       as(BEN)
       await accept.POST(post('http://localhost/x', {}), ctx(id))
       await pool.query(`UPDATE friend_challenge_members SET accepted_at = now() - interval '3 days' WHERE challenge_id = $1`, [id])
+      // Started now, not an hour ago: the week starts on today's date in Brisbane, so a start an hour
+      // back falls on yesterday for the first hour after Brisbane midnight (14:00-15:00 UTC).
       const { rows: [w] } = await pool.query(
         `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
-         VALUES ($1, 'Made-up session', now() - interval '1 hour', now()) RETURNING id`, [BEN])
+         VALUES ($1, 'Made-up session', now(), now()) RETURNING id`, [BEN])
       await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, logged_at) VALUES ($1, 'Made-up lift', 100, now())`, [w.id])
       const total = async () => {
         as(ADA)
