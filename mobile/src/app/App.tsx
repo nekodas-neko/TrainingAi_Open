@@ -35,6 +35,7 @@ import { TrainerStoresPruner } from '../features/trials/data/useTrainerStoresPru
 import { TrialSwitchGuard } from '../features/trials/components/TrialSwitchGuard';
 import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
+import { AccountSwitchSheet } from '../features/account/components/AccountSwitchSheet';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { HealthScreen, type HealthPanel } from '../features/health/screens/HealthScreen';
 import {
@@ -710,6 +711,7 @@ export default function App() {
         <WorkoutStatusAccountGuard />
         <ExportFileCleanup />
         <LocalStorageProvider>
+          <AccountSwitchSheet />
           <AppProvider>
             <AppStartupGate>
               <NativeInteractions />
