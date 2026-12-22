@@ -289,11 +289,13 @@ export function VialSheet({
         <Disclosure title="Vial history">
           {state.data?.vials.map((v) => (
             <Stack key={v.id} direction="row" align="center">
-              <ListRow
-                title={v.openedOn}
-                subtitle={`${v.strengthMg} mg · ${v.waterMl} ml`}
-                onPress={() => setEdit(v)}
-              />
+              <Stack style={{ flex: 1 }}>
+                <ListRow
+                  title={v.openedOn}
+                  subtitle={`${v.strengthMg} mg · ${v.waterMl} ml`}
+                  onPress={() => setEdit(v)}
+                />
+              </Stack>
               <AppButton title="Delete" variant="ghost" onPress={() => setRemove(v)} />
             </Stack>
           ))}
