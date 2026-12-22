@@ -47,6 +47,11 @@ const redirects = [
     specifiers: ['../../../integrations/pose-landmarker/pick-clip', '../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/InlineRetry'],
   },
   { from: src('data/rep-check-run.ts'), to: stubs, specifiers: ['../../../integrations/pose-landmarker/platform'] },
+  ...['RepCheckResultView', 'RepHeightChart'].map((name) => ({
+    from: src(`components/${name}.tsx`),
+    to: stubs,
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', 'react-native-svg'],
+  })),
 ];
 const dom = await loadDom(redirects);
 mockUnmount = () => dom.act(async () => dom.root.render(null));
@@ -440,23 +445,39 @@ test('a wrapper that rejects stays a rejection: nothing is counted from it', asy
   await assert.rejects(runRepCheck(CLIP, { equipment: [] }, new AbortController().signal), { code: 'unreadable' });
 });
 
-test('the placeholder result shows only the rep count and that the result screen is waiting for a choice', async () => {
+test('a read clip with reps opens the result, not the placeholder: the lift, the count, the clip and a button per rep', async () => {
   nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
   await startReading();
   await dom.act(async () => dom.wait(20));
-  assert.match(text(), /5 reps counted/);
-  assert.match(text(), /The result screen is waiting for a choice \(#4906\)\./);
-  assert.doesNotMatch(text(), /score|best rep|m\/s|degrees|Reading the clip/i);
-  assert.equal(stops().at(-1), '5 reps counted. The result screen is waiting for a choice (#4906).');
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press \u00b7 5 reps \u00b7 clip of 14 s');
+  assert.doesNotMatch(text(), /waiting for a choice|reps counted|Reading the clip/i);
+  assert.equal(doc().querySelectorAll('button[aria-pressed]').length, 5);
+  assert.match(text(), /Scores compare each rep with your best rep in this clip, never with a standard\./);
+  assert.doesNotMatch(text(), /m\/s|good|bad/i);
   assert.deepEqual(discarded, [CLIP], 'the video is removed as soon as it has been read');
-  assert.ok(buttonWith('Pick another clip'));
 });
 
-test('one rep reads as "1 rep counted"; a body with no clear reps and a clip with no body each get one plain line', async () => {
+test('Back from the result returns to choosing a clip, and only then leaves the screen', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  let backed = 0;
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await dom.act(async () => dom.root.render(dom.h(RepCheckTrialScreen, { key: (mounts += 1), onBack: () => void (backed += 1) })));
+  await press();
+  await dom.act(async () => dom.wait(20));
+  const back = () => dom.act(async () => (doc().querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+  await back();
+  assert.equal(backed, 0);
+  assert.ok(pickButton(), 'back where a clip is picked');
+  await back();
+  assert.equal(backed, 1);
+});
+
+test('one rep reads as "1 rep"; a body with no clear reps and a clip with no body each get one plain line', async () => {
   nativeFake.current = createFakePoseLandmarker({ result: clipOf(1) });
   await startReading();
   await dom.act(async () => dom.wait(20));
-  assert.match(text(), /1 rep counted/);
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press \u00b7 1 rep \u00b7 clip of 14 s');
   await tap('Pick another clip');
   nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis() });
   await press();
@@ -477,10 +498,10 @@ test('the result is held in memory only: leaving the screen drops it, and nothin
   const before = phone.size;
   await startReading();
   await dom.act(async () => dom.wait(20));
-  assert.match(text(), /5 reps counted/);
+  assert.match(text(), /Bar height/);
   await dom.act(async () => dom.root.render(null));
   await mount();
-  assert.doesNotMatch(text(), /reps counted/);
+  assert.doesNotMatch(text(), /Bar height/);
   assert.ok(pickButton(), 'the next visit starts at choosing a clip');
   assert.equal(writes.length, 0);
   assert.equal(phone.size, before);

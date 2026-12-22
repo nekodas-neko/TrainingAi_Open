@@ -25,6 +25,8 @@ export type RepCheckOutcome = {
   /** False when no body was found in any frame: a different problem from a body doing no clear reps. */
   bodyFound: boolean;
   result: RepCheckResult;
+  /** The clip's length as the reader measured it. */
+  clipMs: number;
 };
 
 /**
@@ -40,7 +42,7 @@ export async function runRepCheck(
 ): Promise<RepCheckOutcome> {
   const analysis = await readClip(uri, signal, analyse);
   const result = analyseRepClip(analysis.track, { frame: analysis.frameSize, equipment: lift.equipment, shape: 'up_down' });
-  return { reps: result.reps.length, bodyFound: analysis.framesWithPose > 0, result };
+  return { reps: result.reps.length, bodyFound: analysis.framesWithPose > 0, result, clipMs: analysis.durationMs };
 }
 
 /** True when the person stopped it: that is a choice, not a failure, and gets no error line. */
