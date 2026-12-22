@@ -4,7 +4,7 @@ import { createUIMessageStreamResponse, type UIMessage, type UIMessageChunk } fr
 import { ApiError } from '../src/features/account/api/client.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { CoachConversation } from '../src/features/coach/data/CoachConversation.ts';
-import { applyDelta, type CoachDelta } from '@trainingai/shared/coach/delta';
+import { applyDelta, THREAD_FULL, type CoachDelta } from '@trainingai/shared/coach/delta';
 import type { AccountConnection } from '../src/features/account/session.ts';
 
 // #4408. A stand-in server that keeps one thread and speaks either the current protocol (full history
@@ -352,5 +352,30 @@ test('an Apply while a reply is streaming starts no continuation and no save of 
   assert.equal(w.saves.length, 0);
   release();
   await sending;
+  chat.dispose();
+});
+
+// #4991: a thread at the server's size ceiling.
+test('a full thread says so, stays on screen, and a new chat saves', async () => {
+  const w = world('new'),
+    chat = await warm(w, 2);
+  const post = w.resources.connection.post;
+  let full = true;
+  w.resources.connection.post = async (path, body) => {
+    if (full) throw new ApiError(413, undefined, undefined, path, false, THREAD_FULL);
+    return post.call(w.resources.connection, path, body);
+  };
+  chat.chat.messages = conversation(3);
+  await chat.saveHistory();
+  assert.equal(chat.getSnapshot().historyError, THREAD_FULL);
+  assert.equal(chat.chat.messages.length, 6);
+  full = false;
+  assert.equal(await chat.newConversation(), true);
+  assert.equal(chat.chat.messages.length, 0);
+  assert.equal(chat.getSnapshot().localThreads.length, 1); // the refused conversation is kept on the phone
+  chat.chat.messages = conversation(1);
+  await chat.saveHistory();
+  assert.equal(w.saves.at(-1)!.shape, 'full');
+  assert.equal(w.server.rows.length, 2);
   chat.dispose();
 });

@@ -64,6 +64,9 @@ export type CoachDelta = z.infer<typeof CoachDeltaSchema>;
 /** The server's answer when its copy is not the one a delta was cut against. */
 export const THREAD_MISMATCH = 'coach_thread_mismatch';
 
+/** The server's answer when a save would take one conversation over its size ceiling (#4991). Shown as it is. */
+export const THREAD_FULL = 'This conversation is too long to save. Start a new chat.';
+
 /** What the phone holds of the server's copy: its revision and one fingerprint per saved message. */
 export type ServerCopy = { threadId: string; revision: string; fingerprints: string[] };
 

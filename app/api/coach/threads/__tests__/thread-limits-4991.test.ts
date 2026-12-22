@@ -101,6 +101,31 @@ describe.skipIf(!canRun)('Coach thread limits (#4991)', () => {
     expect((await post({ threadId, messages: big })).status).toBe(200)
   })
 
+  it('refuses a delta that would take a thread over its ceiling, keeps the saved copy, and takes a new chat', async () => {
+    const { MAX_THREAD_BYTES } = await import('@/lib/coach/threads')
+    const { THREAD_FULL } = await import('@trainingai/shared/coach/delta')
+    // Each delta is under the request limit; together they pass the ceiling on the third.
+    const big = msg('z'.repeat(Math.floor(MAX_THREAD_BYTES * 0.45)))
+    let saved = await (await post({ threadId: null, messages: [msg('start')] })).json()
+    const append = (count: number) => post({
+      threadId: saved.threadId, base: { count, revision: saved.revision },
+      length: count + 1, changed: [], append: [big],
+    })
+    for (const count of [1, 2]) {
+      const res = await append(count)
+      expect(res.status).toBe(200)
+      saved = await res.json()
+    }
+    const refused = await append(3)
+    expect(refused.status).toBe(413)
+    expect(await refused.json()).toEqual({ error: THREAD_FULL })
+    const { loadThreadState } = await import('@/lib/coach/threads')
+    const kept = await loadThreadState(await db(), ME, saved.threadId)
+    expect(kept?.messages).toHaveLength(3)
+    expect(kept?.revision).toBe(saved.revision)
+    expect((await post({ threadId: null, messages: [msg('a new chat')] })).status).toBe(200)
+  })
+
   it('takes a full 60-message turn at the largest message size on record', async () => {
     const turn = Array.from({ length: 60 }, () => msg('y'.repeat(52_571)))
     expect((await post({ threadId: null, messages: turn })).status).toBe(200)

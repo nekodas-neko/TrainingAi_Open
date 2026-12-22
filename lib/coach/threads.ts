@@ -20,9 +20,22 @@ export const MAX_THREADS_PER_ACCOUNT = 500
  * The most a new conversation may weigh, as JSON (#4991). The largest real message recorded is
  * 52,571 bytes and the mean 9,463 (`app/api/coach/route.ts`): 60 messages, a full turn, all at the
  * largest is 3.2 MB, and this is about 80 of the largest. It is checked only when a thread is
- * created, so a saved conversation is never refused for having grown.
+ * created; a thread that has grown answers to `MAX_THREAD_BYTES` instead.
  */
 export const MAX_NEW_THREAD_BYTES = 4 * 1024 * 1024
+
+/**
+ * The most one conversation may weigh once saved (#4991). A delta save adds to what is stored, so
+ * without this a thread grows by up to 8 MB a save: about 1 GB over its 120 messages. A thread holds
+ * at most 120 messages, and 120 at the largest real size on record (52,571 bytes) is 6.3 MB; this is
+ * two and a half times that, and twice the most a full save can carry. A full save replaces the
+ * thread and is held by its request limit, so only a delta is checked.
+ */
+export const MAX_THREAD_BYTES = 16 * 1024 * 1024
+
+export class ThreadFullError extends Error {
+  constructor() { super('a coach thread is at its size ceiling') }
+}
 
 export class NewThreadTooLargeError extends Error {
   constructor() { super('a new coach thread is over the size limit') }
@@ -218,6 +231,12 @@ export async function saveThreadDelta(db: Db, userId: string, delta: CoachDelta)
     for (const { index, message } of changed) await updateRow(tx, delta.threadId, userId, index, message)
     await removeRowsFrom(tx, delta.threadId, userId, delta.length)
     await insertRows(tx, delta.threadId, userId, delta.base.count, append)
+    // Weighed as stored; over the ceiling the transaction rolls back and the saved copy stands.
+    const [{ bytes }] = await tx
+      .select({ bytes: sql<string>`coalesce(sum(octet_length(${s.coachMessages.parts}::text)), 0)` })
+      .from(s.coachMessages)
+      .where(and(eq(s.coachMessages.threadId, delta.threadId), eq(s.coachMessages.userId, userId)))
+    if (Number(bytes) > MAX_THREAD_BYTES) throw new ThreadFullError()
 
     const updatedAt = nextUpdatedAt(locked.updatedAt)
     // The title is the first user message's text, as a full save sets it: when that message is among
