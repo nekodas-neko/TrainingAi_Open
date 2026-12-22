@@ -10,6 +10,7 @@ import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { ChallengeCard, InviteCard, type ChallengeControls } from '../components/ChallengeCards';
 import { TrialOff } from '../components/TrialOff';
+import { useTrialLinks } from '../components/TrialLinks';
 import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
@@ -20,6 +21,7 @@ import { ReadFailedCard } from '../components/ReadFailedCard';
 export function FriendChallengesTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
+  const links = useTrialLinks();
   const today = todayInTz(timezone);
   const gate = useTrialGate('friends-challenges', today);
   const list = useTrialResource(challengesSpec, gate);
@@ -70,6 +72,8 @@ export function FriendChallengesTrialScreen({ onBack }: { onBack: () => void }) 
             <StateCard
               title="No challenges yet"
               message="Start one from More → Friends → Manage: tap the crossed swords on a friend. Invites from friends show here."
+              action={links ? 'Open Friends' : undefined}
+              onAction={links?.friends}
             />
           ) : (
             <>

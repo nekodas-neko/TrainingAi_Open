@@ -5,8 +5,10 @@ import {
   AppText,
   Avatar,
   Card,
+  ConfirmationCard,
   IconButton,
   ListRow,
+  Notice,
   Sheet,
   Stack,
   StatusIndicator,
@@ -41,6 +43,7 @@ export function ManageFriendsSheet({
   const challengesOn = useTrialGateQuiet('friends-challenges') === 'on';
   const [challengeWith, setChallengeWith] = useState<string | null>(null);
   const [challengeStarted, setChallengeStarted] = useState(false);
+  const [removing, setRemoving] = useState<Friendship | null>(null);
   const service = useMemo(
     () => (draft.resources ? new SocialActions(draft.resources) : null),
     [draft.resources],
@@ -53,28 +56,24 @@ export function ManageFriendsSheet({
     row?: Friendship,
   ) {
     if (!service) {
-      return;
+      return false;
     }
     let answer: string | null = null;
-    if (
-      await action.run(
-        async () => {
-          answer = await service.change(kind, value, row);
-          if (kind === 'add') {
-            draft.setValue({ value: '' });
-          }
-        },
-        kind === 'add'
-          ? () => answer ?? FRIEND_REQUEST_ANSWER
-          : kind === 'accept'
-            ? 'Friend request accepted.'
-            : kind === 'decline'
-              ? 'Request declined.'
-              : 'Friendship updated.',
-      )
-    ) {
-      return;
-    }
+    return action.run(
+      async () => {
+        answer = await service.change(kind, value, row);
+        if (kind === 'add') {
+          draft.setValue({ value: '' });
+        }
+      },
+      kind === 'add'
+        ? () => answer ?? FRIEND_REQUEST_ANSWER
+        : kind === 'accept'
+          ? 'Friend request accepted.'
+          : kind === 'decline'
+            ? 'Request declined.'
+            : 'Friendship updated.',
+    );
   }
   return (
     <>
@@ -185,21 +184,23 @@ export function ManageFriendsSheet({
         {accepted.map((row) => (
           <Card key={row.id}>
             <Stack direction="row" align="center">
-              <ListRow
-                title={friendName(row)}
-                subtitle={row.otherUser.friendCode ?? undefined}
-                leading={
-                  <Avatar
-                    name={friendName(row)}
-                    uri={row.otherUser.avatar}
-                    size={theme.sizes.touchTarget}
-                  />
-                }
-                onPress={() => {
-                  onClose();
-                  openProfile(row.otherUser.id);
-                }}
-              />
+              <Stack style={{ flex: 1 }}>
+                <ListRow
+                  title={friendName(row)}
+                  subtitle={row.otherUser.friendCode ?? undefined}
+                  leading={
+                    <Avatar
+                      name={friendName(row)}
+                      uri={row.otherUser.avatar}
+                      size={theme.sizes.touchTarget}
+                    />
+                  }
+                  onPress={() => {
+                    onClose();
+                    openProfile(row.otherUser.id);
+                  }}
+                />
+              </Stack>
               {challengesOn && (
                 <IconButton
                   icon="swords"
@@ -212,11 +213,32 @@ export function ManageFriendsSheet({
                 icon="delete"
                 label={`Remove ${friendName(row)}`}
                 disabled={action.busy}
-                onPress={() => void change('remove', row.id, row)}
+                onPress={() => {
+                  // The confirm shows this sheet's last error, which may be about someone else.
+                  action.clear();
+                  setRemoving(row);
+                }}
               />
             </Stack>
           </Card>
         ))}
+      </Sheet>
+      <Sheet visible={removing !== null} title="Manage Friends" onClose={() => setRemoving(null)}>
+        {action.error && <Notice title="Manage Friends" message={action.error} />}
+        {removing && (
+          <ConfirmationCard
+            title={`Remove ${friendName(removing)}?`}
+            message={`You and ${friendName(removing)} come off each other’s friends list and leaderboard. You can send a new request later.`}
+            confirmLabel="Remove"
+            cancelLabel="Keep it"
+            danger
+            busy={action.busy}
+            onConfirm={async () => {
+              if (await change('remove', removing.id, removing)) setRemoving(null);
+            }}
+            onCancel={() => setRemoving(null)}
+          />
+        )}
       </Sheet>
       {challengesOn && (
         <StartChallengeSheet

@@ -249,6 +249,10 @@ function AppShell() {
     openSession,
     openWorkout,
     openMore: () => selectTab('More'),
+    openFriends: () => {
+      moreTab.ask('friends');
+      selectTab('More');
+    },
     openAdmin: () => open({ screen: 'more-admin' }),
     openPrograms,
     openExplanation: (id: string) => open({ screen: 'session-explain', sessionId: id }),
@@ -296,7 +300,7 @@ function AppShell() {
           key={accountKey}
           onBack={back}
           openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
-          openFriends={navigation.openMore}
+          openFriends={navigation.openFriends}
           openNutrition={() => navigation.openNutrition()}
           openTraining={() => open({ screen: 'more-trial-trainer' })}
           openPrograms={openPrograms}
@@ -621,10 +625,7 @@ function AppShell() {
                 {/* Where a count on a Trial opens: Friends is More's Friends view; the other two are Trial lists. */}
                 <TrialLinksProvider
                   links={{
-                    friends: () => {
-                      moreTab.ask('friends');
-                      selectTab('More');
-                    },
+                    friends: navigation.openFriends,
                     reactions: () => open({ screen: 'more-trial-reactions' }),
                     challenges: () => open({ screen: 'more-trial-challenges' }),
                     friendMeals: (friendId) => open({ screen: 'friend-meals', friendId }),

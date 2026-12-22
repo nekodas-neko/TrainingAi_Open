@@ -25,6 +25,7 @@ export function TrainerBuild({
   userId,
   actions,
   onSent,
+  openPrograms,
   onClose,
 }: {
   relationship: TrainerRelationshipRow;
@@ -39,6 +40,8 @@ export function TrainerBuild({
   actions: TrainerActions | null;
   /** Told after a send was answered with a success, and only then. */
   onSent?: (row: TrainerRelationshipRow, body: AssignProgramBody, programId: string) => void;
+  /** Opens the app's own Programs screen. */
+  openPrograms: () => void;
   onClose: () => void;
 }) {
   const { theme } = useTheme();
@@ -137,7 +140,10 @@ export function TrainerBuild({
         <InlineRetry message="Your programs could not be loaded, so none can be picked yet." onRetry={onRetry} what="your programs" />
       )}
       {!loading && !failed && mine.length === 0 && (
-        <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>
+        <>
+          <AppText tone="muted">You have no programs yet. Create one in Programs, then come back.</AppText>
+          <AppButton title="Open Programs" variant="surface" onPress={openPrograms} />
+        </>
       )}
       {mine.map((program) => {
         const ready = assignable(program);

@@ -96,6 +96,7 @@ export function TrainingOthersTrialScreen({
               userId={userId}
               actions={actions}
               onSent={recordSent}
+              openPrograms={openPrograms}
               onClose={() => setBuilding(null)}
             />
           ) : (

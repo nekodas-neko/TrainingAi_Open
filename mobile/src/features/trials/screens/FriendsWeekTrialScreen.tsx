@@ -9,6 +9,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
+import { useTrialLinks } from '../components/TrialLinks';
 import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /**
@@ -18,6 +19,7 @@ import { ReadFailedCard } from '../components/ReadFailedCard';
 export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
+  const links = useTrialLinks();
   const today = todayInTz(timezone);
   const gate = useTrialGate('friends-week', today);
   const board = useTrialResource(leaderboardSpec, gate);
@@ -66,7 +68,12 @@ export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
               onRetry={refresh}
             />
           ) : shown === 'empty' || !card ? (
-            <StateCard title="No friends yet" message="Add friends and their week will show here." />
+            <StateCard
+              title="No friends yet"
+              message="Add friends and their week will show here."
+              action={links ? 'Open Friends' : undefined}
+              onAction={links?.friends}
+            />
           ) : (
             <Card>
               <AppText variant="eyebrow" tone="muted">
