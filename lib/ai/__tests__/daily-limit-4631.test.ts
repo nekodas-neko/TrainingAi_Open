@@ -239,6 +239,7 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
 
   it('gives back the Coach’s place when the route answers without calling the model', async () => {
     const { POST } = await import('@/app/api/coach/route')
+    const queries = vi.spyOn(pool, 'query')
     const res = await POST(new Request('http://localhost/api/coach', {
       method: 'POST',
       body: JSON.stringify({
@@ -247,7 +248,13 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
       }),
     }))
     expect(res.status).toBe(400)
-    await expect.poll(stored).toBe(0)
+    // The place is given back behind the answer. Before it is counted the row also reads 0, so wait for
+    // the giving back itself: left running, it takes one off the next test's count.
+    const givenBack = () => queries.mock.calls.findIndex(([sql]) => String(sql).startsWith('UPDATE rate_limits'))
+    await expect.poll(givenBack).toBeGreaterThan(-1)
+    await queries.mock.results[givenBack()].value
+    queries.mockRestore()
+    expect(await stored()).toBe(0)
     expect(h.streamRequests).toBe(0)
   })
 
