@@ -1,4 +1,4 @@
-import { noStore, noStoreJson } from '@/lib/api/no-store'
+import { noStore, noStoreJson, withNoStore } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
@@ -15,7 +15,7 @@ const MAX_BODY_BYTES = 32 * 1024
  * deletes on `ended` and on nothing else, so any failure is an error answer, never a shorter list.
  * A POST only because the ids are a body; it writes nothing. `userId` says whose answer this is.
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-relationships-held:${session.user.id}`, 60, 60 * 1000)) {
@@ -40,3 +40,5 @@ export async function POST(req: Request) {
     return noStore(refusalResponse(e, 'Could not check those relationships'))
   }
 }
+
+export const POST = withNoStore(handlePost)
