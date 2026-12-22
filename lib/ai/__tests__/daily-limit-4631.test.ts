@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   errors: [] as { userId: string | null; message: string; url: string | null }[],
   streamRequests: 0,
   step: null as null | (() => Promise<unknown>),
+  generate: null as null | (() => Promise<unknown>),
 }))
 vi.mock('@/lib/data', () => {
   const repo = {
@@ -25,6 +26,7 @@ vi.mock('@/lib/data', () => {
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: '46310000-0000-4000-8000-000000000001', timezone: 'Pacific/Kiritimati' } }) }))
 vi.mock('@ai-sdk/google', () => ({
   google: Object.assign(() => new MockLanguageModelV3({
+    doGenerate: async () => h.generate!() as never,
     doStream: async () => {
       h.streamRequests++
       if (h.step) return h.step() as never
@@ -73,6 +75,7 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     h.errors.length = 0
     h.streamRequests = 0
     h.step = null
+    h.generate = null
     vi.stubEnv('CLAUDE_RO_OWNER_USER_ID', OWNER)
   })
   afterEach(() => { vi.unstubAllEnvs() })
@@ -241,6 +244,37 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(res.status).toBe(400)
     await expect.poll(stored).toBe(0)
     expect(h.streamRequests).toBe(0)
+  })
+
+  const lookStep = async () => ({
+    content: [{ type: 'tool-call', toolCallId: `t${++h.streamRequests}`, toolName: 'look', input: '{}' }],
+    finishReason: { unified: 'tool-calls', raw: 'STOP' },
+    usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+    warnings: [],
+  })
+  const threeSteps = async () => {
+    const { loggedGenerateText, generateText } = await instrument()
+    return loggedGenerateText({ section: 'nutrition-scan', userId: USER }, (abortSignal, settings) => generateText({
+      ...settings, abortSignal, prompt: 'hi', stopWhen: stepCountIs(3),
+      tools: { look: tool({ inputSchema: z.object({}), execute: async () => 'seen' }) },
+    }))
+  }
+
+  it('counts every step of a generateText that takes several', async () => {
+    h.generate = lookStep
+    await threeSteps()
+    expect(h.streamRequests).toBe(3)
+    expect(await stored()).toBe(3)
+  })
+
+  it('refuses a later step at the limit, and logs what reached the model as ok', async () => {
+    h.generate = lookStep
+    await setCount(399)
+    await expect(threeSteps()).rejects.toThrow(AI_DAILY_LIMIT_MESSAGE)
+    await flush()
+    expect(h.streamRequests).toBe(1)
+    expect(await stored()).toBe(400)
+    expect(h.calls.map(c => c.outcome)).toEqual(['ok'])
   })
 
   it('sends and counts nothing when the person leaves while the request is being counted', async () => {

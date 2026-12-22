@@ -291,6 +291,8 @@ export async function withAiLogging<T extends { usage?: unknown }>(
   const retryable = (err: unknown) => !left?.aborted && !isAiDailyLimit(err) && shouldRetry(err)
   // #4631. A call the daily limit refused before its first request reached no model: it leaves no row.
   let sent = false
+  // The provider answered at least one request of this call.
+  let answered = false
   // Only the stop itself is a stopped call. A 503 or a timeout that the provider or the deadline
   // produced is still a failure when the person happens to have left as well: labelling by "have
   // they left by now" filed real provider failures as `ok = true`, out of the release check's sight.
@@ -310,10 +312,35 @@ export async function withAiLogging<T extends { usage?: unknown }>(
         }
         sent = true
         recordDevAiCall()
+        // #4631. A `generateText` with tools sends one request per step. The first is the one counted
+        // above; each later one is counted here, on the model object, as it is sent.
+        let requests = 0
+        const model = wrapLanguageModel({
+          model: settings.model,
+          middleware: {
+            specificationVersion: 'v3',
+            wrapGenerate: async ({ doGenerate }) => {
+              let counted = reservation
+              if (requests++ > 0) {
+                counted = await reserveAiCall(meta.userId)
+                recordDevAiCall()
+              }
+              try {
+                const reply = await doGenerate()
+                answered = true
+                return reply
+              } catch (err) {
+                if (isUnbilledAiFailure(err)) await releaseAiCall(counted)
+                throw err
+              }
+            },
+          },
+        })
         try {
-          return await runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
+          return await runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, { ...settings, model }), Math.max(0, deadlineAt - Date.now()))
         } catch (err) {
-          if (isUnbilledAiFailure(err)) await releaseAiCall(reservation)
+          // Once the model object was used, it gave back its own unbilled requests.
+          if (requests === 0 && isUnbilledAiFailure(err)) await releaseAiCall(reservation)
           throw err
         }
       },
@@ -324,6 +351,11 @@ export async function withAiLogging<T extends { usage?: unknown }>(
     return result
   } catch (err) {
     if (!sent && isAiDailyLimit(err)) throw err
+    // A later step refused by the limit: what reached the model was answered, and nothing failed.
+    if (answered && isAiDailyLimit(err)) {
+      logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'ok' })
+      throw err
+    }
     if (isPersonLeaving(err, left)) {
       // #4466. The person left: a stopped call, not a provider failure.
       logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'stopped' })
