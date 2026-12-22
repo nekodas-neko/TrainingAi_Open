@@ -1,11 +1,12 @@
 // "Who sees what" (#4840, #4848): the profile sends every achievement with the figure behind it (`current`). Each
-// `AchievementFigures` field an achievement reads must have a plain label in `ACHIEVEMENT_FIGURE_FIELDS`, so a new
-// figure, even in an old category, fails here until the page names what a friend would read through it.
+// `AchievementFigures` field an achievement reads must have a plain label in `ACHIEVEMENT_FIGURE_FIELDS`, or be withheld
+// from friends (#4843), so a new figure, even in an old category, fails here until it is one or the other.
 import { describe, expect, it } from 'vitest'
 import { buildAchievementDefs, type AchievementFigures } from '@/lib/achievements'
 import {
   ACHIEVEMENT_FIGURE_FIELDS,
   ACHIEVEMENT_PROGRESS_FIGURES,
+  ACHIEVEMENT_WITHHELD_FIELDS,
   FRIEND_FIGURES,
 } from '@trainingai/shared/sharing/what-others-see'
 
@@ -34,8 +35,9 @@ describe('every figure an achievement reads is named on the page (#4848)', () =>
     expect(unread).toEqual([])
   })
 
-  it('every field an achievement reads has at least one label the friends line says', () => {
-    const missing = [...new Set(defs.map(d => fieldRead(d.current)!))].filter(field => !(ACHIEVEMENT_FIGURE_FIELDS[field]?.length > 0))
+  it('every field an achievement reads is either said on the page or withheld from friends', () => {
+    const missing = [...new Set(defs.map(d => fieldRead(d.current)!))]
+      .filter(field => !ACHIEVEMENT_WITHHELD_FIELDS.includes(field) && !(ACHIEVEMENT_FIGURE_FIELDS[field]?.length > 0))
     expect(missing).toEqual([])
     for (const labels of Object.values(ACHIEVEMENT_FIGURE_FIELDS)) {
       for (const label of labels) expect(FRIEND_FIGURES, label).toContain(label)
@@ -43,21 +45,17 @@ describe('every figure an achievement reads is named on the page (#4848)', () =>
   })
 
   it('a field the page names but no achievement reads is a stale entry, so the map cannot drift the other way', () => {
-    expect(Object.keys(ACHIEVEMENT_FIGURE_FIELDS).sort()).toEqual([...new Set(defs.map(d => fieldRead(d.current)))].sort())
-    expect(Object.keys(ACHIEVEMENT_FIGURE_FIELDS).sort()).toEqual([...Object.keys(probes), 'prFor'].sort())
+    const listed = [...Object.keys(ACHIEVEMENT_FIGURE_FIELDS), ...ACHIEVEMENT_WITHHELD_FIELDS].sort()
+    expect(listed).toEqual([...new Set(defs.map(d => fieldRead(d.current)))].sort())
+    expect(listed).toEqual([...Object.keys(probes), 'prFor'].sort())
   })
 
-  it('names the figures added in review: sets, workout times, months trained, days with food logged, records', () => {
-    const fieldOf = (id: string) => fieldRead(defs.find(d => d.id === id)!.current)!
-    for (const field of ['sets_100', 'early_bird', 'night_owl', 'months_3', 'food_first', 'first_pr', 'prs_5'].map(fieldOf)) {
-      expect(ACHIEVEMENT_FIGURE_FIELDS[field].length).toBeGreaterThan(0)
-    }
-    expect(ACHIEVEMENT_PROGRESS_FIGURES).toEqual(expect.arrayContaining([
+  it('names the figures a friend is sent beyond the totals', () => {
+    expect([...ACHIEVEMENT_PROGRESS_FIGURES]).toEqual([
       'how many sets you have logged',
-      'how many workouts you did before 7am or after 9pm',
-      'how many calendar months you have trained',
-      'how many days you have logged food',
       'how many personal records you have set',
-    ]))
+      'how many calendar months you have trained',
+      'your squat, bench and deadlift one-rep maxes',
+    ])
   })
 })
