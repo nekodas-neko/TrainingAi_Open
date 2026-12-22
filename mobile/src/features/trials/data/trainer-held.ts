@@ -14,7 +14,7 @@ import { readNotes } from './trainer-notes.ts';
  * anything; a list that merely lacks a row never does. Offline, a timeout or an error leaves everything as it was, and
  * the next relationships read asks again.
  */
-export type Resources = Pick<WorkoutResources, 'connection' | 'write'>;
+export type Resources = Pick<WorkoutResources, 'connection' | 'ask'>;
 
 const saveLinks = (scoped: ScopedStorage, links: LinksState) => scoped.set(TRAINER_LINKS_KEY, JSON.stringify(links));
 const readLinks = async (scoped: ScopedStorage) => parseLinks(await scoped.get(TRAINER_LINKS_KEY));
@@ -43,7 +43,7 @@ export async function checkHeldRelationships(
   const answers: HeldRelationshipState[] = [];
   for (let at = 0; at < asked.length; at += HELD_RELATIONSHIPS_MAX) {
     const relationships = asked.slice(at, at + HELD_RELATIONSHIPS_MAX);
-    const answer = await resources.write('POST', '/api/trainer/relationships/held', { relationships });
+    const answer = await resources.ask('/api/trainer/relationships/held', { relationships });
     answers.push(...readHeldAnswer(answer, resources.connection.userId, relationships.map((r) => r.id)));
   }
   await queueStoreWork(async () => {

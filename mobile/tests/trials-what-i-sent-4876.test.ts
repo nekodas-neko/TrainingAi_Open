@@ -24,6 +24,7 @@ import { assignedToMeSpec } from '../src/features/trials/data/trainer-models.ts'
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { programSpec, type SavedProgram } from '../src/features/workouts/data/models.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
+import { watchHeld } from '../src/features/trials/data/held-stored.ts';
 import { control, gateQuiet, phone, reads, userId, gateNow, recorded, writes } from './fixtures/trials-trainer-stubs.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
@@ -321,9 +322,14 @@ test('the recorder writes a success to its key, in order, and leaves a damaged v
     return null;
   };
   await mount(Probe);
+  // Told as every other writer of the key tells it, so a page already showing the record takes the send (#4943).
+  const told: string[] = [];
+  const unwatch = watchHeld((key) => told.push(key));
   record!(ROW, body, source.id!);
   record!(person(B, 'Sam Test') as never, body, source.id!);
   await settle();
+  unwatch();
+  assert.equal(told.filter((key) => key.endsWith(SENT_RECORD_KEY)).length, 2);
   const saved = JSON.parse(phone.get(SENT_RECORD_KEY)!);
   assert.deepEqual(Object.keys(saved).sort(), [A, B].sort());
   assert.deepEqual(saved[A][0].body, body);

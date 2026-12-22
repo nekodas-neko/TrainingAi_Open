@@ -61,6 +61,7 @@ const server = {
   list: [] as ReturnType<typeof rel>[],
   offline: false,
   asked: [] as { id: string; otherUserId: string | null }[][],
+  releasePut: null as null | (() => void),
   held: (ids: string[]): unknown => ({ userId: ME, relationships: ids.map((id) => active(id)) }),
 };
 const scoped = {
@@ -77,6 +78,7 @@ const connection = {
     if (server.offline) throw new TypeError('Network request failed');
     return { asTrainer: server.list, asTrainee: [] };
   },
+  put: () => new Promise<void>((done) => (server.releasePut = done)),
   post: async (path: string, body: { relationships: { id: string; otherUserId: string | null }[] }) => {
     assert.equal(path, HELD);
     server.asked.push(body.relationships);
@@ -178,6 +180,23 @@ for (const [name, held] of failures) {
     kept([R1, R2]);
   });
 }
+
+test('the check does not wait behind a pending write, and expires nothing', async () => {
+  await start();
+  let release!: () => void;
+  const pending = resources.write('PUT', '/api/anything', {});
+  await settle();
+  release = server.releasePut!;
+  const expired: string[][] = [];
+  const stop = resources.subscribeInvalidation((paths) => expired.push(paths));
+  server.held = (ids) => ({ userId: ME, relationships: ids.map((id) => (id === R1 ? ended(id) : active(id))) });
+  await read();
+  kept([R2]);
+  assert.deepEqual(expired, []);
+  stop();
+  release?.();
+  await pending;
+});
 
 test('a saved copy of the list asks nothing and deletes nothing', async () => {
   await start();
