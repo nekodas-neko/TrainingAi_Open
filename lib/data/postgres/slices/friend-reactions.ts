@@ -4,6 +4,7 @@ import { profileDisplayName } from '@trainingai/shared/greeting'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
 import type { getDb } from '../client'
 import { READ_PER_KIND, KEEP } from './friend-feed'
+import { activeFriendship } from './social'
 
 type Db = ReturnType<typeof getDb>
 
@@ -51,6 +52,7 @@ export interface FriendReactionList {
  */
 const visibleReaction = sql`
   r.deleted_at IS NULL
+  AND ${activeFriendship(sql`r.from_user_id`, sql`r.to_user_id`)}
   AND EXISTS (
     SELECT 1 FROM friendships f
     WHERE f.status = 'accepted'
@@ -59,10 +61,6 @@ const visibleReaction = sql`
       -- #4942: only a reaction made during the CURRENT friendship. updated_at is when it was
       -- accepted, so a cheer from an earlier friendship does not come back when the two friend again.
       AND r.created_at >= f.updated_at
-  )
-  -- #4942: and neither end deactivated, as getFriendIds.
-  AND NOT EXISTS (
-    SELECT 1 FROM users x WHERE x.id IN (r.from_user_id, r.to_user_id) AND x.is_active = false
   )
   AND (
     (r.event_kind = 'pr' AND EXISTS (
@@ -128,8 +126,7 @@ async function visibleEventOwner(db: Db, viewerId: string, body: AddReactionBody
       FROM friendships f
       WHERE f.status = 'accepted' AND (f.requester_id = ${viewerId}::uuid OR f.addressee_id = ${viewerId}::uuid)
     ), active_friends AS (
-      SELECT u.id FROM users u JOIN friends ON friends.id = u.id
-      WHERE u.is_active AND (SELECT is_active FROM users WHERE id = ${viewerId}::uuid)
+      SELECT friends.id FROM friends WHERE ${activeFriendship(sql`${viewerId}::uuid`, sql`friends.id`)}
     ), prs AS (
       SELECT p.id, p.user_id, p.achieved_at AS occurred_at FROM personal_records p
       WHERE p.user_id IN (SELECT id FROM active_friends)
@@ -184,12 +181,7 @@ async function insertReaction(db: Db, viewerId: string, ownerId: string, body: A
   return (await db.execute(sql`
     INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
     SELECT ${body.eventKind}::text, ${body.eventId}::uuid, ${viewerId}::uuid, ${ownerId}::uuid, ${body.kind}::text
-    WHERE EXISTS (
-      SELECT 1 FROM friendships f
-      WHERE f.status = 'accepted'
-        AND ((f.requester_id = ${viewerId}::uuid AND f.addressee_id = ${ownerId}::uuid)
-          OR (f.requester_id = ${ownerId}::uuid AND f.addressee_id = ${viewerId}::uuid))
-    ) AND (
+    WHERE ${activeFriendship(sql`${viewerId}::uuid`, sql`${ownerId}::uuid`)} AND (
       (${body.eventKind}::text = 'pr' AND EXISTS (
         SELECT 1 FROM personal_records p WHERE p.id = ${body.eventId}::uuid AND p.user_id = ${ownerId}::uuid))
       OR (${body.eventKind}::text = 'session' AND EXISTS (
