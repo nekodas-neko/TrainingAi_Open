@@ -1,4 +1,5 @@
 import { downloadMediaWithType } from '@/lib/exercise-storage';
+import { ExerciseMediaKey } from '@/lib/media/exercise-media-key';
 
 // Proxy for S3-stored exercise media (GIFs, frames, reference figure).
 // Allows the bucket to stay private — no public ACL or STORAGE_PUBLIC_URL needed.
@@ -6,7 +7,11 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ key: string[] }> },
 ) {
-  const { key } = await params;
+  const parsed = ExerciseMediaKey.safeParse((await params).key);
+  if (!parsed.success) {
+    return Response.json({ error: 'Invalid media path' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } });
+  }
+  const key = parsed.data;
   const s3Key = `exercise-media/${key.join('/')}`;
   const stored = await downloadMediaWithType(s3Key);
   if (!stored) return new Response(null, { status: 404 });
