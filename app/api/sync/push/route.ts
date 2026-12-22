@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { withFaultAnswers } from '@/lib/api/fault-answers';
 import { getRepository } from '@/lib/data';
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
@@ -39,7 +40,7 @@ const EnvelopeSchema = z.object({
   mutations: z.array(z.unknown()).max(100),
 });
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -191,3 +192,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Sync push failed' }, { status: 500 });
   }
 }
+
+// #4982: `private, no-store` on every answer, a thrown fault's included.
+export const POST = withFaultAnswers('/api/sync/push', handlePost);
