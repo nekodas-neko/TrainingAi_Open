@@ -218,9 +218,13 @@ export async function acceptFriendRequest(db: Db, friendshipId: string, userId: 
 export async function declineFriendRequest(db: Db, friendshipId: string, userId: string): Promise<void> {
   await db.transaction(async tx => {
     await lockUserRows(tx, userId, senderOfRequestTo(friendshipId, userId))
-    const [gone] = await tx.delete(s.friendships)
-      .where(and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending')))
-      .returning({ requesterId: s.friendships.requesterId })
+    const waiting = and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending'))
+    const [row] = await tx.select({ requesterId: s.friendships.requesterId }).from(s.friendships).where(waiting).limit(1)
+    if (!row) return
+    // #4957. The pair lock `removeFriend` and `sendFriendRequest` take, after the user rows as they do.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${pairLockKey(row.requesterId, userId)}, 0))`)
+    // An accept can land before this: the pending condition then matches nothing, and no no is recorded.
+    const [gone] = await tx.delete(s.friendships).where(waiting).returning({ requesterId: s.friendships.requesterId })
     if (!gone) return
     await recordDecline(tx, gone.requesterId, userId)
   })

@@ -135,7 +135,7 @@ describe.skipIf(!canRun)('a recipient removing a request while the pair is acted
     expect(await declines()).toEqual([])
   })
 
-  it.each(['removeFriend'] as const)(
+  it.each(['removeFriend', 'declineFriendRequest'] as const)(
     '%s first, then the sender asking again: nothing new is created and one no is recorded', async name => {
       const id = await pending()
       const [deleted, again] = await holding(pairLock(), async queued => {
@@ -151,7 +151,7 @@ describe.skipIf(!canRun)('a recipient removing a request while the pair is acted
       expect(await declines()).toEqual(ADA_DECLINED)
     })
 
-  it.each(['removeFriend'] as const)(
+  it.each(['removeFriend', 'declineFriendRequest'] as const)(
     'the sender asking again first, then %s: the ask is the duplicate, and one no is recorded', async name => {
       const id = await pending()
       const [again, deleted] = await holding(pairLock(), async queued => {
@@ -166,4 +166,17 @@ describe.skipIf(!canRun)('a recipient removing a request while the pair is acted
       expect(await rows()).toEqual([])
       expect(await declines()).toEqual(ADA_DECLINED)
     })
+
+  it('a decline overtaken by an accept records nothing and leaves the friendship', async () => {
+    const id = await pending()
+    const [declined] = await holding(pairLock(), async queued => {
+      const decline = start(() => social.declineFriendRequest(db, id, BEN))
+      await queued(1)
+      await social.acceptFriendRequest(db, id, BEN)
+      return [decline]
+    })
+    expect(declined).toEqual({ ok: true })
+    expect(await rows()).toEqual([{ requester_id: ADA, status: 'accepted' }])
+    expect(await declines()).toEqual([])
+  })
 })
