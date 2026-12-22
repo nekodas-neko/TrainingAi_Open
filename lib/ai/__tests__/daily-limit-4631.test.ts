@@ -2,8 +2,9 @@
 // The counting tests run against a real Postgres (skipped without DATABASE_URL). No request leaves
 // the machine: the model is a stub.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
-import { APICallError, NoObjectGeneratedError } from 'ai'
+import { APICallError, NoObjectGeneratedError, simulateReadableStream, stepCountIs, tool } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
+import { z } from 'zod'
 import { todayInTz } from '@trainingai/shared/date-utils'
 import { AI_DAILY_LIMIT_MESSAGE, aiPausedMessage, aiPausedMessageFromError } from '@trainingai/shared/ai-paused-notice'
 
@@ -11,6 +12,7 @@ const h = vi.hoisted(() => ({
   calls: [] as { userId?: string | null; outcome?: string }[],
   errors: [] as { userId: string | null; message: string; url: string | null }[],
   streamRequests: 0,
+  step: null as null | (() => Promise<unknown>),
 }))
 vi.mock('@/lib/data', () => {
   const repo = {
@@ -25,6 +27,7 @@ vi.mock('@ai-sdk/google', () => ({
   google: Object.assign(() => new MockLanguageModelV3({
     doStream: async () => {
       h.streamRequests++
+      if (h.step) return h.step() as never
       throw new Error('the model must not be reached at the limit')
     },
   }), { tools: { googleSearch: () => ({ type: 'provider', id: 'google.google_search', args: {} }) } }),
@@ -69,6 +72,7 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     h.calls.length = 0
     h.errors.length = 0
     h.streamRequests = 0
+    h.step = null
     vi.stubEnv('CLAUDE_RO_OWNER_USER_ID', OWNER)
   })
   afterEach(() => { vi.unstubAllEnvs() })
@@ -151,6 +155,29 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     expect(errors).toHaveLength(1)
     expect((await import('../provider-paused')).aiStreamErrorText(errors[0])).toBe(AI_DAILY_LIMIT_MESSAGE)
     expect(h.calls).toHaveLength(0)
+  })
+
+  it('leaves no failed row when a later step of a turn is refused: what reached the model is ok', async () => {
+    const { loggedStreamText } = await instrument()
+    await setCount(399)
+    h.step = async () => ({
+      stream: simulateReadableStream({ chunks: [
+        { type: 'tool-call', toolCallId: 't1', toolName: 'look', input: '{}' },
+        { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'STOP' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+      ] }),
+    })
+    const errors: unknown[] = []
+    const result = loggedStreamText({ section: 'coach', userId: USER }, {
+      prompt: 'hi',
+      tools: { look: tool({ inputSchema: z.object({}), execute: async () => 'seen' }) },
+      stopWhen: stepCountIs(3),
+      onError: ({ error }) => { errors.push(error) },
+    })
+    await result.consumeStream()
+    await flush()
+    expect(h.streamRequests).toBe(1)
+    expect(errors.map(e => (e as Error).name)).toEqual(['AiDailyLimitError'])
+    expect(h.calls.map(c => c.outcome)).toEqual(['ok'])
   })
 
   it('sends and counts nothing when the person leaves while the request is being counted', async () => {

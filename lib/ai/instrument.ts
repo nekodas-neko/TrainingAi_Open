@@ -444,7 +444,8 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
       return callerOnAbort?.(ev)
     },
     onError(ev: Parameters<NonNullable<StreamTextParams['onError']>>[0]) {
-      if (!refused) logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'failed' })
+      // #4631. The app's own limit is not a provider failure, on a later step either.
+      if (!isAiDailyLimit(ev.error)) logAiCall(meta, { latencyMs: Date.now() - started, outcome: 'failed' })
       noteAiBillingError(ev.error)
       return callerOnError?.(ev)
     },
