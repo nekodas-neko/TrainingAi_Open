@@ -34,7 +34,6 @@ const yearRows = (): View[] => {
 const sleep56View = (): View => ({ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56', matchName: 'days-56' });
 const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: behaviourDaysSpec.query });
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
-  'movement-balance': () => [],
   'friends-pr-wall': () => [],
   'tape-measurements': yearRows,
   // The 90 days of check-in answers, supplements and scores is read by these two alone.
@@ -160,8 +159,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The foods are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'pre-session-foods': () => [],
-  // Both read the programs list (the app's own view) and, for the second, the received list, which Training others and Program follow-through also keep: it goes with the last of them.
-  'program-sheet': () => [],
   // The received list is Training others', What's new's and Program follow-through's saved view under the same key, so it goes with the last of them. Your sessions are held in memory only and the programs list is the app's own.
   'program-week-fit': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // Each friend's meals are held in memory only (the friend meal screen's own reader) and the friends list is the app's own: there is no saved copy to forget.

@@ -34,14 +34,6 @@ export type TrialDef = {
 
 export const TRIALS = [
   {
-    id: 'movement-balance',
-    name: 'Movement balance',
-    sentence: 'Your last four weeks of hard sets split into push, pull and legs, and upper and lower body.',
-    screen: 'more-trial-movement',
-    group: 'lifting',
-    added: '2026-12-12',
-  },
-  {
     id: 'friends-pr-wall',
     name: 'Friends’ PR wall',
     sentence: 'Your friends’ latest personal records, which you can narrow down to a single exercise.',
@@ -474,14 +466,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'program-sheet',
-    name: 'Program sheet',
-    sentence: 'Pick one of your programs for a plain-text sheet to share: sessions, exercises and weekdays.',
-    screen: 'more-trial-program-sheet',
-    group: 'lifting',
-    added: '2026-12-17',
-  },
-  {
     id: 'whats-new',
     name: 'What’s new in the program I was sent',
     sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
@@ -795,8 +779,12 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
 
 export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 
-/** The screen to open for a screen name: a Trial that was joined into another opens the joined one. */
-export function joinedScreen<T extends string>(screen: T): T | TrialScreen {
+/** Trials that became part of a screen the app already had. Movement balance is a card on a tab, so it has no screen to open. */
+const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
+
+/** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */
+export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' {
+  if (Object.hasOwn(MOVED_SCREENS, screen)) return MOVED_SCREENS[screen];
   const join = TRIAL_JOINS.find((entry) => entry.from.some((old) => old.screen === screen));
   return (join && TRIALS.find((trial) => trial.id === join.into)?.screen) || screen;
 }

@@ -20,8 +20,6 @@ export type TrialScreenProps = {
 type Loader = () => ComponentType<TrialScreenProps>;
 
 export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
-  'more-trial-movement': () =>
-    (require('../features/trials/screens/MovementBalanceTrialScreen') as typeof import('../features/trials/screens/MovementBalanceTrialScreen')).MovementBalanceTrialScreen,
   'more-trial-tape': () =>
     (require('../features/trials/screens/TapeMeasurementsTrialScreen') as typeof import('../features/trials/screens/TapeMeasurementsTrialScreen')).TapeMeasurementsTrialScreen,
   'more-trial-behaviour': () =>
@@ -86,8 +84,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
   'more-trial-pre-session-foods': () =>
     (require('../features/trials/screens/PreSessionFoodsTrialScreen') as typeof import('../features/trials/screens/PreSessionFoodsTrialScreen')).PreSessionFoodsTrialScreen,
-  'more-trial-program-sheet': () =>
-    (require('../features/trials/screens/ProgramSheetTrialScreen') as typeof import('../features/trials/screens/ProgramSheetTrialScreen')).ProgramSheetTrialScreen,
   'more-trial-whats-new': () =>
     (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
   'more-trial-since-you-looked': () =>
