@@ -322,7 +322,8 @@ test('the snapshot is written only for the signed-in account', async () => {
   const source = await readFile(new URL('../src/features/widgets/WidgetSync.tsx', import.meta.url), 'utf8');
   // Signed out renders nothing; each account remounts with its own id stamped on the snapshot.
   assert.match(source, /return userId \? <AccountWidgetSync key=\{userId\} userId=\{userId\} \/> : null;/);
-  assert.match(source, /user: userId,/);
+  const built = await readFile(new URL('../src/features/widgets/build-snapshot.ts', import.meta.url), 'utf8');
+  assert.match(built, /user: input\.userId,/);
 });
 
 test('kcal is null when the calorie target gives a remaining but the energy budget does not', () => {
