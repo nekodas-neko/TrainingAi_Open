@@ -288,8 +288,12 @@ describe('the Coach reply the person leaves (#4466)', () => {
     const client = new AbortController()
     const res = await POST(request(client.signal))
     const reader = res.body!.getReader()
-    setTimeout(() => client.abort(), 60)
-    await reader.read().catch(() => {})
+    const read = reader.read().catch(() => {})
+    // Once the request is with the model and before its first byte, not after a fixed wait: a leave
+    // while the request is still being counted sends nothing at all (#4631).
+    await waitFor('the request to reach the model', () => h.modelCalls === 1)
+    client.abort()
+    await read
     await reader.cancel().catch(() => {})
     await settle(2600)
     expect(h.modelCalls).toBe(1)
