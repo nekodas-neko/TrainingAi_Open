@@ -1,6 +1,6 @@
 import { ApiError, backendOrigin, createApiClient, REFRESH_TOKEN_RE } from './api/client.ts';
 import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
-import { clearAccountCaches } from '../../core/account-caches.ts';
+import { clearAccountCaches, noteAccountWipe } from '../../core/account-caches.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
 import {
   DEVICE_RECORD_KEY,
@@ -225,7 +225,10 @@ export class AccountSession {
     this.device = result.record;
     // A switch to another account, or a wipe, leaves nothing held from the one before. A plain resume
     // ('ok': same owner, same epoch) keeps them, so a Trial screen still paints at once (#4805).
-    if (result.outcome === 'wiped') clearAccountCaches();
+    if (result.outcome === 'wiped') {
+      noteAccountWipe();
+      clearAccountCaches();
+    }
     return result.outcome;
   }
   /**

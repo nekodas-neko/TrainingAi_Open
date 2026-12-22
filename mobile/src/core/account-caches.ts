@@ -10,6 +10,23 @@ export function registerAccountCache(clear: () => void): () => void {
   return clear;
 }
 
+let wipes = 0;
+
+/**
+ * Counts the times this phone's data was wiped for an admin reset or an account change (#4964).
+ * Typing still waiting on a timer notes the count and is dropped if it has moved, so it is not
+ * written back into the wiped account. Only a real wipe bumps it: sign-out keeps the data, and
+ * the flush on the way out is what saves the typing there.
+ */
+export function accountWipeCount(): number {
+  return wipes;
+}
+
+/** Called where the device settle reports a wipe. */
+export function noteAccountWipe() {
+  wipes += 1;
+}
+
 /** Clears every registered cache. One that throws does not stop the rest. */
 export function clearAccountCaches() {
   for (const clear of clears) {
