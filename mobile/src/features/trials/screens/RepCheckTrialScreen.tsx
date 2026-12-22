@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Card, Icon, LoadingIndicator, PageLayout, Picker, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { pickClip, type PickedClip } from '../../../integrations/pose-landmarker/pick-clip';
 import { librarySpec, recordsSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { RepCheckResultView } from '../components/RepCheckResultView';
+import { SaveFailedNote } from '../components/SaveFailedNote';
 import { InlineRetry } from '../components/InlineRetry';
 import { TrialOff } from '../components/TrialOff';
 import {
+  KEEP_LABEL,
+  KEPT_LABEL,
   LIFT_LABEL,
   NO_BODY_LINE,
   NO_REPS_LINE,
@@ -16,7 +19,6 @@ import {
   PRIVACY_NOTE,
   REP_CHECK_INTRO,
   REP_CHECK_SUBTITLE,
-  RESULT_WAITING,
   TIPS,
   TIPS_TITLE,
   TODAY_SUBTITLE,
@@ -27,6 +29,9 @@ import {
   type LiftChoice,
 } from '../data/rep-check-flow';
 import { READING_NOTE, READING_TITLE, READ_FAILED_LINE, STOP_LABEL, runRepCheck, isTooLong, readErrorLine, wasStopped, type RepCheckOutcome } from '../data/rep-check-run';
+import { HIDE_LABEL, PLAY_LABEL, firstRepIndex, repPathsDrawn, resultSubtitle } from '../data/rep-check-result';
+import { keptResult } from '../data/rep-check-kept';
+import { useKeepRepCheck } from '../data/useRepCheckKept';
 import { tonightSessionSpec } from '../data/tonight-lifts';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -35,7 +40,8 @@ const PICKER_FAILED = 'The video picker could not be opened. Try again.';
 
 /**
  * Trial: pick a video of one set and have the phone count its reps (#4893). It reads only what the person
- * picks, keeps nothing, and sends nothing: the video stays on the phone. The camera is not used.
+ * picks and sends nothing: the video stays on the phone, and only a result's numbers are kept, when asked, for 14 days.
+ * The camera is not used.
  */
 export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -55,6 +61,11 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
   // The clip being read (or that failed to read), and what its read ended in. The picker's copy of the video is
   // removed the moment the read finishes, fails or is stopped, so Retry picks a clip afresh.
   const [job, setJob] = useState<{ clip: PickedClip; lift: LiftChoice; status: 'reading' | 'failed' | 'done'; line?: string; tooLong?: boolean; outcome?: RepCheckOutcome } | null>(null);
+  // The rep the person tapped on the result; null until then, so the best rep is the one shown.
+  const [tapped, setTapped] = useState<number | null>(null);
+  const [keeping, setKeeping] = useState<'no' | 'saving' | 'kept' | 'failed'>('no');
+  const keepNumbers = useKeepRepCheck();
+  const [playing, setPlaying] = useState(false);
   const alive = useRef(true);
   const current = useRef<{ clip: PickedClip; abort: AbortController } | null>(null);
   // Stops any read and removes the picker's copy of the video.
@@ -98,6 +109,9 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     current.current?.abort.abort();
     const abort = new AbortController();
     current.current = { clip, abort };
+    setTapped(null);
+    setKeeping('no');
+    setPlaying(false);
     setJob({ clip, lift: chosen, status: 'reading' });
     try {
       const outcome = await runRepCheck(clip.uri, chosen, abort.signal);
@@ -151,12 +165,40 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
     }
   }
 
+  // A read clip with reps in it is the result screen; one with none says why in a line.
+  const shown = on && job?.status === 'done' && job.outcome && job.outcome.reps > 0 ? { lift: job.lift, outcome: job.outcome } : null;
+  const subtitle = !job
+    ? REP_CHECK_SUBTITLE
+    : shown
+      ? resultSubtitle(shown.lift.name, shown.outcome.reps, job.clip.durationMs ?? shown.outcome.clipMs)
+      : job.clip.durationMs === null
+        ? job.lift.name
+        : `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs)}`;
+
+  const selected = shown ? (tapped ?? firstRepIndex(shown.outcome.result)) : 0;
+  // Offered only when the camera's track gives a path for some rep; off for a rep that has none.
+  const anyPath = shown ? shown.outcome.result.reps.some((rep) => repPathsDrawn(rep).length > 0) : false;
+  const hasPath = shown ? repPathsDrawn(shown.outcome.result.reps[selected]).length > 0 : false;
+  // A rep with no path shows the height chart, so the button must not still offer to hide one.
+  const pathShown = playing && hasPath;
+
+  function keep() {
+    if (!shown) return;
+    setKeeping('saving');
+    keepNumbers(keptResult(shown.outcome.result, shown.outcome.clipMs, Date.now())).then(
+      () => alive.current && setKeeping('kept'),
+      () => alive.current && setKeeping('failed'),
+    );
+  }
+
   return (
     <PageLayout
       title="Rep check"
-      subtitle={job ? (job.clip.durationMs === null ? job.lift.name : `${job.lift.name} · clip of ${clipSeconds(job.clip.durationMs)}`) : REP_CHECK_SUBTITLE}
+      subtitle={subtitle}
       onBack={() => {
         release();
+        // Back from a result is back to choosing a clip, as between the other steps.
+        if (shown) return setJob(null);
         onBack();
       }}
       actions={
@@ -170,7 +212,14 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
         ) : undefined
       }
       footer={
-        !on ? undefined : !job || job.status === 'done' ? (
+        !on ? undefined : shown ? (
+          <Stack direction="row" gap="sm">
+            {anyPath ? (
+              <AppButton title={pathShown ? HIDE_LABEL : PLAY_LABEL} variant="surface" disabled={!hasPath} style={{ flex: 1 }} onPress={() => setPlaying((on) => !on)} />
+            ) : null}
+            <AppButton title={keeping === 'kept' ? KEPT_LABEL : KEEP_LABEL} busy={keeping === 'saving'} disabled={keeping === 'kept'} style={{ flex: 1 }} onPress={keep} />
+          </Stack>
+        ) : !job || job.status === 'done' ? (
           <AppButton title={job ? 'Pick another clip' : PICK_LABEL} busy={picking} onPress={() => (job ? stop() : void choose())} />
         ) : job.status === 'reading' ? (
           <AppButton title={STOP_LABEL} variant="surface" onPress={stop} />
@@ -210,11 +259,21 @@ export function RepCheckTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               <AppButton title="Pick another clip" variant="surface" onPress={stop} />
             </Stack>
+          ) : shown ? (
+            <>
+              <RepCheckResultView
+                result={shown.outcome.result}
+                clipMs={shown.outcome.clipMs}
+                selected={selected}
+                playing={pathShown}
+                onSelect={setTapped}
+              />
+              {keeping === 'failed' ? <SaveFailedNote /> : null}
+            </>
           ) : job?.status === 'done' && job.outcome ? (
-            <Stack gap="md" accessible accessibilityLabel={`${plural(job.outcome.reps, 'rep', 'reps')} counted. ${RESULT_WAITING}`}>
-              <AppText variant="hero">{`${plural(job.outcome.reps, 'rep', 'reps')} counted`}</AppText>
-              {!job.outcome.bodyFound ? <AppText tone="muted">{NO_BODY_LINE}</AppText> : job.outcome.reps === 0 ? <AppText tone="muted">{NO_REPS_LINE}</AppText> : null}
-              <AppText tone="muted">{RESULT_WAITING}</AppText>
+            <Stack gap="md" accessible accessibilityLabel={`0 reps counted. ${job.outcome.bodyFound ? NO_REPS_LINE : NO_BODY_LINE}`}>
+              <AppText variant="hero">0 reps counted</AppText>
+              <AppText tone="muted">{job.outcome.bodyFound ? NO_REPS_LINE : NO_BODY_LINE}</AppText>
             </Stack>
           ) : (
             <>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { TRIALS, trialById } from '../src/features/trials/registry.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { SAVES_NOTHING_NOTE, switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
+import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { discarded, gateNow, nativeFake, picker, pickedClip, reads } from './fixtures/rep-check-stubs.ts';
@@ -29,9 +29,9 @@ test('Rep check is a Trial: in the registry with one plain sentence, off until s
   assert.equal(defaultTrialState()['rep-check'].on, false);
 });
 
-test('switched off, it forgets its views (it keeps none) and says it saves nothing on this phone', async () => {
+test('switched off, it forgets its views (it keeps none) and says the kept numbers stay their 14 days', async () => {
   assert.deepEqual(TRIAL_VIEWS['rep-check'](), []);
-  assert.equal(switchOffNoteFor('rep-check'), SAVES_NOTHING_NOTE);
+  assert.equal(switchOffNoteFor('rep-check'), 'Turning this off keeps the numbers you kept until their 14 days are up.');
   let forgotten = 0;
   await forgetTrialViews({ forgetViews: async () => void (forgotten += 1) } as never, 'rep-check');
   assert.equal(forgotten, 0, 'nothing to forget, so nothing is asked of the phone');
@@ -44,9 +44,15 @@ const redirects = [
   {
     from: src('screens/RepCheckTrialScreen.tsx'),
     to: stubs,
-    specifiers: ['../../../integrations/pose-landmarker/pick-clip', '../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/InlineRetry'],
+    specifiers: ['../../../integrations/pose-landmarker/pick-clip', '../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/InlineRetry', '../components/SaveFailedNote'],
   },
   { from: src('data/rep-check-run.ts'), to: stubs, specifiers: ['../../../integrations/pose-landmarker/platform'] },
+  { from: src('data/useRepCheckKept.ts'), to: stubs, specifiers: ['../../../core/storage/StorageProvider', '../../account/AccountProvider'] },
+  ...['RepCheckResultView', 'RepHeightChart', 'RepPathTrace'].map((name) => ({
+    from: src(`components/${name}.tsx`),
+    to: stubs,
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../../shared/ui/useReducedMotion', 'react-native-svg'],
+  })),
 ];
 const dom = await loadDom(redirects);
 mockUnmount = () => dom.act(async () => dom.root.render(null));
@@ -126,8 +132,7 @@ test('pick a clip: the intro, three tips as three stops, the lift picker and the
   assert.match(text(), /Film one set side-on, then pick the clip here\./);
   assert.deepEqual(stops().slice(0, 3), TIPS.map((t) => t.text));
   assert.equal(stops()[3], PRIVACY_NOTE);
-  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Nothing is kept yet.');
-  assert.doesNotMatch(PRIVACY_NOTE, /14 days/, 'nothing is kept in this step, so no retention is promised');
+  assert.equal(PRIVACY_NOTE, 'The video never leaves this phone and is not saved. Only the numbers are kept, for 14 days.');
   assert.equal(liftSelect().value, 'e-press', 'opens on today\u2019s first lift');
   assert.deepEqual([...liftSelect().options].map((o) => o.textContent), ['Test Press (From today\u2019s session)', 'Test Curl', 'Another lift']);
   assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Trial \u00b7 workouts \u00b7 stays on this phone');
@@ -440,24 +445,102 @@ test('a wrapper that rejects stays a rejection: nothing is counted from it', asy
   await assert.rejects(runRepCheck(CLIP, { equipment: [] }, new AbortController().signal), { code: 'unreadable' });
 });
 
-test('the placeholder result shows only the rep count and that the result screen is waiting for a choice', async () => {
+test('a read clip with reps opens the result, not the placeholder: the lift, the count, the clip and a button per rep', async () => {
   nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
   await startReading();
   await dom.act(async () => dom.wait(20));
-  assert.match(text(), /5 reps counted/);
-  assert.match(text(), /The result screen is waiting for a choice \(#4906\)\./);
-  assert.doesNotMatch(text(), /score|best rep|m\/s|degrees|Reading the clip/i);
-  assert.equal(stops().at(-1), '5 reps counted. The result screen is waiting for a choice (#4906).');
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press \u00b7 5 reps \u00b7 clip of 14 s');
+  assert.doesNotMatch(text(), /waiting for a choice|reps counted|Reading the clip/i);
+  assert.equal(doc().querySelectorAll('button[aria-pressed]').length, 5);
+  assert.match(text(), /Scores compare each rep with your best rep in this clip, never with a standard\./);
+  assert.doesNotMatch(text(), /m\/s|good|bad/i);
   assert.deepEqual(discarded, [CLIP], 'the video is removed as soon as it has been read');
-  assert.ok(buttonWith('Pick another clip'));
 });
 
-test('one rep reads as "1 rep counted"; a body with no clear reps and a clip with no body each get one plain line', async () => {
+test('Back from the result returns to choosing a clip, and only then leaves the screen', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  let backed = 0;
+  setReads(session('Test Press'));
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await dom.act(async () => dom.root.render(dom.h(RepCheckTrialScreen, { key: (mounts += 1), onBack: () => void (backed += 1) })));
+  await press();
+  await dom.act(async () => dom.wait(20));
+  const back = () => dom.act(async () => (doc().querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+  await back();
+  assert.equal(backed, 0);
+  assert.ok(pickButton(), 'back where a clip is picked');
+  await back();
+  assert.equal(backed, 1);
+});
+
+test('Keep the numbers writes only when pressed, says so once kept, and says when it could not', async () => {
+  const { phone, control } = await import('./fixtures/rep-check-stubs.ts');
+  phone.clear();
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  assert.equal(phone.size, 0, 'nothing is kept until asked');
+  control.failSets = true;
+  await tap('Keep the numbers');
+  assert.match(text(), /SAVE FAILED/);
+  assert.equal(phone.size, 0);
+  control.failSets = false;
+  await tap('Keep the numbers');
+  assert.equal(JSON.parse(phone.get('trials.rep-check.v1')!)[0].reps.length, 5);
+  assert.ok(buttonWith('Numbers kept')?.disabled);
+  assert.doesNotMatch(text(), /SAVE FAILED/);
+  phone.clear();
+});
+
+test('Play the path is offered when the track gives a path, and Hide the path puts the chart back', async () => {
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  await tap('Play the path');
+  assert.match(text(), /Bar path, rep/);
+  await tap('Hide the path');
+  assert.match(text(), /Bar height/);
+});
+
+test('a rep with no path to draw offers Play the path, greyed, even while another rep\u2019s path was showing', async () => {
+  // The wrists are out of sight for a stretch, so one of the reps found has no score and no path.
+  const track = pressTrack(5);
+  for (const frame of track.slice(66, 86)) {
+    frame.points.left_wrist!.visibility = 0.1;
+    frame.points.right_wrist!.visibility = 0.1;
+  }
+  nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis({ track, framesWithPose: track.length }) });
+  await startReading();
+  await dom.act(async () => dom.wait(20));
+  await tap('Play the path');
+  assert.match(text(), /Bar path, rep/);
+  const reps = [...doc().querySelectorAll('button[aria-pressed]')] as HTMLButtonElement[];
+  const unread = reps.find((button) => /^Rep \d$/.test(button.textContent ?? ''))!;
+  assert.ok(unread, 'one rep has no score');
+  await dom.act(async () => (unread.click(), dom.wait(10)));
+  assert.match(text(), /Bar height/);
+  // Compared to a boolean: a failed assert on an element prints the whole page and runs out of memory.
+  assert.equal(buttonWith('Hide the path') === undefined, true, 'Hide the path is not offered');
+  assert.equal(buttonWith('Play the path')?.disabled, true);
+});
+
+test('a lift whose path is the machine\u2019s offers no Play the path', async () => {
+  setReads(session('Old Row'));
+  nativeFake.current = createFakePoseLandmarker({ result: clipOf(5) });
+  picker.next = () => Promise.resolve(pickedClip(CLIP, 14_000));
+  await mount();
+  await press();
+  await dom.act(async () => dom.wait(20));
+  assert.equal(buttonWith('Play the path') === undefined, true, 'Play the path is not offered');
+  assert.ok(buttonWith('Keep the numbers'));
+});
+
+test('one rep reads as "1 rep"; a body with no clear reps and a clip with no body each get one plain line', async () => {
   nativeFake.current = createFakePoseLandmarker({ result: clipOf(1) });
   await startReading();
   await dom.act(async () => dom.wait(20));
-  assert.match(text(), /1 rep counted/);
-  await tap('Pick another clip');
+  assert.equal(doc().querySelector('[data-subtitle]')?.textContent, 'Test Press \u00b7 1 rep \u00b7 clip of 14 s');
+  await dom.act(async () => (doc().querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
   nativeFake.current = createFakePoseLandmarker({ result: fakeAnalysis() });
   await press();
   await dom.act(async () => dom.wait(20));
@@ -477,10 +560,10 @@ test('the result is held in memory only: leaving the screen drops it, and nothin
   const before = phone.size;
   await startReading();
   await dom.act(async () => dom.wait(20));
-  assert.match(text(), /5 reps counted/);
+  assert.match(text(), /Bar height/);
   await dom.act(async () => dom.root.render(null));
   await mount();
-  assert.doesNotMatch(text(), /reps counted/);
+  assert.doesNotMatch(text(), /Bar height/);
   assert.ok(pickButton(), 'the next visit starts at choosing a clip');
   assert.equal(writes.length, 0);
   assert.equal(phone.size, before);
@@ -502,6 +585,9 @@ test('the Rep check\u2019s own code opens no camera, makes no request and writes
     '../src/features/trials/data/rep-check-run.ts',
     '../src/features/trials/data/rep-check-flow.ts',
     '../src/integrations/pose-landmarker/pick-clip.ts',
+    '../src/features/trials/components/RepCheckResultView.tsx',
+    '../src/features/trials/components/RepHeightChart.tsx',
+    '../src/features/trials/components/RepPathTrace.tsx',
   ];
   const forbidden = /launchCameraAsync|requestCameraPermissions|expo-camera|fetch\(|XMLHttpRequest|WebSocket|writeAsStringAsync|\.write\(|createFile|copyAsync|moveAsync|saveToLibrary|useLocalStorage|resources\.write|AsyncStorage|\.set\(/;
   for (const file of files) {

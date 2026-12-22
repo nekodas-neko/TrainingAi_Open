@@ -118,6 +118,16 @@ export function repJointAngles(
   return out
 }
 
+/**
+ * The knee angle at the deepest bend of one rep: the smallest angle of the knee the camera saw in more of
+ * the rep (side-on, the far knee is often hidden behind the near one). Null when neither knee was measurable.
+ */
+export function deepestKneeDeg(joints: Record<JointName, JointSummary | null>): number | null {
+  const { left_knee: left, right_knee: right } = joints
+  if (left == null || right == null) return (left ?? right)?.minDeg ?? null
+  return right.coverage > left.coverage ? right.minDeg : left.minDeg
+}
+
 export interface PathPoint {
   tMs: number
   /** Pixels in the picture, y down as in the picture. */

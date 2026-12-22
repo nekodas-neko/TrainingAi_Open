@@ -50,3 +50,35 @@ export const LoadingIndicator = () => h('span', { 'data-ui': 'LoadingIndicator' 
 // As the real one: a Retry that names what it retries for TalkBack (#4825).
 export const InlineRetry = ({ message, onRetry, label = 'Retry', what }: Props) =>
   h('div', { role: 'alert' }, h('p', null, message), h('button', { 'aria-label': what ? `Retry ${what}` : undefined, onClick: () => onRetry() }, label));
+
+// The result screen's own controls and drawing (#4906): a pressable keeps its selected state and its size readable,
+// and the chart's shapes become elements a test can look at.
+export const Pressable = ({ children, onPress, accessibilityLabel, accessibilityState, style }: Props) =>
+  h(
+    'button',
+    {
+      'aria-label': accessibilityLabel,
+      'aria-pressed': accessibilityState?.selected,
+      'data-min-height': style?.minHeight,
+      'data-border': style?.borderColor,
+      onClick: () => onPress?.(),
+    },
+    children,
+  );
+export const useTheme = () => ({
+  theme: {
+    spacing: { xs: 4, sm: 8, md: 12, lg: 16 },
+    radii: { control: 12 },
+    sizes: { weekVolumeChart: 100, touchTarget: 48, button: 52 },
+    colors: { text: 'text', border: 'border', brand: 'brand', brandSurface: 'brand-surface', surface: 'surface', grid: 'grid' },
+  },
+});
+export default function Svg({ children }: Props) {
+  return h('svg', null, children);
+}
+export const Rect = ({ x, width, fill }: Props) => h('rect', { x, width, fill });
+export const Line = () => h('line');
+export const Polyline = ({ points, stroke }: Props) => h('polyline', { points, stroke });
+export const Circle = ({ cx, cy }: Props) => h('circle', { cx, cy });
+export const motion = { reduced: true };
+export const useReducedMotion = () => motion.reduced;

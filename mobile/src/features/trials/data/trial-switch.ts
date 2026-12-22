@@ -9,6 +9,7 @@ export const SWITCH_OFF_NOTE = 'Turning this off clears what it saved on this ph
  * what was typed (#4788): throwing away what someone wrote is data deletion, which is the owner's call.
  */
 const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
+  'rep-check': 'Turning this off keeps the numbers you kept until their 14 days are up.',
   'lift-targets': 'Turning this off keeps the targets you set on this phone.',
   'weekly-targets': 'Turning this off keeps the targets you set on this phone and takes the reminder away.',
   'day-notes': 'Turning this off keeps your notes and tags on this phone. Only “Delete my notes” removes them.',
