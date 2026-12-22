@@ -130,6 +130,11 @@ export class ScaleOutbox {
     return result;
   }
 
+  /** Reads the saved queue without sending it, so it can be counted (#4721). */
+  open(): Promise<void> {
+    return this.load();
+  }
+
   /** Which account this outbox files for. */
   get account() {
     return JSON.stringify([this.connection.origin, this.connection.userId]);

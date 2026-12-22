@@ -12,6 +12,13 @@ import { canRetryAccountCheck } from '../session';
 import { SignOutSheet } from '../../settings/components/SignOutSheet';
 import { ChangePasswordSheet } from './ChangePasswordSheet';
 
+/** What stands where "Change password" would, for an account that has no password (#4573). */
+function noPasswordLine(providers: readonly ('apple' | 'google')[]) {
+  const provider = providers.includes('google') ? 'Google' : providers.includes('apple') ? 'Apple' : null;
+  const where = 'A password can be set on the website.';
+  return provider ? `You sign in with ${provider}. ${where}` : where;
+}
+
 export function AccountPanel() {
   const account = useAccountContext();
   const [signingOut, setSigningOut] = useState(false);
@@ -121,13 +128,17 @@ export function AccountPanel() {
               }}
             />
           )}
-          {account.state.status === 'signedIn' && account.dataReader?.patch && (
-            <AppButton
-              title="Change password"
-              variant="secondary"
-              onPress={() => setChangingPassword(true)}
-            />
-          )}
+          {account.state.status === 'signedIn' &&
+            account.dataReader?.patch &&
+            (account.state.profile?.hasPassword === false ? (
+              <AppText tone="muted">{noPasswordLine(account.state.profile.signInProviders)}</AppText>
+            ) : (
+              <AppButton
+                title="Change password"
+                variant="secondary"
+                onPress={() => setChangingPassword(true)}
+              />
+            ))}
           {account.state.hasSession && (
             <AppButton title="Sign out" variant="danger" onPress={() => setSigningOut(true)} />
           )}
