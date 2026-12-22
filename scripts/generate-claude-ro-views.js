@@ -36,6 +36,8 @@ const DENY = {
   // row (device, family, created/used/expires, rotated, revoked and why) is what answers "why was
   // the app signed out", so the table gets a view rather than going to DENIED.
   native_refresh_tokens: ['token_hash'],
+  // #5019. As for `native_refresh_tokens` above: nothing an audit asks needs the hash.
+  assistant_keys: ['key_hash'],
   feedback_submissions: ['screenshot_data'],
   // Q-396. A base64 thumbnail has no audit value and every row carries one, so a SELECT * over this
   // view would return kilobytes per meal for nothing. The size stand-in below is strictly MORE
