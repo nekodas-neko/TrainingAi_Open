@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -171,6 +172,21 @@ describe('write handlers (#4982)', () => {
   it('keeps GET to withNoStore itself', () => {
     expect(getExportIsWrapped(`export const GET = withFaultAnswers('/api/x', h)`)).toBe(false)
     expect(getExportIsWrapped(`export const POST = withFaultAnswers('/api/x', h)`, 'POST')).toBe(true)
+  })
+})
+
+// The script cannot know what the list held yesterday, so this pins it. Converting a handler (#4983)
+// lowers the numbers and changes the digest; adding one, or swapping one for another, fails here.
+describe('the list of older unwrapped write handlers', () => {
+  it('holds exactly these', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const list = require('../no-store-unwrapped-writes.json') as Record<string, string[]>
+    const lines = Object.entries(list).flatMap(([file, methods]) => methods.map((m) => `${file} ${m}`)).sort()
+    expect({
+      files: Object.keys(list).length,
+      handlers: lines.length,
+      digest: createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16),
+    }).toEqual({ files: 156, handlers: 181, digest: 'caae92481b33f41d' })
   })
 })
 
