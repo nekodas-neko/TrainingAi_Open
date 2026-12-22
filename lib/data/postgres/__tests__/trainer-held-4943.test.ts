@@ -164,7 +164,7 @@ describe('writers of trainer_relationships (#4943)', () => {
   const root = join(__dirname, '../../../..')
   const sources = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
     const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) return ['node_modules', '__tests__', '.next'].includes(entry.name) ? [] : sources(path)
+    if (entry.isDirectory()) return ['node_modules', '__tests__', '__check_fixture__', '.next'].includes(entry.name) ? [] : sources(path)
     return /\.(ts|tsx|js|mjs|sql)$/.test(entry.name) ? [path] : []
   })
 
