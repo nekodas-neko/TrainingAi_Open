@@ -95,7 +95,7 @@ export function ManageFriendsSheet({ open, onOpenChange, friendships, onRefresh 
             <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Add Friend</p>
             <div className="flex gap-2">
               <Input
-                placeholder="Email or friend code (TAI-XXXX)"
+                placeholder="Email or friend code (TAI-XXXXXXXX)"
                 value={addValue}
                 onChange={e => setAddValue(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && handleAdd()}
