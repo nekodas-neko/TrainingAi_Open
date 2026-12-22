@@ -52,3 +52,15 @@ export interface ReceivedProgramAssignment {
   assignedAt: string
   trainer: TrainerCounterparty
 }
+
+/**
+ * The server's word on one relationship id a phone holds notes for (#4943). `ended` is the only
+ * answer that lets the phone delete anything; an id that is not the viewer's and cannot be proven
+ * ended reads `active`, with no `since`.
+ */
+export interface HeldRelationshipState {
+  id: string
+  state: 'active' | 'ended'
+  /** When the accepted relationship was accepted: a later value than the phone saw is a new one. */
+  since: string | null
+}

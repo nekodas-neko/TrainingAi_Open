@@ -22,9 +22,9 @@ import type {
 } from './postgres/slices/meal-plans'
 import type { Friendship, Season } from '@trainingai/shared/types/friends'
 import type {
-  TrainerRelationship, TrainerRelationships, AssignedProgramSummary, ReceivedProgramAssignment,
+  TrainerRelationship, TrainerRelationships, HeldRelationshipState, AssignedProgramSummary, ReceivedProgramAssignment,
 } from '@trainingai/shared/types/trainer'
-import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
+import type { AssignProgramBody, HeldRelationship } from '@trainingai/shared/validation/trainer'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
 import type { FriendReactionList } from './postgres/slices/friend-reactions'
 import type { CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
@@ -1347,6 +1347,8 @@ export interface WorkoutRepository {
   acceptTrainer(relationshipId: string, traineeId: string): Promise<TrainerRelationship>
   revokeTrainerRelationship(relationshipId: string, userId: string): Promise<TrainerRelationship>
   listTrainerRelationships(userId: string): Promise<TrainerRelationships>
+  /** #4943: per id, whether a relationship the viewer's phone holds notes for is still on. */
+  heldRelationshipStates(userId: string, held: HeldRelationship[]): Promise<HeldRelationshipState[]>
   /** Id of the ACCEPTED relationship in which `trainerId` trains `traineeId`, else null. Read from the table every call. */
   acceptedTrainerRelationshipId(trainerId: string, traineeId: string): Promise<string | null>
   assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']): Promise<{ assignmentId: string; program: Program }>
