@@ -1,12 +1,12 @@
 import { createHash } from 'crypto'
-import { generateText, generateObject, streamText, wrapLanguageModel, APICallError } from 'ai'
+import { generateText, generateObject, streamText, wrapLanguageModel } from 'ai'
 import { google } from '@ai-sdk/google'
 import { withAiRetry, isRetryableAiError, isRetryableObjectError, refuseSdkRetryOnBilling } from './retry'
 import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
 import { assertDevAiBudget, devAiBudgetActive, recordDevAiCall } from './dev-call-budget'
 import { noteAiBillingError } from './provider-paused'
-import { isAiDailyLimit, releaseAiCall, reserveAiCall } from './daily-limit'
+import { isAiDailyLimit, isUnbilledAiFailure, releaseAiCall, reserveAiCall } from './daily-limit'
 
 // ── Call settings — one table, keyed by section ────────────────────────────────
 // Which model, how hard it thinks, how many times the SDK retries and how long the call may run
@@ -205,13 +205,6 @@ function readUsage(usage: unknown): { input: number | null; output: number | nul
   return { input, output, total, cached }
 }
 
-/** #4631. A provider's HTTP error and a connection that was never made are not billed. */
-function isUnbilled(err: unknown): boolean {
-  if (!APICallError.isInstance(err)) return false
-  if (err.statusCode != null) return err.statusCode >= 400
-  return err.message.startsWith('Cannot connect to API')
-}
-
 /**
  * How a logged call ended (#4474). `stopped` is the person leaving (#4466): neither a reply somebody
  * read (it has partial or no token counts) nor a provider failure (it must not read as one in the
@@ -315,7 +308,7 @@ export async function withAiLogging<T extends { usage?: unknown }>(
         try {
           return await runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
         } catch (err) {
-          if (isUnbilled(err)) await releaseAiCall(reservation)
+          if (isUnbilledAiFailure(err)) await releaseAiCall(reservation)
           throw err
         }
       },
@@ -403,7 +396,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
           return stream
         } catch (err) {
           if (!isPersonLeaving(err, callerParams.abortSignal ?? meta.abortSignal)) providerFailed = true
-          if (isUnbilled(err)) await releaseAiCall(reservation)
+          if (isUnbilledAiFailure(err)) await releaseAiCall(reservation)
           throw refuseSdkRetryOnBilling(err)
         }
       },

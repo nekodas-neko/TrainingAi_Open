@@ -1,7 +1,7 @@
 import { GoogleGenAI, Modality } from '@google/genai';
 import sharp from 'sharp';
 import { takeDevAiCall } from '@/lib/ai/dev-call-budget';
-import { reserveAiCall } from '@/lib/ai/daily-limit';
+import { isUnbilledAiFailure, releaseAiCall, reserveAiCall } from '@/lib/ai/daily-limit';
 import { AI_SECTIONS, IMAGE_MODEL_ID, logAiCall } from '@/lib/ai/instrument';
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text';
 
@@ -354,7 +354,7 @@ async function callGeminiImage(
     // #2816. This calls Gemini directly, outside instrument.ts, on the same key and balance —
     // so each attempt takes from the dev budget itself (a no-op in production) and from the
     // account's daily limit (#4631).
-    await reserveAiCall(userId);
+    const reservation = await reserveAiCall(userId);
     takeDevAiCall();
     const started = Date.now();
     let response: Awaited<ReturnType<typeof ai.models.generateContent>>;
@@ -365,6 +365,7 @@ async function callGeminiImage(
         config: { responseModalities: [Modality.IMAGE] },
       });
     } catch (err) {
+      if (isUnbilledAiFailure(err)) await releaseAiCall(reservation);
       logImageRequest(model, started, false);
       throw err;
     }
@@ -380,7 +381,7 @@ async function callGeminiImage(
 
 async function callImagen(userId: string, model: string, prompt: string): Promise<Buffer> {
   const ai = getAi();
-  await reserveAiCall(userId);
+  const reservation = await reserveAiCall(userId);
   takeDevAiCall();
   const started = Date.now();
   let response: Awaited<ReturnType<typeof ai.models.generateImages>>;
@@ -391,6 +392,7 @@ async function callImagen(userId: string, model: string, prompt: string): Promis
       config: { numberOfImages: 1, aspectRatio: '3:4' },
     });
   } catch (err) {
+    if (isUnbilledAiFailure(err)) await releaseAiCall(reservation);
     logImageRequest(model, started, false);
     throw err;
   }

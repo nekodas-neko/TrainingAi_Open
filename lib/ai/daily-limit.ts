@@ -21,6 +21,7 @@
  * must not switch every AI feature off, and it cannot open an unlimited run either. What was counted
  * here is added to the database with the next request that reaches it.
  */
+import { APICallError } from 'ai'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { AI_DAILY_LIMIT_MESSAGE } from '@/lib/ai-paused-notice'
 
@@ -41,6 +42,22 @@ export class AiDailyLimitError extends Error {
 /** By name, not `instanceof`, so a test that reloads modules still reads it. */
 export function isAiDailyLimit(err: unknown): boolean {
   return err instanceof Error && err.name === 'AiDailyLimitError'
+}
+
+/**
+ * A request the provider answered with an HTTP error, or that never connected, is not billed. The one
+ * rule for every path: the AI SDK throws `APICallError`, `@google/genai` (the picture tool) throws
+ * `ApiError` with a `status`, or `fetch`'s own "fetch failed" with the connection error as its cause.
+ */
+export function isUnbilledAiFailure(err: unknown): boolean {
+  if (APICallError.isInstance(err)) {
+    if (err.statusCode != null) return err.statusCode >= 400
+    return err.message.startsWith('Cannot connect to API')
+  }
+  if (!(err instanceof Error)) return false
+  const status = (err as { status?: unknown }).status
+  if (err.name === 'ApiError' && typeof status === 'number') return status >= 400
+  return err instanceof TypeError && err.message === 'fetch failed' && err.cause != null
 }
 
 /** One counted request, to give back if it turns out not to be billed. */
