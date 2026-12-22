@@ -522,6 +522,12 @@ function session(push: () => Response) {
   const fetcher = (async (input: string | URL | Request) => {
     const path = new URL(String(input)).pathname;
     if (path === '/api/sync/push') return push();
+    if (path === '/api/auth/apple/begin') {
+      return json({ attemptId: '30000000-0000-4000-8000-000000000001', nonce: 'N'.repeat(43) });
+    }
+    if (path === '/api/auth/apple/complete') {
+      return json({ ok: true, tokenType: 'Bearer', accessToken: 'access-1', expiresAt: nowSeconds() + 86_000 });
+    }
     if (path === '/api/user/profile') {
       return json({ user: { id: 'user-1', email: 'me@example.com', name: 'Sam', timezone: null }, signInProviders: ['google'] });
     }
@@ -536,8 +542,9 @@ function session(push: () => Response) {
     challenge: async () => 'S'.repeat(43),
     open: async () => ({ type: 'cancel' }),
     dismiss() {},
+    appleSignIn: async (_nonce, state) => ({ identityToken: 'apple-proof', state }),
   };
-  return { controller: new AccountSession(origin, platform), json };
+  return { controller: new AccountSession(origin, platform), json, storage };
 }
 
 test('the session paces on a 429 with Retry-After, clears on a success, and clears on sign-out', async () => {
@@ -559,6 +566,38 @@ test('the session paces on a 429 with Retry-After, clears on a success, and clea
   assert.equal(uploadPacer.waiting('other'), true);
   await f.controller.signOut();
   assert.equal(uploadPacer.waiting('other'), false, 'sign-out clears it');
+  uploadPacer.reset();
+});
+
+test('a sign-in that replaces a live session, with no sign-out, clears the waits', async () => {
+  uploadPacer.reset();
+  const f = session(() => f.json({ processed: 1, errors: [] }));
+  await f.controller.initialize(null);
+  const reader = f.controller.dataReader;
+  uploadPacer.failed('history');
+  uploadPacer.rateLimited();
+  await f.controller.signInWithApple();
+  assert.equal(JSON.parse(f.storage.get(KEY)!).accessToken, 'access-1', 'the new session was saved');
+  // The same user keeps the same reader, so only saving the session can have cleared the waits.
+  assert.equal(f.controller.dataReader, reader);
+  assert.equal(uploadPacer.waiting('history'), false);
+  assert.equal(uploadPacer.streak('history'), 0);
+  uploadPacer.reset();
+});
+
+test('building the reader for a newly opened account clears the waits, and reading it again does not', async () => {
+  uploadPacer.reset();
+  const f = session(() => f.json({ processed: 1, errors: [] }));
+  // A session found at launch: nothing is saved and nobody signs out on the way to the reader.
+  await f.controller.initialize(null);
+  uploadPacer.failed('history');
+  uploadPacer.rateLimited();
+  assert.ok(f.controller.dataReader);
+  assert.equal(uploadPacer.waiting('history'), false);
+  assert.equal(uploadPacer.streak('history'), 0);
+  uploadPacer.failed('history');
+  assert.ok(f.controller.dataReader);
+  assert.equal(uploadPacer.waiting('history'), true);
   uploadPacer.reset();
 });
 
