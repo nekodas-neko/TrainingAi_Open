@@ -18,7 +18,7 @@ test('About renders the shared Open Food Facts credit, not its own copy of the w
 });
 
 test('About lists the latest changelog entry', () => {
-  assert.match(about, /changelogPreview\(CHANGELOG\[0\]\.changes\)/);
+  assert.match(about, /changelogPreview\(LATEST_CHANGELOG\.changes\)/);
 });
 
 test('the hand-off test card shows only in the Dev build', () => {
@@ -36,7 +36,7 @@ test('About source is valid UTF-8 and prints the what\u2019s-new heading and bul
   // fatal decoding throws on a stray Windows-1252 byte such as 0x92, which shows as U+FFFD
   assert.doesNotThrow(() => new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   assert.ok(!about.includes('\uFFFD'));
-  assert.match(about, />What\u2019s new in v\{CHANGELOG\[0\]\.version\}</);
+  assert.match(about, />What\u2019s new in v\{LATEST_CHANGELOG\.version\}</);
   // The bullet is BulletRow's marker now (#4347), still a real middle dot.
   assert.match(about, /<BulletRow key=\{change\} text=\{change\} \/>/);
   const row = await readFile(new URL('../src/shared/ui/BulletRow.tsx', import.meta.url), 'utf8');

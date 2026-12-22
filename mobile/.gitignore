@@ -22,3 +22,5 @@ credentials.json
 /modules/*/android/build/
 # Browser preview export (scripts/web-screens.mjs)
 .web-preview-dist/
+# Written by metro.config.cjs on every bundle (scripts/metro/bundle-trims.cjs).
+/generated/
