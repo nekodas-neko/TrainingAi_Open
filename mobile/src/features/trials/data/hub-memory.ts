@@ -70,3 +70,20 @@ export function saveHub(storage: ScopedStorage, hub: HubMemory): Promise<void> {
   queue = run;
   return run;
 }
+
+/**
+ * Reads this account's hub memory into the run's copy, taking the baseline on the first load. More calls it
+ * beside the switches, so the hub's first visit of a run paints at once. A failed read throws and holds nothing.
+ */
+export async function preloadHub(storage: ScopedStorage, accountKey: string | null): Promise<HubMemory> {
+  const kept = heldHub(accountKey);
+  if (kept) return kept;
+  const saved = parseHub(await storage.get(HUB_KEY));
+  // Another caller may have finished while this one was reading; what it holds is newer.
+  const meanwhile = heldHub(accountKey);
+  if (meanwhile) return meanwhile;
+  const next = withBaseline(saved);
+  holdHub(accountKey, next);
+  if (next !== saved) void saveHub(storage, next);
+  return next;
+}

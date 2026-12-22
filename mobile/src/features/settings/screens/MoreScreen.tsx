@@ -40,6 +40,7 @@ import { useRewards } from '../../rewards/data/useRewards';
 import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reactions';
 import { useUnseenReactions } from '../../trials/data/useFriendReactions';
 import { useTrialGateQuiet, useTrials } from '../../trials/data/useTrials';
+import { usePreloadTrialsHub } from '../../trials/data/useTrialsHub';
 import { moreTrialsLine, sameOnCount } from '../../trials/data/hub-list';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
 import { AchievementsSection } from '../../rewards/components/AchievementsSection';
@@ -99,6 +100,7 @@ function MoreScreenImpl({
   const newReactions = unseenLabel(unseen);
   // The Trials row counts the switches that are on (#4925); a note typed in a Trial does not re-draw More.
   const trials = useTrials(sameOnCount).state;
+  usePreloadTrialsHub();
   const name =
     typeof user?.displayName === 'string'
       ? user.displayName
