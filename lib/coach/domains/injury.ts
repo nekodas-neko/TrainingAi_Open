@@ -142,6 +142,14 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
   return row ?? null
 }
 
+const MOVE_REFUSED = 'The area of a logged injury is changed in Health → Injuries'
+
+/** #4452: true when a proposal names one logged injury's area as `from` and another area as `to`. */
+async function movesLoggedInjury(db: Db, userId: string, from: unknown, to: string): Promise<boolean> {
+  if (typeof from !== 'string' || injuryAreaKey(from) === injuryAreaKey(to)) return false
+  return !!await activeInjury(db, userId, from)
+}
+
 /** One owner-scoped injury row by id, resolved or not (a recovered injury is still the one asked about). */
 async function injuryRow(db: Db, userId: string, id: string) {
   const [row] = await db
@@ -246,6 +254,11 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const existing = muscle ? await activeInjury(db, userId, muscle) : null
 
     const consequences: Consequence[] = []
+    // Said on the card, so the person is not left to find out by holding to apply.
+    const area = patch.changes.find(c => c.field === 'muscleName')
+    if (!resolving && muscle && await movesLoggedInjury(db, userId, area?.from, muscle)) {
+      consequences.push({ kind: 'warn', text: `This cannot be applied. ${MOVE_REFUSED}` })
+    }
     if (resolving) {
       consequences.push({ kind: 'good', text: 'Your program stops working around it from your next session' })
       // #4411: whether the injury is recovered is compared like every other field, so a lost answer to
@@ -349,9 +362,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
       await lockInjuryAreaKey(t, userId, injuryAreaKeySql(muscleName))
       // #4452: an injury's area is not changed here. A proposal from one logged area to another would leave
       // that injury active and add a second one, so it is refused; the person edits it on the injury screen.
-      const from = typeof muscleChange.from === 'string' ? muscleChange.from : null
-      if (from !== null && injuryAreaKey(from) !== injuryAreaKey(muscleName) && await activeInjury(t, userId, from)) {
-        return { ok: false, reason: 'invalid', detail: 'The area of a logged injury is changed in Health → Injuries' }
+      if (await movesLoggedInjury(t, userId, muscleChange.from, muscleName)) {
+        return { ok: false, reason: 'invalid', detail: MOVE_REFUSED }
       }
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {

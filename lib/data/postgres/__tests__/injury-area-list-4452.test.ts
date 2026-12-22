@@ -51,6 +51,8 @@ describe.skipIf(!canRun)('the confirm card counts what the filter would remove (
     const { injuryHandler } = await import('@/lib/coach/domains/injury')
     await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'Left shoulder','mild','2026-11-20')`, [U])
     const changes = [{ id: 'c1', field: 'muscleName' as const, from: 'Left shoulder', to: 'shoulders' }]
+    const preview = await injuryHandler('2026-12-01').preview(db, U, { domain: 'injury', targetId: null, changes })
+    expect(preview.consequences.map(c => c.text).join(' ')).toContain('This cannot be applied')
     const result = await injuryHandler('2026-12-01').apply(db, U, { domain: 'injury', targetId: null, changes }, changes)
     expect(result).toMatchObject({ ok: false, reason: 'invalid' })
     expect((await pool.query(`SELECT 1 FROM injuries WHERE user_id = $1`, [U])).rowCount).toBe(1)
