@@ -32,7 +32,7 @@ const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (day: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, day), TZ).getTime() + hour * 3_600_000)
 const NOW = local(2, 18)
 
-describe.skipIf(!canRun)('a moved weight lands where it should (#5085)', () => {
+describe.skipIf(!canRun)('a moved weight lands where it should (#5085, #5086)', () => {
   let pool: import('pg').Pool
   ddlLockForTimedSteps(() => pool)
   let repo: import('@/lib/data/repository').WorkoutRepository
@@ -40,6 +40,7 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085)', () => {
   let generate: typeof import('@trainingai/shared/ai-periodization/generate-prescription').generatePrescriptionForSession
   let engine: typeof import('@/lib/weekly-checkin/engine')
   let hold: typeof import('@trainingai/shared/ai-periodization/checkin-plan-hold')
+  let reevaluate: typeof import('@trainingai/shared/ai-periodization/reevaluate').reevaluatePrescriptionForToday
   let normalize: typeof import('@trainingai/shared/ai-periodization/reconcile-prescription').normalizeStoredPrescription
   const users: string[] = []
   const libIds: string[] = []
@@ -157,6 +158,7 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085)', () => {
     generate = (await import('@trainingai/shared/ai-periodization/generate-prescription')).generatePrescriptionForSession
     engine = await import('@/lib/weekly-checkin/engine')
     hold = await import('@trainingai/shared/ai-periodization/checkin-plan-hold')
+    reevaluate = (await import('@trainingai/shared/ai-periodization/reevaluate')).reevaluatePrescriptionForToday
     normalize = (await import('@trainingai/shared/ai-periodization/reconcile-prescription')).normalizeStoredPrescription
     for (const name of NAMES) {
       let found = (await pool.query(`SELECT id FROM exercise_library WHERE name = $1`, [name])).rows[0]?.id
@@ -212,5 +214,53 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085)', () => {
         expect(pcts(await read(p), p)).toEqual(own)
       })
     }
+  })
+
+  describe('#5086: a sore muscle entered after the other lifts were capped', () => {
+    /** Today's check-in with a sore back, then the consumption-day re-evaluation, stored as the screen stores it. */
+    const sore = async (p: Person) => {
+      await pool.query(
+        `INSERT INTO mood_logs (user_id, log_date, energy_level, sleep_quality, body_state, sore_muscles) VALUES ($1,$2,'normal','good','{sore_muscles}','{Back}')`,
+        [p.id, todayInTz(TZ)])
+      const plan = await read(p)
+      const exercises = NAMES.map(name => ({ sessionExerciseId: p.slot[name], name, muscleAssignments: [{ muscle: name === SECOND ? 'back' : 'quadriceps', role: 'main' as const }] }))
+      const out = reevaluate(plan, {
+        soreMusclesInSession: ['Back'], hoursSinceLastSession: 72, activeInjuredMusclesInSession: [], trainingGoal: 'strength',
+        exercises, illnessFlag: null, selfReportedSick: false,
+      }, { phase: 'accumulation', prescription: plan, prescriptionStatus: 'auto_applied', prescriptionExpiresAt: null })
+      expect(out.changed).toBe(true)
+      await repo.updatePrescriptionExercisesCache(p.id, p.session, out.prescription)
+    }
+    /** What `Full` would put back on the lightened lift. */
+    const fullOf = async (p: Person) => row(await read(p), p, SECOND).preDeload!.pct
+
+    it('Full shows no more than the held main lift, then the lift\u2019s own', async () => {
+      const q = await person()
+      await generateFor(q)
+      const own = row(await read(q), q, SECOND).pct
+      const p = await person()
+      await checkinHeavy(p)
+      await generateFor(p)
+      await sore(p)
+      const held = row(await read(p), p, MAIN).pct
+      expect(held).toBeLessThan(own)
+      expect(await fullOf(p)).toBe(held)
+      await undo(p)
+      expect(await fullOf(p)).toBe(own)
+    })
+
+    it('a lift sore when the plan was made: Full keeps to the hold while it stands', async () => {
+      const p = await person()
+      await pool.query(
+        `INSERT INTO mood_logs (user_id, log_date, energy_level, sleep_quality, body_state, sore_muscles) VALUES ($1,$2,'normal','good','{sore_muscles}','{Back}')`,
+        [p.id, todayInTz(TZ)])
+      await generateFor(p)
+      const own = row(await read(p), p, SECOND).preDeload!.pct
+      await checkinHeavy(p)
+      const held = row(await read(p), p, MAIN).pct
+      expect(await fullOf(p)).toBe(held)
+      await undo(p)
+      expect(await fullOf(p)).toBe(own)
+    })
   })
 })

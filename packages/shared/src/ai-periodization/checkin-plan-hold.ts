@@ -153,10 +153,15 @@ export function holdStoredPrescription(
   const marker = stored.checkinHold
   const recorded: CheckinHoldRecord['rows'] = {}
   let lowered = false
-  const exercises = stored.exercises.map(ex => {
+  // #5086: on a row lightened for a sore muscle, what the hold and the cap act on is the load `Full` puts
+  // back (`preDeload`). It is taken here as the row's load and written back at the end.
+  const full = new Set(stored.deload ? [] : stored.exercises.filter(e => e.deloaded && e.preDeload).map(e => e.sessionExerciseId))
+  const rows = stored.exercises.map(ex =>
+    full.has(ex.sessionExerciseId) ? { ...ex, pct: ex.preDeload!.pct, deloaded: false } : ex)
+  const exercises = rows.map(ex => {
     const m = marker?.rows[ex.sessionExerciseId]
-    // A row a deload cut since it was held is not held, but keeps its record: its pre-deload load is the
-    // held one, so a revert, and the week's end, still know the load it had of its own.
+    // A row a deload cut with no load to put back keeps its record: a revert, and the week's end, still
+    // know the load it had of its own.
     if (ex.deloaded) {
       if (m) recorded[ex.sessionExerciseId] = m
       return ex
@@ -189,23 +194,25 @@ export function holdStoredPrescription(
     if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
   }
   if (roleOf && !stored.deload) {
-    const rows = exercises.map(e => ({ session_exercise_id: e.sessionExerciseId, pct: e.pct, deloaded: e.deloaded }))
+    const priced = exercises.map(e => ({ session_exercise_id: e.sessionExerciseId, pct: e.pct, deloaded: e.deloaded }))
     const record: CheckinHoldRecord = { weekStart, rows: recorded, capped }
-    capHeldFollowers(rows, record, roleOf, id => {
-      const e = stored.exercises.find(x => x.sessionExerciseId === id)
-      return e?.soreFromPct
-    })
+    capHeldFollowers(priced, record, roleOf, id => stored.exercises.find(x => x.sessionExerciseId === id)?.soreFromPct)
     Object.assign(capped, record.capped)
-    rows.forEach((r, i) => { if (r.pct !== exercises[i].pct) exercises[i] = { ...exercises[i], pct: r.pct } })
+    priced.forEach((r, i) => { if (r.pct !== exercises[i].pct) exercises[i] = { ...exercises[i], pct: r.pct } })
   }
-  const changed = exercises.some((e, i) => e.pct !== stored.exercises[i].pct)
+  const served = exercises.map((e, i) => {
+    const was = stored.exercises[i]
+    if (!full.has(e.sessionExerciseId)) return e
+    return e.pct === was.preDeload!.pct ? was : { ...was, preDeload: { ...was.preDeload!, pct: e.pct } }
+  })
+  const changed = served.some((e, i) => e.pct !== stored.exercises[i].pct || e.preDeload?.pct !== stored.exercises[i].preDeload?.pct)
   // Only carried records (deloaded rows) left: they keep the week they were made in.
   const record = Object.keys(recorded).length > 0 || Object.keys(capped).length > 0
     ? { weekStart: lowered ? weekStart : marker!.weekStart, rows: recorded, ...(Object.keys(capped).length > 0 && { capped }) }
     : undefined
   if (!changed && sameHoldRecord(record, marker)) return stored
   const { checkinHold: _previous, ...rest } = stored
-  return { ...rest, exercises, ...(record && { checkinHold: record }) }
+  return { ...rest, exercises: served, ...(record && { checkinHold: record }) }
 }
 
 /**
