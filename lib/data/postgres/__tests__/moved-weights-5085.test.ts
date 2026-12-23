@@ -216,6 +216,23 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085, #5086)', 
     }
   })
 
+  describe('#5085: a held main lift that is sore as well', () => {
+    it('the other lifts get their own load back after an undo', async () => {
+      const own = await (async () => { const q = await person(); await generateFor(q); return pcts(await read(q), q).slice(1) })()
+      const p = await person()
+      await pool.query(
+        `INSERT INTO mood_logs (user_id, log_date, energy_level, sleep_quality, body_state, sore_muscles) VALUES ($1,$2,'normal','good','{sore_muscles}','{Quads}')`,
+        [p.id, todayInTz(TZ)])
+      await checkinHeavy(p)
+      await generateFor(p)
+      expect(row(await stored(p), p, MAIN).deloaded).toBe(true)
+      for (const name of [SECOND, CURL]) expect(row(await read(p), p, name).pct).toBeLessThan(own[0])
+      await screen(p)
+      await undo(p)
+      expect(pcts(await read(p), p).slice(1)).toEqual(own)
+    })
+  })
+
   describe('#5086: a sore muscle entered after the other lifts were capped', () => {
     /** Today's check-in with a sore back, then the consumption-day re-evaluation, stored as the screen stores it. */
     const sore = async (p: Person) => {

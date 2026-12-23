@@ -1128,7 +1128,9 @@ async function runPrescriptionGeneration(
   const roleById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
   // #4130: the anchor of a lift lightened for a sore muscle: the load it would have had after these same
   // steps with nothing sore, and the same for the row #4128 records and for its load without the cut.
-  type Anchor = { pct: number; generatedPct: number; uncutPct: number }
+  // `unheldPct`, where the check-in holds that lift: the same load before the hold, so the other lifts are
+  // capped as for any held main lift and keep a record of their own loads (#5085).
+  type Anchor = { pct: number; generatedPct: number; uncutPct: number; unheldPct?: number }
   // Every step on the load, over `rows` (rewritten in place), with `deloaded` the rows left out of the
   // steps a lightened lift takes no part in.
   const settleLoads = async (rows: typeof parsed.exercises, deloaded: Set<string>, anchors: Map<string, Anchor>) => {
@@ -1312,7 +1314,7 @@ async function runPrescriptionGeneration(
         rows.flatMap(ex => {
           const role = roleById.get(ex.session_exercise_id)
           return role
-            ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: anchors.get(ex.session_exercise_id)?.pct }]
+            ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: anchors.get(ex.session_exercise_id)?.unheldPct ?? anchors.get(ex.session_exercise_id)?.pct }]
             : []
         }),
       ).map(e => [e.id, e.pct]),
@@ -1348,7 +1350,18 @@ async function runPrescriptionGeneration(
       return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
     }
     // A cut rounded onto the held bar takes the pct the hold gives without the rounding, when that is lower.
-    const checkinHold = holdGeneratedRows(rows, unroundedPctById, holdCtx)
+    let checkinHold = holdGeneratedRows(rows, unroundedPctById, holdCtx)
+    // #5085: a held lift that is also lightened for soreness holds the others at its fresh-day load.
+    for (const ex of rows) {
+      const id = ex.session_exercise_id
+      const sore = deloaded.has(id) ? anchors.get(id) : undefined
+      const full = preDeloadById.get(id)
+      if (sore?.unheldPct == null || !full) continue
+      checkinHold = {
+        weekStart: checkinHold?.weekStart ?? checkinWeekStart,
+        rows: { ...checkinHold?.rows, [id]: { pct: full.pct, heldPct: full.pct, soreFrom: sore.unheldPct, soreHeld: sore.pct } },
+      }
+    }
     // #5051: the role cap again, against the held load, so the stored plan is what every later read shows.
     capHeldFollowers(rows, checkinHold, id => roleById.get(id), id => anchors.get(id)?.pct)
     return { autoreg, appliedById, uncutPctById, checkinHold, cutBasis, preferenceFor }
@@ -1375,6 +1388,7 @@ async function runPrescriptionGeneration(
         pct: ex.pct,
         generatedPct: settled.appliedById.get(id)?.generated?.pct ?? ex.pct,
         uncutPct: settled.uncutPctById.get(id) ?? ex.pct,
+        ...((settled.checkinHold?.rows[id]?.pct ?? ex.pct) > ex.pct && { unheldPct: settled.checkinHold!.rows[id].pct }),
       })
       const lp = settled.preferenceFor(id)
       const sets = applyPlanSetsDelta(ex.sets, lp?.preference,
@@ -1400,7 +1414,7 @@ async function runPrescriptionGeneration(
     .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
     // A held main lift caps at its held load with or without the cut.
     .map(ex => Math.min(anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct,
-      checkinHold?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
+      checkinHold?.rows[ex.session_exercise_id]?.soreHeld ?? checkinHold?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
   const cutById = new Map<string, { from: number; to: number }>()
   for (const ex of parsed.exercises) {
     const note = autoreg.notes[ex.session_exercise_id]
