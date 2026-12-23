@@ -52,8 +52,9 @@ export function carryWeightForward(exercise: WorkoutExercise, setId: string): Wo
         const kg = pounds ? lbsToKg(target) : target;
         weight = String(Math.round(kg * 1e6) / 1e6);
       }
-      // Filled in again, in the lift's unit.
-      return { ...set, weight, filledWeight: weight, shownUnit: undefined };
+      // Filled in again, in the lift's unit. (Deleted, not blanked: the journal is saved as JSON.)
+      const { shownUnit: _old, ...filled } = set;
+      return { ...filled, weight, filledWeight: weight };
     }),
   };
 }

@@ -46,6 +46,7 @@ export const KEPT_VIEWS: Record<string, string> = {
   "/api/streak-data": "restored history",
   "/api/strength-trend": "restored history",
   "/api/personal-records": "restored history",
+  "/api/exercise-history/last-sets": "restored history",
   "/api/weights-summary": "restored history",
   "/api/progress-summary": "restored history",
   "/api/activity-logs": "restored history",
