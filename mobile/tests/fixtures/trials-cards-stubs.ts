@@ -48,13 +48,14 @@ export const useWeightUnitsByName = () => () => 'kg' as const;
 /** The Trial switch as a test sets it; `retries` counts the switches' own retry. */
 export const gate = { current: 'on' as 'on' | 'off' | 'failed', retries: 0 };
 /** How often a screen asked a read again. */
-export const rereads = { count: 0 };
+export const rereads = { count: 0, paths: [] as string[] };
 export const useTrialGate = () => gate.current;
 export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => void (gate.retries += 1) });
 /** The switches' state as the screen reads it, and every change it made. */
 export const switches = { state: null as Record<string, unknown> | null, changes: [] as [string, Record<string, unknown>][] };
 export const useTrials = () => ({ state: switches.state, change: (id: string, patch: Record<string, unknown>) => void switches.changes.push([id, patch]) });
-export const WeeklyReminderCard = ({ quiet }: Props) => h('p', null, quiet ? 'reminder card, paused' : 'reminder card');
+export const WeeklyReminderCard = ({ quiet, onResume }: Props) =>
+  quiet ? h('div', null, h('p', null, 'reminder card, paused'), h('button', { onClick: () => onResume?.() }, 'Resume reminder')) : h('p', null, 'reminder card');
 /** The phone's journal, as the notes tab reads it for its sessions. */
 export const journal = { workouts: [] as unknown[] };
 export const useJournalSelector = (select: (state: { data: typeof journal }) => unknown) => select({ data: journal });
@@ -81,7 +82,10 @@ export const asked = new Set<string>();
 export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }, gate?: string) {
   if (gate === 'on') asked.add(spec.path);
   const read = reads.get(keyOf(spec)) ?? {};
-  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => void (rereads.count += 1), resources: { connection: { userId: 'user-1' } } };
+  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {
+    rereads.count += 1;
+    rereads.paths.push(spec.path);
+  }, resources: { connection: { userId: 'user-1' } } };
 }
 export const BarChart = ({ label, bars }: Props) =>
   h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.spokenValue ?? bar.value}`)));

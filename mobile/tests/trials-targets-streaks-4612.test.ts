@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, keyOf, phone, reads, switches } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, rereads, phone, reads, switches } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { activityHistorySpec, goalsSpec, sleepSpec } from '../src/features/health/data/models.ts';
 import { weeklySpec } from '../src/features/nutrition/data/models.ts';
@@ -66,6 +66,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   gate.current = 'on';
+  rereads.paths = [];
   phone.stored = targets;
   phone.unread = false;
   switches.state = { 'targets-and-streaks': { on: true } };
@@ -129,6 +130,22 @@ test('one failed read takes only its own row, never as zero', async () => {
   assert.equal(cardLabels().filter((l) => /days?\. Hit/.test(l)).length, 3);
 });
 
+test('Retry on the week asks again only for the figure that failed', async () => {
+  fill();
+  reads.set(keyOf(mileageRunsSpec), { error: 'down' });
+  await render();
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [mileageRunsSpec.path]);
+});
+
+test('Retry on the streaks asks again only for what they could not read', async () => {
+  fill();
+  reads.set(keyOf(goalsSpec), { error: 'down' });
+  await render();
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [goalsSpec.path]);
+});
+
 test('unread targets and an unfinished read are neither failed nor zero', async () => {
   fill();
   phone.unread = true;
@@ -165,6 +182,9 @@ test('a paused reminder says so on its card', async () => {
   switches.state = { 'targets-and-streaks': { on: true, quiet: true } };
   await render();
   assert.match(text(), /reminder card, paused/);
+  switches.changes = [];
+  await dom.click('Resume reminder');
+  assert.deepEqual(switches.changes, [['targets-and-streaks', { quiet: undefined }]]);
 });
 
 test('a typed target is never sent, and the screen says where it is kept', async () => {

@@ -106,6 +106,18 @@ test('Weekly reminder card: a failed read shows the failed card with Retry; Retr
   assert.equal(control.sets, 0);
 });
 
+test('Weekly reminder card: saving a paused reminder ends the pause, once the save has worked', async () => {
+  phone.set(WEEKLY_REMINDER_KEY, JSON.stringify({ weekday: 0, time: '18:00' }));
+  let resumed = 0;
+  await dom.act(async () => dom.root.render(dom.h(WeeklyReminderCard, { timezone: 'UTC', gate: 'on', quiet: true, onResume: () => void (resumed += 1) })));
+  await settle();
+  assert.match(text(), /Paused, because Weekly targets was off/);
+  assert.equal(resumed, 0);
+  await dom.click('Change reminder');
+  await settle();
+  assert.equal(resumed, 1);
+});
+
 test('received programs: the missing-program note offers the shared "Retry" wording, not "Check again"', async () => {
   const { readFileSync } = await import('node:fs');
   const received = readFileSync(new URL('../src/features/trials/components/TrainerReceived.tsx', import.meta.url), 'utf8');

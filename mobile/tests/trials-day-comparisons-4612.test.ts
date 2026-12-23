@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, rereads, reads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { sleepSpec } from '../src/features/health/data/models.ts';
 import { hubItems } from '../src/features/trials/data/hub-list.ts';
@@ -53,6 +53,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   gate.current = 'on';
+  rereads.paths = [];
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -130,6 +131,21 @@ test('the weekend summary counts only what was read, and is left out when nothin
   reads.set(keyOf(SLEEP), { error: 'down' });
   await render();
   assert.ok(text().includes(weekendSummary(weekend().metrics.filter((metric) => !['sleep', 'bedtime'].includes(metric.key)))), 'one failed read still leaves a summary');
+});
+
+test('Retry on the figures asks again only for the read that failed, and reaches the lifts and runs too', async () => {
+  fill();
+  reads.set(keyOf(SLEEP), { error: 'down' });
+  await render();
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [SLEEP.path]);
+  fill();
+  reads.set(keyOf(raceRunsSpec), { error: 'down' });
+  await render();
+  await dom.click('Training day');
+  rereads.paths = [];
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [trainingLiftsSpec.path, raceRunsSpec.path]);
 });
 
 test('without the runs there is no split, and an unfinished read is neither failed nor empty', async () => {

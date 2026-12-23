@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, rereads, reads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { sleepSpec, trendsSpec } from '../src/features/health/data/models.ts';
 import { behaviourDaysSpec } from '../src/features/trials/data/behaviour-trial.ts';
@@ -64,6 +64,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   gate.current = 'on';
+  rereads.paths = [];
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -123,6 +124,22 @@ test('the server is blamed only when the check-in read arrived without those cou
   assert.match(text(), blamed, 'arrived without them');
 });
 
+test('Retry on the day counts asks again only for the read that failed', async () => {
+  fill();
+  reads.set(keyOf(behaviourDaysSpec), { error: 'down' });
+  await render();
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [behaviourDaysSpec.path], 'once, though several rows come from it');
+});
+
+test('switched off it says so and reads nothing', async () => {
+  fill();
+  gate.current = 'off';
+  await render();
+  assert.equal(text(), 'off');
+  assert.equal(asked.size, 0);
+});
+
 test('a failed source or wear read takes only its part', async () => {
   fill();
   reads.set(keyOf(whoActivitySpec), { error: 'down' });
@@ -134,6 +151,9 @@ test('a failed source or wear read takes only its part', async () => {
   await render();
   assert.match(text(), /Couldn’t load your wear hours/);
   assert.match(text(), /Where each kind came from/);
+  rereads.paths = [];
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [trendsSpec(TODAY).path]);
 });
 
 test('unfinished reads are neither failed nor none, and empty ones say so in one line each', async () => {

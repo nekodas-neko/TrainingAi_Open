@@ -3,7 +3,7 @@ import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatKg } from '@trainingai/shared/format/units';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, keyOf, phone, reads, sent } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, rereads, phone, reads, sent } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { hubItems } from '../src/features/trials/data/hub-list.ts';
 import { countedDaysSpec, realityCheck } from '../src/features/trials/data/reality-check.ts';
@@ -60,6 +60,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   gate.current = 'on';
+  rereads.paths = [];
   phone.stored = chapters;
   phone.unread = false;
   sent.writes = [];
@@ -217,6 +218,29 @@ test('a failed read says so in its own part; unread chapters and unfinished read
   reads.set(keyOf(yearRowsSpec(TODAY)), { data: { measuredOverview: null } });
   await render();
   assert.match(text(), /Couldn’t load your readings/);
+});
+
+test('Retry on a failed part asks again for what that part reads', async () => {
+  fill();
+  reads.set(keyOf(yearRowsSpec(TODAY)), { error: 'down' });
+  await render();
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [yearRowsSpec(TODAY).path]);
+  fill();
+  reads.set(keyOf(countedDaysSpec(TODAY)), { error: 'down' });
+  await render();
+  await dom.click('The scale');
+  rereads.paths = [];
+  await dom.click('Retry');
+  assert.ok(rereads.paths.includes(countedDaysSpec(TODAY).path), rereads.paths.join());
+});
+
+test('switched off it says so and reads nothing', async () => {
+  fill();
+  gate.current = 'off';
+  await render();
+  assert.equal(text(), 'off');
+  assert.equal(asked.size, 0);
 });
 
 test('an empty history says so in one line per part', async () => {
