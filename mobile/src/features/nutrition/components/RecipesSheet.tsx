@@ -25,6 +25,7 @@ import {
   TextField,
 } from '../../../shared/ui';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { foodSchema, type SavedMeal, type Scan } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
@@ -94,7 +95,15 @@ export function RecipesSheet({
   const [choices, setChoices] = useState<string[]>([]);
   const [yieldCount, setYieldCount] = useState(1);
   const { theme } = useTheme();
-  const draft = useWorkoutDraft(`recipe-editor:${editor ?? 'closed'}`, editorSchema, seed);
+  const draft = useWorkoutDraft(
+    `recipe-editor:${editor ?? 'closed'}`,
+    editorSchema,
+    seed,
+    // A new recipe and a copy are new items; only an edit of a saved one follows it.
+    editor && editor !== 'new' && !editor.startsWith('copy:')
+      ? savedForm((d) => [d.name, d.url])
+      : undefined,
+  );
   const d = draft.value;
   // Set once the sheet is closed: a photo still being picked then starts no model call (#4463).
   const abandoned = useRef(false);

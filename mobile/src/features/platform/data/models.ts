@@ -67,6 +67,8 @@ export type Alert = {
   target: 'workout' | 'walk' | 'nutrition' | 'health' | 'review' | 'week' | 'trials';
   recordId?: string;
   restCueId?: string;
+  /** The local day a day-review reminder is about, which its tap opens (#5089). */
+  date?: string;
   /** A meal reminder that carries the answer actions (#2123): the plan meal and its local day. */
   mealEstimate?: { planMealId: string; date: string };
   trigger: { at: number } | { hour: number; minute: number; weekday?: number };
@@ -84,5 +86,7 @@ export const isSchedulerAlert = (data: Record<string, unknown> | undefined | nul
 export const isRoutableAlert = (data: Record<string, unknown> | undefined | null) =>
   isSchedulerAlert(data) || typeof data?.healthAlert === 'string';
 export function alertSignature(alert: Alert) {
-  return JSON.stringify(alert);
+  // The review date repeats what the id says. Left out, a reminder already on screen from the build
+  // before is not rewritten, which would take it away before it is tapped.
+  return JSON.stringify({ ...alert, date: undefined });
 }

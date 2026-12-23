@@ -1,4 +1,4 @@
-import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { isCalendarDate, shiftDateStr } from '@trainingai/shared/date-utils';
 import {
   DAY_REVIEW_TEXT,
   END_OF_DAY_MEAL_TEXT,
@@ -102,6 +102,7 @@ export function planDailyReminders(scope: string, input: DailyReminderInput): Al
           ...END_OF_DAY_MEAL_TEXT,
           // The current app opens the day review to backfill (`/nutrition?chat=backfill`).
           target: 'review',
+          date: day,
         },
         endOfDayMealReminderAt(day, bedtime, tz),
       );
@@ -109,7 +110,7 @@ export function planDailyReminders(scope: string, input: DailyReminderInput): Al
   if (input.dayReviewReminders) {
     for (const day of [today, tomorrow])
       add(
-        { id: `${scope}:day-review:${day}`, ...DAY_REVIEW_TEXT, target: 'review' },
+        { id: `${scope}:day-review:${day}`, ...DAY_REVIEW_TEXT, target: 'review', date: day },
         dayReviewReminderAt(day, bedtime, tz),
       );
     const recap = weeklyRecapReminderAt(today, tz);
@@ -119,6 +120,18 @@ export function planDailyReminders(scope: string, input: DailyReminderInput): Al
     );
   }
   return out;
+}
+
+/**
+ * The day a tapped review reminder is about. One planned before reminders carried it still names it
+ * in its id; with neither, undefined, which is today.
+ */
+export function reviewDateOf(opened: { date?: unknown; responseId?: unknown }) {
+  const day =
+    typeof opened.date === 'string'
+      ? opened.date
+      : /:(?:day-review|meals-before-bed):(\d{4}-\d{2}-\d{2})/.exec(String(opened.responseId))?.[1];
+  return day && isCalendarDate(day) ? day : undefined;
 }
 
 /** True when any of the daily reminders is switched on, so refused notifications matter. */

@@ -1205,15 +1205,29 @@ export class WorkoutResources {
         }),
     );
   }
-  async draft<T>(key: string, schema: ZodType<T>): Promise<T | null> {
+  // A form's draft is stored with the value the form was seeded with (#5088): `onSeed` gets it.
+  async draft<T>(
+    key: string,
+    schema: ZodType<T>,
+    onSeed?: (seed: unknown) => void,
+  ): Promise<T | null> {
     const raw = await this.storage.get(`workout-draft.v1:${key}`);
     if (!raw) {
       return null;
     }
-    return schema.parse(JSON.parse(raw));
+    const stored: unknown = JSON.parse(raw);
+    if (stored && typeof stored === 'object' && '$draft' in stored) {
+      const { $draft, $seed } = stored as { $draft: unknown; $seed?: unknown };
+      onSeed?.($seed);
+      return schema.parse($draft);
+    }
+    return schema.parse(stored);
   }
-  saveDraft(key: string, value: unknown) {
-    return this.storage.set(`workout-draft.v1:${key}`, JSON.stringify(value));
+  saveDraft(key: string, value: unknown, seed?: unknown) {
+    return this.storage.set(
+      `workout-draft.v1:${key}`,
+      JSON.stringify(seed === undefined ? value : { $draft: value, $seed: seed }),
+    );
   }
   // Counts clears per key so a hook can tell that a save it is still holding was typed before the
   // draft was cleared, and drop it instead of bringing the draft back.
