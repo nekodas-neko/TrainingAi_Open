@@ -1,6 +1,7 @@
 {
   "_comment": "Where every table lives. Checked by scripts/check-table-residency.js against the code; rendered into docs/data-residency.md by `node scripts/check-table-residency.js --write`. Classes are defined in that doc. One line per table, so a diff names the table it changes.",
   "postgres": {
+    "assistant_keys": {"class":"SERVER-ONLY","note":"credential material (#5019 read-only keys for the person's own assistant, SHA-256 hashes only); nothing on the device reads it; key_hash withheld from claude_ro; writer: slices/assistant-keys.ts"},
     "activity_logs": {"class":"DEVICE-FIRST","note":"local write + outbox push + delta pull"},
     "activity_types": {"class":"SERVER-ONLY","note":"reference catalog; writer: adapter.ts"},
     "agent_action_log": {"class":"SERVER-ONLY","note":"ops: #2381 append-only audit log of maintenance jobs agents ran; nothing on the device reads it; read through claude_ro; writer: slices/agent-actions.ts"},

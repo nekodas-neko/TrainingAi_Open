@@ -1,5 +1,6 @@
 import {
   computeReadinessComposite,
+  READINESS_MIN_CORE_INPUTS,
   rederiveReadinessFromStored,
   READINESS_MODEL,
   READINESS_BASELINE_CENTRE,
@@ -124,6 +125,11 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
     gaps.push(
       `No oura_daily_summary row for ${date} and no other recovery signal — without one there are no personal baselines, so the ` +
       'composite cannot run at all and readiness falls back to the crude sleep+HRV+RHR+load estimate.',
+    )
+  } else if (composite.score == null) {
+    gaps.push(
+      `Fewer than ${READINESS_MIN_CORE_INPUTS} of resting HR, HRV, temperature and sleep balance have a value for ${date}, ` +
+      'so there is no composite and nothing is persisted for it (#4260).',
     )
   } else if (!night.ringSummary) {
     notes.push(

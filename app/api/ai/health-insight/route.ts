@@ -129,14 +129,21 @@ export async function POST(req: Request) {
     // Readiness is the own BLE-derived composite (contributors still come from the derived row),
     // never the frozen Cloud score the Health screen no longer shows (F8).
     const readinessMap = liveReadinessByDay(derivedRows)
-    const todayReadiness = readinessMap.get(date) ?? (todayOura ? readinessMap.get(todayOura.date) ?? null : null)
+    // #4260: a day whose score was withheld has its contributors and no score. An earlier day's number
+    // must not stand in for it.
+    const withheld = derivedRows.some(r => r.day === date && r.readinessScore == null && r.readinessContributors != null)
+    const todayReadiness = withheld ? null
+      : readinessMap.get(date) ?? (todayOura ? readinessMap.get(todayOura.date) ?? null : null)
     const todayDerived = derivedRows.find(r => r.day === date) ?? derivedRows[derivedRows.length - 1] ?? null
     // No cast. The derived row's contributors are `{score, input, gap, provisional}` objects;
     // asserting plain numbers is what let `[object Object]` reach the model for every readiness
     // insight. Ours only: Oura's readiness contributors are never ours (#3000).
     const contributors = todayDerived?.readinessContributors
     if (todayReadiness != null) headline = { label: 'Readiness', value: `${todayReadiness}/100`, band: bandLabel(todayReadiness) }
-    weakest = weakestContributor(contributors)
+    // #4260: with the score withheld, a contributor with a `gap` holds a neutral value, not a reading.
+    weakest = weakestContributor(withheld
+      ? Object.fromEntries(Object.entries(contributors ?? {}).filter(([, c]) => (c as { gap?: unknown } | null)?.gap == null))
+      : contributors)
     // Today is excluded from its own baseline, so "above the past week" cannot be satisfied by
     // today's own value sitting in the series it is compared against.
     // #3824: today and the past week on one scale, so a week spanning #3778 is not read as a rise.

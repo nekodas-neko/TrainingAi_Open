@@ -239,6 +239,8 @@ export const EXCLUDED: Record<string, Exclusion> = {
   oura_tokens: { category: 'credentials', reason: 'OAuth/PAT credentials and the webhook signing key' },
   native_refresh_tokens: { category: 'credentials', reason: 'credential material: refresh-token hashes for the native app sign-in (#2076)' },
 
+  assistant_keys: { category: 'credentials', reason: 'credential material: hashes of the read-only keys for the person\'s own assistant (#5019)' },
+
   // ── Shared catalogue. Seed data the app ships, not anything the user created. ─
   activity_types: { category: 'catalogue', reason: 'shipped catalogue of activity types' },
   dietary_restrictions: { category: 'catalogue', reason: 'shipped catalogue; the user\'s picks are in user_dietary_restrictions, which IS exported' },
