@@ -1540,11 +1540,15 @@ async function muscleAttributionRows(db: Db, opts: {
    * the session's, and is right only when the unit being measured is a programme session.
    */
   dateColumn: 'logged_at' | 'started_at'
+  /** Only workouts with a finish time (#5019). */
+  finishedOnly?: boolean
   /** Scope to one programme's sessions. Omit to count across programme changes. */
   programId?: string
   measure: 'sets' | 'tonnage'
   /** Group into 7-day weeks starting on this local date. Omit for one total per muscle. */
   weekAnchor?: string
+  /** Group into calendar months instead; `weekStart` then holds the month's first day. */
+  byMonth?: boolean
 }): Promise<MuscleAttributionRow[]> {
   const dateExpr = opts.dateColumn === 'logged_at' ? sql`el.logged_at` : sql`ws.started_at`
   // The set's LOCAL calendar day. The window and the week bucket both read this one expression, so
@@ -1553,11 +1557,12 @@ async function muscleAttributionRows(db: Db, opts: {
   const programFilter = opts.programId
     ? sql`AND ws.session_id IN (SELECT id FROM program_sessions WHERE program_id = ${opts.programId})`
     : sql``
+  const finishedFilter = opts.finishedOnly ? sql`AND ws.completed_at IS NOT NULL` : sql``
   const anchor = opts.weekAnchor
   const weekCol = anchor
     ? sql`, to_char(${anchor}::date + ((${localDay}::date - ${anchor}::date) / 7) * 7, 'YYYY-MM-DD') AS week_start`
-    : sql``
-  const groupBy = anchor ? sql`GROUP BY 1, 2` : sql`GROUP BY 1`
+    : opts.byMonth ? sql`, substr(${localDay}, 1, 7) || '-01' AS week_start` : sql``
+  const groupBy = anchor || opts.byMonth ? sql`GROUP BY 1, 2` : sql`GROUP BY 1`
   const roleWeight = sql`CASE WHEN muscle_entry->>'role' = 'main' THEN 1.0 ELSE 0.5 END`
   const libValue = opts.measure === 'tonnage'
     ? sql`SUM((sl.weight_kg * sl.reps) * ${roleWeight})::float`
@@ -1581,6 +1586,7 @@ async function muscleAttributionRows(db: Db, opts: {
       AND ${localDay} >= ${opts.from}
       AND ${localDay} < ${shiftDateStr(opts.to, 1)}
       ${programFilter}
+      ${finishedFilter}
       AND EXISTS (SELECT 1 FROM exercise_library WHERE name = el.exercise_name)
       AND sl.deleted_at IS NULL AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
     ${groupBy}
@@ -1599,6 +1605,7 @@ async function muscleAttributionRows(db: Db, opts: {
       AND ${localDay} >= ${opts.from}
       AND ${localDay} < ${shiftDateStr(opts.to, 1)}
       ${programFilter}
+      ${finishedFilter}
       AND NOT EXISTS (SELECT 1 FROM exercise_library WHERE name = el.exercise_name)
       AND sl.deleted_at IS NULL AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
     ${groupBy}
@@ -1664,6 +1671,20 @@ export async function getSetsByMuscleInWindow(
   db: Db, userId: string, from: string, to: string, tz: string,
 ): Promise<Record<string, number>> {
   return weightedSetsByMuscle(db, { userId, from, to, tz, dateColumn: 'logged_at' })
+}
+
+/**
+ * #5019 — `getSetsByMuscleInWindow` for many weeks or months in one read, over finished workouts
+ * only. `from` is the first day of the first period (a Monday for weeks); `to` is inclusive.
+ */
+export async function getFinishedSetsByMusclePeriod(
+  db: Db, userId: string, from: string, to: string, tz: string, group: 'week' | 'month',
+): Promise<{ muscle: string; periodStart: string; sets: number }[]> {
+  const rows = await muscleAttributionRows(db, {
+    userId, from, to, tz, dateColumn: 'logged_at', measure: 'sets', finishedOnly: true,
+    ...(group === 'week' ? { weekAnchor: from } : { byMonth: true }),
+  })
+  return rows.map(r => ({ muscle: r.muscle, periodStart: r.weekStart as string, sets: r.value }))
 }
 
 /**
