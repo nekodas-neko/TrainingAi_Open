@@ -374,7 +374,7 @@ describe('a move forced by the window cap applies with its loads in the new phas
 
   it('the other types\' agreement carries the move the same way', async () => {
     mocks.answer = answer('accumulation', 'stay', 70, 5)
-    const h = program({ kind: 'ai_dynamic', now: NOW, weeksDone: 2, voters: true })
+    const h = program({ kind: 'ai_dynamic', now: NOW, weeksDone: 4, voters: true })
     const r = ok(await h.run())
     expect(r.prescription.phase).toBe('intensification')
     expect(r.prescriptionStatus).toBe('auto_applied')
@@ -384,7 +384,7 @@ describe('a move forced by the window cap applies with its loads in the new phas
 
   it('a move the model earns still applies as before, with no re-clamp needed', async () => {
     mocks.answer = answer('intensification', 'transition_recommended', 84, 4)
-    const h = program({ kind: 'ai_dynamic', now: NOW, weeksDone: 2, voters: true })
+    const h = program({ kind: 'ai_dynamic', now: NOW, weeksDone: 4, voters: true })
     const r = ok(await h.run())
     expect(r.prescriptionStatus).toBe('auto_applied')
     expect(h.log.moves).toEqual([['accumulation', 'intensification']])
@@ -694,7 +694,7 @@ describe('review A: a move forced out of a deload is planned with the lifter\'s 
       ],
     })
     mocks.answer = answer('deload', 'stay', 55, 6)
-    const h = program({ kind: 'ai_dynamic', now: NOW, phase: 'deload', weeksDone: 0, voters: true })
+    const h = program({ kind: 'ai_dynamic', now: NOW, phase: 'deload', weeksDone: 1, voters: true })
     const r = ok(await h.run())
     expect(r.prescription.phase).toBe('accumulation')
     expect(r.prescriptionStatus).toBe('auto_applied')
@@ -723,7 +723,7 @@ describe('review B: every AI-plan compound row is bounded by its phase zone, not
   })
   for (const [label, phase, action, opts] of [
     ['a stay', 'accumulation', 'stay', {}],
-    ['a move the model earned', 'intensification', 'transition_recommended', { voters: true }],
+    ['a move the model earned', 'intensification', 'transition_recommended', { voters: true, weeksDone: 4 }],
   ] as const) {
     it(`${label}: reps 30, sets 10, rest 600 at any confidence is stored inside the zone`, async () => {
       mocks.signals = signals({ confidence: 0.4 })

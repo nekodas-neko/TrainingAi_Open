@@ -1,3 +1,4 @@
+import { PHASE_RPE_BAND } from './phase-guards'
 import type { PrescriptionSignals } from './signals'
 import type { SessionPeriodization } from '@trainingai/shared/types/ai-periodization'
 import { volumeLandmarks } from './volume-targets'
@@ -196,8 +197,8 @@ Phase transition rules. These are ELIGIBILITY FLOORS, not triggers — meeting t
 does not by itself mean the block is finished. Default to "stay" and only
 recommend a transition when the current phase's work is genuinely complete (the strength
 signal has stopped improving within the phase, or the phase is at its documented cap):
-- accumulation→intensification: eligible from ${floors.accumulation}+ training weeks in phase, RPE delta ≤+0.3, 1RM trending up
-- intensification→realisation: eligible from ${floors.intensification}+ training weeks, RPE delta ≤+0.5, 1RM flat or up
+- accumulation→intensification: eligible from ${floors.accumulation}+ training weeks in phase, RPE delta ≤+${PHASE_RPE_BAND.accumulation}, 1RM trending up
+- intensification→realisation: eligible from ${floors.intensification}+ training weeks, RPE delta ≤+${PHASE_RPE_BAND.intensification}, 1RM flat or up
 - realisation→deload: always after ${floors.realisation} training week${floors.realisation === 1 ? '' : 's'}
 - deload→accumulation: after ${floors.deload} training week${floors.deload === 1 ? '' : 's'} with low soreness
 

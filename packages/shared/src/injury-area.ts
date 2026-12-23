@@ -13,12 +13,12 @@
 
 /**
  * #4452. The areas an injury can be logged against from the editors, the Coach and the weekly check-in.
- * An injury filters exercises only when its area is exactly a muscle name the exercise library uses.
+ * An injury filters exercises only when its area names a muscle the exercise library uses (`normalizeMuscle`).
  */
 export const INJURY_AREAS = [
   'chest', 'shoulders', 'biceps', 'triceps', 'forearms',
   'abs', 'obliques', 'hip flexors',
-  'quads', 'hamstrings', 'glutes', 'calves', 'adductors',
+  'quads', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors',
   'traps', 'upper back', 'lats', 'lower back',
 ] as const
 
@@ -67,9 +67,14 @@ export function mergeInjuryNote(stored: string | null | undefined, added: string
   return `${kept}${/[.!?]$/.test(kept) ? '' : '.'} Also ${lowered}${/[.!?]$/.test(lowered) ? '' : '.'}`
 }
 
-/** The key two spellings of one area share: the normal form, lower case. */
+/**
+ * The key two spellings of one area share: the normal form, lower case. `core` is `abs` (#5013): the exercise
+ * library says the first and {@link INJURY_AREAS} offers the second, so they are one area to the filter and to
+ * the one-active-injury rule alike.
+ */
 export function injuryAreaKey(area: string): string {
-  return normalizeInjuryArea(area).toLowerCase()
+  const key = normalizeInjuryArea(area).toLowerCase()
+  return key === 'core' ? 'abs' : key
 }
 
 /**

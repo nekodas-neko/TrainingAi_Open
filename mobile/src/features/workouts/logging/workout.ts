@@ -40,6 +40,8 @@ const setSchema = z.object({
   completedAt: timestamp.nullable(),
   restAfterSec: z.number().int().min(0).max(86_400).nullable(),
   planned: plannedSet.nullable(),
+  // #4059: the slot's own plan, kept once a swap has changed `planned`, so a later swap can restore it.
+  slotPlanned: plannedSet.nullable().optional(),
   plannedWeight: z.number().min(0).max(500).nullable().default(null),
   rpe: z.number().int().min(5).max(10).nullable().default(null),
   rpeSource: z.enum(['expected', 'rated']).nullable().default(null),
@@ -53,6 +55,8 @@ const exerciseSchema = z.object({
   id: z.uuid(),
   logId: z.uuid(),
   name: z.string().min(1).max(200),
+  // #4059: the lift this slot was planned with, set by the first swap.
+  slotName: z.string().max(200).optional(),
   muscles: z.array(z.string()),
   style: z.string().nullable(),
   styleId: z.string().nullable().default(null),

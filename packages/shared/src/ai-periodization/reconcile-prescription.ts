@@ -1,5 +1,6 @@
+import { ACCESSORY_REST_SEC } from '../workout/rest-target'
 import { intensityZone, phaseSetsMax } from '@trainingai/shared/ai-periodization/prompt'
-import { applyStoredRoleCaps, roleCeiling } from '@trainingai/shared/ai-periodization/role-plausibility'
+import { applyStoredRoleCaps, roleCeiling, type StoredRoleCapExercise } from '@trainingai/shared/ai-periodization/role-plausibility'
 import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
 
 export interface ReconcileExercise {
@@ -73,7 +74,8 @@ export function normalizeStoredPrescription<
   T extends {
     phase: PeriodizationPhase
     phaseAction: string
-    exercises?: Array<{ sessionExerciseId: string; sets: number; pct: number }>
+    deload?: boolean
+    exercises?: StoredRoleCapExercise[]
   },
 >(
   prescription: T,
@@ -96,7 +98,7 @@ export function normalizeStoredPrescription<
   // carried an accessory at 5x @77.5% against a primary at 4x @76%. Order matters: cap first,
   // then floor, so a ceiling clamp can never land below the two-set floor.
   const capped = roleById && prescription.exercises
-    ? applyStoredRoleCaps(prescription.exercises, roleById)
+    ? applyStoredRoleCaps(prescription.exercises, roleById, prescription.deload === true || currentPhase === 'deload')
     : prescription.exercises
   const rolesChanged = capped !== prescription.exercises
 
@@ -112,7 +114,6 @@ export function normalizeStoredPrescription<
   }
 }
 
-const BACKFILL_REST_SEC_ACCESSORY = 90
 const BACKFILL_REST_SEC_COMPOUND = 120
 
 // Floor on model-authored working sets. Mirrors time-budget.ts's SET_FLOOR — the two are
@@ -174,7 +175,7 @@ export function reconcilePrescriptionExercises(
       sets: Math.round((zone.setsMin + zone.setsMax) / 2),
       reps: Math.round((zone.repMin + zone.repMax) / 2),
       pct: pctMidpoint(zone.pctMin, zone.pctMax),
-      restSec: sig.role === 'accessory' ? BACKFILL_REST_SEC_ACCESSORY : BACKFILL_REST_SEC_COMPOUND,
+      restSec: sig.role === 'accessory' ? ACCESSORY_REST_SEC : BACKFILL_REST_SEC_COMPOUND,
     })
   }
 
