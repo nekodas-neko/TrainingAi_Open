@@ -310,6 +310,31 @@ export function patchChangeSchemaForDomains(domains: readonly CoachPatchDomain[]
     : z.discriminatedUnion('field', chosen as unknown as [(typeof MODEL_PATCH_CHANGES)[number], (typeof MODEL_PATCH_CHANGES)[number], ...(typeof MODEL_PATCH_CHANGES)[number][]]);
 }
 export type PatchChange = z.infer<typeof PatchChangeSchema>;
+/**
+ * #5065. Change ids mean nothing to the person: they only tell the rows of one card apart, for Preview,
+ * Apply and Undo. A change the model sent without one, or with another's, is given one here, before the
+ * schema check, so it costs no second model request. An id that is already its own is kept.
+ */
+export function fillChangeIds(changes: unknown): unknown {
+  if (!Array.isArray(changes)) return changes;
+  const own = (c: unknown) => {
+    const id = c !== null && typeof c === 'object' ? (c as { id?: unknown }).id : undefined;
+    return typeof id === 'string' && id !== '' ? id : null;
+  };
+  const taken = new Set(changes.map(own));
+  const seen = new Set<string>();
+  let n = 0;
+  return changes.map((c) => {
+    const id = own(c);
+    if (c === null || typeof c !== 'object' || (id !== null && !seen.has(id))) {
+      if (id !== null) seen.add(id);
+      return c;
+    }
+    do n++; while (taken.has(`c${n}`));
+    seen.add(`c${n}`);
+    return { ...c, id: `c${n}` };
+  });
+}
 export const CoachPatchSchema = z.object({
   domain: z.enum(COACH_PATCH_DOMAINS),
   targetId: z.string().uuid().nullable(),

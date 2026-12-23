@@ -2,7 +2,7 @@ import { tool } from 'ai'
 import { z } from 'zod'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { ChoiceListSchema, ChangePreviewSchema, HandoffSchema, NumberDialSchema, ChartSchema, PlanCardSchema } from './widgets'
-import { CoachPatchSchema, patchChangeSchemaForDomains } from './patch'
+import { CoachPatchSchema, fillChangeIds, patchChangeSchemaForDomains } from './patch'
 import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
@@ -51,7 +51,8 @@ function scopedSchemas(scope: CoachScope) {
   const patchFor = (numericOnly: boolean) =>
     CoachPatchSchema.omit({ updatesShown: true }).extend({
       domain: z.enum(scope.patchDomains as [string, ...string[]]),
-      changes: z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8),
+      // #5065: missing or repeated ids are filled in before the check. The tool JSON is the array's, unchanged.
+      changes: z.preprocess(fillChangeIds, z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8)),
     })
   return {
     choiceList,
