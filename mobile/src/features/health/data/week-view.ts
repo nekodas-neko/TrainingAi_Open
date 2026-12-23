@@ -1,5 +1,7 @@
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
+import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { weekDelta } from '@trainingai/shared/health/week-delta';
 import { estimatedOneRmLine } from '../../workouts/logging/preferences';
 import { rankedContributors } from '@trainingai/shared/health/contributor-ranking';
 
@@ -37,6 +39,34 @@ export function weekdayInitial(date: string) {
 // text does not depend on the device locale.
 export function fixedValue(value: number | null, decimals: number) {
   return value === null ? '—' : value.toFixed(decimals);
+}
+
+// The Recovery tiles of Week in review: the figure, its unit and its change on the week before.
+// Sleep arrives in hours and reads "7h 18m" (#4560); both weeks are taken to whole minutes first, so
+// the change is exactly the difference between the two figures on screen.
+export function weekTileFigures(
+  key: 'readiness' | 'sleepScore' | 'sleepHours' | 'hrv' | 'stressHighMinutes',
+  week: number | null,
+  priorWeek: number | null,
+) {
+  if (key === 'sleepHours') {
+    const minutes = (hours: number | null) => (hours === null ? null : Math.round(hours * 60));
+    const shown = minutes(week);
+    return {
+      valueText: shown === null ? '—' : formatHoursMinutes(shown),
+      unit: '',
+      delta: weekDelta(shown, minutes(priorWeek), { format: formatHoursMinutes }),
+    };
+  }
+  const unit = key === 'hrv' ? 'ms' : key === 'stressHighMinutes' ? 'min' : '';
+  return {
+    valueText: fixedValue(week, 0),
+    unit,
+    delta: weekDelta(week, priorWeek, {
+      unit: unit === 'min' ? ' min' : unit,
+      higherIsBetter: key !== 'stressHighMinutes',
+    }),
+  };
 }
 
 // The week's weighted sets per muscle for the body map and bars. The recap carries no program

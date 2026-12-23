@@ -2,7 +2,6 @@ import { weekStartForDay } from '@trainingai/shared/date-utils';
 import { useHealthClock } from '../data/HealthDataProvider';
 import { plural } from '@trainingai/shared/format/plural';
 import { trendRowsFor, TREND_WEEK_TIME_DOMAIN } from '@trainingai/shared/nutrition/day-trends';
-import { weekDelta } from '@trainingai/shared/health/week-delta';
 import {
   AppText,
   Card,
@@ -24,7 +23,6 @@ import { WeekMetricTile } from '../components/WeekMetricTile';
 import { muscleVolumeCaption } from '../data/training-view';
 import { MuscleVolumeFigure } from '../components/MuscleVolumeFigure';
 import {
-  fixedValue,
   digestLines,
   trainingHeadline,
   volumeTickLabel,
@@ -34,6 +32,7 @@ import {
   weekMuscleRows,
   weekRangeLabel,
   weekRelativeWord,
+  weekTileFigures,
 } from '../data/week-view';
 export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () => void }) {
   const { theme } = useTheme();
@@ -115,20 +114,8 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                 ['readiness', 'sleepScore', 'sleepHours', 'hrv', 'stressHighMinutes'] as const
               ).map((key) => {
                 const metric = m[key];
-                const unit =
-                  key === 'sleepHours'
-                    ? 'h'
-                    : key === 'hrv'
-                      ? 'ms'
-                      : key === 'stressHighMinutes'
-                        ? 'm'
-                        : '';
-                const decimals = key === 'sleepHours' ? 1 : 0;
-                const delta = weekDelta(metric.week, metric.priorWeek, {
-                  unit,
-                  decimals,
-                  higherIsBetter: key !== 'stressHighMinutes',
-                });
+                const figures = weekTileFigures(key, metric.week, metric.priorWeek);
+                const { delta } = figures;
                 return (
                   <WeekMetricTile
                     key={key}
@@ -141,8 +128,8 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                         stressHighMinutes: 'High stress',
                       }[key]
                     }
-                    valueText={fixedValue(metric.week, decimals)}
-                    unit={unit}
+                    valueText={figures.valueText}
+                    unit={figures.unit}
                     delta={delta.text}
                     deltaColor={
                       delta.cue === 'good'

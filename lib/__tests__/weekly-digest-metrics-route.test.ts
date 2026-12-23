@@ -11,11 +11,12 @@
  * transcribed by hand: it was captured by running THIS fixture against the route and diffing.
  * Anything that changes the wording fails here.
  *
- * **It was updated twice, deliberately.** On 2026-09-20 (BF-178) one line moved from "Oura
+ * **It was updated three times, deliberately.** On 2026-09-20 (BF-178) one line moved from "Oura
  * readiness" to "Readiness": the number is the app's own ble-derived composite and crediting it
  * to Oura was the defect. On 2026-09-26 (RV-201) the model went away — the golden was a prompt
  * fed to Gemini, and is now the digest the user actually reads, rendered from the same numbers by
- * `buildWeeklyDigestText`. Those are the only sanctioned reasons to touch this string: it exists
+ * `buildWeeklyDigestText`. A third time for #4560, which the owner approved: sleep in the week review
+ * is written in hours and minutes. Those are the only sanctioned reasons to touch this string: it exists
  * to catch the change nobody meant to make, so a diff here should be argued for, never absorbed.
  *
  * Runs in a NON-default timezone deliberately — in Brisbane a window assertion passes against a
@@ -229,7 +230,7 @@ describe('the route returns the metrics it used to throw away', () => {
 const DIGEST_TEXT = `• 2 sessions, 7,000 kg total (+40% vs the week before, which had 1)
 • Most-worked muscles by weighted sets: chest 1.5, triceps 1.5, quads 1.0
 • Personal records: Bench 103 kg est. 1RM; Squat 142 kg est. 1RM
-• Recovery — overnight HRV up 4 ms to 44 ms, readiness down 5 to 66, sleep quality up 12 to 67/100, sleep averaging 7.3 h a night
+• Recovery — overnight HRV up 4 ms to 44 ms, readiness down 5 to 66, sleep quality up 12 to 67/100, sleep averaging 7h 15m a night (+3m)
 • High daytime stress ~51 min/day (week before ~44)
 • Training stress averaged 4.8, with at least one high-load day
 • Illness radar: watch
