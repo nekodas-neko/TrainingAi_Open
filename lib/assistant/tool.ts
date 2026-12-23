@@ -98,7 +98,13 @@ export function paginate<T>(items: readonly T[], args: { limit?: number; offset?
   }
 }
 
-const EMAIL_RE = /[^\s@<>"',;:()[\]]+@[^\s@<>"',;:()[\]]+\.[A-Za-z]{2,}/g
+// Both sides are bounded to an address's real limits (64 and 253), so a long note cannot make the
+// match backtrack across the whole string.
+const EMAIL_RE = /[^\s@<>"',;:()[\]]{1,64}@[^\s@<>"',;:()[\]]{1,253}\.[A-Za-z]{2,}/g
+
+export function withoutEmails(value: string): string {
+  return value.includes('@') ? value.replace(EMAIL_RE, '[email removed]') : value
+}
 
 /**
  * Every answer passes through here. Instants become the person's local time with its offset, a
@@ -114,7 +120,7 @@ export function shapeAnswer(result: ToolResult, tz: string): Record<string, unkn
       return null
     }
     if (value instanceof Date) return formatInTimeZone(value, tz, "yyyy-MM-dd'T'HH:mm:ssXXX")
-    if (typeof value === 'string') return value.replace(EMAIL_RE, '[email removed]')
+    if (typeof value === 'string') return withoutEmails(value)
     if (Array.isArray(value)) return value.map(v => walk(v, key))
     if (typeof value === 'object') {
       return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k)]))
