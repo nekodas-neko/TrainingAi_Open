@@ -15,7 +15,7 @@ export const Stack = group('div', 'stack');
 export const Grid = group('div', 'grid');
 export const AppText = ({ children }: Props) => h('p', null, children);
 export const Badge = ({ label }: Props) => h('p', null, label);
-export const MetricTile = ({ label, value }: Props) => h('div', { 'data-kind': 'tile' }, h('p', null, label), h('p', null, value));
+export const MetricTile = ({ label, value, caption }: Props) => h('div', { 'data-kind': 'tile', 'data-caption': caption }, h('p', null, label), h('p', null, value));
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);

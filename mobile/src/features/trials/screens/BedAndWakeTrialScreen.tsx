@@ -189,9 +189,9 @@ export function BedAndWakeTrialScreen({ onBack }: { onBack: () => void }) {
         )}
 
         <Grid columns={3} gap="sm">
-          <MetricTile compact label="Bedtime" value={view.bedSpread === null ? null : spreadTile(view.bedSpread)} caption="how much it varies" />
-          <MetricTile compact label="Wake" value={view.wakeSpread === null ? null : spreadTile(view.wakeSpread)} caption="how much it varies" />
-          <MetricTile compact label="Usual hours" value={hours} caption="median sleep" />
+          <MetricTile compact label="Bedtime" value={view.bedSpread === null ? null : spreadTile(view.bedSpread)} caption={`over ${REGULARITY_NIGHTS} nights`} />
+          <MetricTile compact label="Wake" value={view.wakeSpread === null ? null : spreadTile(view.wakeSpread)} caption={`over ${REGULARITY_NIGHTS} nights`} />
+          <MetricTile compact label="Usual hours" value={hours} caption={`over ${BEDTIME_NIGHTS} nights`} />
         </Grid>
 
         {view.nights.length === 0 ? (

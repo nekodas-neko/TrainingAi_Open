@@ -148,3 +148,12 @@ test('a failed or unfinished read is never shown as no nights', async () => {
   assert.ok(doc().querySelector('[data-ui=Skeleton]'));
   assert.doesNotMatch(text(), /No nights|Not enough/);
 });
+
+test('each tile says how many nights it covers, since two cover fewer than the screen’s subtitle', async () => {
+  put(sleepSpec(TODAY), nights(20));
+  await render();
+  assert.deepEqual(
+    [...doc().querySelectorAll('[data-kind=tile]')].map((tile) => tile.getAttribute('data-caption')),
+    ['over 14 nights', 'over 14 nights', 'over 30 nights'],
+  );
+});
