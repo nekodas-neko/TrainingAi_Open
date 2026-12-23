@@ -6,10 +6,11 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useMealDayTab } from '../components/MealDayTab';
 import { useMealSlotsTab } from '../components/MealSlotsTab';
 import { useMealTrainingTab } from '../components/MealTrainingTab';
+import { ReadFailedCard } from '../components/ReadFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import { countedReadSpec } from '../data/shared-reads';
 import { useTrialResource } from '../data/useTrialResource';
-import { useTrialGate } from '../data/useTrials';
+import { useTrialGateWithRetry } from '../data/useTrials';
 
 const TABS = [
   { label: 'Meals', value: 'meals' as const },
@@ -27,7 +28,7 @@ export function MealsAndTimingTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('meals-and-timing', today);
+  const { gate, retry } = useTrialGateWithRetry('meals-and-timing', today);
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('meals');
   const only = (wanted: typeof tab) => (tab === wanted ? gate : 'loading');
   const counted = useTrialResource(countedReadSpec(today), tab === 'meals' ? 'loading' : gate);
@@ -38,6 +39,8 @@ export function MealsAndTimingTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {gate === 'off' ? (
             <TrialOff />
+          ) : gate === 'failed' ? (
+            <ReadFailedCard title="Couldn’t load your meals" onRetry={retry} />
           ) : (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

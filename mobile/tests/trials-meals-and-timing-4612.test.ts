@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { eatingWindowSpec } from '../src/features/trials/data/eating-window.ts';
 import { hubItems } from '../src/features/trials/data/hub-list.ts';
@@ -81,6 +81,7 @@ beforeEach(() => {
   mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 12, 0, 0) });
   reads.clear();
   asked.clear();
+  Object.assign(gate, { current: 'on', retries: 0 });
   phone.mealTypes = MEALS;
   phone.readingDays = [];
   phone.grams = null;
@@ -109,6 +110,16 @@ test('only the open tab reads, and switching back and forth never doubles a row'
     for (const tab of ['Meals', 'The day', 'Training', 'Meals']) await dom.click(tab);
     assert.deepEqual(stops(), first);
   }
+});
+
+test('Trial switches that cannot be read show the failed card with its retry, not a skeleton', async () => {
+  gate.current = 'failed';
+  await render();
+  assert.match(text(), /Couldn’t load your meals/);
+  assert.equal(doc().querySelector('[data-ui="Skeleton"]'), null);
+  await dom.click('Retry');
+  assert.equal(gate.retries, 1);
+  assert.deepEqual([...asked], []);
 });
 
 test('a failed calories read keeps the protein, and unread meals keep the calories: neither shows as none or zero', async () => {

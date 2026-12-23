@@ -14,3 +14,4 @@ export const StartAgain = () => null;
 export const EatingWindowStrip = () => null;
 export const GroupCard = () => null;
 export const BarChart = () => null;
+export const useTrialGateWithRetry = () => ({ gate: 'on' as const, retry: () => {} });

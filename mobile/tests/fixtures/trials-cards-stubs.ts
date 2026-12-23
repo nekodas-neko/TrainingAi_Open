@@ -27,7 +27,8 @@ export const ListRow = ({ title, subtitle, trailing, accessibilityLabel, expande
   h('button', { 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: () => onPress?.() }, title, subtitle ? h('p', null, subtitle) : null, trailing);
 export const ProgressBar = () => null;
 export const LineChart = () => null;
-export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message));
+export const StateCard = ({ title, message, action, onAction }: Props) =>
+  h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
 export const TextField = () => null;
@@ -41,7 +42,10 @@ export const useTheme = () => ({ theme: { spacing: { xs: 4, sm: 8, md: 12, lg: 1
 export const workout = { catalog: null as unknown };
 export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: workout.catalog });
 export const useWeightUnitsByName = () => () => 'kg' as const;
-export const useTrialGate = () => 'on';
+/** The Trial switch as a test sets it; `retries` counts the switches' own retry. */
+export const gate = { current: 'on' as 'on' | 'failed', retries: 0 };
+export const useTrialGate = () => gate.current;
+export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => void (gate.retries += 1) });
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
 export const ExperimentConfirm = () => null;

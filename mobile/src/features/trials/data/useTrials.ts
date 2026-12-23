@@ -153,13 +153,18 @@ export function useTrials(same?: (shown: TrialState, next: TrialState) => boolea
  * records the day it was opened.
  */
 export function useTrialGate(id: TrialId, today: string) {
-  const { state, change, readFailed } = useTrials();
+  return useTrialGateWithRetry(id, today).gate;
+}
+
+/** The same, with the switches' own retry, for a screen that draws the failed gate itself. */
+export function useTrialGateWithRetry(id: TrialId, today: string) {
+  const { state, change, readFailed, retry } = useTrials();
   const gate = trialGate(state, id, readFailed);
   const opened = state?.[id].lastOpened ?? null;
   useEffect(() => {
     if (gate === 'on' && opened !== today) change(id, { lastOpened: today });
   }, [gate, opened, today, id, change]);
-  return gate;
+  return { gate, retry };
 }
 
 /**
