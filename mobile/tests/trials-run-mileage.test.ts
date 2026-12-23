@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { mileageSummary, weekRow, weeklyMileage, MILEAGE_WEEKS } from '../src/features/trials/data/run-mileage.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { TRIALS } from '../src/features/trials/registry.ts';
 
 // 2026-12-16 is a Wednesday; its week starts Monday 14 Dec.
 const TODAY = '2026-12-16';
@@ -63,17 +60,7 @@ test('the difference is plain words, with nothing about percent or advice', () =
   assert.equal(weekRow(less[0], true).change, '4.50 km less than the week before');
 });
 
-test('each row reads whole for TalkBack, and the screen groups the figures', () => {
+test('each row reads whole for TalkBack', () => {
   const weeks = weeklyMileage([run('2026-12-14', 10.2)], TODAY);
   assert.match(weekRow(weeks[0], true).label, /^This week, from 14 Dec: 10\.2 km in 1 run, longest 10\.2 km, 10\.2 km more than the week before$/);
-  const screen = readFileSync(new URL('../src/features/trials/screens/RunMileageTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /accessible accessibilityLabel=\{row\.label\}/);
-  assert.doesNotMatch(screen, /%|color=|tone="(error|success|warning)"/);
-});
-
-test('the Trial reads the Race times run list, and turning it off forgets only that saved view', () => {
-  const screen = readFileSync(new URL('../src/features/trials/screens/RunMileageTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /useTrialResource\(mileageRunsSpec, gate\)/);
-  assert.deepEqual(TRIAL_VIEWS['run-mileage'](), TRIAL_VIEWS['race-times']());
-  assert.ok(TRIALS.some((t) => t.id === 'run-mileage'));
 });

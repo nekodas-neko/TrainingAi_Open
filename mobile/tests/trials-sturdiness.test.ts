@@ -247,7 +247,7 @@ test('the streaks and race-time trials forget only their own saved views when tu
   await resources.load(raceRunsSpec);
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
   assert.equal((await saved('/api/activity-logs')).length, 2, 'Health’s 30-day copy and the trial’s 90-day copy');
-  await forgetTrialViews(resources, 'race-times');
+  await forgetTrialViews(resources, 'runs');
   const left = await saved('/api/activity-logs');
   assert.equal(left.length, 1, 'only the trial’s 90-day copy goes');
   assert.ok(left[0].includes('"30"'), 'Health’s 30-day copy stays');

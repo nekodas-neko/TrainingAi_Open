@@ -225,6 +225,6 @@ test('it is in the hub, forgets only the run list when off, and keeps what was t
   const trial = trialById('shoe-mileage');
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-shoe-mileage');
-  assert.deepEqual(TRIAL_VIEWS['shoe-mileage'](), TRIAL_VIEWS['run-mileage']());
+  assert.deepEqual(TRIAL_VIEWS['shoe-mileage'](), TRIAL_VIEWS.runs());
   assert.match(switchOffNoteFor('shoe-mileage'), /keeps your shoe names and start dates on this phone/);
 });

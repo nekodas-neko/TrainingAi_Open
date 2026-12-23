@@ -170,12 +170,12 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'race-times',
-    name: 'Race times and paces',
-    sentence: 'Predicted 5 km, 10 km and half-marathon times from a recent best run, and zone paces.',
-    screen: 'more-trial-race-times',
+    id: 'runs',
+    name: 'Runs',
+    sentence: 'Each week’s distance, time and climb, your best and predicted times, and each run’s pacing.',
+    screen: 'more-trial-runs',
     group: 'running',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'weekly-reality-check',
@@ -234,14 +234,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'best-efforts',
-    name: 'Best efforts',
-    sentence: 'Your fastest 1 km and 5 km inside a run over the last 90 days, each with its date and run.',
-    screen: 'more-trial-best-efforts',
-    group: 'running',
-    added: '2026-12-15',
-  },
-  {
     id: 'recomp-lens',
     name: 'Body change lens',
     sentence: 'Weight, waist and, on a scale, lean mass and muscle over 8 and 12 weeks, side by side.',
@@ -282,14 +274,6 @@ export const TRIALS = [
     added: '2026-12-22',
   },
   {
-    id: 'run-pacing',
-    name: 'Run pacing',
-    sentence: 'First-half against second-half pace across your last 20 runs, with elevation gain.',
-    screen: 'more-trial-run-pacing',
-    group: 'running',
-    added: '2026-12-15',
-  },
-  {
     id: 'nutrient-sources',
     name: 'Where nutrients come from',
     sentence: 'Your protein, fibre, sugar, sodium and fat by day, and the top protein and fibre foods.',
@@ -298,28 +282,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'route-repeats',
-    name: 'Same-route repeats',
-    sentence: 'Runs you repeat over the same route, grouped, with each run’s pace and average heart rate.',
-    screen: 'more-trial-route-repeats',
-    group: 'running',
-    added: '2026-12-15',
-  },
-  {
     id: 'weigh-in-rhythm',
     name: 'Weigh-in rhythm',
     sentence: 'Each weigh-in against your week, by weekday and after lifting days, plus the day-to-day swing.',
     screen: 'more-trial-weigh-in-rhythm',
     group: 'body',
     added: '2026-12-15',
-  },
-  {
-    id: 'run-mileage',
-    name: 'Weekly run mileage',
-    sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
-    screen: 'more-trial-run-mileage',
-    group: 'running',
-    added: '2026-12-16',
   },
   {
     id: 'cheer-queue',
@@ -610,14 +578,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'run-time-climb',
-    name: 'Weekly time and climb',
-    sentence: 'Time on the run and metres climbed for each of your last 12 weeks, as your runs saved them.',
-    screen: 'more-trial-run-time-climb',
-    group: 'running',
-    added: '2026-12-19',
-  },
-  {
     id: 'shoe-mileage',
     name: 'Shoe mileage',
     sentence: 'Name a shoe and the day you started it, and see the distance of your runs since then.',
@@ -740,6 +700,17 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'food-gap', name: 'Foods for the gap', screen: 'more-trial-food-gap' },
       { id: 'pre-session-foods', name: 'What I ate before my sessions', screen: 'more-trial-pre-session-foods' },
+    ],
+  },
+  {
+    into: 'runs',
+    from: [
+      { id: 'race-times', name: 'Race times and paces', screen: 'more-trial-race-times' },
+      { id: 'best-efforts', name: 'Best efforts', screen: 'more-trial-best-efforts' },
+      { id: 'run-pacing', name: 'Run pacing', screen: 'more-trial-run-pacing' },
+      { id: 'route-repeats', name: 'Same-route repeats', screen: 'more-trial-route-repeats' },
+      { id: 'run-mileage', name: 'Weekly run mileage', screen: 'more-trial-run-mileage' },
+      { id: 'run-time-climb', name: 'Weekly time and climb', screen: 'more-trial-run-time-climb' },
     ],
   },
 ];

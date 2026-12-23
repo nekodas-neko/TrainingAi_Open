@@ -27,8 +27,8 @@ test('the hub opens with seven closed groups and no Trial drawn', async () => {
 
 test('the header, the group rows and More count the same switches', async () => {
   const storage = await newPhone();
-  await updateTrial(storage, 'race-times', { on: true });
-  await updateTrial(storage, 'best-efforts', { on: true });
+  await updateTrial(storage, 'runs', { on: true });
+  await updateTrial(storage, 'pace-planner', { on: true });
   await updateTrial(storage, 'eat-next', { on: true });
   await showHub();
   assert.equal(subtitle(), `3 on of ${TRIALS.length} to try`);
@@ -91,7 +91,7 @@ test('switching one Trial re-draws its row and no other', async () => {
 
 test('a short row opens into the Trial’s card, with Keep, Drop and the note', async () => {
   const storage = await newPhone();
-  const trial = trialById('race-times')!;
+  const trial = trialById('runs')!;
   await updateTrial(storage, trial.id, { on: true, note: 'A made-up note.' });
   await showHub();
   await press(group('Running and cardio'));

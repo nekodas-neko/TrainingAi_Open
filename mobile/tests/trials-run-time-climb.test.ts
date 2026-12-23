@@ -1,35 +1,10 @@
 import assert from 'node:assert/strict';
-import { after, afterEach, beforeEach, mock, test } from 'node:test';
-import { here, loadDom } from './fixtures/dom-harness.ts';
+import test from 'node:test';
 import { TIME_CLIMB_NOTE, TIME_CLIMB_WEEKS, climbText, timeClimbRow, timeClimbSummary, timeText, weeklyTimeClimb } from '../src/features/trials/data/run-time-climb.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
-import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
-import { reads, refreshed, pull } from './fixtures/trials-resource-stubs.ts';
 
 // Weekly time and climb. 2026-12-16 is a Wednesday; its week starts Monday 14 Dec. Made-up runs throughout.
 const TODAY = '2026-12-16';
 const run = (date: string, durationMin: number | null, elevationGainM: number | null, activityType = 'run') => ({ date, activityType, durationMin, elevationGainM });
-
-const stubs = here('./trials-resource-stubs.ts');
-const COMMON = ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'];
-const dom = await loadDom([{ from: here('../../src/features/trials/screens/RunTimeClimbTrialScreen.tsx'), to: stubs, specifiers: COMMON }]);
-const { RunTimeClimbTrialScreen } = await import('../src/features/trials/screens/RunTimeClimbTrialScreen.tsx');
-const text = () => (globalThis as unknown as { document: Document }).document.getElementById('root')!.textContent ?? '';
-const stops = () => [...(globalThis as unknown as { document: Document }).document.querySelectorAll('[data-stop]')].map((node) => node.getAttribute('aria-label'));
-const mount = () => dom.act(async () => dom.root.render(dom.h(RunTimeClimbTrialScreen, { onBack: () => {} })));
-
-// The clock is held at local midday of the fixture day before every test (#4855, #4901).
-beforeEach(() => {
-  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 12, 0, 0) });
-  reads.clear();
-  refreshed.length = 0;
-  pull.current = null;
-});
-afterEach(() => mock.timers.reset());
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
 
 test('a full history: each week adds the time and the climb its runs saved', () => {
   const weeks = weeklyTimeClimb(
@@ -78,40 +53,4 @@ test('each row reads whole for TalkBack', () => {
   assert.equal(timeClimbRow(weeks[0], true).label, 'This week, from 14 Dec: 1 run, 1h 02m, 120 m climbed');
   assert.match(timeClimbRow(weeks[1], false).label, /^Week of 7 Dec: No runs$/);
   assert.match(TIME_CLIMB_NOTE, /no target/);
-});
-
-test('rendered: a full history shows the summary and one TalkBack stop per week', async () => {
-  reads.set(raceRunsSpec.path, { data: { activityLogs: [run('2026-12-14', 62, 120), run('2026-12-08', 50, null)] } });
-  await mount();
-  assert.match(text(), /This week 1 run: 1h 02m, 120 m climbed\./);
-  assert.match(text(), /Climb not recorded/);
-  const spoken = stops();
-  assert.equal(spoken.length, 1 + TIME_CLIMB_WEEKS, 'the summary and each week, one stop each');
-  assert.equal(spoken[2], 'Week of 7 Dec: 1 run, 50m, Climb not recorded');
-});
-
-test('rendered: a short history shows its weeks and none for the rest', async () => {
-  reads.set(raceRunsSpec.path, { data: { activityLogs: [run('2026-11-30', 40, 55)] } });
-  await mount();
-  assert.match(text(), /Week of 30 Nov/);
-  assert.match(text(), /No runs/);
-  assert.match(text(), /55 m climbed/);
-});
-
-test('rendered: an empty history says so, and a failed read shows the failed-read card with Retry', async () => {
-  reads.set(raceRunsSpec.path, { data: { activityLogs: [] } });
-  await mount();
-  assert.match(text(), /No run in the last 12 weeks/);
-  reads.set(raceRunsSpec.path, { error: 'down' });
-  await mount();
-  assert.match(text(), /Couldn’t load your runs/);
-  await dom.click('Retry');
-  assert.deepEqual(refreshed, [raceRunsSpec.path]);
-});
-
-test('it is in the hub, reads the run list the run Trials read, and turning it off forgets only that view', () => {
-  const trial = trialById('run-time-climb');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-run-time-climb');
-  assert.deepEqual(TRIAL_VIEWS['run-time-climb'](), TRIAL_VIEWS['run-mileage']());
 });

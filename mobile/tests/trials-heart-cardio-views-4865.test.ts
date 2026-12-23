@@ -28,7 +28,7 @@ test('Zones by kind of day is in the hub, holds its zone minutes in memory only 
   assert.equal(trial.screen, 'more-trial-zones-by-day');
   assert.deepEqual(TRIAL_VIEWS['zones-by-day'](), [{ path: '/api/activity-logs', query: { days: '90' } }]);
   assert.equal((await forgot('zones-by-day', [])).length, 1, 'the 90 days of runs go when no other run Trial is on');
-  assert.equal((await forgot('zones-by-day', ['race-times'])).length, 0, 'and stay while Race times is on');
+  assert.equal((await forgot('zones-by-day', ['runs'])).length, 0, 'and stay while Race times is on');
 });
 
 test('Other cardio by type is in the hub and shares the 90 days of activities with the run Trials', async () => {
@@ -38,7 +38,7 @@ test('Other cardio by type is in the hub and shares the 90 days of activities wi
   assert.equal(trial.screen, 'more-trial-other-cardio');
   assert.deepEqual(TRIAL_VIEWS['other-cardio'](), [{ path: '/api/activity-logs', query: { days: '90' } }]);
   assert.equal((await forgot('other-cardio', [])).length, 1);
-  for (const other of ['race-times', 'run-mileage', 'zones-by-day'] as const) assert.equal((await forgot('other-cardio', [other])).length, 0, other);
+  for (const other of ['runs', 'zones-by-day'] as const) assert.equal((await forgot('other-cardio', [other])).length, 0, other);
 });
 
 test('the new Trials sit in the hub with a sentence each in the hub’s style', () => {
