@@ -4,7 +4,6 @@
  * (0 model requests). Runs only with DATABASE_URL. Made-up names and numbers.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import pg from 'pg'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/types/ai-periodization'
 import { ddlLockForTimedSteps } from './test-ddl-lock'
