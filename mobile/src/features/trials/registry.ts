@@ -732,4 +732,5 @@ export function trialByScreen(screen: string): (typeof TRIALS)[number] | null {
 }
 
 /** The one line under the hub's list. */
-export const TRIALS_INTRO = 'Every Trial is off until you switch it on. Your choices stay on this phone.';
+export const TRIALS_INTRO =
+  'Every Trial is off until you switch it on. Trials never change your scores or anything you’ve logged; a program a trainer sends changes your plan only if you switch it on. Your choices and notes stay on this phone.';

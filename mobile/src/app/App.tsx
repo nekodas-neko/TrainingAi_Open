@@ -228,6 +228,7 @@ function AppShell() {
     },
     openDay,
     openWeek,
+    openLibrary: () => open({ screen: 'exercise-library' }),
     openNutrition: (review?: boolean, date?: string) => {
       selectTab('Nutrition');
       if (date) {
@@ -571,6 +572,7 @@ function AppShell() {
           openWorkout={navigation.openWorkout}
           openSession={navigation.openSession}
           openPrograms={navigation.openPrograms}
+          openLibrary={navigation.openLibrary}
         />
       </RetainedView>
       <RetainedView key={`nutrition:${accountKey}`} active={!current && tab === 'Nutrition'}>

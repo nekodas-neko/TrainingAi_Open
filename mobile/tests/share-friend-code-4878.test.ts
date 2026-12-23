@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { friendCodeShareText } from '../src/features/social/friend-code-share.ts';
+import { friendsTab } from '../src/features/social/data/waiting.ts';
 
 // #4878 item 3: the friend-code share says where to enter the code.
 
@@ -16,7 +17,8 @@ test('the message carries the code exactly once', () => {
 
 test('the path it names is the one the app has', () => {
   assert.match(text, /More, Friends, Manage, then paste the code under Add friend/);
-  assert.match(source('src/features/settings/screens/MoreScreen.tsx'), /label: newReactions \? `Friends \(\$\{newReactions\}\)` : 'Friends'/);
+  assert.match(source('src/features/settings/screens/MoreScreen.tsx'), /label: friendsEntry\.label/);
+  assert.equal(friendsTab(0, 0).label, 'Friends');
   assert.match(source('src/features/social/components/FriendsPanel.tsx'), /title=\{`Manage\$\{pending/);
   const sheet = source('src/features/social/components/ManageFriendsSheet.tsx');
   assert.match(sheet, /title="Manage Friends"/);
