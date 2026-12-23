@@ -92,7 +92,7 @@ export type MoreDetail =
   | 'more-trial-what-i-sent'
   | 'more-trial-rep-check'
   | 'more-trial-zones'
-  | 'more-trial-other-cardio'
+  | 'more-trial-cardio'
   | 'more-trial-wear-gaps'
   | 'more-trial-steps'
   | 'more-trial-night-breaks'
@@ -100,6 +100,5 @@ export type MoreDetail =
   | 'more-trial-who-recorded'
   | 'more-trial-feel-score'
   | 'more-trial-body-chapters'
-  | 'more-trial-shoe-mileage'
   | 'more-trial-chasing-trophy'
   | 'more-trial-crew-totals';

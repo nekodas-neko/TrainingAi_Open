@@ -466,12 +466,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'other-cardio',
-    name: 'Other cardio by type',
-    sentence: 'Walks, rides, swims and every other activity that is not a run, by type, for each of 12 weeks.',
-    screen: 'more-trial-other-cardio',
+    id: 'cardio',
+    name: 'Other cardio',
+    sentence: 'Walks, rides and swims by week, and the distance run in each pair of shoes you name.',
+    screen: 'more-trial-cardio',
     group: 'running',
-    added: '2026-12-17',
+    added: '2026-12-23',
   },
   {
     id: 'wear-gaps',
@@ -552,14 +552,6 @@ export const TRIALS = [
     screen: 'more-trial-what-i-sent',
     group: 'trainers',
     added: '2026-12-17',
-  },
-  {
-    id: 'shoe-mileage',
-    name: 'Shoe mileage',
-    sentence: 'Name a shoe and the day you started it, and see the distance of your runs since then.',
-    screen: 'more-trial-shoe-mileage',
-    group: 'running',
-    added: '2026-12-19',
   },
   {
     id: 'chasing-trophy',
@@ -702,6 +694,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'step-calendar', name: 'Step calendar', screen: 'more-trial-step-calendar' },
       { id: 'steps-sources', name: 'Where your steps came from', screen: 'more-trial-steps-sources' },
+    ],
+  },
+  {
+    into: 'cardio',
+    from: [
+      { id: 'other-cardio', name: 'Other cardio by type', screen: 'more-trial-other-cardio' },
+      { id: 'shoe-mileage', name: 'Shoe mileage', screen: 'more-trial-shoe-mileage' },
     ],
   },
 ];

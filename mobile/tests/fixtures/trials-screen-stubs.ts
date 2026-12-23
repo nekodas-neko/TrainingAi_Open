@@ -30,3 +30,4 @@ export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = () => null;
 export const ExperimentConfirm = () => null;
 export const SaveFailedNote = () => null;
+export const BarChart = () => null;

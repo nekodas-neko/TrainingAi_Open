@@ -97,8 +97,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'session-timing': () => [],
   // The year of body rows is shared; the lifting sessions are held in memory only.
   'weigh-in-rhythm': yearRows,
-  // The same 90 days of runs. The shoe names and start dates are the person's and stay when it is off (#4824).
-  'shoe-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Your own achievements are the app's view and the friend's profile is held in memory only, so there is nothing of its own to forget.
   'chasing-trophy': () => [],
   // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
@@ -148,8 +146,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The zone minutes and lifting sessions are held in memory only; the runs, the year of body rows and the 56 nights are shared with the Trials that read them.
   'zones': () => [...yearRows(), sleep56View(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The 90 days of activities are the saved view Race times and the other run Trials read under the same key: it goes with the last of them.
-  'other-cardio': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The 90-day run list Runs reads; it holds every activity type.
+  cardio: () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The health trends are the app's own view (Home and the Health cards read them); there is nothing of this trial's own to forget.
   'wear-gaps': () => [],
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health’s own view, which stays.

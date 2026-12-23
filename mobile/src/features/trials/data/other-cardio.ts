@@ -106,3 +106,21 @@ export function totalCard(total: readonly TypeFigures[]) {
 
 export const CARDIO_NOTE =
   'Every recorded activity that is not a run, by the type it is stored under; a type the app does not list shows as Other. Strength sessions are not counted here; they are in your workouts. Weeks run Monday to Sunday in your time zone, and this week is counted so far. Minutes and distance are added up only from sessions that have them. It compares nothing and nothing in your training changes.';
+
+export const BAR_WEEKS = 8;
+
+/**
+ * One type's last 8 weeks for the bars, oldest first. The bars show distance when any session of the type has one, else
+ * minutes, else how many sessions there were, so a type with neither is not drawn as a row of zeros.
+ */
+export function typeBars(result: OtherCardio, type: string) {
+  const all = result.total.find((t) => t.type === type);
+  const metric = !all ? 'sessions' : all.km > 0 ? 'km' : all.minutes > 0 ? 'minutes' : 'sessions';
+  const unit = metric === 'minutes' ? 'min' : metric;
+  const weeks = result.weeks
+    .slice(0, BAR_WEEKS)
+    .reverse()
+    .map((week) => ({ weekStart: week.weekStart, value: week.types.find((t) => t.type === type)?.[metric] ?? 0 }));
+  const what = metric === 'km' ? 'distance' : metric === 'minutes' ? 'time' : 'sessions';
+  return { metric, unit, what, weeks };
+}

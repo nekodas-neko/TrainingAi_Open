@@ -12,18 +12,18 @@ const forgot = async (id: Parameters<typeof forgetTrialViews>[1], stillOn: Param
   return forgotten;
 };
 
-test('Other cardio by type is in the hub and shares the 90 days of activities with the run Trials', async () => {
-  const trial = trialById('other-cardio');
+test('Other cardio is in the hub and shares the 90 days of activities with the run Trials', async () => {
+  const trial = trialById('cardio');
   assert.ok(trial);
-  assert.equal(trial.name, 'Other cardio by type');
-  assert.equal(trial.screen, 'more-trial-other-cardio');
-  assert.deepEqual(TRIAL_VIEWS['other-cardio'](), [{ path: '/api/activity-logs', query: { days: '90' } }]);
-  assert.equal((await forgot('other-cardio', [])).length, 1);
-  for (const other of ['runs', 'zones'] as const) assert.equal((await forgot('other-cardio', [other])).length, 0, other);
+  assert.equal(trial.name, 'Other cardio');
+  assert.equal(trial.screen, 'more-trial-cardio');
+  assert.deepEqual(TRIAL_VIEWS.cardio(), [{ path: '/api/activity-logs', query: { days: '90' } }]);
+  assert.equal((await forgot('cardio', [])).length, 1);
+  for (const other of ['runs', 'zones'] as const) assert.equal((await forgot('cardio', [other])).length, 0, other);
 });
 
 test('the new Trials sit in the hub with a sentence each in the hub’s style', () => {
-  for (const id of ['other-cardio']) {
+  for (const id of ['cardio']) {
     const sentence = trialById(id)!.sentence;
     assert.ok(sentence.length >= 60 && sentence.length <= 100, `${id}: ${sentence.length}`);
     assert.ok(sentence.endsWith('.'), id);

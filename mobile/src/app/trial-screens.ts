@@ -114,10 +114,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/ProgramFollowTrialScreen') as typeof import('../features/trials/screens/ProgramFollowTrialScreen')).ProgramFollowTrialScreen,
   'more-trial-zones': () =>
     (require('../features/trials/screens/ZonesTrialScreen') as typeof import('../features/trials/screens/ZonesTrialScreen')).ZonesTrialScreen,
-  'more-trial-other-cardio': () =>
-    (require('../features/trials/screens/OtherCardioTrialScreen') as typeof import('../features/trials/screens/OtherCardioTrialScreen')).OtherCardioTrialScreen,
-  'more-trial-shoe-mileage': () =>
-    (require('../features/trials/screens/ShoeMileageTrialScreen') as typeof import('../features/trials/screens/ShoeMileageTrialScreen')).ShoeMileageTrialScreen,
+  'more-trial-cardio': () =>
+    (require('../features/trials/screens/CardioTrialScreen') as typeof import('../features/trials/screens/CardioTrialScreen')).CardioTrialScreen,
   'more-trial-crew-totals': () =>
     (require('../features/trials/screens/CrewTotalsTrialScreen') as typeof import('../features/trials/screens/CrewTotalsTrialScreen')).CrewTotalsTrialScreen,
   'more-trial-chasing-trophy': () =>

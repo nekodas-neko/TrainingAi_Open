@@ -103,21 +103,21 @@ const STORE = ['../../../core/storage/StorageProvider', '../../account/AccountPr
 const dom = await loadDom([
   { from: src('data/useTrialStored.ts'), to: stubs, specifiers: STORE },
   {
-    from: src('screens/ShoeMileageTrialScreen.tsx'),
+    from: src('screens/CardioTrialScreen.tsx'),
     to: stubs,
     specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/GroupCard', '../components/SaveFailedNote'],
   },
   { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
 ]);
-const { ShoeMileageTrialScreen } = await import('../src/features/trials/screens/ShoeMileageTrialScreen.tsx');
+const { CardioTrialScreen } = await import('../src/features/trials/screens/CardioTrialScreen.tsx');
 const { clearHeldTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const labels = () => [...doc().querySelectorAll('[data-ui="GroupCard"]')].map((el) => el.getAttribute('aria-label') ?? '');
 const settle = () => dom.act(async () => dom.wait(20));
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(ShoeMileageTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(CardioTrialScreen, { onBack: () => {} })));
   await settle();
 };
 const clickLabel = async (label: string) => {
@@ -205,7 +205,7 @@ test('rendered: adding a shoe checks it, saves it on this phone, and says when t
   assert.ok(doc().querySelector('[role="alert"]'), 'a failed save is said, with the screen on what was given');
 });
 
-test('rendered: an unread value shows the failed card with Retry, and a failed run read the failed-read card', async () => {
+test('rendered: an unread value shows the failed card with Retry, and a failed run read the failed-read card over shoes still listed', async () => {
   phone.set(SHOES_KEY, JSON.stringify(SHOES));
   control.down = true;
   await render();
@@ -218,13 +218,15 @@ test('rendered: an unread value shows the failed card with Retry, and a failed r
   bodyRead.data = null;
   bodyRead.error = 'down';
   await render();
-  assert.match(text(), /Couldn’t load your runs/);
+  assert.match(text(), /Couldn’t load your activities/);
+  assert.deepEqual(labels(), [
+    'Road shoes. Since 15 Nov. The distance could not be loaded.',
+    'Trail shoes. Since 1 Oct. The distance could not be loaded.',
+  ]);
 });
 
-test('it is in the hub, forgets only the run list when off, and keeps what was typed', () => {
-  const trial = trialById('shoe-mileage');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-shoe-mileage');
-  assert.deepEqual(TRIAL_VIEWS['shoe-mileage'](), TRIAL_VIEWS.runs());
-  assert.match(switchOffNoteFor('shoe-mileage'), /keeps your shoe names and start dates on this phone/);
+test('it is under Other cardio, forgets only the run list when off, and keeps what was typed', () => {
+  assert.equal(trialById('cardio')!.screen, 'more-trial-cardio');
+  assert.deepEqual(TRIAL_VIEWS.cardio(), TRIAL_VIEWS.runs());
+  assert.match(switchOffNoteFor('cardio'), /keeps your shoe names and start dates on this phone/);
 });

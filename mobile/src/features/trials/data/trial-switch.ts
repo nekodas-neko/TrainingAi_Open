@@ -21,7 +21,7 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'self-experiments': 'Turning this off keeps your running experiment on this phone.',
   'since-you-looked': 'Turning this off keeps the server’s time you last looked on this phone and forgets which friends’ events you saw.',
   'body-chapters': 'Turning this off keeps your chapter names and dates on this phone.',
-  'shoe-mileage': 'Turning this off keeps your shoe names and start dates on this phone.',
+  cardio: 'Turning this off keeps your shoe names and start dates on this phone.',
   'trainee-notes': 'Turning this off keeps your notes on this phone. Only “Delete my notes” removes them.',
   'what-i-sent': 'Turning this off keeps the programs it kept on this phone. Only “Delete what I kept” removes them.',
   'sleep-debt': 'Turning this off keeps your sleep need and pauses on this phone. Only “Delete my sleep need” removes them.',
