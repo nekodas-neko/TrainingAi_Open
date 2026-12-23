@@ -35,6 +35,9 @@ import {
 } from '../data/patch';
 import type { CoachWidget as Widget, WidgetResult } from '../data/widgets';
 import { failureNotice } from '../../../core/reporting/index.ts';
+/** A drifted field in the words its row uses ("area", not `muscleName`). */
+const driftLabel = (field: string) =>
+  FIELD_LABEL[field as PatchChange['field']]?.toLowerCase() ?? field;
 export function patchValue(value: unknown, field: PatchChange['field']) {
   if (value === null || value === undefined || value === '') return '—';
   const lift = liftPreferenceValueLabel(field, value);
@@ -83,7 +86,7 @@ export function Consequences({ data }: { data: z.infer<typeof previewSchema> | n
       ))}
       {!!data?.drift.length && (
         <AppText variant="caption" tone="danger">
-          This suggestion is out of date — {data.drift[0].field} is now {data.drift[0].actual}.
+          This suggestion is out of date — {driftLabel(data.drift[0].field)} is now {data.drift[0].actual}.
           Ask Coach for a fresh one.
         </AppText>
       )}
@@ -187,7 +190,7 @@ export function ChangeCard({
           patch: dial
             ? ({ ...args.patch, changes: [{ ...change, to: value }] } as CoachPatch)
             : // The range the card showed, never the relative word (#3896).
-              withResolvedChanges(args.patch, preview.resolved),
+              withResolvedChanges(args.patch, preview.resolved, preview.target?.id),
           ids: dial ? [change.id] : accepted,
         }),
         ({ patch, ids }) =>
@@ -239,7 +242,9 @@ export function ChangeCard({
           )}
         </Stack>
       ) : (
-        args.patch.changes.map((change) => (
+        args.patch.changes.map((change) => {
+          const row = preview?.shown?.find((x) => x.changeId === change.id) ?? change;
+          return (
           <Stack key={change.id} gap="xs">
             <SwitchRow
               label={FIELD_LABEL[change.field]}
@@ -252,13 +257,14 @@ export function ChangeCard({
               }
             />
             <AppText variant="caption" tone="muted">
-              {patchValue(change.from, change.field)} → {patchValue(change.to, change.field)}
+              {patchValue(row.from, change.field)} → {patchValue(row.to, change.field)}
               {change.field in LIFT_PREFERENCE_DURATION
                 ? ` · ${DURATION_LABEL[LIFT_PREFERENCE_DURATION[change.field as keyof typeof LIFT_PREFERENCE_DURATION]]}`
                 : ''}
             </AppText>
           </Stack>
-        ))
+          );
+        })
       )}
       <View style={{ minHeight: 44 }}>
         <Consequences data={preview} />

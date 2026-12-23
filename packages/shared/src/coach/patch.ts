@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
-import { INJURY_AREAS } from '@trainingai/shared/injury-area';
+import { INJURY_AREAS, INJURY_NOTE_MAX } from '@trainingai/shared/injury-area';
 /** #4310: the patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
 export const WHOLE_GOAL_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal']);
 function wholeInPatch(field: string, n: ReturnType<typeof goalBoundSchema>) {
@@ -162,7 +162,11 @@ const BASE_PATCH_CHANGES = [
     id: z.string().min(1),
     field: z.literal('notes'),
     from: z.string().nullable(),
-    to: z.string().max(300),
+    // A correction is the whole note as it should read, so it is bounded as a stored note is.
+    to: z.string().max(INJURY_NOTE_MAX),
+    // #5029: `to` replaces the stored note. Anything without it is added to the note. An older app drops the
+    // field, so its card adds, and shows that it adds.
+    correction: z.boolean().optional(),
   }),
   z.object({
     id: z.string().min(1),
@@ -366,9 +370,12 @@ export function liftPreferenceValueLabel(field: PatchChange['field'], value: unk
 export interface ResolvedChange { changeId: string; to: string }
 /**
  * The patch an Apply sends: each change the preview resolved carries the resolved value, so what is
- * stored is the range the card showed, never a relative word worked out again later.
+ * stored is the range the card showed, never a relative word worked out again later. An injury patch also
+ * names the logged injury the card said it would update (`shownTargetId`, #5029), so Apply can tell that
+ * it has been recovered or removed since.
  */
-export function withResolvedChanges(patch: CoachPatch, resolved: readonly ResolvedChange[] | undefined): CoachPatch {
+export function withResolvedChanges(patch: CoachPatch, resolved: readonly ResolvedChange[] | undefined, shownTargetId?: string | null): CoachPatch {
+  if (patch.domain === 'injury' && !patch.targetId && shownTargetId) patch = { ...patch, targetId: shownTargetId };
   if (!resolved || resolved.length === 0) return patch;
   const byId = new Map(resolved.map((r) => [r.changeId, r.to]));
   return {
