@@ -156,7 +156,8 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
   }
 
   async function handleSave() {
-    if (saving) return
+    // Before the saved day has loaded, a save would write nulls over its answers (#5044).
+    if (saving || !loaded) return
     setSaving(true)
     const payload = {
       phase: 'evening' as const,
@@ -276,7 +277,7 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
             </Button>
           )}
           {isLast ? (
-            <Button onClick={handleSave} disabled={saving} className="flex-1 h-12 gap-2">
+            <Button onClick={handleSave} disabled={saving || !loaded} className="flex-1 h-12 gap-2">
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               Save
             </Button>

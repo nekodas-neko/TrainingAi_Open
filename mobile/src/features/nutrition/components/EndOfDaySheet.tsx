@@ -104,12 +104,20 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     void n.store?.refresh('checkin', date);
   }, [n.store, date]);
   useEffect(() => {
-    // An earlier build's draft has no `answered` list. Unedited, it holds nothing of the person's, so
-    // it is filled again from the saved day. Edited, which scales were tapped cannot be known: it is
-    // left alone and saves all five as answers, as the build that kept it would have.
-    const earlier = draft.value.answered === undefined;
-    const done = draft.value.seeded && (!earlier || draft.value.edited);
-    if (!draft.ready || done || (earlier && draft.value.edited)) {
+    if (!draft.ready) {
+      return;
+    }
+    // An earlier build's draft has no `answered` list. Unedited, it holds nothing of the person's: it
+    // becomes an empty draft at once, before the saved day arrives, so a tap in between is one answer
+    // and not five. Edited, which scales were tapped cannot be known: it is left alone and saves all
+    // five as answers, as the build that kept it would have.
+    if (draft.value.answered === undefined) {
+      if (!draft.value.edited) {
+        setDraftValue({ ...draft.value, answered: [], seeded: false });
+      }
+      return;
+    }
+    if (draft.value.seeded) {
       return;
     }
     if (!n.loaded.includes('checkin:' + date) && !n.errors['checkin:' + date]) {

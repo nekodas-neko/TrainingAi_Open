@@ -48,7 +48,7 @@ const shown = (label: string) =>
 const stores: { cancel(): void }[] = [];
 
 /** Opens the sheet for a past day whose saved check-in is `row`, on the wrap-up step. */
-async function open(row: Record<string, unknown> | null, draft?: unknown) {
+async function open(row: Record<string, unknown> | null, draft?: unknown, held?: Promise<void>) {
   await dom.act(async () => dom.root.render(null));
   drafts.clear();
   if (draft) drafts.set(draftKey, draft);
@@ -56,7 +56,11 @@ async function open(row: Record<string, unknown> | null, draft?: unknown) {
   stores.push(t.store);
   const get = t.connection.get;
   let server = row;
-  t.connection.get = async (path, query) => (path.endsWith('day-checkin') ? server : get(path, query));
+  t.connection.get = async (path, query) => {
+    if (!path.endsWith('day-checkin')) return get(path, query);
+    await held;
+    return server;
+  };
   const pushed: Record<string, unknown>[] = [];
   const post = t.connection.post;
   t.connection.post = async (path, body) => {
@@ -73,7 +77,8 @@ async function open(row: Record<string, unknown> | null, draft?: unknown) {
     return post(path, body);
   };
   await t.open();
-  await t.store.refresh('checkin', past);
+  const read = t.store.refresh('checkin', past);
+  if (!held) await read;
   await dom.act(async () => {
     dom.root.render(
       dom.h(NutritionStoreProvider, { store: t.store, today: date, timezone: 'Australia/Brisbane' },
@@ -135,6 +140,23 @@ test('an earlier build’s unedited draft is filled again, with nothing answered
   const sheet = await open(null, earlierDraft(false));
   assert.equal(shown('Mental drain'), 3);
   assert.deepEqual((await sheet.save()).eveningAnswered, []);
+});
+
+test('a tap on an earlier build’s unedited draft before the saved day arrives is one answer', async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const sheet = await open({
+    physicalTiredness: null, mentalDrain: 5, barelyMoved: null, hydration: 1, lateHeavyMeal: null,
+    soreMuscles: ['chest'], journal: 'A note',
+  }, earlierDraft(false), held);
+  await dom.click('Hydration 4');
+  await dom.act(async () => { release(); await dom.wait(50); });
+  const payload = await sheet.save();
+  assert.deepEqual([...((payload.eveningAnswered ?? ['all five']) as string[])].sort(), ['hydration', 'mentalDrain']);
+  assert.equal(payload.hydration, 4);
+  assert.equal(payload.mentalDrain, 5);
+  assert.deepEqual(payload.soreMuscles, ['chest']);
+  assert.equal(payload.journal, 'A note');
 });
 
 test('an earlier build’s edited draft keeps its values and saves them all, as that build would', async () => {

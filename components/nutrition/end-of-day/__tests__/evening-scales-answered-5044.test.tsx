@@ -7,10 +7,11 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let saved: Record<string, unknown> | null = null
+let held: Promise<void> | null = null
 const upsertDayCheckin = vi.fn(async (_row: Record<string, unknown>) => {})
 const queueMutation = vi.fn(async (_m: { payload: Record<string, unknown> }) => {})
 vi.mock('@/lib/local-store', () => ({
-  getLocalStore: () => ({ getDayCheckin: async () => saved, upsertDayCheckin, queueMutation }),
+  getLocalStore: () => ({ getDayCheckin: async () => { await held; return saved }, upsertDayCheckin, queueMutation }),
 }))
 vi.mock('@/lib/local-store/push-then-revalidate', () => ({ pushThenRevalidate: () => {} }))
 vi.mock('@/lib/cache-groups', () => ({ invalidateHealthTrends: async () => {} }))
@@ -63,7 +64,7 @@ const save = async () => {
   return { queued: queueMutation.mock.calls[0][0].payload, row: upsertDayCheckin.mock.calls[0][0] }
 }
 
-beforeEach(() => { saved = null; upsertDayCheckin.mockClear(); queueMutation.mockClear() })
+beforeEach(() => { saved = null; held = null; upsertDayCheckin.mockClear(); queueMutation.mockClear() })
 afterEach(() => { act(() => root?.unmount()); host?.remove() })
 
 describe('the web end-of-day review', () => {
@@ -86,5 +87,17 @@ describe('the web end-of-day review', () => {
     const { queued, row } = await save()
     expect(queued.eveningAnswered).toEqual(['mentalDrain', 'hydration'])
     expect(row).toMatchObject({ mentalDrain: 5, hydration: 3, barelyMoved: null })
+  })
+
+  it('does not save until the saved day has loaded', async () => {
+    let release = () => {}
+    held = new Promise<void>(resolve => { release = resolve })
+    saved = { physicalTiredness: null, mentalDrain: 5, barelyMoved: null, hydration: null, lateHeavyMeal: null, soreMuscles: [], journal: null }
+    await openOnWrapUp()
+    await press(button(b => b.textContent === 'Save'))
+    expect(queueMutation).not.toHaveBeenCalled()
+    release()
+    await settle()
+    expect((await save()).queued.eveningAnswered).toEqual(['mentalDrain'])
   })
 })
