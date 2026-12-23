@@ -2,7 +2,7 @@ import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, Notice, Stack } from '../../../shared/ui';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { activateProgramAction } from '../../programs/activation';
-import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
+import type { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
 import type { SavedProgram } from '../../workouts/data/models';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources';
@@ -23,6 +23,7 @@ export function TrainerReceived({
   timezone,
   openPrograms,
   onRetry,
+  action,
 }: {
   assignments: readonly ReceivedAssignment[];
   programs: readonly SavedProgram[] | undefined;
@@ -32,8 +33,9 @@ export function TrainerReceived({
   openPrograms: () => void;
   /** Reads the saved programs again. */
   onRetry: () => void;
+  /** The screen's, so a switch-on in flight stays busy while another part of the screen is open. */
+  action: ReturnType<typeof useWorkoutAction>;
 }) {
-  const action = useWorkoutAction();
   const undo = useUndo();
   const sync = useTrainingSync();
   const activate = (program: SavedProgram) => {

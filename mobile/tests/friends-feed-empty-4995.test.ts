@@ -23,7 +23,11 @@ const dom = await loadDom([
 const { FriendsPanel } = await import('../src/features/social/components/FriendsPanel.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
-const render = () => dom.act(async () => dom.root.render(dom.h(FriendsPanel, { openProfile: () => {}, openAccount: () => {} })));
+const opened: string[] = [];
+const render = () =>
+  dom.act(async () =>
+    dom.root.render(dom.h(FriendsPanel, { openProfile: () => {}, openAccount: () => {}, openWhoSeesWhat: () => void opened.push('who-sees-what') })),
+  );
 const friendship = (status: string) => ({
   id: 'fs-1',
   requesterId: 'me',
@@ -63,4 +67,19 @@ test('when the friends list could not be read, it says neither', async () => {
   await render();
   assert.match(text(), /Nothing to show yet\./);
   assert.equal(/Add friends|your friends/.test(text()), false);
+});
+
+// #4612: Who sees what is a row at the bottom of Friends, whatever the friends list says.
+test('the Who sees what row is at the bottom with friends, with none, and when the list could not be read', async () => {
+  for (const friendships of [[friendship('accepted')], [], null]) {
+    await dom.act(async () => dom.root.render(null));
+    reset();
+    if (friendships) setUp(friendships);
+    opened.length = 0;
+    await render();
+    const buttons = [...doc().querySelectorAll('button')];
+    assert.equal(buttons.at(-1)?.textContent, 'Who sees what');
+    await dom.act(async () => void buttons.at(-1)!.click());
+    assert.deepEqual(opened, ['who-sees-what']);
+  }
 });

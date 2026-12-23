@@ -1,39 +1,11 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, after, mock, test } from 'node:test';
-import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset } from './fixtures/trials-week-fit-stubs.ts';
+import { test } from 'node:test';
 import { fitRows, fitWindow, scheduledWeekdays, trainedWeekdays } from '../src/features/trials/data/week-fit.ts';
 import type { ReceivedAssignment } from '../src/features/trials/data/trainer-models.ts';
 
 // #4852 item 1: Week fit of a program I was sent. Fixtures use made-up names and dates.
-const stubs = here('./trials-week-fit-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
-const SCREEN_SPECIFIERS = [
-  '../../../shared/ui',
-  '../../../shared/theme/ThemeProvider',
-  '../../account/AccountProvider',
-  '../../workouts/data/WorkoutDataProvider',
-  '../../workouts/WorkoutProvider',
-  '../data/useTrials',
-  '../data/useTrialResource',
-  '../components/InlineRetry',
-  '../components/TrialOff',
-];
-const dom = await loadDom([
-  { from: src('screens/ProgramWeekFitTrialScreen.tsx'), to: stubs, specifiers: SCREEN_SPECIFIERS },
-  { from: src('components/WeekFitStrip.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] },
-]);
-const { ProgramWeekFitTrialScreen } = await import('../src/features/trials/screens/ProgramWeekFitTrialScreen.tsx');
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const settle = () => dom.act(async () => dom.wait(10));
-const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(ProgramWeekFitTrialScreen, { onBack: () => {} })));
-  await settle();
-};
-
 const USER = 'acct-a';
-// The stub clock is Australia/Brisbane: Thursday 17 Dec 2026 or later in the day, so this week starts Monday 14 Dec.
+// Thursday 17 Dec 2026, so this week starts Monday 14 Dec.
 const TODAY = '2026-12-17';
 const assignment = (n: number, over: Partial<ReceivedAssignment> = {}): ReceivedAssignment => ({
   assignmentId: `a${n}`,
@@ -64,19 +36,6 @@ const FULL = done(
   // Outside the window: the Sunday before it, this week's Monday and today.
   '2026-11-15', '2026-12-14', '2026-12-17',
 );
-
-beforeEach(() => {
-  // The screen counts weeks from the real clock (todayInTz). Hold it at local midday of TODAY in Brisbane, so the
-  // window does not move with the day the suite runs (#4855).
-  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 2, 0, 0) });
-  reset();
-});
-afterEach(() => {
-  mock.timers.reset();
-});
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
 
 test('the window is the 4 whole local weeks before this one, Monday to Sunday', () => {
   assert.deepEqual(fitWindow('2026-12-17'), { from: '2026-11-16', to: '2026-12-13' });
@@ -137,58 +96,4 @@ test('a program not on the phone is named as such, newest sent first, and anothe
   assert.ok(rows.every((r) => !r.onPhone && r.cells.length === 0 && r.trainedLine === null));
   assert.equal(rows[0].spoken, 'From Sam Test, Test 4-day. Not on this phone yet.');
   assert.deepEqual(fitRows([], [program('p1', [0])], USER, null), []);
-});
-
-test('rendered: each received program is one labelled stop with the strip and both lines, read through the gate', async () => {
-  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
-  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', [0, 1, 3, 4])] } };
-  control.reads['/api/trials/lifting-sessions'] = { data: { sessions: FULL } };
-  await render();
-  assert.match(text(), /From Sam Test, Test 4-day/);
-  assert.match(text(), /Program: Mon, Tue, Thu, Fri\./);
-  assert.match(text(), /You trained: Mon 4, Wed 3, Fri 1, Sat 2 \(of 4 weeks\)\./);
-  const stops = [...doc().querySelectorAll('[data-accessible]')];
-  assert.equal(stops.length, 1, 'one TalkBack stop for the program');
-  assert.match(stops[0].getAttribute('aria-label')!, /^From Sam Test, Test 4-day\. Program: Mon, Tue, Thu, Fri\. You trained: Mon 4/);
-  assert.deepEqual(
-    [...new Set(control.asked.map((a) => a.path))].sort(),
-    ['/api/trainer/assigned-to-me', '/api/trials/lifting-sessions', '/api/workout-templates'],
-  );
-  assert.ok(control.asked.every((a) => a.gate === 'on'));
-  assert.doesNotMatch(text(), /t1|acct-/, 'no account id is shown');
-});
-
-test('rendered: switched off shows nothing of the Trial and every read carries the off gate', async () => {
-  control.gate = 'off';
-  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
-  await render();
-  assert.equal(text(), 'off');
-  assert.ok(control.asked.length > 0 && control.asked.every((a) => a.gate === 'off'));
-});
-
-test('rendered: an empty list, a failed list and a failed workouts read each say so, with a named Retry', async () => {
-  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [] } };
-  control.reads['/api/workout-templates'] = { data: { programs: [] } };
-  await render();
-  assert.match(text(), /Nothing sent yet/);
-  reset();
-  control.reads['/api/trainer/assigned-to-me'] = { data: null, error: 'x' };
-  control.reads['/api/workout-templates'] = { data: null, error: 'x' };
-  await render();
-  assert.match(text(), /Couldn’t load your programs/);
-  await dom.click('Retry');
-  assert.ok(control.refreshed >= 1);
-  reset();
-  control.reads['/api/trainer/assigned-to-me'] = { data: { assignments: [assignment(1)] } };
-  control.reads['/api/workout-templates'] = { data: { programs: [program('p1', [0, 2])] } };
-  control.reads['/api/trials/lifting-sessions'] = { data: null, error: 'x' };
-  await render();
-  assert.match(text(), /Program: Mon, Wed\./);
-  assert.match(text(), /could not be read, so no counts are shown/);
-  assert.doesNotMatch(text(), /You trained: (Mon|no finished)/, 'a failed read is never shown as no workouts');
-  const retry = [...doc().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Retry your workouts');
-  assert.ok(retry, 'the Retry is named for TalkBack');
-  const before = control.refreshed;
-  await dom.act(async () => (retry as HTMLElement).click());
-  assert.equal(control.refreshed, before + 1);
 });

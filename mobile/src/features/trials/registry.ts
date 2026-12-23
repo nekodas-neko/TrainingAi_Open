@@ -98,12 +98,12 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'training-others',
+    id: 'people-training',
     name: 'Training others',
-    sentence: 'Invite a trainee, build them a program from one of yours, or open what a trainer sent you.',
+    sentence: 'Everyone you train in one list: their programs, your notes, sending one, and your trainers.',
     screen: 'more-trial-trainer',
     group: 'trainers',
-    added: '2026-12-12',
+    added: '2026-12-23',
   },
   {
     id: 'plates-and-warm-up',
@@ -218,12 +218,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'program-follow',
-    name: 'Program follow-through',
-    sentence: 'Each program a trainer sent you, when it arrived and whether it is switched on. Only you see it.',
+    id: 'program-received',
+    name: 'A program I was sent',
+    sentence: 'What’s new in a program a trainer sent you, how it fits your week and whether you follow it.',
     screen: 'more-trial-program-follow',
     group: 'trainers',
-    added: '2026-12-16',
+    added: '2026-12-23',
   },
   {
     id: 'before-records',
@@ -256,54 +256,6 @@ export const TRIALS = [
     screen: 'more-trial-eat-next',
     group: 'food',
     added: '2026-12-23',
-  },
-  {
-    id: 'programs-sent',
-    name: 'Programs I have sent',
-    sentence: 'Trainers: each trainee’s programs you sent, when, whether each is on and days since the last.',
-    screen: 'more-trial-programs-sent',
-    group: 'trainers',
-    added: '2026-12-16',
-  },
-  {
-    id: 'whats-new',
-    name: 'What’s new in the program I was sent',
-    sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
-    screen: 'more-trial-whats-new',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'program-week-fit',
-    name: 'Week fit of a program I was sent',
-    sentence: 'A program a trainer sent you: its weekdays beside the weekdays you trained in the last 4 weeks.',
-    screen: 'more-trial-program-week-fit',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'before-you-send',
-    name: 'Before you send',
-    sentence: 'Trainers: pick one of your programs and see what sending it to a trainee will change or drop.',
-    screen: 'more-trial-before-you-send',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'trainee-pipeline',
-    name: 'Trainee pipeline',
-    sentence: 'How far each trainee has got, from asked to program on, and any request waiting on you.',
-    screen: 'more-trial-trainee-pipeline',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'who-sees-what',
-    name: 'Who sees what',
-    sentence: 'Counts of who sees your figures: friends, your saved meals, your trainers and the people you train.',
-    screen: 'more-trial-who-sees-what',
-    group: 'trainers',
-    added: '2026-12-17',
   },
   {
     id: 'zones',
@@ -346,30 +298,6 @@ export const TRIALS = [
     added: '2026-12-18',
   },
   {
-    id: 'trainee-notes',
-    name: 'Notes on my trainees',
-    sentence: 'Trainers: your own note on each person you train, with a day to come back to it if you like.',
-    screen: 'more-trial-trainee-notes',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'send-to-several',
-    name: 'Send one program to several',
-    sentence: 'Trainers: tick the people you train and send one of your programs to each, one at a time.',
-    screen: 'more-trial-send-to-several',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'what-i-sent',
-    name: 'What I sent, and what changed',
-    sentence: 'For each person you train, the programs you sent and what you changed in your version since.',
-    screen: 'more-trial-what-i-sent',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
     id: 'rep-check',
     name: 'Rep check',
     sentence: 'Pick a video of one set and see its reps counted, each set beside your best rep in the clip.',
@@ -399,6 +327,26 @@ export type TrialJoin = {
   from: readonly { id: string; name: string; screen: string; tab?: string }[];
 };
 export const TRIAL_JOINS: readonly TrialJoin[] = [
+  {
+    into: 'people-training',
+    from: [
+      { id: 'training-others', name: 'Training others', screen: 'more-trial-trainer' },
+      { id: 'trainee-pipeline', name: 'Trainee pipeline', screen: 'more-trial-trainee-pipeline' },
+      { id: 'programs-sent', name: 'Programs I have sent', screen: 'more-trial-programs-sent' },
+      { id: 'before-you-send', name: 'Before you send', screen: 'more-trial-before-you-send' },
+      { id: 'send-to-several', name: 'Send one program to several', screen: 'more-trial-send-to-several' },
+      { id: 'trainee-notes', name: 'Notes on my trainees', screen: 'more-trial-trainee-notes' },
+      { id: 'what-i-sent', name: 'What I sent, and what changed', screen: 'more-trial-what-i-sent' },
+    ],
+  },
+  {
+    into: 'program-received',
+    from: [
+      { id: 'program-follow', name: 'Program follow-through', screen: 'more-trial-program-follow' },
+      { id: 'whats-new', name: 'What’s new in the program I was sent', screen: 'more-trial-whats-new' },
+      { id: 'program-week-fit', name: 'Week fit of a program I was sent', screen: 'more-trial-program-week-fit' },
+    ],
+  },
   {
     into: 'main-lifts',
     from: [
@@ -606,11 +554,15 @@ export const MOVED_TRIALS = [
   { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement Balance card', place: 'health-training' },
   { id: 'program-sheet', name: 'Program sheet', group: 'lifting', went: 'Programs, as Share program sheet on each program', place: 'programs' },
   { id: 'friends-meals-protein', name: 'Friends’ meals by protein', group: 'friends', went: 'a friend’s shared meals, as the Protein sort', place: 'friends' },
+  { id: 'who-sees-what', name: 'Who sees what', group: 'trainers', went: 'Friends, as the Who sees what row at the bottom', place: 'friends' },
 ] as const;
 export type MovedTrial = (typeof MOVED_TRIALS)[number];
 
 /** Old screens of moved Trials that open a screen. Movement balance is a card on a tab, so it has none. */
-const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
+const MOVED_SCREENS: Record<string, 'programs' | 'who-sees-what'> = {
+  'more-trial-program-sheet': 'programs',
+  'more-trial-who-sees-what': 'who-sees-what',
+};
 
 /** The tab of the joined screen an old screen name stands for, or null for the first tab or any other name. */
 export function joinedTab(screen: string): string | null {
@@ -618,7 +570,7 @@ export function joinedTab(screen: string): string | null {
 }
 
 /** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */
-export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' {
+export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' | 'who-sees-what' {
   if (Object.hasOwn(MOVED_SCREENS, screen)) return MOVED_SCREENS[screen];
   const join = TRIAL_JOINS.find((entry) => entry.from.some((old) => old.screen === screen));
   return (join && TRIALS.find((trial) => trial.id === join.into)?.screen) || screen;

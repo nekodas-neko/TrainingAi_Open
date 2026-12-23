@@ -13,11 +13,13 @@ import {
   traineesStatement,
   trainerCounts,
   trainersStatement,
-} from '../src/features/trials/data/who-sees-what.ts';
+} from '../src/features/social/data/who-sees-what.ts';
+import { MOVED_TRIALS, TRIALS, joinedScreen, trialById } from '../src/features/trials/registry.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, pull, reads, refreshed, userId } from './fixtures/trials-group-a-stubs.ts';
+import { asked, pull, reads, refreshed, userId } from './fixtures/trials-group-a-stubs.ts';
 
-// #4840 Who sees what: counts of who sees which figures of yours. Made-up people throughout.
+// #4612: Who sees what is no longer a Trial. It is an always-on row at the bottom of Friends, with the counts of who
+// sees which figures of yours (#4840). Made-up people throughout.
 const ME = '00000000-0000-4000-8000-000000000001';
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const friend = (n: number, status: 'accepted' | 'pending' = 'accepted'): Friendship => ({
@@ -87,27 +89,35 @@ test('the lines carry counts only: no name and no id, and the figures come from 
   for (const label of Object.values(manageLabel)) assert.match(label, /^Open /);
 });
 
+// ── where it lives ────────────────────────────────────────────────────────────────────────────────────────────
+test('it is no longer a Trial: the hub lists it as moved to Friends, and its old route opens the new screen', () => {
+  assert.equal(trialById('who-sees-what'), null);
+  assert.equal(TRIALS.some((t) => (t.screen as string) === 'more-trial-who-sees-what'), false);
+  const moved = MOVED_TRIALS.find((m) => m.id === 'who-sees-what');
+  assert.equal(moved?.name, 'Who sees what');
+  assert.equal(moved?.place, 'friends');
+  assert.match(moved!.went, /bottom/);
+  assert.equal(joinedScreen('more-trial-who-sees-what'), 'who-sees-what');
+});
+
 // ── the screen, rendered ──────────────────────────────────────────────────────────────────────────────────────
 const stubs = here('./trials-group-a-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
 const dom = await loadDom([
   {
-    from: src('screens/WhoSeesWhatTrialScreen.tsx'),
+    from: here('../../src/features/social/screens/WhoSeesWhatScreen.tsx'),
     to: stubs,
     specifiers: [
       '../../../shared/ui',
       '../../../shared/theme/ThemeProvider',
-      '../../workouts/WorkoutProvider',
-      '../data/useTrials',
-      '../data/useTrialResource',
-      '../components/TrialOff',
-      '../components/InlineRetry',
-      '../../social/data/models',
+      '../../workouts/data/WorkoutDataProvider',
+      '../../trials/components/InlineRetry',
+      '../data/models',
       '../../nutrition/data/meal-sharing',
     ],
   },
+  { from: here('../../src/features/trials/components/ReadFailedCard.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
 ]);
-const { WhoSeesWhatTrialScreen } = await import('../src/features/trials/screens/WhoSeesWhatTrialScreen.tsx');
+const { WhoSeesWhatScreen } = await import('../src/features/social/screens/WhoSeesWhatScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const stops = () => [...doc().querySelectorAll('[data-stop]')].map((node) => node.getAttribute('aria-label'));
@@ -115,7 +125,7 @@ const opened: string[] = [];
 const mount = () =>
   dom.act(async () =>
     dom.root.render(
-      dom.h(WhoSeesWhatTrialScreen, {
+      dom.h(WhoSeesWhatScreen, {
         onBack: () => {},
         openFriends: () => void opened.push('friends'),
         openNutrition: () => void opened.push('nutrition'),
@@ -138,7 +148,6 @@ beforeEach(() => {
   refreshed.length = 0;
   opened.length = 0;
   pull.current = null;
-  gate.current = 'on';
   userId.current = ME;
 });
 after(async () => {
@@ -207,7 +216,7 @@ test('rendered: a failed friends read says the count is not known, leaves the tr
   assert.ok(refreshed.includes(FRIENDS));
 });
 
-test('rendered: a failed trainer list leaves the friend lines, and a failed sharing setting leaves the friend count', async () => {
+test('rendered: a failed trainer list leaves the friend lines, a failed sharing setting leaves the friend count, and each Retry re-reads its own', async () => {
   give({ friends: [friend(2)] });
   reads.set(RELATIONSHIPS, { error: 'down' });
   reads.set(SHARING, { error: 'down' });
@@ -216,6 +225,26 @@ test('rendered: a failed trainer list leaves the friend lines, and a failed shar
   assert.match(text(), /Couldn’t load your meal-sharing setting\./);
   assert.match(text(), /Couldn’t load your trainers\./);
   assert.match(text(), /Couldn’t load the people you train\./);
+  assert.doesNotMatch(text(), /Nobody trains you|You do not train anyone|Sharing is off/);
+  for (const [name, path] of [
+    ['Retry your meal-sharing setting', SHARING],
+    ['Retry your trainers', RELATIONSHIPS],
+    ['Retry the people you train', RELATIONSHIPS],
+  ]) {
+    refreshed.length = 0;
+    const button = [...doc().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === name)!;
+    await dom.act(async () => void button.click());
+    assert.deepEqual(refreshed, [path], name);
+  }
+});
+
+test('rendered: still reading shows a placeholder, never a count', async () => {
+  reads.set(RELATIONSHIPS, { loading: true });
+  reads.set(FRIENDS, { loading: true });
+  reads.set(SHARING, { loading: true });
+  await mount();
+  assert.ok(doc().querySelector('[data-ui="Skeleton"]'));
+  assert.doesNotMatch(text(), /No friends|Nobody|do not train|Couldn’t load/);
 });
 
 test('rendered: every read failing shows the shared failed-read card with Retry that re-reads all three', async () => {
@@ -226,15 +255,13 @@ test('rendered: every read failing shows the shared failed-read card with Retry 
   assert.deepEqual([...refreshed].sort(), [FRIENDS, RELATIONSHIPS, SHARING].sort());
 });
 
-test('rendered: off, it asks for nothing and shows nothing of the lines; on, it asks only for the three reads and sends nothing', async () => {
-  gate.current = 'off';
-  give({ friends: [friend(2)] });
-  await mount();
-  assert.equal(asked.length, 0);
-  assert.doesNotMatch(text(), /friends? sees? your/);
-  gate.current = 'on';
+test('rendered: it needs no switch. With no friends and no trainer it asks for the three reads, and one pull re-reads each once', async () => {
+  give();
   await mount();
   assert.deepEqual([...new Set(asked)].sort(), [FRIENDS, RELATIONSHIPS, SHARING].sort());
   await dom.act(async () => pull.current?.());
+  assert.deepEqual([...refreshed].sort(), [FRIENDS, RELATIONSHIPS, SHARING].sort());
+  refreshed.length = 0;
+  await dom.click('Status retry');
   assert.deepEqual([...refreshed].sort(), [FRIENDS, RELATIONSHIPS, SHARING].sort());
 });

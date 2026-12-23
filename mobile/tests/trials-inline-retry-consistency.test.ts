@@ -7,7 +7,7 @@ import test from 'node:test';
 const screen = (name: string) =>
   readFileSync(join(import.meta.dirname, `../src/features/trials/${name.endsWith('Tab') ? `components/${name}` : `screens/${name}TrialScreen`}.tsx`), 'utf8');
 
-for (const name of ['ProgramsSent', 'PacePlanner', 'MealSlotsTab', 'CompareLiftsTab']) {
+for (const name of ['PacePlanner', 'MealSlotsTab', 'CompareLiftsTab']) {
   test(`${name} retries a failed read through InlineRetry, with no Retry button of its own`, () => {
     const source = screen(name);
     assert.match(source, /<InlineRetry\b/);

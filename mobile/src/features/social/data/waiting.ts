@@ -90,7 +90,7 @@ const inTrials = (id: TrialId) => `under More, Trials, ${TRIALS.find((trial) => 
 /** What the person reads before agreeing to a trainer. */
 export const trainerReview = (name: string) => ({
   title: `Accept ${name} as your trainer?`,
-  message: `${name} will be able to send you programs. A program changes your plan only if you switch it on, though its set schemes are added to yours when it arrives. ${name} sees your name and picture, and of your training only the programs they sent: ${TRAINER_SEES.join(', ')}. Either of you can end it at any time; you do that ${inTrials('training-others')}.`,
+  message: `${name} will be able to send you programs. A program changes your plan only if you switch it on, though its set schemes are added to yours when it arrives. ${name} sees your name and picture, and of your training only the programs they sent: ${TRAINER_SEES.join(', ')}. Either of you can end it at any time; you do that ${inTrials('people-training')}.`,
 });
 
 /** Said once an invite is accepted: the card has gone, so this is the way to what was joined. */

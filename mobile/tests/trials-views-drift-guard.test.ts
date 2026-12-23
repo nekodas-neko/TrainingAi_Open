@@ -194,18 +194,18 @@ test('every saved view a Trial reads is forgotten with it, or is memory-only, or
       missing.push(`${trial.id} reads ${read.name} (${read.spec.path}) and does not forget it`);
     }
   }
-  assert.ok(checked > 150, `the reads are found (${checked})`);
+  assert.ok(checked > 130, `the reads are found (${checked})`);
   assert.deepEqual(unresolved, [], 'every read resolves to a spec, so none escapes the guard');
   assert.deepEqual(missing, []);
 });
 
 test('the guard fails when a view is left out of an entry', async () => {
-  const { reads } = await readsOf(screenFileOf('more-trial-send-to-several'));
+  const { reads } = await readsOf(screenFileOf('more-trial-trainer'));
   const received = reads.find((read) => read.spec.path === '/api/trainer/assigned-to-me');
-  assert.ok(received, 'Send one program to several reads the received list');
+  assert.ok(received, 'Training others reads the received list');
   assert.equal(received.memoryOnly, false);
   assert.ok(!(await appKeys()).has(keyOf(received.spec)), 'it is not the app’s own view');
-  assert.ok(TRIAL_VIEWS['send-to-several']().some((view) => covers(view, received)));
+  assert.ok(TRIAL_VIEWS['people-training']().some((view) => covers(view, received)));
   assert.ok(!([] as View[]).some((view) => covers(view, received)), 'with the entry empty, nothing covers the read');
 });
 

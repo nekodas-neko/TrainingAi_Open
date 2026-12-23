@@ -11,9 +11,6 @@ import type { TrialScreen } from '../features/trials/registry.ts';
 export type TrialScreenProps = {
   onBack: () => void;
   openProfile: (id: string) => void;
-  openFriends: () => void;
-  openNutrition: () => void;
-  openTraining: () => void;
   openPrograms: () => void;
   /** The friend a screen was opened on, when it was opened from their profile. */
   friendId: string | null;
@@ -58,34 +55,16 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/NutrientSourcesTrialScreen') as typeof import('../features/trials/screens/NutrientSourcesTrialScreen')).NutrientSourcesTrialScreen,
   'more-trial-cheer-queue': () =>
     (require('../features/trials/screens/CheersTrialScreen') as typeof import('../features/trials/screens/CheersTrialScreen')).CheersTrialScreen,
-  'more-trial-programs-sent': () =>
-    (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
-  'more-trial-whats-new': () =>
-    (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
-  'more-trial-program-week-fit': () =>
-    (require('../features/trials/screens/ProgramWeekFitTrialScreen') as typeof import('../features/trials/screens/ProgramWeekFitTrialScreen')).ProgramWeekFitTrialScreen,
-  'more-trial-before-you-send': () =>
-    (require('../features/trials/screens/BeforeYouSendTrialScreen') as typeof import('../features/trials/screens/BeforeYouSendTrialScreen')).BeforeYouSendTrialScreen,
-  'more-trial-trainee-notes': () =>
-    (require('../features/trials/screens/TraineeNotesTrialScreen') as typeof import('../features/trials/screens/TraineeNotesTrialScreen')).TraineeNotesTrialScreen,
-  'more-trial-send-to-several': () =>
-    (require('../features/trials/screens/SendToSeveralTrialScreen') as typeof import('../features/trials/screens/SendToSeveralTrialScreen')).SendToSeveralTrialScreen,
-  'more-trial-what-i-sent': () =>
-    (require('../features/trials/screens/WhatISentTrialScreen') as typeof import('../features/trials/screens/WhatISentTrialScreen')).WhatISentTrialScreen,
   'more-trial-rep-check': () =>
     (require('../features/trials/screens/RepCheckTrialScreen') as typeof import('../features/trials/screens/RepCheckTrialScreen')).RepCheckTrialScreen,
-  'more-trial-trainee-pipeline': () =>
-    (require('../features/trials/screens/TraineePipelineTrialScreen') as typeof import('../features/trials/screens/TraineePipelineTrialScreen')).TraineePipelineTrialScreen,
   'more-trial-feel-score': () =>
     (require('../features/trials/screens/FeelScoreTrialScreen') as typeof import('../features/trials/screens/FeelScoreTrialScreen')).FeelScoreTrialScreen,
   'more-trial-night-breaks': () =>
     (require('../features/trials/screens/NightBreaksTrialScreen') as typeof import('../features/trials/screens/NightBreaksTrialScreen')).NightBreaksTrialScreen,
   'more-trial-steps': () =>
     (require('../features/trials/screens/StepsTrialScreen') as typeof import('../features/trials/screens/StepsTrialScreen')).StepsTrialScreen,
-  'more-trial-who-sees-what': () =>
-    (require('../features/trials/screens/WhoSeesWhatTrialScreen') as typeof import('../features/trials/screens/WhoSeesWhatTrialScreen')).WhoSeesWhatTrialScreen,
   'more-trial-program-follow': () =>
-    (require('../features/trials/screens/ProgramFollowTrialScreen') as typeof import('../features/trials/screens/ProgramFollowTrialScreen')).ProgramFollowTrialScreen,
+    (require('../features/trials/screens/ProgramReceivedTrialScreen') as typeof import('../features/trials/screens/ProgramReceivedTrialScreen')).ProgramReceivedTrialScreen,
   'more-trial-zones': () =>
     (require('../features/trials/screens/ZonesTrialScreen') as typeof import('../features/trials/screens/ZonesTrialScreen')).ZonesTrialScreen,
   'more-trial-cardio': () =>
