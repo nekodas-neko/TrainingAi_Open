@@ -5,10 +5,10 @@ import { useHealthData } from '../data/HealthDataProvider';
 import { bodyMetricText } from '../data/body-view';
 import { displayFat, metricValue, type BodyRow } from '../data/models';
 export const metricDefinitions = {
-  weightKg: { label: 'Body Weight', unit: 'kg', decimals: 1 },
-  bodyFat: { label: 'Body Fat', unit: '%', decimals: 1 },
+  weightKg: { label: 'Body weight', unit: 'kg', decimals: 1 },
+  bodyFat: { label: 'Body fat', unit: '%', decimals: 1 },
   steps: { label: 'Steps', unit: '', decimals: 0 },
-  restingHeartRate: { label: 'Resting Heart Rate', unit: 'bpm', decimals: 0 },
+  restingHeartRate: { label: 'Resting heart rate', unit: 'bpm', decimals: 0 },
   hrvMs: { label: 'HRV (overnight)', unit: 'ms', decimals: 0 },
   spo2Pct: { label: 'SpO₂', unit: '%', decimals: 1 },
   waterMl: { label: 'Water', unit: 'ml', decimals: 0 },

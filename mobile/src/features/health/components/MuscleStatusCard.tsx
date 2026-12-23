@@ -54,7 +54,7 @@ function MuscleStatusCardImpl() {
       <Card>
         <Stack direction="row" align="center" justify="space-between">
           <AppText variant="eyebrow" tone="muted">
-            Muscle Status
+            Muscle status
           </AppText>
           <ResourceStatus
             inline
@@ -123,7 +123,7 @@ function MuscleStatusCardImpl() {
       </Card>
       <Sheet
         visible={editing !== null}
-        title={editing === 'new' ? 'Add injury' : 'Edit Injury'}
+        title={editing === 'new' ? 'Add injury' : 'Edit injury'}
         onClose={() => setEditing(null)}
       >
         {editing && (

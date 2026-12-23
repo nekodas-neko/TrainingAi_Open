@@ -114,7 +114,7 @@ export function WalkingTodayCard({
       <AppText variant="caption" tone="muted">
         {model.detail}
       </AppText>
-      <AppButton title="Start a guided walk" onPress={onGuidedWalk} />
+      <AppButton title="Start an interval walk" onPress={onGuidedWalk} />
       <Stack direction="row" gap="sm">
         <AppButton
           style={{ flex: 1 }}

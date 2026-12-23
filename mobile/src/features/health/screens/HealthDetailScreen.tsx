@@ -75,7 +75,7 @@ export function HealthDetailScreen({
     sleep: 'Sleep',
     readiness: 'Readiness',
     activity: 'Activity',
-    'heart-rate': 'Heart Rate',
+    'heart-rate': 'Heart rate',
   }[detail];
   const field =
     detail === 'sleep'
@@ -214,7 +214,7 @@ export function HealthDetailScreen({
             </Stack>
             <ObservedHeartCard />
             <HeartFactors data={state.data} />
-            <HrDayCard title="24h Heart Rate" />
+            <HrDayCard title="24h heart rate" />
             <HeartProgress trends={trends.data?.trends} />
           </>
         ) : (
@@ -318,7 +318,7 @@ export function HealthDetailScreen({
                 <SleepTrendsCard />
                 {trends.data && (
                   <HealthMetricCard
-                    title="Skin Temperature"
+                    title="Skin temperature"
                     caption="Deviation from personal baseline · °C"
                     tone="activity"
                     points={trends.data.trends.map((day) => ({
@@ -339,7 +339,7 @@ export function HealthDetailScreen({
             [
               {
                 key: 'rhrBpm',
-                title: 'Resting Heart Rate',
+                title: 'Resting heart rate',
                 color: theme.scores.heart,
                 empty: TREND_EMPTY.rhrBpm,
               },
@@ -351,7 +351,7 @@ export function HealthDetailScreen({
               },
               {
                 key: 'hrr1Bpm',
-                title: 'HR Recovery (60s drop)',
+                title: 'HR recovery (60s drop)',
                 color: theme.progress.trendUp,
                 empty: TREND_EMPTY.hrr1Bpm,
               },
@@ -384,7 +384,7 @@ export function HealthDetailScreen({
           (state.data?.vo2Max != null || state.data?.vascularAge != null) && (
             <Grid columns={2}>
               <HealthMetricCard
-                title="VO₂ Max"
+                title="VO₂ max"
                 value={state.data?.vo2Max}
                 unit="ml/kg/min"
                 caption={
@@ -394,7 +394,7 @@ export function HealthDetailScreen({
                 }
               />
               <HealthMetricCard
-                title="Vascular Age"
+                title="Vascular age"
                 value={state.data?.vascularAge}
                 unit="years"
                 caption={

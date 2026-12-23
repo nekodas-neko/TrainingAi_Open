@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { guideFor, guideMeaning } from '@trainingai/shared/health/contributor-guide';
 import { scoreBand } from '@trainingai/shared/health/score-band';
@@ -88,8 +88,7 @@ export function ContributorCard({
 }) {
   const nodes = useRef(new Map<string, View>());
   const jump = useHealthAnchor();
-  const { theme } = useTheme();
-  const { fontScale } = useWindowDimensions();
+  const { theme, textScale } = useTheme();
   const factors = contributorFactors({ contributors, weights, provisional, cases, extras, temperature });
   if (!factors.length) {
     return null;
@@ -97,9 +96,7 @@ export function ContributorCard({
   const weakest = weights ? null : weakestFactor(factors);
   const anyLearning = !!weights && factors.some((f) => f.learning);
   // The word "learning" needs a wider column than a score; every row takes it so the tracks line up.
-  const valueWidth = factors.some((f) => f.learning)
-    ? Math.round(52 * Math.max(1, fontScale))
-    : 32;
+  const valueWidth = factors.some((f) => f.learning) ? Math.round(52 * textScale) : 32;
   const bandColors: Record<string, string> = {
     High: theme.anatomy.main,
     Moderate: theme.anatomy.secondary,

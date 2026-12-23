@@ -83,12 +83,12 @@ export function BaselinesScreen({
   const lastChosen = chosen && records.find((row) => row.testType === chosen.id);
   return (
     <PageLayout
-      title="Fitness Baselines"
+      title="Fitness baselines"
       onBack={onBack}
       scroll
       actions={
         <StatusIndicator
-          label="Fitness tests"
+          label="Fitness baselines"
           error={action.error ?? state.error ?? activity.error}
           busy={action.busy || activity.syncing}
           message={

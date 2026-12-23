@@ -232,7 +232,7 @@ export function CardioScreen({
   const fromCard = startActions(startDeps);
   return (
     <PageLayout
-      title="Cardio Hub"
+      title="Cardio hub"
       scroll
       onBack={onBack}
       actions={
@@ -306,7 +306,7 @@ export function CardioScreen({
                           variant="eyebrow"
                           style={{ color: theme.tones.recovery.foreground }}
                         >
-                          Cardio Baselines
+                          Fitness baselines
                         </AppText>
                       </Stack>
                       <Icon name="forward" tone="muted" size={theme.sizes.iconSmall} />
@@ -474,7 +474,7 @@ export function CardioScreen({
               {recommendation.modality === 'run'
                 ? 'Run'
                 : recommendation.modality === 'walk'
-                  ? 'Guided walk'
+                  ? 'Interval walk'
                   : 'Other activity'}
             </AppText>
             <AppText tone="muted">{recommendation.reason}</AppText>

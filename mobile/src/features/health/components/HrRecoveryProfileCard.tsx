@@ -25,7 +25,7 @@ function HrRecoveryProfileCardImpl() {
   const amber = theme.status.warning;
   return (
     <Card>
-      <HealthResourceHeader title="HR Recovery Profile" state={state} refresh={state.refresh} />
+      <HealthResourceHeader title="HR recovery profile" state={state} refresh={state.refresh} />
       <StableContent loading={profile === null && state.loading}>
         {profile && (
           <Stack>

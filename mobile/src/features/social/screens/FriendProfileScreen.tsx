@@ -207,7 +207,7 @@ function Profile({
             )}
             <Card>
               <AppText variant="eyebrow" tone="muted">
-                Trophy Case
+                Trophy case
               </AppText>
               {trophies.length ? (
                 <Grid columns={3} gap="sm">

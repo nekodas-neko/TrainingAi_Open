@@ -93,7 +93,7 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
             ? 'Add meal type'
             : edit !== null
               ? 'Edit meal type'
-              : 'Nutrition Settings'
+              : 'Nutrition settings'
       }
       onClose={() => {
         if (busy) {
@@ -125,12 +125,12 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
       {remove === null && edit === null ? (
         <>
           <AppText variant="eyebrow" tone="muted">
-            Meal Reminders
+            Meal reminders
           </AppText>
           <ReminderPreferenceSwitch name="mealReminders" />
           <NutritionReminders kind="meal" />
           <AppText variant="eyebrow" tone="muted">
-            Meal Types
+            Meal types
           </AppText>
           {n.view.mealTypes.map((mt, index) => (
             <Card key={mt.id}>

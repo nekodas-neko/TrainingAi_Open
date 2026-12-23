@@ -272,7 +272,7 @@ function HomeTimelineImpl({
           accessibilityRole="header"
           style={{ letterSpacing: 0.6 }}
         >
-          Today's Timeline
+          Today's timeline
         </AppText>
         {/* Drawn over the header's end, so the 48 px indicator never grows the 16 px title line. */}
         <View

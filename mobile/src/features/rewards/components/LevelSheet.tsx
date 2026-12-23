@@ -100,7 +100,7 @@ export function LevelSheet({
         }}
       >
         <AppText variant="eyebrow" tone="muted">
-          All Levels
+          All levels
         </AppText>
         {rows.map((row) => {
           const reached = row.state !== 'upcoming';
@@ -185,7 +185,7 @@ export function LevelSheet({
       {sources.length > 0 && (
         <Stack gap="xs">
           <AppText variant="eyebrow" tone="muted">
-            XP Sources ({sources.length} unlocked)
+            XP sources ({sources.length} unlocked)
           </AppText>
           {sources.map((row) => (
             <Stack key={row.id} direction="row" align="center" gap="sm">

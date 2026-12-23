@@ -83,7 +83,7 @@ export function ExerciseSummary({
       {next && (
         <Card style={compact}>
           <AppText variant="eyebrow" tone="muted">
-            Up Next
+            Up next
           </AppText>
           <Stack direction="row" justify="space-between">
             <AppText variant="label" style={{ flex: 1 }}>

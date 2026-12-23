@@ -102,7 +102,7 @@ function HomeRecommendationImpl({
     return withStrip(
       <Card tone="checkin">
         <AppText variant="eyebrow" style={{ color: theme.tones.checkin.foreground }}>
-          Exercise Readiness
+          Exercise readiness
         </AppText>
         <Stack direction="row" align="center">
           <Icon name="mind" size={theme.sizes.avatar} color={theme.tones.checkin.foreground} />
@@ -114,7 +114,7 @@ function HomeRecommendationImpl({
             </AppText>
           </Stack>
         </Stack>
-        <AppButton title="Log Readiness · ~15 sec" onPress={() => onReadiness(session)} />
+        <AppButton title="Log readiness · ~15 sec" onPress={() => onReadiness(session)} />
       </Card>,
     );
   }
@@ -130,7 +130,7 @@ function HomeRecommendationImpl({
       <Card tone="sleep">
         <Stack direction="row" align="center">
           <Icon name="moon" color={theme.tones.sleep.foreground} />
-          <AppText variant="heading">Rest Day</AppText>
+          <AppText variant="heading">Rest day</AppText>
         </Stack>
         <AppText variant="eyebrow" style={{ color: theme.tones.sleep.foreground }}>
           {guidance.title}
@@ -291,7 +291,7 @@ function HomeRecommendationImpl({
         </AppText>
       )}
       {model.action === 'resume' && model.activeId ? (
-        <AppButton title="Resume Workout" onPress={() => onResume(model.activeId!)} />
+        <AppButton title="Resume workout" onPress={() => onResume(model.activeId!)} />
       ) : model.action === 'completed' ? (
         <Stack
           direction="row"
@@ -308,7 +308,7 @@ function HomeRecommendationImpl({
         >
           <Icon name="circleCheck" size={theme.sizes.iconCompact} color={theme.status.success} />
           <AppText variant="subheading" style={{ color: theme.status.success }}>
-            Completed Today
+            Completed today
           </AppText>
         </Stack>
       ) : controls === 'rest-and-full' && why ? (
@@ -349,13 +349,13 @@ function HomeRecommendationImpl({
           )}
           <Stack direction="row">
             <AppButton
-              title="Rest Day"
+              title="Rest day"
               variant="secondary"
               onPress={() => void rest(true)}
               style={{ flex: 1 }}
             />
             <AppButton
-              title="Full Session"
+              title="Full session"
               onPress={() => onStart(session.id, true)}
               style={{ flex: 1 }}
             />
@@ -370,7 +370,7 @@ function HomeRecommendationImpl({
           actions={[
             {
               key: 'rest',
-              label: 'Rest Day',
+              label: 'Rest day',
               accessibilityLabel: 'Rest today instead',
               icon: 'moon',
               foreground: theme.tones.sleep.foreground,
@@ -380,7 +380,7 @@ function HomeRecommendationImpl({
           ]}
         >
           <AppButton
-            title="Start Workout"
+            title="Start workout"
             icon="swipeLeft"
             accessibilityHint="Swipe left to rest today instead"
             // The tray is hidden from a screen reader while closed, so Rest is also an action here.

@@ -37,28 +37,28 @@ export const preferencesSchema = UserPreferencesSchema.pick({
 }).strip();
 export type HomePreferences = z.infer<typeof preferencesSchema>;
 export const widgetLabels = {
-  weightSparkline: 'Weight Trend',
+  weightSparkline: 'Weight trend',
   nutritionDonut: 'Nutrition',
   sleepWidget: 'Sleep',
   stepsWidget: 'Steps',
-  moodWidget: 'Exercise Readiness',
+  moodWidget: 'Exercise readiness',
   acwrWidget: 'ACWR',
-  muscleStatusWidget: 'Muscle Status',
-  hrChartWidget: 'Heart Rate',
-  energyBalanceWidget: 'Energy Balance',
+  muscleStatusWidget: 'Muscle status',
+  hrChartWidget: 'Heart rate',
+  energyBalanceWidget: 'Energy balance',
   collectionWidget: 'Collection',
 };
 export const sectionLabels: Record<string, string> = {
-  recommendation: 'Recommended Today',
-  streak: 'Streak & This Week',
-  weekStrip: 'Week Strip',
-  metricTiles: 'Metric Tiles',
+  recommendation: 'Recommended today',
+  streak: 'Streak & this week',
+  weekStrip: 'Week strip',
+  metricTiles: 'Metric tiles',
   ...Object.fromEntries(
     Object.entries(widgetLabels).map(([key, label]) => [`card_${key}`, label]),
   ),
 };
 export const metricLabels = {
-  weightKg: 'Body Weight',
+  weightKg: 'Body weight',
   steps: 'Steps',
   calories: 'Calories',
   distanceKm: 'Distance',
@@ -88,7 +88,7 @@ export const scoreStyles = [
   ['band', 'Band'],
   ['underline', 'Underline'],
 ].map(([value, label]) => ({ value, label }));
-// Cards missing from a saved order go in just before Metric Tiles, as the current app does, so a
+// Cards missing from a saved order go in just before Metric tiles, as the current app does, so a
 // card turned on later never lands below the tiles.
 export function insertBeforeMetricTiles(order: string[], additions: string[]) {
   const fresh = additions.filter((key) => !order.includes(key));
@@ -122,7 +122,7 @@ export function homeSections(preferences: HomePreferences) {
 // saved order, and `homeSections` leaves it out while it is off, so switching it back on returns it
 // to that slot (#3705). This is the current app's order: its Cards switch writes only `homeCards`
 // and `loadSectionOrder` (lib/home/home-prefs.ts) filters the saved order by the active cards, so
-// both apps read one saved order. A card with no slot yet goes before Metric Tiles.
+// both apps read one saved order. A card with no slot yet goes before Metric tiles.
 export function homeCardsPatch(preferences: HomePreferences, homeCards: string[]) {
   const saved = [...new Set(preferences.homeSectionOrder ?? [])];
   return {

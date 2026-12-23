@@ -15,6 +15,7 @@ export const useHealthAnchor = () => () => {};
 export const ExplainerCard = ({ label, meaning, footer }: Props) =>
   h('article', { 'data-label': label as string }, `${meaning}|${footer ?? ''}`);
 export const useTheme = () => ({
+  textScale: 1,
   theme: {
     spacing: { xs: 4 },
     sizes: { touchTarget: 48 },

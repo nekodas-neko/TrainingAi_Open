@@ -10,16 +10,16 @@ const fmt = (value: number | null | undefined, unit: string) => (value == null ?
  */
 export function scaleEstimates(row: BodyRow) {
   return [
-    { label: 'Skeletal Muscle', value: fmt(row.skeletalMusclePct, '%') },
-    { label: 'Fat-Free Mass', value: fmt(row.fatFreeMassKg, ' kg') },
-    { label: 'Muscle Mass', value: fmt(row.muscleMassKg, ' kg') },
-    { label: 'Body Water', value: fmt(row.bodyWaterPct, '%') },
-    { label: 'Bone Mass', value: fmt(row.boneMassKg, ' kg') },
-    { label: 'Visceral Fat', value: fmt(row.visceralFatIndex, '') },
+    { label: 'Skeletal muscle', value: fmt(row.skeletalMusclePct, '%') },
+    { label: 'Fat-free mass', value: fmt(row.fatFreeMassKg, ' kg') },
+    { label: 'Muscle mass', value: fmt(row.muscleMassKg, ' kg') },
+    { label: 'Body water', value: fmt(row.bodyWaterPct, '%') },
+    { label: 'Bone mass', value: fmt(row.boneMassKg, ' kg') },
+    { label: 'Visceral fat', value: fmt(row.visceralFatIndex, '') },
     { label: 'BMR', value: row.bmrKcal == null ? null : formatKcal(row.bmrKcal) },
     { label: 'Protein', value: fmt(row.proteinPct, '%') },
-    { label: 'Subcutaneous Fat', value: fmt(row.subcutaneousFatPct, '%') },
-    { label: 'Metabolic Age', value: fmt(row.metabolicAge, ' yrs') },
+    { label: 'Subcutaneous fat', value: fmt(row.subcutaneousFatPct, '%') },
+    { label: 'Metabolic age', value: fmt(row.metabolicAge, ' yrs') },
   ].filter((tile): tile is { label: string; value: string } => tile.value !== null);
 }
 

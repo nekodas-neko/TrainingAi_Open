@@ -323,7 +323,7 @@ export function SessionEditor({
           />
           <Stack direction="row" align="center">
             <AppButton
-              title="Add Exercise"
+              title="Add exercise"
               icon="plus"
               style={{ flex: 1 }}
               variant="secondary"

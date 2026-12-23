@@ -260,7 +260,7 @@ export function SessionScreen({
                   inline
                   launchExerciseId={selected.id}
                   actionLabel={
-                    done.includes(selected.id) ? 'Re-log this exercise' : 'Start Exercise'
+                    done.includes(selected.id) ? 'Re-log this exercise' : 'Start exercise'
                   }
                   options={preparation.options}
                   disabled={preparation.action.busy || !!preparation.parseError}

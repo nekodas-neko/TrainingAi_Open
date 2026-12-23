@@ -82,7 +82,7 @@ export function HealthInsight({
         <Stack direction="row" align="center" gap="xs">
           <Icon name="coach" size={theme.sizes.iconSmall} color={theme.scores.sleep} />
           <AppText variant="eyebrow" tone="muted">
-            AI Insight
+            AI insight
           </AppText>
         </Stack>
         <IconButton

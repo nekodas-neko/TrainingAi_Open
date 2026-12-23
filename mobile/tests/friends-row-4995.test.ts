@@ -74,7 +74,7 @@ test('a removal that fails leaves the confirm open and says why', async () => {
   await press('Remove Sam Test');
   await press('Remove');
   assert.equal(asking(), true);
-  assert.equal(doc().querySelector('[role="alert"]')?.textContent, 'Manage Friends: No answer');
+  assert.equal(doc().querySelector('[role="alert"]')?.textContent, 'Manage friends: No answer');
 });
 
 test('a failed removal is not shown when the next friend is asked about', async () => {

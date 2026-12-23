@@ -25,7 +25,7 @@ export function ScoreChip({
   first = false,
 }: {
   label: string;
-  /** The band styles' small-capital name for the score ("Move" for Activity). */
+  /** The band styles' small-capital name for the score ("Rest HR" for Resting HR). */
   shortLabel?: string;
   value: number | null;
   icon: IconName;

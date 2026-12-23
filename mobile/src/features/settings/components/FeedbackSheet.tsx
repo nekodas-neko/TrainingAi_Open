@@ -118,7 +118,7 @@ export function FeedbackSheet({ onClose }: { onClose: () => void }) {
         value={draft.value.type}
         options={[
           { value: 'bug', label: 'Bug' },
-          { value: 'feature', label: 'Feature Request' },
+          { value: 'feature', label: 'Feature request' },
           { value: 'other', label: 'Other' },
         ]}
         onChange={(type) => draft.setValue({ ...draft.value, type })}

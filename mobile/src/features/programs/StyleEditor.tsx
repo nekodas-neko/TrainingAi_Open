@@ -60,7 +60,7 @@ export function StyleEditor({ style, onClose }: { style?: SavedStyle; onClose: (
   }
   if (!draft.ready) {
     return (
-      <WorkoutLayout title="Progression Set" onBack={onClose}>
+      <WorkoutLayout title="Progression set" onBack={onClose}>
         <AppText tone="muted">{draft.error ?? 'Loading saved draft…'}</AppText>
       </WorkoutLayout>
     );
@@ -68,7 +68,7 @@ export function StyleEditor({ style, onClose }: { style?: SavedStyle; onClose: (
   return (
     <WorkoutLayout
       contentDisabled={action.busy}
-      title={style ? 'Edit Progression Set' : 'New Progression Set'}
+      title={style ? 'Edit progression set' : 'New progression set'}
       onBack={action.busy ? undefined : onClose}
       footer={
         <AppButton
@@ -132,7 +132,7 @@ export function StyleEditor({ style, onClose }: { style?: SavedStyle; onClose: (
         </Card>
       ))}
       <AppButton
-        title="Add Set"
+        title="Add set"
         variant="secondary"
         disabled={value.sets.length >= 40}
         onPress={() =>

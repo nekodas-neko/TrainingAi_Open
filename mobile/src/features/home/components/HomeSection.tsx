@@ -149,7 +149,7 @@ export function HomeSection({
           keys.map((key) => (
             <ColorSwatches
               key={key}
-              label={`${key === 'streakLeft' ? 'Streak' : key === 'streakRight' ? 'This Week' : sectionLabels[id]} colour`}
+              label={`${key === 'streakLeft' ? 'Streak' : key === 'streakRight' ? 'This week' : sectionLabels[id]} colour`}
               value={
                 id === 'metricTiles'
                   ? home.preferences.pillColors?.[key]

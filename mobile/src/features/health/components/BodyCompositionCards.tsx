@@ -29,7 +29,7 @@ const round1 = (x: number) => parseFloat(x.toFixed(1));
 const isWeighIn = (row: BodyRow) => typeof row.skeletalMusclePct === 'number';
 
 /**
- * Body Composition from weight and body fat: lean mass with its change since the oldest reading,
+ * Body composition from weight and body fat: lean mass with its change since the oldest reading,
  * fat mass, the Cunningham BMR and a lean-mass trend. Needs two days with both readings.
  */
 function LeanMassCardImpl({ rows }: { rows: readonly BodyRow[] }) {
@@ -53,7 +53,7 @@ function LeanMassCardImpl({ rows }: { rows: readonly BodyRow[] }) {
   return (
     <Card accent={bodyCardColors.leanMass}>
       <AppText variant="eyebrow" tone="muted">
-        Body Composition
+        Body composition
       </AppText>
       <AppText variant="title" style={{ color: theme.anatomy.main }}>
         {lean} kg{' '}
@@ -68,7 +68,7 @@ function LeanMassCardImpl({ rows }: { rows: readonly BodyRow[] }) {
         </AppText>
       )}
       <Grid columns={2}>
-        <MetricTile label="Fat Mass" value={`${round1(latest.fatMassKg)} kg`} />
+        <MetricTile label="Fat mass" value={`${round1(latest.fatMassKg)} kg`} />
         <MetricTile
           label="BMR"
           value={formatKcal(latest.bmrKcal)}
@@ -100,7 +100,7 @@ function LeanMassCardImpl({ rows }: { rows: readonly BodyRow[] }) {
 }
 
 /**
- * Body Composition (Scale), option A of #3770: weight and body fat from the last weigh-in, a body
+ * Body composition (scale), option A of #3770: weight and body fat from the last weigh-in, a body
  * fat trend, and the figures estimated from weight, height, age and sex in a closed section.
  */
 function ScaleCompositionCardImpl({ rows, today }: { rows: readonly BodyRow[]; today: string }) {
@@ -136,7 +136,7 @@ function ScaleCompositionCardImpl({ rows, today }: { rows: readonly BodyRow[]; t
     <Card accent={bodyCardColors.composition}>
       <Stack gap="xxs">
         <AppText variant="eyebrow" tone="muted">
-          Body Composition (Scale)
+          Body composition (scale)
         </AppText>
         <AppText variant="caption" tone="muted">
           From your weigh-in {weighInDay(latest.date, today)}
@@ -151,7 +151,7 @@ function ScaleCompositionCardImpl({ rows, today }: { rows: readonly BodyRow[]; t
         />
         <MetricTile
           compact
-          label="Body Fat"
+          label="Body fat"
           value={fat == null ? null : `${round1(fat)}%`}
           caption="measured, with a formula"
         />

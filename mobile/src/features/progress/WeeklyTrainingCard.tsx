@@ -33,7 +33,7 @@ export function WeeklyTrainingCard({
       unit: 'kg lifted',
     },
     {
-      label: 'Avg Duration',
+      label: 'Avg duration',
       value: data.avgDurationMin === null ? '—' : String(Math.round(data.avgDurationMin)),
       unit: 'min per session',
     },

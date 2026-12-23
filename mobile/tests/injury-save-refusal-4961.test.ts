@@ -53,7 +53,7 @@ async function open(draft: Record<string, unknown>) {
   sim.draft = draft;
   await dom.act(async () => dom.root.render(dom.h(InjuryEditor, { key: ++drawn, stable: true, onSaved() {} })));
 }
-const save = () => dom.click('Save Injury');
+const save = () => dom.click('Save injury');
 after(() => dom.act(async () => dom.root.render(null)));
 
 test('no muscle chosen: the sentence sits under the Muscle row, and choosing one clears it', async () => {

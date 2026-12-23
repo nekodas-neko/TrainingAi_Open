@@ -85,7 +85,7 @@ function BodyWeightCardImpl({
   const pace = weightPaceLine(weight, targetWeightKg, weightRateKgPerWeek);
   return (
     <HealthMetricCard
-      title="Body Weight"
+      title="Body weight"
       value={weight}
       valueText={weight === null ? undefined : formatFixed(weight, 1)}
       unit="kg"
@@ -148,7 +148,7 @@ function WeightTrendCardImpl({
   }, [weightSeries, rows, today]);
   return (
     <HealthMetricCard
-      title="Weight Trend"
+      title="Weight trend"
       valueText={slope === null ? undefined : signedRate(slope)}
       value={slope === null ? null : undefined}
       unit="kg/wk"
@@ -178,7 +178,7 @@ function WeightTrendCardImpl({
       {fat !== null && baselineBodyFatPct !== null && targetBfPct !== null && (
         <Stack gap="xs">
           <Stack direction="row" justify="space-between">
-            <AppText variant="caption">Body Fat</AppText>
+            <AppText variant="caption">Body fat</AppText>
             <AppText variant="label">
               {goalPairText(fat, targetBfPct, '%')}
             </AppText>
@@ -224,7 +224,7 @@ function BodyFatCardImpl({
   const gap = targetBfPct !== null ? goalRemaining(latest, targetBfPct, startBfPct) : null;
   return (
     <HealthMetricCard
-      title="Body Fat"
+      title="Body fat"
       value={latest}
       unit="%"
       decimals={1}

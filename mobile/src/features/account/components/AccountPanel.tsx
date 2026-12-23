@@ -140,7 +140,7 @@ export function AccountPanel() {
               />
             ))}
           {account.state.hasSession && (
-            <AppButton title="Sign out" variant="danger" onPress={() => setSigningOut(true)} />
+            <AppButton title="Sign out" variant="surface" onPress={() => setSigningOut(true)} />
           )}
           <AppText variant="caption" tone="muted">
             Manage health-data syncing separately in More → {deviceHealthName}.

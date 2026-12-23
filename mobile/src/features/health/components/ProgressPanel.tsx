@@ -425,7 +425,7 @@ function GoalsCard() {
             label="Goal period"
             options={[
               { label: 'Today', value: 'today' },
-              { label: 'This Week', value: 'week' },
+              { label: 'This week', value: 'week' },
             ]}
             value={view}
             onChange={setView}

@@ -21,7 +21,7 @@ test('the day screen tiles: an empty day says "No score" for scores and "No read
     { label: 'Readiness', text: 'No score', muted: true },
     { label: 'HR', text: 'No reading', muted: true },
     { label: 'Sleep', text: 'No score', muted: true },
-    { label: 'Move', text: 'No score', muted: true },
+    { label: 'Activity', text: 'No score', muted: true },
   ]);
   assert.deepEqual(
     dayScoreRows({ scores: { readiness: 82, sleep: 0 }, bodyMeta: { restingHeartRate: 51 } }),
@@ -29,7 +29,7 @@ test('the day screen tiles: an empty day says "No score" for scores and "No read
       { label: 'Readiness', text: '82', muted: false },
       { label: 'HR', text: '51', muted: false },
       { label: 'Sleep', text: '0', muted: false },
-      { label: 'Move', text: 'No score', muted: true },
+      { label: 'Activity', text: 'No score', muted: true },
     ],
   );
 });

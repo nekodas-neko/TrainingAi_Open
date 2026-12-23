@@ -61,7 +61,7 @@ export function HealthDayScreen({
     Readiness: theme.colors.brand,
     HR: theme.tones.heart.foreground,
     Sleep: theme.tones.sleep.foreground,
-    Move: theme.tones.nutrition.foreground,
+    Activity: theme.tones.nutrition.foreground,
   };
   const { today } = useHealthClock();
   const [date, setDate] = useState(initialDate);

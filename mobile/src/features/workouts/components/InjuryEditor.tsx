@@ -163,7 +163,7 @@ export function InjuryEditor({
         </Stack>
         {refusal && <Notice title="Injury not saved" message={refusal} />}
         <AppButton
-          title="Save Injury"
+          title="Save injury"
           busy={action.busy}
           disabled={!draft.ready}
           onPress={() => {

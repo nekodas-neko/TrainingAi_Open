@@ -54,6 +54,6 @@ test('a non-AI program is unchanged', () => {
 test('a deload keeps its own label', () => {
   assert.equal(
     detailFor({ ...openEnded, weekNumber: 1, windowWeeks: 1, isDeloadActive: true, phase: { name: 'Deload', phaseType: 'deload' } }),
-    'Deload Week',
+    'Deload week',
   );
 });

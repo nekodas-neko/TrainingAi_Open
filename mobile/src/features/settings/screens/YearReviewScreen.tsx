@@ -63,12 +63,12 @@ export function YearReviewScreen({
   const months = lastTwelveMonthLabels(todayInTz(timezone));
   return (
     <PageLayout
-      title="Your Year"
+      title="Your year"
       subtitle="The last 12 months"
       onBack={onBack}
       actions={
         <StatusIndicator
-          label="Your Year"
+          label="Your year"
           busy={state.loading}
           error={data ? state.error : null}
           onRetry={state.refresh}

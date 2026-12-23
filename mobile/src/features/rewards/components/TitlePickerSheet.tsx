@@ -8,7 +8,7 @@ import { feedback } from '../../../integrations/feedback/haptics';
 import { useEquipTitle } from '../data/useRewards';
 import { titleIcon } from './titleIcons';
 
-/** The current app's Equip Title sheet: the titles earned, one tap to equip, and a way to clear it. */
+/** The current app's Equip title sheet: the titles earned, one tap to equip, and a way to clear it. */
 export function TitlePickerSheet({
   visible,
   equipped,
@@ -61,7 +61,7 @@ export function TitlePickerSheet({
     justifyContent: 'center' as const,
   };
   return (
-    <Sheet visible={visible} title="Equip Title" onClose={onClose}>
+    <Sheet visible={visible} title="Equip title" onClose={onClose}>
       <Stack gap="sm">
         {equipped && (
           <Pressable
@@ -81,7 +81,7 @@ export function TitlePickerSheet({
             </View>
             <View style={{ flex: 1 }}>
               <AppText variant="subheading" tone="muted">
-                No Title
+                No title
               </AppText>
               <AppText variant="caption" tone="muted">
                 Remove equipped title

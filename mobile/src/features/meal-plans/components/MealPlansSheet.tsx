@@ -729,7 +729,7 @@ export function MealPlansSheet({
                             ))}
                           </Disclosure>
                           <SwitchRow
-                            label="Save to My Foods when confirmed"
+                            label="Save to My foods when confirmed"
                             value={f.savePositions.includes(m.position)}
                             disabled={!!m.savedMealId}
                             onValueChange={(enabled) =>
@@ -852,7 +852,7 @@ export function MealPlansSheet({
                   onPress={() => void action(() => logPlanMeal(n, m, dateFor(n), current))}
                 />
                 <AppButton
-                  title="Save to My Foods"
+                  title="Save to My foods"
                   variant="ghost"
                   onPress={() => void action(() => savePlanMeal(n, m))}
                 />
@@ -985,7 +985,7 @@ export function MealPlansSheet({
                   )
                 : null;
               if (!fit) {
-                setError('Nothing in My Foods fits this slot.');
+                setError('Nothing in My foods fits this slot.');
                 return;
               }
               set({
@@ -1002,7 +1002,7 @@ export function MealPlansSheet({
             }
           }}
         />
-        <AppText variant="heading">From My Foods</AppText>
+        <AppText variant="heading">From My foods</AppText>
         {n.view.meals.map((m) => (
           <ListRow
             key={m.id}

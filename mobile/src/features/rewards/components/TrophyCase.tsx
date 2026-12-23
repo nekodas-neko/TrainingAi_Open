@@ -143,7 +143,7 @@ function PickerTile({
   );
 }
 
-/** More › Profile › Trophy Case: three slots for achievements to show off, saved on the account and shown to friends. */
+/** More › Profile › Trophy case: three slots for achievements to show off, saved on the account and shown to friends. */
 export function TrophyCase({ achievements }: { achievements: Achievement[] }) {
   const { theme } = useTheme();
   const unlocked = achievements.filter((row) => row.unlocked);
@@ -156,7 +156,7 @@ export function TrophyCase({ achievements }: { achievements: Achievement[] }) {
     <Card>
       <Stack direction="row" align="center" justify="space-between">
         <AppText variant="eyebrow" tone="muted">
-          Trophy Case
+          Trophy case
         </AppText>
         <Pressable
           accessibilityRole="button"
@@ -200,7 +200,7 @@ export function TrophyCase({ achievements }: { achievements: Achievement[] }) {
           }}
         >
           <AppText variant="eyebrow" tone="muted">
-            Pin an Achievement
+            Pin an achievement
           </AppText>
           <Grid columns={4} gap="sm">
             {unlocked.map((row) => (
