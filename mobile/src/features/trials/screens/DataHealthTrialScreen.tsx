@@ -104,7 +104,7 @@ export function DataHealthTrialScreen({ onBack }: { onBack: () => void }) {
         <InlineRetry message="Some of these days could not be read." what="day counts" onRetry={() => new Set(failed.map((entry) => entry.read)).forEach((read) => read.refresh())} />
       ) : null}
       <AppText variant="caption" tone="muted">
-        {counts.some((row) => row.key === 'morning') ? COVERAGE_NOTE : `${NOT_COUNTED} ${COVERAGE_NOTE}`}
+        {checkins.data && !checkins.data.coverage ? `${NOT_COUNTED} ${COVERAGE_NOTE}` : COVERAGE_NOTE}
       </AppText>
 
       <Part reads={[sources, logs]} ready={!!who} title="Couldn’t load your sleep and workouts" actionLabel="Retry who recorded what">

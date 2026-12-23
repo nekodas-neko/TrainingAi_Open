@@ -109,6 +109,20 @@ test('one failed read replaces only its own rows, never with a count of none', a
   assert.match(text(), /Where each kind came from/);
 });
 
+test('the server is blamed only when the check-in read arrived without those counts', async () => {
+  const blamed = /Not counted here/;
+  fill();
+  reads.set(keyOf(behaviourDaysSpec), { error: 'down' });
+  await render();
+  assert.doesNotMatch(text(), blamed, 'failed');
+  reads.set(keyOf(behaviourDaysSpec), { loading: true });
+  await render();
+  assert.doesNotMatch(text(), blamed, 'still reading');
+  fill();
+  await render();
+  assert.match(text(), blamed, 'arrived without them');
+});
+
 test('a failed source or wear read takes only its part', async () => {
   fill();
   reads.set(keyOf(whoActivitySpec), { error: 'down' });
