@@ -13,13 +13,13 @@ keeps only a fingerprint of it. Anyone holding it can read what it covers, so tr
 password.
 
 - You choose what each key covers: Body, Training, Cardio, Sleep and recovery, Food, Injuries.
-- You can have five at a time, give one an end date, and revoke any of them.
-- Every key of your account ends when your password is changed, when a Google or Apple sign-in takes
-  over a password account, or when the account is switched off. Signing out in a browser does not end
-  them.
+- You can have five at a time, give one an end date, and switch any of them off.
+- Switching a key off in the app is what ends it. Signing out, on the phone or in a browser, does not.
+- Every key of your account also ends when your password is changed, when a Google or Apple sign-in
+  takes over a password account, or when the account is switched off.
 
-There is no screen for keys yet (that is the last part of #5019). Until then they are made with
-`POST /api/assistant-keys` from a signed-in browser session.
+**To make a key,** open the app and go to **More → Data & Sync → Connect an AI assistant**. That
+screen is the next part of #5019 and ships in the same release as this connection.
 
 ## Claude Desktop
 
@@ -32,14 +32,25 @@ someone else and sees your key. In Claude Desktop open **Settings → Developer 
   "mcpServers": {
     "trainingai": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://YOUR-APP-ADDRESS/api/mcp", "--header", "Authorization:${TRAININGAI_AUTH}"],
+      "args": ["-y", "mcp-remote@0.19.0", "https://YOUR-APP-ADDRESS/api/mcp", "--header", "Authorization:${TRAININGAI_AUTH}"],
       "env": { "TRAININGAI_AUTH": "Bearer tai_ro_YOUR_KEY" }
     }
   }
 }
 ```
 
-Restart Claude Desktop, then ask it something such as "how has my squat moved this year?".
+The number after `mcp-remote@` holds you to one version, so a later release of the bridge never
+reads your key without you choosing it. 0.19.0 had no known security advisory in `npm audit` when
+this page was written (December 2026). The smaller packages the bridge itself uses are not held to a
+version. To update: see the newest version on the npm page linked above, check that no security
+advisory is listed for it, then change the number and restart Claude Desktop.
+
+Restart Claude Desktop, then ask it something such as:
+
+- "How has my squat moved this year?"
+- "How many sets a week have my legs had over the last three months?"
+- "Has my sleep or my resting heart rate changed since the spring?"
+- "What have I been eating on average each week, against my targets?"
 
 ## Over plain HTTP
 
@@ -70,12 +81,22 @@ Send `"method":"tools/list"` for the tools this key has and the arguments each t
 Long ranges are answered a page at a time, and the answer says how to ask for the next. A figure that
 is missing is `null` with a reason, never 0.
 
+A key without **Body** is not given figures the app works out from your body weight: the volume of
+bodyweight lifts (and any total that includes one), calories burned by an activity, and the
+walk-test VO2 max.
+
 It never returns your name or email address, sign-in details, keys, routes or places recorded with an
-activity, photos, Coach chats, or anything belonging to another person. Notes you typed are returned
-as written, apart from email addresses, so a place or a name typed into a note goes with it.
+activity, photos, Coach chats, or anything belonging to another person. Notes you typed, and the
+names of programs and their sessions, are returned as typed, apart from email addresses, so a place
+or a person's name typed into one goes with it. That includes a program a trainer set up for you. A
+set scheme that came from a trainer is given without the trainer's name.
 
 ## When it does not connect
 
-- **401** is the answer for every bad key: wrong, revoked, ended, expired, or the account switched
-  off. It does not say which.
+- **A wrong or ended key, in Claude Desktop,** does not show as "401". The bridge takes the refusal
+  to mean it should sign in another way, and fails with a message about JSON (such as
+  `Unexpected token '<' … is not valid JSON`) or about registration. Check the key was pasted whole,
+  and that it is still switched on in the app; if not, make a new one.
+- **Over plain HTTP** every bad key is answered **401**: wrong, switched off, ended, expired, or the
+  account switched off. It does not say which.
 - **429**: too many requests; wait a minute. A key may make 60 a minute.
