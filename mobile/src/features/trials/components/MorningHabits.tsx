@@ -40,7 +40,7 @@ export function MorningHabits({
   const history = trialRows(body.data?.measuredOverview ?? null, days.data?.days);
   const rows = history ? behaviourRows(history, metric, today, hasDays) : null;
   return (
-    <Part reads={[body]} ready={!!rows} title="Couldn’t load your readings" actionLabel="Retry your readings">
+    <Part reads={[body, days]} ready={!!rows} title="Couldn’t load your readings" actionLabel="Retry your readings">
       {() => (
         <>
           <AppText tone="muted">{`${SAYS} ${HRV_GLOSS}`}</AppText>

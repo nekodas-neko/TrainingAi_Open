@@ -101,9 +101,12 @@ test('Trend: this week, waist and lean over 8 weeks, the weeks, then the named s
   const [eight, twelve] = recomp(rows, TODAY);
   const all = stops();
   const change = (key: 'waistCm' | 'fatFreeMassKg') => changeText(key, eight.lines.find((l) => l.key === key)!.change!);
-  assert.ok(all.some((l) => l.startsWith('This week') && l.includes(formatKg(weeks[7].kg!))), all.join(' | '));
-  assert.ok(all.some((l) => l.startsWith('Waist') && l.includes(change('waistCm'))));
-  assert.ok(all.some((l) => l.startsWith('Lean') && l.includes(change('fatFreeMassKg'))));
+  const tiles = [...doc().querySelectorAll('[data-kind=tile]')].map((el) => `${el.textContent} ${el.getAttribute('data-caption')}`);
+  assert.deepEqual(tiles, [
+    `This week${formatKg(weeks[7].kg!)} average of ${weeks[7].days} days`,
+    `Waist${change('waistCm')} over 8 weeks`,
+    `Lean${change('fatFreeMassKg')} over 8 weeks`,
+  ]);
   assert.ok(all.some((l) => l.startsWith('Weekly average weight') && l.includes(`Week of ${formatDateDisplay(weeks[0].from, 'short')}`)));
   for (const window of [eight, twelve]) for (const line of window.lines) assert.ok(text().includes(line.text), line.text);
   assert.ok(text().indexOf('Last 8 weeks') < text().indexOf('Add a chapter') && text().includes('New block'));

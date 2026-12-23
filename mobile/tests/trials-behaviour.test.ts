@@ -161,11 +161,10 @@ test('when the days read failed, the screen shows its error with Retry instead o
   assert.match(screen, /onRetry=\{days\.refresh\}/);
 });
 
-test('Retry on a failed readings card refreshes the body rows and the days read (#4713)', async () => {
-  const { refreshAll } = await import('../src/features/trials/data/refresh-all.ts');
-  const called: string[] = [];
-  refreshAll({ refresh: () => called.push('state') }, { refresh: () => called.push('days') })();
-  assert.deepEqual(called, ['state', 'days']);
+test('Retry on a failed readings card refreshes the body rows and the days read (#4713)', () => {
+  // The joined screen's part retries every read it is given.
+  assert.match(source('components/MorningHabits.tsx'), /<Part reads=\{\[body, days\]\}/);
+  assert.match(source('components/Part.tsx'), /reads\.forEach\(\(read\) => read\.refresh\(\)\)/);
 });
 
 test('copy says "usual (middle) amount", "out of 5", and the HRV chip carries a spoken gloss (#4713)', async () => {

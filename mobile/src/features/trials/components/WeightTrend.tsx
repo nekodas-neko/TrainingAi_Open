@@ -42,15 +42,12 @@ function Figures({ rows, today }: { rows: readonly Row[]; today: string }) {
   if (windows.every((window) => window.lines.every((line) => line.readings === 0))) return <StateCard title="No readings yet" message={RECOMP_EMPTY} />;
   const weeks = weeklyWeights(rows, today);
   const week = weeks[weeks.length - 1];
-  const tile = (label: string, value: string, caption: string) => (
-    <Stack key={label} accessible accessibilityLabel={spokenCard(label, value === '—' ? caption : value, value === '—' ? '' : caption)} style={{ flex: 1 }}>
-      <MetricTile label={label} value={value} caption={caption} />
-    </Stack>
-  );
+  // The shared tile is one TalkBack stop of its own: its label, figure and caption.
+  const tile = (label: string, value: string | null, caption: string) => <MetricTile key={label} tone="neutral" label={label} value={value} caption={caption} />;
   const change = (label: string, key: 'waistCm' | 'fatFreeMassKg') => {
     const line = windows[0].lines.find((entry) => entry.key === key);
-    if (!line) return tile(label, '—', 'no scale readings');
-    return line.change === null ? tile(label, '—', 'needs 2 readings') : tile(label, changeText(key, line.change), `over ${TREND_WEEKS} weeks`);
+    if (!line) return tile(label, null, 'no scale readings');
+    return line.change === null ? tile(label, null, 'needs 2 readings') : tile(label, changeText(key, line.change), `over ${TREND_WEEKS} weeks`);
   };
   const known = weeks.flatMap((w) => (w.kg === null ? [] : [w.kg]));
   // Bars start just under the lowest week, so a change of a kilogram can be seen. The card says where they start.
@@ -59,7 +56,7 @@ function Figures({ rows, today }: { rows: readonly Row[]; today: string }) {
   return (
     <>
       <Stack direction="row" gap="sm">
-        {tile('This week', week.kg === null ? '—' : formatKg(week.kg), week.kg === null ? 'no weigh-in yet' : `average of ${plural(week.days, 'day', 'days')}`)}
+        {tile('This week', week.kg === null ? null : formatKg(week.kg), week.kg === null ? 'no weigh-in yet' : `average of ${plural(week.days, 'day', 'days')}`)}
         {change('Waist', 'waistCm')}
         {change('Lean', 'fatFreeMassKg')}
       </Stack>
