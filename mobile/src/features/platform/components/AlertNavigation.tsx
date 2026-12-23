@@ -5,6 +5,7 @@ import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider
 import { useActivities } from '../../activities/data/ActivityProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { HEALTH_ALERT_TARGET } from '../data/models';
+import { reviewDateOf } from '../data/daily-reminders.ts';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import type { Tab } from '../../../app/navigation/tabs';
 import { estimateActionFrom, type EstimateAction } from '../../meal-plans/data/estimated-meals';
@@ -23,7 +24,8 @@ export function AlertNavigation({
   onTab: (tab: Tab) => void;
   /** A health alert's tap: the Health tab with this view open (#3541). */
   onHealthDetail: (detail: HealthDetail) => void;
-  onReview: () => void;
+  /** The day the reminder was about; undefined is today. */
+  onReview: (date?: string) => void;
   onWeek: (week: string) => void;
   /** A meal reminder's action, or a tap on it, for one plan meal (#2123). */
   onMealEstimate: (request: {
@@ -71,7 +73,7 @@ export function AlertNavigation({
       }
       onTab('Nutrition');
     }
-    else if (opened.target === 'review') onReview();
+    else if (opened.target === 'review') onReview(reviewDateOf(opened));
     else if (opened.target === 'week') {
       const today = todayInTz(
         account.dataReader?.timezone ?? deviceTimezone(),

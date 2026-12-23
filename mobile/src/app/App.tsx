@@ -119,10 +119,12 @@ function AppShell() {
   const [healthPanel, setHealthPanel] = useState<HealthPanel>('training');
   // The widget's "Train instead" asks on Home; nothing is written until the person taps (#4623).
   const [askTrainInstead, setAskTrainInstead] = useState(false);
-  const [nutritionReviewRequest, setNutritionReviewRequest] = useState({
-    scope: '',
-    count: 0,
-  });
+  // `date` is the day a reminder was about; without one the review opens on today.
+  const [nutritionReviewRequest, setNutritionReviewRequest] = useState<{
+    scope: string;
+    count: number;
+    date?: string;
+  }>({ scope: '', count: 0 });
   const [mealEstimateRequest, setMealEstimateRequest] = useState<
     (EstimateRequest & { date: string; scope: string }) | null
   >(null);
@@ -588,7 +590,7 @@ function AppShell() {
               nutritionDateRequest.scope === accountKey ? nutritionDateRequest : undefined
             }
             reviewRequest={
-              nutritionReviewRequest.scope === accountKey ? nutritionReviewRequest.count : 0
+              nutritionReviewRequest.scope === accountKey ? nutritionReviewRequest : undefined
             }
             estimateRequest={
               mealEstimateRequest?.scope === accountKey ? mealEstimateRequest : null
@@ -659,11 +661,12 @@ function AppShell() {
         onWalk={() => openOn('Workout', { screen: 'activity-recording' })}
         onTab={selectTab}
         onHealthDetail={(next) => openOn('Health', { screen: 'health-detail', detail: next })}
-        onReview={() => {
+        onReview={(date) => {
           selectTab('Nutrition');
           setNutritionReviewRequest((value) => ({
             scope: accountKey,
             count: value.count + 1,
+            date,
           }));
         }}
         onWeek={(week) => openOn('Health', { screen: 'health-week', week })}

@@ -205,6 +205,7 @@ export const nativeAlerts = {
           target: alert.target,
           recordId: alert.recordId ?? null,
           restCueId: alert.restCueId ?? null,
+          date: alert.date ?? null,
           mealEstimate: alert.mealEstimate ?? null,
           signature: alertSignature(alert),
         },
