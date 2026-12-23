@@ -333,8 +333,9 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
               onPress={() => void exportData()}
             />
           </Card>
-          {/* Keyed by account, so nothing of one person's keys is left for the next. */}
-          <AssistantCard key={account.state.profile?.id ?? ''} reader={account.dataReader} />
+          {/* Keyed by account, so nothing of one person's keys is left for the next. By the session's
+              account, not the profile's: that can load later, and would close an open key unasked. */}
+          <AssistantCard key={account.dataReader?.userId ?? ''} reader={account.dataReader} />
         </Stack>
       </TabPanel>
     </PageLayout>

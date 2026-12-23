@@ -2,7 +2,7 @@
 // logs or reports anything: a new key passes through `readNewKey` and stays with its caller.
 import { ASSISTANT_AREAS, ASSISTANT_KEY_RE, type AssistantArea } from '@trainingai/shared/assistant/key';
 import { timeAgo } from '@trainingai/shared/format/time-ago';
-import { ApiError } from '../../account/api/client.ts';
+import { ApiError, isNothingToAnswer } from '../../account/api/client.ts';
 
 export const ASSISTANT_KEYS_PATH = '/api/assistant-keys';
 export const assistantKeyPath = (id: string) => `${ASSISTANT_KEYS_PATH}/${id}`;
@@ -60,7 +60,7 @@ export const assistantAreaRows: readonly { value: AssistantArea; title: string; 
   ASSISTANT_AREAS.map((value) => ({
     value,
     ...{
-      body: { title: 'Body', subtitle: 'Weight, scans, measurements' },
+      body: { title: 'Body', subtitle: 'Weight, scans, measurements, blood tests' },
       training: { title: 'Training' },
       cardio: { title: 'Cardio' },
       sleep_recovery: { title: 'Sleep and recovery' },
@@ -83,9 +83,10 @@ export const assistantCopy = {
     'The assistant stops being able to read at once. This can’t be undone: make a new key instead.',
   switchAllMessage:
     'Every assistant stops being able to read at once. This can’t be undone: make new keys instead.',
-  volume: 'Volume for bodyweight lifts is left out, because it would show your weight.',
+  volume:
+    'Without Body, figures worked out from your weight are left out: bodyweight-lift volume, calories an activity burned and the walk-test VO2 max.',
   never:
-    'Never shared: your sign-in, exact places, photos, Coach chats, or anyone else’s data. What you typed in notes is shared as written. If your assistant uses an online AI, what it reads goes to that company.',
+    'Never shared: your sign-in, exact places, photos, Coach chats, or anyone else’s data. Notes and program names are shared as written. If your assistant uses an online AI, what it reads goes to that company.',
   shownOnce: 'Copy it into your assistant now. It isn’t shown again.',
   lost: 'Lost it? Switch it off and make another.',
   leave: 'You haven’t copied the key, and it isn’t shown again.',
@@ -118,8 +119,12 @@ export function createFailure(failure: unknown): { message: string; mayExist: bo
   return { message, mayExist: false };
 }
 
-/** A 404 is a key that is already off, which is what was asked for. */
-export const alreadyOff = (failure: unknown) => refused(failure) && failure.status === 404;
+/** Our own 404 is a key that is already off, which is what was asked for. One from anything else (a
+ * host or proxy with no app behind it) says nothing about the key. */
+export const alreadyOff = (failure: unknown) => isNothingToAnswer(failure);
+
+/** Two keys can share a name, so the button and the question also say which one. */
+export const keyTitle = (row: Pick<AssistantKeyRow, 'name' | 'last4'>) => `${row.name}, ending in ${row.last4}`;
 
 export function switchOffFailure(failure: unknown): string {
   if (failure instanceof ApiError && failure.status === 429) return 'Too many tries. Wait a minute and try again.';

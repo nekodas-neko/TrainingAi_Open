@@ -129,7 +129,7 @@ test('the card: caption, a row per key, ended keys without Switch off', async ()
   assert.ok(text().includes('Let your own assistant read your history. It can never change anything.'));
   assert.ok(text().includes('Helper 1') && text().includes('Helper 2'));
   assert.equal(buttons().filter((b) => b.textContent === 'Switch off').length, 1);
-  assert.equal(button('Switch off')!.getAttribute('aria-label'), 'Switch off Helper 1');
+  assert.equal(button('Switch off')!.getAttribute('aria-label'), 'Switch off Helper 1, ending in 0100');
   assert.equal(button('Switch all off'), undefined, 'one live key');
 });
 
@@ -187,6 +187,28 @@ test('a key already switched off elsewhere says so and leaves the list', async (
   assert.ok(!text().includes('Helper 1'));
 });
 
+test('a 404 that is not the app\'s own does not claim the key is off', async () => {
+  server = [row('1')];
+  await show();
+  fail.delete = new ApiError(404);
+  await click('Switch off');
+  await click('Switch off', 1);
+  assert.match(text(), /Could not confirm it was switched off/);
+  assert.ok(!text().includes('Already switched off'));
+  assert.ok(text().includes('Helper 1'));
+});
+
+test('two keys of one name are told apart when one is switched off', async () => {
+  server = [row('1', { name: 'Laptop' }), row('2', { name: 'Laptop' })];
+  await show();
+  assert.deepEqual(
+    buttons().filter((b) => b.textContent === 'Switch off').map((b) => b.getAttribute('aria-label')),
+    ['Switch off Laptop, ending in 0100', 'Switch off Laptop, ending in 0200'],
+  );
+  await click('Switch off', 1);
+  assert.ok(text().includes('Switch off Laptop, ending in 0200?'));
+});
+
 test('a switch off with no answer does not claim the key is off', async () => {
   server = [row('1')];
   await show();
@@ -209,7 +231,7 @@ test('the form: six areas ticked, a name required, one area required, the volume
   await click('Add an assistant');
   const titles = ['Body', 'Training', 'Cardio', 'Sleep and recovery', 'Food', 'Injuries'];
   for (const title of titles) assert.equal(areaRow(title).getAttribute('aria-checked'), 'true', title);
-  assert.ok(areaRow('Body').textContent!.includes('Weight, scans, measurements'));
+  assert.ok(areaRow('Body').textContent!.includes('Weight, scans, measurements, blood tests'));
   assert.match(text(), /Never shared: your sign-in, exact places, photos, Coach chats/);
   assert.equal(doc().querySelector('input')!.getAttribute('data-max'), '80');
   assert.ok(button('Make a key')!.disabled, 'no name');
@@ -217,9 +239,9 @@ test('the form: six areas ticked, a name required, one area required, the volume
   assert.ok(button('Make a key')!.disabled, 'blank name');
   await type('Laptop');
   assert.ok(!button('Make a key')!.disabled);
-  assert.ok(!text().includes('Volume for bodyweight lifts'));
+  assert.ok(!text().includes('Without Body'));
   await tick('Body');
-  assert.ok(text().includes('Volume for bodyweight lifts is left out, because it would show your weight.'));
+  assert.ok(text().includes('Without Body, figures worked out from your weight are left out: bodyweight-lift volume, calories an activity burned and the walk-test VO2 max.'));
   for (const title of titles.slice(1)) await tick(title);
   assert.ok(button('Make a key')!.disabled, 'nothing ticked');
   await tick('Food');
@@ -410,5 +432,5 @@ test('nothing that stores, reports or navigates is imported where the key is', (
 test('Data & Sync shows the card under Export my data, kept apart per account', () => {
   const screen = readFileSync(new URL(src('settings/screens/DataSyncScreen.tsx')), 'utf8');
   assert.ok(screen.indexOf('<AssistantCard') > screen.indexOf('title="Export my data"'));
-  assert.match(screen, /<AssistantCard key=\{account\.state\.profile\?\.id \?\? ''\}/);
+  assert.match(screen, /<AssistantCard key=\{account\.dataReader\?\.userId \?\? ''\}/);
 });

@@ -8,6 +8,7 @@ import {
   assistantCopy,
   assistantKeyPath,
   keyLine,
+  keyTitle,
   listFailure,
   readKeyList,
   switchOffFailure,
@@ -107,12 +108,12 @@ export function AssistantCard({ reader }: { reader: AccountConnection | null }) 
           {key.status === 'active' && (
             <AppButton
               title={assistantCopy.switchOff}
-              accessibilityLabel={`${assistantCopy.switchOff} ${key.name}`}
+              accessibilityLabel={`${assistantCopy.switchOff} ${keyTitle(key)}`}
               variant="secondary"
               disabled={busy || !reader}
               onPress={() =>
                 setConfirm({
-                  title: `Switch off ${key.name}?`,
+                  title: `Switch off ${keyTitle(key)}?`,
                   message: assistantCopy.switchOffMessage,
                   label: assistantCopy.switchOff,
                   keys: [key],
