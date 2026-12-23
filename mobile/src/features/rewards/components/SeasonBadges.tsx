@@ -5,7 +5,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { Season } from '../data/models';
 import { seasonBadges } from '../data/view';
 
-/** More › Profile › Season Badges: one chip per season the player has a result in, in its medal's colour. */
+/** More › Profile › Season badges: one chip per season the player has a result in, in its medal's colour. */
 export function SeasonBadges({ seasons }: { seasons: Season[] }) {
   const { theme } = useTheme();
   const badges = seasonBadges(seasons);
@@ -13,7 +13,7 @@ export function SeasonBadges({ seasons }: { seasons: Season[] }) {
   return (
     <Card>
       <AppText variant="eyebrow" tone="muted">
-        Season Badges
+        Season badges
       </AppText>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}>
         {badges.map((season) => {

@@ -40,7 +40,7 @@ export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => v
   return (
     <Card>
       <MonthCalendar
-        title="Training Calendar"
+        title="Training calendar"
         nativeStyle
         status={
           <ResourceStatus inline whenActive label="Calendar records" state={state} refresh={state.refresh} />

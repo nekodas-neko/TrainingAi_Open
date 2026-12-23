@@ -78,7 +78,7 @@ export function ManageFriendsSheet({
   }
   return (
     <>
-      <Sheet fullHeight visible={visible} title="Manage Friends" onClose={onClose}>
+      <Sheet fullHeight visible={visible} title="Manage friends" onClose={onClose}>
         <Stack direction="row" align="center">
           <AppText variant="label" style={{ flex: 1 }}>
             Add friend
@@ -225,8 +225,8 @@ export function ManageFriendsSheet({
           </Card>
         ))}
       </Sheet>
-      <Sheet visible={removing !== null} title="Manage Friends" onClose={() => setRemoving(null)}>
-        {action.error && <Notice title="Manage Friends" message={action.error} />}
+      <Sheet visible={removing !== null} title="Manage friends" onClose={() => setRemoving(null)}>
+        {action.error && <Notice title="Manage friends" message={action.error} />}
         {removing && (
           <ConfirmationCard
             title={`Remove ${friendName(removing)}?`}

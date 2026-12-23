@@ -214,8 +214,8 @@ export function programTile(
 /** What the More tab calls its rows and actions, word for word as the current app's profile tab does. */
 export const moreCopy = {
   goals: { title: 'Goals', subtitle: 'Activity level, targets & AI recommendations' },
-  year: { title: 'Your Year', action: 'View →' },
-  actions: { report: 'Report an Issue', edit: 'Edit Profile', signOut: 'Sign Out' },
+  year: { title: 'Your year', action: 'View →' },
+  actions: { report: 'Report an issue', signOut: 'Sign out' },
 } as const;
 
 /** The "Best streak" tile: days, with the unit, as a friend's profile writes it (#4347). */

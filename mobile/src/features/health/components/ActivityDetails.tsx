@@ -168,7 +168,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
       )}
       {enabled && (
         <Card>
-          <HealthResourceHeader title="Heart Rate & Pace" state={hr} refresh={hr.refresh} />
+          <HealthResourceHeader title="Heart rate & pace" state={hr} refresh={hr.refresh} />
           <LineChart
             label="Recorded heart rate"
             points={points}
@@ -203,7 +203,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
       {zones && zones.totalSec > 0 && (
         <Card>
           <AppText variant="eyebrow" tone="muted">
-            Time in Zone · Session load {zones.sessionLoad}
+            Time in zone · Session load {zones.sessionLoad}
           </AppText>
           {[...zones.zones].reverse().map((zone) => (
             <Stack key={zone.id}>

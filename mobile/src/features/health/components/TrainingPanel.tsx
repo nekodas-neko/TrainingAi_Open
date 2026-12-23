@@ -61,7 +61,7 @@ function MovementCard() {
   const balance = movementRows(state.data?.muscles ?? []);
   return (
     <Card>
-      <HealthResourceHeader title={'Movement Balance'} state={state} refresh={state.refresh} />
+      <HealthResourceHeader title={'Movement balance'} state={state} refresh={state.refresh} />
       <AppText variant="caption" tone="muted">
         Last 60 days · weighted sets
       </AppText>
@@ -230,15 +230,15 @@ export function TrainingPanel({
         <WeeklyTrainingCard
           readable
           data={weekly.data}
-          header={<HealthResourceHeader title="Training Load" state={weekly} refresh={weekly.refresh} />}
+          header={<HealthResourceHeader title="Training load" state={weekly} refresh={weekly.refresh} />}
         />
       )}
       {!weekly.data && (
-        <HealthResourceHeader title="Training Load" state={weekly} refresh={weekly.refresh} />
+        <HealthResourceHeader title="Training load" state={weekly} refresh={weekly.refresh} />
       )}
       <Card>
         <HealthResourceHeader
-          title={'AI Periodization'}
+          title={'AI periodization'}
           state={overview}
           refresh={overview.refresh}
           icon="coach"
@@ -291,7 +291,7 @@ export function TrainingPanel({
       </Card>
       <Card>
         <HealthResourceHeader
-          title={'Muscle Volume This Week'}
+          title={'Muscle volume this week'}
           state={muscles}
           refresh={muscles.refresh}
           caption={muscles.data?.muscles.length ? muscleVolumeCaption(muscles.data.muscles) : undefined}
@@ -312,7 +312,7 @@ export function TrainingPanel({
       <Card padded={false}>
         <View style={{ paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.md }}>
           <HealthResourceHeader
-            title="Activities This Week"
+            title="Activities this week"
             caption={thisWeek.length > 0 ? activityCountLabel(thisWeek.length) : undefined}
             state={activity}
             refresh={activity.refresh}
@@ -365,7 +365,7 @@ export function TrainingPanel({
       </Sheet>
       {duration && (
         <TrendChartCard
-          title="Session Duration"
+          title="Session duration"
           units={TREND_UNITS.duration}
           series={duration}
           color={theme.colors.brand}
@@ -375,7 +375,7 @@ export function TrainingPanel({
       )}
       {density && (
         <TrendChartCard
-          title="Workout Density"
+          title="Workout density"
           units={TREND_UNITS.density}
           series={density}
           color={theme.scores.activity}
@@ -386,7 +386,7 @@ export function TrainingPanel({
       )}
       {!duration && !density && (
         <Card>
-          <HealthResourceHeader title="Workout Density" state={trends} refresh={trends.refresh} />
+          <HealthResourceHeader title="Workout density" state={trends} refresh={trends.refresh} />
           {trends.data && (
             <AppText variant="caption" tone="muted">
               No workout density trends yet.

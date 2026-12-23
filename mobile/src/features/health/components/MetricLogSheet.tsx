@@ -7,8 +7,8 @@ import { waterEntry, waterLogAction, waterTodayLine } from '../data/water-entry'
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 export type LogMetric = 'weightKg' | 'bodyFat' | 'steps' | 'waterMl';
 export const logLabels: Record<LogMetric, string> = {
-  weightKg: 'Body Weight',
-  bodyFat: 'Body Fat',
+  weightKg: 'Body weight',
+  bodyFat: 'Body fat',
   steps: 'Steps',
   waterMl: 'Water',
 };

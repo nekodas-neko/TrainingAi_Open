@@ -45,7 +45,7 @@ import { useCueColor } from './RangeBar';
 const signed = (value: number) => `${value >= 0 ? '+' : ''}${formatCount(value)}`;
 
 /**
- * Energy Balance: kcal left today and the "Well under so far" style verdict, the budget bar, the
+ * Energy balance: kcal left today and the "Well under so far" style verdict, the budget bar, the
  * Eaten, Burned and Net tiles, the maintenance estimate and an explanation behind a toggle.
  */
 function EnergyBalanceCardImpl() {
@@ -73,7 +73,7 @@ function EnergyBalanceCardImpl() {
   });
   return (
     <Card>
-      <HealthResourceHeader title="Energy Balance" state={energy} refresh={energy.refresh} />
+      <HealthResourceHeader title="Energy balance" state={energy} refresh={energy.refresh} />
       {balance ? (
         <>
           {remaining !== null && (
@@ -214,7 +214,7 @@ function ActivityTrendChartsImpl() {
   const defs = [
     {
       key: 'proteinPerKg',
-      title: 'Protein per kg Bodyweight',
+      title: 'Protein per kg bodyweight',
       caption: 'g/kg',
       color: theme.anatomy.main,
       goal: null,
@@ -340,7 +340,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
       </AppText>
       <Card>
         <AppText variant="eyebrow" tone="muted">
-          Ring Status
+          Ring status
         </AppText>
         {(level !== null || worn !== null) && (
           <Grid columns={2} gap="sm">
@@ -367,7 +367,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
             {worn !== null && (
               <MetricTile
                 compact
-                label="Time Worn"
+                label="Time worn"
                 value={formatHoursMinutes(worn / 60)}
                 color={theme.colors.brandText}
               />
@@ -377,7 +377,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
         {shown.length > 0 ? (
           <Stack>
             <AppText variant="caption" tone="muted">
-              Wear Time · h · last 14 days
+              Wear time · h · last 14 days
             </AppText>
             <LineChart
               label="Wear time"

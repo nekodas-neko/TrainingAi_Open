@@ -179,7 +179,7 @@ export function ProgramsScreen({
         <Stack direction="row">
           <AppButton title="Create with AI" onPress={openBuilder} style={{ flex: 1 }} />
           <AppButton
-            title="Create Manually"
+            title="Create manually"
             variant="surface"
             onPress={() => setEditor({ kind: 'program', id: null })}
             style={{ flex: 1 }}
@@ -214,12 +214,12 @@ export function ProgramsScreen({
             />
           ))}
       </Disclosure>
-      {/* The current app keeps both sets under one "Advanced Settings" card (#2936). */}
-      <Disclosure compact title="Advanced Settings" subtitle="Progression styles, phase sets">
-        <Disclosure compact title="Progression Sets">
+      {/* The current app keeps both sets under one "Advanced settings" card (#2936). */}
+      <Disclosure compact title="Advanced settings" subtitle="Progression styles, phase sets">
+        <Disclosure compact title="Progression sets">
           <ResourceStatus state={styles} refresh={styles.refresh} />
           <AppButton
-            title="New Progression Set"
+            title="New progression set"
             variant="secondary"
             onPress={() => setEditor({ kind: 'style', id: null })}
           />
@@ -246,10 +246,10 @@ export function ProgramsScreen({
             </Card>
           ))}
         </Disclosure>
-        <Disclosure compact title="Phase Sets">
+        <Disclosure compact title="Phase sets">
           <ResourceStatus state={phases} refresh={phases.refresh} />
           <AppButton
-            title="New Phase Set"
+            title="New phase set"
             variant="secondary"
             onPress={() => setEditor({ kind: 'phase', id: null })}
           />

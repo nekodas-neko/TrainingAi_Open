@@ -103,16 +103,16 @@ test('a second tap just after the button changes does nothing; one at a normal p
   await store.beginExercises(workout().id);
   await dom.act(async () => dom.root.render(dom.h(Screen)));
   await settle();
-  assert.equal(main().textContent, 'Start Set 1');
+  assert.equal(main().textContent, 'Start set 1');
   await tap();
-  assert.equal(main().textContent, 'Log Set 1');
+  assert.equal(main().textContent, 'Log set 1');
   later(250);
   await tap();
   assert.equal(sets()[0].completedAt, null, 'a double tap on Start does not log the set');
   later(30_000);
   await tap();
   assert.notEqual(sets()[0].completedAt, null);
-  assert.equal(main().textContent, 'Start Set 2');
+  assert.equal(main().textContent, 'Start set 2');
   assert.equal(main().disabled, false, 'the button is not greyed out while it settles');
   later(250);
   await tap();
@@ -133,7 +133,7 @@ test('logging the last set, a second tap does not finish or leave the summary', 
     later(30_000);
     await tap();
   }
-  assert.equal(main().textContent, 'Complete Workout');
+  assert.equal(main().textContent, 'Complete workout');
   later(250);
   await tap();
   assert.equal(workout().status, 'active');

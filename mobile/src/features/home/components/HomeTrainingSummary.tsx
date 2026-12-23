@@ -103,7 +103,7 @@ function HomeTrainingSummaryImpl({
             accent={preferences.cardColors?.streakRight ?? theme.homeCards.streakRight}
           >
             <AppText variant="eyebrow" tone="muted">
-              This Week
+              This week
             </AppText>
             <AppText variant="hero">
               {loaded ? count : '—'}

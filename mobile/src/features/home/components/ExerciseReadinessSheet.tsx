@@ -131,12 +131,12 @@ export function ExerciseReadinessSheet({
     <Sheet
       visible
       fullHeight
-      title="Exercise Readiness"
+      title="Exercise readiness"
       onClose={onClose}
       actions={<StatusIndicator label="Exercise readiness" error={error} />}
       footer={
         <AppButton
-          title="Save Readiness"
+          title="Save readiness"
           disabled={!energy || !home.ready || home.denied}
           busy={busy}
           onPress={() => void save()}
@@ -147,7 +147,7 @@ export function ExerciseReadinessSheet({
         Log today’s energy and any muscle soreness so the AI can calibrate your session.
       </AppText>
       <ChoiceTiles
-        label="Energy Level"
+        label="Energy level"
         value={energy}
         onChange={setEnergy}
         options={[
@@ -159,7 +159,7 @@ export function ExerciseReadinessSheet({
         ]}
       />
       <AppText variant="label">
-        Sore Muscles{muscles.length ? ` · ${muscles.length}` : ''}
+        Sore muscles{muscles.length ? ` · ${muscles.length}` : ''}
       </AppText>
       <Stack direction="row" align="center">
         <View style={{ flex: 1 }}>
@@ -207,9 +207,9 @@ export function ExerciseReadinessSheet({
           value={issues}
           onChange={setIssues}
           options={[
-            { value: 'stiff', label: 'Stiff / Tight' },
-            { value: 'joint_pain', label: 'Joint Pain' },
-            { value: 'sick', label: 'Sick / Unwell' },
+            { value: 'stiff', label: 'Stiff / tight' },
+            { value: 'joint_pain', label: 'Joint pain' },
+            { value: 'sick', label: 'Sick / unwell' },
           ]}
         />
       </Disclosure>

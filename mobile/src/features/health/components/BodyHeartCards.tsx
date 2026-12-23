@@ -292,7 +292,7 @@ function BlockTrend({ view, loaded }: { view: BlockTrendView; loaded: boolean })
 }
 
 /**
- * Training Load (ACWR): the ratio in its zone colour with the zone wording, and behind a toggle the
+ * Training load (ACWR): the ratio in its zone colour with the zone wording, and behind a toggle the
  * monotony and strain, the stress line and the explainer. Acute and chronic load are not shown,
  * as in the current app.
  */
@@ -315,9 +315,9 @@ function TrainingLoadCardImpl() {
     <Card>
       <Stack direction="row" align="center" justify="space-between">
         <AppText variant="eyebrow" tone="muted">
-          Training Load (ACWR)
+          Training load (ACWR)
         </AppText>
-        <ResourceStatus inline whenActive label="Training Load" state={load} refresh={load.refresh} />
+        <ResourceStatus inline whenActive label="Training load" state={load} refresh={load.refresh} />
       </Stack>
       {baselining ? (
         <AppText variant="heading">Baselining new routine</AppText>

@@ -47,7 +47,7 @@ function TimeInZoneCardImpl() {
   return (
     <Card>
       <HealthResourceHeader
-        title={'Time in Zones'}
+        title={'Time in zones'}
         state={state}
         refresh={state.refresh}
         trailing={
@@ -136,7 +136,7 @@ function SleepPerformanceCardImpl() {
   }
   return (
     <HealthMetricCard
-      title="Sleep vs Performance"
+      title="Sleep vs performance"
       caption={state.data && !withheld ? '% change against your own baseline' : undefined}
       points={
         withheld
@@ -151,7 +151,7 @@ function SleepPerformanceCardImpl() {
         <ResourceStatus
           inline
           whenActive
-          label="Sleep vs Performance"
+          label="Sleep vs performance"
           state={state}
           refresh={state.refresh}
         />

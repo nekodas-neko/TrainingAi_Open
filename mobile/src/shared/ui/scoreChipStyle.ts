@@ -4,7 +4,7 @@ export function isBandStyle(style: string | undefined) {
 }
 
 /**
- * The label under a score. Only the band styles use the short names ("Move", "Rest HR") in small
+ * The label under a score. Only the band styles use the short names ("Ready", "Rest HR") in small
  * capitals; every other style prints the full name in mixed case (oura-score-chip-row.tsx).
  */
 export function scoreChipLabel(style: string | undefined, label: string, shortLabel?: string) {

@@ -436,8 +436,8 @@ export function buildCatalog(
         ? null
         : phaseStatus.isDeloadActive
           ? object(phaseStatus.phase).phaseType === 'deload'
-            ? 'Deload Week'
-            : 'Recovery Week'
+            ? 'Deload week'
+            : 'Recovery week'
           : phaseStatus.openEnded &&
               typeof phaseStatus.weekNumber === 'number' &&
               typeof phaseStatus.windowWeeks === 'number'

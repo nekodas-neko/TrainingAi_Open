@@ -72,16 +72,16 @@ const muscles = [
   'Core',
 ];
 const titles = [
-  'Program Name',
+  'Program name',
   'Equipment',
-  'Sessions per Week',
-  'Session Length',
-  'Muscle Focus',
-  'Training Goal',
-  'Progression Mode',
-  'Phase Structure',
-  'Program Length',
-  'Training Schedule',
+  'Sessions per week',
+  'Session length',
+  'Muscle focus',
+  'Training goal',
+  'Progression mode',
+  'Phase structure',
+  'Program length',
+  'Training schedule',
 ];
 export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
   const programs = useWorkoutResource(programSpec);
@@ -280,7 +280,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
     <WorkoutLayout
       reorderable
       contentDisabled={action.busy}
-      title={value.step === 99 ? 'Review Program' : 'Create with AI'}
+      title={value.step === 99 ? 'Review program' : 'Create with AI'}
       onBack={
         action.busy
           ? undefined
@@ -298,9 +298,9 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         <AppButton
           title={
             value.step === 99
-              ? 'Save Program'
+              ? 'Save program'
               : position === steps.length - 1
-                ? 'Generate Program'
+                ? 'Generate program'
                 : 'Next'
           }
           busy={action.busy}
@@ -362,7 +362,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           {equipment.map((value) => (
             <AppButton
               key={value}
-              title={value === 'full_gym' ? 'Full Gym' : capitalize(value)}
+              title={value === 'full_gym' ? 'Full gym' : capitalize(value)}
               variant={inputs.equipment.includes(value) ? 'primary' : 'surface'}
               onPress={() => input({ equipment: toggle(inputs.equipment, value) })}
             />
@@ -415,7 +415,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           value={inputs.goal}
           options={[
             { value: 'hypertrophy', label: 'Hypertrophy' },
-            { value: 'strength+hypertrophy', label: 'Strength + Hypertrophy' },
+            { value: 'strength+hypertrophy', label: 'Strength + hypertrophy' },
             { value: 'powerbuilding', label: 'Powerbuilding' },
             { value: 'strength', label: 'Strength' },
           ]}
@@ -428,8 +428,8 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           value={inputs.progressionMode}
           options={[
             { value: 'linear', label: 'Linear' },
-            { value: 'phase', label: 'Phase Based' },
-            { value: 'ai', label: 'AI Training' },
+            { value: 'phase', label: 'Phase based' },
+            { value: 'ai', label: 'AI training' },
           ]}
           onChange={(mode) => input({ progressionMode: mode as typeof inputs.progressionMode })}
         />
@@ -519,7 +519,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           {inputs.progressionMode === 'phase' && value.generated?.phases.length ? (
             <Card>
               <AppText variant="eyebrow" tone="muted">
-                Phase Progression
+                Phase progression
               </AppText>
               {value.generated.phases.map((phase, index) => (
                 <NumericStepper

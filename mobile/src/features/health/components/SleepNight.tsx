@@ -109,7 +109,7 @@ export function SleepNight({
     return (
       <Card>
         <AppText variant="eyebrow" tone="muted">
-          Sleep Stages
+          Sleep stages
         </AppText>
         {segments.length ? (
           chart

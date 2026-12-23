@@ -38,7 +38,12 @@ export function backgroundNotification(session: {
   type: { label: string };
   guidance?: { kind: string };
 }): BackgroundNotification {
-  const what = session.guidance ? 'guided walk' : session.type.label.toLowerCase();
+  const what =
+    session.guidance?.kind === 'walk'
+      ? 'interval walk'
+      : session.guidance
+        ? 'fitness test'
+        : session.type.label.toLowerCase();
   return { title: 'TrainingAI · Activity', body: `Tracking your ${what}` };
 }
 

@@ -251,7 +251,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       <Sheet
         visible
         fullHeight
-        title={`End of Day · ${STEP_TITLES[step]}`}
+        title={`End of day · ${STEP_TITLES[step]}`}
         onClose={onClose}
         actions={
           <StatusIndicator

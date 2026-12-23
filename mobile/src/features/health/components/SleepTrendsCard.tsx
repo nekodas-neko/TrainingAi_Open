@@ -46,7 +46,7 @@ export function SleepTrendsCard() {
       {consistency.sdMinutes !== null && (
         <Card>
           <AppText variant="eyebrow" tone="muted">
-            Sleep Consistency
+            Sleep consistency
           </AppText>
           <AppText variant="heading">
             Bedtime varies by ~{Math.round(consistency.sdMinutes)} min
@@ -67,9 +67,9 @@ export function SleepTrendsCard() {
           value={view}
           onChange={setView}
           options={[
-            { label: 'Sleep Stages', value: 'phases' },
+            { label: 'Sleep stages', value: 'phases' },
             { label: 'Bedtime', value: 'bedtime' },
-            { label: 'Wake Time', value: 'wake' },
+            { label: 'Wake time', value: 'wake' },
           ]}
         />
         <StableContent minHeight={theme.sizes.chartHeight + theme.sizes.touchTarget}>
@@ -102,7 +102,7 @@ export function SleepTrendsCard() {
           ) : (
             <>
               <LineChart
-                label={view === 'bedtime' ? 'Bedtime' : 'Wake Time'}
+                label={view === 'bedtime' ? 'Bedtime' : 'Wake time'}
                 points={points}
                 tone="sleep"
               />

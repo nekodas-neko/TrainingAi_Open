@@ -4,7 +4,7 @@ import { AppText } from '../../../shared/ui';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 
-/** The workout summary's "XP Earned" badge. Absent, not zero, when no gain is known. */
+/** The workout summary's "XP earned" badge. Absent, not zero, when no gain is known. */
 export function WorkoutXp({ xp }: { xp: number | null }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
@@ -67,7 +67,7 @@ export function WorkoutXp({ xp }: { xp: number | null }) {
         }}
       >
         <AppText variant="eyebrow" tone="muted">
-          XP Earned
+          XP earned
         </AppText>
         <AppText
           variant="hero"

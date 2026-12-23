@@ -23,23 +23,23 @@ const full = row({
 test('#3770: the estimates are the ten figures worked out from weight, height, age and sex', () => {
   const labels = scaleEstimates(full).map((x) => x.label);
   assert.deepEqual(labels, [
-    'Skeletal Muscle',
-    'Fat-Free Mass',
-    'Muscle Mass',
-    'Body Water',
-    'Bone Mass',
-    'Visceral Fat',
+    'Skeletal muscle',
+    'Fat-free mass',
+    'Muscle mass',
+    'Body water',
+    'Bone mass',
+    'Visceral fat',
     'BMR',
     'Protein',
-    'Subcutaneous Fat',
-    'Metabolic Age',
+    'Subcutaneous fat',
+    'Metabolic age',
   ]);
   assert.ok(!labels.includes('Weight') && !labels.includes('Body Fat'));
 });
 
 test('#3770: a figure the weigh-in did not carry is left out, not shown as zero', () => {
   const estimates = scaleEstimates(row({ skeletalMusclePct: 40, bmrKcal: null }));
-  assert.deepEqual(estimates, [{ label: 'Skeletal Muscle', value: '40%' }]);
+  assert.deepEqual(estimates, [{ label: 'Skeletal muscle', value: '40%' }]);
 });
 
 test('#3770: the weigh-in is named by its real day', () => {

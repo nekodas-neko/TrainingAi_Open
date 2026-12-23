@@ -61,7 +61,7 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
 
   if (!admin) {
     return (
-      <PageLayout title="Admin Console" onBack={onBack}>
+      <PageLayout title="Admin console" onBack={onBack}>
         <TabPanel>
           <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
             {profile.data ? (
@@ -92,7 +92,7 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
     !!active && isOwnerOnlyRefusal(active, tab === 'errors' ? adminErrorsSpec : tab === 'feedback' ? adminFeedbackSpec : null);
   return (
     <PageLayout
-      title="Admin Console"
+      title="Admin console"
       subtitle={adminSubtitle(users.data?.users.length, invites.data?.emails.length)}
       onBack={onBack}
     >

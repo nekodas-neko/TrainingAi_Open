@@ -5,7 +5,7 @@ export function logDayLabel(date: string, today: string): string {
   return date === today ? 'Today' : formatDateDisplay(date, 'weekday-date');
 }
 
-/** What each Log Food step is called. The last one picks the meal, so it says so. */
+/** What each Log food step is called. The last one picks the meal, so it says so. */
 export function logFoodTitle(step: 'capture' | 'review' | 'assign'): string {
-  return step === 'capture' ? 'Log Food' : step === 'review' ? 'Review' : 'Choose a meal';
+  return step === 'capture' ? 'Log food' : step === 'review' ? 'Review' : 'Choose a meal';
 }

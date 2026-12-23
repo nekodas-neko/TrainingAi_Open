@@ -72,10 +72,10 @@ test('#3863: closed by default, with the count, and the corrected About text', (
   const html = render();
   assert.match(html, /From your weigh-in today/);
   assert.match(html, /Weight: 80.0 kg \(measured\)/);
-  assert.match(html, /Body Fat: 22%/);
+  assert.match(html, /Body fat: 22%/);
   assert.match(html, /Estimated from weight, height, age and sex · 10/);
   assert.match(html, /<i>&gt;<\/i>/);
-  assert.doesNotMatch(html, /Skeletal Muscle:/);
+  assert.doesNotMatch(html, /Skeletal muscle:/);
   assert.match(html, /Weight is measured\s+directly/);
   assert.match(html, /The figures under “Estimated” are fixed ratios/);
   assert.doesNotMatch(html, /measured directly by your body-composition scale/i);
@@ -88,7 +88,7 @@ test('#3863: opening the row shows the grid of estimates', () => {
   assert.equal(held.value, true);
   const html = render();
   assert.match(html, /<i>v<\/i>/);
-  for (const label of ['Skeletal Muscle: 40%', 'BMR: 1,750 kcal', 'Metabolic Age: 30 yrs'])
+  for (const label of ['Skeletal muscle: 40%', 'BMR: 1,750 kcal', 'Metabolic age: 30 yrs'])
     assert.ok(html.includes(label), label);
 });
 

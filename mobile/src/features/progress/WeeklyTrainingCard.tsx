@@ -34,7 +34,7 @@ export function WeeklyTrainingCard({
       unit: 'kg lifted',
     },
     {
-      label: 'Avg Duration',
+      label: 'Avg duration',
       value: data.avgDurationMin === null ? '—' : formatSessionLength(data.avgDurationMin),
       unit: 'per session',
     },

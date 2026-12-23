@@ -89,7 +89,7 @@ test('Distance opens the Steps history and its label says so', () => {
     'utf8',
   );
   const distance = panel.slice(panel.indexOf('title="Distance"'));
-  assert.match(distance.slice(0, distance.indexOf('/>')), /openLabel="View Steps history"/);
+  assert.match(distance.slice(0, distance.indexOf('/>')), /openLabel="View steps history"/);
   const card = readFileSync(
     new URL('../src/features/health/components/HealthMetricCard.tsx', import.meta.url),
     'utf8',

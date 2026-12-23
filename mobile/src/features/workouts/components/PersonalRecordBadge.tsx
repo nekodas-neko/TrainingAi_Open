@@ -3,7 +3,7 @@ import { AppText, Icon } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 
 /**
- * #3671. The current app's "New Personal Record!" pill (`exercise-summary-screen.tsx`): a trophy and
+ * #3671. The current app's "New personal record!" pill (`exercise-summary-screen.tsx`): a trophy and
  * the words in amber, where the exercise summary's "Set summary" line otherwise sits.
  */
 export function PersonalRecordBadge() {
@@ -12,7 +12,7 @@ export function PersonalRecordBadge() {
   return (
     <View
       accessibilityRole="text"
-      accessibilityLabel="New Personal Record"
+      accessibilityLabel="New personal record"
       style={{
         alignSelf: 'flex-start',
         flexDirection: 'row',
@@ -28,7 +28,7 @@ export function PersonalRecordBadge() {
     >
       <Icon name="trophy" size={theme.sizes.iconSmall * 0.6} color={palette.foreground} />
       <AppText variant="micro" style={{ color: palette.foreground, fontWeight: '700' }}>
-        New Personal Record!
+        New personal record!
       </AppText>
     </View>
   );

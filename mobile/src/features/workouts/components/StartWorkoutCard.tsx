@@ -75,8 +75,8 @@ export function StartWorkoutCard({
             active
               ? resumeLabel(active, session.id)
               : completed
-                ? 'Start Again'
-                : (actionLabel ?? 'Start Workout')
+                ? 'Start again'
+                : (actionLabel ?? 'Start workout')
           }
           variant={completed && !active ? 'surface' : 'primary'}
           style={

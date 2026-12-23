@@ -115,7 +115,7 @@ export function WorkoutTimerControls({
           {workout.timers.setupSeconds === null
             ? 'The default setup duration is an equipment-based planning allowance.'
             : 'The setup duration is your selected guide.'}{' '}
-          Start Set remains your choice.
+          Start set remains your choice.
         </AppText>
         <AppText variant="caption" tone="muted">
           Between-set rest stays enabled and follows how long you actually rest; the

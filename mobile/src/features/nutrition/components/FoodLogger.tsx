@@ -257,7 +257,7 @@ export function FoodLogger({
   }
   // The Recent / Search text, kept here so it survives a tab switch; the panel owns the state.
   const heldQuery = useRef('');
-  // The My Foods filter lives here, not in the list, so hiding this screen with the sheet open keeps it.
+  // The My foods filter lives here, not in the list, so hiding this screen with the sheet open keeps it.
   const heldMealQuery = useRef('');
   const [unit, setUnit] = useState<QtyUnit>('serving');
   const [chipEpoch, setChipEpoch] = useState(0);
@@ -591,7 +591,7 @@ export function FoodLogger({
               },
             ];
       // #4431. Closed as soon as the log write resolves: the entry is saved, so nothing after it
-      // may leave a live Log Food button on screen. The drafts are cleared behind the close.
+      // may leave a live Log food button on screen. The drafts are cleared behind the close.
       await logOnce(
         async () => {
           await n.store!.logFoods(entries, date, d.mealTypeId, { name: food.name });
@@ -627,7 +627,7 @@ export function FoodLogger({
   // Closing the sheet abandons the food, as the current app's `handleClose` resets its steps
   // (components/nutrition/food-logger-sheet.tsx). The draft lives only while the sheet is open, so
   // an app Android closed mid-log (the camera can do that) comes back to it; ✕ or Back starts the
-  // next Log Food clean (#3707).
+  // next Log food clean (#3707).
   function abandon() {
     abandoned.current = true;
     void Promise.all([resources?.clearDraft(photoKey), resources?.clearDraft(loggerKey)]).catch(
@@ -689,7 +689,7 @@ export function FoodLogger({
               }}
             >
               <AppButton
-                title={d.step === 'review' ? 'Next' : 'Log Food'}
+                title={d.step === 'review' ? 'Next' : 'Log food'}
                 busy={busy}
                 disabled={!draft.ready}
                 onPress={() => {
@@ -738,7 +738,7 @@ export function FoodLogger({
               onChange={(tab) => update({ tab })}
               options={[
                 { value: 'recent', label: 'Recent' },
-                { value: 'meals', label: 'My Foods' },
+                { value: 'meals', label: 'My foods' },
                 { value: 'search', label: 'Search' },
               ]}
             />
@@ -826,7 +826,7 @@ export function FoodLogger({
             )}
             {d.shared && (
               <AppButton
-                title="Save shared recipe to My Foods"
+                title="Save shared recipe to My foods"
                 variant="surface"
                 onPress={() =>
                   void saveRecipeLock(async () => {

@@ -88,13 +88,19 @@ export function ContributorCard({
 }) {
   const nodes = useRef(new Map<string, View>());
   const jump = useHealthAnchor();
-  const { theme } = useTheme();
+  const { theme, textScale } = useTheme();
   const factors = contributorFactors({ contributors, weights, provisional, cases, extras, temperature });
   if (!factors.length) {
     return null;
   }
   const weakest = weights ? null : weakestFactor(factors);
-  const anyLearning = !!weights && factors.some((f) => f.learning);
+  // A row without a score is learning (waiting fixes it) or has no data today (recording does). An
+  // older answer that gives no gap reads as learning, as it always has.
+  const emptyWord = (f: ContributorFactor) =>
+    f.gap === undefined || f.gap === 'awaiting_baseline' ? 'learning' : 'no data';
+  const emptyWords = new Set(weights ? factors.filter((f) => f.learning).map(emptyWord) : []);
+  // The word "learning" needs a wider column than a score; every row takes it so the tracks line up.
+  const valueWidth = factors.some((f) => f.learning) ? Math.round(52 * textScale) : 32;
   const bandColors: Record<string, string> = {
     High: theme.anatomy.main,
     Moderate: theme.anatomy.secondary,
@@ -132,7 +138,7 @@ export function ContributorCard({
           <Pressable
             key={f.key}
             accessibilityRole="button"
-            accessibilityLabel={`Explain ${f.label}`}
+            accessibilityLabel={`Explain ${f.label}${f.learning ? `, ${emptyWord(f)}` : ''}`}
             onPress={() => jump(nodes.current.get(f.key) ?? null)}
             style={{
               minHeight: theme.sizes.touchTarget,
@@ -148,27 +154,35 @@ export function ContributorCard({
                 {guideFor(f.key) && <Icon name="forward" size={12} tone="muted" />}
               </Stack>
               <View style={{ flex: 1 }}>
-                <ProgressBar
-                  height={10}
-                  value={f.learning ? (f.weight ?? 0) : f.score! / 100}
-                  color={
-                    f.learning ? undefined : bandColors[scoreBand(f.score!).label]
-                  }
-                />
+                {f.learning ? (
+                  // No score yet: an empty dashed track, never a short bar that reads as a low one.
+                  <View
+                    testID={`learning-track-${f.key}`}
+                    style={{
+                      height: 10,
+                      borderRadius: theme.radii.pill,
+                      borderWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: theme.colors.muted,
+                    }}
+                  />
+                ) : (
+                  <ProgressBar
+                    height={10}
+                    value={f.score! / 100}
+                    color={bandColors[scoreBand(f.score!).label]}
+                  />
+                )}
               </View>
               <AppText
-                variant="factorValue"
+                variant={f.learning ? 'micro' : 'factorValue'}
                 tone={f.learning ? 'muted' : undefined}
                 style={[
-                  { width: 32, textAlign: 'right', fontVariant: ['tabular-nums'] },
+                  { width: valueWidth, textAlign: 'right', fontVariant: ['tabular-nums'] },
                   f.learning ? null : { color: bandColors[scoreBand(f.score!).label] },
                 ]}
               >
-                {f.learning
-                  ? weights?.[f.key] != null
-                    ? `${Math.round(weights[f.key] * 100)}%`
-                    : '—'
-                  : f.score}
+                {f.learning ? emptyWord(f) : f.score}
               </AppText>
             </Stack>
           </Pressable>
@@ -182,9 +196,13 @@ export function ContributorCard({
             ]}
           />
         )}
-        {anyLearning && (
+        {emptyWords.size > 0 && (
           <AppText variant="micro" tone="muted">
-            Factors still learning your baseline show how much they count (%) instead of a score.
+            {emptyWords.size > 1
+              ? 'Rows without a number have no score yet. Tap one to see what it needs.'
+              : emptyWords.has('learning')
+                ? 'Learning rows have no score yet. Tap one to see what it needs.'
+                : 'A row with no data has nothing recorded today. Tap it to see what it needs.'}
           </AppText>
         )}
       </Card>
