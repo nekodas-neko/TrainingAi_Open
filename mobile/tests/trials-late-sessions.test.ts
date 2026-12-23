@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
@@ -180,4 +181,11 @@ test('a figure recorded on too few of a group’s nights is withheld on its own'
   const lines = sessionGapLines(group(lateSessions(all.sessions, all.nights, TODAY, TZ), 'under2')).lines;
   assert.equal(lines[3], 'HRV: not enough nights yet: 3 of at least 5');
   assert.equal(lines[1], 'Sleep: 7 h 30 min (6 nights)');
+});
+
+test('the late-session and tag tabs’ words describe and never advise', () => {
+  const read = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
+  // The joined screen, its own row words, and the words each of the two tabs takes from its data file.
+  for (const path of ['screens/AffectsMyNightTrialScreen.tsx', 'data/affects-night.ts', 'data/late-sessions.ts', 'data/tagged-mornings.ts'])
+    assert.doesNotMatch(read(path), /you should|try to|recommend|aim for|cutoff|better|worse/i, path);
 });
