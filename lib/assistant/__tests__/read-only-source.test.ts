@@ -7,7 +7,7 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '..')
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
-  if (e.name === '__tests__') return []
+  if (e.name === '__tests__' || e.name === '__check_fixture__') return []
   const full = path.join(dir, e.name)
   return e.isDirectory() ? sources(full) : [full]
 })
