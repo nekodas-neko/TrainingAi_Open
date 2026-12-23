@@ -96,7 +96,7 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
                 </Stack>
               )}
               {starting ? (
-                <NewChallenge onClose={() => setStarting(false)} onStarted={() => setStarted(true)} />
+                <NewChallenge writes={writes} onClose={() => setStarting(false)} onStarted={() => setStarted(true)} />
               ) : (
                 <AppButton
                   title="New challenge"
@@ -125,7 +125,8 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
                   )}
                 </Stack>
               )}
-              {writes.problem?.key === 'rematch' && (
+              {/* A rematch, or a new challenge that failed after its sheet was closed. */}
+              {(writes.problem?.key === 'rematch' || (writes.problem?.key === 'create' && !starting)) && (
                 <AppText variant="micro" tone="danger" accessibilityRole="alert">
                   {writes.problem.text}
                 </AppText>

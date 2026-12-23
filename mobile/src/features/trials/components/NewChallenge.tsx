@@ -3,12 +3,13 @@ import { AppButton, AppText, Skeleton } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { friendsSpec } from '../../social/data/models';
 import { acceptedFriends } from '../data/friend-compare';
+import type { useChallengeWrites } from '../data/useFriendChallenges';
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from './InlineRetry';
 import { StartChallengeSheet } from './StartChallengeSheet';
 
 /** The start sheet, with no one picked yet. The friends list is read once the button has been pressed. */
-export function NewChallenge({ onClose, onStarted }: { onClose: () => void; onStarted: () => void }) {
+export function NewChallenge({ writes, onClose, onStarted }: { writes: ReturnType<typeof useChallengeWrites>; onClose: () => void; onStarted: () => void }) {
   const { theme } = useTheme();
   const friends = useTrialResource(friendsSpec, 'on');
   const [open, setOpen] = useState(true);
@@ -32,5 +33,5 @@ export function NewChallenge({ onClose, onStarted }: { onClose: () => void; onSt
       </>
     );
   }
-  return <StartChallengeSheet visible={open} startWith={null} friends={accepted} onClose={close} onStarted={onStarted} />;
+  return <StartChallengeSheet visible={open} startWith={null} friends={accepted} onClose={close} onStarted={onStarted} writes={writes} />;
 }
