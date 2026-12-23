@@ -5,6 +5,9 @@
 // Skips where there's no DATABASE_URL (CI's "Tests" job); the pure rebuild is covered in CI by
 // packages/shared/src/workout/__tests__/logged-style.test.ts.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm'
+import { lbsToKg } from '@trainingai/shared/workout/units'
+import { toAestDateStr } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 
@@ -125,5 +128,35 @@ describe.skipIf(!canRun)('editExerciseLog keeps the logged style (issue 3663)', 
     )
     await editExerciseLog(TEST_USER_ID, { exerciseLogId: el.id, weights: [70, 70], reps: [8, 8] })
     expect(await stored1rm(el.id)).toBe(100)
+  })
+
+  // #4231: a pounds lift stores the plan the phone showed (17.5 lb for a 7.5 kg plan).
+  it('a pounds log re-scores against its stored bar, to the same 1RM after an unchanged edit', async () => {
+    const lbs = lbsToKg(17.5)
+    const day = (n: number) => Date.now() - n * 86_400_000
+    const log = (plannedWeights: number[], weights: number[], pct: number, at: number) => logExerciseFromPayload(TEST_USER_ID, {
+      sessionName: 'Edit Style Test',
+      exercise: 'Edit Style Pound Raise',
+      weights,
+      reps: [8, 8, 8],
+      sets: 3,
+      progressionStyle: Array.from({ length: 3 }, () => ({ pct, reps: 8, restSec: 90, useFor1rm: true })),
+      plannedWeights,
+      prescriptionBasisKg: 37.5,
+      localDate: toAestDateStr(new Date(at), TZ),
+      workoutStartedAt: at,
+      setEndTimes: [at, at, at],
+    }, TZ)
+    // The basis the bars came from: the edit reads it from the last log before this one.
+    const basis = (await log([30, 30, 30], [30, 30, 30], 80, day(3))).estimated1rm
+    const shown = await log([lbs, lbs, lbs], [lbs, lbs, lbs], 20, day(1))
+    const raw = estimateOneRm(
+      [0, 1, 2].map(() => ({ weightKg: lbs, reps: 8 })),
+      { exerciseType: 'weighted', style: withPrescribedBars([0, 1, 2].map(() => ({ pct: 20, reps: 8 })), [7.5, 7.5, 7.5], basis) },
+    ).estimated1rm
+    expect(shown.estimated1rm).toBeLessThan(raw)
+
+    await editExerciseLog(TEST_USER_ID, { exerciseLogId: shown.exerciseLogId, weights: [lbs, lbs, lbs], reps: [8, 8, 8] })
+    expect(await stored1rm(shown.exerciseLogId)).toBe(shown.estimated1rm)
   })
 })
