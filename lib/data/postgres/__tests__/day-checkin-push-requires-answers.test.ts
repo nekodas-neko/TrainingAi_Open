@@ -68,4 +68,33 @@ describe.skipIf(!canRun)('day_checkins push — a check-in has to say something'
     expect(r).toHaveLength(1)
     expect(r[0].hydration).toBe(4)
   })
+
+  // #5044: the outbox path nulls an untouched evening scale, the same as the web route.
+  const scales = { physicalTiredness: 3, mentalDrain: 3, barelyMoved: 3, hydration: 4, lateHeavyMeal: 3 }
+  const stored = async () => {
+    const [r] = await rows()
+    return [r.physical_tiredness, r.mental_drain, r.barely_moved, r.hydration, r.late_heavy_meal]
+  }
+
+  it('stores only the evening scales listed as answered', async () => {
+    const res = await push({ phase: 'evening', ...scales, eveningAnswered: ['hydration'] })
+    expect(res.errors).toEqual([])
+    expect(await stored()).toEqual([null, null, null, 4, null])
+  })
+
+  it('accepts an untouched evening save', async () => {
+    const res = await push({ phase: 'evening', ...scales, eveningAnswered: [] })
+    expect(res.errors).toEqual([])
+    expect(await stored()).toEqual([null, null, null, null, null])
+  })
+
+  it('stores what an older build sends, with no list', async () => {
+    await push({ phase: 'evening', ...scales })
+    expect(await stored()).toEqual([3, 3, 3, 4, 3])
+  })
+
+  it('ignores the list on a morning save', async () => {
+    await push({ phase: 'morning', ...scales, eveningAnswered: [] })
+    expect(await stored()).toEqual([3, 3, 3, 4, 3])
+  })
 })

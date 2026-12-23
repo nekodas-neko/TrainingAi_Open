@@ -58,7 +58,7 @@ import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readi
 import { extractNightlyTrainingSamples, fitDaytimeHrvModel, MIN_TRAINING_SAMPLES } from '@trainingai/shared/health/daytime-hrv-model'
 import { restTrendsFromRows } from '@trainingai/shared/ai-periodization/daily-rest-inputs'
 import { DayCheckinScalesSchema, DayCheckinExtrasSchema, dayCheckinHasAnswers, resolveVsAnswer } from '@trainingai/shared/validation/day-checkin'
-import { answeredMorningScales } from '@trainingai/shared/health/self-report'
+import { answeredEveningScales, answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { MoodFieldsSchema } from '@trainingai/shared/validation/mood-log'
 import { FoodItemPushSchema } from '@trainingai/shared/validation/food-item'
 import { sanitiseFoodItemNutrition } from '@trainingai/shared/nutrition/scan-totals'
@@ -6836,11 +6836,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           await this.saveDayCheckin(userId, {
             logDate:           mut.date,
             phase,
-            physicalTiredness: num(p.physicalTiredness),
-            mentalDrain:       num(p.mentalDrain),
-            barelyMoved:       num(p.barelyMoved),
-            hydration:         num(p.hydration),
-            lateHeavyMeal:     num(p.lateHeavyMeal),
+            // #5044, mirroring the web route: an untouched evening scale is null.
+            ...answeredEveningScales(phase, {
+              physicalTiredness: num(p.physicalTiredness),
+              mentalDrain:       num(p.mentalDrain),
+              barelyMoved:       num(p.barelyMoved),
+              hydration:         num(p.hydration),
+              lateHeavyMeal:     num(p.lateHeavyMeal),
+            }, extrasCheck.data.eveningAnswered),
             wakeMood:          num(p.wakeMood),
             // TN-57, mirroring the web route — including its ORDER. This runs after the Q-465
             // guard above, which here rejects per-item with no retry: nulling first would turn the

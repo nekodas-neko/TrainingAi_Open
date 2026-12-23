@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { VS_QUESTION, CURRENT_VS_QUESTION, type VsQuestion } from '@trainingai/shared/types/day-checkin'
+import { VS_QUESTION, CURRENT_VS_QUESTION, EVENING_SCALES, type EveningScaleKey, type VsQuestion } from '@trainingai/shared/types/day-checkin'
 
 const scale = () => z.number().int().min(1).max(5).nullable().optional()
 
@@ -30,6 +30,13 @@ export const DayCheckinExtrasSchema = z.object({
   illnessContext: z.enum(['sick', 'alcohol', 'poor_sleep']).nullable().optional(),
   perceivedRecoveryTouched: z.boolean().optional(),
   sleepQualityFeelTouched: z.boolean().optional(),
+  // #5044. Which evening scales the person tapped; the others are stored as null. Absent = an older
+  // build, whose values are stored as sent. No column of its own.
+  eveningAnswered: z
+    .array(z.enum(EVENING_SCALES.map(s => s.key) as [EveningScaleKey, ...EveningScaleKey[]]))
+    .max(EVENING_SCALES.length)
+    .refine(keys => new Set(keys).size === keys.length, 'duplicate scale')
+    .optional(),
   // TN-58 (LB-124). Here rather than in the scales schema above: it is not a 1-5 scale, and
   // ANSWER_SCALES is derived from that schema's keys, so adding it there would type it as one.
   // `dayCheckinHasAnswers` counts it explicitly instead — see the note there, which is the half

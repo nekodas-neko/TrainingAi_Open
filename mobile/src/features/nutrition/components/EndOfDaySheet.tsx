@@ -1,6 +1,7 @@
 import { prefillEveningScales } from '@trainingai/shared/nutrition/day-checkin-prefill';
 import { buildTodayInsight } from '@trainingai/shared/nutrition/day-insight';
-import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
+import { EVENING_SCALES, type EveningScaleKey } from '@trainingai/shared/types/day-checkin';
+import { reopenEveningScales } from '@trainingai/shared/health/self-report';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { z } from 'zod';
@@ -54,6 +55,10 @@ const scalesSchema = z.object({
 const draftSchema = z.object({
   seeded: z.boolean().default(false),
   scales: scalesSchema,
+  // #5044. The scales the person tapped. Absent only on a draft kept by an earlier build.
+  answered: z
+    .array(z.enum(EVENING_SCALES.map((s) => s.key) as [EveningScaleKey, ...EveningScaleKey[]]))
+    .optional(),
   soreMuscles: z.array(z.string()),
   journal: z.string().max(2000),
   edited: z.boolean(),
@@ -67,6 +72,7 @@ const initial = {
     hydration: 3,
     lateHeavyMeal: 3,
   },
+  answered: [] as EveningScaleKey[],
   soreMuscles: [],
   journal: '',
   edited: false,
@@ -98,7 +104,12 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     void n.store?.refresh('checkin', date);
   }, [n.store, date]);
   useEffect(() => {
-    if (!draft.ready || draft.value.edited || draft.value.seeded) {
+    // An earlier build's draft has no `answered` list. Unedited, it holds nothing of the person's, so
+    // it is filled again from the saved day. Edited, which scales were tapped cannot be known: it is
+    // left alone and saves all five as answers, as the build that kept it would have.
+    const earlier = draft.value.answered === undefined;
+    const done = draft.value.seeded && (!earlier || draft.value.edited);
+    if (!draft.ready || done || (earlier && draft.value.edited)) {
       return;
     }
     if (!n.loaded.includes('checkin:' + date) && !n.errors['checkin:' + date]) {
@@ -110,7 +121,6 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     if (health.connected && !health.body && !health.bodyError && !health.error) {
       return;
     }
-    const raw = draftSchema.shape.scales.safeParse(n.view.checkin);
     const journal = z
       .object({
         journal: z.string().nullable().optional(),
@@ -119,23 +129,35 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       .passthrough()
       .safeParse(n.view.checkin);
     const body = health.body?.recent.find((row) => row.date === date);
+    const reopened = reopenEveningScales(
+      n.view.checkin,
+      prefillEveningScales({
+        batteryLabel: eveningBatteryLabel(battery.data),
+        steps: body?.steps,
+        waterMl: body?.waterMl,
+      }),
+    );
+    // Anything tapped or typed while the saved day was still loading stays on top of it.
+    const typed = draft.value.edited ? draft.value : null;
+    for (const key of typed?.answered ?? []) {
+      reopened.scales[key] = typed!.scales[key];
+      if (!reopened.answered.includes(key)) reopened.answered.push(key);
+    }
     setDraftValue({
       seeded: true,
-      scales: raw.success
-        ? raw.data
-        : prefillEveningScales({
-            batteryLabel: eveningBatteryLabel(battery.data),
-            steps: body?.steps,
-            waterMl: body?.waterMl,
-          }),
-      journal: journal.success ? (journal.data.journal ?? '') : '',
-      soreMuscles: journal.success ? (journal.data.soreMuscles ?? []) : [],
-      edited: false,
+      scales: reopened.scales,
+      answered: reopened.answered,
+      journal: typed?.journal || (journal.success ? (journal.data.journal ?? '') : ''),
+      soreMuscles: typed?.soreMuscles.length
+        ? typed.soreMuscles
+        : journal.success
+          ? (journal.data.soreMuscles ?? [])
+          : [],
+      edited: !!typed,
     });
   }, [
     draft.ready,
-    draft.value.seeded,
-    draft.value.edited,
+    draft.value,
     setDraftValue,
     date,
     n.today,
@@ -206,6 +228,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
           payload: {
             phase: 'evening',
             ...draft.value.scales,
+            ...(draft.value.answered ? { eveningAnswered: draft.value.answered } : {}),
             soreMuscles: draft.value.soreMuscles,
             journal: draft.value.journal.trim() || null,
           },
@@ -337,6 +360,8 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                       ...input,
                       edited: true,
                       scales: { ...input.scales, [scale.key]: value },
+                      // A tap answers, even on the value already shown.
+                      answered: input.answered && [...new Set([...input.answered, scale.key])],
                     })
                   }
                 />

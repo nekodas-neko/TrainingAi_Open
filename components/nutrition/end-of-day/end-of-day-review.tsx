@@ -13,6 +13,7 @@ import { cachedFetch, readCacheSync, cachedFetchToday, readTodayCacheSync, isBod
 import { useUserTimezone } from '@/components/shell/user-timezone-provider'
 import { BODY_BATTERY_TTL, TTL_MEDIUM } from '@trainingai/shared/cache-ttl'
 import { prefillEveningScales } from '@trainingai/shared/nutrition/day-checkin-prefill'
+import { answeredEveningScales, reopenEveningScales } from '@trainingai/shared/health/self-report'
 import { buildTodayInsight } from '@trainingai/shared/nutrition/day-insight'
 import type { EveningScaleKey } from '@trainingai/shared/types/day-checkin'
 import { useCountedEstimateRows } from '@/app/nutrition/use-estimated-meals'
@@ -61,6 +62,8 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
   const pageGradient = usePageGradient('sleep')
   const isLight = useHeroColorScheme() === 'light'
   const [scales, setScales] = useState<Record<EveningScaleKey, number>>({ ...DEFAULT_SCALES })
+  // #5044. The scales the person has answered; the rest are only showing their pre-filled value.
+  const [answered, setAnswered] = useState<EveningScaleKey[]>([])
   const [soreMuscles, setSoreMuscles] = useState<string[]>([])
   const [journal, setJournal] = useState('')
   // Seeded in the `init` effect below (gated on `open`), not here — a cache read in a
@@ -110,29 +113,16 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
 
       if (cancelled) return
 
+      const reopened = reopenEveningScales(saved, prefillEveningScales({
+        batteryLabel: (measuredBattery(bb)?.label ?? null) as 'Charged' | 'Good' | 'Low' | 'Drained' | null,
+        steps,
+        waterMl,
+      }))
+      setScales(reopened.scales)
+      setAnswered(reopened.answered)
       if (saved) {
-        setScales({
-          physicalTiredness: saved.physicalTiredness ?? 3,
-          mentalDrain: saved.mentalDrain ?? 3,
-          barelyMoved: saved.barelyMoved ?? 3,
-          hydration: saved.hydration ?? 3,
-          lateHeavyMeal: saved.lateHeavyMeal ?? 3,
-        })
         setSoreMuscles(saved.soreMuscles ?? [])
         setJournal(saved.journal ?? '')
-      } else {
-        const pre = prefillEveningScales({
-          batteryLabel: (measuredBattery(bb)?.label ?? null) as 'Charged' | 'Good' | 'Low' | 'Drained' | null,
-          steps,
-          waterMl,
-        })
-        setScales({
-          physicalTiredness: pre.physicalTiredness,
-          mentalDrain: pre.mentalDrain,
-          barelyMoved: pre.barelyMoved,
-          hydration: pre.hydration,
-          lateHeavyMeal: pre.lateHeavyMeal,
-        })
       }
       setLoaded(true)
     }
@@ -177,6 +167,7 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
       lateHeavyMeal: scales.lateHeavyMeal,
       soreMuscles,
       journal: journal.trim() || null,
+      eveningAnswered: answered,
     }
     try {
       const store = userId ? getLocalStore(userId) : null
@@ -186,9 +177,12 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
       let savedLocally = false
       if (store) {
         try {
+        // The list is not a column: the local row holds what the server will store.
+        const { eveningAnswered, ...row } = payload
         await store.upsertDayCheckin({
           logDate: date,
-          ...payload,
+          ...row,
+          ...answeredEveningScales('evening', scales, eveningAnswered),
           wakeMood: null, perceivedRecovery: null, motivation: null,
           sleepQualityFeel: null, restingSoreness: null,
           illnessContext: null, perceivedRecoveryTouched: false, sleepQualityFeelTouched: false,
@@ -259,7 +253,7 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
           )}
           {step === 'wrapUp' && (
             <>
-              <WellnessSection scales={scales} onScale={(k, v) => setScales(s => ({ ...s, [k]: v }))} soreMuscles={soreMuscles} onToggleMuscle={toggleMuscle} />
+              <WellnessSection scales={scales} onScale={(k, v) => { setScales(s => ({ ...s, [k]: v })); setAnswered(a => (a.includes(k) ? a : [...a, k])) }} soreMuscles={soreMuscles} onToggleMuscle={toggleMuscle} />
               <JournalSection value={journal} onChange={setJournal} />
               <TodayInsightCard text={insight} />
             </>
