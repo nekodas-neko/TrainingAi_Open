@@ -47,6 +47,7 @@ import { useWorkoutXp } from '../../rewards/data/useRewards';
 import { WorkoutXp } from '../../rewards/components/WorkoutXp';
 import { WorkoutCalendarAction } from '../../platform/components/WorkoutCalendarAction';
 import { StaleWorkoutCard, useStaleWorkout } from '../components/StaleWorkoutCard';
+import { SignInCard } from '../../account/components/SignIn';
 
 const noWorkouts: WorkoutRecord[] = [];
 
@@ -145,11 +146,15 @@ export function WorkoutLogScreen({
     return (
       <WorkoutLayout title="Workout" onBack={closeWorkout}>
         {!controller ? (
-          <StateCard
-            title="Connect your account"
-            message="Sign in to resume your saved workout."
-            action="Sign in"
-            onAction={openAccount}
+          <SignInCard
+            otherwise={
+              <StateCard
+                title="Connect your account"
+                message="Sign in to resume your saved workout."
+                action="Sign in"
+                onAction={openAccount}
+              />
+            }
           />
         ) : !ready ? (
           <StateCard

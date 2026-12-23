@@ -15,6 +15,7 @@ import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { SessionSelectionCard } from '../components/SessionSelectionCard';
 import { TrainingSyncNotice } from '../components/TrainingSyncNotice';
 import { useTrainingSync } from '../data/WorkoutDataProvider';
+import { SignInCard } from '../../account/components/SignIn';
 
 function WorkoutScreenImpl({
   openAccount,
@@ -79,16 +80,20 @@ function WorkoutScreenImpl({
       ) : (
         <View style={[{ flex: 1, justifyContent: 'center' }, inset]}>
           {!workout.signedIn ? (
-            <StateCard
-              title={workout.accountLoading ? 'Checking your account' : 'Connect your account'}
-              message={
-                workout.accountLoading
-                  ? 'Loading your saved sign-in…'
-                  : 'Sign in to load your program and sessions.'
+            <SignInCard
+              otherwise={
+                <StateCard
+                  title={workout.accountLoading ? 'Checking your account' : 'Connect your account'}
+                  message={
+                    workout.accountLoading
+                      ? 'Loading your saved sign-in…'
+                      : 'Sign in to load your program and sessions.'
+                  }
+                  loading={workout.accountLoading}
+                  action={workout.accountLoading ? undefined : 'Sign in'}
+                  onAction={openAccount}
+                />
               }
-              loading={workout.accountLoading}
-              action={workout.accountLoading ? undefined : 'Sign in'}
-              onAction={openAccount}
             />
           ) : !catalog ? (
             <StateCard

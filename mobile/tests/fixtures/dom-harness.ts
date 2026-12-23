@@ -21,6 +21,9 @@ export async function loadDom(redirects: Redirect[]): Promise<Dom> {
       for (const r of redirects)
         if (context.parentURL === r.from && r.specifiers.includes(specifier))
           return { url: r.to, shortCircuit: true };
+      // The signed-out card reaches the real account provider; its own tests load it for real (#4363).
+      if (specifier === '../../account/components/SignIn')
+        return { url: here('./sign-in-card-stub-4363.ts'), shortCircuit: true };
       // After the redirects, so a test may stand in for React Native too (a list that draws every row).
       if (specifier === 'react-native') return { url: `file://${rnw}`, shortCircuit: true };
       // The Trials' shared failed-read card, inline retry and joined-page parts draw the same UI kit a Trial screen does,

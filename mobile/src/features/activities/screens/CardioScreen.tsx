@@ -60,6 +60,7 @@ import { latestBaselines } from '../data/cardio-view';
 import { CardioTrends } from '../components/CardioTrends';
 import { WalkingTodayCard, WalkingWeekCard } from '../components/WalkingWeekCards';
 import { cardioPlanMode, showStepsQuotaCard } from '../data/cardio-plan-view';
+import { SignInCard } from '../../account/components/SignIn';
 
 export function CardioScreen({
   onBack,
@@ -266,11 +267,15 @@ export function CardioScreen({
         </>
       )}
       {!week.connected ? (
-        <StateCard
-          title="Connect your account"
-          message="Sign in to load your cardio week and log activities."
-          action="Sign in"
-          onAction={openAccount}
+        <SignInCard
+          otherwise={
+            <StateCard
+              title="Connect your account"
+              message="Sign in to load your cardio week and log activities."
+              action="Sign in"
+              onAction={openAccount}
+            />
+          }
         />
       ) : (
         <>

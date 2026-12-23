@@ -56,6 +56,7 @@ import { useAppleImportSelector, useAppleSleep } from '../../health/HealthProvid
 import { waitingCount } from '../../activities/data/sync-health';
 import { CoachFab } from '../../coach/components/CoachFab';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
+import { SignInCard } from '../../account/components/SignIn';
 
 export type HomeNavigation = {
   openCoach: () => void;
@@ -228,11 +229,17 @@ function HomeScreenImpl(navigation: HomeNavigation) {
     >
       {!showHome ? (
         <View style={{ padding: theme.spacing.lg }}>
-          <StateCard
-            title="Connect your account"
-            message="Sign in to see your training, health and nutrition together."
+          <SignInCard
+            otherwise={
+              <>
+                <StateCard
+                  title="Connect your account"
+                  message="Sign in to see your training, health and nutrition together."
+                />
+                <AppButton title="Sign in" onPress={navigation.openAccount} />
+              </>
+            }
           />
-          <AppButton title="Sign in" onPress={navigation.openAccount} />
         </View>
       ) : (
         <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>

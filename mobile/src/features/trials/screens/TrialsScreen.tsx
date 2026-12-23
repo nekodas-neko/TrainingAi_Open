@@ -14,6 +14,7 @@ import { MovedNotes } from '../components/MovedNotes';
 import { StartAgain } from '../components/StartAgain';
 import { TrialCard } from '../components/TrialCard';
 import { TrialShortRow } from '../components/TrialShortRow';
+import { SignInCard } from '../../account/components/SignIn';
 
 /**
  * More → Trials: the groups, closed until opened; an open one lists its Trials as short rows, and a row opens
@@ -251,11 +252,15 @@ export function TrialsScreen({
               {show === 'on' && !query.trim() ? 'No Trials are switched on.' : 'No Trials match.'}
             </AppText>
           ) : !signedIn ? (
-            <StateCard
-              title="Connect your account"
-              message="Sign in to try features. Your choices are kept on this phone for your account."
-              action="Sign in"
-              onAction={openAccount}
+            <SignInCard
+              otherwise={
+                <StateCard
+                  title="Connect your account"
+                  message="Sign in to try features. Your choices are kept on this phone for your account."
+                  action="Sign in"
+                  onAction={openAccount}
+                />
+              }
             />
           ) : readFailed ? (
             <Stack gap="md">

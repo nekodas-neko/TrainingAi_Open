@@ -26,6 +26,7 @@ import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
 import { lastComparableLoads, planStartModel } from '../data/plan-start';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
+import { SignInCard } from '../../account/components/SignIn';
 
 export function SessionScreen({
   sessionId,
@@ -149,11 +150,15 @@ export function SessionScreen({
       }
     >
       {!workout.signedIn ? (
-        <StateCard
-          title="Connect your account"
-          message="Sign in to load this session."
-          action="Sign in"
-          onAction={openAccount}
+        <SignInCard
+          otherwise={
+            <StateCard
+              title="Connect your account"
+              message="Sign in to load this session."
+              action="Sign in"
+              onAction={openAccount}
+            />
+          }
         />
       ) : !session ? (
         <StateCard
