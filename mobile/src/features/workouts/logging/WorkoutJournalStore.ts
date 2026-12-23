@@ -1289,6 +1289,7 @@ export class WorkoutJournalStore {
               filledWeight: String(initialWeightIn(basis, plan.planned, source.weightUnit)),
               startedAt: null,
               plannedWeight: prescribedWeight(basis, plan.planned),
+              shownUnit: undefined,
               suggestionHandled: false,
             };
           }),

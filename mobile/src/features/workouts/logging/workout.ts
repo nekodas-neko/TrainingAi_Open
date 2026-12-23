@@ -50,6 +50,9 @@ const setSchema = z.object({
   // before). A weight that differs from it was edited by hand or recorded. Absent in a workout saved
   // before this build: such a set is never carried to.
   filledWeight: z.string().max(20).nullable().optional(),
+  // #5031: the unit this set's weight was shown in, kept when the lift's unit changes after a set was
+  // recorded. Absent: the lift's own unit.
+  shownUnit: z.enum(['kg', 'lb']).optional(),
 });
 const exerciseSchema = z.object({
   id: z.uuid(),
@@ -737,8 +740,7 @@ export function mutationFor(
   );
   const rests = prefix(sets, (set) => set.restAfterSec);
   const rpeValues = prefix(sets, (set) => set.rpe);
-  // #4231: the plan goes up as the weight the phone showed. A set does not record the unit it was done
-  // in, so the lift's unit at upload is used.
+  // #4231: the plan goes up as the weight the phone showed, set by set (#5031).
   const plannedWeights = uploadedPlannedWeights(exercise, sets);
   const measured = measuredExerciseTiming(workout, exercise);
   const effort = effortPayload(exercise);
