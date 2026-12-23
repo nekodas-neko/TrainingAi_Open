@@ -7,6 +7,8 @@ import { useMealDayTab } from '../components/MealDayTab';
 import { useMealSlotsTab } from '../components/MealSlotsTab';
 import { useMealTrainingTab } from '../components/MealTrainingTab';
 import { TrialOff } from '../components/TrialOff';
+import { countedReadSpec } from '../data/shared-reads';
+import { useTrialResource } from '../data/useTrialResource';
 import { useTrialGate } from '../data/useTrials';
 
 const TABS = [
@@ -18,14 +20,18 @@ const TABS = [
 /**
  * Trial: what is in each meal, when you first and last eat, and how food sits around training. Each tab has its own
  * reads and only the open one reads; all three share the page, so switching tabs remounts neither it nor the control.
+ * The counted days serve two tabs and are read here once: a second, closed reader of the same entry would mark it
+ * phone-only, and a resume or a retry would then skip it.
  */
 export function MealsAndTimingTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
-  const gate = useTrialGate('meals-and-timing', todayInTz(timezone));
+  const today = todayInTz(timezone);
+  const gate = useTrialGate('meals-and-timing', today);
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('meals');
   const only = (wanted: typeof tab) => (tab === wanted ? gate : 'loading');
-  const tabs = { meals: useMealSlotsTab(only('meals')), day: useMealDayTab(only('day')), training: useMealTrainingTab(only('training')) };
+  const counted = useTrialResource(countedReadSpec(today), tab === 'meals' ? 'loading' : gate);
+  const tabs = { meals: useMealSlotsTab(only('meals')), day: useMealDayTab(only('day'), counted), training: useMealTrainingTab(only('training'), counted) };
   if (gate !== 'on')
     return (
       <PageLayout title="Meals and timing" subtitle="Trial" onBack={onBack}>

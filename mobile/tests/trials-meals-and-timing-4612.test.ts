@@ -58,7 +58,7 @@ test('the four old Trials are one, their screen names open it, and search finds 
 });
 
 const dom = await loadDom([
-  { from: src('screens/MealsAndTimingTrialScreen.tsx'), to: stubs, specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrials', '../components/TrialOff'] },
+  { from: src('screens/MealsAndTimingTrialScreen.tsx'), to: stubs, specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrials', '../components/TrialOff', '../data/useTrialResource'] },
   { from: src('components/MealSlotsTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/protein-reads', '../data/useProteinThreshold', '../data/useTrialResource', './InlineRetry', './SpokenRow', './SaveFailedNote', './StartAgain'] },
   { from: src('components/MealDayTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrialResource', './EatingWindowStrip', './ReadFailedCard'] },
   { from: src('components/MealTrainingTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrialResource', './ReadFailedCard'] },

@@ -9,7 +9,8 @@ import { trainingLiftsSpec } from '../data/training-days';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
-import { WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
+import { WINDOW_DAYS } from '../data/weekday-weekend';
+import type { CountedRead } from './meals-tab';
 import { ReadFailedCard } from './ReadFailedCard';
 
 import type { MealsTab } from './meals-tab';
@@ -18,12 +19,11 @@ import type { MealsTab } from './meals-tab';
  * Meals and timing, for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
  * medians, split into lifting days and other days, and a strip of the windows. Read-only; it describes and advises nothing.
  */
-export function useMealDayTab(gate: TrialGate): MealsTab {
+export function useMealDayTab(gate: TrialGate, counted: CountedRead): MealsTab {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
   const eaten = useTrialResource(eatingWindowSpec, gate);
-  const counted = useTrialResource(weekCountedDaysSpec(today), gate);
   const lifts = useTrialResource(trainingLiftsSpec, gate);
   const reads = [eaten, counted, lifts];
   // Every figure needs its read: one that failed is a failed screen, never a window from fewer sources.

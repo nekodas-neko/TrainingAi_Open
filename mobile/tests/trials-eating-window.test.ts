@@ -181,7 +181,7 @@ test('the screen reads through the gate, labels each card and the strip for Talk
   const root = new URL('../src/features/trials/', import.meta.url);
   const screen = readFileSync(new URL('components/MealDayTab.tsx', root), 'utf8');
   const strip = readFileSync(new URL('components/EatingWindowStrip.tsx', root), 'utf8');
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 3);
+  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2); // the counted days come from the screen
   assert.match(screen, /Couldn’t load/);
   assert.match(screen, /<GroupCard\b/);
   assert.match(strip, /accessible\s+accessibilityLabel=\{dayLabel\(d\)\}/);

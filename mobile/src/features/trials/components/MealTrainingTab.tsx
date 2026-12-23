@@ -4,7 +4,8 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { GroupCard } from './GroupCard';
 import { TIMING_LINE, WINDOW_DAYS, mealLeftOutLines, mealSessionsSpec, mealsAround, medianCards, sessionLabel, sessionLines, sessionTitle } from '../data/meal-sessions';
-import { countedReadSpec, countedWithin } from '../data/shared-reads';
+import { countedWithin } from '../data/shared-reads';
+import type { CountedRead } from './meals-tab';
 import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import { ReadFailedCard } from './ReadFailedCard';
@@ -15,12 +16,11 @@ import type { MealsTab } from './meals-tab';
  * Meals and timing, over the last 30 days of lifting sessions on days the food log was marked complete, the median minutes from
  * the last food to the start, from the end to the next food, and the protein in the 3 hours after, with a list of the sessions.
  */
-export function useMealTrainingTab(gate: TrialGate): MealsTab {
+export function useMealTrainingTab(gate: TrialGate, counted: CountedRead): MealsTab {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
   const sessions = useTrialResource(mealSessionsSpec, gate);
-  const counted = useTrialResource(countedReadSpec(today), gate);
   // Both reads are needed: sessions without the counted days would count days that were never fully logged.
   const result = sessions.data && counted.data ? mealsAround(sessions.data.sessions, countedWithin(counted.data, today, WINDOW_DAYS), today, timezone) : null;
   const busy = sessions.loading || counted.loading;
