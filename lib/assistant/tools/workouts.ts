@@ -5,7 +5,7 @@ import { displayOneRm, isBodyweightType, isEstimatedOneRm } from '@trainingai/sh
 import type { WorkoutSession } from '@trainingai/shared/types/log'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, ToolInputError, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
 import { round } from '../group'
-import { volumeReason, volumeWithheld } from '../body-weight'
+import { volumeReason, volumeWithholder, type LoggedLift } from '../body-weight'
 
 /** The estimated max as the app shows it: kilograms, or a rep max for a bodyweight lift. */
 export function estimatedMax(stored: number | null | undefined, exerciseType?: string | null) {
@@ -15,12 +15,11 @@ export function estimatedMax(stored: number | null | undefined, exerciseType?: s
     : { estimated_one_rep_max_kg: value }
 }
 
-const exerciseVolume = (ctx: ToolContext, e: WorkoutSession['exercises'][number]) =>
-  volumeWithheld(ctx, e.exerciseName, e.exerciseType) ? null : e.volume ?? null
+export const loggedLift = (e: WorkoutSession['exercises'][number]): LoggedLift =>
+  ({ exercise: e.exerciseName, type: e.exerciseType, volume: e.volume, sets: e.sets })
 
-function summary(w: WorkoutSession, ctx: ToolContext) {
-  const { tz } = ctx
-  const withheld = w.exercises.some(e => volumeWithheld(ctx, e.exerciseName, e.exerciseType))
+function summary(w: WorkoutSession, { tz }: ToolContext, isWithheld: (lift: LoggedLift) => boolean) {
+  const withheld = w.exercises.some(e => isWithheld(loggedLift(e)))
   const minutes = plausibleSessionActiveMin(w.startedAt, w.completedAt, w.pausedSec)
   return {
     id: w.id,
@@ -48,18 +47,19 @@ export const workoutsTool = defineTool({
   ].join(' '),
   input: z.object({ id: z.string().uuid().optional(), ...rangeInput, ...pageInput }).strict(),
   async run(ctx, args): Promise<ToolResult> {
+    const isWithheld = await volumeWithholder(ctx)
     if (args.id) {
       const w = await ctx.repo.getWorkoutSessionDetail(ctx.userId, args.id)
       if (!w) throw new ToolInputError('No workout with that id.')
       return {
         data: {
           workout: {
-            ...summary(w, ctx),
+            ...summary(w, ctx, isWithheld),
             exercises: w.exercises.map(e => ({
               exercise: e.exerciseName,
               type: e.exerciseType ?? 'weighted',
               ...estimatedMax(e.estimated1rm, e.exerciseType),
-              volume_kg: exerciseVolume(ctx, e),
+              volume_kg: isWithheld(loggedLift(e)) ? null : e.volume ?? null,
               sets: e.sets.map(s => ({
                 set_number: s.setNumber,
                 weight_kg: s.weightKg,
@@ -89,7 +89,7 @@ export const workoutsTool = defineTool({
       ? await ctx.repo.getWorkoutSessionsFrom(ctx.userId, items[items.length - 1].startedAt, new Date(items[0].startedAt.getTime() + 1))
       : []
     const workouts = full.filter(w => wanted.has(w.id)).reverse().map(w => ({
-      ...summary(w, ctx),
+      ...summary(w, ctx, isWithheld),
       exercises: w.exercises.map(e => ({ exercise: e.exerciseName, sets: e.sets.length })),
     }))
     return {

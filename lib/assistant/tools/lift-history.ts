@@ -3,7 +3,7 @@ import { toAestDay } from '@trainingai/shared/date-utils'
 import { isBodyweightType } from '@trainingai/shared/1rm'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, ToolInputError, MAX_SUMMARY_DAYS } from '../tool'
 import { estimatedMax } from './workouts'
-import { volumeReason, volumeWithheld } from '../body-weight'
+import { volumeReason, volumeWithholder } from '../body-weight'
 
 /** More entries of one lift than anyone logs in a decade. */
 const ALL_ENTRIES = 5000
@@ -13,6 +13,7 @@ export const liftHistoryTool = defineTool({
   area: 'training',
   description: [
     'One lift over time: every session it was done in with its sets and estimated max, and the record.',
+    'A workout that was never finished is included here, though workouts and training_summary leave it out.',
     'Without lift, lists the lifts ever logged with their records.',
   ].join(' '),
   input: z.object({
@@ -44,6 +45,7 @@ export const liftHistoryTool = defineTool({
     if (!name) throw new ToolInputError('No lift of that name has been logged. Call lift_history without lift for the names.')
     const { from, to } = resolveRange(ctx, args, { defaultDays: MAX_SUMMARY_DAYS, maxDays: MAX_SUMMARY_DAYS })
     const type = typeOf(name)
+    const isWithheld = await volumeWithholder(ctx)
     const entries = (await ctx.repo.getExerciseHistoryRows(ctx.userId, name, ALL_ENTRIES))
       .map(row => ({ row, date: toAestDay(row.loggedAt, ctx.tz) }))
       .filter(e => e.date >= from && e.date <= to)
@@ -58,7 +60,7 @@ export const liftHistoryTool = defineTool({
         workout: row.sessionName,
         deload: row.isEarlyDeload || row.phaseType === 'deload' || row.exerciseDeloaded,
         ...estimatedMax(row.estimated1rm, type),
-        volume_kg: volumeWithheld(ctx, name, type) ? null : row.volume ?? null,
+        volume_kg: isWithheld({ exercise: name, volume: row.volume, sets: row.sets }) ? null : row.volume ?? null,
         best_set: heaviest ? { weight_kg: heaviest.weight_kg, reps: heaviest.reps } : null,
         sets,
       }

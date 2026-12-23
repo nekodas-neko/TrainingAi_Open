@@ -65,3 +65,48 @@ describe.skipIf(!canRun)('volume and calories without the Body area', () => {
     expect(data.missing_reasons.volume_kg).toContain('body weight')
   })
 })
+
+describe.skipIf(!canRun)('a bodyweight lift whose log has no library link', () => {
+  const OWNER = '00000000-0000-4000-8000-0000000501b2'
+  const LISTED = 'Madeup Bodyweight Hold Row'
+  let without: string
+
+  /** One finished workout of one lift: ten reps, `weight` on each. */
+  async function log(back: number, lift: string, weight: number, volume: number) {
+    const start = new Date(`${d(back)}T12:00:00+10:00`)
+    const ws = await raw(
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at) VALUES ($1, 'Pull', $2, $3) RETURNING id`,
+      [OWNER, start, new Date(start.getTime() + 30 * 60_000)])
+    const el = await raw(
+      `INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, muscle_groups, logged_at) VALUES ($1, $2, $3, ARRAY['Back'], $4) RETURNING id`,
+      [ws.rows[0].id, lift, volume, start])
+    await raw(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1, 1, $2, 10)`, [el.rows[0].id, weight])
+  }
+
+  beforeAll(async () => {
+    await makeAccount(OWNER)
+    await raw(`INSERT INTO exercise_library (name, muscles, exercise_type, created_by) VALUES ($1, '[]', 'bodyweight', $2)`, [LISTED, OWNER])
+    await log(1, LISTED.toUpperCase(), 0, 650)
+    await log(40, 'Madeup Removed Bodyweight Lift', 5, 700)
+    await log(80, 'Madeup Removed Barbell Lift', 60, 600)
+    without = (await makeKey(OWNER, ['training'])).key
+  })
+
+  afterAll(async () => {
+    await raw(`DELETE FROM users WHERE id = $1`, [OWNER])
+    await raw(`DELETE FROM exercise_library WHERE name = $1`, [LISTED])
+  })
+
+  it('withholds its volume by name, or by the volume when the lift is gone from the library', async () => {
+    const { workouts } = (await call(without, 'workouts')).data
+    expect(workouts.map((w: { volume_kg: number | null }) => w.volume_kg)).toEqual([null, null, 600])
+    const one = (await call(without, 'workouts', { id: workouts[0].id })).data.workout
+    expect([one.volume_kg, one.exercises[0].volume_kg]).toEqual([null, null])
+    const { periods } = (await call(without, 'training_summary')).data
+    expect(periods.map((p: { volume_kg: number | null }) => p.volume_kg)).toEqual([null, null, 600])
+    const lift = async (name: string) => (await call(without, 'lift_history', { lift: name })).data.history[0].volume_kg
+    expect(await lift(LISTED.toUpperCase())).toBeNull()
+    expect(await lift('Madeup Removed Bodyweight Lift')).toBeNull()
+    expect(await lift('Madeup Removed Barbell Lift')).toBe(600)
+  })
+})

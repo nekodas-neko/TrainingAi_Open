@@ -3,7 +3,8 @@ import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_SUMMARY_DAYS } from '../tool'
 import { periodStart, round } from '../group'
 import { plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
-import { volumeReason, volumeWithheld } from '../body-weight'
+import { volumeReason, volumeWithholder } from '../body-weight'
+import { loggedLift } from './workouts'
 
 function nextPeriod(start: string, group: 'week' | 'month'): string {
   // 32 days from the first of a month is always inside the next one.
@@ -16,6 +17,7 @@ export const trainingSummaryTool = defineTool({
   description: [
     'Strength training totals by week (starting Monday) or month: sessions, sets, volume, minutes and weighted sets per muscle.',
     'Only periods with a logged workout are listed, newest first, and each covers its whole week or month.',
+    'A workout counts in the period it started in; weighted sets count by the day each lift was logged.',
   ].join(' '),
   input: z.object({ group: z.enum(['week', 'month']).optional(), ...rangeInput, ...pageInput }).strict(),
   async run(ctx, args) {
@@ -34,7 +36,8 @@ export const trainingSummaryTool = defineTool({
     // One read of each kind for the whole page, then sorted into its periods.
     const first = items[items.length - 1]
     const lastDay = shiftDateStr(nextPeriod(items[0], group), -1)
-    const [logged, muscles, restDays] = await Promise.all([
+    const [isWithheld, logged, muscles, restDays] = await Promise.all([
+      volumeWithholder(ctx),
       ctx.repo.getWorkoutSessionsFrom(ctx.userId, dateStrMidnightInTz(first, ctx.tz), dateStrMidnightInTz(shiftDateStr(lastDay, 1), ctx.tz)),
       ctx.repo.getFinishedSetsByMusclePeriod(ctx.userId, first, lastDay, ctx.tz, group),
       ctx.repo.listRestDays(ctx.userId, first, lastDay),
@@ -45,7 +48,7 @@ export const trainingSummaryTool = defineTool({
       // The same rule as the app's year review: finished workouts, plausible minutes, stored volume.
       const workouts = logged.filter(w => w.completedAt && inPeriod(toAestDay(w.startedAt, ctx.tz), start))
       const exercises = workouts.flatMap(w => w.exercises)
-      const withheld = exercises.some(e => volumeWithheld(ctx, e.exerciseName, e.exerciseType))
+      const withheld = exercises.some(e => isWithheld(loggedLift(e)))
       return {
         period_start: start,
         sessions: workouts.length,
