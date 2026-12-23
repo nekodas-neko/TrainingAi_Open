@@ -200,7 +200,7 @@ export function sinceItems(counts: SinceCounts): SinceItem[] {
   }
   if (counts.invites > 0) {
     const text = plural(counts.invites, 'challenge invite', 'challenge invites');
-    items.push({ key: 'invites', text, spoken: `${text} waiting. Opens Friends’ challenges.`, opens: 'challenges' });
+    items.push({ key: 'invites', text, spoken: `${text} waiting. Opens your challenges.`, opens: 'challenges' });
   }
   return items;
 }

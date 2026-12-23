@@ -21,7 +21,6 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
     'recomp-lens': 'RecompLensTrialScreen.tsx',
-    'friends-challenges': 'FriendChallengesTrialScreen.tsx',
     'race-times': 'RaceTimesTrialScreen.tsx',
     'program-follow': 'ProgramFollowTrialScreen.tsx',
     'programs-sent': 'ProgramsSentTrialScreen.tsx',

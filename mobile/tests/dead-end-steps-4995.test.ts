@@ -23,10 +23,8 @@ const screen = (name: string) => ({
     '../components/MilestonesSection',
   ],
 });
-const dom = await loadDom([screen('TeamWeekCatchUpTrialScreen'), screen('FriendChallengesTrialScreen'), screen('FriendsWeekTrialScreen')]);
-const { FriendChallengesTrialScreen } = await import('../src/features/trials/screens/FriendChallengesTrialScreen.tsx');
+const dom = await loadDom([screen('FriendsWeekTrialScreen')]);
 const { FriendsWeekTrialScreen } = await import('../src/features/trials/screens/FriendsWeekTrialScreen.tsx');
-const { TeamWeekCatchUpTrialScreen } = await import('../src/features/trials/screens/TeamWeekCatchUpTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const render = async (component: unknown) => {
@@ -40,12 +38,6 @@ beforeEach(async () => {
 });
 after(async () => dom.act(async () => dom.root.render(null)));
 
-test('the team week card names the Trial that shows the swords', async () => {
-  control.reads['/api/friends/challenges'] = { data: { challenges: [], asOf: '2026-12-10T00:00:00Z' } };
-  await render(TeamWeekCatchUpTrialScreen);
-  assert.match(text(), /turn on the Friends’ challenges Trial, then go to More → Friends → Manage/);
-});
-
 const emptyReads = () => {
   control.reads['/api/friends/challenges'] = { data: { challenges: [], asOf: '2026-12-10T00:00:00Z' } };
   control.reads['/api/friends/leaderboard'] = { data: { entries: [] } };
@@ -53,7 +45,6 @@ const emptyReads = () => {
 };
 
 for (const [name, component] of [
-  ['Friends’ challenges', FriendChallengesTrialScreen],
   ['Friends’ week', FriendsWeekTrialScreen],
 ] as const) {
   test(`${name}: the empty card opens Friends`, async () => {

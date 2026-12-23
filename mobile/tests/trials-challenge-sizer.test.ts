@@ -12,8 +12,6 @@ import {
   type OwnWeek,
   type SizerEntry,
 } from '../src/features/trials/data/challenge-sizer.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 const TODAY = '2026-12-16'; // a Wednesday; this week's Monday is 14 Dec.
 const entry = (id: string, name: string, sessions: number, kg: number, isSelf = false): SizerEntry => ({
@@ -82,27 +80,18 @@ test('a week is only yours if the answer says it is for that week', () => {
   assert.equal(ownWeek(window, undefined), null);
 });
 
-test('the week read is in memory only and asks for the window, so switching off has nothing saved to forget', async () => {
+test('the week read is in memory only and asks for the window', async () => {
   const spec = sizerWeekSpec({ from: '2026-12-07', to: '2026-12-13' });
   assert.deepEqual(spec.query, { from: '2026-12-07', to: '2026-12-13' });
   assert.equal(spec.cache(), false);
-  assert.deepEqual(TRIAL_VIEWS['challenge-sizer'](), []);
-  const forgotten: unknown[] = [];
-  await forgetTrialViews({ forgetViews: async (views) => void forgotten.push(...views) }, 'challenge-sizer');
-  assert.deepEqual(forgotten, []);
 });
 
 const dir = join(import.meta.dirname, '../src/features/trials');
 const read = (path: string) => readFileSync(join(dir, path), 'utf8');
 
-test('it is a Trial in the hub with its own screen, and the page starts and sends nothing', () => {
-  const trial = trialById('challenge-sizer');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-challenge-sizer');
-  assert.match(read('../../app/trial-screens.ts'), /'more-trial-challenge-sizer': \(\) =>/);
-  for (const file of ['data/challenge-sizer.ts', 'screens/ChallengeSizerTrialScreen.tsx']) {
-    const source = read(file);
-    assert.doesNotMatch(source, /\.write\(|\.post\(|\bfetch\(|FriendChallengeActions|StartChallengeSheet/, `${file} sends nothing and does not touch the start sheet`);
+test('the figures start and send nothing', () => {
+  for (const file of ['data/challenge-sizer.ts', 'components/TargetFigures.tsx']) {
+    assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(|FriendChallengeActions|StartChallengeSheet/, `${file} sends nothing and does not touch the start sheet`);
   }
-  // How the screen behaves is tested rendered, in trials-rendered-4832.test.ts.
+  // How it behaves is tested rendered, in trials-rendered-4832.test.ts.
 });

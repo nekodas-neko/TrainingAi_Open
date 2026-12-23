@@ -87,13 +87,13 @@ function fixture() {
 const writes = (f: ReturnType<typeof fixture>) => f.state.requests.filter((r) => r.method !== 'GET');
 
 test('the trial is listed, starts off, and its screen is the one App opens', () => {
-  const trial = trialById('friends-challenges');
+  const trial = trialById('challenges');
   assert.ok(trial);
   assert.equal(trial.screen, 'more-trial-challenges');
-  assert.ok(TRIALS.some((t) => t.id === 'friends-challenges'));
+  assert.ok(TRIALS.some((t) => t.id === 'challenges'));
   const state = defaultTrialState();
-  assert.equal(state['friends-challenges'].on, false);
-  assert.equal(trialMayRead(trialGate(state, 'friends-challenges')), false, 'off asks for nothing');
+  assert.equal(state.challenges.on, false);
+  assert.equal(trialMayRead(trialGate(state, 'challenges')), false, 'off asks for nothing');
   assert.match(readFileSync(join(import.meta.dirname, '../src/app/trial-screens.ts'), 'utf8'), /'more-trial-challenges': \(\) =>/);
 });
 
@@ -210,7 +210,7 @@ test('the scoreboard is a read of the same path as the list, told apart by its q
 });
 
 test('turning the trial off forgets the list and every saved scoreboard, and leaves other friends’ views', async (t) => {
-  const views = TRIAL_VIEWS['friends-challenges']();
+  const views = TRIAL_VIEWS.challenges();
   assert.ok(views.every((view) => view.path === '/api/friends/challenges'));
   const db = sqliteFixture();
   t.after(() => db.connection.close());
@@ -237,7 +237,7 @@ test('turning the trial off forgets the list and every saved scoreboard, and lea
   await resources.load(feedSpec);
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
   assert.equal((await saved('/api/friends/challenges')).length, 3);
-  await forgetTrialViews(resources, 'friends-challenges');
+  await forgetTrialViews(resources, 'challenges');
   assert.deepEqual(await saved('/api/friends/challenges'), [], 'the list and each scoreboard go, from the disk copy as well');
   assert.equal((await saved('/api/friends/feed')).length, 1, 'Community’s feed stays');
 });
@@ -250,7 +250,7 @@ test('the screen, the cards and the start sheet read only through the trial’s 
   const hook = src('features/trials/data/useFriendChallenges.ts');
   assert.doesNotMatch(hook, /useWorkoutResource\b|usePassiveResource/, 'the writes hook reads nothing');
   const sheet = src('features/social/components/ManageFriendsSheet.tsx');
-  assert.match(sheet, /useTrialGateQuiet\('friends-challenges'\) === 'on'/, 'it follows the same switch and records nothing');
+  assert.match(sheet, /useTrialSurfaceGate\('challenges'\) === 'on'/, 'it follows the same switch and records nothing');
   assert.match(sheet, /\{challengesOn && \(\s*<IconButton\s+icon="swords"/, 'a challenge button only with the trial on');
   assert.match(sheet, /\{challengesOn && \(\s*<StartChallengeSheet/, 'and its sheet only with the trial on');
   const start = src('features/trials/components/StartChallengeSheet.tsx');

@@ -130,12 +130,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'friends-challenges',
-    name: 'Friends’ challenges',
-    sentence: 'A 7-day challenge with friends on sessions or lifting volume, with a scoreboard and a rematch.',
+    id: 'challenges',
+    name: 'Challenges',
+    sentence: '7-day challenges with friends: what is left, a new one, results to share and crew totals.',
     screen: 'more-trial-challenges',
     group: 'friends',
-    added: '2026-12-14',
+    added: '2026-12-23',
   },
   {
     id: 'streaks',
@@ -346,14 +346,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'challenge-sizer',
-    name: 'Challenge sizer',
-    sentence: 'Pick a team week’s target from real figures: your recent weeks beside each friend’s week so far.',
-    screen: 'more-trial-challenge-sizer',
-    group: 'friends',
-    added: '2026-12-16',
-  },
-  {
     id: 'programs-sent',
     name: 'Programs I have sent',
     sentence: 'Trainers: each trainee’s programs you sent, when, whether each is on and days since the last.',
@@ -367,22 +359,6 @@ export const TRIALS = [
     sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
     screen: 'more-trial-whats-new',
     group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'team-week-catch-up',
-    name: 'Team week catch-up',
-    sentence: 'On a running team week: what is left to the target, and about how much a day that takes.',
-    screen: 'more-trial-team-week-catch-up',
-    group: 'friends',
-    added: '2026-12-17',
-  },
-  {
-    id: 'team-week-result',
-    name: 'Team week result',
-    sentence: 'After a team week ends, its group result as a short text you can share, reached or not.',
-    screen: 'more-trial-team-week-result',
-    group: 'friends',
     added: '2026-12-17',
   },
   {
@@ -562,14 +538,6 @@ export const TRIALS = [
     added: '2026-12-19',
   },
   {
-    id: 'crew-totals',
-    name: 'Crew totals',
-    sentence: 'Each weighted lift’s best estimated one-rep maxes added up over you and friends who share lifts.',
-    screen: 'more-trial-crew-totals',
-    group: 'friends',
-    added: '2026-12-19',
-  },
-  {
     id: 'rep-check',
     name: 'Rep check',
     sentence: 'Pick a video of one set and see its reps counted, each set beside your best rep in the clip.',
@@ -702,6 +670,17 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'cheer-queue', name: 'Cheer queue', screen: 'more-trial-cheer-queue' },
       { id: 'friends-pr-wall', name: 'Friends’ PR wall', screen: 'more-trial-pr-wall', tab: 'records' },
       { id: 'friends-reactions', name: 'Friends’ reactions', screen: 'more-trial-reactions', tab: 'yours' },
+    ],
+  },
+  {
+    into: 'challenges',
+    surfaces: 'friends-challenges',
+    from: [
+      { id: 'friends-challenges', name: 'Friends’ challenges', screen: 'more-trial-challenges' },
+      { id: 'challenge-sizer', name: 'Challenge sizer', screen: 'more-trial-challenge-sizer' },
+      { id: 'team-week-catch-up', name: 'Team week catch-up', screen: 'more-trial-team-week-catch-up' },
+      { id: 'team-week-result', name: 'Team week result', screen: 'more-trial-team-week-result' },
+      { id: 'crew-totals', name: 'Crew totals', screen: 'more-trial-crew-totals' },
     ],
   },
 ];

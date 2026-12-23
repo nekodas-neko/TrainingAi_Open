@@ -70,16 +70,10 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/RouteRepeatsTrialScreen') as typeof import('../features/trials/screens/RouteRepeatsTrialScreen')).RouteRepeatsTrialScreen,
   'more-trial-cheer-queue': () =>
     (require('../features/trials/screens/CheersTrialScreen') as typeof import('../features/trials/screens/CheersTrialScreen')).CheersTrialScreen,
-  'more-trial-challenge-sizer': () =>
-    (require('../features/trials/screens/ChallengeSizerTrialScreen') as typeof import('../features/trials/screens/ChallengeSizerTrialScreen')).ChallengeSizerTrialScreen,
   'more-trial-programs-sent': () =>
     (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
   'more-trial-whats-new': () =>
     (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
-  'more-trial-team-week-catch-up': () =>
-    (require('../features/trials/screens/TeamWeekCatchUpTrialScreen') as typeof import('../features/trials/screens/TeamWeekCatchUpTrialScreen')).TeamWeekCatchUpTrialScreen,
-  'more-trial-team-week-result': () =>
-    (require('../features/trials/screens/TeamWeekResultTrialScreen') as typeof import('../features/trials/screens/TeamWeekResultTrialScreen')).TeamWeekResultTrialScreen,
   'more-trial-program-week-fit': () =>
     (require('../features/trials/screens/ProgramWeekFitTrialScreen') as typeof import('../features/trials/screens/ProgramWeekFitTrialScreen')).ProgramWeekFitTrialScreen,
   'more-trial-friends-meals-protein': () =>
@@ -130,8 +124,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/RunTimeClimbTrialScreen') as typeof import('../features/trials/screens/RunTimeClimbTrialScreen')).RunTimeClimbTrialScreen,
   'more-trial-shoe-mileage': () =>
     (require('../features/trials/screens/ShoeMileageTrialScreen') as typeof import('../features/trials/screens/ShoeMileageTrialScreen')).ShoeMileageTrialScreen,
-  'more-trial-crew-totals': () =>
-    (require('../features/trials/screens/CrewTotalsTrialScreen') as typeof import('../features/trials/screens/CrewTotalsTrialScreen')).CrewTotalsTrialScreen,
   'more-trial-weigh-in-rhythm': () =>
     (require('../features/trials/screens/WeighInRhythmTrialScreen') as typeof import('../features/trials/screens/WeighInRhythmTrialScreen')).WeighInRhythmTrialScreen,
   'more-trial-data-coverage': () =>
@@ -149,7 +141,7 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
   'more-trial-friends-week': () =>
     (require('../features/trials/screens/FriendsWeekTrialScreen') as typeof import('../features/trials/screens/FriendsWeekTrialScreen')).FriendsWeekTrialScreen,
   'more-trial-challenges': () =>
-    (require('../features/trials/screens/FriendChallengesTrialScreen') as typeof import('../features/trials/screens/FriendChallengesTrialScreen')).FriendChallengesTrialScreen,
+    (require('../features/trials/screens/ChallengesTrialScreen') as typeof import('../features/trials/screens/ChallengesTrialScreen')).ChallengesTrialScreen,
   'more-trial-compare-friend': () =>
     (require('../features/trials/screens/CompareFriendTrialScreen') as typeof import('../features/trials/screens/CompareFriendTrialScreen')).CompareFriendTrialScreen,
   'more-trial-streaks': () =>

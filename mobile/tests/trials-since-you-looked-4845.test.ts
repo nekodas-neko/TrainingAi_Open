@@ -100,7 +100,7 @@ test('the line counts what is new, from three reads, and each count is its own b
       ['4 new records', '4 new records from friends. Opens Friends.'],
       ['6 sessions', '6 sessions from friends. Opens Friends.'],
       ['2 cheers', '2 cheers on you. Opens your cheers.'],
-      ['1 challenge invite', '1 challenge invite waiting. Opens Friends’ challenges.'],
+      ['1 challenge invite', '1 challenge invite waiting. Opens your challenges.'],
     ],
   );
   for (const b of buttons()) await dom.act(async () => b.click());

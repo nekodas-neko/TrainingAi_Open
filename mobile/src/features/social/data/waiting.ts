@@ -94,4 +94,4 @@ export const trainerReview = (name: string) => ({
 });
 
 /** Said once an invite is accepted: the card has gone, so this is the way to what was joined. */
-export const joinedChallenge = `You’re in. The scoreboard and Leave are ${inTrials('friends-challenges')}.`;
+export const joinedChallenge = `You’re in. The scoreboard and Leave are ${inTrials('challenges')}.`;

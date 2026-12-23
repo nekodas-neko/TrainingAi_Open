@@ -73,11 +73,8 @@ export type MoreDetail =
   | 'more-trial-run-mileage'
   | 'more-trial-cheer-queue'
   | 'more-trial-program-follow'
-  | 'more-trial-challenge-sizer'
   | 'more-trial-programs-sent'
   | 'more-trial-whats-new'
-  | 'more-trial-team-week-catch-up'
-  | 'more-trial-team-week-result'
   | 'more-trial-program-week-fit'
   | 'more-trial-friends-meals-protein'
   | 'more-trial-before-you-send'
@@ -100,5 +97,4 @@ export type MoreDetail =
   | 'more-trial-feel-score'
   | 'more-trial-body-chapters'
   | 'more-trial-run-time-climb'
-  | 'more-trial-shoe-mileage'
-  | 'more-trial-crew-totals';
+  | 'more-trial-shoe-mileage';
