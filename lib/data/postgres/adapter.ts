@@ -167,6 +167,7 @@ import { getNativeMovementIntervals } from './slices/native-movement'
 import * as hcHistory from './slices/health-connect-history-import'
 import * as shadowReadinessSlice from './slices/shadow-readiness'
 import * as nativeRefreshTokens from './slices/native-refresh-tokens'
+import * as assistantKeys from './slices/assistant-keys'
 import * as ouraCloudTokens from './slices/oura-cloud-tokens'
 import { assignFriendCode } from './friend-code'
 import { mergeSet, initialSourceMap, HEALTH_SOURCES, type HealthSource, type SourceColumn } from '@/lib/data/health-source'
@@ -1022,6 +1023,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async revokeNativeRefreshTokenFamily(userId: string, familyId: string, reason: nativeRefreshTokens.NativeRefreshTokenRevokedReason) { return nativeRefreshTokens.revokeNativeRefreshTokenFamily(this.db, userId, familyId, reason) }
   async listActiveNativeRefreshTokens(userId: string) { return nativeRefreshTokens.listActiveNativeRefreshTokens(this.db, userId) }
   async listNativeDevices(userId: string) { return nativeRefreshTokens.listNativeDevices(this.db, userId) }
+
+  // #5019 — assistant keys. Only a hash is stored and no method returns one.
+  async createAssistantKey(input: assistantKeys.CreateAssistantKeyInput) { return assistantKeys.createAssistantKey(this.db, input) }
+  async listAssistantKeys(userId: string) { return assistantKeys.listAssistantKeys(this.db, userId) }
+  async revokeAssistantKey(userId: string, id: string) { return assistantKeys.revokeAssistantKey(this.db, userId, id) }
+  async findLiveAssistantKeyByHash(keyHash: import('@/lib/auth/assistant-key-hash').AssistantKeyHash) { return assistantKeys.findLiveAssistantKeyByHash(this.db, keyHash) }
+  async touchAssistantKeyLastUsed(userId: string, id: string) { return assistantKeys.touchAssistantKeyLastUsed(this.db, userId, id) }
 
   // #2858 — Oura Cloud OAuth tokens, stored encrypted.
   async getOuraCloudTokens(userId: string) { return ouraCloudTokens.getOuraCloudTokens(this.db, userId) }

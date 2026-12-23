@@ -35,6 +35,8 @@ import type {
   NativeRefreshToken, NativeRefreshTokenRevokedReason, CreateNativeRefreshTokenInput, NativeDevice, RotateNativeRefreshTokenInput, RegrantNativeRefreshTokenInput,
 } from './postgres/slices/native-refresh-tokens'
 import type { RefreshTokenHash } from '@/lib/auth/refresh-token-hash'
+import type { AssistantKey, CreateAssistantKeyInput } from './postgres/slices/assistant-keys'
+import type { AssistantKeyHash } from '@/lib/auth/assistant-key-hash'
 import type { OuraCloudTokenRow, SaveOuraCloudTokensInput } from './postgres/slices/oura-cloud-tokens'
 import type {
   SessionPeriodization, PeriodizationPhase, AiPrescription,
@@ -695,6 +697,20 @@ export interface WorkoutRepository {
   listActiveNativeRefreshTokens(userId: string): Promise<NativeRefreshToken[]>
   /** The caller's signed-in devices (#3280): one per live family, with the sign-in date. */
   listNativeDevices(userId: string): Promise<NativeDevice[]>
+
+  // ── Assistant keys (#5019) ────────────────────────────────────────────────
+  // `assistant_keys`. Only a hash is stored and no method returns one. Every method but the hash
+  // lookup is scoped to `userId`.
+  /** A new key; refused (409) at the live-key limit. */
+  createAssistantKey(input: CreateAssistantKeyInput): Promise<AssistantKey>
+  /** The caller's keys, newest first, revoked and expired ones included. */
+  listAssistantKeys(userId: string): Promise<AssistantKey[]>
+  /** True when revoked now; false when not the caller's or already revoked. */
+  revokeAssistantKey(userId: string, id: string): Promise<boolean>
+  /** The key a presented hash names, only if live and its account is switched on; else `null`. */
+  findLiveAssistantKeyByHash(keyHash: AssistantKeyHash): Promise<AssistantKey | null>
+  /** Sets `lastUsedAt`, at most once a minute. True when it wrote. */
+  touchAssistantKeyLastUsed(userId: string, id: string): Promise<boolean>
 
   // ── Oura Cloud OAuth tokens (#2858) ───────────────────────────────────────
   // `oura_tokens`. Tokens go in and come out encrypted; only `lib/oura/cloud/` opens them.
