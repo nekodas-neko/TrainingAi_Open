@@ -35,7 +35,7 @@ const STORED = new Set([
 /** A short label with a capitalised word after the first, once names are set aside. */
 export function titleCased(text: string): boolean {
   const trimmed = text.replace(/\s+/g, ' ').trim();
-  if (STORED.has(trimmed) || /[.!?]$/.test(trimmed) || trimmed.split(' ').length > 8) return false;
+  if (STORED.has(trimmed) || /\.$/.test(trimmed) || trimmed.split(' ').length > 8) return false;
   // A tick, an arrow or an emoji before the first word does not make it the second.
   let rest = trimmed.replace(/^[^\p{L}\p{N}]+/u, '');
   for (const name of NAMES) rest = rest.replace(new RegExp(`(?<![\\w-])${name}(?![\\w-])`, 'g'), 'x');
@@ -79,6 +79,8 @@ const titleCaseIn = (file: string, code: string) =>
 
 test('the check sees a Title Case button or title, and lets names through', () => {
   assert.equal(titleCaseIn('a.tsx', '<AppButton title="Start Workout" />').length, 1);
+  assert.equal(titleCaseIn('a.tsx', '<AppText>New Personal Record!</AppText>').length, 1);
+  assert.equal(titleCaseIn('a.tsx', '<AppButton title="Delete This Meal?" />').length, 1);
   assert.equal(titleCaseIn('a.tsx', '<AppText>\n  Trophy Case\n</AppText>').length, 1);
   assert.equal(titleCaseIn('a.ts', 'const x = { title: `Log Set ${n}` };').length, 1);
   assert.deepEqual(titleCaseIn('a.tsx', '<AppButton title="Connect Apple Health" />'), []);
