@@ -1,5 +1,5 @@
 // The sign-in controls, in one place for the Account screen and the signed-out card (#4363).
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AppButton, AppleSignInButton, AppText, Card, LoadingIndicator } from '../../../shared/ui';
 import { useAccountContext } from '../AccountProvider';
 
@@ -83,16 +83,19 @@ export function RetryClearingSignIn({ account }: { account: Account }) {
 /**
  * What a tab shows while nobody is signed in: the sign-in buttons themselves. Every other state with
  * no data (still loading, a saved session not yet checked, a refused account) keeps the screen's own
- * card, passed as `otherwise`.
+ * card, passed as `otherwise`. A check of a sign-in that started on this card leaves it up.
  */
 export function SignInCard({ otherwise }: { otherwise: ReactNode }) {
   const account = useAccountContext();
-  const { status, profile } = account.state;
-  const signedOut =
-    status === 'signedOut' ||
-    status === 'signingIn' ||
-    status === 'storageError' ||
-    (status === 'checking' && !profile);
+  const { status, profile, hasSession } = account.state;
+  const unchecked = status === 'checking' && !profile;
+  const noSignIn =
+    status === 'signedOut' || status === 'signingIn' || status === 'storageError' || (unchecked && !hasSession);
+  // The token is saved before the profile is read, so a fresh sign-in keeps the card it started on.
+  // A saved sign-in being checked again (a launch or resume) never had it.
+  const [showing, setShowing] = useState(noSignIn);
+  const signedOut = noSignIn || (showing && unchecked);
+  if (showing !== signedOut) setShowing(signedOut);
   if (!signedOut) {
     return <>{otherwise}</>;
   }
