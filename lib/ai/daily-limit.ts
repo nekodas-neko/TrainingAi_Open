@@ -240,15 +240,21 @@ export async function reserveAiCall(userId: string): Promise<AiCallReservation> 
   return reservation
 }
 
-/** Gives a reserved request back to both counts: it was not billed. Never throws. */
+/**
+ * Gives a reserved request back to both counts: it was not billed. Never throws. One statement a
+ * row: a single UPDATE of the pair locks them in the order they are stored, which can be the reverse
+ * of `TAKE_BOTH`'s, and the two then deadlock.
+ */
 export async function releaseAiCall({ key, utcKey }: AiCallReservation): Promise<void> {
-  const held = [tallies.get(key), tallies.get(utcKey)]
-  for (const tally of held) if (tally && tally.count > 0) tally.count--
+  const held = [key, utcKey].map(k => [k, tallies.get(k)] as const)
+  for (const [, tally] of held) if (tally && tally.count > 0) tally.count--
   if (!ACCOUNT_ID.test(key.split(':')[1])) return
-  try {
-    await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key IN ($1, $2)', [key, utcKey])
-  } catch (err) {
-    ifNotStored(err, () => { for (const tally of held) if (tally) tally.unsaved-- })
+  for (const [k, tally] of held) {
+    try {
+      await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key = $1', [k])
+    } catch (err) {
+      ifNotStored(err, () => { if (tally) tally.unsaved-- })
+    }
   }
 }
 

@@ -86,4 +86,26 @@ describe.skipIf(!canRun)('the daily limit on model calls has a bound on the UTC 
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(3)
     expect(await stored(utcKey())).toBe(AI_UTC_DAY_CALL_LIMIT)
   })
+
+  it('takes and returns many at once without the two locking each other out', async () => {
+    const { reserveAiCall, releaseAiCall } = await limiter()
+    // The UTC row stored before the local one: the order a single UPDATE of the pair would lock in.
+    await setCount(utcKey(), 0)
+    await setCount(dayKey(EAST), 0)
+    const failed: unknown[] = []
+    const query = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>
+    vi.spyOn(pool, 'query').mockImplementation(((...args: unknown[]) => {
+      const answer = query(...args)
+      answer.catch(err => { failed.push((err as { code?: string }).code) })
+      return answer
+    }) as never)
+    await Promise.all(Array.from({ length: 8 }, async (_, worker) => {
+      for (let i = 0; i < 20; i++) {
+        const taken = await reserveAiCall(USER)
+        if ((i + worker) % 2) await releaseAiCall(taken)
+      }
+    }))
+    expect(failed).toEqual([])
+    expect([await stored(dayKey(EAST)), await stored(utcKey())]).toEqual([80, 80])
+  }, 60_000)
 })
