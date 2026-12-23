@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
-import { TRIAL_GROUPS, TRIAL_IDS, type TrialGroupId, type TrialId } from '../registry.ts';
+import { TRIAL_GROUPS, TRIAL_IDS, TRIAL_JOINS, type TrialGroupId, type TrialId, type TrialJoin } from '../registry.ts';
 
 /**
  * How the hub was left (#4925): which groups are open, and which Trials count as seen. Kept on this phone per
@@ -22,18 +22,25 @@ const schema = z.object({
 });
 
 /** Nothing typed is kept here, so anything unreadable is simply a hub that has not been used. */
-export function parseHub(raw: string | null): HubMemory {
+export function parseHub(raw: string | null, joins: readonly TrialJoin[] = TRIAL_JOINS): HubMemory {
   if (!raw) return emptyHub();
   try {
     const saved = schema.safeParse(JSON.parse(raw));
     if (!saved.success) return emptyHub();
     // A record that names no Trial there is was never written by this app: it is damaged, so it starts over
     // rather than tagging every Trial as new.
-    const seen = saved.data.seen?.some((id) => (TRIAL_IDS as readonly string[]).includes(id)) ? saved.data.seen : null;
+    const known = [...TRIAL_IDS, ...joins.flatMap((join) => join.from.map((old) => old.id))] as string[];
+    const seen = saved.data.seen?.some((id) => known.includes(id)) ? carriedSeen(saved.data.seen, joins) : null;
     return { open: TRIAL_GROUPS.map((group) => group.id).filter((id) => saved.data.open.includes(id)), seen };
   } catch {
     return emptyHub();
   }
+}
+
+/** A joined Trial is not new to someone who had seen any of the Trials it replaced. */
+function carriedSeen(seen: string[], joins: readonly TrialJoin[]): string[] {
+  const added = joins.filter((join) => !seen.includes(join.into) && join.from.some((old) => seen.includes(old.id)));
+  return added.length ? [...seen, ...added.map((join) => join.into)] : seen;
 }
 
 export const toggledGroup = (hub: HubMemory, group: TrialGroupId): HubMemory => ({

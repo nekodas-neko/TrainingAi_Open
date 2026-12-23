@@ -21,6 +21,8 @@ export type TrialCardProps = {
   lastOpened: string | null;
   verdict: Verdict | null;
   note: string;
+  /** Notes carried from joined Trials that did not fit in one note. */
+  earlier?: string;
   failed: boolean;
   onToggle: (id: TrialId, on: boolean) => void;
   onOpen: (id: TrialId) => void;
@@ -38,6 +40,7 @@ function TrialCardView({
   lastOpened,
   verdict,
   note,
+  earlier,
   failed,
   onToggle,
   onOpen,
@@ -118,6 +121,11 @@ function TrialCardView({
         clearable
       />
       <TrialNote name={name} saved={note} onSave={save} flushRef={flushNote} />
+      {earlier ? (
+        <AppText variant="caption" tone="muted">
+          {`Notes from before these Trials were joined:\n${earlier}`}
+        </AppText>
+      ) : null}
       {failed && <SaveFailedNote />}
     </Card>
   );

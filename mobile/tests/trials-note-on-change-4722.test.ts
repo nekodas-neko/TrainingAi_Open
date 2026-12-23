@@ -35,15 +35,15 @@ test('a write that fails hands back what is on the phone, not the change', async
   t.after(() => db.connection.close());
   const storage = await createLocalStorage(db.database);
   const scoped = storage.account('https://example.com', 'one');
-  await updateTrial(scoped, 'movement-balance', { note: 'kept' });
+  await updateTrial(scoped, 'food-gap', { note: 'kept' });
   const failing = { ...scoped, set: async () => { throw new Error('disk'); } } as typeof scoped;
-  const result = await updateTrialOrRestore(failing, 'movement-balance', { note: 'never written' });
+  const result = await updateTrialOrRestore(failing, 'food-gap', { note: 'never written' });
   assert.equal(result.ok, false);
-  assert.equal(result.state?.['movement-balance'].note, 'kept');
-  assert.equal((await readTrialState(scoped))['movement-balance'].note, 'kept');
-  const good = await updateTrialOrRestore(scoped, 'movement-balance', { note: 'next' });
+  assert.equal(result.state?.['food-gap'].note, 'kept');
+  assert.equal((await readTrialState(scoped))['food-gap'].note, 'kept');
+  const good = await updateTrialOrRestore(scoped, 'food-gap', { note: 'next' });
   assert.equal(good.ok, true);
-  assert.equal(good.state['movement-balance'].note, 'next');
+  assert.equal(good.state['food-gap'].note, 'next');
 });
 
 test('the hub says notes live on this phone', () => {
@@ -80,32 +80,32 @@ test('a slow restore read after a newer save does not show the failure or put ba
   const tracker = createWriteTracker();
   const reports: { ok: boolean; note: string }[] = [];
   const report = (saved: { ok: boolean; state: Awaited<ReturnType<typeof readTrialState>> | null }) =>
-    void reports.push({ ok: saved.ok, note: saved.state?.['movement-balance'].note ?? '' });
-  const first = writeTrialChange(tracker, flaky, 'acct', 'movement-balance', { note: 'a' }, report);
-  const second = writeTrialChange(tracker, flaky, 'acct', 'movement-balance', { note: 'ab' }, report);
+    void reports.push({ ok: saved.ok, note: saved.state?.['food-gap'].note ?? '' });
+  const first = writeTrialChange(tracker, flaky, 'acct', 'food-gap', { note: 'a' }, report);
+  const second = writeTrialChange(tracker, flaky, 'acct', 'food-gap', { note: 'ab' }, report);
   assert.equal(await second, true);
   releaseRestore();
   assert.equal(await first, false, 'the older failure never reports');
   assert.deepEqual(reports, [{ ok: true, note: 'ab' }]);
-  assert.equal((await readTrialState(scoped))['movement-balance'].note, 'ab');
+  assert.equal((await readTrialState(scoped))['food-gap'].note, 'ab');
 });
 
 test('writes to different trials, or by different accounts, do not silence each other (#4743)', async () => {
   const tracker = createWriteTracker();
-  const a = tracker.begin('one', 'movement-balance');
+  const a = tracker.begin('one', 'food-gap');
   tracker.begin('one', 'sleep-debt');
-  tracker.begin('two', 'movement-balance');
-  assert.equal(tracker.isNewest('one', 'movement-balance', a), true);
-  const b = tracker.begin('one', 'movement-balance');
-  assert.equal(tracker.isNewest('one', 'movement-balance', a), false);
-  assert.equal(tracker.isNewest('one', 'movement-balance', b), true);
+  tracker.begin('two', 'food-gap');
+  assert.equal(tracker.isNewest('one', 'food-gap', a), true);
+  const b = tracker.begin('one', 'food-gap');
+  assert.equal(tracker.isNewest('one', 'food-gap', a), false);
+  assert.equal(tracker.isNewest('one', 'food-gap', b), true);
 });
 
 test('a failure line belongs to the account it happened under (#4743)', () => {
-  const failed = failedWriteAfter(null, 'one', 'movement-balance', false);
-  assert.equal(failedIdFor(failed, 'one'), 'movement-balance');
+  const failed = failedWriteAfter(null, 'one', 'food-gap', false);
+  assert.equal(failedIdFor(failed, 'one'), 'food-gap');
   assert.equal(failedIdFor(failed, 'two'), null, 'another account does not show it');
-  assert.equal(failedIdFor(failedWriteAfter(failed, 'one', 'movement-balance', true), 'one'), null, 'a later save clears it');
-  assert.equal(failedIdFor(failedWriteAfter(failed, 'one', 'sleep-debt', true), 'one'), 'movement-balance', "another trial's save leaves it");
-  assert.equal(failedIdFor(failedWriteAfter(failed, 'two', 'movement-balance', true), 'one'), 'movement-balance', "another account's save does not clear it");
+  assert.equal(failedIdFor(failedWriteAfter(failed, 'one', 'food-gap', true), 'one'), null, 'a later save clears it');
+  assert.equal(failedIdFor(failedWriteAfter(failed, 'one', 'sleep-debt', true), 'one'), 'food-gap', "another trial's save leaves it");
+  assert.equal(failedIdFor(failedWriteAfter(failed, 'two', 'food-gap', true), 'one'), 'food-gap', "another account's save does not clear it");
 });

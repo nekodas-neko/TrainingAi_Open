@@ -14,6 +14,7 @@ import type {
 import type { AssignProgramBody, HeldRelationship } from '@trainingai/shared/validation/trainer'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { progressionStyleIdsOwned, saveProgram } from './programs'
+import { styleCopyName } from './style-copy-name'
 import { accountIsOn, pairLockKey, requestCoolOffEnds } from './social'
 
 type Db = ReturnType<typeof getDb>
@@ -312,7 +313,7 @@ async function copyStylesToTrainee(
     const srcSets = setsOf(src.id)
     let chosen: string | null = null
     for (let n = 0; n < 50 && !chosen; n++) {
-      const candidate = n === 0 ? src.name : n === 1 ? `${src.name} (from ${label})` : `${src.name} (from ${label} ${n})`
+      const candidate = styleCopyName(src.name, label, n)
       const existingId = taken.get(candidate)
       if (!existingId) {
         const [row] = await db.insert(s.progressionStyles).values({ userId: traineeId, name: candidate }).returning({ id: s.progressionStyles.id })

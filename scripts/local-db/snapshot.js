@@ -49,11 +49,10 @@ function assertLocalTarget(url) {
   }
 }
 
-// Empty since Q-285 dropped `push_subscriptions`, which was the only entry: all three of its
-// withheld columns were NOT NULL, so a view row could never satisfy the insert. Kept as a set
-// rather than removed — the round-trip hazard it names is a property of withheld NOT NULL columns,
-// not of that one table, and the next table with them needs somewhere to go (plan §5.1).
-const SKIP_TABLES = new Set()
+// Tables a view row can never satisfy: each withholds a NOT NULL column (a credential's hash), so
+// restoring one fails the whole load. They hold sign-ins and keys, which a dev database does not
+// need. A new table with a withheld NOT NULL column belongs here (plan §5.1).
+const SKIP_TABLES = new Set(['assistant_keys', 'native_refresh_tokens'])
 
 const OWNER_PASSWORD_HASH = '$2b$10$ccKSMzFRkJGPfCkKKOhCGuv8c8kbYJnUbszPj55iS3VGyG0ih.KmS' // "testpass123", same as seed.sql
 

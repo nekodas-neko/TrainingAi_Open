@@ -15,6 +15,7 @@ const dom = await loadDom([
   { from: trials('components/TrialCard.tsx'), to: stubs, specifiers: ui },
   { from: trials('components/TrialNote.tsx'), to: stubs, specifiers: ui },
   { from: trials('components/SaveFailedNote.tsx'), to: stubs, specifiers: ui },
+  { from: trials('components/MovedNotes.tsx'), to: stubs, specifiers: ui },
   { from: trials('data/useTrials.ts'), to: stubs, specifiers: [...providers, './trial-resources'] },
   { from: trials('data/useTrialsHub.ts'), to: stubs, specifiers: providers },
 ]);
@@ -40,7 +41,7 @@ let mounts = 0;
 /** Draws the hub as a fresh visit: a new instance each time. */
 export async function showHub() {
   await dom.act(async () =>
-    dom.root.render(dom.h(TrialsScreen, { key: ++mounts, onBack: () => {}, openAccount: () => {}, openTrial: (screen: string) => opened.push(screen) })),
+    dom.root.render(dom.h(TrialsScreen, { key: ++mounts, onBack: () => {}, openAccount: () => {}, openTrial: (screen: string) => opened.push(screen), openMoved: (place: string) => opened.push(place) })),
   );
   await settle();
 }

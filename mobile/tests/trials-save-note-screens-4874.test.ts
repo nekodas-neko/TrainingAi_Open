@@ -17,16 +17,15 @@ const dom = await loadDom([
   { from: src('components/SaveFailedNote.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
-  { from: src('screens/StrengthLevelsTrialScreen.tsx'), to: stubs, specifiers: [...base, '../../workouts/logging/WorkoutJournalProvider'] },
-  { from: src('screens/BigThreeDotsTrialScreen.tsx'), to: stubs, specifiers: base },
+  { from: src('screens/MainLiftsTrialScreen.tsx'), to: stubs, specifiers: [...base, '../../workouts/logging/WorkoutJournalProvider'] },
+  ...['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow'].map((name) => ({ from: src(`components/${name}.tsx`), to: stubs, specifiers: [UI, THEME, '../data/useTrialResource', '../data/useTrials'] })),
   { from: src('screens/ProteinByMealTrialScreen.tsx'), to: stubs, specifiers: [...base, '../data/protein-reads', '../components/SpokenRow', '../components/InlineRetry'] },
   { from: src('screens/FriendsMilestonesTrialScreen.tsx'), to: stubs, specifiers: base },
   { from: src('screens/SinceYouLookedTrialScreen.tsx'), to: stubs, specifiers: base },
   { from: src('components/WeeklyReminderCard.tsx'), to: stubs, specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider'] },
 ]);
 const { control, phone, ctl } = await import('./fixtures/trials-save-note-stubs-4874.ts');
-const { StrengthLevelsTrialScreen } = await import('../src/features/trials/screens/StrengthLevelsTrialScreen.tsx');
-const { BigThreeDotsTrialScreen } = await import('../src/features/trials/screens/BigThreeDotsTrialScreen.tsx');
+const { MainLiftsTrialScreen } = await import('../src/features/trials/screens/MainLiftsTrialScreen.tsx');
 const { ProteinByMealTrialScreen } = await import('../src/features/trials/screens/ProteinByMealTrialScreen.tsx');
 const { FriendsMilestonesTrialScreen } = await import('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx');
 const { SinceYouLookedTrialScreen } = await import('../src/features/trials/screens/SinceYouLookedTrialScreen.tsx');
@@ -64,27 +63,15 @@ after(async () => {
 const profileWithoutSex = { user: { sex: null, heightCm: null } };
 const body = { latestWeightKg: 80, measuredOverview: [] };
 
-test('Strength levels: a failed save of the table answer shows the note on the "No lift with a best" card', async () => {
+test('Main lifts: a failed save of the table answer shows the note on the screen with no lift', async () => {
   ctl.data = { '/api/personal-records': { records: [] }, '/api/body-metadata': body, '/api/user/profile': profileWithoutSex };
-  await show(h(StrengthLevelsTrialScreen, { onBack: () => {} }));
+  await show(h(MainLiftsTrialScreen, { onBack: () => {} }));
   await settle();
   assert.match(text(), /Which table should compare you/);
   control.failSets = true;
   await dom.click('Men’s standards');
   await settle();
-  assert.match(text(), /No lift with a best in the last 12 months/);
-  assert.match(text(), NOTE);
-});
-
-test('Big three DOTS: a failed save of the constants answer shows the note on the "Needs all three lifts" card', async () => {
-  ctl.data = { '/api/personal-records': { records: [] }, '/api/body-metadata': body, '/api/user/profile': profileWithoutSex };
-  await show(h(BigThreeDotsTrialScreen, { onBack: () => {} }));
-  await settle();
-  assert.match(text(), /Which constants should score you/);
-  control.failSets = true;
-  await dom.click('Men’s constants');
-  await settle();
-  assert.match(text(), /Needs all three lifts/);
+  assert.match(text(), /No squat logged yet/);
   assert.match(text(), NOTE);
 });
 

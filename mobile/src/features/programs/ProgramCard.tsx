@@ -1,5 +1,7 @@
+import { Share } from 'react-native';
 import { AppButton, AppText, Card, Disclosure, IconButton, Stack } from '../../shared/ui';
 import { useTheme } from '../../shared/theme/ThemeProvider';
+import { programSheet } from '../trials/data/program-sheet';
 import { DELETE_PROGRAM_TITLE, deleteProgramLabel } from './delete-copy';
 import type { SavedProgram } from '../workouts/data/models';
 
@@ -80,6 +82,12 @@ export function ProgramCard({
               </AppText>
             </Stack>
           ))}
+          <AppButton
+            title="Share program sheet"
+            variant="surface"
+            accessibilityLabel={`Share program sheet for ${program.name}`}
+            onPress={() => void Share.share({ message: programSheet(program).text }).catch(() => undefined)}
+          />
           {/* Inside the opened row, away from Edit. The confirmation is in ProgramsScreen. */}
           <AppButton
             title={DELETE_PROGRAM_TITLE}

@@ -2,7 +2,7 @@ import { readStored } from './damaged.ts';
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
-import { TRIAL_IDS, type TrialId } from '../registry.ts';
+import { MOVED_TRIALS, TRIAL_IDS, TRIAL_JOINS, type MovedTrial, type TrialId, type TrialJoin } from '../registry.ts';
 
 /**
  * What the hub keeps about each trial, on this phone and per account (the account's scoped store):
@@ -19,16 +19,24 @@ export type TrialRecord = {
   lastOpened: string | null;
   verdict: Verdict | null;
   note: string;
+  /** Notes from the Trials this one joined, when together they are longer than a note may be. Read only. */
+  earlier?: string;
 };
-export type TrialState = Record<TrialId, TrialRecord>;
+/**
+ * Where the state holds the records of moved Trials that have a note or a Keep / Drop. A symbol: a spread keeps it,
+ * and it is neither listed with the Trials nor written back, so the stored records are never rewritten.
+ */
+const MOVED = Symbol('moved trials');
+export type TrialState = Record<TrialId, TrialRecord> & { [MOVED]?: Partial<Record<MovedTrial['id'], TrialRecord>> };
 
 export const offTrial = (): TrialRecord => ({ on: false, lastOpened: null, verdict: null, note: '' });
 
-export function defaultTrialState(): TrialState {
-  return Object.fromEntries(TRIAL_IDS.map((id) => [id, offTrial()])) as TrialState;
+export function defaultTrialState(): Record<TrialId, TrialRecord> {
+  return Object.fromEntries(TRIAL_IDS.map((id) => [id, offTrial()])) as Record<TrialId, TrialRecord>;
 }
 
-const recordSchema = z.object({
+const recordSchema = z
+  .object({
   on: z.boolean().catch(false),
   lastOpened: z
     .string()
@@ -37,24 +45,123 @@ const recordSchema = z.object({
     .catch(null),
   verdict: z.enum(['keep', 'drop']).nullable().catch(null),
   note: z.string().catch('').transform((text) => text.slice(0, NOTE_MAX)),
-});
+    earlier: z.string().optional().catch(undefined),
+  })
+  .transform(({ earlier, ...record }): TrialRecord => (earlier ? { ...record, earlier } : record));
 
-/** Anything unreadable falls back to off: a damaged entry must never switch a trial on. */
-export function parseTrialState(raw: string | null): TrialState {
-  const state = defaultTrialState();
-  if (!raw) return state;
-  let saved: unknown;
+const VERDICT_WORD: Record<Verdict, string> = { keep: 'Keep', drop: 'Drop' };
+
+/**
+ * What a joined Trial starts with, from what was kept about the Trials it replaces: on if any was on, the
+ * latest last-opened day, the verdict they agree on, and their notes, each after its old name. When they
+ * disagree on Keep or Drop, none is chosen and each line says which it was. Notes that do not fit in one
+ * note are not cut: all of them go to `earlier`, which the card shows. Null when none of them was kept.
+ */
+export function carriedRecord(saved: Record<string, unknown>, join: TrialJoin): TrialRecord | null {
+  const old = join.from.flatMap(({ id, name }) => {
+    const parsed = recordSchema.safeParse(saved[id]);
+    return parsed.success ? [{ name, record: parsed.data }] : [];
+  });
+  if (old.length === 0) return null;
+  const verdicts = new Set(old.flatMap(({ record }) => (record.verdict ? [record.verdict] : [])));
+  const disagree = verdicts.size > 1;
+  const lines = old.flatMap(({ name, record }) => {
+    const label = disagree && record.verdict ? `${name} (${VERDICT_WORD[record.verdict]})` : name;
+    const note = [record.earlier, record.note].filter((text) => text?.trim()).join('\n');
+    if (note) return [`${label}: ${note}`];
+    return label === name ? [] : [label];
+  });
+  const notes = lines.join('\n');
+  const fits = notes.length <= NOTE_MAX;
+  return {
+    on: old.some(({ record }) => record.on),
+    lastOpened: old.flatMap(({ record }) => record.lastOpened ?? []).sort().at(-1) ?? null,
+    verdict: disagree ? null : ([...verdicts][0] ?? null),
+    note: fits ? notes : '',
+    ...(fits ? {} : { earlier: notes }),
+  };
+}
+
+const jsonObject = (raw: string | null): Record<string, unknown> | null => {
+  if (!raw) return null;
   try {
-    saved = JSON.parse(raw);
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   } catch {
-    return state;
+    return null;
   }
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return state;
+};
+
+/**
+ * Anything unreadable falls back to off: a damaged entry must never switch a trial on. A joined Trial with
+ * nothing stored yet starts from the Trials it replaced, until the first write stores it.
+ */
+export function parseTrialState(raw: string | null, joins: readonly TrialJoin[] = TRIAL_JOINS): TrialState {
+  const state: TrialState = defaultTrialState();
+  const saved = jsonObject(raw);
+  if (!saved) return state;
   for (const id of TRIAL_IDS) {
-    const parsed = recordSchema.safeParse((saved as Record<string, unknown>)[id]);
+    const parsed = recordSchema.safeParse(saved[id]);
     if (parsed.success) state[id] = parsed.data;
   }
+  const byId = state as Record<string, TrialRecord>;
+  for (const join of joins) {
+    if (join.into in saved) continue;
+    const carried = carriedRecord(saved, join);
+    if (carried) byId[join.into] = carried;
+  }
+  for (const { id } of MOVED_TRIALS) {
+    const parsed = recordSchema.safeParse(saved[id]);
+    if (parsed.success && (parsed.data.note.trim() || parsed.data.verdict)) state[MOVED] = { ...state[MOVED], [id]: parsed.data };
+  }
   return state;
+}
+
+/** The moved Trials there is something kept about, in the list's order. */
+export const movedNotes = (state: TrialState) =>
+  MOVED_TRIALS.flatMap((trial) => {
+    const record = state[MOVED]?.[trial.id];
+    return record ? [{ ...trial, record }] : [];
+  });
+
+/** What "Trials notes on this phone only" counts: what a reset or sign-out would lose. */
+export const trialNotesCount = (state: TrialState) =>
+  TRIAL_IDS.filter((id) => state[id].note.trim() !== '' || !!state[id].earlier).length + movedNotes(state).length;
+
+/**
+ * What goes back into the store: the state, over every record already there under an id this app no longer
+ * lists. A retired Trial's record is never removed, so one write both carries it over and keeps it.
+ */
+const serialised = (raw: string | null, state: TrialState) => JSON.stringify({ ...jsonObject(raw), ...state });
+
+/** Ids that left the hub. Their records are expected in a stored value and are written back as they are. */
+const RETIRED_IDS = new Set<string>([...TRIAL_JOINS.flatMap((join) => join.from.map((old) => old.id)), ...MOVED_TRIALS.map((trial) => trial.id)]);
+
+/** A complete record, whatever its id: one from a later build, after a rollback. It is written back as it is. */
+const isWholeRecord = (stored: unknown) =>
+  !!stored && typeof stored === 'object' && ['on', 'lastOpened', 'verdict', 'note'].every((field) => Object.hasOwn(stored, field));
+
+/** The stored entries as this app reads them. Anything else under a key it has never had is left out, so it gets a copy. */
+function comparable(raw: string | null, state: TrialState) {
+  const read = Object.entries(jsonObject(raw) ?? {}).flatMap(([id, stored]) => {
+    if (Object.hasOwn(state, id)) return [[id, state[id as TrialId]]];
+    return RETIRED_IDS.has(id) || isWholeRecord(stored) ? [[id, stored]] : [];
+  });
+  return JSON.stringify(Object.fromEntries(read));
+}
+
+async function readStoredTrials(storage: ScopedStorage): Promise<{ raw: string | null; state: TrialState }> {
+  let raw: string | null = null;
+  const state = await readStored(
+    storage,
+    TRIALS_KEY,
+    (text) => parseTrialState((raw = text)),
+    undefined,
+    // Compared entry by entry with what is stored: an id the value has never had is not a loss, and would
+    // otherwise spend a damaged-copy slot on the first read after every new Trial.
+    (value) => comparable(raw, value),
+  );
+  return { raw, state };
 }
 
 /**
@@ -62,7 +169,7 @@ export function parseTrialState(raw: string | null): TrialState {
  * off would store that over the real ones, so `updateTrial` stops here when the read fails.
  */
 export async function readTrialState(storage: ScopedStorage): Promise<TrialState> {
-  return readStored(storage, TRIALS_KEY, parseTrialState, undefined, (v) => JSON.stringify(v));
+  return (await readStoredTrials(storage)).state;
 }
 
 /** `readTrialState`, with a failure as null instead of a throw. */
@@ -91,9 +198,9 @@ export function updateTrial(
   patch: Partial<TrialRecord>,
 ): Promise<TrialState> {
   const run = queue.then(async () => {
-    const state = await readTrialState(storage);
+    const { raw, state } = await readStoredTrials(storage);
     const next = { ...state, [id]: patched(state[id], patch) };
-    await storage.set(TRIALS_KEY, JSON.stringify(next));
+    await storage.set(TRIALS_KEY, serialised(raw, next));
     return next;
   });
   queue = run.catch(() => undefined);

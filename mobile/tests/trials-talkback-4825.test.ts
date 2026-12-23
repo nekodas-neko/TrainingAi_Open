@@ -58,7 +58,7 @@ test('the spoken builders join what is shown, in order, skipping what is not', (
 const screen = (file: string) => readFileSync(new URL(`../src/features/trials/screens/${file}TrialScreen.tsx`, import.meta.url), 'utf8');
 // The cards of the audit's list are rendered and checked in trials-cards-talkback-4839.test.ts (#4839).
 test('the rows of the audit’s list use SpokenRow', () => {
-  for (const file of ['MovementBalance', 'ProteinByMeal', 'PlateLoader']) assert.match(screen(file), /<SpokenRow /, file);
+  for (const file of ['ProteinByMeal', 'PlatesAndWarmUp']) assert.match(screen(file), /<SpokenRow /, file);
 });
 
 test('Self-experiments names the experiment on its buttons, and the Friends’ PR wall can go back to All', () => {

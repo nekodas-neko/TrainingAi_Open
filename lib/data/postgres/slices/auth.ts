@@ -4,6 +4,7 @@ import type { getDb } from '../client'
 import { authIdentities, appleAuthAttempts, users } from '../schema'
 import { IdentityConflict } from '@/lib/auth/identity'
 import { lockEveryNativeFamily, revokeEveryNativeSignIn } from './native-refresh-tokens'
+import { revokeEveryAssistantKey } from './assistant-keys'
 import type { AuthProvider } from '@/lib/auth/identity'
 
 type Db = ReturnType<typeof getDb>
@@ -42,7 +43,7 @@ export async function endSignInsBefore(tx: Tx | Db, userId: string): Promise<Dat
 
 /**
  * #4990: switch an account on or off and, in the same transaction, end every sign-in it has, native
- * and web. Switching off ends them for good. Switching on ends them too, for what switching off
+ * and web, and every assistant key. Switching off ends them for good. Switching on ends them too, for what switching off
  * could not: an account switched off before this, a sign-in that was still completing while it was
  * switched off, and a switch-off whose ending failed (`SignInsNotEndedError`).
  *
@@ -62,6 +63,8 @@ export async function setAccountActive(db: Db, userId: string, active: boolean):
     if (rows.length !== 1) throw new Error('account was not switched')
     await revokeEveryNativeSignIn(x, userId, 'account_deactivated')
     await endSignInsBefore(x, userId)
+    // #5019: its assistant keys end for good as well, in the same two cases.
+    await revokeEveryAssistantKey(x, userId)
     return true
   })
 }
@@ -170,6 +173,7 @@ export async function createProviderUser(db: Db, provider: AuthProvider, subject
       if (hadPassword) {
         await revokeEveryNativeSignIn(x, user.id)
         await endSignInsBefore(x, user.id) // #3829: and its web sessions
+        await revokeEveryAssistantKey(x, user.id) // #5019
       }
     }
     await x.insert(authIdentities).values({ userId: user.id, provider, subject, email: normalized })

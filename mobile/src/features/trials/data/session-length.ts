@@ -11,7 +11,7 @@ import type { LiftingSession } from './shared-reads';
  * person picks. A workout belongs to a program session by the program session's id, never by its name, so two
  * sessions that share a name keep their own times and a renamed one keeps its history. Active time is the span
  * less the time paused (`sessionActiveMin`, the one rule the time audit uses). Under 3 workouts there is no
- * median. The budget is shown and never edited, and nothing here says over or under it.
+ * median. The budget is shown and never edited; the minutes over it are the median less the budget.
  */
 export const LENGTH_SESSIONS = 8;
 export const MIN_LENGTH_SESSIONS = 3;
@@ -126,3 +126,9 @@ export function lengthRow(
 
 export const SESSION_LENGTH_NOTE =
   'Length is the time from start to finish less any time paused, over your last 8 finished workouts of the same program session, matched by the session itself and not by its name. The budget is the one in your program; it is shown, never changed.';
+
+/** The whole minutes the usual length runs over the plan's budget, 0 when within it; null with no median or no budget. */
+export function minutesOverBudget(length: SessionLength): number | null {
+  if (length.medianMin === null || length.budgetMin === null) return null;
+  return Math.max(0, Math.round(length.medianMin) - length.budgetMin);
+}

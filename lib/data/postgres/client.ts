@@ -1,6 +1,7 @@
 import { Pool } from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { createHash } from 'crypto'
+import { AsyncLocalStorage } from 'async_hooks'
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import * as schema from './schema'
@@ -25,35 +26,62 @@ function poolMax(): number {
   return Number.isInteger(raw) && raw > 0 && raw < 10 ? raw : 10
 }
 
+/**
+ * #5019. Everything run inside `runReadOnly` reaches the database through a second, small pool whose
+ * every transaction Postgres itself makes read-only, so a read the assistant connection reuses cannot
+ * write whatever it calls. The scope lives on `globalThis`: two bundled copies of this module must
+ * agree on whether they are inside it, or one of them would write.
+ */
+const SCOPE_KEY = Symbol.for('trainingai.read-only-scope')
+const scopeHost = globalThis as typeof globalThis & { [SCOPE_KEY]?: AsyncLocalStorage<true> }
+const readOnlyScope = (scopeHost[SCOPE_KEY] ??= new AsyncLocalStorage<true>())
+let _readOnlyPool: Pool | null = null
+let _readOnlyDb: ReturnType<typeof drizzle<typeof schema>> | null = null
+
+/** Run `fn` with every `getPool()` and `getDb()` in it read-only. */
+export function runReadOnly<T>(fn: () => Promise<T>): Promise<T> {
+  return readOnlyScope.run(true, fn)
+}
+
+/** Three connections beside the main pool's ten: count both against the server's limit. */
+function getReadOnlyPool(): Pool {
+  _readOnlyPool ??= newPool({ max: 3, options: '-c default_transaction_read_only=on', statement_timeout: 10_000 })
+  return _readOnlyPool
+}
+
 export function getPool(): Pool {
-  if (!_pool) {
-    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
-    _pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: (process.env.NODE_ENV === 'production' || process.env.DATABASE_SSL === 'true')
-        ? { rejectUnauthorized: false }
-        : false,
-      max: poolMax(),
-      idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 5_000,
-      // Auto-reap stuck work so a crash mid-transaction can't leave an orphaned
-      // `idle in transaction` session holding a connection slot (and locks)
-      // forever — the failure mode behind the connection-saturation outage.
-      statement_timeout: 15_000,
-      idle_in_transaction_session_timeout: 15_000,
-    })
-    // Required by node-postgres: without an 'error' listener, an error on an
-    // idle/backend client (e.g. the DB dropping a connection during a blip)
-    // surfaces as an unhandledRejection that crashes the process. Swallow and
-    // log it instead — the pool replaces the dead client on the next acquire.
-    _pool.on('error', (err) => {
-      logError('[pg pool] idle client error:', err)
-    })
-  }
+  if (readOnlyScope.getStore()) return getReadOnlyPool()
+  _pool ??= newPool({ max: poolMax(), statement_timeout: 15_000 })
   return _pool
 }
 
+function newPool(over: { max: number; statement_timeout: number; options?: string }): Pool {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
+  const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: (process.env.NODE_ENV === 'production' || process.env.DATABASE_SSL === 'true')
+      ? { rejectUnauthorized: false }
+      : false,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    // Auto-reap stuck work so a crash mid-transaction can't leave an orphaned
+    // `idle in transaction` session holding a connection slot (and locks)
+    // forever — the failure mode behind the connection-saturation outage.
+    idle_in_transaction_session_timeout: 15_000,
+    ...over,
+  })
+  // Required by node-postgres: without an 'error' listener, an error on an
+  // idle/backend client (e.g. the DB dropping a connection during a blip)
+  // surfaces as an unhandledRejection that crashes the process. Swallow and
+  // log it instead — the pool replaces the dead client on the next acquire.
+  pool.on('error', (err) => {
+    logError('[pg pool] idle client error:', err)
+  })
+  return pool
+}
+
 export function getDb() {
+  if (readOnlyScope.getStore()) return (_readOnlyDb ??= drizzle(getReadOnlyPool(), { schema }))
   if (!_db) _db = drizzle(getPool(), { schema })
   return _db
 }
