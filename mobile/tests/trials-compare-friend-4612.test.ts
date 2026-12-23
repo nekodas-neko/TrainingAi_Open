@@ -222,6 +222,17 @@ test('a program made on the phone is asked about by its server id', async () => 
   assert.match(squat(), /You: 120 kg/);
 });
 
+test('one pull to refresh reads again once, not on every tab switched to afterwards', async () => {
+  full();
+  await mount();
+  await dom.act(async () => panel.onRefresh!());
+  assert.ok(rereads.paths.includes(friendLiftsSpec(SAM).path));
+  rereads.paths = [];
+  await dom.click('Achievements');
+  await dom.click('Lifts');
+  assert.deepEqual(rereads.paths, []);
+});
+
 // The togetherness feed is under a key of its own and saved nowhere; the friend's lifts and profile likewise.
 test('nothing of the friend is saved on the phone', () => {
   assert.equal(togetherFeedSpec.cache(), false);
