@@ -45,7 +45,7 @@ function cleanJournal<T extends { journal?: string | null }>(row: T): T {
 export const TREND_SERIES_DESCRIPTION =
   'Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. ' +
   'One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). ' +
-  'byMuscle: one chart holds one muscle.'
+  'byMuscle: muscles can share a chart.'
 
 /** #4449: the longest range `getRecoveryData` reads in one call, in days, both ends counted. */
 export const RECOVERY_MAX_DAYS = 90

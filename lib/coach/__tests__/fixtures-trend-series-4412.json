@@ -1,6 +1,6 @@
 {
   "general": {
-    "description": "Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). byMuscle: one chart holds one muscle.",
+    "description": "Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). byMuscle: muscles can share a chart.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -78,7 +78,7 @@
     }
   },
   "nutrition": {
-    "description": "Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). byMuscle: one chart holds one muscle.",
+    "description": "Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). byMuscle: muscles can share a chart.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
