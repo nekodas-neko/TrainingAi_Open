@@ -12,7 +12,7 @@ import { SocialActions } from '../data/SocialActions';
 import { joinedChallenge, trainerReview, type Waiting } from '../data/waiting';
 
 type Answer = 'accept' | 'decline';
-type Asking = { key: string; answer: Answer } | null;
+type Asking = { item: Waiting; answer: Answer } | null;
 const nothing = () => {};
 
 /** The one card at the top of Friends: everything waiting on this person, answered where it shows. */
@@ -38,14 +38,19 @@ export function WaitingCard({
   );
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // What was last asked about stays drawn while its sheet closes, so the sheet does not empty first.
   const [asking, setAsking] = useState<Asking>(null);
+  const [showing, setShowing] = useState(false);
+  const [declineSheet, setDeclineSheet] = useState(false);
   const [joined, setJoined] = useState(false);
   // Looked up afresh: a request withdrawn while its sheet is open closes the sheet.
-  const open = items.find((item) => item.key === asking?.key);
+  const current = items.find((item) => item.key === asking?.item.key);
+  const show = showing && current !== undefined;
+  const open = current ?? asking?.item;
 
   async function send(item: Waiting, answer: Answer) {
     if (!actions || !resources) return;
-    setAsking(null);
+    setShowing(false);
     setProblem(null);
     setJoined(false);
     setBusy(item.key);
@@ -77,7 +82,8 @@ export function WaitingCard({
     if (item.kind === 'friend') void send(item, answer);
     else {
       setProblem(null);
-      setAsking({ key: item.key, answer });
+      setAsking({ item, answer });
+      setShowing(true);
     }
   };
 
@@ -98,6 +104,7 @@ export function WaitingCard({
             }
       : null;
   const review = asking?.answer === 'accept' && open?.kind === 'challenge' ? open : null;
+  const close = () => setShowing(false);
 
   return (
     <>
@@ -110,8 +117,16 @@ export function WaitingCard({
                 Couldn’t check everything, so something may be missing. Pull down to try again.
               </AppText>
             )}
-            {items.map((item) => (
-              <Stack key={item.key} gap="sm">
+            {items.map((item, index) => (
+              <Stack
+                key={item.key}
+                gap="sm"
+                style={
+                  index > 0
+                    ? { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing.md }
+                    : undefined
+                }
+              >
                 <Stack direction="row" align="center">
                   <Avatar name={item.name} uri={item.avatar} size={theme.sizes.touchTarget} />
                   <Stack style={{ flex: 1 }} gap="xxs">
@@ -148,7 +163,7 @@ export function WaitingCard({
       )}
       {problem && <Notice title="Waiting for you" message={problem} />}
       {joined && <Notice title="Challenge joined" message={joinedChallenge} />}
-      <Sheet visible={confirm !== null} title="Waiting for you" onClose={() => setAsking(null)}>
+      <Sheet visible={show && confirm !== null} title="Waiting for you" onClose={close}>
         {confirm && open && asking && (
           <ConfirmationCard
             title={confirm.title}
@@ -156,16 +171,21 @@ export function WaitingCard({
             confirmLabel={confirm.confirm}
             cancelLabel={confirm.cancel}
             danger={confirm.danger}
-            onConfirm={() => void send(open, asking.answer)}
-            onCancel={() => setAsking(null)}
+            onConfirm={() => {
+              if (show) void send(open, asking.answer);
+            }}
+            onCancel={close}
           />
         )}
       </Sheet>
       {/* The Trial's own invite card: what is read before joining is the same in both places. */}
-      <Sheet visible={review !== null} title="Challenge invite" onClose={() => setAsking(null)}>
+      <Sheet visible={review !== null && (show || declineSheet)} title="Challenge invite" onClose={close}>
         {review && (
           <InviteCard
+            key={review.key}
             challenge={review.challenge}
+            closing={!show}
+            onDeclineSheet={setDeclineSheet}
             controls={{
               busyKey: busy,
               problem: null,

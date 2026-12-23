@@ -51,7 +51,7 @@ export function waitingItems({
           key: `challenge:${challenge.id}`,
           name: challenge.creatorName,
           avatar: avatarOf(challenge.creatorId),
-          line: `Invited you to a ${CHALLENGE_DAYS}-day ${challenge.mode === 'team' ? 'team week' : 'challenge'}`,
+          line: `Invited you to a ${CHALLENGE_DAYS}-day ${challenge.metric} ${challenge.mode === 'team' ? 'team week' : 'challenge'}`,
           challenge,
         }),
       ),

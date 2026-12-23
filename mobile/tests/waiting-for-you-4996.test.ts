@@ -97,17 +97,18 @@ const render = async () => {
 const text = () => doc().body.textContent!;
 const tab = () => doc().getElementById('tab')!.textContent;
 const press = async (label: string) => {
-  const found = [...doc().querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label);
+  const found = [...doc().querySelectorAll('button')].filter((b) => !b.closest('[hidden]')).find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label);
   assert.ok(found, `a button "${label}"`);
   await dom.act(async () => found.click());
   await settle();
 };
-const lines = { trainer: 'Wants to be your trainer', challenge: 'Invited you to a 7-day challenge', friend: 'Sent you a friend request' };
+const lines = { trainer: 'Wants to be your trainer', challenge: 'Invited you to a 7-day sessions challenge', friend: 'Sent you a friend request' };
 
 beforeEach(async () => {
   await dom.act(async () => dom.root.render(null));
   Object.assign(server, { trainers: [], challenges: [], friendships: [], sent: [], refuse: null, down: null });
   control.resources = connect();
+  control.dismissed.length = 0;
 });
 after(async () => dom.act(async () => dom.root.render(null)));
 
@@ -158,7 +159,7 @@ test('a declined trainer request asks first, as in the Trial, and goes', async (
 test('accepting a team week opens the Trial’s invite, with the note on what the others see', async () => {
   server.challenges = [{ ...invite, mode: 'team', target: 12 }];
   await render();
-  await press('Accept Sam Test: Invited you to a 7-day team week');
+  await press('Accept Sam Test: Invited you to a 7-day sessions team week');
   assert.deepEqual(server.sent, []);
   assert.match(text(), /Everyone in the week sees the team total/);
   await press('Accept');
@@ -220,6 +221,29 @@ test('opening Friends reads a stale list again', async () => {
   await dom.act(async () => dom.root.render(dom.h(Host, { open: true })));
   await settle();
   assert.equal(tab(), 'Friends (1)');
+});
+
+test('a closing sheet keeps its content, and a decline sheet goes before the sheet it is in', async () => {
+  server.challenges = [invite];
+  await render();
+  await press(`Accept Sam Test: ${lines.challenge}`);
+  await press('Decline');
+  const visible = () => [...doc().querySelectorAll('[data-sheet]:not([hidden])')].map((el) => el.getAttribute('data-sheet'));
+  assert.deepEqual(visible(), ['Challenge invite', 'Decline challenge']);
+  // The second Decline is the one in the decline sheet.
+  const yes = [...doc().querySelectorAll('[data-sheet="Decline challenge"] button')].find((b) => b.textContent === 'Decline') as HTMLButtonElement;
+  await dom.act(async () => yes.click());
+  await settle();
+  assert.deepEqual(visible(), []);
+  assert.deepEqual(control.dismissed, ['Decline challenge', 'Challenge invite']);
+  assert.ok(doc().querySelector('[data-sheet="Challenge invite"]')!.textContent!.includes('Accept'), 'not emptied');
+});
+
+test('two invites from one person say what each one counts', async () => {
+  server.challenges = [invite, { ...invite, id: id(22), metric: 'volume' }];
+  await render();
+  assert.match(text(), /7-day sessions challenge/);
+  assert.match(text(), /7-day volume challenge/);
 });
 
 test('a request taken back while the card is open goes, and says why', async () => {
