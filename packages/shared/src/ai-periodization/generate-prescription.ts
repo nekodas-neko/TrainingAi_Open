@@ -254,12 +254,12 @@ export function recordFullSessionOnModelDeload(
     const full = fullById.get(row.sessionExerciseId)
     const preDeload = full ? bounded(row.sessionExerciseId, full) : row.preDeload
     const effort = effortNotes.all[row.sessionExerciseId]
-    const { autoregNote: ownAutoregNote, cutFromKg, ...rowWithoutAutoregNote } = row
+    const { autoregNote: ownAutoregNote, loadCut, ...rowWithoutAutoregNote } = row
     const autoregNote = effort ? withoutNote(ownAutoregNote, effort) : ownAutoregNote
     return {
       ...rowWithoutAutoregNote,
       ...(autoregNote && { autoregNote }),
-      ...(!effort && cutFromKg != null && { cutFromKg }),
+      ...(!effort && loadCut && { loadCut }),
       deloaded: true,
       deloadNote: row.deloadNote ?? effortNotes.unacted[row.sessionExerciseId] ?? MODEL_DELOAD_NOTE,
       modelDeload: true as const,
@@ -1387,7 +1387,7 @@ async function runPrescriptionGeneration(
     // A held main lift caps at its held load with or without the cut.
     .map(ex => Math.min(anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct,
       checkinHold?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
-  const cutFromById = new Map<string, number>()
+  const cutById = new Map<string, { from: number; to: number }>()
   for (const ex of parsed.exercises) {
     const note = autoreg.notes[ex.session_exercise_id]
     const basis = cutBasis(ex.session_exercise_id)
@@ -1398,11 +1398,13 @@ async function runPrescriptionGeneration(
     // The check-in hold's ceiling binds the uncut load too.
     const lp = preferenceFor(ex.session_exercise_id)
     const holdBar = lp ? checkinHoldBar(lp.preference, { bodyweight: false }) : null
-    const before = Math.min(prescribedBar(basis, uncut, equipment)!, holdBar ?? Infinity)
+    const uncutBar = prescribedBar(basis, uncut, equipment)!
+    const before = Math.min(uncutBar, holdBar ?? Infinity)
     const restated = restateCutNote(note, before, prescribedBar(basis, ex.pct, equipment)!)
     if (restated) {
       autoreg.notes[ex.session_exercise_id] = restated
-      cutFromById.set(ex.session_exercise_id, before)
+      // A cut from a held bar has no percentage of its own to start from: the note stands as it is.
+      if (before === uncutBar) cutById.set(ex.session_exercise_id, { from: uncut, to: ex.pct })
     } else delete autoreg.notes[ex.session_exercise_id]
   }
 
@@ -1503,7 +1505,7 @@ async function runPrescriptionGeneration(
       pct: ex.pct,
       restSec: ex.rest_sec,
       autoregNote: joinNotes(autoreg.notes[ex.session_exercise_id], perExDeload.recentNotes[ex.session_exercise_id]),
-      ...(cutFromById.has(ex.session_exercise_id) && { cutFromKg: cutFromById.get(ex.session_exercise_id) }),
+      ...(cutById.has(ex.session_exercise_id) && { loadCut: cutById.get(ex.session_exercise_id) }),
       // The budget's rest (above) wins over a preferred rest, so the record says so.
       ...liftPreferenceField(appliedAfterBudgetRest(appliedById.get(ex.session_exercise_id), ex.rest_sec)),
       ...(deloadedIds.has(ex.session_exercise_id) && {

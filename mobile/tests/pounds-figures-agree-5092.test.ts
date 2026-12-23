@@ -72,56 +72,71 @@ test('the last set at its planned weight still says what beats the 1RM', () => {
   assert.match(text, /8 reps = maintain 1RM · 9\+ reps = beat it/);
 });
 
+// 62.5 kg reads as 140 lb and 60 kg as 132.5 lb: 5.4%, where the kilogram bars are 4% apart.
 const CUT = '−4% load — RPE ran high while your 1RM slipped';
-function note(unit: 'kg' | 'lb', row: { autoregNote?: string; cutFromKg?: number }, bar = 60) {
+const loadCut = { from: 62.5, to: 60 };
+type Row = { pct?: number; autoregNote?: string; loadCut?: { from: number; to: number } };
+function planRow(unit: 'kg' | 'lb', row: Row, { oneRm = 100, percent = row.pct ?? 60 } = {}) {
   const lift: ExercisePreview = {
     id: 'a', name: 'Lift a', muscles: ['quadriceps'],
-    sets: [1, 2, 3].map((number) => ({ number, reps: 6, percent: 100, restSeconds: 90 })),
+    sets: [1, 2, 3].map((number) => ({ number, reps: 6, percent, restSeconds: 90 })),
     setCount: 3, style: null, instructions: null, exerciseType: 'weighted', deloaded: false, lastWeights: [],
-    equipment: ['barbell'], estimated1rm: bar, target80: null, latestWeight: null, lastSetMode: null,
+    equipment: ['barbell'], estimated1rm: oneRm, target80: null, latestWeight: null, lastSetMode: null,
   };
   const input: PlanStartInput = {
     aiDynamic: true, sessionId: 's1', sessionName: 'Lower', isBaseline: false, exercises: [lift], asSent: [lift],
     durationMinutes: 50, phaseDetail: 'Accumulation · Session 3', preparing: false,
     prescription: {
       phase: 'accumulation', phaseAction: 'stay', reasoning: 'Steady week.', deload: false,
-      estimatedSessionDurationMin: 50, exercises: [{ sessionExerciseId: 'a', ...row }],
+      estimatedSessionDurationMin: 50, exercises: [{ sessionExerciseId: 'a', pct: 60, ...row }],
     },
     prescriptionStatus: 'auto_applied', deloadChosen: false, active: null, units: { a: unit }, previousTops: {},
   };
   return planStartModel(input)!.rows[0]!;
 }
 
-test('a cut on a pounds lift is the percentage between the two weights shown', () => {
-  // 62.5 kg reads as 140 lb and 60 kg as 132.5 lb: 5.4%, where the kilogram bars are 4% apart.
-  const row = note('lb', { autoregNote: CUT, cutFromKg: 62.5 });
+test('a cut on a pounds lift is the percentage between its two pound weights', () => {
+  const row = planRow('lb', { autoregNote: CUT, loadCut });
   assert.match(row.scheme, /132\.5 lb/);
   assert.equal(row.note, '−5.4% load — RPE ran high while your 1RM slipped');
 });
 
+test('a 1RM that moved since the plan was made moves both weights, not the cut', () => {
+  // 90: 57.5 kg and 55 kg, 127.5 lb and 122.5 lb. 112: 70 kg and 67.5 kg, 155 lb and 150 lb.
+  assert.match(planRow('lb', { autoregNote: CUT, loadCut }, { oneRm: 90 }).note!, /^−3\.9% load/);
+  assert.match(planRow('lb', { autoregNote: CUT, loadCut }, { oneRm: 112 }).note!, /^−3\.2% load/);
+});
+
+test('a load something else has lowered since is not named as this cut', () => {
+  assert.equal(planRow('lb', { pct: 50, autoregNote: CUT, loadCut }).note, CUT);
+  // The row reads as written but the lift is shown at another load.
+  assert.equal(planRow('lb', { autoregNote: CUT, loadCut }, { percent: 50 }).note, CUT);
+});
+
 test('a kilogram lift, an older plan and any other note are unchanged', () => {
-  assert.equal(note('kg', { autoregNote: CUT, cutFromKg: 62.5 }).note, CUT);
-  assert.equal(note('lb', { autoregNote: CUT }).note, CUT);
+  assert.equal(planRow('kg', { autoregNote: CUT, loadCut }).note, CUT);
+  assert.equal(planRow('lb', { autoregNote: CUT }).note, CUT);
   const other = 'Trained recently: quadriceps';
-  assert.equal(note('lb', { autoregNote: other, cutFromKg: 62.5 }).note, other);
+  assert.equal(planRow('lb', { autoregNote: other, loadCut }).note, other);
 });
 
-test('a cut the pound rounding hides is not named, and the rest of the note stays', () => {
-  assert.equal(note('lb', { autoregNote: CUT, cutFromKg: 60 }).note, null);
-  assert.equal(note('lb', { autoregNote: `${CUT} · Trained recently`, cutFromKg: 60 }).note, 'Trained recently');
+test('a cut the rounding hides is not named, and the rest of the note stays', () => {
+  const hidden = { from: 60, to: 60 };
+  assert.equal(planRow('lb', { autoregNote: CUT, loadCut: hidden }).note, null);
+  assert.equal(planRow('lb', { autoregNote: `${CUT} · Trained recently`, loadCut: hidden }).note, 'Trained recently');
 });
 
-test('a plan whose starting weight cannot be read keeps its note', () => {
+test('a plan whose cut cannot be read keeps its note', () => {
   const read = periodizationSchema.parse({
     state: {
       phase: 'accumulation', prescriptionStatus: 'auto_applied',
       prescription: {
         phase: 'accumulation', phaseAction: 'stay', reasoning: 'Steady week.', deload: false, estimatedSessionDurationMin: 50,
-        exercises: [{ sessionExerciseId: 'a', name: 'Lift a', sets: 3, reps: 6, pct: 70, restSec: 90, autoregNote: CUT, cutFromKg: 'x' }],
+        exercises: [{ sessionExerciseId: 'a', name: 'Lift a', sets: 3, reps: 6, pct: 70, restSec: 90, autoregNote: CUT, loadCut: 'x' }],
       },
     },
   });
   const row = read.state?.prescription?.exercises[0];
   assert.equal(row?.autoregNote, CUT);
-  assert.equal(row?.cutFromKg, undefined);
+  assert.equal(row?.loadCut, undefined);
 });
