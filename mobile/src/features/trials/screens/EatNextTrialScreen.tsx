@@ -11,7 +11,7 @@ import { ReadFailedCard } from '../components/ReadFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import { FOOD_GAP_NOTE, gapLine, gapRows, proteinGap, usualFoodsSpec } from '../data/food-gap';
 import { PRE_SESSION_EMPTY, PRE_SESSION_NOTE, foodLine, preSessionFoodsSpec, preSessionNotes } from '../data/pre-session-foods';
-import { stillReading, storeStillReading } from '../data/read-finished';
+import { stillReading, storeFailed, storeStillReading } from '../data/read-finished';
 import { refreshAll } from '../data/refresh-all';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -51,8 +51,11 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
   // "Could not be read" and "no target" wait for their reads to finish: today's log, the stored target, the scaled one (#4612).
   const logReading = storeStillReading(nutrition, `logs:${today}`, gap.kind !== 'unread');
   const targetReading = gap.kind === 'no-target' && (storeStillReading(nutrition, 'targets', nutrition.loaded.includes('targets')) || stillReading(energy));
-  const protein =
-    !nutrition.ready || (gap.kind === 'unread' && (logReading || stillReading(energy)))
+  // A store that would not open has no log to wait for: it says so, with a retry.
+  const unopened = storeFailed(nutrition);
+  const protein = unopened
+    ? gapLine(gap)
+    : !nutrition.ready || (gap.kind === 'unread' && (logReading || stillReading(energy)))
       ? 'Reading today’s food log…'
       : targetReading
         ? 'Reading your protein target…'
@@ -130,10 +133,15 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
             <ReadFailedCard title="Couldn’t load your foods" loading={refreshing} onRetry={refresh} />
           ) : (
             <>
-              <Card accessible accessibilityLabel={`Protein to go today. ${protein}`}>
+              {/* One TalkBack stop, except when it holds the Retry, which has to be reached on its own. */}
+              <Card accessible={!unopened} accessibilityLabel={unopened ? undefined : `Protein to go today. ${protein}`}>
                 <Stack gap="xs">
                   <AppText variant="heading">Protein to go today</AppText>
-                  <AppText style={{ fontVariant: ['tabular-nums'] }}>{protein}</AppText>
+                  {unopened ? (
+                    <InlineRetry message={protein} what="today’s food log" onRetry={() => void store?.refreshAll(today, true)} />
+                  ) : (
+                    <AppText style={{ fontVariant: ['tabular-nums'] }}>{protein}</AppText>
+                  )}
                 </Stack>
               </Card>
               {foodsYouLog()}

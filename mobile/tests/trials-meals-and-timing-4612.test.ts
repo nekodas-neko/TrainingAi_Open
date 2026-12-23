@@ -190,6 +190,15 @@ test('a day is still being read until it is held or has failed', () => {
   assert.equal(proteinReadsFrom({ ...state, loading: ['mealTypes'] }, dates).readingMeals, true);
 });
 
+test('a nutrition store that could not be opened is a failure with a retry, not loading', () => {
+  const dates = weekDates('2026-12-17');
+  const failed = proteinReadsFrom({ ...emptyNutrition, ready: false, error: 'down' }, dates);
+  assert.deepEqual([failed.readingDays, failed.readingMeals, failed.opening], [[], false, false]);
+  // Still being opened is loading, as before.
+  const opening = proteinReadsFrom(emptyNutrition, dates);
+  assert.deepEqual([opening.readingDays, opening.readingMeals, opening.opening], [dates, true, true]);
+});
+
 test('two slots with one name stay two rows, each with its own figures', () => {
   const twice = [meal('s1', 'Snack', 1), meal('s2', 'Snack', 2)];
   const days = [{ date: '2026-12-17', logs: [{ mealTypeId: 's1', proteinG: 10 }, { mealTypeId: 's2', proteinG: 40 }] }];

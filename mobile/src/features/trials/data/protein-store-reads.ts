@@ -1,6 +1,6 @@
 import type { TrialGate } from './trial-state';
 import { nutritionView, type NutritionState } from '../../nutrition/data/NutritionStore';
-import { storeStillReading } from './read-finished.ts';
+import { storeFailed, storeStillReading } from './read-finished.ts';
 import type { DayLogs, MealSlot } from './protein-meals';
 
 /**
@@ -21,8 +21,9 @@ export function proteinReadsFrom(state: NutritionState, dates: readonly string[]
   // What is not in yet and has not failed: nothing may call it missing while it is here (#4612).
   const readingDays = days.filter((day) => storeStillReading(state, 'logs:' + day.date, day.logs !== null)).map((day) => day.date);
   // Nothing on the tab asks for the meal types itself, so only a read in flight counts for them.
-  const readingMeals = mealTypes === null && (!state.ready || state.loading.includes('mealTypes'));
-  return { mealTypes, days, readingDays, readingMeals };
+  const opening = !state.ready && !storeFailed(state);
+  const readingMeals = mealTypes === null && (opening || (state.ready && state.loading.includes('mealTypes')));
+  return { mealTypes, days, readingDays, readingMeals, opening };
 }
 
 type DayAsker = { refresh(kind: 'logs', date: string, manual?: boolean): Promise<unknown> };

@@ -59,7 +59,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   workout.catalog = session();
-  Object.assign(nutrition, { eatenG: 112, targetG: 150, held: true, loading: [], errors: {} });
+  Object.assign(nutrition, { eatenG: 112, targetG: 150, held: true, loading: [], errors: {}, unopened: false, retried: 0 });
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -129,4 +129,16 @@ test('neither an unread food log nor a missing target is said while its read is 
   nutrition.errors = { targets: 'down' };
   await render();
   assert.match(text(), /No protein target is set/);
+});
+
+test('a nutrition store that could not be opened says the log could not be read, with a retry, not loading', async () => {
+  fill();
+  nutrition.held = false;
+  nutrition.unopened = true;
+  reads.delete(keyOf(energySpec(TODAY)));
+  await render();
+  assert.match(text(), /Today’s food log could not be read\./);
+  assert.doesNotMatch(text(), /Reading today’s food log/);
+  await dom.click('Retry');
+  assert.equal(nutrition.retried, 1);
 });

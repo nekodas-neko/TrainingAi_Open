@@ -9,10 +9,14 @@ export const stillReading = (read: { data?: unknown; error?: string | null; load
 
 /**
  * A view of the phone's nutrition store that something on the screen asks for (`logs:<date>`, `targets`). It is
- * finished once it is held, or once it has failed and is not being asked for again.
+ * finished once it is held, or once it has failed and is not being asked for again. A store that could not be opened
+ * has failed, not finished loading: nothing in it will arrive until it is asked for again.
  */
 export const storeStillReading = (
-  state: { ready: boolean; loading: readonly string[]; errors: Record<string, string> },
+  state: { ready: boolean; error: string | null; loading: readonly string[]; errors: Record<string, string> },
   key: string,
   held: boolean,
-) => !held && (!state.ready || state.loading.includes(key) || !state.errors[key]);
+) => !held && (state.ready ? state.loading.includes(key) || !state.errors[key] : !storeFailed(state));
+
+/** The phone's nutrition store could not be opened. */
+export const storeFailed = (state: { ready: boolean; error: string | null }) => !state.ready && !!state.error;
