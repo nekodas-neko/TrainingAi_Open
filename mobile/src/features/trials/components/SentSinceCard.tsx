@@ -5,6 +5,7 @@ import type { SavedProgram } from '../../workouts/data/models';
 import { NOTHING_KEPT_NOTE, SENT_LOCAL_NOTE, SENT_RECORD_NOTE, changeLine, compareBodies, type SentEntry } from '../data/sent-record';
 import { assignBodyFor } from '../data/trainer-assign';
 import { assignedDay } from '../data/trainer-view';
+import { InlineRetry } from './InlineRetry';
 import type { TraineeAnswer } from './TraineeReader';
 
 /**
@@ -17,6 +18,7 @@ export function SentSinceCard({
   programs,
   theirs,
   timezone,
+  onRetryPrograms,
 }: {
   name: string;
   entries: readonly SentEntry[];
@@ -24,6 +26,8 @@ export function SentSinceCard({
   programs: readonly SavedProgram[] | undefined;
   theirs: TraineeAnswer | null;
   timezone: string | undefined;
+  /** Given when your programs could not be read: the card says so and reads them again. */
+  onRetryPrograms: (() => void) | null;
 }) {
   const { theme } = useTheme();
   const listing = theirs?.programs ?? null;
@@ -31,6 +35,9 @@ export function SentSinceCard({
     <Card>
       <Stack gap="xs">
         <AppText variant="label">Changed since you sent it</AppText>
+        {onRetryPrograms ? (
+          <InlineRetry message="Your programs could not be loaded, so nothing can be compared yet." onRetry={onRetryPrograms} what="your programs" />
+        ) : null}
         {entries.length === 0 ? (
           <AppText variant="caption" tone="muted">
             {NOTHING_KEPT_NOTE}

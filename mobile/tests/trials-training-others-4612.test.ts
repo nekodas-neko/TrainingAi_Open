@@ -30,7 +30,7 @@ const dom = await loadDom([
   },
   { from: src('components/TraineeReader.tsx'), to: stubs, specifiers: ['../data/useTrialResource'] },
   { from: src('components/PersonNoteCard.tsx'), to: stubs, specifiers: [UI] },
-  { from: src('components/SentSinceCard.tsx'), to: stubs, specifiers: [UI, THEME] },
+  { from: src('components/SentSinceCard.tsx'), to: stubs, specifiers: [UI, THEME, './InlineRetry'] },
   { from: src('components/SendProgram.tsx'), to: stubs, specifiers: [UI, THEME] },
   { from: src('components/TrainerPeople.tsx'), to: stubs, specifiers: [UI, THEME] },
   { from: src('components/TrainerReceived.tsx'), to: stubs, specifiers: [UI, '../../../shared/ui/undo/UndoProvider', '../../workouts/data/WorkoutDataProvider', './InlineRetry'] },
@@ -648,4 +648,18 @@ test('cancelling a request the server names nobody for still says who was asked'
   await click(rowFor('Someone you asked'));
   await click('Cancel request to Someone you asked');
   assert.match(text(), /Someone you asked will not be asked any more\./);
+});
+
+test('when the list of programs sent to you fails, the comparison says it could not be read, with a Retry', async () => {
+  full();
+  phone.set(SENT_RECORD_KEY, JSON.stringify({ [R(2)]: [entry()] }));
+  reads.set(ASSIGNED, { error: 'down' });
+  await mount();
+  await click(rowFor('Aroha Test'));
+  const alert = [...doc().querySelectorAll('[role=alert]')].find((node) => node.textContent!.includes('nothing can be compared yet'));
+  assert.ok(alert, text());
+  assert.ok(alert.closest('section')?.textContent?.includes('Changed since you sent it'), 'said on the card');
+  refreshed.length = 0;
+  await click(alert.querySelector('button')!);
+  assert.deepEqual([...refreshed].sort(), [ASSIGNED, PROGRAMS].sort());
 });

@@ -315,10 +315,22 @@ export function TrainingOthersTrialScreen({
               <StoredFailedCard onRetry={record.retry} onStartAgain={record.startAgain} />
             ) : record.loaded ? (
               <>
-                {programs.error && !programs.data ? (
-                  <InlineRetry message="Your programs could not be loaded, so nothing can be compared yet." onRetry={programs.refresh} what="your programs" />
-                ) : null}
-                <SentSinceCard name={shown.name} entries={record.value[open.id] ?? []} programs={mine ?? undefined} theirs={answer} timezone={zone} />
+                <SentSinceCard
+                  name={shown.name}
+                  entries={record.value[open.id] ?? []}
+                  programs={mine ?? undefined}
+                  theirs={answer}
+                  timezone={zone}
+                  // Which programs are your own takes both lists, so either one failing stops the comparison.
+                  onRetryPrograms={
+                    (programs.error && !programs.data) || (received.error && !received.data)
+                      ? () => {
+                          programs.refresh();
+                          received.refresh();
+                        }
+                      : null
+                  }
+                />
               </>
             ) : (
               <Card>
