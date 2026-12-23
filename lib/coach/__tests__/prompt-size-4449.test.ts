@@ -33,9 +33,10 @@ function modelSees(scopeId: 'general' | 'nutrition', declared?: Declared) {
 // +300). `main` at ce2731916 measured, with the same code above: general 10,682 + 40,343 = 51,025; with lift_preference
 // 10,682 + 44,221 = 54,903; nutrition 11,128 + 29,806 = 40,934 (system prompt + tool definitions = total, characters).
 // #4452 raised them: the list of injury areas in the change tool, and how to use it.
+// #5013 raised the general tool, total and `proposeChange` ceilings by 100: one more injury area.
 // #4451 raised the system ceilings by 100: the sentence says what the data shows, two charts share its turn.
 const CEILING = {
-  general: { system: 11_400, tools: 36_700, total: 48_100 },
+  general: { system: 11_400, tools: 36_800, total: 48_200 },
   'general + lift_preference': { system: 11_400, tools: 39_500, total: 50_900 },
   nutrition: { system: 8_400, tools: 21_400, total: 29_800 },
 } as const
@@ -62,7 +63,7 @@ describe('what every Coach call sends, between scopes', () => {
   })
   it('the two change tools are the ones that shrank: their pinned size', () => {
     expect(MEASURED[0][1].perTool.askForNumber).toBeLessThan(3_500)
-    expect(MEASURED[0][1].perTool.proposeChange).toBeLessThan(11_100)
+    expect(MEASURED[0][1].perTool.proposeChange).toBeLessThan(11_200)
     expect(MEASURED[2][1].perTool.askForNumber).toBeLessThan(3_150)
     expect(MEASURED[2][1].perTool.proposeChange).toBeLessThan(6_700)
   })
