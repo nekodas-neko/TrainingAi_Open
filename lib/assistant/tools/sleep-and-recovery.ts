@@ -161,7 +161,7 @@ export const sleepAndRecoveryTool = defineTool({
   area: 'sleep_recovery',
   description: [
     'section "nights" (default): each night\'s sleep, HRV, resting heart rate, breathing, blood oxygen, scores and body battery,',
-    'by day or as weekly or monthly means. Sleep stages and scores are estimates from a wearable.',
+    'by day or as weekly or monthly means. A night\'s date is the day of waking. Sleep stages and scores are estimates from a wearable.',
     '"check_ins": the mood log and the morning and evening check-ins, with their notes. Newest first.',
   ].join(' '),
   input: z.object({

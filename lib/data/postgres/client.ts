@@ -56,7 +56,7 @@ export function getPool(): Pool {
 }
 
 function newPool(over: { max: number; statement_timeout: number; options?: string }): Pool {
-    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set')
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: (process.env.NODE_ENV === 'production' || process.env.DATABASE_SSL === 'true')
