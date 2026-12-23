@@ -62,11 +62,19 @@ moves loads. …`. Rules:
 
 `node scripts/queue.js --next-batch` serves the highest-priority oldest batch.
 
-**Phone work lives in its own milestones.** "Phone 1" (fixes never seen on a device), "Phone 2"
-(desk checks the Implementer can run alone) and "Phone 3" (moments that need the owner doing the
-real thing). Each issue there carries a card: a comment headed **"Phone check: what is left to close
-this"**, with steps, what must be seen and the pass rule. The Implementer runs the card, reports on
-the issue, and closes it on a full pass (see the long-run lists on #2354).
+**Phone checks live on two lists, not on open issues** (owner, 23 Dec, #5108). An issue closes when its
+work merges. If it still needs a look on the phone, it keeps `needs: device` after closing, and the
+person merging adds one line for it: to **#4997** if the Implementer can check it alone, to **#4998**
+if it needs the owner. A pass ticks the line and takes the label off; a fail is a new bug.
+`is:closed label:"needs: device"` lists what is built and not yet proven. The old app is not retired
+while either list has an unticked line that matters to it.
+
+**Ideas live on one list, #5110.** A someday idea or a small leftover gets a line there and its issue is
+closed with `later` on it. A fault in the native app that affects training or data never goes there.
+
+**Everything else open has a milestone:** a `Batch: …` that can be built, a `Waiting: …` group that
+names what it waits for, `After January: bigger pieces`, or `Standing lists`. An open issue with no
+milestone has not been groomed yet.
 
 **Mark claimed work.** Add the `in progress` label to every issue a running builder holds, and remove
 it if the batch is abandoned.
