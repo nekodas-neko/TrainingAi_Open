@@ -5,6 +5,7 @@ import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import type { getDb } from '../client'
 import * as s from '../schema'
+import { friendCodeFromInput } from '../friend-code'
 import type { Program, StyleSet } from '@trainingai/shared/types'
 import type {
   TrainerRelationship, TrainerRelationships, TrainerCounterparty, TrainerRelationshipStatus,
@@ -86,7 +87,7 @@ export const MAX_LIVE_ASSIGNED_PROGRAMS = 10
 export async function requestTrainee(db: Db, trainerId: string, emailOrCode: string): Promise<void> {
   const [found] = await db.select().from(s.users)
     // Stored emails are normalised (LA-61), so the typed one must be too, or a capital letter misses.
-    .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, emailOrCode.toUpperCase())))
+    .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, friendCodeFromInput(emailOrCode))))
     .limit(1)
   if (found && found.id === trainerId) throw new UserFacingError('You cannot train yourself', 400)
   // An account that was never invited has `is_active = false`: it is no account to ask.
