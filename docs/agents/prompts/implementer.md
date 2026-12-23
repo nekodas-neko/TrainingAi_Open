@@ -42,25 +42,21 @@ percentages on #2354 every tick, because the tiers follow them.
    ([`canonical-runtime-android.md`](../../canonical-runtime-android.md#trainingai-dev--unreleased-code-on-the-phone-2367)).
 5. **Close out.** When a thread's PR is merged, confirm every issue in it is closed with a comment,
    remove its worktree (`git worktree remove`), and drop it from your list.
-6. **Phone backlog: you close what you check.** Every open issue labelled `needs: device` carries a
-   comment headed **"Phone check: what is left to close this"**: the steps, what must be seen, and
-   the pass rule. That comment is the test; the running order is in the newest LONG RUN post on
-   #2354. With the phone on USB and no device pass waiting from step 4, work down that order.
-   - **Report on the issue itself**, not only on #2354: each step ✅ or ❌ and what was on screen,
-     the build number, words only (no health values, no screenshots).
-   - **Every step ✅:** remove `needs: device` and close the issue. Do not leave it for the
-     Orchestrator.
-   - **Any ❌:** leave it open, remove `needs: device`, add `agent: bugfix`, and say exactly what was
-     seen, so a builder can pick it up without asking.
-   - **A step you could not run:** say why in one line; the label stays. "Not reached" is not a
-     reason: finish the issue you started before moving to the next.
-   - **A step that writes to the owner's account** (a test workout, a food log, a check-in) runs
-     only when its card says the write is allowed, and the row is removed in the same sitting; say
-     in the report what was written and that it is gone. Never write anything the card does not
-     name.
-   - On #2354 post one line per sitting: issues closed, issues sent back to a builder, issues still
-     waiting and on what. From 8 to 23 Nov results went only to #2354 by checklist item number, and
-     70 of 93 issues never received theirs: the checks were done and the issues stayed open.
+6. **Phone backlog: work down the checklist on #4997** (owner, 23 Dec). A built issue is closed when
+   it merges and keeps `needs: device`, which on a closed issue means "built, not yet seen on the
+   phone". #4997 has every check you can run alone, in running order; #4998 has the ones that need
+   the owner. With the phone on USB and no device pass waiting from step 4, take the next section.
+   - **Pass:** tick the line on #4997 and take `needs: device` off the issue.
+   - **Fail:** open a new `type: bug` with what was on screen, the build number and a link to the old
+     issue, label it `agent: bugfix`, and write its number after the line. The old issue stays closed.
+     Words only: no health values, no screenshots.
+   - **A step you could not run:** leave the line unticked and say why after it. "Not reached" is not
+     a reason: finish the section you started before moving to the next.
+   - **A step that writes to the owner's account** (a test workout, a food log, a check-in) runs only
+     when its line or card says the write is allowed, and the row is removed in the same sitting; say
+     in the report what was written and that it is gone. Never write anything it does not name.
+   - After each section, post one comment on #4997: the build, and what passed, failed or could not
+     be checked. Lost data, a blocked workout or a failed sign-in goes on #2354 at once.
 
 ### A. Claim, before starting a thread
 Add the **`in progress`** label to every issue in the batch. If you abandon it, remove the label.
