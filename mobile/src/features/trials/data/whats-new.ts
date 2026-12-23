@@ -75,6 +75,21 @@ export type NewsRow = {
   matchMissing: boolean;
   lines: string[];
   spoken: string;
+  /** The same figures as `lines`, one by one, for a screen that lays them out. Null while the program is not on the phone. */
+  facts: NewsFacts | null;
+};
+
+export type NewsFacts = {
+  /** Sessions a week in the program sent; null when no days are set. */
+  sessions: number | null;
+  /** Sessions a week in your active program; `undefined` when there is none to set it beside. */
+  yours: number | null | undefined;
+  /** True when this program is the active one. */
+  isActive: boolean;
+  /** The exercise match against the active program; null when there is nothing to match. */
+  match: ExerciseMatch | null;
+  /** True while an id read the match needs is still going. */
+  reading: boolean;
 };
 
 const weekText = (n: number | null) => (n === null ? 'no days a week set' : `${plural(n, 'session', 'sessions')} a week`);
@@ -130,21 +145,26 @@ export function newsRows(
       const title = `From ${receivedFrom(assignment)}, ${assignment.name}`;
       if (!copy) {
         const lines = ['Not on this phone yet.'];
-        return { key: assignment.assignmentId, title, onPhone: false, matchMissing: false, lines, spoken: `${title}. ${lines.join(' ')}` };
+        return { key: assignment.assignmentId, title, onPhone: false, matchMissing: false, lines, spoken: `${title}. ${lines.join(' ')}`, facts: null };
       }
       const lines: string[] = [];
       let matchMissing = false;
       const mine = daysPerWeek(copy);
+      const facts: NewsFacts = { sessions: mine, yours: undefined, isActive: false, match: null, reading: false };
       if (!active) {
         lines.push(`${capitalize(weekText(mine))} in this program.`);
         lines.push('You have no active program, so there is nothing to set it beside.');
       } else if (active.id === copy.id) {
         lines.push(`${capitalize(weekText(mine))}.`);
         lines.push('This is your active program.');
+        facts.isActive = true;
       } else {
+        facts.yours = daysPerWeek(active);
         lines.push(`${capitalize(weekText(mine))} against ${weekText(daysPerWeek(active))} in your active program.`);
         const match = matchExercises(copy, active);
-        if (match.kind === 'unavailable' && (reading.has(server(copy.id ?? '')) || reading.has(server(active.id ?? '')))) {
+        facts.match = match;
+        facts.reading = match.kind === 'unavailable' && (reading.has(server(copy.id ?? '')) || reading.has(server(active.id ?? '')));
+        if (match.kind === 'unavailable' && facts.reading) {
           lines.push(`${plural(match.total, 'exercise', 'exercises')} in it. Which are in your active program: still reading.`);
         } else if (match.kind === 'unavailable') {
           matchMissing = match.missing;
@@ -160,7 +180,7 @@ export function newsRows(
           }
         }
       }
-      return { key: assignment.assignmentId, title, onPhone: true, matchMissing, lines, spoken: `${title}. ${lines.join(' ')}` };
+      return { key: assignment.assignmentId, title, onPhone: true, matchMissing, lines, spoken: `${title}. ${lines.join(' ')}`, facts };
     });
 }
 

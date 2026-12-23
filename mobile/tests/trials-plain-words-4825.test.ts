@@ -18,11 +18,9 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
     runs: 'RunsTrialScreen.tsx',
-    'program-follow': 'ProgramFollowTrialScreen.tsx',
     'programs-sent': 'ProgramsSentTrialScreen.tsx',
     'before-you-send': 'BeforeYouSendTrialScreen.tsx',
     'trainee-pipeline': 'TraineePipelineTrialScreen.tsx',
-    'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
     zones: 'ZonesTrialScreen.tsx',
     cardio: 'CardioTrialScreen.tsx',
   };

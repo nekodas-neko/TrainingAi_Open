@@ -64,8 +64,6 @@ export type MoreDetail =
   | 'more-trial-compare-friend'
   | 'more-trial-program-follow'
   | 'more-trial-programs-sent'
-  | 'more-trial-whats-new'
-  | 'more-trial-program-week-fit'
   | 'more-trial-before-you-send'
   | 'more-trial-trainee-pipeline'
   | 'more-trial-trainee-notes'

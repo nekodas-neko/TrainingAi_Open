@@ -6,7 +6,7 @@ import { trialById } from '../src/features/trials/registry.ts';
 // #4840: the group-A Trials are in the hub, and each forgets its own saved views when switched off. These need the
 // real trial-resources module, which the rendered tests (they redirect the native modules) cannot import.
 
-test('switching it off forgets the received-list copy only when Training others and Program follow-through are off too', async () => {
+test('switching it off forgets the received-list copy only when Training others and A program I was sent are off too', async () => {
   assert.deepEqual(TRIAL_VIEWS['before-you-send'](), [{ path: '/api/trainer/assigned-to-me' }]);
   const forgot = async (stillOn: Parameters<typeof forgetTrialViews>[2]) => {
     const forgotten: unknown[] = [];
@@ -14,7 +14,7 @@ test('switching it off forgets the received-list copy only when Training others 
     return forgotten;
   };
   assert.equal((await forgot([])).length, 1);
-  assert.equal((await forgot(['program-follow'])).length, 0);
+  assert.equal((await forgot(['program-received'])).length, 0);
   assert.equal((await forgot(['training-others'])).length, 0);
 });
 

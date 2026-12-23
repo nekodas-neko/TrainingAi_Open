@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 import { FOLLOW_NOTE, followRows, followWeeks, programSessionsSpec, scheduledInWeek, sentWhen } from '../src/features/trials/data/programme-follow.ts';
 import type { ReceivedAssignment } from '../src/features/trials/data/trainer-models.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 const TZ = 'Australia/Brisbane';
 const TODAY = '2026-12-15';
@@ -153,23 +149,4 @@ test('the read is your own finished sessions, held in memory only', () => {
   assert.equal(programSessionsSpec.cache(), false);
   assert.ok(programSessionsSpec.schema.safeParse({ sessions: [{ date: '2026-12-14', programId: 'p1', programSessionId: 's1' }] }).success);
   assert.ok(!programSessionsSpec.schema.safeParse({ sessions: [{ date: '2026-12-14' }] }).success);
-});
-
-const dir = join(import.meta.dirname, '../src/features/trials');
-const read = (path: string) => readFileSync(join(dir, path), 'utf8');
-
-test('it is a Trial in the hub, reads only your own lists, forgets its view when off and shows nothing to a trainer', async () => {
-  assert.equal(trialById('program-follow')?.screen, 'more-trial-program-follow');
-  assert.deepEqual(TRIAL_VIEWS['program-follow'](), [{ path: '/api/trainer/assigned-to-me' }]);
-  let forgotten: { path: string }[] = [];
-  await forgetTrialViews({ forgetViews: async (views) => void (forgotten = views as { path: string }[]) }, 'program-follow');
-  assert.deepEqual(forgotten, [{ path: '/api/trainer/assigned-to-me' }]);
-  forgotten = [{ path: 'untouched' }];
-  await forgetTrialViews({ forgetViews: async (views) => void (forgotten = views as { path: string }[]) }, 'program-follow', ['training-others']);
-  assert.deepEqual(forgotten, [{ path: 'untouched' }], 'the received list is shared with Training others, which stays on, so nothing is forgotten');
-  const screen = read('screens/ProgramFollowTrialScreen.tsx');
-  assert.match(screen, /useTrialResource\(assignedToMeSpec, gate\)/);
-  assert.match(screen, /useTrialResource\(programSessionsSpec, gate\)/);
-  assert.doesNotMatch(screen + read('data/programme-follow.ts'), /relationshipsSpec|traineeId|asTrainer|\/api\/trainer\/trainees|\.write\(|\.post\(|\bfetch\(/, 'no trainer-side read or send');
-  assert.match(read('../../app/trial-screens.ts'), /'more-trial-program-follow': \(\) =>/);
 });

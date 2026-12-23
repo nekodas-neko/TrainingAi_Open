@@ -218,12 +218,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'program-follow',
-    name: 'Program follow-through',
-    sentence: 'Each program a trainer sent you, when it arrived and whether it is switched on. Only you see it.',
+    id: 'program-received',
+    name: 'A program I was sent',
+    sentence: 'What’s new in a program a trainer sent you, how it fits your week and whether you follow it.',
     screen: 'more-trial-program-follow',
     group: 'trainers',
-    added: '2026-12-16',
+    added: '2026-12-23',
   },
   {
     id: 'before-records',
@@ -264,22 +264,6 @@ export const TRIALS = [
     screen: 'more-trial-programs-sent',
     group: 'trainers',
     added: '2026-12-16',
-  },
-  {
-    id: 'whats-new',
-    name: 'What’s new in the program I was sent',
-    sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
-    screen: 'more-trial-whats-new',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'program-week-fit',
-    name: 'Week fit of a program I was sent',
-    sentence: 'A program a trainer sent you: its weekdays beside the weekdays you trained in the last 4 weeks.',
-    screen: 'more-trial-program-week-fit',
-    group: 'trainers',
-    added: '2026-12-17',
   },
   {
     id: 'before-you-send',
@@ -391,6 +375,14 @@ export type TrialJoin = {
   from: readonly { id: string; name: string; screen: string; tab?: string }[];
 };
 export const TRIAL_JOINS: readonly TrialJoin[] = [
+  {
+    into: 'program-received',
+    from: [
+      { id: 'program-follow', name: 'Program follow-through', screen: 'more-trial-program-follow' },
+      { id: 'whats-new', name: 'What’s new in the program I was sent', screen: 'more-trial-whats-new' },
+      { id: 'program-week-fit', name: 'Week fit of a program I was sent', screen: 'more-trial-program-week-fit' },
+    ],
+  },
   {
     into: 'main-lifts',
     from: [

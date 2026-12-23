@@ -57,10 +57,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/CheersTrialScreen') as typeof import('../features/trials/screens/CheersTrialScreen')).CheersTrialScreen,
   'more-trial-programs-sent': () =>
     (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
-  'more-trial-whats-new': () =>
-    (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
-  'more-trial-program-week-fit': () =>
-    (require('../features/trials/screens/ProgramWeekFitTrialScreen') as typeof import('../features/trials/screens/ProgramWeekFitTrialScreen')).ProgramWeekFitTrialScreen,
   'more-trial-before-you-send': () =>
     (require('../features/trials/screens/BeforeYouSendTrialScreen') as typeof import('../features/trials/screens/BeforeYouSendTrialScreen')).BeforeYouSendTrialScreen,
   'more-trial-trainee-notes': () =>
@@ -80,7 +76,7 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
   'more-trial-steps': () =>
     (require('../features/trials/screens/StepsTrialScreen') as typeof import('../features/trials/screens/StepsTrialScreen')).StepsTrialScreen,
   'more-trial-program-follow': () =>
-    (require('../features/trials/screens/ProgramFollowTrialScreen') as typeof import('../features/trials/screens/ProgramFollowTrialScreen')).ProgramFollowTrialScreen,
+    (require('../features/trials/screens/ProgramReceivedTrialScreen') as typeof import('../features/trials/screens/ProgramReceivedTrialScreen')).ProgramReceivedTrialScreen,
   'more-trial-zones': () =>
     (require('../features/trials/screens/ZonesTrialScreen') as typeof import('../features/trials/screens/ZonesTrialScreen')).ZonesTrialScreen,
   'more-trial-cardio': () =>

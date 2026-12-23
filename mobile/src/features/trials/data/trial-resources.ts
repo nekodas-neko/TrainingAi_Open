@@ -76,7 +76,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
   // Reads the friends leaderboard, the app's own view; the totals it last saw are kept on the phone and stay when it is off (#4788).
   // The received list is Training others' saved view under the same key: it goes with the last of the two. The programs list is the app's own.
-  'program-follow': () => [{ path: assignedToMeSpec.path }],
+  'program-received': () => [{ path: assignedToMeSpec.path }],
   // The year of body rows, the counted days and the runs are shared with other Trials, so each goes with the last of them; the stored
   // macro targets are this Trial's alone. The lifting sessions are held in memory only. The typed targets are the person's and stay.
   'targets-and-streaks': () => [...yearRows(), { path: nutritionTargetsSpec.path }, countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
@@ -88,9 +88,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The relationships list is Training others' saved view under the same key: it goes with the last of the two. Each trainee's sent programs are held in memory only.
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The received list is Training others', What's new's and Program follow-through's saved view under the same key, so it goes with the last of them. Your sessions are held in memory only and the programs list is the app's own.
-  'program-week-fit': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // Each friend's meals are held in memory only (the friend meal screen's own reader) and the friends list is the app's own: there is no saved copy to forget.
-  'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list, the new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the cursor and the seen feed events are kept on the phone, as a typed value is.
   // The challenge list and every saved scoreboard share one path, so one view takes them all; it goes with the last Trial that reads it.
   // The same challenge views as the catch-up line; they go with the last Trial that reads them.
