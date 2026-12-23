@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { normalizeExerciseName } from '../exercise-gif-matcher'
+import { promptSafeLine } from '../ai/untrusted-text'
 import type { GeneratedExercise, GeneratedSession } from '../types/builder'
 import { capPrimariesPerSession } from './exercise-role'
 import {
@@ -110,4 +112,35 @@ export function cleanModelProgram<L extends MuscleAssignedExercise>(
   })
 
   return { sessions: cleaned, dropped }
+}
+
+/**
+ * #5064. The exercises an edited program gained or lost that the model's own answer does not name, so the
+ * caller can say so in plain words. It changes nothing: an addition the person asked for stays.
+ *
+ * Both programs are compared as a whole (a move between days is neither), each name cleaned and then read as
+ * the library's. `dropped` are names `cleanModelProgram` removed; the caller already reports those.
+ */
+export function unmentionedExerciseChanges<L extends MuscleAssignedExercise>(
+  before: readonly { exercises: readonly { name: string }[] }[],
+  after: readonly { exercises: readonly { name: string }[] }[],
+  { resolver, answer, dropped }: { resolver: ExerciseNameResolver<L>; answer: string; dropped: readonly string[] },
+): { added: string[]; removed: string[] } {
+  const key = (name: string) => resolver.resolve(name)?.name ?? normalizeExerciseName(name)
+  const namesIn = (sessions: typeof before) => sessions.flatMap(s => s.exercises.map(e => promptSafeLine(e.name)))
+  /** The names of `names` that `others` does not account for, one for one. */
+  const extra = (names: string[], others: string[]) => {
+    const left = new Map<string, number>()
+    for (const o of others) left.set(key(o), (left.get(key(o)) ?? 0) + 1)
+    return names.filter(n => {
+      const have = left.get(key(n)) ?? 0
+      left.set(key(n), have - 1)
+      return have <= 0
+    })
+  }
+  const said = ` ${normalizeExerciseName(answer.replace(/[-/]+/g, ' '))} `
+  const names = (name: string) => [name, key(name)].some(n => said.includes(` ${normalizeExerciseName(n.replace(/[-/]+/g, ' '))} `))
+  const [was, is] = [namesIn(before), namesIn(after)]
+  const unsaid = (list: string[]) => [...new Set(list)].filter(n => !names(n))
+  return { added: unsaid(extra(is, was)), removed: unsaid(extra(extra(was, is), dropped.map(promptSafeLine))) }
 }
