@@ -221,3 +221,33 @@ test('losing a superset partner is not a change to the row; unlinking the pair i
   // They unlinked the pair by hand, so it is kept.
   assert.deepEqual(ids(mergeDraft(seed, pair([['a', null], ['b', null]]), pair([]))), ['a', 'b']);
 });
+
+type Sets = { sets: { id?: string; setNumber: number; reps: number }[] };
+const sets = (...rows: [string | undefined, number, number][]): Sets => ({
+  sets: rows.map(([id, setNumber, reps]) => ({ ...(id && { id }), setNumber, reps })),
+});
+
+test('a new set whose save landed but reported a failure is not stored twice', () => {
+  const merged = mergeDraft(
+    sets(['a', 1, 8]),
+    sets(['a', 1, 8], [undefined, 2, 5]),
+    sets(['a', 1, 8], ['n', 2, 5]),
+  );
+  assert.deepEqual(merged, sets(['a', 1, 8], ['n', 2, 5]));
+});
+
+test('two identical new sets both stay, landed or not', () => {
+  const seed = sets(['a', 1, 8]);
+  const mine = sets(['a', 1, 8], [undefined, 2, 5], [undefined, 3, 5]);
+  const both = mergeDraft(seed, mine, sets(['a', 1, 8], ['n', 2, 5], ['o', 3, 5]));
+  assert.deepEqual(both, sets(['a', 1, 8], ['n', 2, 5], ['o', 3, 5]));
+  // Another device changed set a, and neither of the two has been saved.
+  assert.equal(mergeDraft(seed, mine, sets(['a', 1, 10])).sets.length, 3);
+  // Only one landed.
+  assert.equal(mergeDraft(seed, mine, sets(['a', 1, 8], ['n', 2, 5])).sets.length, 3);
+});
+
+test('a copy of a set already there is a new set, not the one it copies', () => {
+  const merged = mergeDraft(sets(['a', 1, 8]), sets(['a', 1, 8], [undefined, 2, 8]), sets(['a', 1, 10]));
+  assert.equal(merged.sets.length, 2);
+});

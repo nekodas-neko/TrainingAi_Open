@@ -72,11 +72,24 @@ function relinked(row: unknown, before: unknown, seed: unknown[], rows: unknown[
   );
   return alone ? { ...row, supersetGroup: group } : row;
 }
+// A row with no id (a new style set) that equals a row new to the saved data is that row: its save
+// landed, though it was reported as failed. Each saved row answers for one, so two alike both stay.
+const WHICH = new Set([...PLACE, 'id']);
+function landed(mine: unknown[], saved: unknown[], was: Map<unknown, unknown>): unknown[] {
+  const known = new Set(mine.map(idOf));
+  const added = saved.filter((row) => !was.has(idOf(row)) && !known.has(idOf(row)));
+  return mine.map((row) => {
+    if (idOf(row) !== null) return row;
+    const at = added.findIndex((other) => draftText(other, WHICH) === draftText(row, WHICH));
+    return at < 0 ? row : added.splice(at, 1)[0];
+  });
+}
 function mergeRows(seed: unknown[], mine: unknown[], saved: unknown[]): unknown[] {
   const byId = (rows: unknown[]) => new Map(rows.map((row) => [idOf(row), row]));
   const was = byId(seed);
-  const own = byId(mine);
   const now = byId(saved);
+  mine = landed(mine, saved, was);
+  const own = byId(mine);
   // Their order if they moved a row, the saved one otherwise.
   const shared = (rows: unknown[], other: Map<unknown, unknown>) =>
     rows.map(idOf).filter((id) => other.has(id) && was.has(id));
