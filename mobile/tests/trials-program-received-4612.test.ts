@@ -329,3 +329,11 @@ test('saved list on and newer than the phone’s copy: it reads switched on and 
   assert.equal(control.saved[0].id, 'p1');
   assert.equal(control.saved[0].isActive, true);
 });
+
+test('an exercise match that could not be made is spoken without an empty count', async () => {
+  full();
+  fail(`${IDS}?programId=mine`);
+  await render();
+  const spoken = stops().find((s) => s.startsWith('New exercises'))!;
+  assert.equal(spoken, 'New exercises: 3 exercises in it. Which are in your active program: not on this phone yet.');
+});

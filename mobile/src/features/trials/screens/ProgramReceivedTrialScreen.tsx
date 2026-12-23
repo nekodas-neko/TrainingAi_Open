@@ -109,7 +109,7 @@ function WhatIsNew({ row, onRetry }: { row: NewsRow; onRetry: () => void }) {
     <>
       <FigureRow title="Sessions a week" value={week(facts.sessions)} lines={[beside]} label={`Sessions a week: ${week(facts.sessions)}. ${beside}`} />
       {fresh ? (
-        <FigureRow title="New exercises" value={fresh.value} lines={fresh.lines} label={`New exercises: ${fresh.value ?? ''}. ${fresh.lines.join(' ')}`} />
+        <FigureRow title="New exercises" value={fresh.value} lines={fresh.lines} label={`New exercises: ${[fresh.value === null ? '' : `${fresh.value}.`, ...fresh.lines].filter(Boolean).join(' ')}`} />
       ) : null}
       {row.matchMissing ? (
         <InlineRetry message="Which exercises you already do could not be read. Check your connection and try again." what={`${row.title}, which exercises you already do`} onRetry={onRetry} />
