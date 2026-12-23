@@ -3,26 +3,21 @@ import { AppText, Avatar, Card, Icon, ListRow, StateCard } from '../../../shared
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { acceptedFriends } from '../data/friend-compare';
 
-/**
- * The list a comparison trial opens with: the comparison itself sits on each friend's profile, so this
- * only says so and takes you there.
- */
+/** The friends a comparison can be opened with. */
 export function FriendPicker({
   friends,
-  intro,
-  openProfile,
+  onPick,
 }: {
   friends: ReturnType<typeof acceptedFriends>;
-  intro: string;
-  openProfile: (id: string) => void;
+  onPick: (id: string) => void;
 }) {
   const { theme } = useTheme();
   if (friends.length === 0) {
-    return <StateCard title="No friends yet" message="Add a friend and their profile will show the comparison." />;
+    return <StateCard title="No friends yet" message="Add a friend to compare with them here." />;
   }
   return (
     <>
-      <AppText tone="muted">{intro}</AppText>
+      <AppText tone="muted">Pick a friend to compare with.</AppText>
       <Card padded={false}>
         {friends.map((friend, index) => (
           <ListRow
@@ -30,9 +25,9 @@ export function FriendPicker({
             leading={<Avatar name={friend.name} uri={friend.avatar} size={theme.sizes.touchTarget} />}
             title={friend.name}
             trailing={<Icon name="forward" tone="muted" />}
-            onPress={() => openProfile(friend.id)}
+            onPress={() => onPick(friend.id)}
             divider={index < friends.length - 1}
-            accessibilityLabel={`Open ${friend.name}’s profile`}
+            accessibilityLabel={`Compare with ${friend.name}`}
           />
         ))}
       </Card>

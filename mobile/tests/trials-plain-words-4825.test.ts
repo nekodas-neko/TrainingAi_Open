@@ -50,8 +50,7 @@ test('the cards and screens keep off the terms the audit replaced', () => {
   for (const file of readdirSync(screens)) assert.doesNotMatch(screenFile(file), /est\. 1RM|DOTS points|Pause the ledger/, file);
 });
 
-test('the three friend-profile Trials share one sentence shape, and the pace planner reads in one go', () => {
-  for (const id of ['collection-compare', 'lift-compare', 'together-days']) assert.match(trialById(id)!.sentence, /^On a friend’s profile: /, id);
+test('the pace planner reads in one go', () => {
   assert.match(trialById('pace-planner')!.sentence, /^Type a distance and one of goal time, pace or speed\. It works out the other two/);
 });
 

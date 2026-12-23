@@ -46,8 +46,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // memory only (a friend's lifts and profile are never saved), so a trial turned off has nothing to forget.
   'friends-week': () => [],
   'streak-watch': () => [],
-  'collection-compare': () => [],
-  'lift-compare': () => [],
+  'compare-friend': () => [],
   'plates-and-warm-up': () => [],
   // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
   streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
@@ -79,7 +78,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The year of body rows is shared with the Tape trial and the other trials that read it.
   'recomp-lens': yearRows,
   // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
-  'together-days': () => [],
   // Counts from the reads Weekday versus weekend, the Behaviour trials and Training days read: the 56 counted days and nights, the
   // year of body rows and the 90 days of check-ins (all shared, so each goes with the last trial that reads it). The lifting
   // sessions are held in memory only.
@@ -109,7 +107,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The same 90 days of runs. The shoe names and start dates are the person's and stay when it is off (#4824).
   'shoe-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Your own achievements are the app's view and the friend's profile is held in memory only, so there is nothing of its own to forget.
-  'chasing-trophy': () => [],
   // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
   'crew-totals': () => [],
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
@@ -143,7 +140,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The same challenge views as the catch-up line; they go with the last Trial that reads them.
   'team-week-result': challengeViews,
   // The next session, each friend's lifts and the library list are held in memory only or are the app's own; the friends list is the app's own. Nothing of a friend's is saved, so there is no saved copy to forget.
-  'friends-tonight-lifts': () => [],
   // The program list is the app's own; the received list is Training others' and Program follow-through's saved view under the same key, so it goes with the last of them. Nothing is typed or kept.
   'before-you-send': () => [{ path: assignedToMeSpec.path }],
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. Each trainee's sent programs are held in memory only.

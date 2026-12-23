@@ -33,6 +33,8 @@ export type Route =
   | { screen: 'friend-profile'; friendId: string }
   /** A friend's meal library (#2218). `friendId` is the friend's user id, as on their profile. */
   | { screen: 'friend-meals'; friendId: string }
+  /** Compare with a friend, opened for one friend from their profile. */
+  | { screen: 'more-trial-compare-friend'; friendId: string }
   /** The running screen with its goal picker already open (from the Cardio plan choice). */
   | { screen: 'running'; setup: true }
   | { screen: 'health-detail'; detail: HealthDetail }

@@ -62,3 +62,7 @@ export function useTrialResource(spec: { path: string; query?: Record<string, un
   const read = reads.get(keyOf(spec)) ?? {};
   return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {}, resources: { connection: { userId: 'user-1' } } };
 }
+export const Avatar = () => null;
+export const Icon = () => null;
+export const useTrainingSync = () => ({ store: null });
+export const useWorkoutResources = () => ({ dropUnread: () => {} });

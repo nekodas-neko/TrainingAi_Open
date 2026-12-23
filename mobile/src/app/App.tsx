@@ -305,6 +305,7 @@ function AppShell() {
           openNutrition={() => navigation.openNutrition()}
           openTraining={() => open({ screen: 'more-trial-trainer' })}
           openPrograms={openPrograms}
+          friendId={'friendId' in entry ? entry.friendId : null}
         />
       );
     }
@@ -319,6 +320,7 @@ function AppShell() {
             userId={entry.friendId}
             onBack={back}
             openMeals={() => open({ screen: 'friend-meals', friendId: entry.friendId })}
+            openCompare={() => open({ screen: 'more-trial-compare-friend', friendId: entry.friendId })}
           />
         );
       case 'friend-meals':

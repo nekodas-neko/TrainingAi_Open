@@ -12,7 +12,8 @@ const dom = await loadDom([
   { from: src('trials/screens/ProgramsSentTrialScreen.tsx'), to: stubs, specifiers: [...base, '../components/TrialOff'] },
   { from: src('trials/screens/TraineePipelineTrialScreen.tsx'), to: stubs, specifiers: [...base, '../components/TrialOff', '../components/InlineRetry'] },
   { from: src('trials/components/LiftTarget.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider'] },
-  { from: src('trials/components/FriendCompareSections.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../../workouts/logging/WorkoutJournalProvider', './InlineRetry', '../data/useTrials'] },
+  { from: src('trials/components/FriendCompareSections.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', './InlineRetry'] },
+  { from: src('trials/components/CompareLiftsTab.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../../workouts/logging/WorkoutJournalProvider', './InlineRetry'] },
   { from: src('workouts/data/WorkoutDataProvider.tsx'), to: stubs, specifiers: ['../../account/AccountProvider', '../../../core/storage/StorageProvider', '../WorkoutProvider', 'expo-crypto', '../../../core/sync/resume'] },
 ]);
 const { WorkoutResources } = await import('../src/features/workouts/data/WorkoutResources.ts');
@@ -20,7 +21,8 @@ const { WorkoutResourcesProvider } = await import('../src/features/workouts/data
 const { ProgramsSentTrialScreen } = await import('../src/features/trials/screens/ProgramsSentTrialScreen.tsx');
 const { TraineePipelineTrialScreen } = await import('../src/features/trials/screens/TraineePipelineTrialScreen.tsx');
 const { LiftTarget } = await import('../src/features/trials/components/LiftTarget.tsx');
-const { LiftCompareSection, TogetherDaysSection } = await import('../src/features/trials/components/FriendCompareSections.tsx');
+const { TogetherDays } = await import('../src/features/trials/components/FriendCompareSections.tsx');
+const { CompareLiftsTab } = await import('../src/features/trials/components/CompareLiftsTab.tsx');
 const { ctl } = await import('./fixtures/trials-revisit-stubs-4874.ts');
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -105,16 +107,18 @@ test('Lift targets: a second visit does not paint the last visit\'s figures for 
   await revisit(w, card, `/api/friends/${FRIEND}/lifts`, lifts(151), /151/, lifts(163), /163/);
 });
 
-test('Lift compare on a friend\'s profile: a second visit does not paint the last visit\'s lifts', async () => {
+test('Compare with a friend, lifts: a second visit does not paint the last visit\'s lifts', async () => {
   const w = world(); ctl.gate = 'on';
   w.answers['/api/personal-records'] = records;
-  await revisit(w, () => dom.h(LiftCompareSection as any, { userId: FRIEND, friendName: 'Sam Test' }), `/api/friends/${FRIEND}/lifts`, lifts(151), /151/, lifts(163), /163/);
+  w.answers['/api/next-session'] = { isRestDay: true, session: null };
+  w.answers['/api/exercise-library'] = { exercises: [] };
+  await revisit(w, () => dom.h(CompareLiftsTab as any, { friendId: FRIEND, friendName: 'Sam Test', refreshToken: 0 }), `/api/friends/${FRIEND}/lifts`, lifts(151), /151/, lifts(163), /163/);
 });
 
-test('Together days on a friend\'s profile: a second visit does not paint the last visit\'s feed', async () => {
+test('Compare with a friend, days together: a second visit does not paint the last visit\'s feed', async () => {
   const w = world(); ctl.gate = 'on';
   w.answers['/api/friends'] = { friendships: [friendship] };
   w.answers['/api/streak-data'] = { trainedDays: { '2026-12-10': ['s'] } };
   const feed = (days: string[]) => ({ users: {}, events: days.map((d, i) => ({ type: 'achievement', userId: FRIEND, displayName: 'Sam Test', avatar: null, equippedTitle: null, occurredAt: `${d}T02:00:00.000Z`, payload: {}, eventKind: 'session', eventId: `e${i}` })) });
-  await revisit(w, () => dom.h(TogetherDaysSection as any, { userId: FRIEND, friendName: 'Sam Test' }), '/api/friends/feed', feed(['2026-12-10', '2026-12-11', '2026-12-12']), /Sam Test on 3 days/, feed(['2026-12-10']), /Sam Test on 1 day\b/);
+  await revisit(w, () => dom.h(TogetherDays as any, { userId: FRIEND, friendName: 'Sam Test', refreshToken: 0 }), '/api/friends/feed', feed(['2026-12-10', '2026-12-11', '2026-12-12']), /Sam Test on 3 days/, feed(['2026-12-10']), /Sam Test on 1 day\b/);
 });

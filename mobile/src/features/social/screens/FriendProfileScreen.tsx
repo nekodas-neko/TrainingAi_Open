@@ -26,8 +26,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
 import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
 import { achievementSheetFigures } from '../data/achievement-sheet';
-import { CollectionCompareSection, LiftCompareSection, TogetherDaysSection } from '../../trials/components/FriendCompareSections';
-import { ChasingTrophySection } from '../../trials/components/ChasingTrophySection';
+import { useTrialGateQuiet } from '../../trials/data/useTrials';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
 import { useFriendMeals } from '../data/useFriendMeals';
 import { FriendWeekCard } from '../components/FriendWeekCard';
@@ -35,14 +34,16 @@ export function FriendProfileScreen({
   userId,
   onBack,
   openMeals,
+  openCompare,
 }: {
   userId: string;
   onBack: () => void;
   openMeals: () => void;
+  openCompare: () => void;
 }) {
   const valid = z.uuid().safeParse(userId);
   return valid.success ? (
-    <Profile userId={valid.data} onBack={onBack} openMeals={openMeals} />
+    <Profile userId={valid.data} onBack={onBack} openMeals={openMeals} openCompare={openCompare} />
   ) : (
     <PageLayout title="Profile" onBack={onBack}>
       <StateCard title="Profile unavailable" message="This profile address is invalid." />
@@ -53,10 +54,12 @@ function Profile({
   userId,
   onBack,
   openMeals,
+  openCompare,
 }: {
   userId: string;
   onBack: () => void;
   openMeals: () => void;
+  openCompare: () => void;
 }) {
   const profileSpec = friendProfileSpec(userId);
   const state = useWorkoutResource(profileSpec),
@@ -76,6 +79,7 @@ function Profile({
     hasFriendship: !!friendship,
     library,
   });
+  const compareOn = useTrialGateQuiet('compare-friend') === 'on';
   const [selected, setSelected] = useState<z.infer<typeof achievementSchema> | null>(null);
   const xpProgress = profile
     ? levelProgress(profile.xp, profile.currentLevelXp, profile.nextLevelXp)
@@ -223,19 +227,19 @@ function Profile({
                 </AppText>
               )}
             </Card>
-            <CollectionCompareSection
-              friendName={profile.displayName ?? profile.name ?? 'Friend'}
-              achievements={profile.achievements}
-              trophyCase={profile.trophyCase}
-            />
-            <ChasingTrophySection
-              friendName={profile.displayName ?? profile.name ?? 'Friend'}
-              achievements={profile.achievements}
-              judgedWithoutRead={(profile.degraded?.length ?? 0) > 0}
-              onRetry={state.refresh}
-            />
-            <LiftCompareSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />
-            <TogetherDaysSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />
+            {compareOn && (
+              // The comparisons themselves are on Compare with a friend, which reads nothing until it is opened.
+              <Card padded={false}>
+                <ListRow
+                  leading={<Icon name="users" tone="brand" />}
+                  title="Compare with a friend"
+                  subtitle="Lifts, achievements and days you both trained"
+                  trailing={<Icon name="forward" tone="muted" />}
+                  onPress={openCompare}
+                  divider={false}
+                />
+              </Card>
+            )}
             <Card>
               <AppText variant="heading">Unlocked achievements</AppText>
               {unlocked.length ? (

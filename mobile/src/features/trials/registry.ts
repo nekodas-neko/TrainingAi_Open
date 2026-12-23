@@ -106,20 +106,12 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'collection-compare',
-    name: 'Collection side by side',
-    sentence: 'On a friend’s profile: the achievements and trophies you share and the ones only one of you has.',
-    screen: 'more-trial-collection',
+    id: 'compare-friend',
+    name: 'Compare with a friend',
+    sentence: 'You beside one friend: the days you both trained, your lifts and your achievements.',
+    screen: 'more-trial-compare-friend',
     group: 'friends',
-    added: '2026-12-13',
-  },
-  {
-    id: 'lift-compare',
-    name: 'Lift compare',
-    sentence: 'On a friend’s profile: your best estimated one-rep maxes side by side on shared lifts.',
-    screen: 'more-trial-lifts',
-    group: 'friends',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'plates-and-warm-up',
@@ -247,14 +239,6 @@ export const TRIALS = [
     sentence: 'Weight, waist and, on a scale, lean mass and muscle over 8 and 12 weeks, side by side.',
     screen: 'more-trial-recomp-lens',
     group: 'body',
-    added: '2026-12-15',
-  },
-  {
-    id: 'together-days',
-    name: 'Together days',
-    sentence: 'On a friend’s profile: the days in the last 8 weeks you both trained, and how many.',
-    screen: 'more-trial-together-days',
-    group: 'friends',
     added: '2026-12-15',
   },
   {
@@ -415,14 +399,6 @@ export const TRIALS = [
     sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
     screen: 'more-trial-whats-new',
     group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'friends-tonight-lifts',
-    name: 'Friends’ numbers for tonight’s lifts',
-    sentence: 'On your next planned session, your estimated one-rep max beside each friend’s on the same lift.',
-    screen: 'more-trial-friends-tonight-lifts',
-    group: 'friends',
     added: '2026-12-17',
   },
   {
@@ -626,14 +602,6 @@ export const TRIALS = [
     added: '2026-12-19',
   },
   {
-    id: 'chasing-trophy',
-    name: 'Chasing the same trophy',
-    sentence: 'On a friend’s profile: the achievements neither of you has unlocked yet, with your own progress.',
-    screen: 'more-trial-chasing-trophy',
-    group: 'friends',
-    added: '2026-12-19',
-  },
-  {
     id: 'crew-totals',
     name: 'Crew totals',
     sentence: 'Each weighted lift’s best estimated one-rep maxes added up over you and friends who share lifts.',
@@ -740,6 +708,16 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'food-gap', name: 'Foods for the gap', screen: 'more-trial-food-gap' },
       { id: 'pre-session-foods', name: 'What I ate before my sessions', screen: 'more-trial-pre-session-foods' },
+    ],
+  },
+  {
+    into: 'compare-friend',
+    from: [
+      { id: 'lift-compare', name: 'Lift compare', screen: 'more-trial-lifts' },
+      { id: 'friends-tonight-lifts', name: 'Friends’ numbers for tonight’s lifts', screen: 'more-trial-friends-tonight-lifts' },
+      { id: 'collection-compare', name: 'Collection side by side', screen: 'more-trial-collection' },
+      { id: 'together-days', name: 'Together days', screen: 'more-trial-together-days' },
+      { id: 'chasing-trophy', name: 'Chasing the same trophy', screen: 'more-trial-chasing-trophy' },
     ],
   },
 ];

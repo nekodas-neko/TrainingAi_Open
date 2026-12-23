@@ -29,7 +29,7 @@ const SleepReader = () => {
 };
 const TrophyReader = () => {
   renders.trophy++;
-  return createElement('i', null, `trophy:${useTrialGateQuiet('chasing-trophy')}`);
+  return createElement('i', null, `trophy:${useTrialGateQuiet('compare-friend')}`);
 };
 const Writer = () => {
   renders.writer++;
@@ -75,7 +75,7 @@ test('a reader still follows its own Trial’s switch, and not another’s', asy
   await settle();
   assert.match(text(), /trophy:off/);
   const before = { ...renders };
-  await dom.act(async () => change('chasing-trophy', { on: true }));
+  await dom.act(async () => change('compare-friend', { on: true }));
   await settle();
   assert.match(text(), /trophy:on/);
   assert.match(text(), /sleep:off/);

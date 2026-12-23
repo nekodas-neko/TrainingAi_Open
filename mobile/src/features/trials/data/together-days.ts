@@ -71,7 +71,7 @@ export type Together = {
 
 export function together(mine: ReadonlySet<string>, theirs: ReadonlySet<string>, friendName: string): Together {
   const both = [...mine].filter((day) => theirs.has(day)).sort();
-  const line = `You trained on the same day ${plural(both.length, 'time', 'times')} in the last ${TOGETHER_WEEKS} weeks.`;
+  const line = `Both trained on ${both.length} of the last ${TOGETHER_DAYS} days.`;
   const counts = `You trained on ${plural(mine.size, 'day', 'days')} and ${friendName} on ${plural(theirs.size, 'day', 'days')}.`;
   const daysText = [...both].reverse().map((day) => formatDateDisplay(day, 'short')).join(', ');
   return {
@@ -81,7 +81,7 @@ export function together(mine: ReadonlySet<string>, theirs: ReadonlySet<string>,
     theirs: theirs.size,
     line,
     note: 'The friend feed carries only the latest sessions of all your friends together, so a busy stretch can leave out older days.',
-    spoken: `Together days with ${friendName}. ${line} ${counts}${daysText ? ` Days: ${daysText}.` : ''}`,
+    spoken: `You and ${friendName}. ${line} ${counts}${daysText ? ` Days: ${daysText}.` : ''}`,
   };
 }
 

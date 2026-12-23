@@ -2,40 +2,36 @@ import { AppText, Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { achievementsSpec } from '../../rewards/data/models';
 import { InlineRetry } from './InlineRetry';
+import { useRefreshOn } from './useRefreshOn';
 import { CHASED_JUDGED_LINE, CHASED_NONE, CHASED_NOTE, chasedCount, chasedFriendNone, chasedLead, chasedTogether } from '../data/chasing-trophy';
 import { COMPARE_FAILED } from '../data/friend-compare';
 import { spokenCard } from '../data/spoken';
-import { useTrialGateQuiet } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 
 type Achievement = { id: string; name: string; category: string; unlocked: boolean; progress: number; goal: number; current: number };
 
 /**
- * Chasing the same trophy, on a friend's profile. Draws nothing unless the Trial is on, and then reads only your own
- * achievements (a view the app already reads) beside the friend's list already on screen; it asks for nothing more.
- * `judgedWithoutRead` is the profile's own marker that its trophies were judged with a read missing; `onRetry` reads the
- * profile again.
+ * What neither of you has unlocked yet, with your own progress. Reads only your own achievements (a view the app
+ * already reads) beside the friend's list the screen read. `judgedWithoutRead` is the friend profile's own marker
+ * that its trophies were judged with a read missing; `onRetry` reads the profile again.
  */
-export function ChasingTrophySection(props: {
+export function ChasingTrophy({
+  friendName,
+  achievements,
+  judgedWithoutRead,
+  onRetry,
+  refreshToken,
+}: {
   friendName: string;
   achievements: readonly Achievement[];
   judgedWithoutRead: boolean;
   onRetry: () => void;
+  refreshToken: number;
 }) {
-  return useTrialGateQuiet('chasing-trophy') === 'on' ? <ChasingTrophy {...props} /> : null;
-}
-
-function ChasingTrophy({ friendName, achievements, judgedWithoutRead, onRetry }: Parameters<typeof ChasingTrophySection>[0]) {
   const { theme } = useTheme();
   const mine = useTrialResource(achievementsSpec, 'on');
-  const heading = (
-    <>
-      <AppText variant="heading">Chasing the same trophy</AppText>
-      <AppText variant="micro" tone="muted">
-        Trial · achievements you and {friendName} have not unlocked
-      </AppText>
-    </>
-  );
+  useRefreshOn(refreshToken, mine.refresh);
+  const heading = <AppText variant="heading">Neither of you has yet</AppText>;
   if (!mine.data) {
     return mine.error ? (
       <Card>
