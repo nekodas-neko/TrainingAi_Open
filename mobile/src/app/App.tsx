@@ -396,6 +396,13 @@ function AppShell() {
             key={accountKey}
             onBack={back}
             openTrial={(screen) => open({ screen })}
+            openMoved={(place) => {
+              if (place === 'programs') open({ screen: 'programs' });
+              else {
+                selectTab('Health');
+                setHealthPanel('training');
+              }
+            }}
             openAccount={() => open({ screen: 'more-account' })}
           />
         );

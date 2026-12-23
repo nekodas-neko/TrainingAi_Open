@@ -41,7 +41,7 @@ let mounts = 0;
 /** Draws the hub as a fresh visit: a new instance each time. */
 export async function showHub() {
   await dom.act(async () =>
-    dom.root.render(dom.h(TrialsScreen, { key: ++mounts, onBack: () => {}, openAccount: () => {}, openTrial: (screen: string) => opened.push(screen) })),
+    dom.root.render(dom.h(TrialsScreen, { key: ++mounts, onBack: () => {}, openAccount: () => {}, openTrial: (screen: string) => opened.push(screen), openMoved: (place: string) => opened.push(place) })),
   );
   await settle();
 }
