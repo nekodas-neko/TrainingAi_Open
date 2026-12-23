@@ -3,10 +3,11 @@
  * used up now also needs the signed eligibility rules, checked in code. The window cap is not asked,
  * so no phase can be stuck. The model is mocked (0 real calls). Made-up lifts and numbers.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { AiPrescription, PeriodizationPhase, PrescriptionStatus } from '@trainingai/shared/types/ai-periodization'
 import type { PrescriptionSignals } from '../signals'
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { programMoveMark, PROGRAM_PHASE_CAP_WEEKS, NEXT_PROGRAM_PHASE } from '../program-phase'
 import { earlyMoveBlocker } from '../phase-guards'
@@ -27,6 +28,7 @@ const { generatePrescriptionForSession } = await import('../generate-prescriptio
 
 const TZ = 'Australia/Brisbane'
 const NOW = new Date('2026-11-25T12:00:00+10:00') // Wednesday, Brisbane
+holdClockAtMiddayOf('2026-11-25', TZ)
 type Kind = 'ai_dynamic' | 'automatic' | 'manual'
 type Ex = PrescriptionSignals['exercises'][number]
 
@@ -125,13 +127,10 @@ function program(kind: Kind, phase: PeriodizationPhase = 'accumulation', weeksDo
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(NOW)
   mocks.calls = 0
   mocks.signals = signals()
   mocks.answer = deloadAnswer()
 })
-afterEach(() => vi.useRealTimers())
 
 const ok = (r: Awaited<ReturnType<typeof generatePrescriptionForSession>>) => {
   if (!r.ok) throw new Error(`generation failed: ${r.error}`)

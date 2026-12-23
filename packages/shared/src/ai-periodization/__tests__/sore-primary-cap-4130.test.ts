@@ -4,10 +4,11 @@
  * read had left alone, and generation did the same. The cap now anchors on the load the primary would
  * have had. The model is mocked (0 real calls). Made-up lifts and numbers.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { AiPrescription, PeriodizationPhase, PrescriptionStatus } from '@trainingai/shared/types/ai-periodization'
 import type { PrescriptionSignals } from '../signals'
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { programMoveMark } from '../program-phase'
 import { reevaluatePrescriptionForToday, type ReevaluationSignals } from '../reevaluate'
@@ -29,6 +30,7 @@ const { generatePrescriptionForSession } = await import('../generate-prescriptio
 
 const TZ = 'Australia/Brisbane'
 const NOW = new Date('2026-11-25T12:00:00+10:00') // Wednesday, Brisbane
+holdClockAtMiddayOf('2026-11-25', TZ)
 type Kind = 'ai_dynamic' | 'automatic' | 'manual'
 type Ex = PrescriptionSignals['exercises'][number]
 
@@ -123,13 +125,10 @@ function program(kind: Kind, phase: PeriodizationPhase = 'accumulation') {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(NOW)
   mocks.calls = 0
   mocks.signals = signals()
   mocks.answer = deloadAnswer()
 })
-afterEach(() => vi.useRealTimers())
 
 const ok = (r: Awaited<ReturnType<typeof generatePrescriptionForSession>>) => {
   if (!r.ok) throw new Error(`generation failed: ${r.error}`)
@@ -150,7 +149,7 @@ const plan = (pcts: [number, number, number] = [72, 80, 45]): AiPrescription => 
 
 const today = (over: Partial<ReevaluationSignals> = {}): ReevaluationSignals => ({
   soreMusclesInSession: ['quadriceps'], hoursSinceLastSession: 48, activeInjuredMusclesInSession: [],
-  trainingGoal: 'strength', illnessFlag: null,
+  trainingGoal: 'strength', illnessFlag: null, selfReportedSick: false,
   exercises: [['p', 'quadriceps'], ['s', 'back'], ['a', 'biceps']].map(([id, muscle]) => ({
     sessionExerciseId: id, name: `Lift ${id}`, muscleAssignments: [{ muscle, role: 'main' as const }],
   })),
