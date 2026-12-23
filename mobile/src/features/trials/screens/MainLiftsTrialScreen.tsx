@@ -166,7 +166,7 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
                 <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
               ) : stored.loaded ? (
                 <LiftTarget
-                  key={lift}
+                  key={`target:${lift}`}
                   lift={lift}
                   label={label}
                   best={best}
@@ -185,7 +185,7 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {stored.saveFailed || phone.saveFailed ? <SaveFailedNote /> : null}
               {best ? (
-                <LiftHistory key={best.lift} lift={best} unit={unit} today={today} gate={gate} refreshToken={refreshToken} level={levelPart} />
+                <LiftHistory key={`history:${best.lift}`} lift={best} unit={unit} today={today} gate={gate} refreshToken={refreshToken} level={levelPart} />
               ) : null}
               {records.data ? (
                 <Disclosure compact title="Big three total">

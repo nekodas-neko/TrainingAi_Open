@@ -89,3 +89,25 @@ test('a failed history read leaves the tiles and the target on the screen', asyn
   assert.match(text(), /Best max/);
   assert.match(text(), /Your target/);
 });
+
+test('switching lifts leaves one target card, for the lift chosen', async () => {
+  put(recordsSpec, { records: [{ exerciseName: 'Back Squat', estimated1rm: 140, achievedAt: `${day(2)}T12:00:00.000Z` }] });
+  put(bodyOverviewSpec(today), { latestWeightKg: 80 });
+  put(profileSpec, { user: { sex: 'male' } });
+  put(exerciseHistorySpec('Back Squat'), { entries: [] });
+  const errors: string[] = [];
+  const error = console.error;
+  console.error = (...args: unknown[]) => void errors.push(args.map(String).join(' '));
+  try {
+    await mount();
+    const headings = () => [...doc().querySelectorAll('p')].filter((p) => p.textContent === 'Your target').length;
+    for (const lift of ['Bench press', 'Deadlift', 'Squat', 'Bench press']) {
+      await dom.click(lift);
+      assert.equal(headings(), 1, lift);
+      assert.match(text(), new RegExp(`Set a ${lift} target`));
+    }
+  } finally {
+    console.error = error;
+  }
+  assert.deepEqual(errors.filter((line) => line.includes('same key')), []);
+});

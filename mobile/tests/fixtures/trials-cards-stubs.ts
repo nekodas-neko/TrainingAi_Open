@@ -21,7 +21,7 @@ export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
 export const StatusIndicator = () => null;
-export const ChipPicker = () => null;
+export const ChipPicker = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const SegmentedControl = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const ProgressBar = () => null;
 export const LineChart = () => null;
