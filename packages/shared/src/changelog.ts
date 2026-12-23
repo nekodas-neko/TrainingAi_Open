@@ -9,7 +9,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "1.554.0",
     date: "2026-12-23",
     changes: [
-      "TrainingAi Preview: you can connect your own AI assistant. In More, Data & Sync, Add an assistant makes a key that lets it read your history and never change anything. You choose what it can read (Body, Training, Food or Sleep), see when it last read, and can switch a key off at any time. The key is shown once, so copy it before you close the screen. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: you can connect your own AI assistant. In More, Data & Sync, Add an assistant makes a key that lets it read your history and never change anything. You choose what it can read (body, training, cardio, sleep and recovery, food, injuries), see when it last read, and can switch a key off at any time. The key is shown once, so copy it before you close the screen. This needs the new Preview build and this server release.",
       "Friends: your friend code is now eight characters, and any code you shared before no longer works. Friends you already have stay. Accounts made with an email and password now have a code too.",
       "TrainingAi Preview, Friends: a Waiting for you card shows friend requests, trainer requests and challenge invites in one place, and says what each one gives away before you accept. A friend's profile shows their week. Manage Friends can make you a new code. Streak on This week is now the streak running today, not the best one. This needs the new Preview build.",
       "TrainingAi Preview, Workout: a search button opens the exercise library, and each lift there shows its last set when the phone has it. This needs the new Preview build.",
