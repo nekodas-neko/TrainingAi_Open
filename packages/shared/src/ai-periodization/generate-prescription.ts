@@ -36,6 +36,7 @@ import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/pe
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
 import { loadPlanProgress } from '@trainingai/shared/ai-periodization/plan-progress-load'
 import { renderTrackingBlock } from '@trainingai/shared/ai-periodization/plan-progress-block'
+import { earlyMoveBlocker } from '@trainingai/shared/ai-periodization/phase-guards'
 import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, heldPhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
@@ -962,10 +963,27 @@ async function runPrescriptionGeneration(
     const answers = await repo.listModelPhaseAnswers(userId, [...programPhase.trainedThisWeek], state.phaseStartedAt)
     programMove = programMoveTarget(collectVotes(programPhase, answers), state.phase)
   }
+  // #4289: an agreed move is still an early one until the phase's window is used up, so it also needs
+  // the signed eligibility rules, read from the logs whatever the model answered. At the cap it is not
+  // asked: the cap moves the program however the signals read, so no phase can be stuck.
+  let blocker: string | null = null
+  if (aiPlan && programMove != null && state.phase in PHASE_FLOOR_WEEKS
+    && !(programPhase.capWeeks != null && programPhase.trainingWeeksDone >= programPhase.capWeeks)) {
+    blocker = earlyMoveBlocker({
+      phase: state.phase,
+      trainingWeeksDone: programPhase.trainingWeeksDone,
+      floorWeeks: phaseFloors(heldPhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS],
+      rpeDelta: signals.rpeTrend?.delta ?? null,
+      rm1Trend: sessionRm1Trend(signals.exercises),
+    })
+    if (blocker) programMove = null
+  }
   if (votedMove && programMove !== parsed.phase) {
     parsed.phase_action = 'stay'
     parsed.phase = state.phase as typeof parsed.phase
-    parsed.reasoning = `${parsed.reasoning} The phase belongs to the whole program: it moves when at least half of this week's session types agree, so this session stays in ${state.phase} for now.`.trim()
+    parsed.reasoning = blocker
+      ? `${parsed.reasoning} The next phase has to wait: ${blocker}, so this session stays in ${state.phase} for now.`.trim()
+      : `${parsed.reasoning} The phase belongs to the whole program: it moves when at least half of this week's session types agree, so this session stays in ${state.phase} for now.`.trim()
   }
   // OR-209. And its per-exercise numbers, copied now because the loop below overwrites
   // `parsed.exercises` in place. This is the only moment the raw answer exists.
