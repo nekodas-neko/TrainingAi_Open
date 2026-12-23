@@ -106,7 +106,7 @@ export function DayComparisonsTrialScreen({ onBack }: { onBack: () => void }) {
         {!sharedReading ? (
           <Card>
             <AppText variant="eyebrow" tone="muted">{range}</AppText>
-            <AppText variant="heading">{weekendSummary(read)}</AppText>
+            {read.length > 0 ? <AppText variant="heading">{weekendSummary(read)}</AppText> : null}
           </Card>
         ) : null}
         {result.metrics.map((metric) =>

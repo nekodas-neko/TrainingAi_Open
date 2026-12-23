@@ -11,7 +11,7 @@ import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
 import { dayLines, trainingDays, trainingLiftsSpec } from '../src/features/trials/data/training-days.ts';
 import { forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { WEEK_NIGHTS_QUERY, metricLabel, weekCountedDaysSpec, weekdayWeekend } from '../src/features/trials/data/weekday-weekend.ts';
+import { WEEK_NIGHTS_QUERY, metricLabel, summaryLine as weekendSummary, weekCountedDaysSpec, weekdayWeekend } from '../src/features/trials/data/weekday-weekend.ts';
 import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 import { joinedScreen, trialById } from '../src/features/trials/registry.ts';
 
@@ -118,6 +118,18 @@ test('one failed read takes only its own figures, and never reads as too few day
   await dom.click('Training day');
   assert.ok(cardLabels().includes('Sleep that night: Couldn’t read your sleep.'));
   assert.doesNotMatch(text(), /sleep about the same/);
+});
+
+test('the weekend summary counts only what was read, and is left out when nothing was', async () => {
+  fill();
+  for (const spec of [weekCountedDaysSpec(TODAY), yearRowsSpec(TODAY), SLEEP]) reads.set(keyOf(spec), { error: 'down' });
+  await render();
+  assert.equal(cardLabels().filter((label) => label.includes('Couldn’t read')).length, weekend().metrics.length);
+  assert.doesNotMatch(text(), /of at least|not enough/i);
+  fill();
+  reads.set(keyOf(SLEEP), { error: 'down' });
+  await render();
+  assert.ok(text().includes(weekendSummary(weekend().metrics.filter((metric) => !['sleep', 'bedtime'].includes(metric.key)))), 'one failed read still leaves a summary');
 });
 
 test('without the runs there is no split, and an unfinished read is neither failed nor empty', async () => {
