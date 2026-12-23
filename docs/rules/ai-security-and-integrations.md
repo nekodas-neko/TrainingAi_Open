@@ -188,6 +188,7 @@ only for a billing refusal.
 - **Self-fetching cards need an explicit failure state** — `cachedFetch`/`useCachedValue` swallow `!res.ok`, including your own rate limit, *unless the caller passes `onError`*; a bare `return null` with no `onError` makes the card vanish silently instead of showing an error state (Q-499).
 - **Cumulative per-day fields from an external API must treat "today" as a partial day** — don't assume a full 86,400s (the Oura `wornHours` mistake); a partial-day cumulative reads as an anomaly if compared against completed-day values.
 - Every new AI or expensive route gets the standard rate limit at creation — check its sibling routes and match them.
+- **The door for a person's own assistant is read-only and says nothing about why it is shut** (#5019). `/api/mcp` accepts a key and nothing else, a session accepts no key, and every bad key gets the same 401. A tool picks the fields it returns one by one (never spreads a row that carries a name, place, route or photo), runs inside `runReadOnly`, and gets a line in `lib/assistant/__tests__/nothing-private.test.ts`. A new way to cut off an account's sign-ins also calls `revokeEveryAssistantKey`. Owner page: [`../assistant-connection.md`](../assistant-connection.md).
 - No silent fallbacks on failure paths: log and surface an error state; wrap AI/external calls in try-catch returning JSON errors. When adding a DB column, update **every** row→object mapper (`rowToX`, SELECT lists) — a missed field fails silently as "save doesn't persist" (sessions 29, 64).
 
 ---
