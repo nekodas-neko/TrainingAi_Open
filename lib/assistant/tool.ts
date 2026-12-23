@@ -36,10 +36,16 @@ export interface AssistantTool {
   run(ctx: ToolContext, args: unknown): Promise<ToolResult>
 }
 
+/** A page of records stops here, well under what an assistant will take in one answer. */
+export const MAX_PAGE_CHARS = 36_000
+
+const PAGING_NOTE = ' A page holds at most about 40 KB. When page.has_more is true, call again with offset set to page.next_offset.'
+
 export function defineTool<S extends z.ZodObject>(
   tool: Omit<AssistantTool, 'input' | 'run'> & { input: S; run(ctx: ToolContext, args: z.infer<S>): Promise<ToolResult> },
 ): AssistantTool {
-  return tool as unknown as AssistantTool
+  const paged = 'offset' in tool.input.shape
+  return { ...tool, description: paged ? tool.description + PAGING_NOTE : tool.description } as unknown as AssistantTool
 }
 
 /** A refusal whose message is written for the assistant to read and act on. */
@@ -81,6 +87,8 @@ export function resolveRange(
   return { from, to }
 }
 
+const MORE = 'Repeat the call with offset set to next_offset.'
+
 /** One page of `items`, and how to ask for the next. Callers put newest first. */
 export function paginate<T>(items: readonly T[], args: { limit?: number; offset?: number }, max: number, fallback = max) {
   const offset = args.offset ?? 0
@@ -90,10 +98,11 @@ export function paginate<T>(items: readonly T[], args: { limit?: number; offset?
   return {
     items: page,
     page: {
+      offset,
       total: items.length,
       has_more: hasMore,
       next_offset: hasMore ? offset + page.length : undefined,
-      how_to_get_more: hasMore ? 'Repeat the call with offset set to next_offset.' : undefined,
+      how_to_get_more: hasMore ? MORE : undefined,
     },
   }
 }
@@ -104,6 +113,34 @@ const EMAIL_RE = /[^\s@<>"',;:()[\]]{1,64}@[^\s@<>"',;:()[\]]{1,253}\.[A-Za-z]{2
 
 export function withoutEmails(value: string): string {
   return value.includes('@') ? value.replace(EMAIL_RE, '[email removed]') : value
+}
+
+/**
+ * Cuts a page short when its records are large, and moves `next_offset` back to match. A paged
+ * answer holds one list, so that is the one cut. A single record is never dropped.
+ */
+export function fitPage(result: ToolResult): ToolResult {
+  const page = result.data.page as ReturnType<typeof paginate>['page'] | undefined
+  const listed = page && Object.entries(result.data).find(([, v]) => Array.isArray(v)) as [string, unknown[]] | undefined
+  if (!listed) return result
+  const [name, records] = listed
+  let size = 0
+  let kept = 0
+  for (const record of records) {
+    size += JSON.stringify(record).length + 1
+    if (kept && size > MAX_PAGE_CHARS) break
+    kept++
+  }
+  if (kept === records.length) return result
+  return {
+    ...result,
+    rows: kept,
+    data: {
+      ...result.data,
+      [name]: records.slice(0, kept),
+      page: { ...page, has_more: true, next_offset: page.offset + kept, how_to_get_more: MORE },
+    },
+  }
 }
 
 /**

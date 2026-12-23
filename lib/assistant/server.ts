@@ -4,7 +4,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { runReadOnly } from '@/lib/data/postgres/client'
 import { logError } from '@/lib/observability/log-error'
-import { shapeAnswer, ToolInputError, type AssistantTool, type ToolContext } from './tool'
+import { fitPage, shapeAnswer, ToolInputError, type AssistantTool, type ToolContext } from './tool'
 import { ASSISTANT_TOOLS } from './tools'
 
 const MAX_ANSWER_CHARS = 200_000
@@ -39,7 +39,7 @@ async function callTool(tool: AssistantTool, ctx: ToolContext, keyId: string, ar
   let ok = false
   const refuse = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] })
   try {
-    const result = await runReadOnly(() => tool.run(ctx, args))
+    const result = fitPage(await runReadOnly(() => tool.run(ctx, args)))
     const text = JSON.stringify(shapeAnswer(result, ctx.tz))
     if (text.length > MAX_ANSWER_CHARS) return refuse('Too much to send at once. Ask for a shorter range or a smaller limit.')
     rows = result.rows
