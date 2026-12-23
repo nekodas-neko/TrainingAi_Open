@@ -33,8 +33,7 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'day-notes': 'DayNotesTrialScreen.tsx',
     'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
     'friends-meals-protein': 'FriendsMealsProteinTrialScreen.tsx',
-    'zone-anchors': 'ZoneAnchorsTrialScreen.tsx',
-    'zones-by-day': 'ZonesByDayTrialScreen.tsx',
+    zones: 'ZonesTrialScreen.tsx',
     'other-cardio': 'OtherCardioTrialScreen.tsx',
   };
   for (const [id, file] of Object.entries(files)) {

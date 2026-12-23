@@ -458,20 +458,12 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'zone-anchors',
-    name: 'Zone anchors, explained',
-    sentence: 'Where the max and resting heart rate behind your zones came from, and readings set aside.',
-    screen: 'more-trial-zone-anchors',
+    id: 'zones',
+    name: 'Zones',
+    sentence: 'Zone minutes by kind of day, and the max and resting heart rate your zones are built on.',
+    screen: 'more-trial-zones',
     group: 'running',
-    added: '2026-12-17',
-  },
-  {
-    id: 'zones-by-day',
-    name: 'Zones by kind of day',
-    sentence: 'Average minutes in heart-rate zones over 12 weeks on lifting days, run days and other days.',
-    screen: 'more-trial-zones-by-day',
-    group: 'running',
-    added: '2026-12-17',
+    added: '2026-12-23',
   },
   {
     id: 'other-cardio',
@@ -495,14 +487,6 @@ export const TRIALS = [
     sentence: 'Each day’s steps split into what the device counted and what logged treadmill sessions add.',
     screen: 'more-trial-steps-sources',
     group: 'running',
-    added: '2026-12-17',
-  },
-  {
-    id: 'resting-hr-readings',
-    name: 'Resting heart rate, three readings',
-    sentence: 'Each week’s day resting heart rate, night lowest and night average side by side.',
-    screen: 'more-trial-resting-hr-readings',
-    group: 'sleep',
     added: '2026-12-17',
   },
   {
@@ -711,6 +695,14 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'route-repeats', name: 'Same-route repeats', screen: 'more-trial-route-repeats' },
       { id: 'run-mileage', name: 'Weekly run mileage', screen: 'more-trial-run-mileage' },
       { id: 'run-time-climb', name: 'Weekly time and climb', screen: 'more-trial-run-time-climb' },
+    ],
+  },
+  {
+    into: 'zones',
+    from: [
+      { id: 'zones-by-day', name: 'Zones by kind of day', screen: 'more-trial-zones-by-day' },
+      { id: 'zone-anchors', name: 'Zone anchors, explained', screen: 'more-trial-zone-anchors' },
+      { id: 'resting-hr-readings', name: 'Resting heart rate, three readings', screen: 'more-trial-resting-hr-readings' },
     ],
   },
 ];

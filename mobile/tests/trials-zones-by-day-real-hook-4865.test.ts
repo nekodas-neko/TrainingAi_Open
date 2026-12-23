@@ -9,12 +9,16 @@ const stubs = here('./tonight-lifts-real-hook-stubs.ts');
 const src = (f: string) => here(`../../src/features/${f}`);
 const UI = '../../../shared/ui';
 const dom = await loadDom([
-  { from: src('trials/screens/ZonesByDayTrialScreen.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../components/TrialOff'] },
+  ...['screens/ZonesTrialScreen.tsx', 'components/useZonesByDayTab.tsx', 'components/useZoneSourcesTab.tsx'].map((file) => ({
+    from: src(`trials/${file}`),
+    to: stubs,
+    specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../components/TrialOff'],
+  })),
   { from: src('workouts/data/WorkoutDataProvider.tsx'), to: stubs, specifiers: ['../../account/AccountProvider', '../../../core/storage/StorageProvider', '../WorkoutProvider', 'expo-crypto', '../../../core/sync/resume'] },
 ]);
 const { WorkoutResources } = await import('../src/features/workouts/data/WorkoutResources.ts');
 const { WorkoutResourcesProvider } = await import('../src/features/workouts/data/WorkoutDataProvider.tsx');
-const { ZonesByDayTrialScreen } = await import('../src/features/trials/screens/ZonesByDayTrialScreen.tsx');
+const { ZonesTrialScreen } = await import('../src/features/trials/screens/ZonesTrialScreen.tsx');
 const { ctl } = await import('./fixtures/tonight-lifts-real-hook-stubs.ts');
 
 const doc = () => (globalThis as any).document as Document;
@@ -61,7 +65,7 @@ test('leaving and coming back reads the zone minutes again and paints no old fig
     keys: async (prefix: string) => (await new Promise((r) => setTimeout(r, 20)), [...disk.keys()].filter((k) => k.startsWith(prefix))),
   };
   const res = new WorkoutResources(storage as any, connection, () => Date.now(), () => '00000000-0000-4000-8000-000000000777');
-  const el = (show = true) => dom.h(WorkoutResourcesProvider as any, { resources: res }, show ? dom.h(ZonesByDayTrialScreen as any, { onBack: () => {} }) : null);
+  const el = (show = true) => dom.h(WorkoutResourcesProvider as any, { resources: res }, show ? dom.h(ZonesTrialScreen as any, { onBack: () => {} }) : null);
   ctl.gate = 'on';
 
   await dom.act(async () => dom.root.render(el())); await settle();
@@ -77,4 +81,11 @@ test('leaving and coming back reads the zone minutes again and paints no old fig
   hold!.resolve(zoneAnswer); await settle();
   assert.match(text(), /25 min in zones 1 to 2/);
   assert.ok(![...disk.keys()].some((k) => k.includes('zone-minutes')), 'nothing of it is saved');
+
+  // The other tab has read nothing until it is opened.
+  const theirs = () => log.filter((p) => p === '/api/hr-profile' || p === '/api/sleep-sessions' || p === '/api/body-metadata');
+  assert.deepEqual(theirs(), []);
+  await dom.act(async () => void [...doc().querySelectorAll('button')].find((b) => b.textContent === 'Where they come from')!.click());
+  await settle();
+  assert.deepEqual([...new Set(theirs())].sort(), ['/api/body-metadata', '/api/hr-profile', '/api/sleep-sessions']);
 });

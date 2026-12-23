@@ -146,18 +146,14 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'what-i-sent': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The friends list is the app's own, and the meal-sharing setting is never saved on the phone (its spec keeps no copy).
   'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
-  // Reads the heart-rate profile, the app's own view (the zone cards and workouts read it too), so there is no saved copy of its own to forget.
-  'zone-anchors': () => [],
-  // The zone minutes are held in memory only (the window moves every day); the lifting sessions likewise. The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
-  'zones-by-day': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The zone minutes and lifting sessions are held in memory only; the runs, the year of body rows and the 56 nights are shared with the Trials that read them.
+  'zones': () => [...yearRows(), sleep56View(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90 days of activities are the saved view Race times and the other run Trials read under the same key: it goes with the last of them.
   'other-cardio': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The health trends are the app's own view (Home and the Health cards read them); there is nothing of this trial's own to forget.
   'wear-gaps': () => [],
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
   'steps-sources': yearRows,
-  // The year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
-  'resting-hr-readings': () => [...yearRows(), sleep56View()],
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
   'step-calendar': yearRows,
   // The sleep nights are the app's own view (Health and the other sleep Trials read them); there is nothing of this trial's own to forget.

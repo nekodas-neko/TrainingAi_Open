@@ -94,8 +94,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/RepCheckTrialScreen') as typeof import('../features/trials/screens/RepCheckTrialScreen')).RepCheckTrialScreen,
   'more-trial-trainee-pipeline': () =>
     (require('../features/trials/screens/TraineePipelineTrialScreen') as typeof import('../features/trials/screens/TraineePipelineTrialScreen')).TraineePipelineTrialScreen,
-  'more-trial-resting-hr-readings': () =>
-    (require('../features/trials/screens/RestingHrReadingsTrialScreen') as typeof import('../features/trials/screens/RestingHrReadingsTrialScreen')).RestingHrReadingsTrialScreen,
   'more-trial-steps-sources': () =>
     (require('../features/trials/screens/StepsSourcesTrialScreen') as typeof import('../features/trials/screens/StepsSourcesTrialScreen')).StepsSourcesTrialScreen,
   'more-trial-water-scale': () =>
@@ -116,10 +114,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WhoSeesWhatTrialScreen') as typeof import('../features/trials/screens/WhoSeesWhatTrialScreen')).WhoSeesWhatTrialScreen,
   'more-trial-program-follow': () =>
     (require('../features/trials/screens/ProgramFollowTrialScreen') as typeof import('../features/trials/screens/ProgramFollowTrialScreen')).ProgramFollowTrialScreen,
-  'more-trial-zone-anchors': () =>
-    (require('../features/trials/screens/ZoneAnchorsTrialScreen') as typeof import('../features/trials/screens/ZoneAnchorsTrialScreen')).ZoneAnchorsTrialScreen,
-  'more-trial-zones-by-day': () =>
-    (require('../features/trials/screens/ZonesByDayTrialScreen') as typeof import('../features/trials/screens/ZonesByDayTrialScreen')).ZonesByDayTrialScreen,
+  'more-trial-zones': () =>
+    (require('../features/trials/screens/ZonesTrialScreen') as typeof import('../features/trials/screens/ZonesTrialScreen')).ZonesTrialScreen,
   'more-trial-other-cardio': () =>
     (require('../features/trials/screens/OtherCardioTrialScreen') as typeof import('../features/trials/screens/OtherCardioTrialScreen')).OtherCardioTrialScreen,
   'more-trial-shoe-mileage': () =>
