@@ -67,6 +67,10 @@ export const nutritionTotalsTool = defineTool({
       return { data: { date: day, foods: items, page }, rows: items.length, reasons: { meal: 'meal no longer exists', brand: 'no brand stored' } }
     }
 
+    if (args.date !== undefined) {
+      throw new ToolInputError('date is only for foods. Give from and to, both that day for one day.')
+    }
+
     if (args.section === 'supplements') {
       const { from, to } = resolveRange(ctx, args, { defaultDays: 90, maxDays: MAX_SUMMARY_DAYS })
       const [list, taken] = await Promise.all([

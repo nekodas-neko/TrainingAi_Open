@@ -108,6 +108,9 @@ describe.skipIf(!canRun)('sleep, cardio and food tools', () => {
     const ranged = await call(key, 'nutrition_totals', { section: 'foods', from: d(5) })
     expect(ranged).toMatchObject({ isError: true })
     expect(ranged.text).toContain('Give date')
+    const dated = await call(key, 'nutrition_totals', { date: d(5) })
+    expect(dated).toMatchObject({ isError: true })
+    expect(dated.text).toContain('Give from and to')
   })
 
   it('lists only the tools of the areas a key has', async () => {
