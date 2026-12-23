@@ -158,7 +158,11 @@ describe('generation: the model plan, autoregulation and the rules fallback', ()
     expect(plain.stored!.source).toBe('rules')
     expect(prescribedBar(100, rowOf(held.stored, 'p').pct, ['barbell'])).toBeLessThanOrEqual(60)
     expect(rowOf(held.stored, 'p').sets).toBe(rowOf(plain.stored, 'p').sets)
-    expect(others(held.stored, 'p')).toBe(others(plain.stored, 'p'))
+    // #5051: a lift above the held main lift is stored capped to it, as a read shows it, and keeps its own load.
+    const top = rowOf(held.stored, 'p').pct
+    expect(held.stored!.exercises.filter(e => e.sessionExerciseId !== 'p'))
+      .toEqual(plain.stored!.exercises.filter(e => e.sessionExerciseId !== 'p').map(e => ({ ...e, pct: Math.min(e.pct, top) })))
+    expect(held.stored!.checkinHold?.capped?.a).toEqual({ pct: rowOf(plain.stored, 'a').pct, heldPct: top, by: 'p' })
     expect(held.stored!.checkinHold?.rows.p).toBeDefined()
   })
 

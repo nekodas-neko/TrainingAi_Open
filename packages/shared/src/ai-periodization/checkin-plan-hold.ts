@@ -82,17 +82,45 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
     return role ? [{ id, role, pct: r.pct, anchorPct: anchorPctOf(id) }] : []
   })
   const anchor = sessionAnchorRole(priced.map(p => p.role))
-  const by = priced.find(p => p.role === anchor && record.rows[p.id])?.id
-  if (!by) return
+  // The anchors the hold reached: each is at the load its record says it was held to.
+  const held = priced.filter(p => p.role === anchor && record.rows[p.id]?.heldPct === p.pct)
+  if (held.length === 0) return
   const capped = new Map(capLoadToAnchor(priced).map(p => [p.id, p.pct]))
   for (const row of rows) {
     const id = row.session_exercise_id
     const next = capped.get(id)
-    // Only as far as the held load: a lift above another, unheld main lift is not the hold's doing.
-    if (next == null || next >= row.pct || next !== record.rows[by].heldPct) continue
+    // Only as far as a held load: a lift above another, unheld main lift is not the hold's doing.
+    const by = held.find(p => p.pct === next)?.id
+    if (next == null || next >= row.pct || !by) continue
     record.capped = { ...record.capped, [id]: { pct: row.pct, heldPct: next, by } }
     row.pct = next
   }
+}
+
+/**
+ * The hold on a plan being generated: each held row lowered, then noted in the record at the load it ends
+ * with. `unrounded` is a cut row's load without its plate step, which the hold can take lower than the
+ * rounded one; that lower pct is what the other lifts are capped against, so it is recorded too.
+ * Rewrites `rows` in place; absent when the hold lowered nothing.
+ */
+export function holdGeneratedRows(
+  rows: { session_exercise_id: string; pct: number }[],
+  unrounded: ReadonlyMap<string, number>,
+  ctxFor: (id: string) => HoldRowCtx | undefined,
+): CheckinHoldRecord | undefined {
+  const held = holdPlanRows(rows.map(r => ({ id: r.session_exercise_id, pct: r.pct })), ctxFor)
+  const other = holdPlanRows([...unrounded].map(([id, pct]) => ({ id, pct })), ctxFor)
+  const weekStart = (held.record ?? other.record)?.weekStart
+  const recorded = { ...held.record?.rows }
+  for (const row of rows) {
+    const id = row.session_exercise_id
+    const next = Math.min(held.pct.get(id) ?? row.pct, other.pct.get(id) ?? Infinity)
+    if (next >= row.pct) continue
+    row.pct = next
+    // Lowered by the unrounded pass alone: the load it ends with is its own, on the bar it already had.
+    if (recorded[id]?.heldPct !== next) recorded[id] = { pct: recorded[id]?.pct ?? next, heldPct: next }
+  }
+  return weekStart && Object.keys(recorded).length > 0 ? { weekStart, rows: recorded } : undefined
 }
 
 /** Two hold records alike, whatever their key order (a stored plan comes back from `jsonb` reordered). */
@@ -134,7 +162,9 @@ export function holdStoredPrescription(
     const ctx = stored.deload ? undefined : ctxFor(ex)
     const bar = ctx ? checkinHoldBar(ctx.preference, ctx) : null
     const next = bar != null ? pctUnderBar(base, ctx!.basisKg, ctx!.equipment, bar) : base
-    if (next < base) { recorded[ex.sessionExerciseId] = { pct: base, heldPct: next }; lowered = true }
+    // A row held onto the bar it already had (`pct` === `heldPct`) stays held while its lift is.
+    const standing = bar != null && m != null && m.pct === m.heldPct && next === m.heldPct
+    if (next < base || standing) { recorded[ex.sessionExerciseId] = { pct: base, heldPct: next }; lowered = true }
     if (next === ex.pct) return ex
     return { ...ex, pct: next }
   })
@@ -183,7 +213,10 @@ export function rewriteHeldRow<R extends { sessionExerciseId: string; pct: numbe
   }
   const m = record?.rows[row.sessionExerciseId]
   if (!m || row.pct !== m.heldPct) return { row: rewrite(row) }
-  const own = rewrite({ ...row, pct: m.pct })
+  const input = { ...row, pct: m.pct }
+  const own = rewrite(input)
+  // Held onto the bar it already had, and the rule leaves it there: still held.
+  if (m.pct === m.heldPct && own.pct === m.heldPct) return { row: own === input ? row : own, held: m }
   if (own.pct <= m.heldPct) return { row: own }
   return { row: { ...own, pct: m.heldPct }, held: { pct: own.pct, heldPct: m.heldPct } }
 }
