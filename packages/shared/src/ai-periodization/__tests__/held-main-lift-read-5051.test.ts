@@ -14,6 +14,7 @@ import { programMoveMark } from '../program-phase'
 import { normalizeStoredPrescription } from '../reconcile-prescription'
 import { capHeldFollowers, holdStoredPrescription, rewriteHeldRow, type CheckinHoldRecord } from '../checkin-plan-hold'
 import { restatePlan } from '../lift-preference-restate'
+import { planRowNote } from '../plan-note'
 
 const BASIS = 76
 let primaryBasis = BASIS
@@ -263,5 +264,48 @@ describe('#5051 — a held main lift reads the same at generation and later', ()
     expect(rewriteHeldRow(row, record, r => ({ ...r, pct: r.pct - 2.5 })))
       .toEqual({ row, held: undefined, capped: { pct: 67.5, heldPct: 57.5, by: 'p' } })
     expect(rewriteHeldRow(row, record, r => ({ ...r, pct: 50 }))).toEqual({ row: { sessionExerciseId: 's', pct: 50 }, held: undefined })
+  })
+})
+
+describe('#5101 — what the plan says about a weight something else moved', () => {
+  const noteOf = (p: AiPrescription) => planRowNote(rowOf(p, 'p'), p.checkinHold).note
+  const planned = async (over: object = {}, model = 80) => {
+    mocks.signals = lifts({ ...CUT, ...over })
+    mocks.answer = answer(model, 70, 66)
+    const h = program('ai_dynamic')
+    ok(await h.run())
+    return h.db.get('push')!.prescription!
+  }
+  const ctx = (barKg: number) => ({
+    preference: { repRange: null, restSec: null, oneShot: null, checkinHold: { weekStart: '2026-11-23', barKg } },
+    basisKg: BASIS, equipment: ['barbell'], bodyweight: false,
+  })
+
+  it('says it is held while the hold stands, and the plan note again after it', async () => {
+    const plan = await planned()
+    const own = noteOf(plan)!
+    expect(own).toMatch(/^−[\d.]+% load/)
+    const held = holdStoredPrescription(plan, '2026-11-23', ex => (ex.sessionExerciseId === 'p' ? ctx(45) : undefined))
+    expect(noteOf(held)).toBe('Held, last session felt heavy')
+    expect(noteOf(holdStoredPrescription(held, '2026-11-30', () => undefined))).toBe(own)
+  })
+
+  it('says a rep range changed since moved the weight', async () => {
+    const plan = await planned()
+    const restated = restatePlan(
+      { slots: [{ programSessionId: 'push', sessionExerciseId: 'p', role: 'primary' }], trainingGoal: 'strength', bodyweight: false, basisKg: BASIS, equipment: ['barbell'] },
+      { programSessionId: 'push', phase: 'accumulation', prescription: plan },
+      { repRange: { min: 12, max: 15 }, restSec: null, oneShot: null },
+    )
+    expect(noteOf(restated)).toBe('Lighter, as you asked')
+  })
+
+  it('a cut from a held bar keeps the two loads it is between, for a lift in pounds', async () => {
+    // The last bar (60 kg) is under the uncut load and over the cut one, so the hold moves nothing.
+    const plan = await planned(preference({ checkinHold: { weekStart: '2026-11-23', barKg: 60 } }))
+    const row = rowOf(plan, 'p')
+    expect(row.autoregNote).toMatch(/^−[\d.]+% load/)
+    expect(row.loadCut!.to).toBe(row.pct)
+    expect(bar(row.loadCut!.from)).toBe(60)
   })
 })

@@ -1417,8 +1417,9 @@ async function runPrescriptionGeneration(
     const restated = restateCutNote(note, before, prescribedBar(basis, ex.pct, equipment)!)
     if (restated) {
       autoreg.notes[ex.session_exercise_id] = restated
-      // A cut from a held bar has no percentage of its own to start from: the note stands as it is.
-      if (before === uncutBar) cutById.set(ex.session_exercise_id, { from: uncut, to: ex.pct })
+      // A cut from a held bar starts from the load that is that bar, so a pounds lift can restate it too (#5101).
+      const from = before === uncutBar ? uncut : Math.min(uncut, Math.round((before / basis) * 1000) / 10)
+      cutById.set(ex.session_exercise_id, { from, to: ex.pct })
     } else delete autoreg.notes[ex.session_exercise_id]
   }
 

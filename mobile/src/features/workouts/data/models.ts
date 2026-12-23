@@ -493,6 +493,12 @@ const aiExercise = z
     autoregNote: text.optional().catch(undefined),
     loadCut: z.object({ from: finite, to: finite }).optional().catch(undefined),
     deloadNote: text.optional().catch(undefined),
+    // #5101: what a preference did to the row, so its note can say what moved the weight.
+    liftPreference: z
+      .object({ loadStep: z.enum(['lighter', 'heavier']).optional(), repRange: z.unknown().optional() })
+      .passthrough()
+      .optional()
+      .catch(undefined),
     preDeload: z.object({ pct: finite, reps: finite, sets: finite }).optional(),
   })
   .passthrough();
@@ -512,6 +518,15 @@ export const periodizationSchema = z.object({
           phase: text,
           phaseAction: text,
           exercises: z.array(aiExercise),
+          // #5101: the weekly check-in's hold, for the note on a lift it holds.
+          checkinHold: z
+            .object({
+              rows: z.record(z.string(), z.object({ pct: finite, heldPct: finite })).optional(),
+              capped: z.record(z.string(), z.object({ heldPct: finite })).optional(),
+            })
+            .passthrough()
+            .optional()
+            .catch(undefined),
           reasoning: text,
           deload: z.boolean(),
           estimatedSessionDurationMin: finite,
