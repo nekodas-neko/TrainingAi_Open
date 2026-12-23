@@ -1,4 +1,4 @@
-import { SAVED_MEAL_DELETED_WARNING } from '@trainingai/shared/errors';
+import { SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX } from '@trainingai/shared/errors';
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
 import {
   MAX_MUTATION_ATTEMPTS,
@@ -44,6 +44,17 @@ export function wasSkippedForDeletedMeal(id: string, answer: { warnings?: unknow
         (entry as { id?: unknown }).id === id &&
         (entry as { warning?: unknown }).warning === SAVED_MEAL_DELETED_WARNING,
     )
+  );
+}
+
+/** Whether the server stored this change without a value it does not accept (#5012). */
+export function lostValue(id: string, answer: { warnings?: unknown }): boolean {
+  return (
+    Array.isArray(answer.warnings) &&
+    answer.warnings.some((entry) => {
+      const w = entry as { id?: unknown; warning?: unknown } | null;
+      return w?.id === id && typeof w.warning === 'string' && w.warning.startsWith(VALUE_DISCARDED_WARNING_PREFIX);
+    })
   );
 }
 
