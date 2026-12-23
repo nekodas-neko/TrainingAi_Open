@@ -104,7 +104,7 @@ export function CompareLiftsTab({ friendId, friendName, refreshToken }: { friend
   const marked = planned.length
     ? tonightRows(planned, library.data!.exercises, records.data.records, [{ friendId, name: friendName, lifts: theirs.data.lifts }], ids)
     : [];
-  const rows = compareLifts(marked, records.data.records, theirs.data.lifts, timezone);
+  const rows = compareLifts(marked, records.data.records, theirs.data.lifts, timezone, library.data?.exercises ?? []);
   const figure = (lift: CompareLift, kg: number | null, day: string) => {
     if (kg === null) return 'no record';
     const text = oneRmTextIn(kg, lift.exerciseType ?? 'weighted', unitOfLift(lift.exercise)) ?? '';

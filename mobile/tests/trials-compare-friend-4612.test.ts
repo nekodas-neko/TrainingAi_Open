@@ -233,6 +233,15 @@ test('one pull to refresh reads again once, not on every tab switched to afterwa
   assert.deepEqual(rereads.paths, []);
 });
 
+test('a bodyweight lift reads the same when it is not on the next session', async () => {
+  full();
+  put(librarySpec, { exercises: [{ id: SQUAT, name: 'Back Squat' }, { id: BENCH, name: 'Pull-up', exerciseType: 'bodyweight' }] });
+  put(recordsSpec, { records: [lift(BENCH, 'Pull-up', 105)] });
+  put(friendLiftsSpec(SAM), { lifts: [lift(BENCH, 'Pull-up', 110)] });
+  await mount();
+  assert.match(stops().find((label) => label?.startsWith('Pull-up'))!, /You: \d+ RM · .+\. Sam Test: \d+ RM · /);
+});
+
 // The togetherness feed is under a key of its own and saved nowhere; the friend's lifts and profile likewise.
 test('nothing of the friend is saved on the phone', () => {
   assert.equal(togetherFeedSpec.cache(), false);

@@ -1,12 +1,12 @@
 import { liftPairs, type LiftRecord } from './friend-compare.ts';
-import type { TonightRow } from './tonight-lifts.ts';
+import { liftType, type TonightRow } from './tonight-lifts.ts';
 
 export type CompareLift = {
   key: string;
   exercise: string;
   /** On your next planned session. */
   next: boolean;
-  /** The library entry's type, for a lift on the next session; null otherwise. */
+  /** The library entry's type; null when the library has no one lift of that name. */
   exerciseType: string | null;
   mineKg: number | null;
   mineDay: string;
@@ -26,6 +26,7 @@ export function compareLifts(
   mine: readonly LiftRecord[],
   theirs: readonly LiftRecord[],
   timezone: string | null | undefined,
+  library: Parameters<typeof liftType>[1],
 ): CompareLift[] {
   const pairs = liftPairs(mine, theirs, timezone);
   const byKey = new Map(pairs.map((pair) => [pair.key, pair]));
@@ -50,6 +51,6 @@ export function compareLifts(
   const taken = new Set(marked.map((row) => clean(row.exercise)));
   const rest: CompareLift[] = pairs
     .filter((pair) => !taken.has(pair.key))
-    .map((pair) => ({ ...pair, key: `other-${pair.key}`, next: false, exerciseType: null }));
+    .map((pair) => ({ ...pair, key: `other-${pair.key}`, next: false, exerciseType: liftType(pair.exercise, library) }));
   return [...first, ...rest];
 }

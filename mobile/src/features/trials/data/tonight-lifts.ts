@@ -77,6 +77,11 @@ export function plannedExerciseId(name: string, library: Library): string | null
   return plannedLibraryEntry(name, library)?.id ?? null;
 }
 
+/** The type of the lift of that name, so a bodyweight one reads as a rep max whether or not it is planned (#4838). */
+export function liftType(name: string, library: Library): string | null {
+  return plannedLibraryEntry(name, library)?.exerciseType ?? null;
+}
+
 function plannedLibraryEntry(name: string, library: Library) {
   const key = clean(name);
   if (!key) return null;
