@@ -684,6 +684,28 @@ export class WorkoutResources {
       key.slice(prefix.length),
     );
   }
+  /**
+   * Every saved copy of a path that belongs to this account, read from the phone in one go: nothing is
+   * requested. A copy that does not parse is left out.
+   */
+  async savedViews<T>(path: string, schema: ZodType<T>): Promise<{ query: Record<string, string>; data: T }[]> {
+    if (!this.storage.keys) return [];
+    const keys = await this.savedEntryKeys(path);
+    const stored = keys.map((key) => `workout-resource.v1:${key}`);
+    const values = this.storage.getMany
+      ? await this.storage.getMany(stored)
+      : new Map(await Promise.all(stored.map(async (key) => [key, await this.storage.get(key)] as const)));
+    return keys.flatMap((key, index) => {
+      try {
+        const saved = JSON.parse(values.get(stored[index]) ?? '');
+        if (saved.origin !== this.connection.origin || saved.userId !== this.connection.userId) return [];
+        const [, query] = JSON.parse(key) as [string, [string, string][]];
+        return [{ query: Object.fromEntries(query), data: schema.parse(saved.data) }];
+      } catch {
+        return [];
+      }
+    });
+  }
   // Each step is its own try, so one failing leaves the rest to run and the new copy untouched.
   private async sweepOldCopies(spec: Entry['spec']) {
     if (!this.storage.keys) return;

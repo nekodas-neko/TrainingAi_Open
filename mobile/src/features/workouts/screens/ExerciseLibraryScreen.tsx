@@ -19,13 +19,16 @@ import { ExerciseHeading } from '../components/ExerciseHeading';
 import { ExerciseHistory } from '../components/ExerciseHistory';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { librarySpec, type LibraryExercise } from '../data/models';
+import { useLastSetLines } from '../data/useLastSetLines';
 
 /** One row; it re-renders only when its exercise changes, since `onOpen` is the same function. */
 const ExerciseRow = memo(function ExerciseRow({
   exercise,
+  last,
   onOpen,
 }: {
   exercise: LibraryExercise;
+  last: string;
   onOpen: (id: string) => void;
 }) {
   return (
@@ -34,7 +37,7 @@ const ExerciseRow = memo(function ExerciseRow({
       subtitle={`${exercise.muscles
         .filter((item) => item.role === 'main')
         .map((item) => item.muscle)
-        .join(', ')} · ${exercise.equipment.join(', ')}`}
+        .join(', ')} · ${exercise.equipment.join(', ')}\n${last}`}
       onPress={() => onOpen(exercise.id)}
     />
   );
@@ -43,6 +46,7 @@ const keyOf = (exercise: LibraryExercise) => exercise.id;
 
 export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   const state = useWorkoutResource(librarySpec);
+  const lineFor = useLastSetLines();
   const { theme } = useTheme();
   const [search, setSearch] = useState('');
   const [equipment, setEquipment] = useState('all');
@@ -74,8 +78,8 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   const byId = useMemo(() => new Map(library?.map((exercise) => [exercise.id, exercise])), [library]);
   const open = useCallback((id: string) => setSelected(byId.get(id) ?? null), [byId]);
   const renderRow = useCallback(
-    ({ item }: { item: LibraryExercise }) => <ExerciseRow exercise={item} onOpen={open} />,
-    [open],
+    ({ item }: { item: LibraryExercise }) => <ExerciseRow exercise={item} last={lineFor(item)} onOpen={open} />,
+    [open, lineFor],
   );
   const exercises = (state.data?.exercises ?? []).filter(
     (exercise) =>

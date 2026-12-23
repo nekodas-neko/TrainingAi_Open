@@ -1,3 +1,4 @@
+import { daysAgoText } from '../date-utils'
 /**
  * TN-46 — put a recent medication dose beside a flagged day, so "resting HR and HRV are off your
  * baseline" reads with its likely cause instead of implying an infection.
@@ -42,7 +43,6 @@ export function recentDoses(doses: DoseEvent[], date: string, lookbackDays = DOS
     .sort((a, b) => a.daysAgo - b.daysAgo)
 }
 
-const ago = (n: number) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`)
 const amountText = (d: DoseEvent) => `${Number(d.amount.toFixed(3))}${d.unit ? ` ${d.unit}` : ''}`
 
 /** "Retatrutide 1 mg, 3 days ago", naming each supplement's most recent dose, at most two. */
@@ -52,7 +52,7 @@ export function doseContextPhrase(recent: RecentDose[]): string | null {
   for (const d of recent) {
     if (seen.has(d.supplementName)) continue
     seen.add(d.supplementName)
-    parts.push(`${d.supplementName} ${amountText(d)}, ${ago(d.daysAgo)}`)
+    parts.push(`${d.supplementName} ${amountText(d)}, ${daysAgoText(d.daysAgo)}`)
     if (parts.length === 2) break
   }
   return parts.length ? parts.join('; ') : null

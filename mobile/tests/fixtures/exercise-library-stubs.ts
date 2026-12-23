@@ -16,6 +16,8 @@ export const useWorkoutResource = () => ({
   error: null,
   refresh() {},
 });
+const blank = () => ' ';
+export const useLastSetLines = () => blank;
 export const useTheme = () => ({ theme: { sizes: { timerRing: 10 }, spacing: { lg: 16, md: 12 } } });
 export const WorkoutLayout = ({ children }: Props) => h('main', null, children);
 export const ResourceStatus = () => null;
