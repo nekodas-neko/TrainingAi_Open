@@ -243,14 +243,15 @@ describe('4: a day type\'s meals and macros, a food named for a parent word, equ
 
   const lifts = ['Barbell Bench Press', 'Overhead Press']
   const matches = days('2026-10-05', 10).flatMap((date, i) => lifts.map((exercise, k) => ({ date, exercise, estimated1rm: 80 + i * 1.5 - k * 25 })))
-  const workouts = result('getWorkoutsByExercise', { exerciseName: 'Press', matches })
 
-  it('refuses two lifts as two series with the true reason, not "empty days"', () => {
+  // #5063: two lifts on the same dates share a chart now. On different dates they still do not.
+  it('refuses two lifts on different dates with the true reason, not "empty days"', () => {
     const dates = days('2026-10-05', 10)
+    const later = matches.map(m => (m.exercise === lifts[1] ? { ...m, date: shiftDateStr(m.date, 100) } : m))
     const v = checkChart(chart('line', dates, [
-      ['Barbell Bench Press', matches.filter(m => m.exercise === lifts[0]).map(m => m.estimated1rm)],
-      ['Overhead Press', matches.filter(m => m.exercise === lifts[1]).map(m => m.estimated1rm)],
-    ]), turn(workouts))
+      ['Barbell Bench Press', later.filter(m => m.exercise === lifts[0]).map(m => m.estimated1rm)],
+      ['Overhead Press', later.filter(m => m.exercise === lifts[1]).map(m => m.estimated1rm)],
+    ]), turn(result('getWorkoutsByExercise', { exerciseName: 'Press', matches: later })))
     expect(v.ok).toBe(false)
     expect(msg(v)).toMatch(/one at a time/)
     expect(msg(v)).not.toMatch(/empty days/)

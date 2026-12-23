@@ -16,7 +16,7 @@ import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known
 import { exerciseMenuLine } from '@trainingai/shared/workout/exercise-menu-line'
 import { buildEquipmentSet, equipmentEligible } from '@trainingai/shared/workout/equipment'
 import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
-import { cleanModelProgram } from '@trainingai/shared/workout/model-program'
+import { cleanModelProgram, unmentionedExerciseChanges } from '@trainingai/shared/workout/model-program'
 import { BuilderChatObjectSchema } from '@trainingai/shared/workout/model-output-schemas'
 import { styleWorkSec, workingBudgetMin, TRANSITION_SEC_BARBELL, TRANSITION_SEC_STANDARD } from '@trainingai/shared/workout/duration-model'
 import { activeInjuredMuscles, formatInjuryContext } from '@trainingai/shared/workout/injury-context'
@@ -26,15 +26,38 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
 
 // Fully bounded by its own schema, unlike the coach routes: 20 history messages x 2,000 chars plus a
-// 1,000-char message is under 50 KB. 256 KB is generous past that.
+// 1,000-char message is under 50 KB. 256 KB is generous past that, and past it the request is refused.
 const MAX_BODY_BYTES = 256 * 1024
+
+// The longest chat message. The answer is held to it and the history is cut to it (#5073): the clients send
+// each answer back as history, so a longer one must never stop the next message.
+const CHAT_MESSAGE_MAX = 2000
+/** How many exercise names a change line lists before "and N more". */
+const NAMES_LISTED = 5
+
+const nameList = (names: string[]) =>
+  names.length > NAMES_LISTED + 1
+    ? `${names.slice(0, NAMES_LISTED).join(', ')} and ${names.length - NAMES_LISTED} more`
+    : names.join(', ')
+
+/** The first `max` characters of `text`, never ending in half an emoji. */
+const cutAt = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+
+/** `text` in at most `max` characters, ending at its last whole sentence, or at a word when that would lose
+ *  more than half of it. */
+function cutAtSentence(text: string, max: number): string {
+  if (text.length <= max) return text
+  if (max < 2) return ''
+  const end = [...text.slice(0, max + 1).matchAll(/[.!?](?=\s)/g)].at(-1)?.index ?? -1
+  return end + 1 >= max / 2 ? text.slice(0, end + 1) : `${cutAt(text, max - 1).replace(/\s+\S*$/, '')}…`
+}
 
 const ChatMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
   // F6: cap history content (the live `message` is already capped at 1000, ai-chat
   // caps history at 2000/turn) — an uncapped string is serialized straight into the
   // prompt, so a buggy/replayed client could ship a megabyte prompt.
-  content: z.string().max(2000),
+  content: z.string().transform(text => cutAt(text, CHAT_MESSAGE_MAX)),
 }).strict()
 
 const RequestSchema = z.object({
@@ -142,7 +165,10 @@ export async function POST(req: Request) {
     const accessorySec = styleWorkSec(accessoryStyle.sets) + TRANSITION_SEC_STANDARD
     const avgSecPerExercise = Math.round(0.6 * primarySec + 0.4 * accessorySec)
     const minExercises = Math.max(3, Math.floor(workTimeSec / avgSecPerExercise))
-    exerciseCountNote = `\nSESSION TIME BUDGET: ${timePerSessionMinutes} minutes → minimum ${minExercises} exercises per session. NEVER reduce any session below ${minExercises} exercises when recalculating. Use ${Math.ceil(minExercises * 0.6)} compounds + ${minExercises - Math.ceil(minExercises * 0.6)} accessories as the baseline.`
+    // #5064: the floor is for a rebuild only, and never above what a day already holds. Printed on every
+    // request as a rule to always meet, it had a one-for-one swap topping up a short day.
+    const floors = promptProgram.sessions.map(sess => `${sess.name} ${Math.min(minExercises, sess.exercises.length)}`).join(', ')
+    exerciseCountNote = `\nSESSION TIME BUDGET: ${timePerSessionMinutes} minutes fits about ${minExercises} exercises per session. This applies ONLY when the user asks to rebuild, recalculate or add volume; never add exercises to a session for any other request. When rebuilding or recalculating, do not reduce a session below this: ${floors}.`
   }
 
   // BF-68. Stating the injuries is the half the exclusion cannot do: the user should hear that the
@@ -166,6 +192,9 @@ this conversation, and the daily workout prescription will keep programming the 
 
   const systemPrompt = `You are a fitness coach helping a user refine their workout program with science-backed volume targets. The user may ask to swap exercises, add/remove exercises, change sessions, or adjust volume.
 
+CRITICAL — CHANGE ONLY WHAT WAS ASKED:
+Return every session and exercise the user did not ask you to change exactly as it is. A swap replaces one exercise with one other and adds nothing. If something else would help, suggest it in your response and leave the program as it is.
+
 CRITICAL — PROGRESSION STYLES:
 ${goalStyleNote}
 NEVER change progressionStyleName values to a different style family unless the user explicitly asks to change the training goal, intensity, or style. If the user asks to "recalculate", "adjust volume", or "add more exercises", keep the existing styles intact.
@@ -185,7 +214,7 @@ ${availableExercises}
 
 WEEKLY VOLUME CALCULATION EXAMPLE:
 If "Chest" appears in: Session 1 (3 exercises, 12 sets) + Session 4 (1 exercise, 3 sets) = 15 sets/week for Chest
-Make sure each muscle group hit in this program reaches 10+ sets/week minimum (15–20 optimal for most goals).
+Aim for 10+ sets/week for each muscle group hit in this program (15–20 optimal for most goals). If one is under, say so; do not add exercises for it unless the user asked.
 
 Available progression styles (use exact names):
 ${styleMenu}
@@ -224,16 +253,33 @@ When responding, mention if a change improves or worsens weekly volume balance. 
     // may hold an exercise the list no longer offers, and the model returns it unchanged.
     //
     // No icon fallback and no empty-session check: this route has never had either.
+    const resolver = buildExerciseNameResolver(allExercises)
     const { sessions, dropped } = cleanModelProgram(raw.program.sessions, {
-      resolver: buildExerciseNameResolver(allExercises),
+      resolver,
       goal,
       styleIdByName: new Map(userStyles.map(s => [s.name, s.id])),
     })
     const updatedProgram: GeneratedProgram = { ...program, ...raw.program, sessions }
 
-    const response = dropped.length > 0
-      ? `${raw.response}\n\n(Removed ${dropped.length} exercise${dropped.length > 1 ? 's' : ''} not in the exercise library.)`
-      : raw.response
+    // #5064: the answer is what the person reads before the draft changes under them, so an exercise that
+    // came or went without being named there is named here.
+    const notesFor = (answer: string) => {
+      const { added, removed } = unmentionedExerciseChanges(program.sessions, sessions, { resolver, answer, dropped })
+      return [
+        dropped.length > 0 ? `(Removed ${dropped.length} exercise${dropped.length > 1 ? 's' : ''} not in the exercise library.)` : null,
+        added.length > 0 ? `Also added: ${nameList(added)}.` : null,
+        removed.length > 0 ? `Also removed: ${nameList(removed)}.` : null,
+      ].filter(Boolean).join('\n\n')
+    }
+    // The model's text gives way to the lines the app adds. A name it loses in the cut is then unsaid, so
+    // the lines are worked out again from what is left.
+    let said = raw.response
+    let notes = notesFor(said)
+    while (said.length > 1 && [said, notes].filter(Boolean).join('\n\n').length > CHAT_MESSAGE_MAX) {
+      said = cutAtSentence(raw.response, Math.max(0, Math.min(said.length - 1, CHAT_MESSAGE_MAX - notes.length - 2)))
+      notes = notesFor(said)
+    }
+    const response = cutAt([said, notes].filter(Boolean).join('\n\n'), CHAT_MESSAGE_MAX)
 
     return NextResponse.json({
       response,

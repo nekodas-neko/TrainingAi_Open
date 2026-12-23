@@ -2,7 +2,7 @@ import { tool } from 'ai'
 import { z } from 'zod'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { ChoiceListSchema, ChangePreviewSchema, HandoffSchema, NumberDialSchema, ChartSchema, PlanCardSchema } from './widgets'
-import { CoachPatchSchema, patchChangeSchemaForDomains } from './patch'
+import { CoachPatchSchema, fillChangeIds, patchChangeSchemaForDomains } from './patch'
 import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
@@ -51,7 +51,8 @@ function scopedSchemas(scope: CoachScope) {
   const patchFor = (numericOnly: boolean) =>
     CoachPatchSchema.omit({ updatesShown: true }).extend({
       domain: z.enum(scope.patchDomains as [string, ...string[]]),
-      changes: z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8),
+      // #5065: missing or repeated ids are filled in before the check. The tool JSON is the array's, unchanged.
+      changes: z.preprocess(fillChangeIds, z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8)),
     })
   return {
     choiceList,
@@ -309,6 +310,8 @@ export function buildWidgetTools(
         'yourself is such a number: read a tool that returns it, or say it in words. A chart must be one field',
         "of one result (for example every `weightKg`) labelled with those rows' dates or names, or a few single",
         'figures labelled by their field or subject name. A day with no value is skipped in every series, and its label too.',
+        'Muscles or lifts can share one chart: one series each, the same field from one result, under dates all of them have,',
+        'each series named for its muscle or lift. If the chart shows less than was asked, say what is missing.',
       ].join(' '),
       inputSchema: ChartSchema,
       // #4406: runs here, not on the phone. `messages` is the conversation plus every step of this

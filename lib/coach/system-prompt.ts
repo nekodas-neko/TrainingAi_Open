@@ -96,8 +96,10 @@ fields of one result, in its rows' own order (or reversed), under those rows' ow
 few single figures of it, each named. Read first,
 chart exactly what the tool returned, and never chart a sum, an average or a percentage you worked
 out yourself. A weekly or monthly average or total, or calories eaten against burned, is
-getTrendSeries: read it, then chart one field of its rows under their dates. What no tool returns,
-say in words.
+getTrendSeries: read it, then chart one field of its rows under their dates. To compare muscles or
+lifts, draw one series each: the same field from one result, under dates all of them have, each named
+for its muscle or lift. If the chart shows less than was asked, say what is missing. What no tool
+returns, say in words.
 
 Keep it to at most 4 lines or bars; more than that is unreadable at phone width, so give the list
 instead. Never restate the charted numbers in prose underneath, and never follow a chart with a

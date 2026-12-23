@@ -359,6 +359,62 @@ function scan(set: RowSet, rows: Row[], classes: string[][], datas: number[][], 
 const rowKey = (r: Row, by: By) => (by === 'date' ? r.date : by === 'period' ? `${r.period?.y}-${r.period?.m}` : r.name) ?? ''
 const signatureOf = (set: RowSet, run: Row[], by: By) => `${by}|${set.owner ?? ''}|${run.map(r => `${tidy(r.subject ?? '')}@${rowKey(r, by)}`).join(',')}`
 
+/** The one subject of a row set that each series name holds, all different, or null. A lift may be said
+ *  without its equipment, unless another lift of the set has the same bare name. */
+function seriesSubjects(chart: ChartArgs, names: string[]): string[] | null {
+  const bare = (n: string) => n.replace(EQUIPMENT, '')
+  const comparable: NameUniverse['subjects'] = names.flatMap(n => {
+    const phrases = bare(n) !== n && names.filter(o => bare(o) === bare(n)).length === 1 ? [n, bare(n)] : [n]
+    return phrases.map(phrase => ({ phrase, canon: n, shown: n, tools: new Set<string>() }))
+  })
+  const out: string[] = []
+  for (const d of chart.datasets) {
+    const said = [...new Set(subjectMentions(tidy(d.label), comparable).map(m => m.canon))]
+    if (said.length !== 1 || out.includes(said[0])) return null
+    out.push(said[0])
+  }
+  return out
+}
+
+/**
+ * #5063. Several muscles or lifts in one chart: each series is one subject's rows of the SAME field of one
+ * row set, under the same dates, and its name says which subject it is. So every value is still checked
+ * against the row with that subject and that date. A date is left out only where one of them has a row with
+ * no value; a date one of them has no row for at all means their dates differ.
+ */
+function alignedRuns(chart: ChartArgs, set: RowSet, groups: Row[][], perDataset: string[][][], parts: LabelParts[], tl: string[]): Candidate[] {
+  if (chart.datasets.length < 2 || groups.length < 2) return []
+  const bySubject = new Map(groups.flatMap(g => (g[0].subject ? [[tidy(g[0].subject), g] as const] : [])))
+  const subjects = seriesSubjects(chart, [...bySubject.keys()])
+  if (!subjects) return []
+  const picked = subjects.map(s => bySubject.get(s)!)
+  const dates = picked.map(g => g.map(r => r.date).filter((d): d is string => d != null))
+  // Two rows of one subject on one date leave no single row to check a value against.
+  if (dates.some(d => new Set(d).size !== d.length)) return []
+  const out: Candidate[] = []
+  for (const cls of perDataset[0].filter(c => perDataset.every(options => options.includes(c)))) {
+    const field = cls[0]
+    const valued = picked.map(g => new Set(g.filter(r => typeof r.fields[field] === 'number').map(r => r.date)))
+    const joint = picked.map(g => g.filter(r => r.date != null && valued.every(v => v.has(r.date))))
+    const runs = joint.map((rows, i) =>
+      scan(set, rows, [cls], [chart.datasets[i].data], chart.labels, parts, tl, new Set()).runs.filter(c => c.by !== 'name'))
+    const keys = (c: Candidate) => c.rows.map(r => rowKey(r, c.by)).join(',')
+    for (const first of runs[0]) {
+      const same = runs.map(options => options.find(c => c.by === first.by && keys(c) === keys(first)))
+      if (!same.every((c): c is Candidate => c != null)) continue
+      const charted = first.rows.map(r => r.date as string).sort()
+      const inSpan = dates.map(d => d.filter(x => x >= charted[0] && x <= charted[charted.length - 1]))
+      if (inSpan.some(own => inSpan.some(other => other.some(d => !own.includes(d))))) continue
+      out.push({
+        set, by: first.by, rows: same.flatMap(c => c.rows),
+        fields: subjects.map(() => field), classes: subjects.map(() => cls),
+        signature: `${first.by}|${set.owner ?? ''}|${[...subjects].sort().join('+')}@${keys(first)}`,
+      })
+    }
+  }
+  return out
+}
+
 const plainLength = (c: Candidate, fields: string[]) => fields.map(f => plainFieldName(f, c.set.key) ?? '').join().length
 
 /** Each dataset must be one field of one row set, and all datasets the same rows. */
@@ -369,6 +425,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
   const tl = labels.map(tidy)
   const datas = chart.datasets.map(d => d.data)
   const found: Candidate[] = []
+  const aligned: Candidate[] = []
   let valuesMatched = false
   let mixed: string[] | null = null
   let gaps = false
@@ -383,6 +440,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
     if (perDataset.some(c => c.length === 0)) continue
     if (perDataset.reduce((n, c) => n * c.length, 1) > MAX_ASSIGNMENTS) { tooMany = true; continue }
     const groups = subjectGroups(set)
+    aligned.push(...alignedRuns(chart, set, groups, perDataset, parts, tl))
     const before: boolean = valuesMatched
     for (const picked of assignments(perDataset)) {
       if (seen.size > 1) break
@@ -412,7 +470,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
     }
   }
 
-  if (found.length === 0) {
+  if (found.length === 0 && aligned.length === 0) {
     if (mixed) return { ok: false, failure: { kind: 'subjects', names: mixed, muscles } }
     if (apart) return { ok: false, failure: { kind: 'apart', names: apart, muscles } }
     if (gaps) return { ok: false, failure: { kind: 'gaps' } }
@@ -423,7 +481,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
   // The labels must fit exactly one stretch of rows. The same rows found in two arrays are one stretch.
   // Equal values under two day types (the same meals on a training day and a rest day) are told apart by
   // the day type the title or a series name says.
-  let pool = found
+  let pool = aligned.length > 0 ? aligned : found
   if (new Set(pool.map(c => c.signature)).size > 1) {
     const said = [chart.title ?? '', ...chart.datasets.map(d => d.label)].map(tidy)
     const named = pool.filter(c => c.set.ownerKey === 'dayType' && c.set.owner != null &&
@@ -736,6 +794,38 @@ type NameUniverse = {
 }
 
 const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|ez[- ]bar|trap[- ]bar)\s+/
+const EQUIPMENT_WORD = /(?<![a-z0-9])(barbell|bb|dumbbell|db|cable|machine|smith|kettlebell|kb|(?:ez|trap)(?=[- ]bar))s?(?![a-z0-9])/g
+const EQUIPMENT_SHORT: Record<string, string> = { bb: 'barbell', db: 'dumbbell', kb: 'kettlebell' }
+const equipmentWords = (text: string) => [...text.matchAll(EQUIPMENT_WORD)].map(m => EQUIPMENT_SHORT[m[1]] ?? m[1])
+
+/** The equipment word of `words` that these lifts' names rule out, or null. A lift whose name says none
+ *  ("Leg Press") rules out nothing, and "machine" is said of a cable or a Smith lift too. */
+function strayWord(words: string[], lifts: string[]): string | null {
+  const stated = lifts.map(equipmentWords)
+  if (lifts.length === 0 || stated.some(own => own.length === 0)) return null
+  const own = new Set(stated.flat())
+  if (own.has('cable') || own.has('smith')) own.add('machine')
+  return words.find(w => !own.has(w)) ?? null
+}
+
+/**
+ * #5063. An equipment word a title or a series name says that the lift it names does not have ("Dumbbell
+ * bench press" over the barbell's rows), or null. A name with no equipment word says nothing wrong.
+ * `holds` is the one lift a series is known to hold.
+ */
+function wrongEquipment(text: string, named: Mention[], lifts: string[], holds: string | null): string | null {
+  const stray = strayWord(equipmentWords(text), holds ? [holds] : lifts)
+  if (stray || holds) return stray
+  // A title may name several lifts, so each name is also held to the word before it.
+  for (const m of named) {
+    const before = text.slice(0, m.start).trimEnd().split(/[\s-]+/).pop() ?? ''
+    const own = lifts.filter(l => l.replace(EQUIPMENT, '') === m.canon.replace(EQUIPMENT, ''))
+    const word = strayWord(equipmentWords(before), own)
+    if (word) return word
+  }
+  return null
+}
+
 /** Words that are a field's name and also ordinary words: a title holding one is not naming that field. */
 const GENERIC_FIELD_WORDS = new Set(['score', 'net', 'left', 'position', 'factor', 'min', 'max', 'n', 'count', 'deficit', 'budget', 'duration', 'efficiency'])
 const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
@@ -1002,7 +1092,10 @@ function periodFault(chart: ChartArgs, bucket: string, means: boolean[]): string
 
 function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, lifts: Set<string>): string | null {
   const chartedNames = new Set(charted.fields.flatMap(f => [...fieldNames(f.key, f.parentKey).map(tidy), tidy(f.key)]))
-  const chartedSubjects = new Set([...charted.subjects, ...charted.dayTypes.map(t => `day:${t}`)])
+  // Several lifts in one chart (#5063): each may be said without its equipment, though the read's own search
+  // term ("bench press") is a name in the result too.
+  const bare = charted.subjects.length > 1 ? charted.subjects.map(sub => sub.replace(EQUIPMENT, '')) : []
+  const chartedSubjects = new Set([...charted.subjects, ...bare, ...charted.dayTypes.map(t => `day:${t}`)])
   const chartedUnits = new Set(charted.fields.flatMap(f => unitSpellings(unitForKey(f.key))))
   const chartedParentWords = new Set(charted.fields.flatMap(f => (f.parentKey ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)))
   // What the charted subject can be compared with: subjects of the same tool, and, for a chart of a lift,
@@ -1015,11 +1108,12 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
   const fillerWords = new Set(chartedWords.flatMap(w => tidy(w).split(' ')))
   const list = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
   const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
-  const texts: Array<{ where: string; text: string; series: boolean }> = [
-    ...(chart.title ? [{ where: 'title', text: chart.title, series: false }] : []),
-    ...chart.datasets.map(d => ({ where: 'series name', text: d.label, series: true })),
+  const texts: Array<{ where: string; text: string; series: boolean; at: number }> = [
+    ...(chart.title ? [{ where: 'title', text: chart.title, series: false, at: -1 }] : []),
+    ...chart.datasets.map((d, at) => ({ where: 'series name', text: d.label, series: true, at })),
   ]
-  for (const { where, text, series } of texts) {
+  const held = chart.datasets.length > 1 ? seriesSubjects(chart, charted.subjects) : charted.subjects.length === 1 ? charted.subjects : null
+  for (const { where, text, series, at } of texts) {
     // A word the chart is allowed to use for the object a figure sits under ("Eaten", "Target") is not a field's name.
     const t = charted.exempt.reduce((acc, w) => (hasWord(acc, w) ? acc.split(w).join(' ') : acc), tidy(text)).trim()
     if (t === '') continue
@@ -1032,6 +1126,11 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // Barbell Bench Press, but not "press" when Overhead Press was read too.
     const ownWords = [...new Set(charted.subjects.flatMap(sub => sub.split(' ')).filter(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w)))]
     const whole = mentions.filter(n => chartedSubjects.has(n.canon))
+    const own = held?.[at]
+    const equipment = wrongEquipment(t, whole, charted.subjects.filter(sub => lifts.has(sub)), own && lifts.has(own) ? own : null)
+    if (equipment) {
+      return `The ${where} "${text}" says ${equipment}, but these values are ${list(charted.subjects)}. Name each lift with its own equipment, or with none.`
+    }
     // Whole mentions never overlap (each phrase is used up as it is read), so sorted by start the one that
     // could hold a word is the last one starting at or before it: a binary search, not a scan of every one.
     const wholeSorted = [...whole].sort((x, y) => x.start - y.start)
@@ -1224,7 +1323,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   const ownerText = set.owner ? (set.ownerKey === 'dayType' ? dayTypeWords(set.owner)[0] ?? null : set.owner) : null
   const subject = match.by === 'name'
     ? (set.ownerKey === 'dayType' || set.ownerKey === 'label' ? ownerText : null)
-    : match.rows[0].subject ?? ownerText
+    : [...new Set(match.rows.map(r => r.subject).filter((n): n is string => !!n))].join(' and ') || ownerText
   const label = [subject, names.join(' and ') || null].filter(Boolean).join(' ')
   const range = rangeOf(match, sets)
   // One unit only when every series reads in it; mixed or unnamed sources show none.
@@ -1300,27 +1399,32 @@ const FIGURE_LABELS =
   'Name each figure by its field or its subject: the field\'s plain name (for example "Protein", "Estimated 1RM", with its unit if you like) ' +
   'or the lift or item it belongs to, one different label each. Or answer in words.'
 
+/** The chart ends the reply, so a smaller one has to say so itself, before the call. */
+const SAY_WHAT_IS_MISSING = 'If you chart less than was asked, say in your sentence what is missing.'
+
 function seriesRefusal(f: SeriesFailure): string {
   switch (f.kind) {
     case 'gaps':
-      return 'These two series have different empty days: chart the days where both have a value, or one at a time.'
+      return `These two series have different empty days: chart the days where both have a value, or one at a time. ${SAY_WHAT_IS_MISSING}`
     case 'ambiguous':
       return f.owners
         ? `These values are the same under more than one day type (${f.owners.slice(0, 4).join(', ')}). Say which one in the title or a series name (for example "${capitalize(f.owners[0])} day").`
         : 'These labels fit more than one stretch of the rows. Label every point with its date (for example 2026-12-01 or 1 Dec), so only one stretch fits.'
     case 'apart':
-      return `These series are for different ${f.muscles ? 'muscles' : f.names.length > 2 ? 'subjects' : 'exercises'} (${f.names.slice(0, 4).join(', ')}), each on its own rows. Chart one at a time, with its own dates.`
+      return `These series are for different ${f.muscles ? 'muscles' : f.names.length > 2 ? 'subjects' : 'exercises'} (${f.names.slice(0, 4).join(', ')}), each on its own rows. ` +
+        `They share a chart only as the same field, under dates every one of them has, each series named for its own ${f.muscles ? 'muscle' : 'lift'}. ` +
+        `Otherwise chart one at a time, with its own dates. ${SAY_WHAT_IS_MISSING}`
     case 'too-many':
-      return 'Each of these series could be one of too many fields of one result to tell which is which. Chart one or two series at a time.'
+      return `Each of these series could be one of too many fields of one result to tell which is which. Chart one or two series at a time. ${SAY_WHAT_IS_MISSING}`
     case 'subjects':
-      return `These rows are for more than one ${f.muscles ? 'muscle' : f.names.length > 2 ? 'subject' : 'exercise'} (${f.names.slice(0, 4).join(', ')}). Chart the rows of one of them, with none skipped, and label with its dates.`
+      return `These rows are for more than one ${f.muscles ? 'muscle' : f.names.length > 2 ? 'subject' : 'exercise'} (${f.names.slice(0, 4).join(', ')}). Chart the rows of one of them, with none skipped, and label with its dates, or one series for each, named for it. ${SAY_WHAT_IS_MISSING}`
     case 'series-name':
       return `The series "${f.series}" holds ${f.other === f.series ? 'another field' : 'values of another field than ' + f.other}. Name each series for the field its values are from.`
     case 'labels':
-      return `The labels do not match the rows these values come from. Label each value with its row's own date, in the same order as the values: ${ACCEPTED_DATE_FORMS}. Or with the row's own name where rows have names.`
+      return `The labels do not match the rows these values come from. Label each value with its row's own date, in the same order as the values: ${ACCEPTED_DATE_FORMS}. Or with the row's own name where rows have names. ${SAY_WHAT_IS_MISSING}`
     default:
       return 'These values are not one field of one tool result, in the order the tool returned them. Chart one field (for example every `weightKg`) across consecutive rows, ' +
-        'skipping none that has a value, or a few single figures; never mix fields or work anything out. Or answer in words.'
+        `skipping none that has a value, or a few single figures; never mix fields or work anything out. Or answer in words. ${SAY_WHAT_IS_MISSING}`
   }
 }
 

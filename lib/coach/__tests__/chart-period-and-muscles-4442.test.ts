@@ -146,12 +146,27 @@ describe('two muscles in one chart', () => {
     { date, muscleName: 'back', partial: false, daysWithData: 1, totalVolumeKg: 5200 + i * 170 },
   ])
   const value = { metric: 'training_volume', unit: 'kg', bucket: 'week', rows }
-  it('is still refused, and the message says muscles, not exercises', () => {
+  // #5063: the aligned case (one result, the same field, the same dates) is shown now. What the refusal
+  // guarded stays: rows on different dates, and rows from two reads.
+  it('is shown when both are one field of one result under the same dates', () => {
     const labels = ['2026-11-02', '2026-11-09', '2026-11-16']
     const v = checkChart(chart(labels, [['Chest', [4100, 4230, 4360]], ['Back', [5200, 5370, 5540]]]), turn('getTrendSeries', value))
+    expect(v.ok).toBe(true)
+  })
+  it('is refused when their dates differ, and the message says muscles, not exercises', () => {
+    const shifted = { ...value, rows: rows.map(r => (r.muscleName === 'back' ? { ...r, date: shiftDateStr(r.date, 3) } : r)) }
+    const labels = ['2026-11-02', '2026-11-09', '2026-11-16']
+    const v = checkChart(chart(labels, [['Chest', [4100, 4230, 4360]], ['Back', [5200, 5370, 5540]]]), turn('getTrendSeries', shifted))
     expect(v.ok).toBe(false)
     expect(!v.ok && v.message).toMatch(/different muscles \((back|chest)/)
+    expect(!v.ok && v.message).toMatch(/say in your sentence what is missing/)
     expect(!v.ok && v.message).not.toMatch(/exercises/)
+  })
+  it('is refused when each muscle is from its own read', () => {
+    const only = (m: string) => ({ ...value, rows: rows.filter(r => r.muscleName === m) })
+    const labels = ['2026-11-02', '2026-11-09', '2026-11-16']
+    const messages: ModelMessage[] = [{ role: 'user', content: 'chart it' }, { role: 'tool', content: [result('getTrendSeries', only('chest')), result('getTrendSeries', only('back'))] }]
+    expect(checkChart(chart(labels, [['Chest', [4100, 4230, 4360]], ['Back', [5200, 5370, 5540]]]), messages).ok).toBe(false)
   })
   it('one muscle alone passes', () => {
     const labels = ['2026-11-02', '2026-11-09', '2026-11-16']

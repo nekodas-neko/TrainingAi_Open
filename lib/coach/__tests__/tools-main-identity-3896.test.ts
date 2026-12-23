@@ -8,6 +8,7 @@
 // #4452: an injury's area is the 17 the exercise filters know, in the schema and in one sentence of the description.
 // #5013: `abductors` joined that list of areas.
 // #5029: an injury note change can be marked a correction, in one more sentence and one schema field.
+// #5063: the same description now says muscles or lifts can share a chart, and to say what a smaller chart leaves out.
 // #4449: the change tools' input schemas are the one thing that moved since: `askForNumber` (every scope) and
 // the nutrition `proposeChange` carry only their scope's variants now (`change-tool-variants-4449.test.ts`).
 // Their descriptions, and every other tool, are still compared byte for byte.

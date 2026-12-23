@@ -148,7 +148,8 @@ const CEILING: Record<string, number> = {
   // #4757: 5,210 now; the data note and four fences added ~335.
   'program builder': 5_300,
   // #4757: the message and history are cleaned but not fenced (they are the request), so no data note.
-  'builder chat': 3_100,
+  // #5064 added ~350: change only what was asked, and a session floor for rebuilds only.
+  'builder chat': 3_450,
   // #4757: 2,115 now; the data note and the fence added ~290.
   'new exercise': 2_200,
   'workout plan (system prompt + user prompt from neutral signals)': 6_525,

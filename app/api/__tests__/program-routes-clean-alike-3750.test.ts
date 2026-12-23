@@ -125,7 +125,8 @@ describe('#3750 both program routes clean the same model answer the same way', (
 
   it('the chat still counts what it removed, and the generator still reports it', async () => {
     const chatBody = await chat()
-    expect(chatBody.response).toBe('Done.\n\n(Removed 2 exercises not in the exercise library.)')
+    // #5064: the answer also names what came in without being mentioned.
+    expect(chatBody.response).toBe('Done.\n\n(Removed 2 exercises not in the exercise library.)\n\nAlso added: Overhead Press, Triceps Pushdown, Cable Fly.')
     await generate()
     expect(reported.some(m => m.includes('dropped 2 unresolvable') && m.includes('Unicorn Press'))).toBe(true)
   })
