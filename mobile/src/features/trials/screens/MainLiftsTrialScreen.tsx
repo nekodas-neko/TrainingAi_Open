@@ -164,7 +164,8 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {stored.failed ? (
                 <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />
-              ) : stored.loaded ? (
+              ) : !records.data ? null : stored.loaded ? (
+                // Only once the records are read: before that, "no record yet" would be a guess.
                 <LiftTarget
                   key={`target:${lift}`}
                   lift={lift}

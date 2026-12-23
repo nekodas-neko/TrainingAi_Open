@@ -30,7 +30,9 @@ export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
 export const TextField = () => null;
 export const TimeField = () => null;
-export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: empty ? empty() : {}, change: () => {} });
+/** What a test holds on the phone: saved targets, and the table answered there. */
+export const phone = { stored: null as unknown, sex: 'male' as 'male' | 'female' | null };
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: phone.stored ?? (empty ? empty() : {}), change: () => {} });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
@@ -45,7 +47,7 @@ export const SaveFailedNote = () => null;
 export const StoredFailedCard = () => h('p', null, 'failed');
 export const StartAgain = () => null;
 export const InlineRetry = ({ message }: Props) => h('p', null, message);
-export const useStrengthSex = () => ({ loaded: true, failed: false, sex: 'male', answer: () => {}, clear: () => {}, retry: () => {}, startAgain: undefined });
+export const useStrengthSex = () => ({ loaded: true, failed: false, sex: phone.sex, answer: () => {}, clear: () => {}, retry: () => {}, startAgain: undefined });
 export const useExperiment = () => ({ experiment: experiment.current, readFailed: false, retry: () => {}, startAgain: undefined, saveFailed: false, start: () => {}, end: () => {} });
 /** The reads asked for while the gate was open: what a screen actually reads. */
 export const asked = new Set<string>();

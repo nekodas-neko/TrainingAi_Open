@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, keyOf, phone, reads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { bodyOverviewSpec, profileSpec } from '../src/features/health/data/models.ts';
 import { exerciseHistorySpec, recordsSpec } from '../src/features/workouts/data/models.ts';
@@ -36,6 +36,8 @@ const mount = async () => {
 beforeEach(() => {
   reads.clear();
   asked.clear();
+  phone.stored = null;
+  phone.sex = 'male';
 });
 after(async () => {
   await dom.act(async () => dom.root.render(null));
@@ -111,3 +113,14 @@ test('switching lifts leaves one target card, for the lift chosen', async () => 
   }
   assert.deepEqual(errors.filter((line) => line.includes('same key')), []);
 });
+
+for (const [state, read] of [['still loading', { loading: true }], ['failed', { error: 'offline' }]] as const) {
+  for (const [saved, stored] of [['no saved target', null], ['a saved target', { squat: { kind: 'weight', kg: 150 } }]] as const) {
+    test(`with the records read ${state} and ${saved}, there is no target line`, async () => {
+      reads.set(keyOf(recordsSpec), read);
+      phone.stored = stored;
+      await mount();
+      assert.doesNotMatch(text(), /Your target|no record yet|no target set/);
+    });
+  }
+}
