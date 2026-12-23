@@ -1071,19 +1071,19 @@ async function runPrescriptionGeneration(
   // move. The load is already clamped below (`clampPrescribedPct`); a forced move also puts it inside
   // the new zone. An answer already inside the zone is left exactly as it was.
   // A forced move INTO the planned deload week is built from the engine's own deload (review G, below).
-  if (aiPlan) {
-    const roleOf = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
+  const roleOf = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
+  type Numbers = { sets: number; reps: number; pct: number; restSec: number }
+  const intoZone = (row: Numbers, role: string): Numbers => {
     const rest = phaseRestBounds(loadPhase)
-    type Numbers = { sets: number; reps: number; pct: number; restSec: number }
-    const intoZone = (row: Numbers, role: string): Numbers => {
-      const zone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
-      return {
-        pct: forcedMove != null ? Math.min(zone.pctMax, Math.max(zone.pctMin, row.pct)) : row.pct,
-        reps: Math.min(zone.repMax, Math.max(zone.repMin, row.reps)),
-        sets: Math.min(zone.setsMax, Math.max(zone.setsMin, row.sets)),
-        restSec: Math.min(rest.restSecMax, Math.max(rest.restSecMin, row.restSec)),
-      }
+    const zone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
+    return {
+      pct: forcedMove != null ? Math.min(zone.pctMax, Math.max(zone.pctMin, row.pct)) : row.pct,
+      reps: Math.min(zone.repMax, Math.max(zone.repMin, row.reps)),
+      sets: Math.min(zone.setsMax, Math.max(zone.setsMin, row.sets)),
+      restSec: Math.min(rest.restSecMax, Math.max(rest.restSecMin, row.restSec)),
     }
+  }
+  if (aiPlan) {
     for (const ex of parsed.exercises) {
       const role = roleOf.get(ex.session_exercise_id) ?? UNCLASSIFIED_EXERCISE_ROLE
       if (role === 'accessory') continue
@@ -1109,235 +1109,257 @@ async function runPrescriptionGeneration(
     baseline: state.phase === 'baseline',
   })
   const signalById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e]))
-  const preferenceFor = (id: string) =>
-    preferencesApply && !deloadedIds.has(id) ? signalById.get(id)?.liftPreference : undefined
-  // #4128: the model's own reps for a lift with a range, before the clamp, to build the row with no range from.
-  const modelRepsById = new Map<string, number>()
-  for (const ex of parsed.exercises) {
-    const range = preferenceFor(ex.session_exercise_id)?.preference.repRange
-    if (range) { modelRepsById.set(ex.session_exercise_id, ex.reps); ex.reps = clampReps(ex.reps, range) }
-  }
-  const appliedById = new Map<string, AppliedLiftPreference>()
-
-  // The autoregulation signal of a lift. `banded` false leaves its rep range out: the signal the lift would have had
-  // with no range, to build the row #4128 records as what the generator made.
-  const autoregSignal = (e: (typeof signals.exercises)[number], banded: boolean) => ({
-    sessionExerciseId: e.sessionExerciseId,
-    role: e.role,
-    rpeDelta: e.rpeDelta,
-    rm1Trend: e.rm1Trend,
-    repCompletionRate: e.repCompletionRate,
-    // #4061: the delta came from the lifter's tap, so a cut's note says "felt harder", not "RPE".
-    ...(e.effortAnswer !== undefined && { effortFromAnswer: true as const }),
-    // #4079: Harder or Easier only; a tapped As expected is no signal and earns no note.
-    ...((e.effortAnswer === 1 || e.effortAnswer === -1) && { effortAnswer: e.effortAnswer }),
-    ...(banded && preferenceFor(e.sessionExerciseId)?.preference.repRange && {
-      repBand: {
-        repMin: preferenceFor(e.sessionExerciseId)!.preference.repRange!.min,
-        repMax: preferenceFor(e.sessionExerciseId)!.preference.repRange!.max,
-      },
-    }),
-  })
-  // RPE-based autoregulation — adjust each exercise by the RPE × 1RM quadrant (back off a
-  // regressing hard lift, push an easy progressing one). Runs before the time budget so an
-  // earned set can steal time from lower-value work rather than overrun the session.
-  const autoreg = applyAutoregulation(
-    parsed.exercises
-      .filter(ex => !deloadedIds.has(ex.session_exercise_id))
-      .map(ex => ({
-        sessionExerciseId: ex.session_exercise_id,
-        sets: ex.sets,
-        reps: ex.reps,
-        pct: ex.pct,
-      })),
-    signals.exercises
-      .filter(e => !deloadedIds.has(e.sessionExerciseId))
-      .map(e => autoregSignal(e, true)),
-    signals.trainingGoal,
-    loadPhase,
-  )
-  const autoregById = new Map(autoreg.exercises.map(a => [a.sessionExerciseId, a]))
   const roleById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
-  // The role's own rule for the settled reps and load of one lift (the same rule for the row and, #4128, for the row it would
-  // have had with no rep range).
-  const settleRole = (role: string, a: { reps: number; pct: number }): { reps: number; pct: number } => {
-    if (role === 'accessory') {
-      // Accessories are prescribed to a target EFFORT (goal RPE); the load floats to hit that RPE
-      // at the settled reps, so effort stays constant across rep ranges and progression comes from
-      // the 1RM rising rather than a fixed % band. Compounds keep the phase-relative clamp below.
-      // BF-221: the reps it floats against are held to the goal's accessory band first.
-      const settled = settleAccessory(signals.trainingGoal, a.reps)
-      return { reps: settled.reps, pct: settled.pct }
-    } else if (role === 'secondary') {
-      // Secondary compounds are worked at least as hard as an accessory (owner steer 2026-07-20)
-      // — they previously had NO effort floor, so the moderate band could pass a light AI pick
-      // through at ~RPE 6 (a bent-over row at 68%). Float the load up to at least the effort floor,
-      // keep the AI/band pick if it's already harder, and cap at the primary zone's ceiling so a
-      // secondary can climb toward — but never out-load — the heavy anchor.
-      const exZone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
-      const primaryZone = intensityZoneForRole(signals.trainingGoal, loadPhase, 'primary')
-      // The accessory effort floor is goal-agnostic (RPE ~8). On goals whose primary runs
-      // deliberately light in a phase (strength/power accumulation sit near RPE 6), flooring a
-      // secondary at RPE 8 would push it ABOVE the main — inverting the role order. Cap the floor
-      // at the main's hardest intended effort for this phase so a secondary can match, never exceed it
-      // (`secondaryTargetRpe`, shared with a lift preference's load so the two cannot drift).
-      const effortPct = pctForExpectedRpe(secondaryTargetRpe(signals.trainingGoal, loadPhase), a.reps)
-      const primaryCeil = primaryZone.pctMax ?? 85
-      return { reps: a.reps, pct: Math.min(primaryCeil, Math.max(clampPrescribedPct(a.pct, exZone), effortPct)) }
-    } else {
-      // Primary compound: the heavy anchor — phase-relative clamp, still climbs with the block.
-      const exZone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
-      return { reps: a.reps, pct: clampPrescribedPct(a.pct, exZone) }
+  // #4130: the anchor of a lift lightened for a sore muscle: the load it would have had after these same
+  // steps with nothing sore, and the same for the row #4128 records and for its load without the cut.
+  type Anchor = { pct: number; generatedPct: number; uncutPct: number }
+  // Every step on the load, over `rows` (rewritten in place), with `deloaded` the rows left out of the
+  // steps a lightened lift takes no part in.
+  const settleLoads = async (rows: typeof parsed.exercises, deloaded: Set<string>, anchors: Map<string, Anchor>) => {
+    const preferenceFor = (id: string) =>
+      preferencesApply && !deloaded.has(id) ? signalById.get(id)?.liftPreference : undefined
+    // #4128: the model's own reps for a lift with a range, before the clamp, to build the row with no range from.
+    const modelRepsById = new Map<string, number>()
+    for (const ex of rows) {
+      const range = preferenceFor(ex.session_exercise_id)?.preference.repRange
+      if (range) { modelRepsById.set(ex.session_exercise_id, ex.reps); ex.reps = clampReps(ex.reps, range) }
     }
-  }
-  // #4128: one lift's autoregulation as it would run with no rep range, from the model's own reps, sets and load.
-  const noRangeAutoreg = (id: string, sets: number, pct: number) =>
-    applyAutoregulation(
-      [{ sessionExerciseId: id, sets, reps: modelRepsById.get(id)!, pct }],
-      [autoregSignal(signalById.get(id)!, false)],
+    const appliedById = new Map<string, AppliedLiftPreference>()
+
+    // The autoregulation signal of a lift. `banded` false leaves its rep range out: the signal the lift would have had
+    // with no range, to build the row #4128 records as what the generator made.
+    const autoregSignal = (e: (typeof signals.exercises)[number], banded: boolean) => ({
+      sessionExerciseId: e.sessionExerciseId,
+      role: e.role,
+      rpeDelta: e.rpeDelta,
+      rm1Trend: e.rm1Trend,
+      repCompletionRate: e.repCompletionRate,
+      // #4061: the delta came from the lifter's tap, so a cut's note says "felt harder", not "RPE".
+      ...(e.effortAnswer !== undefined && { effortFromAnswer: true as const }),
+      // #4079: Harder or Easier only; a tapped As expected is no signal and earns no note.
+      ...((e.effortAnswer === 1 || e.effortAnswer === -1) && { effortAnswer: e.effortAnswer }),
+      ...(banded && preferenceFor(e.sessionExerciseId)?.preference.repRange && {
+        repBand: {
+          repMin: preferenceFor(e.sessionExerciseId)!.preference.repRange!.min,
+          repMax: preferenceFor(e.sessionExerciseId)!.preference.repRange!.max,
+        },
+      }),
+    })
+    // RPE-based autoregulation — adjust each exercise by the RPE × 1RM quadrant (back off a
+    // regressing hard lift, push an easy progressing one). Runs before the time budget so an
+    // earned set can steal time from lower-value work rather than overrun the session.
+    const autoreg = applyAutoregulation(
+      rows
+        .filter(ex => !deloaded.has(ex.session_exercise_id))
+        .map(ex => ({
+          sessionExerciseId: ex.session_exercise_id,
+          sets: ex.sets,
+          reps: ex.reps,
+          pct: ex.pct,
+        })),
+      signals.exercises
+        .filter(e => !deloaded.has(e.sessionExerciseId))
+        .map(e => autoregSignal(e, true)),
       signals.trainingGoal,
       loadPhase,
     )
-  // #4289: the bases of the lifts autoregulation cut, read first: a cut is rounded on the row
-  // autoregulation gives, so the preference, the role cap and the hold below all work from that load.
-  const cutNames = parsed.exercises.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id])).map(ex => ex.name)
-  // A failed read costs the rounding, not the plan.
-  const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId)
-    .then(records => liftWorkingBases(repo, userId, cutNames, records))
-    .catch(err => {
-      console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)
-      return new Map<string, number | null>()
-    })
-  const cutBasis = (id: string): number | null => {
-    const sig = signalById.get(id)
-    return sig && sig.exerciseType !== 'bodyweight' ? cutBases.get(sig.name) ?? null : null
-  }
-  // Each row's load had autoregulation not cut it, to hold a cut's note against.
-  const uncutPctById = new Map<string, number>()
-  // The role's rule, then the cut's plate step where the cut reached the load.
-  const settleAndRound = (id: string, role: string, a: { reps: number; pct: number }, rawPct: number, cut: boolean) => {
-    const settled = settleRole(role, a)
-    const uncut = settleRole(role, { reps: a.reps, pct: rawPct }).pct
-    const pct = cut && settled.pct < uncut ? roundCutDown(settled.pct, cutBasis(id), signalById.get(id)?.equipment) : settled.pct
-    return { row: { reps: settled.reps, pct }, uncut }
-  }
-  // #4128: what the generator makes for the lift with no rep range, its cut rounded the same way.
-  const generatedRow = (id: string, role: string, sets: number, pct: number) => {
-    const { exercises: [a], notes } = noRangeAutoreg(id, sets, pct)
-    return settleAndRound(id, role, a, pct, isLoadCutNote(notes[id])).row
-  }
-  for (const ex of parsed.exercises) {
-    const a = autoregById.get(ex.session_exercise_id)
-    if (!a) continue
-    const role = roleById.get(ex.session_exercise_id) ?? UNCLASSIFIED_EXERCISE_ROLE
-    const rawSets = ex.sets, rawPct = ex.pct
-    ex.reps = a.reps
-    ex.sets = a.sets
-    const { row: settledRow, uncut } = settleAndRound(ex.session_exercise_id, role, a, rawPct,
-      isLoadCutNote(autoreg.notes[ex.session_exercise_id]))
-    uncutPctById.set(ex.session_exercise_id, uncut)
-    ex.reps = settledRow.reps
-    ex.pct = settledRow.pct
-    // #3896: the lift's preference, over the role's own rule. With a rep range the reps are the
-    // lifter's (autoregulation's climb included, inside the range) and the load is the role's target
-    // effort at those reps (D3, D4); then the preferred rest and any one-shot plate step.
-    const lp = preferenceFor(ex.session_exercise_id)
-    if (lp) {
-      const sig = signalById.get(ex.session_exercise_id)!
-      const prefCtx = {
-        trainingGoal: signals.trainingGoal, phase: loadPhase, role,
-        bodyweight: sig.exerciseType === 'bodyweight', basisKg: lp.basisKg, equipment: sig.equipment,
+    const autoregById = new Map(autoreg.exercises.map(a => [a.sessionExerciseId, a]))
+    // The role's own rule for the settled reps and load of one lift (the same rule for the row and, #4128, for the row it would
+    // have had with no rep range).
+    const settleRole = (role: string, a: { reps: number; pct: number }): { reps: number; pct: number } => {
+      if (role === 'accessory') {
+        // Accessories are prescribed to a target EFFORT (goal RPE); the load floats to hit that RPE
+        // at the settled reps, so effort stays constant across rep ranges and progression comes from
+        // the 1RM rising rather than a fixed % band. Compounds keep the phase-relative clamp below.
+        // BF-221: the reps it floats against are held to the goal's accessory band first.
+        const settled = settleAccessory(signals.trainingGoal, a.reps)
+        return { reps: settled.reps, pct: settled.pct }
+      } else if (role === 'secondary') {
+        // Secondary compounds are worked at least as hard as an accessory (owner steer 2026-07-20)
+        // — they previously had NO effort floor, so the moderate band could pass a light AI pick
+        // through at ~RPE 6 (a bent-over row at 68%). Float the load up to at least the effort floor,
+        // keep the AI/band pick if it's already harder, and cap at the primary zone's ceiling so a
+        // secondary can climb toward — but never out-load — the heavy anchor.
+        const exZone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
+        const primaryZone = intensityZoneForRole(signals.trainingGoal, loadPhase, 'primary')
+        // The accessory effort floor is goal-agnostic (RPE ~8). On goals whose primary runs
+        // deliberately light in a phase (strength/power accumulation sit near RPE 6), flooring a
+        // secondary at RPE 8 would push it ABOVE the main — inverting the role order. Cap the floor
+        // at the main's hardest intended effort for this phase so a secondary can match, never exceed it
+        // (`secondaryTargetRpe`, shared with a lift preference's load so the two cannot drift).
+        const effortPct = pctForExpectedRpe(secondaryTargetRpe(signals.trainingGoal, loadPhase), a.reps)
+        const primaryCeil = primaryZone.pctMax ?? 85
+        return { reps: a.reps, pct: Math.min(primaryCeil, Math.max(clampPrescribedPct(a.pct, exZone), effortPct)) }
+      } else {
+        // Primary compound: the heavy anchor — phase-relative clamp, still climbs with the block.
+        const exZone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
+        return { reps: a.reps, pct: clampPrescribedPct(a.pct, exZone) }
       }
-      const planRow = { sets: ex.sets, reps: lp.preference.repRange ? a.reps : ex.reps, pct: ex.pct, restSec: ex.rest_sec }
-      // The same preference on the uncut load, so a one-shot step is not counted into the cut's note.
-      uncutPctById.set(ex.session_exercise_id,
-        applyLiftPreferenceToPlanRow({ ...planRow, pct: uncut }, lp.preference, prefCtx).row.pct)
-      const { row, applied } = applyLiftPreferenceToPlanRow(
-        planRow,
-        lp.preference,
-        prefCtx,
-        // #4128: the row the generator makes for this lift with no rep range: the model's own reps through the same
-        // autoregulation (without the band) and the same role rule. Not the row in hand, whose reps the range moved.
-        aiPlan && modelRepsById.has(ex.session_exercise_id)
-          ? { generated: generatedRow(ex.session_exercise_id, role, rawSets, rawPct) }
-          : {},
+    }
+    // #4128: one lift's autoregulation as it would run with no rep range, from the model's own reps, sets and load.
+    const noRangeAutoreg = (id: string, sets: number, pct: number) =>
+      applyAutoregulation(
+        [{ sessionExerciseId: id, sets, reps: modelRepsById.get(id)!, pct }],
+        [autoregSignal(signalById.get(id)!, false)],
+        signals.trainingGoal,
+        loadPhase,
       )
-      ex.reps = row.reps
-      ex.pct = row.pct
-      ex.rest_sec = row.restSec
-      if (Object.keys(applied).length > 0) appliedById.set(ex.session_exercise_id, applied)
+    // #4289: the bases of the lifts autoregulation cut, read first: a cut is rounded on the row
+    // autoregulation gives, so the preference, the role cap and the hold below all work from that load.
+    const cutNames = rows.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id])).map(ex => ex.name)
+    // A failed read costs the rounding, not the plan.
+    const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId)
+      .then(records => liftWorkingBases(repo, userId, cutNames, records))
+      .catch(err => {
+        console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)
+        return new Map<string, number | null>()
+      })
+    const cutBasis = (id: string): number | null => {
+      const sig = signalById.get(id)
+      return sig && sig.exerciseType !== 'bodyweight' ? cutBases.get(sig.name) ?? null : null
+    }
+    // Each row's load had autoregulation not cut it, to hold a cut's note against.
+    const uncutPctById = new Map<string, number>()
+    // The role's rule, then the cut's plate step where the cut reached the load.
+    const settleAndRound = (id: string, role: string, a: { reps: number; pct: number }, rawPct: number, cut: boolean) => {
+      const settled = settleRole(role, a)
+      const uncut = settleRole(role, { reps: a.reps, pct: rawPct }).pct
+      const pct = cut && settled.pct < uncut ? roundCutDown(settled.pct, cutBasis(id), signalById.get(id)?.equipment) : settled.pct
+      return { row: { reps: settled.reps, pct }, uncut }
+    }
+    // #4128: what the generator makes for the lift with no rep range, its cut rounded the same way.
+    const generatedRow = (id: string, role: string, sets: number, pct: number) => {
+      const { exercises: [a], notes } = noRangeAutoreg(id, sets, pct)
+      return settleAndRound(id, role, a, pct, isLoadCutNote(notes[id])).row
+    }
+    for (const ex of rows) {
+      const a = autoregById.get(ex.session_exercise_id)
+      if (!a) continue
+      const role = roleById.get(ex.session_exercise_id) ?? UNCLASSIFIED_EXERCISE_ROLE
+      const rawSets = ex.sets, rawPct = ex.pct
+      ex.reps = a.reps
+      ex.sets = a.sets
+      const { row: settledRow, uncut } = settleAndRound(ex.session_exercise_id, role, a, rawPct,
+        isLoadCutNote(autoreg.notes[ex.session_exercise_id]))
+      uncutPctById.set(ex.session_exercise_id, uncut)
+      ex.reps = settledRow.reps
+      ex.pct = settledRow.pct
+      // #3896: the lift's preference, over the role's own rule. With a rep range the reps are the
+      // lifter's (autoregulation's climb included, inside the range) and the load is the role's target
+      // effort at those reps (D3, D4); then the preferred rest and any one-shot plate step.
+      const lp = preferenceFor(ex.session_exercise_id)
+      if (lp) {
+        const sig = signalById.get(ex.session_exercise_id)!
+        const prefCtx = {
+          trainingGoal: signals.trainingGoal, phase: loadPhase, role,
+          bodyweight: sig.exerciseType === 'bodyweight', basisKg: lp.basisKg, equipment: sig.equipment,
+        }
+        const planRow = { sets: ex.sets, reps: lp.preference.repRange ? a.reps : ex.reps, pct: ex.pct, restSec: ex.rest_sec }
+        // The same preference on the uncut load, so a one-shot step is not counted into the cut's note.
+        uncutPctById.set(ex.session_exercise_id,
+          applyLiftPreferenceToPlanRow({ ...planRow, pct: uncut }, lp.preference, prefCtx).row.pct)
+        const { row, applied } = applyLiftPreferenceToPlanRow(
+          planRow,
+          lp.preference,
+          prefCtx,
+          // #4128: the row the generator makes for this lift with no rep range: the model's own reps through the same
+          // autoregulation (without the band) and the same role rule. Not the row in hand, whose reps the range moved.
+          aiPlan && modelRepsById.has(ex.session_exercise_id)
+            ? { generated: generatedRow(ex.session_exercise_id, role, rawSets, rawPct) }
+            : {},
+        )
+        ex.reps = row.reps
+        ex.pct = row.pct
+        ex.rest_sec = row.restSec
+        if (Object.keys(applied).length > 0) appliedById.set(ex.session_exercise_id, applied)
+      }
+    }
+
+    // Role order on LOAD is absolute — see capLoadToAnchor. A second pass over the settled
+    // percentages, deliberately not folded into the loop above: that loop runs in list order and
+    // the anchor is not necessarily first, so an in-loop cap would silently no-op on some
+    // sessions. Roles come from `signals` (the program's real exercise_role), never list order.
+    // Exercises with no program role are excluded rather than defaulted to 'primary': a default
+    // would let an unknown movement invent an anchor for a session that has none, defeating the
+    // no-primary case entirely.
+    const cappedPct = new Map(
+      capLoadToAnchor(
+        rows.flatMap(ex => {
+          const role = roleById.get(ex.session_exercise_id)
+          return role
+            ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: anchors.get(ex.session_exercise_id)?.pct }]
+            : []
+        }),
+      ).map(e => [e.id, e.pct]),
+    )
+    // #4128: the row `liftPreference.generated` records is the row the generator makes with no range, and that row is
+    // capped too. Cap the no-range loads together (a lift without a record is the same row either way), so a restate that
+    // starts from the record cannot put a secondary above the primary.
+    const generatedCap = new Map(
+      capLoadToAnchor(
+        rows.flatMap(ex => {
+          const role = roleById.get(ex.session_exercise_id)
+          return role
+            ? [{ id: ex.session_exercise_id, role, pct: appliedById.get(ex.session_exercise_id)?.generated?.pct ?? ex.pct, anchorPct: anchors.get(ex.session_exercise_id)?.generatedPct }]
+            : []
+        }),
+      ).map(e => [e.id, e.pct]),
+    )
+    for (const [id, applied] of appliedById) {
+      if (applied.generated && generatedCap.has(id)) appliedById.set(id, { ...applied, generated: { ...applied.generated, pct: generatedCap.get(id)! } })
+    }
+    for (const ex of rows) {
+      ex.pct = cappedPct.get(ex.session_exercise_id) ?? ex.pct
+    }
+
+    // #3890: the week's check-in hold ("Heavy"), last on the load and enforced in code: a held lift's bar
+    // is no heavier than the bar the person last used for it. A ceiling only, after every rule above
+    // (the model, autoregulation, the preference, the anchor cap), and before the time budget so the plan
+    // is costed at the load it carries. Never in a deload or baseline, nor on a row the deload cut
+    // (`preferenceFor`), nor on a bodyweight lift. Every other row is left exactly as it was.
+    const checkinHeld = holdPlanRows(
+      rows.map(ex => ({ id: ex.session_exercise_id, pct: ex.pct })),
+      id => {
+        const lp = preferenceFor(id)
+        const sig = signalById.get(id)
+        return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
+      },
+    )
+    for (const ex of rows) ex.pct = checkinHeld.pct.get(ex.session_exercise_id) ?? ex.pct
+    return { autoreg, appliedById, uncutPctById, checkinHeld, cutBasis, preferenceFor }
+  }
+
+  // A sore day is first worked out as a fresh one, from the numbers each lightened lift had before, so
+  // no lift is capped higher than it would be then.
+  const anchors = new Map<string, Anchor>()
+  if (deloadedIds.size > 0) {
+    const fresh = parsed.exercises.map(ex => {
+      const full = deloadedIds.has(ex.session_exercise_id) ? preDeloadById.get(ex.session_exercise_id) : undefined
+      if (!full) return { ...ex }
+      const role = roleOf.get(ex.session_exercise_id) ?? UNCLASSIFIED_EXERCISE_ROLE
+      const n = aiPlan && role !== 'accessory' ? intoZone(full, role) : full
+      return { ...ex, sets: n.sets, reps: n.reps, pct: n.pct, rest_sec: n.restSec }
+    })
+    const settled = await settleLoads(fresh, new Set(), new Map())
+    for (const ex of fresh) {
+      const id = ex.session_exercise_id
+      if (!deloadedIds.has(id) || !preDeloadById.has(id)) continue
+      anchors.set(id, {
+        pct: ex.pct,
+        generatedPct: settled.appliedById.get(id)?.generated?.pct ?? ex.pct,
+        uncutPct: settled.uncutPctById.get(id) ?? ex.pct,
+      })
     }
   }
-
-  // Role order on LOAD is absolute — see capLoadToAnchor. A second pass over the settled
-  // percentages, deliberately not folded into the loop above: that loop runs in list order and
-  // the anchor is not necessarily first, so an in-loop cap would silently no-op on some
-  // sessions. Roles come from `signals` (the program's real exercise_role), never list order.
-  // Exercises with no program role are excluded rather than defaulted to 'primary': a default
-  // would let an unknown movement invent an anchor for a session that has none, defeating the
-  // no-primary case entirely.
-  // #4130: a lift lightened for a sore muscle anchors at the load it would have had, or its lightened
-  // load would pull the lifts that do not train that muscle down with it.
-  const soreFromPct = new Map(
-    [...deloadedIds].flatMap(id => {
-      const full = preDeloadById.get(id)
-      const role = roleById.get(id)
-      return full && role
-        ? [[id, clampPrescribedPct(full.pct, intensityZoneForRole(signals.trainingGoal, loadPhase, role))] as const]
-        : []
-    }),
-  )
-  const cappedPct = new Map(
-    capLoadToAnchor(
-      parsed.exercises.flatMap(ex => {
-        const role = roleById.get(ex.session_exercise_id)
-        return role
-          ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: soreFromPct.get(ex.session_exercise_id) }]
-          : []
-      }),
-    ).map(e => [e.id, e.pct]),
-  )
-  // #4128: the row `liftPreference.generated` records is the row the generator makes with no range, and that row is
-  // capped too. Cap the no-range loads together (a lift without a record is the same row either way), so a restate that
-  // starts from the record cannot put a secondary above the primary.
-  const generatedCap = new Map(
-    capLoadToAnchor(
-      parsed.exercises.flatMap(ex => {
-        const role = roleById.get(ex.session_exercise_id)
-        return role
-          ? [{ id: ex.session_exercise_id, role, pct: appliedById.get(ex.session_exercise_id)?.generated?.pct ?? ex.pct, anchorPct: soreFromPct.get(ex.session_exercise_id) }]
-          : []
-      }),
-    ).map(e => [e.id, e.pct]),
-  )
-  for (const [id, applied] of appliedById) {
-    if (applied.generated && generatedCap.has(id)) appliedById.set(id, { ...applied, generated: { ...applied.generated, pct: generatedCap.get(id)! } })
-  }
-  for (const ex of parsed.exercises) {
-    ex.pct = cappedPct.get(ex.session_exercise_id) ?? ex.pct
-  }
-
-  // #3890: the week's check-in hold ("Heavy"), last on the load and enforced in code: a held lift's bar
-  // is no heavier than the bar the person last used for it. A ceiling only, after every rule above
-  // (the model, autoregulation, the preference, the anchor cap), and before the time budget so the plan
-  // is costed at the load it carries. Never in a deload or baseline, nor on a row the deload cut
-  // (`preferenceFor`), nor on a bodyweight lift. Every other row is left exactly as it was.
-  const checkinHeld = holdPlanRows(
-    parsed.exercises.map(ex => ({ id: ex.session_exercise_id, pct: ex.pct })),
-    id => {
-      const lp = preferenceFor(id)
-      const sig = signalById.get(id)
-      return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
-    },
-  )
-  for (const ex of parsed.exercises) ex.pct = checkinHeld.pct.get(ex.session_exercise_id) ?? ex.pct
+  const { autoreg, appliedById, uncutPctById, checkinHeld, cutBasis, preferenceFor } =
+    await settleLoads(parsed.exercises, deloadedIds, anchors)
 
   // #4289: a cut's note says what is shown now that every rule above has had its say on the load: the
   // percentage from the bar the row would have had without the cut, or nothing when that is this bar.
   const anchor = sessionAnchorRole(signals.exercises.map(e => e.role))
   const anchorPct = Math.max(0, ...parsed.exercises
     .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
-    .map(ex => soreFromPct.get(ex.session_exercise_id) ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
+    .map(ex => anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
   for (const ex of parsed.exercises) {
     const note = autoreg.notes[ex.session_exercise_id]
     const basis = cutBasis(ex.session_exercise_id)
@@ -1457,11 +1479,8 @@ async function runPrescriptionGeneration(
         deloaded: true,
         deloadNote: perExDeload.notes[ex.session_exercise_id],
         preDeload: preDeloadById.get(ex.session_exercise_id),
-        // Recorded only where `preDeload` will not say it on a later read: a deload plan keeps the
-        // program's full numbers there, and a forced zone or clamp can differ from the model's own.
-        ...((isDeloadPlan(forcedMove ?? state.phase, parsed.phase_action)
-          || soreFromPct.get(ex.session_exercise_id) !== preDeloadById.get(ex.session_exercise_id)?.pct)
-          && { soreFromPct: soreFromPct.get(ex.session_exercise_id) }),
+        // #4130: the load a later read or restate caps the other lifts at (`applyStoredRoleCaps`).
+        soreFromPct: anchors.get(ex.session_exercise_id)?.pct,
       }),
     })),
     estimatedSessionDurationMin,

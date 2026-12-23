@@ -28,6 +28,7 @@ vi.mock('@/lib/ai/instrument', () => ({
 }))
 const { generatePrescriptionForSession } = await import('../generate-prescription')
 
+const BASIS = 76
 const TZ = 'Australia/Brisbane'
 const NOW = new Date('2026-11-25T12:00:00+10:00') // Wednesday, Brisbane
 holdClockAtMiddayOf('2026-11-25', TZ)
@@ -120,6 +121,10 @@ function program(kind: Kind, phase: PeriodizationPhase = 'accumulation') {
     },
   }
   const repo = new Proxy({}, { get: (_t, prop: string) => known[prop] ?? (async () => undefined) }) as WorkoutRepository
+  // The basis a cut is rounded on, and the one a preference or a hold reads its bar from.
+  known.listPersonalRecords = async () => new Map(['p', 's', 'a'].map(id => [`Lift ${id}`, BASIS]))
+  known.getLastRealOneRmBatch = async () => new Map()
+  known.getExerciseEstimates = async () => []
   const user = `u-4130-${++users}`
   return { db, run: () => generatePrescriptionForSession(user, 'push', repo, TZ) }
 }
@@ -217,4 +222,61 @@ describe('#4130 — an injury limit never loosens', () => {
   it('a primary the model held back for an injury, not lightened for soreness, still caps the rest', () => {
     expect(loads(read(plan([50, 80, 60])))).toEqual([['p', 50], ['s', 50], ['a', 50]])
   })
+})
+
+describe('#4130 — a sore day never loads a lift heavier than a fresh day', () => {
+  const MUSCLE = { p: 'quadriceps', s: 'back', a: 'biceps' } as const
+  type Id = keyof typeof MUSCLE
+  const IDS: Id[] = ['p', 's', 'a']
+  const CUT = { rpeDelta: 2, rm1Trend: 'down' as const }
+  const preference = (over: object) => ({
+    liftPreference: { preference: { repRange: null, restSec: null, oneShot: null, ...over }, basisKg: BASIS },
+  }) as Partial<Ex>
+
+  async function loadsOn(sore: Id | null, pcts: number[], extra: Partial<Record<Id, Partial<Ex>>>) {
+    mocks.signals = signals({ soreMusclesInSession: sore ? [MUSCLE[sore]] : [] }, [
+      exercise('p', 'primary', 'quadriceps', extra.p),
+      exercise('s', 'secondary', 'back', extra.s), exercise('a', 'accessory', 'biceps', extra.a),
+    ])
+    const answer = stayAnswer()
+    pcts.forEach((pct, i) => { answer.exercises[i].pct = pct })
+    mocks.answer = answer
+    const h = program('ai_dynamic')
+    ok(await h.run())
+    const stored = h.db.get('push')!.prescription!
+    return { stored, shown: new Map(read(structuredClone(stored)).exercises.map(e => [e.sessionExerciseId, e.pct])) }
+  }
+
+  /** As read, every lift that does not train the sore muscle is where a fresh day puts it. */
+  async function expectSoreAsFresh(sore: Id, pcts: number[], extra: Partial<Record<Id, Partial<Ex>>> = {}) {
+    const fresh = await loadsOn(null, pcts, extra)
+    const day = await loadsOn(sore, pcts, extra)
+    for (const id of IDS.filter(i => i !== sore)) {
+      expect({ sore, pcts, id, pct: day.shown.get(id) }).toEqual({ sore, pcts, id, pct: fresh.shown.get(id) })
+    }
+    // What a later read and a restate cap the others at: the load the lightened lift had on a fresh day.
+    expect({ sore, pcts, anchor: rowOf(day.stored, sore).soreFromPct }).toEqual({ sore, pcts, anchor: fresh.shown.get(sore) })
+  }
+
+  it.each([[75, 75, 60], [78, 77, 60], [72, 72, 60], [80, 79, 60]])(
+    'a main lift autoregulation cuts, model loads %i/%i/%i',
+    async (...pcts) => {
+      await expectSoreAsFresh('p', pcts, { p: CUT })
+      await expectSoreAsFresh('p', pcts)
+    })
+
+  it('a main lift the check-in holds, or takes one step lighter', async () => {
+    await expectSoreAsFresh('p', [75, 75, 60], { p: preference({ checkinHold: { weekStart: '2026-11-23', barKg: 45 } }) })
+    const oneShot = { loadStep: 'lighter', setsDelta: null, setAt: new Date('2026-11-24T00:00:00Z') }
+    await expectSoreAsFresh('p', [75, 75, 60], { p: preference({ oneShot }) })
+    await expectSoreAsFresh('p', [75, 75, 60], { p: { ...CUT, ...preference({ repRange: { min: 8, max: 10 } }) } })
+  })
+
+  it('at every model load from 60 to 85, whichever lift is sore, cut or not', async () => {
+    for (let pct = 60; pct <= 85; pct += 2.5) {
+      for (const sore of IDS) {
+        for (const cut of [null, ...IDS]) await expectSoreAsFresh(sore, [pct, pct, pct], cut ? { [cut]: CUT } : {})
+      }
+    }
+  }, 60_000)
 })
