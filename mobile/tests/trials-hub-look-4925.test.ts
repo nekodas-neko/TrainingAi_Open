@@ -10,7 +10,7 @@ const pill = (name: string) => [...group(name).querySelectorAll('[data-fill]')].
 
 test('each group row has its on count in a pill, filled once any is on', async () => {
   const storage = await newPhone();
-  await updateTrial(storage, 'food-gap', { on: true });
+  await updateTrial(storage, 'eat-next', { on: true });
   await showHub();
   assert.equal(pill('Food'), '#030');
   assert.equal(pill('Friends'), 'transparent');

@@ -42,8 +42,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/AffectsMyNightTrialScreen') as typeof import('../features/trials/screens/AffectsMyNightTrialScreen')).AffectsMyNightTrialScreen,
   'more-trial-before-records': () =>
     (require('../features/trials/screens/BeforeRecordsTrialScreen') as typeof import('../features/trials/screens/BeforeRecordsTrialScreen')).BeforeRecordsTrialScreen,
-  'more-trial-food-gap': () =>
-    (require('../features/trials/screens/FoodGapTrialScreen') as typeof import('../features/trials/screens/FoodGapTrialScreen')).FoodGapTrialScreen,
+  'more-trial-eat-next': () =>
+    (require('../features/trials/screens/EatNextTrialScreen') as typeof import('../features/trials/screens/EatNextTrialScreen')).EatNextTrialScreen,
   'more-trial-deload': () =>
     (require('../features/trials/screens/DeloadTrialScreen') as typeof import('../features/trials/screens/DeloadTrialScreen')).DeloadTrialScreen,
   'more-trial-pace-planner': () =>
@@ -72,8 +72,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/ChallengeSizerTrialScreen') as typeof import('../features/trials/screens/ChallengeSizerTrialScreen')).ChallengeSizerTrialScreen,
   'more-trial-programs-sent': () =>
     (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
-  'more-trial-pre-session-foods': () =>
-    (require('../features/trials/screens/PreSessionFoodsTrialScreen') as typeof import('../features/trials/screens/PreSessionFoodsTrialScreen')).PreSessionFoodsTrialScreen,
   'more-trial-whats-new': () =>
     (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
   'more-trial-since-you-looked': () =>

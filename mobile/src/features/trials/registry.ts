@@ -386,12 +386,12 @@ export const TRIALS = [
     added: '2026-12-16',
   },
   {
-    id: 'food-gap',
-    name: 'Foods for the gap',
-    sentence: 'The protein still to go today, and the foods you log whose usual portion comes closest to it.',
-    screen: 'more-trial-food-gap',
+    id: 'eat-next',
+    name: 'What to eat next',
+    sentence: 'Protein still to go today, foods you log that fit, and what you eat before sessions.',
+    screen: 'more-trial-eat-next',
     group: 'food',
-    added: '2026-12-16',
+    added: '2026-12-23',
   },
   {
     id: 'challenge-sizer',
@@ -408,14 +408,6 @@ export const TRIALS = [
     screen: 'more-trial-programs-sent',
     group: 'trainers',
     added: '2026-12-16',
-  },
-  {
-    id: 'pre-session-foods',
-    name: 'What I ate before my sessions',
-    sentence: 'The foods you logged 1 to 4 hours before your last workouts of the next session, most often first.',
-    screen: 'more-trial-pre-session-foods',
-    group: 'food',
-    added: '2026-12-17',
   },
   {
     id: 'whats-new',
@@ -741,6 +733,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'food-sources', name: 'Where your protein and fibre come from', screen: 'more-trial-food-sources' },
       { id: 'nutrient-days', name: 'Other nutrients by day', screen: 'more-trial-nutrient-days' },
+    ],
+  },
+  {
+    into: 'eat-next',
+    from: [
+      { id: 'food-gap', name: 'Foods for the gap', screen: 'more-trial-food-gap' },
+      { id: 'pre-session-foods', name: 'What I ate before my sessions', screen: 'more-trial-pre-session-foods' },
     ],
   },
 ];

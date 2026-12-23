@@ -126,15 +126,11 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
-  'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
   // Reads the friends leaderboard, the app's own view; each finished week's read is held in memory only. Nothing is typed or kept.
   'challenge-sizer': () => [],
   // The relationships list is Training others' saved view under the same key: it goes with the last of the two. Each trainee's sent programs are held in memory only.
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
-  // The foods are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
-  'pre-session-foods': () => [],
   // The received list is Training others', What's new's and Program follow-through's saved view under the same key, so it goes with the last of them. Your sessions are held in memory only and the programs list is the app's own.
   'program-week-fit': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // Each friend's meals are held in memory only (the friend meal screen's own reader) and the friends list is the app's own: there is no saved copy to forget.
@@ -201,6 +197,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   ],
   // The counted days give protein by day and are shared with other trials; the other sums are held in memory.
   'nutrient-sources': () => [countedDaysView()],
+  'eat-next': () => [],
 };
 
 export const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? view.matchName : null]);
