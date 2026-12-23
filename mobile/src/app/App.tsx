@@ -545,6 +545,8 @@ function AppShell() {
             openWorkout={navigation.openWorkout}
             openMore={navigation.openMore}
             openAccount={navigation.openAccount}
+            openDevices={navigation.openDevices}
+            openData={navigation.openData}
             openAdmin={navigation.openAdmin}
             openPrograms={navigation.openPrograms}
             openExplanation={navigation.openExplanation}

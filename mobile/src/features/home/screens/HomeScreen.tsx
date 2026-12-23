@@ -71,6 +71,8 @@ export type HomeNavigation = {
   openWorkout: (id: string) => void;
   openMore: () => void;
   openAccount: () => void;
+  openDevices: () => void;
+  openData: () => void;
   openAdmin: () => void;
   openPrograms: () => void;
   openStats: () => void;
@@ -269,7 +271,11 @@ function HomeScreenImpl(navigation: HomeNavigation) {
             />
             <TimezoneCard />
             <UnusualDayCard />
-            <HomeEnergy onOpen={navigation.openHealthDetail} />
+            <HomeEnergy
+              onOpen={navigation.openHealthDetail}
+              openDevices={navigation.openDevices}
+              openData={navigation.openData}
+            />
             {scores?.illnessAdvisory && scores.illnessFlag === 'watch' && (
               <AppText variant="micro" tone="muted">
                 {scores.illnessAdvisory}
