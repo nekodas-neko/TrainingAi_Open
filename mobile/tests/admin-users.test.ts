@@ -68,6 +68,8 @@ test('failures read in plain words from the status', () => {
   assert.equal(actionFailure('activate', { status: 404 }), 'User not found');
   assert.match(actionFailure('revoke-admin', { status: 400 }), /your own admin/);
   assert.equal(actionFailure('activate', new Error('x')), 'Action failed');
+  // #4990: the account is off although its sign-ins were not ended.
+  assert.match(actionFailure('deactivate', { status: 424 }), /is switched off/);
 });
 
 test('invites are stored trimmed and lower-case', () => {

@@ -61,7 +61,7 @@ test('a Trial whose own screen has been opened is not new', async () => {
 test('the record is per account, and a damaged one starts over with nothing new', () => {
   assert.equal(parseHub('{not json').seen, null);
   assert.equal(isNewTrial(parseHub(null), added.id, null), false);
-  const hub = withBaseline(parseHub(null), ['food-gap']);
+  const hub = withBaseline(parseHub(null), ['eat-next']);
   assert.equal(withBaseline(hub), hub, 'a later load records nothing again');
   assert.equal(isNewTrial(hub, added.id, null), true);
   assert.equal(isNewTrial(markedSeen(hub, added.id), added.id, null), false);

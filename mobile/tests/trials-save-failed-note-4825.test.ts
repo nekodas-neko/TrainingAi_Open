@@ -33,6 +33,6 @@ test('no Trial writes its own "could not save" line: every one uses the shared n
     }
   }
   assert.deepEqual(own, []);
-  for (const needle of ['BedtimePlan', 'PacePlanner', 'PlatesAndWarmUp', 'MainLifts', 'DayNotes', 'WeeklyTargets', 'Checklist', 'SleepDebt', 'SelfExperiment', 'TrialCard'])
+  for (const needle of ['BedAndWake', 'PacePlanner', 'PlatesAndWarmUp', 'MainLifts', 'DayNotes', 'WeeklyTargets', 'Checklist', 'SleepDebt', 'SelfExperiment', 'TrialCard'])
     assert.ok(using.some((f) => f.startsWith(needle)), `${needle} uses the shared note`);
 });

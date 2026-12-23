@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 import { fibreGapLine, foodRows, foodSourcesSpec, hasAny, totalLine } from '../src/features/trials/data/food-sources.ts';
 
 // Made-up foods.
@@ -51,16 +48,8 @@ test('the answer is parsed strictly and held in memory only', () => {
   assert.equal(foodSourcesSpec.schema.safeParse({ ...empty(), days: 1.5 }).success, false);
 });
 
-test('it is registered, off by default, owns no saved view, reads through its gate and shows no friend surface', () => {
-  assert.equal(trialById('food-sources')?.screen, 'more-trial-food-sources');
-  assert.equal(defaultTrialState()['food-sources'].on, false);
-  assert.deepEqual(TRIAL_VIEWS['food-sources'](), []);
-  assert.match(src('features/trials/screens/FoodSourcesTrialScreen.tsx'), /useTrialGate\('food-sources'/);
-  assert.match(src('app/trial-screens.ts'), /more-trial-food-sources/);
-});
-
 test('the screen and basis say only complete days count (#4784)', () => {
   assert.match(src('features/trials/data/food-sources.ts'), /Only days marked complete count, by the rule the counted days use/);
   assert.doesNotMatch(src('features/trials/data/food-sources.ts'), /Counted from what you logged/);
-  assert.match(src('features/trials/screens/FoodSourcesTrialScreen.tsx'), /No complete day with protein or fibre yet/);
+  assert.match(src('features/trials/screens/NutrientSourcesTrialScreen.tsx'), /No complete day with protein or fibre yet/);
 });

@@ -90,7 +90,7 @@ test('a typed target survives a failed read: a later change never writes the emp
 test('the hub: a failed read of the switches stops a switch from writing over the stored set', async (t) => {
   const scoped = await setup(t);
   await updateTrial(scoped, 'main-lifts', { on: true });
-  await updateTrial(scoped, 'food-gap', { on: true, note: 'kept' });
+  await updateTrial(scoped, 'eat-next', { on: true, note: 'kept' });
   const control = { down: true, sets: 0 };
   const broken = unreadable(scoped, control);
   await assert.rejects(updateTrial(broken, 'streak-watch', { on: true }));
@@ -102,7 +102,7 @@ test('the hub: a failed read of the switches stops a switch from writing over th
   control.down = false;
   const state = await readTrialState(scoped);
   assert.equal(state['main-lifts'].on, true);
-  assert.equal(state['food-gap'].note, 'kept');
+  assert.equal(state['eat-next'].note, 'kept');
   assert.equal(state['streak-watch'].on, false);
   const after = await updateTrialOrRestore(broken, 'streak-watch', { on: true });
   assert.equal(after.ok, true);

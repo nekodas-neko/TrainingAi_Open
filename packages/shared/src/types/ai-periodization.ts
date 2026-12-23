@@ -53,6 +53,9 @@ export interface AiPrescriptionExercise {
   deloaded?: boolean
   deloadNote?: string
   preDeload?: { sets: number; reps: number; pct: number; restSec: number }
+  /** #4130: on a row generation lightened for a sore muscle, the load it would have had. The role cap
+   *  anchors on it, so the other lifts are not lightened with it. Removed when the row goes back. */
+  soreFromPct?: number
   /** #4087: this row is deloaded because the MODEL wrote the deload (`recordFullSessionOnModelDeload`),
    *  not because the engine lightened it. Set on those rows only; `reevaluatePrescriptionForToday` reads
    *  it so a soreness or illness signal can still lighten such a row to the engine's per-exercise

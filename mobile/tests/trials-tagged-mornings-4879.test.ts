@@ -1,46 +1,10 @@
 import assert from 'node:assert/strict';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { afterEach, beforeEach, after, mock, test } from 'node:test';
-import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset } from './fixtures/trials-calendar-stubs.ts';
+import { test } from 'node:test';
 import { TAG_MIN_MORNINGS, countLine, leftOutLines, tagLines, tagView } from '../src/features/trials/data/tagged-mornings.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
-// #4879 idea 9: Mornings after a tag. Made-up mornings; the clock is held at local midday of the fixture day (#4855).
-const stubs = here('./trials-calendar-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
-const dom = await loadDom([
-  {
-    from: src('screens/TaggedMorningsTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/GroupCard', '../components/InlineRetry'],
-  },
-]);
-const { TaggedMorningsTrialScreen } = await import('../src/features/trials/screens/TaggedMorningsTrialScreen.tsx');
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const groupLabels = () => [...doc().querySelectorAll('[data-ui="GroupCard"]')].map((el) => el.getAttribute('aria-label') ?? '');
-const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(TaggedMorningsTrialScreen, { onBack: () => {} })));
-  await dom.act(async () => dom.wait(10));
-};
-const DAYS = '/api/behaviour-days';
-const SLEEP = '/api/sleep-sessions';
+// #4879 idea 9: the tag comparison, now a tab of What affects my night (#4612; rendered in trials-affects-night-4612). Made-up mornings.
 const TODAY = '2026-12-17';
-const BODY = yearRowsSpec(TODAY).path;
-beforeEach(() => {
-  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 2, 0, 0) });
-  reset();
-});
-afterEach(async () => {
-  mock.timers.reset();
-  await dom.act(async () => dom.root.render(null));
-});
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
 
 type Ctx = 'sick' | 'alcohol' | 'poor_sleep' | null;
 const day = (offset: number, context: Ctx, over: Record<string, unknown> = {}) => ({
@@ -128,54 +92,10 @@ test('an older server that sends no morning fields leaves no tagged mornings', (
   assert.equal(view.noCheckin, 2);
 });
 
-test('rendered: one stop for each tag with its words, the left-out lines, and no cause wording', async () => {
-  const f = fixture();
-  control.reads[DAYS] = { data: { days: f.days, coverage: null } };
-  control.reads[BODY] = { data: { measuredOverview: f.body } };
-  control.reads[SLEEP] = { data: f.nights };
-  await render();
-  const labels = groupLabels();
-  assert.equal(labels.length, 2);
-  assert.ok(labels[0].startsWith('After “Alcohol last night”. Tagged: 9 mornings. Others: 44. Resting heart rate: tagged median 64 bpm'), labels[0]);
-  assert.match(labels[1], /Not enough mornings yet: 3 tagged and 50 others/);
-  assert.match(text(), /5 days with no morning check-in are in neither group/);
-  assert.doesNotMatch(text(), /because|caused|worse|better|should|try /i);
-});
-
-test('rendered: no tagged mornings, a failed read with Retry, a missing sleep read with its own Retry, and the Trial off', async () => {
-  control.reads[DAYS] = { data: { days: [day(0, null)], coverage: null } };
-  control.reads[BODY] = { data: { measuredOverview: [] } };
-  control.reads[SLEEP] = { data: [] };
-  await render();
-  assert.match(text(), /No tagged mornings yet/);
-  const f = fixture();
-  control.reads[DAYS] = { data: { days: f.days, coverage: null } };
-  control.reads[BODY] = { data: { measuredOverview: f.body } };
-  control.reads[SLEEP] = { data: null, error: 'down', loading: false };
-  await render();
-  assert.match(text(), /Couldn’t load your sleep, so time asleep is missing\./);
-  assert.equal(groupLabels().length, 2, 'the rest still shows');
-  control.reads[DAYS] = { data: null, error: 'down', loading: false };
-  await render();
-  assert.match(text(), /Couldn’t load your mornings/);
-  await dom.click('Retry');
-  assert.equal(control.refreshed, 3, 'one retry refreshes all three reads');
-  control.gate = 'off';
-  await render();
-  assert.equal(text(), 'off');
-});
-
-test('Mornings after a tag is in the hub in the hub’s style and forgets its three shared reads when switched off', () => {
-  const trial = trialById('tagged-mornings')!;
-  assert.equal(trial.screen, 'more-trial-tagged-mornings');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'), String(trial.sentence.length));
-  assert.deepEqual(TRIAL_VIEWS['tagged-mornings']().map((v) => v.path).sort(), [DAYS, BODY, SLEEP].sort());
-});
-
 test('the tag Trial’s text is in no share text, and no Trial that shares reads the tags', async () => {
   const { readFileSync } = await import('node:fs');
   const month = readFileSync(new URL('../src/features/trials/data/month-trial.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(month, /illnessContext|tagged-mornings/);
-  const screen = readFileSync(new URL('../src/features/trials/screens/TaggedMorningsTrialScreen.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/features/trials/screens/AffectsMyNightTrialScreen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(screen, /shareText|Share\.share|useShare|Clipboard|group-text-share/);
 });

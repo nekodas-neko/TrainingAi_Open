@@ -86,6 +86,15 @@ describe.skipIf(!canRun)('one rule for an injury area, against Postgres (#4426)'
       expect(await rows(A)).toHaveLength(2)
     })
 
+    it.each([['core', 'abs'], ['abs', 'Core']])('#5013: %s then %s is one area, and adds to the one injury', async (first, again) => {
+      const logged = await repo.logActiveInjury(A, { muscleName: first, severity: 'mild', startedDate: '2026-11-01' })
+      const second = await repo.logActiveInjury(A, { muscleName: again, severity: 'severe', startedDate: '2026-11-05' })
+      expect(second.created).toBe(false)
+      expect(second.injury.id).toBe(logged.injury.id)
+      expect(await rows(A)).toHaveLength(1)
+      expect((await rows(A))[0]).toMatchObject({ muscle_name: first, severity: 'severe' })
+    })
+
     it('two posts at once leave one live row', async () => {
       const both = await Promise.all([
         repo.logActiveInjury(A, { muscleName: 'Glute', severity: 'mild', startedDate: '2026-11-01' }),

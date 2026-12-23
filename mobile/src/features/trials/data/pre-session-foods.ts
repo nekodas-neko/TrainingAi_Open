@@ -72,8 +72,6 @@ export function preSessionNotes(answer: PreSessionFoods): string[] {
   return out;
 }
 
-export const preSessionTitle = (sessionName: string, workouts: number) => `Before ${sessionName} (last ${workouts})`;
-
 export const PRE_SESSION_NOTE = `Foods logged ${PRE_SESSION_WINDOW} before the start of your last finished workouts of this session, at the time you ate them. A food is one food even if you saved it twice. The grams are the portion you ate. This shows what you ate, not what you should. Nothing in the app reads it.`;
 
 export const PRE_SESSION_EMPTY = (sessionName: string) => `Once you finish a workout of ${sessionName}, the foods before it show here.`;

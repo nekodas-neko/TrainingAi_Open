@@ -1,43 +1,11 @@
 import assert from 'node:assert/strict';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { afterEach, beforeEach, after, mock, test } from 'node:test';
-import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset } from './fixtures/trials-calendar-stubs.ts';
+import { test } from 'node:test';
 import { STRIP_MIN_NIGHTS, STRIP_NIGHTS, leftOutLines, stripState, stripView } from '../src/features/trials/data/sleep-strip.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
-// #4879 idea 6: Sleep strip. Made-up nights; the clock is held at local midday of the fixture day (#4855).
-const stubs = here('./trials-calendar-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
-const dom = await loadDom([
-  {
-    from: src('screens/SleepStripTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
-  },
-  { from: src('components/SleepStripRow.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] },
-]);
-const { SleepStripTrialScreen } = await import('../src/features/trials/screens/SleepStripTrialScreen.tsx');
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const stops = () => [...doc().querySelectorAll('[data-accessible]')].map((el) => el.getAttribute('aria-label') ?? '');
-const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(SleepStripTrialScreen, { onBack: () => {} })));
-  await dom.act(async () => dom.wait(10));
-};
-const SLEEP = '/api/sleep-sessions';
+// #4879 idea 6: the strip's maths, now drawn on Bed and wake times (#4612; rendered in trials-bed-and-wake-4612). Made-up nights.
 const TODAY = '2026-12-17';
 const BRISBANE = 'Australia/Brisbane'; // UTC+10, no clock change
-beforeEach(() => {
-  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 2, 0, 0) }); // 12:00 in Brisbane
-  reset();
-});
-afterEach(() => mock.timers.reset());
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
-
 /** A night from local wall-clock times in Brisbane: bed on the evening before `date`, up on `date`. */
 const night = (date: string, bed = '23:40', up = '07:05', over: Record<string, unknown> = {}) => {
   const prev = shiftDateStr(date, -1);
@@ -93,45 +61,6 @@ test('states: empty, a short history and a full one', () => {
   assert.equal(stripState(stripView([], TODAY, BRISBANE)), 'empty');
   assert.equal(stripState(stripView(full().slice(0, STRIP_MIN_NIGHTS - 1), TODAY, BRISBANE)), 'few');
   assert.equal(stripState(stripView(full(), TODAY, BRISBANE)), 'ready');
-});
-
-test('rendered: one stop for each night with its words, no verdict wording', async () => {
-  control.reads[SLEEP] = { data: full() };
-  await render();
-  const all = stops();
-  assert.equal(all.length, STRIP_NIGHTS);
-  assert.ok(all.includes('Wed, 16 Dec, fell asleep 11:10 pm, woke 6:50 am'), all.slice(0, 3).join(' | '));
-  assert.doesNotMatch(text().replace(/does not score them or compare them with a target/, ''), /because|caused|should|try |good|bad|poor|target|regularity/i);
-});
-
-test('rendered: a short history says not enough, empty, a failed read with Retry, and the Trial off', async () => {
-  control.reads[SLEEP] = { data: full().slice(0, 2) };
-  await render();
-  assert.match(text(), /Not enough nights yet: 2 of at least 3 in the last 28\./);
-  control.reads[SLEEP] = { data: [] };
-  await render();
-  assert.match(text(), /No nights in the last 28 days/);
-  control.reads[SLEEP] = { data: null, error: 'down', loading: false };
-  await render();
-  assert.match(text(), /Couldn’t load your sleep/);
-  await dom.click('Retry');
-  assert.equal(control.refreshed, 1);
-  control.gate = 'off';
-  await render();
-  assert.equal(text(), 'off');
-  assert.ok(control.asked.some((a) => a.gate === 'off'));
-});
-
-test('the Sleep strip is in the hub in the hub’s style and forgets the 56-night view when switched off', () => {
-  const trial = trialById('sleep-strip')!;
-  assert.equal(trial.name, 'Sleep strip');
-  assert.equal(trial.screen, 'more-trial-sleep-strip');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
-  const views = TRIAL_VIEWS['sleep-strip']();
-  assert.equal(views.length, 1);
-  assert.equal(views[0].path, SLEEP);
-  assert.equal(views[0].queryMatches?.({ days: '56' }), true);
-  assert.equal(views[0].queryMatches?.({ days: '30' }), false);
 });
 
 test('a 2 pm to 4 pm sleep is left off and named, not drawn as a 1-minute bar (#4890)', () => {

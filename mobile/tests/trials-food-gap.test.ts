@@ -10,8 +10,6 @@ import {
   usualFoodsSpec,
   type UsualFoodsAnswer,
 } from '../src/features/trials/data/food-gap.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { TRIALS } from '../src/features/trials/registry.ts';
 
 const TODAY = '2026-12-16';
 const log = (id: string, proteinG: number) => ({ id, date: TODAY, mealTypeId: 'm', proteinG, calories: 100, carbsG: 5, fatG: 2, foodItem: { id: `f-${id}` } });
@@ -102,11 +100,9 @@ test('the read is the usual-foods route over 60 days, held in memory, and parses
   assert.ok(!usualFoodsSpec.schema.safeParse({ ...FULL, foods: [{ name: 'x' }] }).success);
 });
 
-test('it is in the hub, writes nothing, and has no saved views to forget', () => {
-  assert.ok(TRIALS.some((trial) => trial.id === 'food-gap'));
-  assert.deepEqual(TRIAL_VIEWS['food-gap'](), []);
+test('the card writes nothing and reads today from the store’s own view', () => {
   const root = new URL('../src/features/trials/', import.meta.url);
-  const source = ['screens/FoodGapTrialScreen.tsx', 'data/food-gap.ts'].map((p) => readFileSync(new URL(p, root), 'utf8')).join('\n');
+  const source = ['screens/EatNextTrialScreen.tsx', 'data/food-gap.ts'].map((p) => readFileSync(new URL(p, root), 'utf8')).join('\n');
   assert.doesNotMatch(source, /logFoods|\.write\(|POST|PUT|PATCH|DELETE|setTargets/, 'nothing is logged and the target is not changed');
   assert.match(source, /useTrialResource\(usualFoodsSpec, gate\)/, 'the read goes through the gate');
   assert.match(readFileSync(new URL('data/food-gap.ts', root), 'utf8'), /nutritionView\(state, today\)/, 'today comes from the store’s own view');

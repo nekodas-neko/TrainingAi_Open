@@ -160,6 +160,8 @@ export function actionFailure(action: UserAction, failure: unknown): string {
   if (status === 409 && action === 'delete')
     return 'This account has data under it, so it cannot be deleted.';
   if (status === 404) return 'User not found';
+  if (status === 424 && action === 'deactivate')
+    return 'The account is switched off, but its sign-ins could not be ended. They are ended when it is switched back on. Refresh the list.';
   if (status === 400 && action === 'revoke-admin') return 'You cannot remove your own admin.';
   if (status === 403) return 'You are not an admin.';
   return 'Action failed';

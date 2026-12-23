@@ -70,6 +70,15 @@ export function spreadText(minutes: number): string {
   return m === 0 ? `about ${h} h` : `about ${h} h ${m} min`;
 }
 
+/** The same rounded spread as `spreadText`, short enough for a tile: "±30 min". */
+export function spreadTile(minutes: number): string {
+  const rounded = roundedSpread(minutes);
+  if (rounded < 5) return 'under 5 min';
+  if (rounded < 90) return `±${rounded} min`;
+  const m = rounded % 60;
+  return `±${Math.floor(rounded / 60)} h${m === 0 ? '' : ` ${m} min`}`;
+}
+
 export type Regularity = {
   nights: NightTimes[];
   bedNights: number;

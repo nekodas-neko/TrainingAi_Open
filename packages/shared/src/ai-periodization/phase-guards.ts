@@ -26,6 +26,35 @@ export function canAutoApplyTransition(
   )
 }
 
+/** How far above expected RPE a phase may run and still be eligible to move on. A phase with no band
+ *  (realisation, deload) moves on its floor weeks alone. */
+export const PHASE_RPE_BAND = { accumulation: 0.3, intensification: 0.5 } as const
+
+/**
+ * #4289: why the program may not move on from `phase` yet, or null when it may. The signed eligibility
+ * rules, checked against the logs rather than left to the model: the floor weeks, and in accumulation
+ * and intensification an RPE inside its band and a 1RM trend that is not falling. A signal with no data
+ * (null) blocks nothing, as the rules say of missing data.
+ *
+ * For a move made EARLY only. The window cap is not asked: it is how every phase is guaranteed to end.
+ */
+export function earlyMoveBlocker(move: {
+  phase: PeriodizationPhase
+  trainingWeeksDone: number
+  floorWeeks: number
+  rpeDelta: number | null
+  rm1Trend: 'up' | 'flat' | 'down' | null
+}): string | null {
+  const { phase, trainingWeeksDone, floorWeeks, rpeDelta, rm1Trend } = move
+  if (trainingWeeksDone < floorWeeks) {
+    return `it has had ${trainingWeeksDone} of its ${floorWeeks} training week${floorWeeks === 1 ? '' : 's'}`
+  }
+  if (phase !== 'accumulation' && phase !== 'intensification') return null
+  if (rpeDelta != null && rpeDelta > PHASE_RPE_BAND[phase] + 1e-9) return 'your sets have been rated harder than planned'
+  if (rm1Trend === 'down') return 'your estimated one-rep maxes are falling'
+  return null
+}
+
 // The caps on each phase are the PROGRAM's, in training weeks (#3766): `PROGRAM_PHASE_CAP_WEEKS` and
 // `applyProgramPhaseCap` in `program-phase.ts`. The per-session-type ceilings that lived here
 // (accumulation 6, intensification 5, realisation 2 sessions of one type) were replaced by them.

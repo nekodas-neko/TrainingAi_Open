@@ -29,7 +29,7 @@ test('the header, the group rows and More count the same switches', async () => 
   const storage = await newPhone();
   await updateTrial(storage, 'race-times', { on: true });
   await updateTrial(storage, 'best-efforts', { on: true });
-  await updateTrial(storage, 'food-gap', { on: true });
+  await updateTrial(storage, 'eat-next', { on: true });
   await showHub();
   assert.equal(subtitle(), `3 on of ${TRIALS.length} to try`);
   assert.match(group('Running and cardio').textContent, /Trials2 on$/);
@@ -128,12 +128,12 @@ test('search finds names and sentences, under their group, whatever is open', as
 
 test('the On filter shows only Trials that are switched on', async () => {
   const storage = await newPhone();
-  await updateTrial(storage, 'food-gap', { on: true });
+  await updateTrial(storage, 'eat-next', { on: true });
   await showHub();
   await press(button('On 1'));
   assert.deepEqual(groups().map((row) => row.replace(/\d.*/, '')), ['Food']);
   assert.equal(rows().length, 1);
-  await press(button(`Try ${trialById('food-gap')!.name}`));
+  await press(button(`Try ${trialById('eat-next')!.name}`));
   assert.match(text(), /No Trials are switched on\./);
   await press(button(`All ${TRIALS.length}`));
   assert.equal(groups().length, 7);

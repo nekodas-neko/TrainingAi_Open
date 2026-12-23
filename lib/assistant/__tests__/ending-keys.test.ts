@@ -98,6 +98,12 @@ describe.skipIf(!canRun)('when an assistant key ends', () => {
     expect((await raw(`SELECT revoked_at FROM assistant_keys WHERE user_id = $1`, [USER])).rows[0].revoked_at).not.toBeNull()
   })
 
+  it('switching on an account whose keys were not ended when it went off ends them', async () => {
+    await raw(`UPDATE users SET is_active = false WHERE id = $1`, [USER])
+    expect((await adminPatch('activate')).status).toBe(200)
+    expect(await status(key)).toBe(401)
+  })
+
   it('an ordinary web sign-out does not end it', async () => {
     session.current = { user: { id: USER } }
     const { signOut } = await import('@/app/actions')

@@ -26,7 +26,7 @@ test('protein by meal: the status icon, the pull-to-refresh and the three retrie
   assert.equal(proteinStatusError({ missingDays: 0 }, true), null);
   assert.equal(proteinStatusError(null, false), null);
   assert.equal(new Set(Object.values(PROTEIN_RETRY)).size, 3, 'no two buttons read the same');
-  const text = src('screens/ProteinByMealTrialScreen.tsx');
+  const text = src('components/MealSlotsTab.tsx');
   assert.doesNotMatch(text, /busy=\{false\}/);
   assert.doesNotMatch(text, /error=\{null\}/);
   assert.doesNotMatch(text, /refreshing=\{false\}/);

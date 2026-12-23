@@ -103,10 +103,10 @@ test('the wake time on the phone is read back, and a damaged value is nothing', 
 });
 
 test('it is in the hub, forgets only its views, and keeps the wake time when switched off', () => {
-  const trial = TRIALS.find((t) => t.id === 'bedtime-plan');
+  const trial = TRIALS.find((t) => t.id === 'bed-and-wake');
   assert.ok(trial);
-  assert.deepEqual(TRIAL_VIEWS['bedtime-plan'](), []);
-  assert.match(switchOffNoteFor('bedtime-plan'), /keeps your wake time/);
+  assert.deepEqual(TRIAL_VIEWS['bed-and-wake'](), []);
+  assert.match(switchOffNoteFor('bed-and-wake'), /keeps your wake time/);
   const source = readFileSync(new URL('../src/features/trials/data/bedtime-plan.ts', import.meta.url), 'utf8');
   assert.match(source, /median\(hours\)/, 'the median is the shared one');
   assert.doesNotMatch(source, /toLocale|toISOString\(\)\.slice/, 'times go through formatTimeOfDay');
@@ -124,6 +124,6 @@ test('a wake time the clocks skip is named, not shown as a missing time', () => 
   assert.equal(wakeTimeExists('02:30', '2026-10-10', sydney), true);
   assert.equal(wakeTimeExists(null, '2026-10-03', sydney), true, 'no time typed is not a skipped time');
   assert.match(WAKE_SKIPPED_TEXT, /does not exist/);
-  const screen = readFileSync(new URL('../src/features/trials/screens/BedtimePlanTrialScreen.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/features/trials/screens/BedAndWakeTrialScreen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /WAKE_SKIPPED_TEXT/);
 });

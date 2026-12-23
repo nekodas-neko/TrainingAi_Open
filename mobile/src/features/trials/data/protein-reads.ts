@@ -23,5 +23,5 @@ export function useProteinReads(dates: readonly string[], gate: TrialGate) {
     void store.refreshAll(dates[dates.length - 1], true);
     askForDays(store, dates, gate, true);
   };
-  return { ...reads, refresh, loading: !state.ready };
+  return { ...reads, refresh, loading: reads.opening };
 }

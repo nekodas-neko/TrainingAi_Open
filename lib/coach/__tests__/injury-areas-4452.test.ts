@@ -19,7 +19,7 @@ const schema = (buildWidgetTools({} as never, 'u1') as unknown as Record<string,
 
 describe('the Coach tool for an injury', () => {
   it('accepts every listed area, with the side in the note', () => {
-    expect(INJURY_AREAS).toHaveLength(17)
+    expect(INJURY_AREAS).toHaveLength(18)
     for (const area of INJURY_AREAS) expect(schema.safeParse(proposal(area)).success, area).toBe(true)
   })
 

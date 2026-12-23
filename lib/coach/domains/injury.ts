@@ -43,9 +43,10 @@ export { normalizeInjuryArea }
  * The same key in SQL, for the stored column and for the proposed value alike, so a stored row and a
  * proposal are always compared by one rule. Collapse first (any whitespace becomes one space), then trim.
  * The pattern travels as a query parameter, so Postgres' regex engine reads the same escapes JavaScript does.
+ * The outer replace is `injuryAreaKey`'s `core` → `abs` (#5013).
  */
 export function injuryAreaKeySql(value: unknown) {
-  return sql`lower(btrim(regexp_replace((${value})::text, ${INJURY_AREA_WHITESPACE}, ' ', 'g'), ' '))`
+  return sql`regexp_replace(lower(btrim(regexp_replace((${value})::text, ${INJURY_AREA_WHITESPACE}, ' ', 'g'), ' ')), '^core$', 'abs')`
 }
 
 /**

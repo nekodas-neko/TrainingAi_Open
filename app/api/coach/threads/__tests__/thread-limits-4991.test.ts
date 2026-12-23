@@ -97,8 +97,14 @@ describe.skipIf(!canRun)('Coach thread limits (#4991)', () => {
     expect(refused.headers.get('cache-control')).toBe('private, no-store')
     expect(await titles(ME)).toHaveLength(0)
 
-    const { threadId } = await (await post({ threadId: null, messages: [msg('small')] })).json()
-    expect((await post({ threadId, messages: big })).status).toBe(200)
+    // #5034: nor into a thread that held little. One already past the cap has grown by deltas.
+    const small = await (await post({ threadId: null, messages: [msg('small')] })).json()
+    expect((await post({ threadId: small.threadId, messages: big })).status).toBe(413)
+    const grown = await post({
+      threadId: small.threadId, base: { count: 1, revision: small.revision }, length: 2, changed: [], append: big,
+    })
+    expect(grown.status).toBe(200)
+    expect((await post({ threadId: small.threadId, messages: big })).status).toBe(200)
   })
 
   it('refuses a delta that would take a thread over its ceiling, keeps the saved copy, and takes a new chat', async () => {

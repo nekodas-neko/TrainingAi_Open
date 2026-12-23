@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 // A failed read inside a screen that still works uses the shared InlineRetry (#4824), never a Retry button of its own.
-const screen = (name: string) => readFileSync(join(import.meta.dirname, `../src/features/trials/screens/${name}TrialScreen.tsx`), 'utf8');
+const screen = (name: string) =>
+  readFileSync(join(import.meta.dirname, `../src/features/trials/${name === 'MealSlotsTab' ? `components/${name}` : `screens/${name}TrialScreen`}.tsx`), 'utf8');
 
-for (const name of ['ProgramsSent', 'FriendsTonightLifts', 'PacePlanner', 'ProteinByMeal']) {
+for (const name of ['ProgramsSent', 'FriendsTonightLifts', 'PacePlanner', 'MealSlotsTab']) {
   test(`${name} retries a failed read through InlineRetry, with no Retry button of its own`, () => {
     const source = screen(name);
     assert.match(source, /<InlineRetry\b/);

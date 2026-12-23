@@ -253,6 +253,7 @@ export function reevaluatePrescriptionForToday(
         deloaded: false,
         deloadNote: undefined,
         preDeload: undefined,
+        soreFromPct: undefined,
         // #4126: a record of the model's own numbers belongs to the deload this row has just left; kept, a later
         // phase change could restore it over the full-load numbers put back here.
         preSoreness: undefined,

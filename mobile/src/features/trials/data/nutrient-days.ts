@@ -39,28 +39,35 @@ const NUTRIENTS = [
 
 const amount = (n: number, unit: string) => `${formatCount(n, { decimals: unit === 'g' && n < 10 ? 1 : 0 })} ${unit}`;
 
-export type DayRow = { key: string; title: string; lines: string[]; spoken: string };
+export type NutrientKey = (typeof NUTRIENTS)[number]['key'];
+/** A day of one nutrient as it shows. `amount` is null where nothing was recorded: it is never a 0. */
+export type DayRow = { key: string; date: string; title: string; value: string; amount: number | null; note: string | null; spoken: string };
 
-/** The day's four lines: each nutrient's total and how many of the day's foods had a value, or "not recorded". */
-export function dayLines(day: NutrientDay): string[] {
-  return NUTRIENTS.map(({ key, label, unit }) => {
-    const v = day[key];
-    if (v.total === null || v.logsWithValue === 0) return `${label}: not recorded`;
-    return `${label}: ${amount(v.total, unit)} (${v.logsWithValue} of ${plural(day.logs, 'food', 'foods')} had a value)`;
-  });
+function dayRow(key: string, date: string, total: number | null, unit: string, note: string | null): DayRow {
+  const title = formatDateDisplay(date, 'weekday-date');
+  const value = total === null ? 'not recorded' : amount(total, unit);
+  return { key: `${key}:${date}`, date, title, value, amount: total, note, spoken: `${title}. ${value}${note ? `, ${note}` : ''}` };
 }
 
-/** Days with at least one logged food, newest first. A day with no food logged is left out and counted by `emptyDays`. */
-export function dayRows(answer: NutrientDaysAnswer): DayRow[] {
+/** One nutrient over the days with at least one logged food, newest first, with how many foods had a value. */
+export function nutrientRows(answer: NutrientDaysAnswer, nutrient: NutrientKey): DayRow[] {
+  const { unit } = NUTRIENTS.find((n) => n.key === nutrient)!;
   return answer.days
     .filter((day) => day.logs > 0)
     .reverse()
     .map((day) => {
-      const title = formatDateDisplay(day.date, 'weekday-date');
-      const none = NUTRIENTS.every(({ key }) => day[key].total === null);
-      const lines = none ? ['None of these four nutrients is recorded on this day’s foods.'] : dayLines(day);
-      return { key: day.date, title, lines, spoken: `${title}. ${lines.join('. ')}` };
+      const v = day[nutrient];
+      const known = v.total !== null && v.logsWithValue > 0;
+      return dayRow(nutrient, day.date, known ? v.total : null, unit, known ? `${v.logsWithValue} of ${plural(day.logs, 'food', 'foods')} had a value` : null);
     });
+}
+
+/** Protein by day, from the counted days: only days marked complete, newest first. The read holds no count of foods. */
+export function proteinDayRows(days: readonly { date: string; isToday: boolean; proteinG: number | null; foodLoggingComplete: boolean }[]): DayRow[] {
+  return days
+    .filter((day) => !day.isToday && day.foodLoggingComplete && day.proteinG !== null)
+    .map((day) => dayRow('protein', day.date, day.proteinG, 'g', null))
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export function emptyDays(answer: NutrientDaysAnswer): number {

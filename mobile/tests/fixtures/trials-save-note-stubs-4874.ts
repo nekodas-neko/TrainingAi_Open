@@ -24,6 +24,8 @@ export const TextField = () => null;
 export const useProteinReads = (dates: readonly string[]) => ({
   mealTypes: ctl.protein?.mealTypes ?? null,
   days: ctl.protein?.days ?? dates.map(() => ({ logs: null })),
+  readingDays: [] as string[],
+  readingMeals: false,
   refresh: () => {},
   loading: false,
 });
@@ -32,3 +34,4 @@ export const InlineRetry = ({ message }: Props) => h('p', null, message);
 export const Grid = ({ children }: Props) => h('div', null, children);
 export const MetricTile = () => null;
 export const Disclosure = () => null;
+export const FigureRow = () => null;
