@@ -12,8 +12,13 @@ import { UserFacingError, isUserFacingError } from '@trainingai/shared/errors'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type { AssistantKeyHash } from '@/lib/auth/assistant-key-hash'
+import { signedInBeforeCutoff, signedInBeforeSignInCutoff } from '@/lib/auth/session-cutoff'
 
 type Db = ReturnType<typeof getDb>
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/** How long a revoked or expired key stays on the list, so the person can see it ended. */
+const ENDED_KEY_DAYS = 30
 
 /** A stored key, without its hash. */
 export interface AssistantKey {
@@ -38,6 +43,9 @@ export interface CreateAssistantKeyInput {
   areas: AssistantArea[]
   /** Null or absent: the key does not expire. */
   expiresAt?: Date | null
+  /** The creating session's `signedInAt`, re-checked against the account's cut-offs inside the
+   *  create. Absent on an account with a cut-off, the create is refused. */
+  signedInAt?: number
 }
 
 const t = s.assistantKeys
@@ -74,7 +82,25 @@ async function withoutParams<T>(what: string, run: () => Promise<T>): Promise<T>
  *  one create per account at a time, so two at once cannot both take the last place. */
 export async function createAssistantKey(db: Db, input: CreateAssistantKeyInput): Promise<AssistantKey> {
   return withoutParams('createAssistantKey', () => db.transaction(async tx => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('assistant-key'), hashtext(${input.userId}::text))`)
+    // The id is cast so that every spelling of one account takes the same lock.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('assistant-key'), hashtext(${input.userId}::uuid::text))`)
+    // A password change, a takeover or a switch-off writes the user row and then revokes the keys,
+    // in one transaction. The share lock makes this create wait for one in flight and then read what
+    // it wrote, or makes it wait for this create and then revoke the new key.
+    const [account] = await tx
+      .select({
+        isActive: s.users.isActive,
+        sessionsValidFrom: s.users.sessionsValidFrom,
+        signInsValidFrom: s.users.signInsValidFrom,
+      })
+      .from(s.users)
+      .where(eq(s.users.id, input.userId))
+      .for('share')
+    if (!account?.isActive
+      || signedInBeforeCutoff(input.signedInAt, account.sessionsValidFrom)
+      || signedInBeforeSignInCutoff(input.signedInAt, account.signInsValidFrom)) {
+      throw new UserFacingError('Sign in again to make a key.', 401)
+    }
     const [{ n }] = await tx.select({ n: count() }).from(t).where(and(eq(t.userId, input.userId), live()))
     if (n >= MAX_LIVE_ASSISTANT_KEYS) {
       throw new UserFacingError(`You already have ${MAX_LIVE_ASSISTANT_KEYS} keys. Revoke one to make another.`, 409)
@@ -93,9 +119,16 @@ export async function createAssistantKey(db: Db, input: CreateAssistantKeyInput)
   }))
 }
 
-/** The caller's keys, newest first, revoked and expired ones included. */
+/** The caller's live keys and those that ended in the last `ENDED_KEY_DAYS`, newest first. */
 export async function listAssistantKeys(db: Db, userId: string): Promise<AssistantKey[]> {
-  const rows = await db.select(COLUMNS).from(t).where(eq(t.userId, userId)).orderBy(desc(t.createdAt), desc(t.id))
+  const since = sql`now() - make_interval(days => ${ENDED_KEY_DAYS})`
+  const rows = await db.select(COLUMNS).from(t)
+    .where(and(
+      eq(t.userId, userId),
+      or(isNull(t.revokedAt), gt(t.revokedAt, since)),
+      or(isNull(t.expiresAt), gt(t.expiresAt, since)),
+    ))
+    .orderBy(desc(t.createdAt), desc(t.id))
   return rows.map(toKey)
 }
 
@@ -106,6 +139,16 @@ export async function revokeAssistantKey(db: Db, userId: string, id: string): Pr
     .where(and(eq(t.id, id), eq(t.userId, userId), isNull(t.revokedAt)))
     .returning({ id: t.id })
   return rows.length === 1
+}
+
+/** Revokes every live key of one account. Called inside the transaction that cuts off the account's
+ *  other ways in, after its write to the user row (see `createAssistantKey`). */
+export async function revokeEveryAssistantKey(tx: Tx, userId: string): Promise<number> {
+  const rows = await tx.update(t)
+    .set({ revokedAt: sql`now()` })
+    .where(and(eq(t.userId, userId), live()))
+    .returning({ id: t.id })
+  return rows.length
 }
 
 /** The key a presented hash names, only if it works now: not revoked, not expired, and its account
