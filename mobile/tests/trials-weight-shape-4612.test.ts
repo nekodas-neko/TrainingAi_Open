@@ -64,6 +64,7 @@ beforeEach(() => {
   phone.unread = false;
   sent.writes = [];
   sent.fail = false;
+  sent.hold = null;
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -153,6 +154,27 @@ test('Tape: adding a measurement writes it for today, and a refused send keeps w
   assert.deepEqual(sent.writes, [['POST', '/api/body-metadata', { localDate: TODAY, waistCm: 84.5 }, ['/api/body-metadata']]]);
   assert.equal(value(), '');
   assert.match(text(), /Saved for today/);
+});
+
+test('Tape: what is typed or picked while a send is under way survives the answer', async () => {
+  fill();
+  await render();
+  await dom.click('Tape');
+  const value = () => (doc().querySelector('input[aria-label="Centimetres, for today"]') as HTMLInputElement).value;
+  let answer = () => {};
+  sent.hold = new Promise<void>((resolve) => (answer = resolve));
+  await type('Centimetres, for today', '84.5');
+  await dom.click('Add measurement');
+  await dom.click('Chest');
+  await type('Centimetres, for today', '99');
+  await dom.act(async () => {
+    answer();
+    await dom.wait(5);
+  });
+  assert.equal(value(), '99');
+  sent.hold = null;
+  await dom.click('Add measurement');
+  assert.deepEqual(sent.writes.map((write) => write[2]), [{ localDate: TODAY, waistCm: 84.5 }, { localDate: TODAY, chestCm: 99 }], 'still on Chest');
 });
 
 test('The scale: rhythm, water and the two weeks read as on their old screens', async () => {

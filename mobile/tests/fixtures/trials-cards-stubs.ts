@@ -59,9 +59,10 @@ export const WeeklyReminderCard = ({ quiet }: Props) => h('p', null, quiet ? 're
 export const journal = { workouts: [] as unknown[] };
 export const useJournalSelector = (select: (state: { data: typeof journal }) => unknown) => select({ data: journal });
 /** The account's writes: every one a screen sends, and whether it is refused. */
-export const sent = { writes: [] as unknown[][], fail: false };
+export const sent = { writes: [] as unknown[][], fail: false, hold: null as Promise<void> | null };
 export const useWorkoutResources = () => ({
   write: async (...write: unknown[]) => {
+    if (sent.hold) await sent.hold;
     if (sent.fail) throw new Error('offline');
     sent.writes.push(write);
   },

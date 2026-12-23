@@ -17,7 +17,9 @@ export function measurementFromInput(text: string): number | null {
 }
 
 /** Adds one measurement for today, through the account's body figures: the same row the web app writes. */
-function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeDraft; onDraft: (draft: TapeDraft) => void }) {
+type SetDraft = (next: TapeDraft | ((current: TapeDraft) => TapeDraft)) => void;
+
+function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeDraft; onDraft: SetDraft }) {
   const resources = useWorkoutResources();
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const value = measurementFromInput(draft.value);
@@ -26,7 +28,8 @@ function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeD
     setState('saving');
     try {
       await resources.write('POST', BODY_PATH, { localDate: today, [draft.measure]: value }, [BODY_PATH]);
-      onDraft({ ...draft, value: '' });
+      // The send takes a while: clear only what was sent, never what has been typed or picked since.
+      onDraft((current) => (current.measure === draft.measure && current.value === draft.value ? { ...current, value: '' } : current));
       setState('saved');
     } catch {
       // What was typed stays, so it can be sent again.
@@ -75,7 +78,7 @@ export function WeightTape({
   body: PartRead;
   rows: Parameters<typeof tapeView>[0] | null;
   draft: TapeDraft;
-  onDraft: (draft: TapeDraft) => void;
+  onDraft: SetDraft;
 }) {
   const { theme } = useTheme();
   return (
