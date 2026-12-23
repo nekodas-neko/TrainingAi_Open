@@ -62,6 +62,7 @@ beforeEach(() => {
   asked.clear();
   gate.current = 'on';
   rereads.count = 0;
+  gate.retries = 0;
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -231,4 +232,12 @@ test('the screen adds no formula, sends nothing, draws no map and gives no advic
     assert.doesNotMatch(source, /you should|try to|recommend|aim for|best for you|worse|good run|bad run|negative split|positive split|fatigue/i);
     assert.doesNotMatch(source, /colors\.(danger|warning|success)|tone="(error|success|warning)"/);
   }
+});
+
+test('Retry when the Trial switches could not be read asks for the switches, not the data', async () => {
+  gate.current = 'failed';
+  await render();
+  await dom.click('Retry');
+  assert.equal(gate.retries, 1);
+  assert.equal(rereads.count, 0);
 });

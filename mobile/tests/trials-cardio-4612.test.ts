@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, keyOf, phone, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, phone, reads, rereads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { hubItems } from '../src/features/trials/data/hub-list.ts';
 import { otherCardio, otherCardioSpec, typeBars } from '../src/features/trials/data/other-cardio.ts';
@@ -58,6 +58,8 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   gate.current = 'on';
+  gate.retries = 0;
+  rereads.count = 0;
   phone.stored = SHOES;
 });
 afterEach(() => {
@@ -160,4 +162,12 @@ test('switched off: nothing is read, and the kept shoes can still be deleted', a
   assert.match(text(), /Delete my shoes/);
   assert.equal(bars().length, 0);
   assert.equal(asked.size, 0);
+});
+
+test('Retry when the Trial switches could not be read asks for the switches, not the data', async () => {
+  gate.current = 'failed';
+  await render();
+  await dom.click('Retry');
+  assert.equal(gate.retries, 1);
+  assert.equal(rereads.count, 0);
 });

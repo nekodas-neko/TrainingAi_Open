@@ -40,7 +40,7 @@ import {
   type ShoesState,
 } from '../data/shoe-mileage';
 import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
+import { useTrialGateWithRetry } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
 
@@ -55,7 +55,7 @@ export function CardioTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('cardio', today);
+  const { gate, retry } = useTrialGateWithRetry('cardio', today);
   const logs = useTrialResource(otherCardioSpec, gate);
   const stored = useTrialStored<ShoesState>(SHOES_KEY, readShoes, saveShoes, emptyShoes);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export function CardioTrialScreen({ onBack }: { onBack: () => void }) {
       <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
     </Card>
   );
-  const failed = <ReadFailedCard title="Couldn’t load your activities" loading={logs.refreshing} onRetry={logs.refresh} />;
+  const failed = <ReadFailedCard title="Couldn’t load your activities" loading={logs.refreshing} onRetry={gate === 'failed' ? retry : logs.refresh} />;
   return (
     <PageLayout
       title="Other cardio"

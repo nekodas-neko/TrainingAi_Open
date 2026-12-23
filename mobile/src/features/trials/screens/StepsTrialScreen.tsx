@@ -23,7 +23,7 @@ import {
   LOG_DAYS,
 } from '../data/step-calendar';
 import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
+import { useTrialGateWithRetry } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { ReadFailedCard } from '../components/ReadFailedCard';
 
@@ -37,7 +37,7 @@ export function StepsTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('steps', today);
+  const { gate, retry } = useTrialGateWithRetry('steps', today);
   const body = useTrialResource(stepCalendarRowsSpec(today), gate);
   const logs = useTrialResource(stepCalendarLogsSpec, gate);
   // The month on show; null is this month. Switching the Trial off unmounts the screen, so it is never kept.
@@ -76,7 +76,7 @@ export function StepsTrialScreen({ onBack }: { onBack: () => void }) {
             <ReadFailedCard
               title="Couldn’t load your steps"
               loading={refreshing}
-              onRetry={refresh}
+              onRetry={gate === 'failed' ? retry : refresh}
             />
           ) : shown === 'empty' ? (
             <AppText tone="muted">No steps recorded yet. Once steps are recorded, each day is shaded on a month grid here.</AppText>

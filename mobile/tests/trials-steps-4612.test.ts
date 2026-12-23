@@ -116,3 +116,11 @@ test('no steps in the last 28 days is one line beside an older month, and a fail
   assert.match(text(), /Couldn’t load your steps/);
   assert.doesNotMatch(text(), /device|No steps/);
 });
+
+test('Retry when the Trial switches could not be read asks for the switches, not the data', async () => {
+  control.gate = 'failed';
+  await render();
+  await dom.click('Retry');
+  assert.equal(control.switchRetries, 1);
+  assert.equal(control.refreshed, 0);
+});

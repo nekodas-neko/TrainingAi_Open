@@ -31,7 +31,7 @@ import { MIN_PACING_KM, PACING_NOTE, PACING_RUNS, leftOutLines as pacingLeftOut,
 import { TIME_CLIMB_NOTE, climbText, timeClimbSummary, timeText, weeklyTimeClimb } from '../data/run-time-climb';
 import { spokenCard } from '../data/spoken';
 import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
+import { useTrialGateWithRetry } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 
 const TABS = [
@@ -53,7 +53,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('runs', today);
+  const { gate, retry } = useTrialGateWithRetry('runs', today);
   const runs = useTrialResource(raceRunsSpec, gate);
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('weeks');
   const [everyWeek, setEveryWeek] = useState(false);
@@ -76,7 +76,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
           ) : shown === 'failed' || !logs ? (
-            <ReadFailedCard title="Couldn’t load your runs" loading={runs.refreshing} onRetry={runs.refresh} />
+            <ReadFailedCard title="Couldn’t load your runs" loading={runs.refreshing} onRetry={gate === 'failed' ? retry : runs.refresh} />
           ) : (
             <>
               <SegmentedControl label="What about your runs" value={tab} options={TABS} onChange={setTab} />
