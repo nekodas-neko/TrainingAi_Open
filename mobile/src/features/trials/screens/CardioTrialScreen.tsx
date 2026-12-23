@@ -148,6 +148,7 @@ export function CardioTrialScreen({ onBack }: { onBack: () => void }) {
               label: `${Number(week.weekStart.slice(8))}/${Number(week.weekStart.slice(5, 7))}`,
               accessibleLabel: `Week of ${formatDateDisplay(week.weekStart, 'short')}`,
               value: week.value,
+              spokenValue: week.spoken,
               colors: [theme.colors.brand],
             }))}
           />

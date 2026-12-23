@@ -120,7 +120,11 @@ export function typeBars(result: OtherCardio, type: string) {
   const weeks = result.weeks
     .slice(0, BAR_WEEKS)
     .reverse()
-    .map((week) => ({ weekStart: week.weekStart, value: week.types.find((t) => t.type === type)?.[metric] ?? 0 }));
+    .map((week) => {
+      const value = week.types.find((t) => t.type === type)?.[metric] ?? 0;
+      // A count carries its own noun, so TalkBack never says "1 sessions".
+      return { weekStart: week.weekStart, value, spoken: metric === 'sessions' ? plural(value, 'session', 'sessions') : undefined };
+    });
   const what = metric === 'km' ? 'distance' : metric === 'minutes' ? 'time' : 'sessions';
   return { metric, unit, what, weeks };
 }
