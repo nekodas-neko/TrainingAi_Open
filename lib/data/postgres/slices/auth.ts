@@ -4,6 +4,7 @@ import type { getDb } from '../client'
 import { authIdentities, appleAuthAttempts, users } from '../schema'
 import { IdentityConflict } from '@/lib/auth/identity'
 import { revokeEveryNativeSignIn } from './native-refresh-tokens'
+import { revokeEveryAssistantKey } from './assistant-keys'
 import type { AuthProvider } from '@/lib/auth/identity'
 
 type Db = ReturnType<typeof getDb>
@@ -136,6 +137,7 @@ export async function createProviderUser(db: Db, provider: AuthProvider, subject
       if (hadPassword) {
         await revokeEveryNativeSignIn(x, user.id)
         await endSignInsBefore(x, user.id) // #3829: and its web sessions
+        await revokeEveryAssistantKey(x, user.id) // #5019
       }
     }
     await x.insert(authIdentities).values({ userId: user.id, provider, subject, email: normalized })

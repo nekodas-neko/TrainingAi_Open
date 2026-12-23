@@ -689,6 +689,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (prior?.passwordHash && r.id === prior.id && r.passwordHash === null) {
         await nativeRefreshTokens.revokeEveryNativeSignIn(x, r.id)
         await authData.endSignInsBefore(x, r.id) // #3829: and its web sessions
+        await assistantKeys.revokeEveryAssistantKey(x, r.id) // #5019: and its assistant keys
       }
       if (user.oauthSub) {
         await x.insert(s.authIdentities).values({ userId: r.id, provider: 'google', subject: user.oauthSub, email }).onConflictDoNothing()
@@ -928,9 +929,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async deactivateUser(userId: string): Promise<boolean> {
-    const rows = await this.db.update(s.users).set({ isActive: false })
-      .where(eq(s.users.id, userId)).returning({ id: s.users.id })
-    return rows.length > 0
+    return this.db.transaction(async x => {
+      const rows = await x.update(s.users).set({ isActive: false })
+        .where(eq(s.users.id, userId)).returning({ id: s.users.id })
+      // #5019: its assistant keys end with it, for good: switching it on again restores none.
+      if (rows.length > 0) await assistantKeys.revokeEveryAssistantKey(x, userId)
+      return rows.length > 0
+    })
   }
 
   async setUserAdmin(args: { actingAdminId: string; targetUserId: string; makeAdmin: boolean; ownerId: string | null }) {
@@ -1116,6 +1121,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (rows.length !== 1) throw new Error('password was not updated')
       await nativeRefreshTokens.revokeEveryNativeSignIn(x, userId)
       await authData.endSignInsBefore(x, userId)
+      await assistantKeys.revokeEveryAssistantKey(x, userId) // #5019
     })
   }
 
@@ -1193,6 +1199,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // #3829: and its web sessions, which are stateless cookies: refused from here on by their
         // `signedInAt`. The sign-in making this link is stamped after it and keeps its session.
         await authData.endSignInsBefore(x, userId)
+        await assistantKeys.revokeEveryAssistantKey(x, userId) // #5019
       }
       const linked = await x.insert(s.authIdentities)
         .values({ userId, provider: 'google', subject: oauthSub, email: rows[0].email })
