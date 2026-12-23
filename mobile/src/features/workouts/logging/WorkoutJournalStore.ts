@@ -1212,7 +1212,12 @@ export class WorkoutJournalStore {
       | 'lastDate'
       | 'lastWeights'
     > &
-      Partial<Pick<SessionPreview['exercises'][number], 'allTimePr1rm' | 'prevFromBaseline'>>,
+      Partial<
+        Pick<
+          SessionPreview['exercises'][number],
+          'allTimePr1rm' | 'prevFromBaseline' | 'prevRepMaxReps'
+        >
+      >,
     // #4059: the incoming lift's last normal session, when the phone holds it.
     history: NormalSession | null = null,
   ) => {
@@ -1265,6 +1270,8 @@ export class WorkoutJournalStore {
           lastDate: alternative.lastDate ?? null,
           // #3671: the swapped-out exercise's record is not this one's.
           allTimePr1rm: alternative.allTimePr1rm ?? null,
+          // #5039: nor is its rep record.
+          prevRepMaxReps: alternative.prevRepMaxReps ?? null,
           effortVsPlan: null,
           effortSource: null,
           effortShown: false,

@@ -17,7 +17,7 @@ import { loggingFixture, programId } from './logging-fixture.ts';
 
 async function setup(
   t: { after(fn: () => void): void },
-  { deload = false, rest = 164 } = {},
+  { deload = false, rest = 164, repRecord = null as number | null } = {},
 ) {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
@@ -29,6 +29,7 @@ async function setup(
   };
   exercise.progressionStyle = exercise.progressionStyle.map((x) => ({ ...x, restSec: rest }));
   exercise.deloaded = deload;
+  Object.assign(exercise, { prevRepMaxReps: repRecord });
   const scope = storage.account(f.connection.origin, f.connection.userId);
   const controller = new WorkoutJournalStore(scope, f.connection, f.uuid, () => Date.now());
   await controller.initialize();
@@ -224,4 +225,11 @@ test('a history that rose by one on its own keeps its own number (#5057)', () =>
     { reps: [10, 11], weightKg: [0, 0] },
   );
   assert.deepEqual([plan.planned!.reps, plan.reps], [11, '12']);
+});
+
+test('a swapped-in lift does not keep the replaced lift\u2019s rep record (#5039)', async (t) => {
+  const f = await setup(t, { repRecord: 14 });
+  assert.equal(f.current().prevRepMaxReps, 14);
+  await swap(f, 'Donkey Kick', 'bodyweight', null);
+  assert.equal(f.current().prevRepMaxReps, null);
 });
