@@ -42,6 +42,8 @@ export const Stack = ({ children }: Props) => h('div', null, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const Badge = ({ label }: Props) => h('b', null, label);
 export const DisclosureIcon = () => null;
+// Drawn already open: what it holds is what the test reads.
+export const Disclosure = ({ title, children }: Props) => h('section', null, h('button', null, title), children);
 export const PageLayout = ({ children, subtitle }: Props) => h('main', null, h('h1', null, subtitle), children);
 export const StateCard = ({ title, action, onAction }: Props) =>
   h('section', null, h('p', null, title), action ? h('button', { onClick: () => onAction?.() }, action) : null);

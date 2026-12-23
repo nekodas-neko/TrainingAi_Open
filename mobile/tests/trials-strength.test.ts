@@ -25,8 +25,8 @@ const midday = (day: string) => `${day}T01:00:00.000Z`; // 12:00 in Sydney in De
 const record = (exerciseName: string, estimated1rm: number, day: string) => ({ exerciseName, estimated1rm, achievedAt: midday(day) });
 
 test('the trial is registered and starts off like every trial', () => {
-  assert.ok(TRIAL_IDS.includes('strength-levels'));
-  assert.equal(trialById('strength-levels')?.screen, 'more-trial-strength');
+  assert.ok(TRIAL_IDS.includes('main-lifts'));
+  assert.equal(trialById('main-lifts')?.screen, 'more-trial-main-lifts');
 });
 
 test('a lift gets its level from the best record in the last 12 months against body weight', () => {
@@ -136,10 +136,11 @@ test('the phone’s answer on sex is kept per account, survives a restart and is
 
 test('the screen reads through the gate, asks once, shows a failed read as a failure, and nothing else reads levels', () => {
   const dir = join(import.meta.dirname, '../src');
-  const screen = readFileSync(join(dir, 'features/trials/screens/StrengthLevelsTrialScreen.tsx'), 'utf8');
-  assert.match(screen, /trialView\(\{[\s\S]*hasData: !!records\.data && !!body\.data/, 'a failed read is not "no lifts"');
+  const screen = readFileSync(join(dir, 'features/trials/screens/MainLiftsTrialScreen.tsx'), 'utf8');
+  assert.match(screen, /records\.error \? \(\s*<ReadFailedCard title="Couldn’t load your lifts"/, 'a failed read is not "no lifts"');
+  assert.match(screen, /!body\.data\s*\? 'Your body weight could not be read/, 'nor "no weigh-in"');
   assert.doesNotMatch(screen, /records\??\.data\??\.records \?\? \[\]/, 'a failed read is never read as no records');
-  assert.match(screen, /Your answer stays on this phone/);
+  assert.match(readFileSync(join(dir, 'features/trials/components/SexQuestion.tsx'), 'utf8'), /Your answer stays on this phone/);
   const shared = readFileSync(join(import.meta.dirname, '../../packages/shared/src/health/strength-standards.ts'), 'utf8');
   assert.match(shared, /strengthlevel\.com/, 'the table cites its source');
   // Nothing reads the levels: no other file imports the standards or the trial's data.
@@ -158,7 +159,7 @@ function readSource(dir: string): string[] {
 }
 
 test('the body read is the overview Profile reads, so turning the trial off leaves nothing of its own behind (#4627 review)', () => {
-  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/StrengthLevelsTrialScreen.tsx'), 'utf8');
+  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/MainLiftsTrialScreen.tsx'), 'utf8');
   assert.match(screen, /useTrialResource\(bodyOverviewSpec\(today\), gate\)/);
   assert.doesNotMatch(screen, /\bbodySpec\(/);
   const profile = readFileSync(join(import.meta.dirname, '../src/features/settings/components/ProfileOverview.tsx'), 'utf8');

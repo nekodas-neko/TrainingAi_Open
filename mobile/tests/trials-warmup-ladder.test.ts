@@ -108,16 +108,16 @@ test('the ladder is kept per account and stays when the Trial is switched off', 
   await saveLadder(one, [{ percent: 55, reps: 6 }]);
   assert.deepEqual(await readLadder(one), [{ percent: 55, reps: 6 }]);
   assert.deepEqual(await readLadder(two), defaultLadder(), 'another account has its own');
-  assert.deepEqual(TRIAL_VIEWS['warm-up-ladder'](), [], 'the Trial has no saved view of its own to forget');
+  assert.deepEqual(TRIAL_VIEWS['plates-and-warm-up'](), [], 'the Trial has no saved view of its own to forget');
   const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(hook, /LADDER_KEY|warmup/i, 'switching off never removes the ladder');
-  assert.equal(switchOffNoteFor('warm-up-ladder'), 'Turning this off keeps your warm-up ladder on this phone.');
+  assert.equal(switchOffNoteFor('plates-and-warm-up'), 'Turning this off keeps your warm-up ladder on this phone.');
   assert.ok(LADDER_KEY.startsWith('trials.'));
 });
 
 test('the hub lists it, the screen says where the ladder lives, and every row reads whole', () => {
-  assert.ok(TRIALS.some((t) => t.id === 'warm-up-ladder' && t.screen === 'more-trial-warm-up-ladder'));
-  const screen = readFileSync(new URL('../src/features/trials/screens/WarmUpLadderTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.ok(TRIALS.some((t) => t.id === 'plates-and-warm-up' && t.screen === 'more-trial-plates-and-warm-up'));
+  const screen = readFileSync(new URL('../src/features/trials/screens/PlatesAndWarmUpTrialScreen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /LADDER_LOCAL_NOTE/);
   assert.match(screen, /accessible accessibilityLabel=\{row\.label\}/);
   assert.doesNotMatch(screen, /\.(post|put)\(|fetch\(/);

@@ -11,7 +11,7 @@ const base = [UI, '../../../shared/theme/ThemeProvider', '../../workouts/Workout
 const dom = await loadDom([
   { from: src('trials/screens/ProgramsSentTrialScreen.tsx'), to: stubs, specifiers: [...base, '../components/TrialOff'] },
   { from: src('trials/screens/TraineePipelineTrialScreen.tsx'), to: stubs, specifiers: [...base, '../components/TrialOff', '../components/InlineRetry'] },
-  { from: src('trials/screens/LiftTargetsTrialScreen.tsx'), to: stubs, specifiers: [...base, '../../workouts/logging/WorkoutJournalProvider', '../components/TrialOff', '../components/SaveFailedNote', '../components/StoredFailedCard', '../data/useTrialStored'] },
+  { from: src('trials/components/LiftTarget.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider'] },
   { from: src('trials/components/FriendCompareSections.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../../workouts/logging/WorkoutJournalProvider', './InlineRetry', '../data/useTrials'] },
   { from: src('workouts/data/WorkoutDataProvider.tsx'), to: stubs, specifiers: ['../../account/AccountProvider', '../../../core/storage/StorageProvider', '../WorkoutProvider', 'expo-crypto', '../../../core/sync/resume'] },
 ]);
@@ -19,7 +19,7 @@ const { WorkoutResources } = await import('../src/features/workouts/data/Workout
 const { WorkoutResourcesProvider } = await import('../src/features/workouts/data/WorkoutDataProvider.tsx');
 const { ProgramsSentTrialScreen } = await import('../src/features/trials/screens/ProgramsSentTrialScreen.tsx');
 const { TraineePipelineTrialScreen } = await import('../src/features/trials/screens/TraineePipelineTrialScreen.tsx');
-const { LiftTargetsTrialScreen } = await import('../src/features/trials/screens/LiftTargetsTrialScreen.tsx');
+const { LiftTarget } = await import('../src/features/trials/components/LiftTarget.tsx');
 const { LiftCompareSection, TogetherDaysSection } = await import('../src/features/trials/components/FriendCompareSections.tsx');
 const { ctl } = await import('./fixtures/trials-revisit-stubs-4874.ts');
 
@@ -98,10 +98,11 @@ test('Trainee pipeline: a second visit does not paint the last visit\'s programs
 
 test('Lift targets: a second visit does not paint the last visit\'s figures for a friend\'s target', async () => {
   const w = world(); ctl.gate = 'on';
-  ctl.target = { squat: { kind: 'friend', friendId: FRIEND, friendName: 'Sam Test' } };
-  w.answers['/api/personal-records'] = records;
   w.answers['/api/friends'] = { friendships: [friendship] };
-  await revisit(w, () => dom.h(LiftTargetsTrialScreen as any, { onBack: () => {} }), `/api/friends/${FRIEND}/lifts`, lifts(151), /151/, lifts(163), /163/);
+  const best = { lift: 'squat', label: 'Squat', exerciseName: 'Back Squat', exerciseId: SQ, oneRmKg: 142, day: '2026-12-01' };
+  const target = { kind: 'friend', friendId: FRIEND, friendName: 'Sam Test' };
+  const card = () => dom.h(LiftTarget as any, { lift: 'squat', label: 'Squat', best, target, unit: 'kg', today: '2026-12-16', gate: 'on', refreshToken: 0, onSet: () => {}, onClear: () => {} });
+  await revisit(w, card, `/api/friends/${FRIEND}/lifts`, lifts(151), /151/, lifts(163), /163/);
 });
 
 test('Lift compare on a friend\'s profile: a second visit does not paint the last visit\'s lifts', async () => {

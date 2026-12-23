@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ageLabel, ageRows, agoText, liftBests } from '../src/features/trials/data/record-age.ts';
+import { ageRows, agoText, liftBests } from '../src/features/trials/data/record-age.ts';
 
 const TZ = 'Australia/Brisbane';
 const TODAY = '2026-12-12';
@@ -37,16 +37,12 @@ test('a record dated after today reads as today, never negative', () => {
   assert.equal(row.days, 0);
 });
 
-test('a lift is spoken whole for TalkBack', () => {
-  const [row] = ageRows(liftBests([rec('Squat', 100, '2026-11-02')], TZ), TODAY);
-  assert.equal(ageLabel(row, '100 kg'), 'Squat: best 100 kg on 2 Nov, 40 days ago');
-});
-
-test('the screen has its empty and error states, a spoken label, and no advice words', () => {
-  const source = readFileSync(new URL('../src/features/trials/screens/RecordAgeTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /No main lift logged yet/);
-  assert.match(source, /Couldn’t load your records/);
-  assert.match(source, /accessibilityLabel=\{ageLabel\(row, best\)\}/);
+test('the joined screen has its empty and error states, shows the age under its own label, and gives no advice', () => {
+  const source = readFileSync(new URL('../src/features/trials/screens/MainLiftsTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(source, /logged yet\. Its figures show here once it is\./);
+  assert.match(source, /Couldn’t load your lifts/);
+  assert.match(source, /agoText\(ageRows\(\[best\], today\)\[0\]\.days\)/, 'the same count as the old screen');
+  assert.match(source, /<MetricTile compact label="Since best" value=\{since\} \/>/);
   assert.doesNotMatch(source, /plateau|stall|you should/i);
 });
 

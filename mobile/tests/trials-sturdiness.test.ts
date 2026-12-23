@@ -60,9 +60,9 @@ test('trial state is held per account, so two accounts never see each other’s'
   assert.notEqual(one, two);
   assert.notEqual(trialsAccountKey('https://other.example', 'one'), one);
   const state = defaultTrialState();
-  state['movement-balance'].on = true;
+  state['food-gap'].on = true;
   holdTrialState(one, state);
-  assert.equal(heldTrialState(one)?.['movement-balance'].on, true);
+  assert.equal(heldTrialState(one)?.['food-gap'].on, true);
   assert.equal(heldTrialState(two), null, 'another account starts with nothing held');
   assert.equal(heldTrialState(null), null);
   const hook = read('data/useTrials.ts');
@@ -76,7 +76,7 @@ test('a repeat visit paints from what is held: no skeleton, and a held copy show
   const key = trialsAccountKey(ORIGIN, 'one');
   assert.equal(heldTrialState(key), null, 'first visit: nothing held, so the first read shows a placeholder');
   holdTrialState(key, defaultTrialState());
-  assert.equal(trialGate(heldTrialState(key), 'movement-balance'), 'off', 'a repeat visit knows the switch at once');
+  assert.equal(trialGate(heldTrialState(key), 'food-gap'), 'off', 'a repeat visit knows the switch at once');
   const base = { loading: false, empty: false };
   assert.equal(trialView({ ...base, gate: 'loading', hasData: true }), 'ready', 'held data is shown while the gate loads');
   assert.equal(trialView({ ...base, gate: 'loading', hasData: false }), 'loading', 'with nothing held the placeholder stays');
@@ -112,7 +112,7 @@ test('turning a trial off removes its saved copy, whatever day it was taken, and
   assert.ok((await saved('/api/muscle-sets')).length === 1, 'Training’s own view stays');
   assert.ok((await saved('/api/friends/feed')).length === 1, 'Community’s own view stays');
   // Turning off a trial that owns no view removes nothing.
-  await forgetTrialViews(resources, 'movement-balance');
+  await forgetTrialViews(resources, 'food-gap');
   assert.ok((await saved('/api/muscle-sets')).length === 1);
   assert.deepEqual(TRIAL_VIEWS['friends-pr-wall'](), []);
   assert.match(read('data/useTrials.ts'), /void forgetTrialViews\(resources, id, stillOn\)/, 'the hub’s switch calls it with the trials still on');
@@ -174,13 +174,13 @@ test('the tape trial says how far back it reads', () => {
   assert.doesNotMatch(source, /12 months/);
 });
 
-test('the plate loader, sleep regularity and protein trials read through the gate, and turning protein off forgets the saved reads an earlier version left', async (t) => {
-  for (const name of ['PlateLoaderTrialScreen.tsx', 'SleepRegularityTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
+test('plates and warm-up, sleep regularity and protein trials read through the gate, and turning protein off forgets the saved reads an earlier version left', async (t) => {
+  for (const name of ['PlatesAndWarmUpTrialScreen.tsx', 'SleepRegularityTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
     assert.ok(screens.includes(name), `${name} is a trial screen the checks above cover`);
   }
   // The protein screen reads the phone's nutrition store, not seven requests (#4792).
   assert.equal([...read('screens/ProteinByMealTrialScreen.tsx').matchAll(/foodLogsSpec/g)].length, 0);
-  assert.deepEqual(TRIAL_VIEWS['plate-loader'](), []);
+  assert.deepEqual(TRIAL_VIEWS['plates-and-warm-up'](), []);
   assert.deepEqual(TRIAL_VIEWS['sleep-regularity'](), []);
   const db = sqliteFixture();
   t.after(() => db.connection.close());

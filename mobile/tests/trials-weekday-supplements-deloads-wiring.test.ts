@@ -10,7 +10,7 @@ import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 const src = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}.tsx`, import.meta.url), 'utf8');
 
 test('the three trials are in the hub, off until switched on, each with a sentence that says what the screen does', () => {
-  for (const id of ['weekday-weekend', 'supplement-adherence', 'deload-lookback'] as const) {
+  for (const id of ['weekday-weekend', 'supplement-adherence', 'deload'] as const) {
     const trial = trialById(id)!;
     assert.ok(trial, id);
     assert.match(trial.screen, /^more-trial-/);
@@ -20,7 +20,7 @@ test('the three trials are in the hub, off until switched on, each with a senten
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length, 'no two trials open the same screen');
   assert.match(trialById('weekday-weekend')!.sentence, /8 weeks/);
   assert.match(trialById('supplement-adherence')!.sentence, /taken, missed and unscheduled/);
-  assert.match(trialById('deload-lookback')!.sentence, /2 weeks either side/);
+  assert.match(trialById('deload')!.sentence, /2 weeks either side/);
 });
 
 test('turning the weekday trial off forgets its 56-day reads (and an older 14-day copy) and nothing of the 30-night sleep read', async () => {
@@ -39,7 +39,7 @@ test('turning the weekday trial off forgets its 56-day reads (and an older 14-da
 });
 
 test('the screens read through useTrialResource, label cards for TalkBack, and offer no advice', () => {
-  for (const name of ['WeekdayWeekendTrialScreen', 'SupplementAdherenceTrialScreen', 'DeloadLookbackTrialScreen']) {
+  for (const name of ['WeekdayWeekendTrialScreen', 'SupplementAdherenceTrialScreen', 'DeloadTrialScreen']) {
     const source = src(name);
     assert.match(source, /useTrialResource\(/);
     assert.match(source, /accessibilityLabel=/);
@@ -48,7 +48,7 @@ test('the screens read through useTrialResource, label cards for TalkBack, and o
     assert.doesNotMatch(source, /you should|try to|recommend|aim for|deprived/i);
     assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(/);
   }
-  assert.match(src('DeloadLookbackTrialScreen'), /Not enough deloads yet/);
+  assert.match(src('DeloadTrialScreen'), /notEnough\('deloads', result\.count, MIN_DELOADS\)/);
 });
 
 test('the supplement grid never uses a warning colour, and says each state in words as well as by fill', () => {

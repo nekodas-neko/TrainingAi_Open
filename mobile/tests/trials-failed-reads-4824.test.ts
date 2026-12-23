@@ -12,7 +12,7 @@ test('plate loader and warm-up ladder: a failed records read is told, not only t
   assert.equal(estimatesUnreadable({ error: 'x', data: null }, { error: null, data: {} }), true, 'records failed');
   assert.equal(estimatesUnreadable({ error: null, data: {} }, { error: 'x', data: null }), true, 'library failed');
   assert.equal(estimatesUnreadable({ error: 'x', data: {} }, { error: null, data: {} }), false, 'a held copy still shows');
-  for (const screen of ['PlateLoader', 'WarmUpLadder']) {
+  for (const screen of ['PlatesAndWarmUp']) {
     const text = src(`screens/${screen}TrialScreen.tsx`);
     assert.match(text, /estimatesUnreadable\(records, library\)/, screen);
     assert.match(text, /<InlineRetry message=\{ESTIMATES_UNREADABLE_NOTE\} onRetry=\{refresh\}/, screen);
@@ -40,19 +40,17 @@ test('training others: a failed programs read is not "no programs yet"', () => {
   assert.match(src('screens/TrainingOthersTrialScreen.tsx'), /failed=\{!!programs\.error && !programs\.data\}/);
 });
 
-test('strength levels and big-three: a failed profile read is not the question of which table', () => {
-  for (const screen of ['StrengthLevels', 'BigThreeDots']) {
-    const text = src(`screens/${screen}TrialScreen.tsx`);
-    const failedAt = text.indexOf('phone.failed || (!!profile.error && !profile.data)');
-    const askAt = text.indexOf(') : askSex ? (');
-    assert.ok(failedAt > 0 && askAt > failedAt, `${screen}: the failed card comes before the question`);
-  }
+test('main lifts: a failed profile read is not the question of which table', () => {
+  const text = src('components/SexQuestion.tsx');
+  const failedAt = text.indexOf('phone.failed || (!!profile.error && !profile.data)');
+  const askAt = text.indexOf('Which table should compare you?');
+  assert.ok(failedAt > 0 && askAt > failedAt, 'the failed card comes before the question');
 });
 
 test('big-three: a failed lift-history read is told, not "log a weigh-in"', () => {
-  const text = src('screens/BigThreeDotsTrialScreen.tsx');
+  const text = src('components/BigThree.tsx');
   const failedAt = text.indexOf('failed.length > 0 ? (');
-  const noPointAt = text.indexOf('title="No point to show yet"');
+  const noPointAt = text.indexOf('No point to show yet.');
   assert.ok(failedAt > 0 && failedAt < noPointAt);
 });
 

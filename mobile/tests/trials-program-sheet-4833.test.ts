@@ -1,41 +1,21 @@
 import assert from 'node:assert/strict';
-import { beforeEach, after, test } from 'node:test';
+import { after, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset } from './fixtures/trials-group-d-stubs.ts';
+import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { SHEET_NO_SETS, countLines, programSheet, sheetCounts, type SheetProgram } from '../src/features/trials/data/program-sheet.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
+import { joinedScreen, trialById } from '../src/features/trials/registry.ts';
 
-const stubs = here('./trials-group-d-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
+// #4833 the sheet; #4612 moved it from a Trial to a Share button on the Program screen, with the same text.
+const stubs = here('./program-card-stubs.ts');
 const dom = await loadDom([
-  {
-    from: src('screens/ProgramSheetTrialScreen.tsx'),
-    to: stubs,
-    specifiers: [
-      '../../../shared/ui',
-      '../../../shared/theme/ThemeProvider',
-      '../../account/AccountProvider',
-      '../../workouts/WorkoutProvider',
-      '../data/useTrials',
-      '../data/useTrialResource',
-      '../components/GroupCard',
-      '../components/TrialOff',
-    ],
-  },
+  { from: here('../../src/features/programs/ProgramCard.tsx'), to: stubs, specifiers: ['../../shared/ui', '../../shared/theme/ThemeProvider'] },
 ]);
-const { ProgramSheetTrialScreen } = await import('../src/features/trials/screens/ProgramSheetTrialScreen.tsx');
+const { ProgramCard } = await import('../src/features/programs/ProgramCard.tsx');
 const { Share } = (await import('react-native')) as unknown as { Share: { share: (content: { message: string }) => Promise<unknown> } };
+const shared: string[] = [];
 Share.share = async (content) => {
-  control.shared.push(content.message);
+  shared.push(content.message);
   return {};
-};
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const settle = () => dom.act(async () => dom.wait(10));
-const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(ProgramSheetTrialScreen, { onBack: () => {} })));
-  await settle();
 };
 
 type Ex = NonNullable<NonNullable<SheetProgram['sessions']>[number]['exercises']>[number];
@@ -72,7 +52,6 @@ const full = (): SheetProgram & { id: string; userId: string } => ({
   ],
 });
 
-beforeEach(() => reset());
 after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
@@ -123,55 +102,16 @@ test('a rotation schedule is not turned into weekdays', () => {
   assert.equal(sheet.sessions[0].when, 'No set weekday');
 });
 
-test('rendered: the programs read becomes a chosen sheet, each card has its own TalkBack label, and Share sends the text', async () => {
-  control.reads['/api/workout-templates'] = { data: { programs: [{ ...full(), isActive: false, id: 'p0', name: 'Test older program', sessions: [] }, full()] } };
-  await render();
-  assert.match(text(), /Test strength 4-day/, 'the active program is the one shown first');
-  const cards = [...doc().querySelectorAll('[data-ui=GroupCard]')];
-  assert.equal(cards.length, 4, 'the counts, then the three sessions');
-  assert.equal(cards[0].getAttribute('aria-label'), 'Test strength 4-day. 3 sessions. 3 days a week. 5 exercises. 3 main. 6 muscle groups. Schedule: Monday, Wednesday and Friday.');
-  assert.match(cards[1].getAttribute('aria-label')!, /^Push\. about 60 min, Monday and Friday\. 1\. Test press, main/);
-  await dom.click('Test older program');
-  assert.match(text(), /No sessions yet/);
-  await dom.click('Test strength 4-day');
-  await dom.click('Share this program sheet');
-  assert.equal(control.shared.length, 1);
-  assert.match(control.shared[0], /^Test strength 4-day\n3 sessions/);
-  assert.deepEqual(control.asked.map((a) => a.path), Array(control.asked.length).fill('/api/workout-templates'));
+test('the Program screen’s row shares the same text as the old Trial did', async () => {
+  const program = { ...full(), phaseMode: 'automatic' };
+  const noop = () => {};
+  await dom.act(async () => dom.root.render(dom.h(ProgramCard, { program: program as never, pending: false, busy: false, onEdit: noop, onActivate: noop, onDelete: noop, onReview: noop })));
+  await dom.click('Share program sheet');
+  assert.deepEqual(shared, [programSheet(full()).text]);
 });
 
-test('another account’s copy is never listed, and no program at all reads as empty, not failed', async () => {
-  control.reads['/api/workout-templates'] = { data: { programs: [{ ...full(), userId: 'acct-b' }] } };
-  await render();
-  assert.match(text(), /No programs yet/);
-  assert.equal(doc().querySelector('[data-error=true]'), null);
-});
-
-test('a failed read shows the shared failed-read card with Retry, never an empty list', async () => {
-  control.reads['/api/workout-templates'] = { data: null, loading: false, error: 'Network request failed' };
-  await render();
-  assert.match(text(), /Couldn’t load your programs/);
-  assert.doesNotMatch(text(), /No programs yet/);
-  await dom.click('Retry');
-  assert.equal(control.refreshed, 1);
-});
-
-test('off: nothing is shown, and the read goes through the gate', async () => {
-  control.gate = 'off';
-  control.reads['/api/workout-templates'] = { data: { programs: [full()] } };
-  await render();
-  assert.equal(text(), 'off');
-  assert.ok(control.asked.every((a) => a.gate === 'off'));
-});
-
-test('the Trial is in the hub and keeps no saved view of its own', () => {
-  assert.equal(trialById('program-sheet')?.screen, 'more-trial-program-sheet');
-  assert.deepEqual(TRIAL_VIEWS['program-sheet'](), []);
-});
-
-test('#4874: the note names the programs a trainer sent you, since the list includes them, and no longer says "only your own"', async () => {
-  control.reads['/api/workout-templates'] = { data: { programs: [full()] } };
-  await render();
-  assert.match(text(), /Your own programs, and any a trainer sent you\./);
-  assert.doesNotMatch(text(), /Only your own programs/);
+test('the Trial has left the hub, and its old screen name opens the Program screen', () => {
+  assert.equal(trialById('program-sheet'), null);
+  assert.equal(joinedScreen('more-trial-program-sheet'), 'programs');
+  assert.equal(push(initialNavigation, { screen: 'more-trial-program-sheet' } as never).stack.at(-1)!.screen, 'programs');
 });

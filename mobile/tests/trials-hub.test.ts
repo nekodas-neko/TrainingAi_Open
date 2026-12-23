@@ -43,8 +43,8 @@ test('every trial is off by default, with nothing opened, decided or noted', () 
   }
   assert.equal(trialGate(null, TRIAL_IDS[0]), 'loading');
   // Nothing saved yet, or a saved value nobody can read, is off too.
-  for (const raw of [null, '', 'not json', '[]', '{"movement-balance":"on"}', '{"movement-balance":{"on":"yes"}}']) {
-    assert.equal(parseTrialState(raw)['movement-balance'].on, false, String(raw));
+  for (const raw of [null, '', 'not json', '[]', '{"food-gap":"on"}', '{"food-gap":{"on":"yes"}}']) {
+    assert.equal(parseTrialState(raw)['food-gap'].on, false, String(raw));
   }
 });
 
@@ -69,12 +69,12 @@ test('an off trial makes no request; an on trial makes one', async (t) => {
   const spec = { path: '/api/muscle-sets', ttl: 60_000, schema: z.object({ muscles: z.array(z.unknown()) }) };
   // What a trial screen does: `enabled` comes from the gate, and off is the saved copy only.
   const state = defaultTrialState();
-  await resources.load(spec, false, !trialMayRead(trialGate(state, 'movement-balance')));
+  await resources.load(spec, false, !trialMayRead(trialGate(state, 'food-gap')));
   assert.deepEqual(requests, [], 'off: no request');
   await resources.load(spec, false, !trialMayRead('loading'));
   assert.deepEqual(requests, [], 'not yet known: no request');
-  state['movement-balance'].on = true;
-  await resources.load(spec, false, !trialMayRead(trialGate(state, 'movement-balance')));
+  state['food-gap'].on = true;
+  await resources.load(spec, false, !trialMayRead(trialGate(state, 'food-gap')));
   assert.deepEqual(requests, ['/api/muscle-sets'], 'on: one request');
 });
 
@@ -85,9 +85,9 @@ test('switches, Keep / Drop and notes are kept per account and survive a restart
   const first = sqliteFixture(file);
   const storage = await createLocalStorage(first.database);
   const one = storage.account(ORIGIN, 'one');
-  await updateTrial(one, 'movement-balance', { on: true });
-  await updateTrial(one, 'movement-balance', { verdict: 'keep', note: 'Useful on Mondays' });
-  await updateTrial(one, 'movement-balance', { lastOpened: '2026-12-03' });
+  await updateTrial(one, 'food-gap', { on: true });
+  await updateTrial(one, 'food-gap', { verdict: 'keep', note: 'Useful on Mondays' });
+  await updateTrial(one, 'food-gap', { lastOpened: '2026-12-03' });
   first.connection.close();
 
   // The app restarts: a new connection to the same file.
@@ -95,13 +95,13 @@ test('switches, Keep / Drop and notes are kept per account and survive a restart
   t.after(() => second.connection.close());
   const reopened = await createLocalStorage(second.database);
   const back = await readTrialState(reopened.account(ORIGIN, 'one'));
-  assert.deepEqual(back['movement-balance'], {
+  assert.deepEqual(back['food-gap'], {
     on: true,
     lastOpened: '2026-12-03',
     verdict: 'keep',
     note: 'Useful on Mondays',
   });
-  assert.equal(trialGate(back, 'movement-balance'), 'on');
+  assert.equal(trialGate(back, 'food-gap'), 'on');
   // Another account on the same phone starts with everything off and no notes.
   assert.deepEqual(await readTrialState(reopened.account(ORIGIN, 'two')), defaultTrialState());
 });
@@ -124,10 +124,10 @@ test('a note is cut to its limit and a damaged entry never switches a trial on',
   const db = sqliteFixture();
   t.after(() => db.connection.close());
   const one = (await createLocalStorage(db.database)).account(ORIGIN, 'one');
-  const saved = await updateTrial(one, 'movement-balance', { note: 'x'.repeat(NOTE_MAX + 50) });
-  assert.equal(saved['movement-balance'].note.length, NOTE_MAX);
-  await one.set(TRIALS_KEY, JSON.stringify({ 'movement-balance': { on: 'true', verdict: 'maybe', lastOpened: 'soon', note: 5 } }));
-  assert.deepEqual((await readTrialState(one))['movement-balance'], defaultTrialState()['movement-balance']);
+  const saved = await updateTrial(one, 'food-gap', { note: 'x'.repeat(NOTE_MAX + 50) });
+  assert.equal(saved['food-gap'].note.length, NOTE_MAX);
+  await one.set(TRIALS_KEY, JSON.stringify({ 'food-gap': { on: 'true', verdict: 'maybe', lastOpened: 'soon', note: 5 } }));
+  assert.deepEqual((await readTrialState(one))['food-gap'], defaultTrialState()['food-gap']);
 });
 
 test('the last opened line says when, or that it has not been', () => {

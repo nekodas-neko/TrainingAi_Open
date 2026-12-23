@@ -94,11 +94,11 @@ test('TalkBack reads each point with its label and count', () => {
 });
 
 test('it is registered, off by default, forgets only the shared year of rows, says estimated, and no friend surface reads it', () => {
-  assert.equal(trialById('big-three-dots')?.screen, 'more-trial-big-three-dots');
-  assert.equal(defaultTrialState()['big-three-dots'].on, false);
-  assert.deepEqual(TRIAL_VIEWS['big-three-dots']().map((v) => v.path), ['/api/body-metadata']);
+  assert.equal(trialById('main-lifts')?.screen, 'more-trial-main-lifts');
+  assert.equal(defaultTrialState()['main-lifts'].on, false);
+  assert.deepEqual(TRIAL_VIEWS['main-lifts']().map((v) => v.path), ['/api/body-metadata']);
   assert.match(src('features/trials/data/big-three.ts'), /estimates from your logged sets, not tested lifts|estimated from your logged sets, not tested lifts/);
-  assert.match(src('features/trials/screens/BigThreeDotsTrialScreen.tsx'), /useStrengthSex\(\)/);
+  assert.match(src('features/trials/screens/MainLiftsTrialScreen.tsx'), /useStrengthSex\(\)/);
   // No friend surface imports the module or the DOTS function (each folder read one level, no walk).
   for (const dir of ['features/social/data', 'features/social/screens', 'features/social/components']) {
     const root = new URL(`../src/${dir}/`, import.meta.url);
@@ -122,7 +122,7 @@ test('each max carries the day it was set, shown beside it and read to TalkBack 
   // A session in the history that beats the record's date moves the day with the max.
   const later = estimatesByLift(records, { squat: [{ date: '2026/12/09 12:00', estimated1rm: 155, isDeload: false }] }, null);
   assert.equal(bigThreeSeries(later, weights, 'male', TODAY).at(-1)!.bestDays.squat, '2026-12-09');
-  const screen = src('features/trials/screens/BigThreeDotsTrialScreen.tsx');
+  const screen = src('features/trials/components/BigThree.tsx');
   assert.match(screen, /maxText\(latest\.bests\[lift\], latest\.bestDays\[lift\], latest\.day\)/);
   assert.match(screen, /maxLabel\(STRENGTH_STANDARDS\[lift\]\.label, latest\.bests\[lift\], latest\.bestDays\[lift\], latest\.day\)/);
 });

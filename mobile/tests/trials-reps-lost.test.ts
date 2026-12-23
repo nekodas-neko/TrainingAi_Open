@@ -11,7 +11,6 @@ import {
   summarySpoken,
   workingSets,
 } from '../src/features/trials/data/reps-lost.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
@@ -79,13 +78,12 @@ test('median and range appear from three sessions with two or more sets, never f
   assert.match(summarySpoken('Squat', enough), /^Squat, reps lost from first set to last: Median/);
 });
 
-test('it is registered, off by default, owns no saved view, and its sentence is its own', () => {
-  const trial = trialById('reps-lost');
-  assert.equal(trial?.screen, 'more-trial-reps-lost');
-  assert.equal(defaultTrialState()['reps-lost'].on, false);
-  assert.deepEqual(TRIAL_VIEWS['reps-lost'](), []);
-  assert.match(src('features/trials/screens/RepsLostTrialScreen.tsx'), /useTrialGate\('reps-lost'/);
-  assert.match(src('app/trial-screens.ts'), /more-trial-reps-lost/);
+test('it is part of Main lifts, off by default, read behind the gate', () => {
+  const trial = trialById('main-lifts');
+  assert.equal(trial?.screen, 'more-trial-main-lifts');
+  assert.equal(defaultTrialState()['main-lifts'].on, false);
+  assert.match(src('features/trials/screens/MainLiftsTrialScreen.tsx'), /useTrialGate\('main-lifts'/);
+  assert.match(src('app/trial-screens.ts'), /more-trial-main-lifts/);
 });
 
 test('the screen says it is a proxy, not a measurement', () => {
@@ -103,6 +101,6 @@ test('two sessions on one day at the same top weight have different row keys (#4
   );
   assert.equal(rows.length, 3);
   assert.equal(new Set(rows.map((r) => r.key)).size, 3, rows.map((r) => r.key).join(' | '));
-  assert.match(src('features/trials/screens/RepsLostTrialScreen.tsx'), /key=\{session\.key\}/);
-  assert.doesNotMatch(src('features/trials/screens/RepsLostTrialScreen.tsx'), /key=\{session\.day/);
+  assert.match(src('features/trials/components/LiftHistory.tsx'), /key=\{session\.key\}/);
+  assert.doesNotMatch(src('features/trials/components/LiftHistory.tsx'), /key=\{session\.day/);
 });
