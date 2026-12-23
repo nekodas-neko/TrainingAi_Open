@@ -15,13 +15,13 @@
 import { describe, it, vi } from 'vitest'
 import { liveGate } from './live-harness'
 import { liveCases } from './live-cases'
-import { runLiveSuite } from './live-suite'
+import { runLiveSuite, printReport } from './live-suite'
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: '00000000-0000-4000-8000-00000000a501', timezone: 'Australia/Brisbane' } })) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 const gate = liveGate(process.env)
-if (!gate.open) console.info(`[live] measurement skipped: ${gate.reason}`)
+if (!gate.open) printReport(`[live] measurement skipped: ${gate.reason}`)
 
 describe.skipIf(!gate.open)('live measurement, twelve cases (#4505)', () => {
   it('runs the twelve cases in their fixed order', async () => {

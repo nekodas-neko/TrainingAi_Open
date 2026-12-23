@@ -103,7 +103,10 @@ export async function scratchLiveDeps(env: Record<string, string | undefined> = 
   return liveDeps(env)
 }
 
-export async function runCases(cases: LiveCase[], deps: SuiteDeps, print: (line: string) => void = console.info): Promise<CaseResult[]> {
+/** #5065: vitest shows `console.info` only for a failing test, so a passing paid run ended with no counts on screen. */
+export const printReport = (line: string): void => { process.stdout.write(`${line}\n`) }
+
+export async function runCases(cases: LiveCase[], deps: SuiteDeps, print: (line: string) => void = printReport): Promise<CaseResult[]> {
   if (deps.fixtureDir) print(`[live] recording responses to ${deps.fixtureDir} (outside the source tree): review them, then copy into lib/ai/__fixtures__/live/ by hand`)
   const run = new LiveRun({ ...deps, print })
   try {
@@ -123,7 +126,7 @@ export async function runLiveSuite(
   opts: { env?: Record<string, string | undefined>; makeDeps?: () => Promise<SuiteDeps>; print?: (line: string) => void } = {},
 ): Promise<{ skipped: string | null; results: CaseResult[] }> {
   const env = opts.env ?? process.env
-  const print = opts.print ?? console.info
+  const print = opts.print ?? printReport
   const gate = liveGate(env)
   if (!gate.open) {
     print(`[live] skipped all ${cases.length} cases: ${gate.reason}`)
