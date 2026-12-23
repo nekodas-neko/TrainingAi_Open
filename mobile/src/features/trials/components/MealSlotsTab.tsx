@@ -181,7 +181,8 @@ export function useMealSlotsTab(gate: TrialGate): MealsTab {
                     ))}
                   </>
                 )}
-                {reachedText(view.todayReached, threshold.grams) && (
+                {/* Only under today's own meals: an unread or loading today is not "none", and an empty one already says so. */}
+                {view.today.length > 0 && reachedText(view.todayReached, threshold.grams) && (
                   <AppText variant="label">{reachedText(view.todayReached, threshold.grams)}</AppText>
                 )}
               </Card>

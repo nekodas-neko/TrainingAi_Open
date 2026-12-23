@@ -83,6 +83,7 @@ beforeEach(() => {
   asked.clear();
   phone.mealTypes = MEALS;
   phone.readingDays = [];
+  phone.grams = null;
   phone.days = Array.from({ length: 7 }, (_, i) => (i === 6 ? WEEK[1] : i === 5 ? WEEK[0] : { date: `2026-12-${11 + i}`, logs: [] }));
   put(nutrientDaysSpec, { from: '2026-11-17', to: '2026-12-16', days: [], slots: SLOTS });
 });
@@ -138,6 +139,28 @@ test('while the seven days are still being read, no line says there are no meals
   assert.match(text(), /Protein is still loading\./);
   assert.match(text(), /Today is still loading\./);
   assert.doesNotMatch(text(), /No meals logged|could not be read/);
+});
+
+test('with an amount set, a today that is loading, unread or empty never adds that there are no meals', async () => {
+  phone.grams = 30;
+  const week = phone.days;
+  const today = (logs: never[] | null) => week.map((day, i) => (i === 6 ? { ...day, logs } : day));
+  phone.days = today(null);
+  phone.readingDays = ['2026-12-17'];
+  await render();
+  assert.match(text(), /Today is still loading\./);
+  assert.doesNotMatch(text(), /No meals logged/);
+  phone.readingDays = [];
+  await render();
+  assert.match(text(), /Today could not be read\./);
+  assert.doesNotMatch(text(), /No meals logged/);
+  phone.days = today([]);
+  await render();
+  assert.match(text(), /Nothing logged today yet\./);
+  assert.doesNotMatch(text(), /No meals logged/);
+  phone.days = week;
+  await render();
+  assert.match(text(), /meals? reached 30 g/);
 });
 
 test('a week with nothing logged says so in words, once it has been read', async () => {
