@@ -248,6 +248,22 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await fullSave({ pain: false })
   })
 
+  // #4452: the list's word for `core` is `abs`, which filters none of those exercises, and it has none for
+  // `abductors`. Both keep the library's name. A main muscle no area can be made from is not offered.
+  it.each([['core'], ['abductors']])('pain: a lift whose main muscle is %s is offered and stored under that name', async muscle => {
+    const set = (muscles: string[]) => pool.query(`UPDATE exercise_library SET muscles = $2::jsonb WHERE name = $1`,
+      [BP, JSON.stringify(muscles.map(m => ({ muscle: m, role: 'main' })))])
+    await set([muscle, 'cardio'])
+    try {
+      const { state } = await fullSave()
+      expect(state.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ muscles: [muscle] })
+      await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+      expect((await pool.query(`SELECT muscle_name FROM injuries WHERE user_id = $1`, [A])).rows).toEqual([{ muscle_name: muscle }])
+    } finally {
+      await set(['chest'])
+    }
+  })
+
   // #4411: the person already has an active injury for the muscle the offer names.
   it('pain: an active injury that already matches the offer is accepted as logged, with no write and no history row; undo leaves it', async () => {
     await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'Chest ','moderate',$2)`, [A, APPLIES])

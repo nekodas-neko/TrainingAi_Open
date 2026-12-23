@@ -81,7 +81,7 @@ import { weightStepFor } from '@trainingai/shared/workout/load-rounding'
 import { goalRange } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { checkinHoldBar, preferredRepBand } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences } from '@trainingai/shared/ai-periodization/lift-preference-read'
-import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { excludeInjuredExercises, injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
 import { INJURY_AREAS } from '@trainingai/shared/injury-area'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
@@ -246,12 +246,22 @@ async function swapAlternatives(ctx: EngineCtx, lift: LiftId): Promise<SwapAlter
   ).map(e => ({ exerciseId: e.id, name: e.name, equipment: e.equipment, mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => m.muscle) }))
 }
 
+const LIBRARY_NAMED_AREAS = ['core', 'abductors']
+
 async function painMuscles(ctx: EngineCtx, lift: LiftId): Promise<string[]> {
   const slot = (await listProgramLifts(ctx.db, ctx.userId)).find(l => sameLift(l, lift))
-  const { mainMuscles } = await libraryMuscles(ctx, lift, slot?.muscleGroups ?? [])
-  // #4452: only the areas the injury editor offers, so what is logged can filter exercises.
-  const areas: readonly string[] = INJURY_AREAS
-  return [...new Set(mainMuscles.map(normalizeMuscle))].filter(m => areas.includes(m))
+  const { library, mainMuscles } = await libraryMuscles(ctx, lift, slot?.muscleGroups ?? [])
+  // #4452: only areas that filter exercises: the ones the injury editor offers, and the library's own name
+  // for the two the list has no working word for, `core` (listed as `abs`, #5013) and `abductors`.
+  const listed: readonly string[] = INJURY_AREAS
+  const areas = mainMuscles.flatMap(muscle => {
+    const name = muscle.trim().toLowerCase()
+    if (LIBRARY_NAMED_AREAS.includes(name)) return [name]
+    const area = normalizeMuscle(name)
+    return listed.includes(area) ? [area] : []
+  })
+  // Never one that would take nothing out of the library.
+  return [...new Set(areas)].filter(area => excludeInjuredExercises(library, [area]).length < library.length)
 }
 
 /**
