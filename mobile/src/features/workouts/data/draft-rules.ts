@@ -7,6 +7,9 @@ export type DraftRules<T> = {
   rebase?: (seed: T, mine: T, saved: T) => T;
   /** A draft stored before seeds were: whether it may hold something of the person's. Unset: it does. */
   keepUnseeded?: (old: T, saved: T) => boolean;
+  /** A draft stored before seeds were that was typed over a blank form: that blank, so what was left
+   *  alone takes the saved value. Unset or undefined: `keepUnseeded` decides. */
+  unseededSeed?: (old: T) => T | undefined;
 };
 
 /** The same data, whatever the key order; an absent key and an undefined one are one thing. */

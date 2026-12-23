@@ -110,7 +110,13 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     `evening-checkin:${date}`,
     draftSchema,
     readyToSeed ? seededReview() : initial,
-    { untouched: (value) => !value.edited, rebase: keepTapped },
+    {
+      untouched: (value) => !value.edited,
+      rebase: keepTapped,
+      // The #5094 build stored a tap made before the saved day loaded as it stood, journal and sore
+      // muscles still blank. An older build's draft has no `answered` list and is left as it is.
+      unseededSeed: (old) => (!old.seeded && old.answered ? initial : undefined),
+    },
   );
   function seededReview(): z.infer<typeof draftSchema> {
     const journal = z

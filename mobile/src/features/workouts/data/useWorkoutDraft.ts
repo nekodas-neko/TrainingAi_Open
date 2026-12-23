@@ -94,12 +94,12 @@ export function useWorkoutDraft<T>(
           if (seed !== undefined) {
             const from = parsed(seed as T);
             if (!isClean(saved, from)) edit = { value: saved, seed: from };
-          } else if (
-            !asked.untouched?.(saved) &&
-            draftText(saved) !== draftText(parsed(now)) &&
-            (asked.keepUnseeded?.(saved, parsed(now)) ?? true)
-          ) {
-            edit = { value: saved, seed: undefined };
+          } else if (!asked.untouched?.(saved) && draftText(saved) !== draftText(parsed(now))) {
+            const blank = asked.unseededSeed?.(saved);
+            if (blank !== undefined) edit = { value: saved, seed: parsed(blank) };
+            else if (asked.keepUnseeded?.(saved, parsed(now)) ?? true) {
+              edit = { value: saved, seed: undefined };
+            }
           }
           stored.current = !!edit;
           if (edit) {

@@ -159,6 +159,35 @@ test('a tap on an earlier build’s unedited draft before the saved day arrives 
   assert.equal(payload.journal, 'A note');
 });
 
+// #5088. The #5094 build kept a tap made before the saved day loaded with everything else blank.
+const tappedBeforeLoad = {
+  seeded: false,
+  scales: { physicalTiredness: 3, mentalDrain: 3, barelyMoved: 3, hydration: 4, lateHeavyMeal: 3 },
+  answered: ['hydration'],
+  soreMuscles: [],
+  journal: '',
+  edited: true,
+};
+const savedDay = {
+  physicalTiredness: null, mentalDrain: 5, barelyMoved: null, hydration: 1, lateHeavyMeal: null,
+  soreMuscles: ['chest'], journal: 'A note',
+};
+
+for (const late of [false, true]) {
+  test(`a tap kept from before the saved day loaded does not lose its journal (${late ? 'it loads after opening' : 'loaded already'})`, async () => {
+    let release = () => {};
+    const held = late ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
+    const sheet = await open(savedDay, tappedBeforeLoad, held);
+    await dom.act(async () => { release(); await dom.wait(50); });
+    const payload = await sheet.save();
+    assert.equal(payload.journal, 'A note');
+    assert.deepEqual(payload.soreMuscles, ['chest']);
+    assert.equal(payload.hydration, 4);
+    assert.equal(payload.mentalDrain, 5);
+    assert.deepEqual([...(payload.eveningAnswered as string[])].sort(), ['hydration', 'mentalDrain']);
+  });
+}
+
 test('an earlier build’s edited draft keeps its values and saves them all, as that build would', async () => {
   const sheet = await open(null, earlierDraft(true));
   assert.equal(shown('Mental drain'), 2);
