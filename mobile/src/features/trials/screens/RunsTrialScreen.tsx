@@ -93,7 +93,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
   function weeks(rows: Logs) {
     const mileage = weeklyMileage(rows, today);
     const climb = weeklyTimeClimb(rows, today);
-    if (!mileage.some((week) => week.runs > 0))
+    if (!climb.some((week) => week.runs > 0))
       return <AppText tone="muted">{`No run in the last ${mileage.length} weeks. Record a run, or let one sync in, and each week shows here.`}</AppText>;
     const [now] = mileage;
     const [thisWeek] = climb;
@@ -101,7 +101,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
     return (
       <>
         <Grid columns={3} gap="sm">
-          <MetricTile compact label="Distance" value={now.runs === 0 ? null : formatDistanceKm(now.km)} caption={now.runs === 0 ? 'no runs yet' : 'this week'} />
+          <MetricTile compact label="Distance" value={now.runs === 0 ? null : formatDistanceKm(now.km)} caption={partial(now.runs)} />
           <MetricTile compact label="Time" value={thisWeek.minutes === null ? null : formatHoursMinutes(thisWeek.minutes)} caption={partial(thisWeek.timedRuns)} />
           <MetricTile compact label="Climb" value={thisWeek.climbM === null ? null : `${formatCount(thisWeek.climbM)} m`} caption={partial(thisWeek.climbRuns)} />
         </Grid>
@@ -117,6 +117,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
               .slice(0, BAR_WEEKS)
               .reverse()
               .map((week) => ({
+                spokenValue: week.allRuns > 0 && week.runs === 0 ? 'distance not recorded' : undefined,
                 label: `${Number(week.weekStart.slice(8))}/${Number(week.weekStart.slice(5, 7))}`,
                 accessibleLabel: `Week of ${formatDateDisplay(week.weekStart, 'short')}`,
                 value: week.km,
@@ -134,7 +135,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
               {mileage.map((week, index) => {
                 const row = weekRow(week, index === 0);
                 const change = changeText(week);
-                const extra = week.runs === 0 ? [] : [timeText(climb[index]), climbText(climb[index])];
+                const extra = week.allRuns === 0 ? [] : [timeText(climb[index]), climbText(climb[index])];
                 return (
                   <FigureRow
                     key={row.key}

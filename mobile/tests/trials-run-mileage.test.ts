@@ -12,7 +12,7 @@ test('a full history: weeks run Monday to Sunday, newest first, with the differe
     TODAY,
   );
   assert.equal(weeks.length, MILEAGE_WEEKS);
-  assert.deepEqual(weeks[0], { weekStart: '2026-12-14', km: 21.4, runs: 3, longestKm: 10.2, changeKm: weeks[0].km - weeks[1].km });
+  assert.deepEqual(weeks[0], { weekStart: '2026-12-14', km: 21.4, runs: 3, allRuns: 3, longestKm: 10.2, changeKm: weeks[0].km - weeks[1].km });
   assert.equal(weeks[1].weekStart, '2026-12-07');
   assert.equal(weeks[1].km, 26, 'Sunday 13 Dec belongs to the week of 7 Dec');
   assert.equal(weeks[1].runs, 3);

@@ -114,6 +114,37 @@ test('weeks: this week’s figures and each week read as the two old screens wor
   assert.deepEqual([...asked], [raceRunsSpec.path]);
 });
 
+const noDistance = (date: string) => run(date, 0, 30, { distanceKm: null, splits: null, bestEfforts: null });
+
+test('runs saved without a distance are still runs: time and climb show, and the distance says it was not recorded', async () => {
+  put([noDistance('2026-12-16')]);
+  await render();
+  assert.doesNotMatch(text(), /No run in|no runs yet/);
+  assert.deepEqual(tiles(), [['Distance', ''], ['Time', '30m'], ['Climb', '40 m']]);
+  assert.equal(doc().querySelector('[data-kind=tile]')!.getAttribute('data-caption'), 'not recorded');
+  assert.match(text(), /This week 1 run, distance not recorded; last week no runs\./);
+  assert.ok(text().includes('Week of 14 Dec: distance not recorded'));
+  await dom.click('Show all 12 weeks');
+  assert.ok(labels().includes('This week, from 14 Dec: 1 run, distance not recorded. 30m. 40 m climbed.'), labels().join(' | '));
+});
+
+test('a week with only such runs beside an older normal one claims no change in distance', async () => {
+  put([noDistance('2026-12-16'), run('2026-12-08', 5, 28)]);
+  await render();
+  assert.match(text(), /distance not recorded; last week 5\.00 km\./);
+  await dom.click('Show all 12 weeks');
+  assert.ok(labels().includes('This week, from 14 Dec: 1 run, distance not recorded. 30m. 40 m climbed.'), 'no "5.00 km less" for a week that ran');
+});
+
+test('a mixed week says how many runs the distance covers, in the tile, the summary and the row', async () => {
+  put([run('2026-12-16', 8, 45), noDistance('2026-12-15'), run('2026-12-08', 5, 28)]);
+  await render();
+  assert.equal(doc().querySelector('[data-kind=tile]')!.getAttribute('data-caption'), '1 of 2 runs');
+  assert.match(text(), /This week 8\.00 km from 1 of 2 runs, longest 8\.00 km; last week 5\.00 km\./);
+  await dom.click('Show all 12 weeks');
+  assert.ok(labels().some((l) => l.startsWith('This week, from 14 Dec: 8.00 km from 1 of 2 runs')), labels().join(' | '));
+});
+
 test('bests: run times are marked done and race times predicted', async () => {
   put(LOGS);
   await render();

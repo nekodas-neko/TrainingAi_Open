@@ -63,4 +63,4 @@ export function useTrialResource(spec: { path: string; query?: Record<string, un
   return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {}, resources: { connection: { userId: 'user-1' } } };
 }
 export const BarChart = ({ label, bars }: Props) =>
-  h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.value}`)));
+  h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.spokenValue ?? bar.value}`)));
