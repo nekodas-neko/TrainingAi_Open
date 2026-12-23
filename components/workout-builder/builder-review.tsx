@@ -21,6 +21,7 @@ import { EXERCISE_ROLES, EXERCISE_ROLE_LABEL, exerciseRoleLabel, exerciseRoleBad
 import type { ExerciseRole } from '@trainingai/shared/types/program'
 import { mustBypassImageOptimizer } from '@trainingai/shared/media/private-media'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { BUILDER_CHAT_HISTORY_MAX } from '@trainingai/shared/workout/builder-chat'
 import { fillGeneratedStyles } from '@/components/workout-builder/fill-generated-styles'
 
 interface Props {
@@ -281,7 +282,7 @@ export default function BuilderReview({ program, inputs, checkNotes, onBack, onS
         body: JSON.stringify({
           message: msg,
           program,
-          chatHistory: chatMessages,
+          chatHistory: chatMessages.slice(-BUILDER_CHAT_HISTORY_MAX),
           equipment: inputs.equipment,
           goal: inputs.goal,
           timePerSessionMinutes: inputs.timePerSessionMinutes,

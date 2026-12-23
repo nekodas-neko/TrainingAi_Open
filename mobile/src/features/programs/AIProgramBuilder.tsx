@@ -1,4 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
+import { BUILDER_CHAT_HISTORY_MAX } from '@trainingai/shared/workout/builder-chat';
 import { useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { z } from 'zod';
@@ -181,7 +182,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
                 styles.data?.styles ?? [],
               )
             : value.generated,
-          chatHistory: value.chat.slice(-20),
+          chatHistory: value.chat.slice(-BUILDER_CHAT_HISTORY_MAX),
           equipment: inputs.equipment,
           goal: inputs.goal,
           timePerSessionMinutes: inputs.timePerSessionMinutes,
