@@ -246,13 +246,14 @@ async function swapAlternatives(ctx: EngineCtx, lift: LiftId): Promise<SwapAlter
   ).map(e => ({ exerciseId: e.id, name: e.name, equipment: e.equipment, mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => m.muscle) }))
 }
 
-const LIBRARY_NAMED_AREAS = ['core', 'abductors']
+// `core` keeps the library's name: an offer already stored under it has to stay one of the choices.
+const LIBRARY_NAMED_AREAS = ['core']
 
 async function painMuscles(ctx: EngineCtx, lift: LiftId): Promise<string[]> {
   const slot = (await listProgramLifts(ctx.db, ctx.userId)).find(l => sameLift(l, lift))
   const { library, mainMuscles } = await libraryMuscles(ctx, lift, slot?.muscleGroups ?? [])
-  // #4452: only areas that filter exercises: the ones the injury editor offers, and the library's own name
-  // for the two the list has no working word for, `core` (listed as `abs`, #5013) and `abductors`.
+  // #4452: only areas that filter exercises: the ones the injury editor offers, and `core`, which is the
+  // same area as the list's `abs` (#5013).
   const listed: readonly string[] = INJURY_AREAS
   const areas = mainMuscles.flatMap(muscle => {
     const name = muscle.trim().toLowerCase()

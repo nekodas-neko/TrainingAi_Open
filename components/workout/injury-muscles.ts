@@ -1,5 +1,6 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { activeInjuredMuscles } from "@trainingai/shared/workout/injury-context";
+import { injuryMuscleKey } from "@trainingai/shared/workout/injury-substitution";
 import type { Injury } from "@trainingai/shared/types/injury";
 
 /**
@@ -16,12 +17,12 @@ export function injuredMusclesFor(
   injuries: Injury[],
 ): string[] {
   if (!exercise) return [];
-  // `activeInjuredMuscles` is the shared definition of what is injured — lowercased and
-  // de-duplicated there — so this does not hand-roll a second one beside the swap sheet's.
-  const injured = new Set(activeInjuredMuscles(injuries));
+  // `activeInjuredMuscles` is the shared definition of what is injured and `injuryMuscleKey` of what
+  // matches it, so this does not hand-roll either beside the swap sheet's.
+  const injured = new Set(activeInjuredMuscles(injuries).map(injuryMuscleKey));
   const muscles = [...(exercise.mainMuscles ?? []), ...(exercise.secondaryMuscles ?? [])];
   // De-duplicated on the way out too: a muscle listed as both main and secondary printed twice.
-  return [...new Set(muscles.filter(m => injured.has(m.toLowerCase())))];
+  return [...new Set(muscles.filter(m => injured.has(injuryMuscleKey(m))))];
 }
 
 
