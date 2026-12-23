@@ -26,7 +26,14 @@ describe.skipIf(!canRun)('sleep, cardio and food tools', () => {
     await repo.upsertBodyMetrics(USER, [{ date: d(1), hrvMs: 55, restingHeartRate: 52, waterMl: 1500, steps: 4321 }], 'manual')
     await repo.saveDayCheckin(USER, {
       logDate: d(1), phase: 'morning', perceivedRecovery: 2, sleepQualityFeel: 2, soreMuscles: [], journal: 'Made up note',
+      perceivedRecoveryTouched: true, sleepQualityFeelTouched: true,
     } as never)
+    // Saved as pre-filled: nothing here was tapped. And one tapped answer to the older question.
+    await raw(
+      `INSERT INTO day_checkins (user_id, log_date, phase, perceived_recovery, sleep_quality_feel, perceived_recovery_touched,
+         sleep_quality_feel_touched, vs_normal, vs_question, vs_normal_touched)
+       VALUES ($1, $2, 'morning', 3, 3, false, false, 'same', 2, NULL), ($1, $3, 'morning', 3, 3, false, false, 'worse', 1, true)`,
+      [USER, d(2), d(3)])
     await raw(
       `INSERT INTO activity_logs (user_id, date, activity_type, title, duration_min, distance_km, route_polyline, elevation_profile)
        VALUES ($1, $2, 'run', 'Loop past 1 Madeup Street', 30, 5, 'MADEUPPOLYLINE', '[{"distKm":0,"eleM":1}]')`,
@@ -62,6 +69,14 @@ describe.skipIf(!canRun)('sleep, cardio and food tools', () => {
   it('gives the check-ins with their notes', async () => {
     const { data } = await call(key, 'sleep_and_recovery', { section: 'check_ins' })
     expect(data.days[0]).toMatchObject({ date: d(1), mood: null, morning: { recovery_1_best_5_worst: 2, note: 'Made up note' } })
+  })
+
+  it('reports only what was tapped, and names a comparison with yesterday as one', async () => {
+    const { data } = await call(key, 'sleep_and_recovery', { section: 'check_ins' })
+    expect(data.days[1].morning).toMatchObject({ recovery_1_best_5_worst: null, sleep_quality_1_best_5_worst: null, compared_with_usual: null })
+    expect(data.days[2].morning).toMatchObject({ recovery_1_best_5_worst: null, compared_with_yesterday: 'worse' })
+    expect(data.days[2].morning).not.toHaveProperty('compared_with_usual')
+    expect(data.missing_reasons.recovery_1_best_5_worst).toBe('not answered')
   })
 
   it('gives activities with no title, route or elevation profile', async () => {

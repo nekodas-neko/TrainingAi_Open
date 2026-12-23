@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { answeredMorningScales } from '@trainingai/shared/health/self-report'
+import { VS_QUESTION, type DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { isPartialNight, withoutPartialDuration } from '@trainingai/shared/health/partial-night'
 import { mergeByDate, type SleepRow } from '@/lib/sleep/merge-sessions'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
@@ -79,6 +81,14 @@ async function nightRecords(ctx: ToolContext, from: string, to: string, dropPart
   })
 }
 
+/** The better / same / worse answer, under the question it replied to, and only when it was tapped. */
+function comparison(c: DayCheckin): Record<string, string | null> {
+  const answer = c.vsNormalTouched === true ? c.vsNormal : null
+  return answer !== null && c.vsQuestion === VS_QUESTION.YESTERDAY
+    ? { compared_with_yesterday: answer }
+    : { compared_with_usual: answer }
+}
+
 /** What was answered in the mood log and the morning and evening check-ins, one record per day. */
 async function checkIns(ctx: ToolContext, from: string, to: string) {
   const [moods, morning, evening] = await Promise.all([
@@ -92,6 +102,8 @@ async function checkIns(ctx: ToolContext, from: string, to: string) {
     const mood = moods.find(m => m.logDate === date)
     const am = morning.find(c => c.logDate === date)
     const pm = evening.find(c => c.logDate === date)
+    // Only what was tapped: a scale saved as it was pre-filled is not an answer.
+    const scales = am ? answeredMorningScales(am) : { perceivedRecovery: null, sleepQualityFeel: null }
     return {
       date,
       mood: mood
@@ -99,9 +111,9 @@ async function checkIns(ctx: ToolContext, from: string, to: string) {
         : null,
       morning: am
         ? {
-          recovery_1_best_5_worst: am.perceivedRecovery,
-          sleep_quality_1_best_5_worst: am.sleepQualityFeel,
-          compared_with_usual: am.vsNormal,
+          recovery_1_best_5_worst: scales.perceivedRecovery,
+          sleep_quality_1_best_5_worst: scales.sleepQualityFeel,
+          ...comparison(am),
           context: am.illnessContext,
           sore_muscles: am.soreMuscles,
           note: am.journal,
@@ -141,7 +153,10 @@ export const sleepAndRecoveryTool = defineTool({
     if (args.section === 'check_ins') {
       const { from, to } = resolveRange(ctx, args, { defaultDays: 90, maxDays: MAX_SUMMARY_DAYS })
       const { items, page } = paginate(await checkIns(ctx, from, to), args, 100, 30)
-      return { data: { from, to, days: items, page }, rows: items.length, reasons: { mood: 'not logged', morning: 'no morning check-in', evening: 'no evening check-in' } }
+      return { data: { from, to, days: items, page }, rows: items.length, reasons: {
+        mood: 'not logged', morning: 'no morning check-in', evening: 'no evening check-in',
+        recovery_1_best_5_worst: 'not answered', sleep_quality_1_best_5_worst: 'not answered', compared_with_usual: 'not answered',
+      } }
     }
     const group = args.group ?? 'day'
     const { from, to } = resolveRange(ctx, args, group === 'day'
