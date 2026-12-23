@@ -148,3 +148,10 @@ test('turning it off forgets only the views no other Trial still reads', async (
   await forgetTrialViews(resources, 'data-health', ['day-comparisons', 'mornings']);
   assert.deepEqual(forgotten, []);
 });
+
+test('nothing is sent, and no bar or line is coloured from a count', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/features/trials/screens/DataHealthTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(|\.write\(/);
+  assert.doesNotMatch(source, /colors\.(danger|warning|success)|tones\.|tone="(danger|warning|success)"/);
+});

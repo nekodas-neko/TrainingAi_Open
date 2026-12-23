@@ -166,3 +166,12 @@ test('a paused reminder says so on its card', async () => {
   await render();
   assert.match(text(), /reminder card, paused/);
 });
+
+test('a typed target is never sent, and the screen says where it is kept', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../src/features/trials/screens/TargetsAndStreaksTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\.post\(|\.put\(|\.write\(|fetch\(/);
+  fill();
+  await render();
+  assert.match(text(), /kept on this phone/i);
+});

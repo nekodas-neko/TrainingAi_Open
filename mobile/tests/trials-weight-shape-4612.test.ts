@@ -216,3 +216,11 @@ test('turning it off forgets only the views no other Trial still reads', async (
   await forgetTrialViews(resources, 'weight-and-shape', ['data-health']);
   assert.deepEqual(forgotten, []);
 });
+
+test('the scale tab claims no cause and sets no target', async () => {
+  fill();
+  await render();
+  await dom.click('The scale');
+  assert.doesNotMatch(text(), /because|caused|water weight|you should|aim for|target of|goal of|drink more/i);
+  assert.match(text(), /sets no water target/);
+});
