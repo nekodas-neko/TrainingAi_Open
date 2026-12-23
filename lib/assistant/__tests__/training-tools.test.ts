@@ -92,7 +92,7 @@ describe.skipIf(!canRun)('training tools', () => {
     const { data } = await call(key, 'training_summary')
     expect(data.periods).toHaveLength(3)
     expect(data.periods[0]).toMatchObject({
-      period_start: weekStartForDay(d(1)), sessions: 1, sets: 2, volume_kg: 800, training_minutes: 40,
+      period_start: weekStartForDay(d(1)), sessions: 1, sets: 2, rest_days_marked: 0, volume_kg: 800, training_minutes: 40,
       weighted_sets_by_muscle: { quads: 2 },
     })
     const months = await call(key, 'training_summary', { group: 'month', limit: 1 })

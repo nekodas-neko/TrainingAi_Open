@@ -34,10 +34,12 @@ export const trainingSummaryTool = defineTool({
       // The app's own two reads, so a week here is the week its screens show.
       const totals = await ctx.repo.getYearReviewTotals(ctx.userId, dateStrMidnightInTz(start, ctx.tz), dateStrMidnightInTz(next, ctx.tz))
       const muscles = await ctx.repo.getSetsByMuscleInWindow(ctx.userId, start, shiftDateStr(next, -1), ctx.tz)
+      const restDays = await ctx.repo.listRestDays(ctx.userId, start, shiftDateStr(next, -1))
       periods.push({
         period_start: start,
         sessions: totals.sessionCount,
         sets: totals.totalSets,
+        rest_days_marked: restDays.length,
         volume_kg: round(totals.totalVolumeKg),
         training_minutes: Math.round(totals.totalMinutes),
         weighted_sets_by_muscle: Object.fromEntries(Object.entries(muscles).map(([m, n]) => [m, round(n)])),

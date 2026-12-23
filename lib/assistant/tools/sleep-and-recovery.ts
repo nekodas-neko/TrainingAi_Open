@@ -27,21 +27,24 @@ async function nights(ctx: ToolContext, from: string, to: string) {
 const NIGHT_MEANS = [
   'sleep_hours', 'deep_hours', 'rem_hours', 'light_hours', 'awake_hours', 'efficiency_pct',
   'hrv_ms', 'resting_heart_rate_bpm', 'lowest_heart_rate_bpm', 'breaths_per_minute', 'blood_oxygen_pct',
-  'estimated_sleep_score', 'estimated_readiness_score',
+  'estimated_sleep_score', 'estimated_readiness_score', 'estimated_body_battery_high', 'estimated_body_battery_low',
 ] as const
 
 async function nightRecords(ctx: ToolContext, from: string, to: string, dropPartialDurations: boolean) {
-  const [merged, body, scores] = await Promise.all([
+  const [merged, body, scores, battery] = await Promise.all([
     nights(ctx, from, to),
     ctx.repo.listBodyMetrics(ctx.userId, from, to),
     ctx.repo.getOuraDailyDerived(ctx.userId, from, to),
+    ctx.repo.getBodyBatteryHistory(ctx.userId, from, to),
   ])
   const bodyBy = new Map(body.map(b => [b.date, b]))
   const scoreBy = new Map(scores.map(s => [s.day, s]))
   const nightBy = new Map(merged.map(n => [n.date, n]))
+  const batteryBy = new Map(battery.map(x => [x.date, x]))
   const dates = new Set<string>(nightBy.keys())
   for (const b of body) if (b.hrvMs != null || b.restingHeartRate != null || b.spo2Pct != null) dates.add(b.date)
   for (const s of scores) if (s.sleepScore != null || s.readinessScore != null) dates.add(s.day)
+  for (const x of battery) dates.add(x.date)
 
   return [...dates].filter(d => d >= from && d <= to).sort((a, b) => b.localeCompare(a)).map(date => {
     const night = nightBy.get(date)
@@ -70,6 +73,8 @@ async function nightRecords(ctx: ToolContext, from: string, to: string, dropPart
       blood_oxygen_pct: b?.spo2Pct ?? null,
       estimated_sleep_score: s?.sleepScore ?? null,
       estimated_readiness_score: s?.readinessScore ?? null,
+      estimated_body_battery_high: batteryBy.get(date)?.dayMax ?? null,
+      estimated_body_battery_low: batteryBy.get(date)?.dayMin ?? null,
     }
   })
 }
@@ -122,7 +127,7 @@ export const sleepAndRecoveryTool = defineTool({
   name: 'sleep_and_recovery',
   area: 'sleep_recovery',
   description: [
-    'section "nights" (default): each night\'s sleep, HRV, resting heart rate, breathing, blood oxygen and scores,',
+    'section "nights" (default): each night\'s sleep, HRV, resting heart rate, breathing, blood oxygen, scores and body battery,',
     'by day or as weekly or monthly means. Sleep stages and scores are estimates from a wearable.',
     '"check_ins": the mood log and the morning and evening check-ins, with their notes. Newest first.',
   ].join(' '),

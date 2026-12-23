@@ -85,6 +85,13 @@ describe.skipIf(!canRun)('sleep, cardio and food tools', () => {
     expect(weekly.data.records[0]).toMatchObject({ days_recorded: 1, calories_kcal: app.calories })
   })
 
+  it('lists the foods of one day without their photos', async () => {
+    const { data, text } = await call(key, 'nutrition_totals', { section: 'foods', date: d(1) })
+    expect(data.foods).toEqual([expect.objectContaining({ meal: 'Lunch', food: 'Made up bowl', servings: 1.5 })])
+    expect(text).not.toContain('image')
+    expect((await call(key, 'nutrition_totals', { section: 'foods' })).data.foods).toEqual([])
+  })
+
   it('lists only the tools of the areas a key has', async () => {
     expect(await toolNames((await makeKey(USER, ['food'])).key)).toEqual(['nutrition_totals', 'profile'])
     expect(await toolNames((await makeKey(USER, ['cardio'])).key)).toEqual(['cardio_history', 'profile'])

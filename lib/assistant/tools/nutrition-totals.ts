@@ -39,15 +39,40 @@ export const nutritionTotalsTool = defineTool({
   description: [
     'section "totals" (default): calories, macros and water, by day or as weekly or monthly means of the days logged,',
     'with the current targets. A day not listed had nothing logged: it is unknown, not zero, and a listed day may be',
-    'only partly logged. "supplements": what is taken and on how many days in the range. Newest first.',
+    'only partly logged. "foods": what was logged on one date, food by food. "supplements": what is taken and on how',
+    'many days in the range. Newest first.',
   ].join(' '),
   input: z.object({
-    section: z.enum(['totals', 'supplements']).optional(),
+    section: z.enum(['totals', 'foods', 'supplements']).optional(),
+    date: rangeInput.from.describe('For foods: the day, YYYY-MM-DD. Today when left out.'),
     group: z.enum(['day', 'week', 'month']).optional().describe('For totals. Use week or month for long ranges.'),
     ...rangeInput,
     ...pageInput,
   }).strict(),
   async run(ctx, args): Promise<ToolResult> {
+    if (args.section === 'foods') {
+      const asked = args.date ?? ctx.today
+      const day = resolveRange(ctx, { from: asked, to: asked }, { defaultDays: 1, maxDays: 1 }).from
+      const [logs, mealTypes] = await Promise.all([
+        ctx.repo.listFoodLogs(ctx.userId, day),
+        ctx.repo.listMealTypes(ctx.userId),
+      ])
+      // Field by field: a food item also carries a photo.
+      const foods = logs.map(l => ({
+        meal: mealTypes.find(m => m.id === l.mealTypeId)?.name ?? null,
+        food: l.foodItem.name,
+        brand: l.foodItem.brand ?? null,
+        servings: l.quantityMultiplier,
+        serving_size_g: l.foodItem.servingSizeG,
+        estimated_calories_kcal: l.calories,
+        estimated_protein_g: l.proteinG,
+        estimated_carbs_g: l.carbsG,
+        estimated_fat_g: l.fatG,
+      }))
+      const { items, page } = paginate(foods, args, 200, 100)
+      return { data: { date: day, foods: items, page }, rows: items.length, reasons: { meal: 'meal no longer exists', brand: 'no brand stored' } }
+    }
+
     if (args.section === 'supplements') {
       const { from, to } = resolveRange(ctx, args, { defaultDays: 90, maxDays: MAX_SUMMARY_DAYS })
       const [list, taken] = await Promise.all([
