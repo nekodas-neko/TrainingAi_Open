@@ -2,60 +2,128 @@ import { daysAgoText, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
 import type { z } from 'zod';
 import { liftKey } from '../logging/preferences.ts';
 import { formatSetLoad } from '../logging/targets.ts';
+import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
 import type { historySchema, DayExercise } from './models.ts';
 
 /** A lift's last set as the phone holds it. `weight` is kilograms; null when the copy has none. */
 export type LastSet = { date: string; weight: number | null; reps: number };
 
+type Lifted = Pick<DayExercise, 'setWeights' | 'weightKg' | 'reps' | 'exerciseLogId' | 'workoutSessionId'>;
+
+/** A saved copy of a server view. `current` is false when its path was invalidated after it was saved. */
+type Copy = { savedAt: number; current: boolean };
+
 type Sources = {
-  /** Workouts in this phone's own journal. */
+  /** Workouts in this phone's own journal, oldest first as it is kept. */
   journal: readonly {
+    id: string;
     date: string;
     status: string;
-    exercises: readonly { name: string; skipped: boolean; sets: readonly { weight: string; reps: string; completedAt: number | null }[] }[];
+    exercises: readonly {
+      logId: string;
+      name: string;
+      skipped: boolean;
+      sets: readonly { weight: string; reps: string; completedAt: number | null }[];
+    }[];
   }[];
   /** Saved day logs. */
-  days: readonly { date: string; exercises: readonly Pick<DayExercise, 'name' | 'setWeights' | 'weightKg' | 'reps'>[] }[];
-  /** Saved lift histories. */
-  histories: readonly { name: string; entries: z.infer<typeof historySchema>['entries'] }[];
+  days: readonly (Copy & { date: string; exercises: readonly (Lifted & Pick<DayExercise, 'name' | 'loggedAt'>)[] })[];
+  /** Saved lift histories, each newest first. */
+  histories: readonly (Copy & { name: string; entries: z.infer<typeof historySchema>['entries'] })[];
   /** The active program's lifts, which carry their last session. */
-  program: readonly { name: string; lastDate?: string | null; lastWeights: number[]; lastReps?: number[] }[];
+  program: Copy & {
+    lifts: readonly { name: string; lastDate?: string | null; lastWeights: number[]; lastReps?: number[] }[];
+  };
+  /** History edits and deletes, confirmed and queued, in the order made. */
+  operations: readonly HistoryOperation[];
+  /** True while a history change waits to upload: the copies that name no log cannot have it laid over. */
+  unsent: boolean;
+  /** When each lift's record was set. */
+  recordTimes: ReadonlyMap<string, number>;
+  /** The person's local day of an instant. */
+  dayOf: (at: number) => string;
 };
 
-const dayOf = (date: string) => date.slice(0, 10).replace(/\//g, '-');
+const dashed = (date: string) => date.slice(0, 10).replace(/\//g, '-');
 
 /**
  * The last set of every lift the phone knows about, from one pass over what it already holds. The newest
- * day wins; between two copies of one day the first listed does, and the journal is listed first.
+ * day wins; between two sets of one day the later known one does, and the journal is listed first. A saved
+ * copy counts only when nothing has invalidated it and it was saved after the newest thing the phone knows
+ * about that lift: an older one may be missing a session, or hold one since changed.
  */
-export function lastSets({ journal, days, histories, program }: Sources): Map<string, LastSet> {
-  const out = new Map<string, LastSet>();
-  const take = (name: string, date: string | null | undefined, weights: readonly number[], reps: readonly number[]) => {
+export function lastSets(sources: Sources): Map<string, LastSet> {
+  const { journal, days, histories, program, operations, unsent, recordTimes, dayOf } = sources;
+  const knownDay = new Map<string, string>();
+  const knownAt = new Map(recordTimes);
+  const know = (name: string, date: string | null | undefined, at = 0) => {
+    const key = liftKey(name);
+    if (date && dashed(date) > (knownDay.get(key) ?? '')) knownDay.set(key, dashed(date));
+    if (at > (knownAt.get(key) ?? 0)) knownAt.set(key, at);
+  };
+  const laid = (lifted: Lifted) => overlayHistory([lifted], [...operations])[0];
+  const weightsOf = (lifted: Lifted) =>
+    lifted.setWeights.length ? lifted.setWeights : lifted.weightKg === null ? [] : [lifted.weightKg];
+
+  type Found = LastSet & { at: number };
+  const out = new Map<string, Found>();
+  const take = (name: string, date: string | null | undefined, weights: readonly number[], reps: readonly number[], at = 0) => {
     const count = reps.at(-1);
     if (!date || count === undefined || !(count > 0)) return;
     const key = liftKey(name);
-    const day = dayOf(date);
-    if ((out.get(key)?.date ?? '') >= day) return;
-    out.set(key, { date: day, weight: weights[reps.length - 1] ?? weights.at(-1) ?? null, reps: count });
+    const day = dashed(date);
+    const held = out.get(key);
+    if (held && (held.date > day || (held.date === day && !(at && held.at && at > held.at)))) return;
+    out.set(key, { date: day, weight: weights[reps.length - 1] ?? weights.at(-1) ?? null, reps: count, at });
   };
-  for (const workout of journal) {
+
+  for (let index = journal.length - 1; index >= 0; index--) {
+    const workout = journal[index];
     if (workout.status !== 'completed') continue;
     for (const exercise of workout.exercises) {
       const done = exercise.skipped ? [] : exercise.sets.filter((set) => set.completedAt !== null);
-      take(exercise.name, workout.date, done.map((set) => Number(set.weight) || 0), done.map((set) => Number(set.reps)));
+      if (!done.length) continue;
+      const lifted = laid({
+        exerciseLogId: exercise.logId,
+        workoutSessionId: workout.id,
+        setWeights: done.map((set) => Number(set.weight) || 0),
+        weightKg: null,
+        reps: done.map((set) => Number(set.reps)),
+      });
+      if (!lifted) continue;
+      const at = Math.max(...done.map((set) => set.completedAt!));
+      know(exercise.name, workout.date, at);
+      take(exercise.name, workout.date, lifted.setWeights, lifted.reps, at);
     }
   }
+
+  // Every date is learnt before any copy is judged: one copy can show that another is behind.
+  for (const day of days) for (const exercise of day.exercises) if (laid(exercise)) know(exercise.name, day.date);
+  for (const history of histories) for (const entry of history.entries) know(history.name, entry.date);
+  for (const lift of program.lifts) know(lift.name, lift.lastDate);
+  const counts = (copy: Copy, name: string) => {
+    const key = liftKey(name);
+    return copy.current && copy.savedAt >= (knownAt.get(key) ?? 0) && dayOf(copy.savedAt) >= (knownDay.get(key) ?? '');
+  };
+
   for (const day of days) {
     for (const exercise of day.exercises) {
-      const weights = exercise.setWeights.length ? exercise.setWeights : exercise.weightKg === null ? [] : [exercise.weightKg];
-      take(exercise.name, day.date, weights, exercise.reps);
+      const lifted = counts(day, exercise.name) ? laid(exercise) : undefined;
+      if (lifted) {
+        take(exercise.name, day.date, weightsOf(lifted), lifted.reps, Date.parse(exercise.loggedAt ?? '') || 0);
+      }
     }
   }
-  for (const history of histories) {
-    for (const entry of history.entries) take(history.name, entry.date, entry.weightKg, entry.reps);
+  if (!unsent) {
+    for (const history of histories) {
+      if (!counts(history, history.name)) continue;
+      for (const entry of history.entries) take(history.name, entry.date, entry.weightKg, entry.reps);
+    }
+    for (const lift of program.lifts) {
+      if (counts(program, lift.name)) take(lift.name, lift.lastDate, lift.lastWeights, lift.lastReps ?? []);
+    }
   }
-  for (const lift of program) take(lift.name, lift.lastDate, lift.lastWeights, lift.lastReps ?? []);
-  return out;
+  return new Map([...out].map(([key, { date, weight, reps }]) => [key, { date, weight, reps }]));
 }
 
 /**

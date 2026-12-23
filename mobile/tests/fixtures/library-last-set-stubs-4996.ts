@@ -9,6 +9,8 @@ export const control = {
   journal: [] as unknown[],
   program: [] as unknown[],
   units: {} as Record<string, 'kg' | 'lb'>,
+  queued: [] as unknown[],
+  catalogSavedAt: 0,
 };
 const box = ({ children }: Props) => h('div', null, children);
 export const Stack = box, Card = box, WorkoutLayout = box, AppText = box;
@@ -18,7 +20,8 @@ export const ListRow = ({ title, subtitle, highlight }: Props) =>
   h('div', { 'data-row': title }, highlight ?? subtitle.split('\n').at(-1));
 export const useTheme = () => ({ theme: { sizes: { timerRing: 10 }, spacing: { lg: 16, md: 12 } } });
 const data = { workouts: null as unknown };
-export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: { program: { sessions: [{ exercises: control.program }] } } });
+export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: { savedAt: control.catalogSavedAt, program: { sessions: [{ exercises: control.program }] } } });
+export const useHistoryQueue = () => ({ operations: control.queued });
 export const useWorkoutJournal = () => ({ data: ((data.workouts = control.journal), data) as { workouts: any[] } });
 export const useWeightUnitsByName = () => (name: string) => control.units[name] ?? 'kg';
 export function useWorkoutResource<T>(spec: ResourceSpec<T>) {

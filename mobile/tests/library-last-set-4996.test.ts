@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { z } from 'zod';
+import { shiftDateStr, toAestDay, todayInTz } from '@trainingai/shared/date-utils';
 import type { AccountConnection } from '../src/features/account/session.ts';
 import { WorkoutResources, resourceKey } from '../src/features/workouts/data/WorkoutResources.ts';
 import { lastSetLine, lastSets } from '../src/features/workouts/data/last-sets.ts';
@@ -16,7 +17,7 @@ const dom = await loadDom([
     to: stubs,
     specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../components/WorkoutLayout', '../components/ResourceStatus', '../components/ExerciseHeading', '../components/ExerciseHistory', '../data/WorkoutDataProvider'],
   },
-  { from: src('data/useLastSetLines.ts'), to: stubs, specifiers: ['../WorkoutProvider', '../logging/WorkoutJournalProvider', './WorkoutDataProvider'] },
+  { from: src('data/useLastSetLines.ts'), to: stubs, specifiers: ['../WorkoutProvider', '../logging/WorkoutJournalProvider', './WorkoutDataProvider', './HistoryQueueProvider'] },
 ]);
 const { ExerciseLibraryScreen } = await import('../src/features/workouts/screens/ExerciseLibraryScreen.tsx');
 after(async () => dom.act(async () => dom.root.render(null)));
@@ -40,17 +41,54 @@ test('“Not logged yet” only where the records list says so, and no set older
   assert.equal(lastSetLine(held, ago(1), weighted, today), '\u00a0', 'a newer session exists than the held one');
 });
 
+const set = (weight: string, reps: string, at: number | null = 1) => ({ weight, reps, completedAt: at });
+const workout = (id: string, date: string, ...sets: ReturnType<typeof set>[]) => ({
+  id, date, status: 'completed', exercises: [{ logId: `log-${id}`, name: 'Test press', skipped: false, sets }],
+});
+const dayCopy = (date: string, weight: number, savedAt = Date.now(), current = true) => ({
+  date, savedAt, current,
+  exercises: [{ name: 'Test press', setWeights: [weight], weightKg: weight, reps: [5], loggedAt: null, exerciseLogId: 'log-d', workoutSessionId: 'd' }],
+});
+const historyCopy = (date: string, weight: number, savedAt = Date.now(), current = true) => ({
+  name: 'Test press', savedAt, current, entries: [{ date: date.replace(/-/g, '/'), weightKg: [weight], reps: [9] } as never],
+});
+const found = (sources: Partial<Parameters<typeof lastSets>[0]>) =>
+  lastSets({
+    journal: [], days: [], histories: [], operations: [], unsent: false, recordTimes: new Map(),
+    program: { lifts: [], savedAt: Date.now(), current: true },
+    dayOf: (at) => toAestDay(new Date(at), 'Australia/Brisbane'),
+    ...sources,
+  }).get('test press');
+
 test('the newest day wins, and its last completed set is the one', () => {
-  const set = (weight: string, reps: string, done = true) => ({ weight, reps, completedAt: done ? 1 : null });
-  const found = lastSets({
-    journal: [{ date: ago(2), status: 'completed', exercises: [{ name: 'Test press', skipped: false, sets: [set('60', '10'), set('62.5', '7'), set('65', '5', false)] }] }],
-    days: [{ date: ago(9), exercises: [{ name: 'Test press', setWeights: [50], weightKg: 50, reps: [5] }, { name: 'Test row', setWeights: [], weightKg: 40, reps: [12, 11] }] }],
-    histories: [{ name: 'Test curl', entries: [{ date: ago(5).replace(/-/g, '/'), weightKg: [15], reps: [9] } as never] }],
-    program: [{ name: 'test press', lastDate: ago(4), lastWeights: [70], lastReps: [3] }],
+  const held = found({
+    journal: [workout('a', ago(2), set('60', '10'), set('62.5', '7'), set('65', '5', null))],
+    days: [dayCopy(ago(9), 50)],
+    histories: [historyCopy(ago(5), 15)],
+    program: { lifts: [{ name: 'test press', lastDate: ago(4), lastWeights: [70], lastReps: [3] }], savedAt: Date.now(), current: true },
   });
-  assert.deepEqual(found.get('test press'), { date: ago(2), weight: 62.5, reps: 7 });
-  assert.deepEqual(found.get('test row'), { date: ago(9), weight: 40, reps: 11 });
-  assert.deepEqual(found.get('test curl'), { date: ago(5), weight: 15, reps: 9 });
+  assert.deepEqual(held, { date: ago(2), weight: 62.5, reps: 7 });
+});
+
+test('the later of two sessions on one day is the last one', () => {
+  const held = found({ journal: [workout('a', today, set('60', '8', 1000)), workout('b', today, set('70', '6', 2000))] });
+  assert.equal(held?.weight, 70);
+});
+
+test('a queued or confirmed history edit is laid over what the phone holds, and a delete removes it', () => {
+  const journal = [workout('a', ago(1), set('60', '8'))];
+  const edit = { domain: 'exercise_log_edit', payload: { exerciseLogId: 'log-a', weights: [55], reps: [4] } } as never;
+  assert.deepEqual(found({ journal, operations: [edit] }), { date: ago(1), weight: 55, reps: 4 });
+  const gone = { domain: 'exercise_log_delete', payload: { exerciseLogId: 'log-d' } } as never;
+  assert.equal(found({ days: [dayCopy(ago(1), 80)], operations: [gone] }), undefined);
+});
+
+test('a saved copy counts only while nothing has invalidated it and it is newer than what the phone knows', () => {
+  assert.equal(found({ histories: [historyCopy(ago(20), 15, Date.now(), false)] }), undefined, 'invalidated');
+  const earlier = Date.now() - 10 * 86_400_000;
+  assert.equal(found({ histories: [historyCopy(ago(20), 15, earlier)], days: [dayCopy(ago(3), 50, Date.now(), false)] }), undefined, 'a later day is known');
+  assert.equal(found({ histories: [historyCopy(ago(20), 15, earlier)], recordTimes: new Map([['test press', Date.now()]]) }), undefined, 'a later record');
+  assert.equal(found({ histories: [historyCopy(ago(20), 15)], unsent: true }), undefined, 'a change is still to upload');
 });
 
 const lift = (n: number, name: string) => ({ id: `lift-${n}`, name, equipment: ['Barbell'], muscles: [], exerciseType: 'weighted' });
@@ -100,4 +138,25 @@ test('the whole list takes its last sets from one read of the saved copies, and 
   assert.equal(line('Test move 3'), 'Not logged yet');
   assert.deepEqual(batches, [2], 'every saved day in one read');
   assert.deepEqual([...new Set(asked)].sort(), ['/api/exercise-library', '/api/personal-records']);
+});
+
+test('the phone remembers which saved views were invalidated, also after a restart', async () => {
+  const values = new Map<string, string>();
+  const storage = {
+    get: async (k: string) => values.get(k) ?? null,
+    set: async (k: string, v: string) => void values.set(k, v),
+    remove: async (k: string) => void values.delete(k),
+    keys: async (prefix: string) => [...values.keys()].filter((k) => k.startsWith(prefix)),
+  };
+  const connection = { origin, userId, timezone: 'Australia/Brisbane', get: async () => ({ date: today, exercises: [] }) } as unknown as AccountConnection;
+  const spec = { path: '/api/day-log', query: { date: today }, schema: z.object({ date: z.string() }) };
+  const first = new WorkoutResources(storage, connection);
+  await first.download(spec);
+  assert.equal((await first.savedViews('/api/day-log', spec.schema))[0].current, true);
+  first.invalidate(['/api/nutrition']);
+  assert.equal((await first.savedViews('/api/day-log', spec.schema))[0].current, true, 'another view’s invalidation');
+  first.invalidate(['/api/day-log']);
+  await first.writeCount();
+  const restarted = new WorkoutResources(storage, connection);
+  assert.equal((await restarted.savedViews('/api/day-log', spec.schema))[0].current, false);
 });
