@@ -1,0 +1,90 @@
+import { CHALLENGE_DAYS } from '@trainingai/shared/validation/friend-challenges';
+import { TRAINER_SEES } from '@trainingai/shared/sharing/what-others-see';
+import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reactions.ts';
+import { peopleGroups, personName } from '../../trials/data/trainer-view.ts';
+import type { ChallengeSummary } from '../../trials/data/friend-challenges.ts';
+import type { TrainerRelationshipRow } from '../../trials/data/trainer-models.ts';
+import { friendName, pendingRequests, type Friendship } from './models.ts';
+
+type Person = { key: string; name: string; avatar: string | null; line: string };
+/** One thing another person is waiting on an answer to. */
+export type Waiting = Person &
+  (
+    | { kind: 'trainer'; row: TrainerRelationshipRow }
+    | { kind: 'challenge'; challenge: ChallengeSummary }
+    | { kind: 'friend'; row: Friendship }
+  );
+
+/** Trainer requests, challenge invites and friend requests waiting on `userId`, from the lists the server sent. */
+export function waitingItems({
+  userId,
+  friendships,
+  relationships,
+  challenges,
+}: {
+  userId: string | null;
+  friendships: readonly Friendship[] | undefined;
+  relationships: { asTrainer: TrainerRelationshipRow[]; asTrainee: TrainerRelationshipRow[] } | null;
+  challenges: readonly ChallengeSummary[] | undefined;
+}): Waiting[] {
+  if (!userId) return [];
+  const rows = [...(friendships ?? [])];
+  const avatarOf = (id: string | null) =>
+    rows.find((row) => row.status === 'accepted' && row.otherUser.id === id)?.otherUser.avatar ?? null;
+  return [
+    ...peopleGroups(relationships, userId).incoming.map(
+      (row): Waiting => ({
+        kind: 'trainer',
+        key: `trainer:${row.id}`,
+        name: personName(row.otherUser),
+        avatar: row.otherUser.avatar,
+        line: 'Wants to be your trainer',
+        row,
+      }),
+    ),
+    ...(challenges ?? [])
+      .filter((challenge) => challenge.myState === 'invited' && !challenge.finished)
+      .map(
+        (challenge): Waiting => ({
+          kind: 'challenge',
+          key: `challenge:${challenge.id}`,
+          name: challenge.creatorName,
+          avatar: avatarOf(challenge.creatorId),
+          line: `Invited you to a ${CHALLENGE_DAYS}-day ${challenge.mode === 'team' ? 'team week' : 'challenge'}`,
+          challenge,
+        }),
+      ),
+    ...pendingRequests(rows)
+      .incoming.filter((row) => row.addresseeId === userId)
+      .map(
+        (row): Waiting => ({
+          kind: 'friend',
+          key: `friend:${row.id}`,
+          name: friendName(row),
+          avatar: row.otherUser.avatar,
+          line: 'Sent you a friend request',
+          row,
+        }),
+      ),
+  ];
+}
+
+/**
+ * The Friends tab's one number. While anything waits it counts exactly the rows of the card under the tab;
+ * with nothing waiting it is the new cheers it always was. The two are never added, so the number can be
+ * checked against what opens. The spoken label names both.
+ */
+export function friendsTab(waiting: number, unseen: number) {
+  const count = unseenLabel(waiting || unseen);
+  const cheers = friendsTabSpoken(unseen).replace(/^Friends(, )?/, '');
+  return {
+    label: count ? `Friends (${count})` : 'Friends',
+    spoken: waiting ? ['Friends', `${waiting} waiting for you`, cheers].filter(Boolean).join(', ') : friendsTabSpoken(unseen),
+  };
+}
+
+/** What the person reads before agreeing to a trainer. */
+export const trainerReview = (name: string) => ({
+  title: `Accept ${name} as your trainer?`,
+  message: `${name} will be able to send you programs. A program changes your plan only if you switch it on. They see only the programs they sent: ${TRAINER_SEES.join(', ')}. Either of you can end it at any time.`,
+});
