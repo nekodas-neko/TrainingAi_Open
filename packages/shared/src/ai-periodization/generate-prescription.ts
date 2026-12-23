@@ -26,7 +26,8 @@ import {
 import { fitToBudget } from '@trainingai/shared/ai-periodization/time-budget'
 import { applyBudgetStage, reasoningWithBudgetNote } from '@trainingai/shared/ai-periodization/budget-stage'
 import { prescriptionFigures, rowUnderFull, hasFullSessionRevert } from '@trainingai/shared/ai-periodization/prescription-figures'
-import { capLoadToAnchor } from '@trainingai/shared/ai-periodization/role-plausibility'
+import { capLoadToAnchor, sessionAnchorRole } from '@trainingai/shared/ai-periodization/role-plausibility'
+import { isLoadCutNote, roundCutDown } from '@trainingai/shared/ai-periodization/cut-load'
 import { resolveMeasuredRestSec } from '@trainingai/shared/workout/time-profile'
 import { budgetForPreset, requestedBudgetMin, fitBudgetMin, type DurationPreset } from '@trainingai/shared/workout/duration-model'
 import { applyAutoregulation, clampPrescribedPct } from '@trainingai/shared/ai-periodization/autoregulation'
@@ -51,7 +52,7 @@ import { reconcilePrescription } from '@trainingai/shared/ai-periodization/recon
 import { buildPrescriptionShadow } from '@trainingai/shared/ai-periodization/prescription-shadow'
 import { loadSessionReads } from '@trainingai/shared/ai-periodization/session-read-plan'
 import { checkinBudgetApplies } from '@trainingai/shared/ai-periodization/checkin-plan-budget'
-import { loadLiftPreferences, loadRestateReads, withCheckinHold, workingBasesFrom, type RestateReads } from '@trainingai/shared/ai-periodization/lift-preference-read'
+import { liftWorkingBases, loadLiftPreferences, loadRestateReads, withCheckinHold, workingBasesFrom, type RestateReads } from '@trainingai/shared/ai-periodization/lift-preference-read'
 import {
   liftPreferencesStamp, liftsWithMovedHold, liftsWithMovedPreference, restateForMovedPreferences,
 } from '@trainingai/shared/ai-periodization/lift-preference-moved'
@@ -1196,6 +1197,8 @@ async function runPrescriptionGeneration(
       signals.trainingGoal,
       loadPhase,
     ).exercises[0]
+  // #4289: each row's load had autoregulation not cut it, to hold a cut's note against.
+  const uncutPctById = new Map<string, number>()
   for (const ex of parsed.exercises) {
     const a = autoregById.get(ex.session_exercise_id)
     if (!a) continue
@@ -1204,6 +1207,7 @@ async function runPrescriptionGeneration(
     ex.reps = a.reps
     ex.sets = a.sets
     const settledRow = settleRole(role, a)
+    uncutPctById.set(ex.session_exercise_id, settleRole(role, { reps: a.reps, pct: rawPct }).pct)
     ex.reps = settledRow.reps
     ex.pct = settledRow.pct
     // #3896: the lift's preference, over the role's own rule. With a rep range the reps are the
@@ -1294,6 +1298,39 @@ async function runPrescriptionGeneration(
     },
   )
   for (const ex of parsed.exercises) ex.pct = checkinHeld.pct.get(ex.session_exercise_id) ?? ex.pct
+
+  // #4289: a back-off is rounded down to a real plate step, after every rule above has had its say on
+  // the load, and its note restated to what is then shown.
+  const cutRows = parsed.exercises.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id]))
+  if (cutRows.length > 0) {
+    // A failed read costs the rounding, not the plan.
+    const bases = await repo.listPersonalRecords(userId)
+      .then(records => liftWorkingBases(repo, userId, cutRows.map(ex => ex.name), records))
+      .catch(err => {
+        console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)
+        return new Map<string, number | null>()
+      })
+    const anchor = sessionAnchorRole(signals.exercises.map(e => e.role))
+    const anchorPct = Math.max(0, ...parsed.exercises
+      .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
+      .map(ex => soreFromPct.get(ex.session_exercise_id) ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
+    for (const ex of cutRows) {
+      const sig = signalById.get(ex.session_exercise_id)
+      const uncut = uncutPctById.get(ex.session_exercise_id) ?? ex.pct
+      const rounded = roundCutDown({
+        pct: ex.pct,
+        // With a rep range the load is the role's effort at those reps, which no back-off reaches.
+        uncutPct: preferenceFor(ex.session_exercise_id)?.preference.repRange ? ex.pct
+          : roleById.get(ex.session_exercise_id) === anchor || anchorPct === 0 ? uncut : Math.min(uncut, anchorPct),
+        note: autoreg.notes[ex.session_exercise_id],
+        basisKg: sig?.exerciseType === 'bodyweight' ? null : bases.get(ex.name),
+        equipment: sig?.equipment,
+      })
+      ex.pct = rounded.pct
+      if (rounded.note) autoreg.notes[ex.session_exercise_id] = rounded.note
+      else delete autoreg.notes[ex.session_exercise_id]
+    }
+  }
 
   // The deterministic tail — role plausibility, the budget passes and everything derived from
   // them — is shared with the no-model duration re-fit (budget-stage.ts).
