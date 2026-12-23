@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isCalendarDate } from '../date-utils'
-import { isBlankInjuryArea } from '../injury-area'
+import { INJURY_NOTE_MAX, isBlankInjuryArea } from '../injury-area'
 
 // Q-484: `POST /api/injuries` had no schema at all while `PATCH /api/injuries/[id]` beside it had a
 // complete one — same table, same fields. A 10 MB `notes` was accepted and stored; `muscleName` was
@@ -14,7 +14,7 @@ import { isBlankInjuryArea } from '../injury-area'
 const FIELDS = {
   // #4425: not empty after trimming; #4453: nor made only of zero-width or other invisible characters. `min(1)` alone let "   " through, and the route then stored "".
   muscleName:   z.string().min(1).max(100).refine(v => !isBlankInjuryArea(v), 'An area is required'),
-  notes:        z.string().max(1000).nullable(),
+  notes:        z.string().max(INJURY_NOTE_MAX).nullable(),
   severity:     z.enum(['mild', 'moderate', 'severe']),
   // Both separators, deliberately. The client's `localDateString()` emits **YYYY/MM/DD with
   // slashes**, so a dash-only regex rejects every such request with a Zod error before the handler

@@ -126,13 +126,18 @@ async function applyOutsideTransaction(
       if (!accountThere) return { ok: false as const, reason: 'not_found' as const }
       const result = await handler.apply(t, userId, patch, accepted)
       if (!result.ok) throw new Refused(result)
+      // The record holds what was written where that differs from what was asked (#4452): Undo compares the row
+      // with these values. A change that wrote nothing is left out of it.
+      const written = result.recorded
+        ? { ...patch, changes: patch.changes.flatMap(c => accepted.includes(c) ? result.recorded!.filter(r => r.id === c.id) : [c]) }
+        : patch
       const inserted = await t
         .insert(s.coachChanges)
         .values({
           userId,
           domain: patch.domain,
           targetId: result.targetId,
-          patch,
+          patch: written,
           acceptedIds: accepted.map(c => c.id),
           beforeState: result.beforeState,
           summary: result.summary,

@@ -25,6 +25,8 @@ import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
 import { bubbleHandlers } from '../data/bubble-handlers';
 import { CoachComposer } from '../components/CoachComposer';
+import { CoachWaiting } from '../components/CoachWaiting';
+import { waitingLine } from '../data/waiting-line';
 import { CoachHistory } from '../components/CoachHistory';
 import { ChangeRows, Consequences } from '../components/CoachChanges';
 import type { Destination } from '../components/CoachWidget';
@@ -271,11 +273,7 @@ function Conversation({
                 />
               ))}
             </Stack>
-            {busy && (
-              <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
-                Thinking…
-              </AppText>
-            )}
+            {busy && <CoachWaiting line={waitingLine(chat.messages)} />}
             {chat.messages.length >= 60 && (
               <Card>
                 <AppText>This conversation is full. Start a new one to continue.</AppText>

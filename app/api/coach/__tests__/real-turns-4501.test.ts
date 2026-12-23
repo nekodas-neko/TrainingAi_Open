@@ -533,9 +533,9 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
 
   it('5b. a change proposal for an injury: the card passes the real checks and nothing is written until apply', async () => {
     const patch = { domain: 'injury', targetId: null, changes: [
-      { id: 'c1', field: 'muscleName', from: null, to: 'Left shoulder' },
+      { id: 'c1', field: 'muscleName', from: null, to: 'shoulders' },
       { id: 'c2', field: 'severity', from: null, to: 'mild' },
-      { id: 'c3', field: 'notes', from: null, to: 'Pinches overhead' },
+      { id: 'c3', field: 'notes', from: null, to: 'Left. Pinches overhead' },
     ] }
     const before = await countsOf()
     const { chunks, requests } = await play([
@@ -562,10 +562,10 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     const after = await countsOf()
     expect(after.injuries).toBe(before.injuries + 1)
     const { rows: [injury] } = await pool.query(`SELECT muscle_name, severity FROM injuries WHERE user_id = $1`, [U])
-    expect(injury).toMatchObject({ muscle_name: 'Left shoulder', severity: 'mild' })
+    expect(injury).toMatchObject({ muscle_name: 'shoulders', severity: 'mild' })
     // The next turn carries the injury as its always-on line, from the row just written.
     const next = await play([text('Noted.')], { messages: [userMessage('Thanks')] })
     const system = JSON.stringify(next.requests[0].body.systemInstruction ?? next.requests[0].body)
-    expect(system).toContain('Left shoulder')
+    expect(system).toContain('shoulders')
   })
 })

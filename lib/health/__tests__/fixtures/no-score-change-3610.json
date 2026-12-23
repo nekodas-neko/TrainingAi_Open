@@ -17789,8 +17789,8 @@
    ]
   },
   "2026-07-05 v1 switch=null": {
-   "all": "2b394f0caa1b4791a4ebe75df4a916615b6555c4d4d2d399ccaec26d720350cc",
-   "score": 63,
+   "all": "9a9530472c8b04b4ced07634c429bb682383bf6b0f528055f5d50bbac3a04e2d",
+   "score": null,
    "recoveryIndex": {
     "value": 2.61,
     "unit": "h",
@@ -17803,10 +17803,10 @@
     "source": "oura_daily_summary.temp_dev_c",
     "note": "z = —; closer-to-baseline-is-better (deviation either way is a fever/illness signal)."
    },
-   "gaps": [],
-   "notes": [
-    "No ring summary row for 2026-07-05: the inputs come from other devices, each judged against its own earlier nights (sleepBalance: oura_ble, breathing: oura_ble)."
-   ]
+   "gaps": [
+    "Fewer than 2 of resting HR, HRV, temperature and sleep balance have a value for 2026-07-05, so there is no composite and nothing is persisted for it (#4260)."
+   ],
+   "notes": []
   },
   "2026-07-05 v2 switch=2026-10-17": {
    "all": "d8b023b22125773e9712085cf3ba3e847da648f1fb3c86034fa79288a8fdc26e",
@@ -19439,7 +19439,7 @@
    ]
   },
   "v3 switch=2026-10-17": {
-   "readinessDisplayScore": 61,
+   "readinessDisplayScore": null,
    "readinessCompositeContributors": {
     "restingHeartRate": {
      "score": 75,
@@ -19505,7 +19505,7 @@
     },
     {
      "day": "2026-10-24",
-     "readinessScore": 61,
+     "readinessScore": null,
      "readinessSource": "generic-derived",
      "readinessContributors": {
       "restingHeartRate": {

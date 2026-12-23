@@ -10,6 +10,7 @@ export type Destination = 'program_builder' | 'log_activity' | 'profile' | 'nutr
 export function CoachWidget({
   input,
   caption,
+  appliedBefore,
   onResult,
   onOpen,
   onReview,
@@ -18,6 +19,8 @@ export function CoachWidget({
   input: unknown;
   /** A chart's source line (#4406). */
   caption?: string;
+  /** Changes already applied from this reply: a card still waiting is measured again after one (#4452). */
+  appliedBefore?: number;
   onResult?: (result: WidgetResult) => void;
   onOpen?: (result: WidgetResult | null) => void;
   onReview: (args: ChangePreviewArgs) => void;
@@ -64,5 +67,5 @@ export function CoachWidget({
         )}
       </Card>
     );
-  return <ChangeCard args={args} onResult={onResult} onOpen={onOpen} />;
+  return <ChangeCard args={args} appliedBefore={appliedBefore} onResult={onResult} onOpen={onOpen} />;
 }

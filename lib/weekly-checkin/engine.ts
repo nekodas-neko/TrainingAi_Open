@@ -49,7 +49,8 @@
  * same no-model duration re-fit a picked preset length uses).
  *
  * `pain_where` is user text: stored, bounded to 200 characters by Zod and the CHECK, returned to its
- * owner, and never put in a prompt or into the injury's notes here.
+ * owner, and never put in a prompt here. An accepted pain offer that logs a new injury writes it as that
+ * injury's note (#4452), where the side or the detail belongs; a note already logged is left alone.
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
@@ -80,7 +81,9 @@ import { weightStepFor } from '@trainingai/shared/workout/load-rounding'
 import { goalRange } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { checkinHoldBar, preferredRepBand } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences } from '@trainingai/shared/ai-periodization/lift-preference-read'
-import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { excludeInjuredExercises, injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { INJURY_AREAS } from '@trainingai/shared/injury-area'
+import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { listExercisePreferences } from '@/lib/data/postgres/slices/exercise-preferences'
 
@@ -243,10 +246,22 @@ async function swapAlternatives(ctx: EngineCtx, lift: LiftId): Promise<SwapAlter
   ).map(e => ({ exerciseId: e.id, name: e.name, equipment: e.equipment, mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => m.muscle) }))
 }
 
+const LIBRARY_NAMED_AREAS = ['core', 'abductors']
+
 async function painMuscles(ctx: EngineCtx, lift: LiftId): Promise<string[]> {
   const slot = (await listProgramLifts(ctx.db, ctx.userId)).find(l => sameLift(l, lift))
-  const { mainMuscles } = await libraryMuscles(ctx, lift, slot?.muscleGroups ?? [])
-  return [...new Set(mainMuscles)]
+  const { library, mainMuscles } = await libraryMuscles(ctx, lift, slot?.muscleGroups ?? [])
+  // #4452: only areas that filter exercises: the ones the injury editor offers, and the library's own name
+  // for the two the list has no working word for, `core` (listed as `abs`, #5013) and `abductors`.
+  const listed: readonly string[] = INJURY_AREAS
+  const areas = mainMuscles.flatMap(muscle => {
+    const name = muscle.trim().toLowerCase()
+    if (LIBRARY_NAMED_AREAS.includes(name)) return [name]
+    const area = normalizeMuscle(name)
+    return listed.includes(area) ? [area] : []
+  })
+  // Never one that would take nothing out of the library.
+  return [...new Set(areas)].filter(area => excludeInjuredExercises(library, [area]).length < library.length)
 }
 
 /**
@@ -769,6 +784,7 @@ export async function resolveOffer(
           const marker = changeMarker(row.id, 'pain')
           const patch = coachPatch('injury', null, [
             { id: marker, field: 'muscleName', from: null, to: muscle },
+            ...(!logged && row.painWhere ? [{ id: `${marker}:notes`, field: 'notes' as const, from: null, to: row.painWhere }] : []),
             ...(offer.severity ? [{ id: `${marker}:severity`, field: 'severity' as const, from: null, to: offer.severity }] : []),
           ])
           const res = await applyCoachPatch(tx, ctx.userId, patch, patch.changes.map(c => c.id), today, ctx.tz)

@@ -106,8 +106,8 @@ describe.skipIf(!canRun)('readiness after a typed night is removed (issue 2606)'
     const after = JSON.parse(await readiness())
     // Every field the readiness read computes is back where it was. The one difference is not a
     // score: while the night existed the route PERSISTED today's row into oura_daily_derived, and
-    // `ownResilienceUnavailable.daysSeen` counts that stored row (readiness is deliberately kept:
-    // it records what the app said). The stored SLEEP score and contributors were the night's, and
+    // `ownResilienceUnavailable.daysSeen` counts that stored row (kept:
+    // it records what the app said; a lone night is one input, so no readiness number, #4260). The stored SLEEP score and contributors were the night's, and
     // issue 2660 clears them in the same write as the removal.
     expect(after.ownResilienceUnavailable.daysSeen).toBe(before.ownResilienceUnavailable.daysSeen + 1)
     expect({ ...after, ownResilienceUnavailable: null }).toEqual({ ...before, ownResilienceUnavailable: null })
@@ -115,7 +115,7 @@ describe.skipIf(!canRun)('readiness after a typed night is removed (issue 2606)'
       `SELECT sleep_score, sleep_contributors, readiness_score FROM oura_daily_derived WHERE user_id = $1 AND day = $2`, [NO_DEVICE, TODAY])
     expect(stored.sleep_score).toBeNull()
     expect(stored.sleep_contributors).toBeNull()
-    expect(stored.readiness_score).not.toBeNull()
+    expect(stored.readiness_score).toBeNull()
 
     // A later read for a date that now has no night does not refill the score from the COALESCE
     // merge, and the row still carries the readiness it recorded.

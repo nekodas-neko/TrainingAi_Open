@@ -63,12 +63,12 @@ describe.skipIf(!canRun)('an injury create is refused on repeat (#4411)', () => 
     expect(await history()).toHaveLength(1)
   })
 
-  it('a change with `from` null that differs from what is stored updates it, as on main', async () => {
+  it('a change with `from` null that differs from what is stored updates it, and adds to the note (#4452)', async () => {
     expect(await run(withValues('mild', 'Pinches overhead'))).toMatchObject({ ok: true })
     expect(await run(create([{ id: 's', field: 'severity', from: null, to: 'severe' }]))).toMatchObject({ ok: true })
     expect(await rows()).toEqual([{ severity: 'severe', notes: 'Pinches overhead' }])
     expect(await run(create([{ id: 'n', field: 'notes', from: null, to: 'Worse at night' }]))).toMatchObject({ ok: true })
-    expect(await rows()).toEqual([{ severity: 'severe', notes: 'Worse at night' }])
+    expect(await rows()).toEqual([{ severity: 'severe', notes: 'Pinches overhead. Also worse at night.' }])
     expect(await history()).toHaveLength(3)
   })
 

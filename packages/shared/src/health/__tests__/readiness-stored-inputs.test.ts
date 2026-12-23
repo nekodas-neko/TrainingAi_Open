@@ -105,7 +105,8 @@ describe('a persisted row can be re-derived from itself', () => {
       const result = computeReadinessComposite(input)
       const check = rederiveReadinessFromStored(result.contributors)!
       expect(check.drifted, JSON.stringify(input)).toEqual([])
-      expect(check.score, JSON.stringify(input)).toBe(result.score)
+      // #4260: a withheld composite has contributors to check and no score to compare.
+      if (result.score != null) expect(check.score, JSON.stringify(input)).toBe(result.score)
     }
   })
 

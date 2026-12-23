@@ -89,8 +89,9 @@ describe('computeReadinessComposite', () => {
   // #3778 moved this invariant on purpose: the three centred contributors fall back to their centre,
   // 75, so an all-neutral day is 0.444 × 75 + 0.556 × 50 = 61, not 50.
   it('an all-neutral input composites to exactly 61', () => {
+    // Two inputs waiting on their normals: the fewest that still give a composite (#4260).
     const result = computeReadinessComposite({
-      rhrZ: null, hrvZ: null, tempZ: null, sleepBalanceZ: null,
+      rhrZ: 0, hrvZ: 0, tempZ: null, sleepBalanceZ: null,
       previousNightScore: null, activityBalanceScore: null,
       nHistory: 0,
     })
@@ -180,7 +181,7 @@ describe('computeReadinessComposite', () => {
       previousNightScore: 100, activityBalanceScore: 100,
       recoveryIndexHours: 6,
       nHistory: FULL_HISTORY,
-    }).score
+    }).score!
     expect(at(3)).toBeGreaterThan(at(1.5))
     expect(at(3)).toBeLessThan(100)
   })
@@ -214,10 +215,11 @@ describe('computeReadinessComposite', () => {
     })
 
     it('an all-neutral day maps to exactly 61', () => {
+      // #4260: two inputs at baseline score what their fallbacks do; with none there is no score.
       // One of the invariants the 2026-08-18 range review found the composite genuinely holds — moved
       // from 50 to 61 by #3778, whose three centred contributors fall back to 75.
       const r = computeReadinessComposite({
-        rhrZ: null, hrvZ: null, tempZ: null, sleepBalanceZ: null,
+        rhrZ: 0, hrvZ: 0, tempZ: null, sleepBalanceZ: null,
         previousNightScore: null, activityBalanceScore: null,
         nHistory: FULL_HISTORY,
       })
@@ -247,7 +249,7 @@ describe('computeReadinessComposite', () => {
     })
     it('a good recovery index lifts the composite above the former frozen 50', () => {
       // recovery-index is 10% of the weight; 6h → 100 lifts an otherwise-neutral composite by ~5 pts.
-      const good = computeReadinessComposite({ ...base, recoveryIndexHours: 6 })
+      const good = computeReadinessComposite({ ...base, rhrZ: 0, hrvZ: 0, recoveryIndexHours: 6 })
       expect(good.score).toBeGreaterThan(50)
     })
   })
@@ -311,7 +313,7 @@ describe('the temperature contributor scores 100 at baseline (#2359)', () => {
       nHistory: FULL_HISTORY,
     }).score
     // 0.10 / 0.90 of the 10 points the contributor gained, rounded: one point, not zero and not ten.
-    expect(withTemp(0) - withTemp(0.3)).toBeGreaterThanOrEqual(2)
-    expect(withTemp(0) - withTemp(0.3)).toBeLessThanOrEqual(3)
+    expect(withTemp(0)! - withTemp(0.3)!).toBeGreaterThanOrEqual(2)
+    expect(withTemp(0)! - withTemp(0.3)!).toBeLessThanOrEqual(3)
   })
 })
