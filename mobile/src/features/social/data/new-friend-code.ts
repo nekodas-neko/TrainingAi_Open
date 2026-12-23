@@ -23,13 +23,16 @@ function problem(error: unknown): string {
  */
 export async function makeNewFriendCode(resources: WorkoutResources): Promise<string | null> {
   const read = () => resources.load(profileSpec, true).catch(() => undefined);
+  const held = () => resources.state(profileSpec).data?.user?.friendCode;
+  const before = held();
   let code: string;
   try {
     const answer = await resources.write('POST', '/api/user/friend-code', undefined, [profileSpec.path]);
     code = z.object({ friendCode: z.string().min(1) }).parse(answer).friendCode;
   } catch (error) {
     await read();
-    return problem(error);
+    // The answer was lost but the server made the code: the profile now shows a new one.
+    return before && held() && held() !== before ? null : problem(error);
   }
   await read();
   const profile = resources.state(profileSpec);

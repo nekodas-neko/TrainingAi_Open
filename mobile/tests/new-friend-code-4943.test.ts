@@ -16,7 +16,7 @@ const { YourCode } = await import('../src/features/social/components/YourCode.ts
 
 const OLD = 'TAI-AAAA2222';
 const NEW = 'TAI-BBBB3333';
-const server = { code: OLD, fail: null as unknown, readsFail: false, sent: [] as string[] };
+const server = { code: OLD, fail: null as unknown, readsFail: false, sent: [] as string[], loseAnswer: false };
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const shown = () => doc().getElementById('code')!.textContent;
 const alert = () => doc().querySelector('[role="alert"]')?.textContent ?? null;
@@ -35,7 +35,7 @@ const confirm = async () => {
 
 beforeEach(async () => {
   await dom.act(async () => dom.root.render(null));
-  Object.assign(server, { code: OLD, fail: null, readsFail: false, sent: [] });
+  Object.assign(server, { code: OLD, fail: null, readsFail: false, sent: [], loseAnswer: false });
   const values = new Map<string, string>();
   control.resources = new WorkoutResources(
     { get: async (k) => values.get(k) ?? null, set: async (k, v) => void values.set(k, v), remove: async (k) => void values.delete(k) },
@@ -51,6 +51,7 @@ beforeEach(async () => {
         if (server.fail) throw server.fail;
         server.sent.push(path);
         server.code = NEW;
+        if (server.loseAnswer) throw new TypeError('Network request failed');
         return { friendCode: NEW };
       },
     } as unknown as AccountConnection,
@@ -83,6 +84,14 @@ test('offline it says so and keeps the old code', async () => {
   await confirm();
   assert.match(alert()!, /Check your connection/);
   assert.equal(shown(), OLD);
+});
+
+test('an answer lost after the server made the code is a success, not “old code stays”', async () => {
+  server.loseAnswer = true;
+  await press('Make a new code');
+  await confirm();
+  assert.equal(shown(), NEW);
+  assert.equal(alert(), null);
 });
 
 test('at the daily limit it says so and keeps the old code', async () => {
