@@ -1241,6 +1241,7 @@ export class WorkoutJournalStore {
               id: archiveId,
               relogOf: source.relogOf ?? source.id,
               retired: true,
+              swappedFrom: source.id,
               sets: recorded,
               // Left before its last set: no answer (#3745).
               effortVsPlan: null,
@@ -1248,10 +1249,9 @@ export class WorkoutJournalStore {
               effortShown: false,
             }
           : null;
-        // #4059: sets of this slot an earlier swap already set aside.
-        const slot = source.relogOf ?? source.id;
+        // #4059: sets of this entry an earlier swap already set aside.
         const done = workout.exercises
-          .filter((x) => x.retired && x.relogOf === slot)
+          .filter((x) => x.retired && x.swappedFrom === source.id)
           .reduce((n, x) => n + x.sets.length, 0);
         const basis = { ...source, ...alternative, target80: null, latestWeight: null };
         const replacement = {
