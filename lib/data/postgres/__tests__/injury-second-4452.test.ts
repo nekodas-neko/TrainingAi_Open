@@ -20,6 +20,19 @@ describe('mergeInjuryNote', () => {
     expect(mergeInjuryNote(null, 'Left')).toBe('Left')
   })
 
+  it('does not double an "Also" the new detail starts with, and a repeat adds nothing', () => {
+    for (const detail of ['Also left', 'Also, left.', 'also: Left', 'ALSO also left']) {
+      const once = mergeInjuryNote('Right', detail)
+      expect(once, detail).toBe('Right. Also left.')
+      expect(mergeInjuryNote(once, detail), detail).toBe(once)
+    }
+    expect(mergeInjuryNote('Right', 'Also')).toBe('Right')
+    // A word that only begins with those letters is kept.
+    expect(mergeInjuryNote('Right', 'Alsoran strain')).toBe('Right. Also alsoran strain.')
+    // The first note is stored as it was given.
+    expect(mergeInjuryNote(null, 'Also left')).toBe('Also left')
+  })
+
   it('adds nothing for a detail the note already says', () => {
     for (const again of ['Right, hurts overhead', 'right, hurts overhead.', '', undefined])
       expect(mergeInjuryNote('Right, hurts overhead', again), String(again)).toBe('Right, hurts overhead')
@@ -28,6 +41,7 @@ describe('mergeInjuryNote', () => {
 
   it('takes a note written out in full with more after it', () => {
     expect(mergeInjuryNote('Right', 'Right, and now the left')).toBe('Right, and now the left')
+    expect(mergeInjuryNote('Also left', 'Also left and stiff')).toBe('Also left and stiff')
     expect(mergeInjuryNote('Right', 'Rightly sore')).toBe('Right. Also rightly sore.')
   })
 
