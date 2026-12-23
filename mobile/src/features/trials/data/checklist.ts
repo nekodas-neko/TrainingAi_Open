@@ -1,7 +1,7 @@
 import { readStored } from './damaged';
 import { z } from 'zod';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
-import { formatLoadKg } from '@trainingai/shared/format/units';
+import { formatLoadKg, formatSessionLength } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { notEnough } from './not-enough';
@@ -168,7 +168,7 @@ export function checklistFacts(input: {
   else {
     const length = sessionLength(lifts, session.id);
     sessionLine = length.enough
-      ? `Next session: ${session.name}, usually ${Math.round(length.medianMin!)} min.`
+      ? `Next session: ${session.name}, usually ${formatSessionLength(length.medianMin!)}.`
       : `Next session: ${session.name}. ${notEnough('sessions', length.count, MIN_LENGTH_SESSIONS, 'for its usual length')}.`;
   }
   const foodLine =

@@ -1,4 +1,5 @@
 import { formatDateDisplay, formatTime12h } from '../date-utils'
+import { formatSessionLength } from './units'
 
 interface ActivityRowFigures {
   date: string
@@ -9,7 +10,7 @@ interface ActivityRowFigures {
 }
 
 /**
- * What an activity-history row prints beside its title: date, clock time and rounded minutes on
+ * What an activity-history row prints beside its title: date, clock time and the session's length on
  * the left; distance (two decimals) and rounded kcal on the right. Each figure appears only when
  * the activity has it, never as a placeholder dash.
  */
@@ -17,7 +18,7 @@ export function activityRowText(log: ActivityRowFigures): { subtitle: string; fa
   const subtitle = [
     formatDateDisplay(log.date),
     log.startTime ? formatTime12h(log.startTime) : '',
-    log.durationMin ? `${Math.round(log.durationMin)} min` : '',
+    log.durationMin ? formatSessionLength(log.durationMin) : '',
   ]
     .filter(Boolean)
     .join(' · ')

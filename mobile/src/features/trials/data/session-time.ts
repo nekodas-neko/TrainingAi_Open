@@ -4,7 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import { median } from '@trainingai/shared/stats';
 import { withheldText } from './group-text';
-import { durationText } from './sleep-debt';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 /**
  * Where the session time goes (#4767): for the latest 20 completed lifting sessions, the total minutes, the minutes
@@ -74,7 +74,6 @@ export type SessionTimeView = {
   leftOut: string | null;
 };
 
-const minutesText = (min: number) => durationText(min);
 
 export function sessionTimeView(data: SessionTime): SessionTimeView {
   const n = data.sessions.length;
@@ -82,15 +81,15 @@ export function sessionTimeView(data: SessionTime): SessionTimeView {
   const count = plural(n, 'session', 'sessions');
   const figures: Figure[] = PARTS.map(({ key, label }) => {
     const m = enough ? median(data.sessions.map((s) => s[key])) : null;
-    return { key, label, median: m, text: m === null ? withheldText(n, 'sessions') : `${minutesText(m)} (${count})` };
+    return { key, label, median: m, text: m === null ? withheldText(n, 'sessions') : `${formatSessionLength(m)} (${count})` };
   });
   const [total, load, rest, between, other] = figures;
   const summary = enough
-    ? `The median session ran ${minutesText(total.median!)}: ${minutesText(load.median!)} under load, ${minutesText(rest.median!)} resting between sets, ${minutesText(between.median!)} between exercises and ${minutesText(other.median!)} for everything else.`
+    ? `The median session ran ${formatSessionLength(total.median!)}: ${formatSessionLength(load.median!)} under load, ${formatSessionLength(rest.median!)} resting between sets, ${formatSessionLength(between.median!)} between exercises and ${formatSessionLength(other.median!)} for everything else.`
     : null;
-  const label = enough
+  const label = spokenDurations(enough
     ? `Median of your last ${count}. ${figures.map((f) => `${f.label}: ${f.text}`).join('. ')}.`
-    : `Median of your last ${count}: ${withheldText(n, 'sessions')}.`;
+    : `Median of your last ${count}: ${withheldText(n, 'sessions')}.`);
   const leftOut =
     data.runaway > 0 ? `${plural(data.runaway, 'session', 'sessions')} left out: a set or a rest timer ran on.` : null;
   return { sessions: n, enough, figures, summary, label, leftOut };

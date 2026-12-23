@@ -156,7 +156,7 @@ test('the week row is always seven dates, Monday to Sunday, even on a Wednesday'
   assert.equal(m.days.length, 7);
   assert.equal(m.days.map((d) => d.letter).join(''), 'MTWTFSS');
   assert.deepEqual(m.days.slice(3).map((d) => d.state), ['empty', 'empty', 'empty', 'empty']);
-  assert.match(m.daysCaption, /hit your steps or your minutes/);
+  assert.match(m.daysCaption, /Tick: goal hit/);
 });
 
 test('the Behind line names the half that is out of reach: steps, minutes, or both', () => {

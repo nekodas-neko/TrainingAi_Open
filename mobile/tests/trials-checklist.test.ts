@@ -142,7 +142,7 @@ test('a session that crosses midnight: the tick count follows the local day, and
   // Workouts that began at 23:30 and ended at 00:30 local (13:30 to 14:30 UTC) are an hour long each.
   const late = [1, 2, 3].map((d) => lift('upper-b', `2026-12-0${d}T13:30:00Z`, 60));
   const facts = checklistFacts({ session: SESSION, lifts: late, food: { kind: 'none' }, sleep: { kind: 'none' }, now: NOW, ticked: 1, total: 1 });
-  assert.equal(facts.session, 'Next session: Upper B, usually 60 min.');
+  assert.equal(facts.session, 'Next session: Upper B, usually 1h 00m.');
 });
 
 test('the list is bound: 15 items of 40 characters, no empty or repeated item, whitespace collapsed', () => {

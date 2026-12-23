@@ -6,7 +6,7 @@ import {
   ActivityDetails,
   type HealthActivity as Activity,
 } from './ActivityDetails';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 import {
   AppText,
   Card,
@@ -64,8 +64,11 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
                 {clockLabel(log.startTime)}
               </AppText>
             </Pressable>
-            <AppText variant="caption">
-              {log.durationMin == null ? '—' : formatHoursMinutes(log.durationMin)}
+            <AppText
+              variant="caption"
+              accessibilityLabel={log.durationMin == null ? undefined : spokenDurations(formatSessionLength(log.durationMin))}
+            >
+              {log.durationMin == null ? '—' : formatSessionLength(log.durationMin)}
             </AppText>
             <IconButton
               icon="delete"

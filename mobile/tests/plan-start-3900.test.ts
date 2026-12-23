@@ -69,7 +69,7 @@ function input(over: Partial<PlanStartInput> = {}): PlanStartInput {
 test('an ordinary day: plan header, one Start, a quiet Deload link, nothing to confirm', () => {
   const model = planStartModel(input())!;
   assert.equal(model.header, "Today's plan · Accumulation · Session 2");
-  assert.equal(model.meta, '4 exercises · about 62 min');
+  assert.equal(model.meta, '4 exercises · about 1h 02m');
   assert.equal(model.start.label, 'Start workout');
   assert.deepEqual(model.link, { kind: 'deload', label: 'Deload today instead', busy: false });
   assert.equal(model.suggestion, null);
@@ -152,7 +152,7 @@ test('no plan and none coming: Start still works with what the app has', () => {
   )!;
   assert.equal(model.header, "Today's plan");
   assert.equal(model.start.label, 'Start workout');
-  assert.equal(model.meta, '4 exercises · about 60 min');
+  assert.equal(model.meta, '4 exercises · about 1h 00m');
   assert.equal(model.reason, null);
   assert.equal(model.suggestion, null);
   assert.equal(model.rows.length, 4);

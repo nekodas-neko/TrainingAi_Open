@@ -1,3 +1,4 @@
+import { formatHoursMinutes } from '../format/units'
 import { shiftDateStr } from '../date-utils'
 
 /**
@@ -149,8 +150,10 @@ export function buildWeeklyDigestText(m: WeeklyDigestMetrics): string {
   // Each clause carries its OWN label: hanging one "overnight HRV" off the front of the joined
   // list reads correctly only while HRV is present, and turns into "overnight HRV readiness down
   // 5" on any week without it.
-  const sleepDiff = m.sleepHours.week != null && m.sleepHours.priorWeek != null
-    ? m.sleepHours.week - m.sleepHours.priorWeek
+  // Whole minutes first, so the change is the difference of the two weeks as they are written.
+  const sleepMin = m.sleepHours.week != null ? Math.round(m.sleepHours.week * 60) : null
+  const sleepDiff = sleepMin != null && m.sleepHours.priorWeek != null
+    ? sleepMin - Math.round(m.sleepHours.priorWeek * 60)
     : null
   const recovery = [
     m.hrv.week != null
@@ -162,13 +165,10 @@ export function buildWeeklyDigestText(m: WeeklyDigestMetrics): string {
     m.sleepScore.week != null
       ? `sleep quality ${delta(m.sleepScore.week, m.sleepScore.priorWeek, '') ?? `${m.sleepScore.week}`}/100`
       : null,
-    m.sleepHours.week != null
-      ? `sleep averaging ${m.sleepHours.week.toFixed(1)} h a night`
-        // A rendered "+0.0 h" is a claim of change that the number contradicts; below the
-        // printed precision there is nothing to report, so report nothing.
-        + (sleepDiff != null && Math.abs(sleepDiff) >= 0.05
-          ? ` (${sleepDiff > 0 ? '+' : '−'}${Math.abs(sleepDiff).toFixed(1)} h)`
-          : '')
+    sleepMin != null
+      ? `sleep averaging ${formatHoursMinutes(sleepMin)} a night`
+        // A rendered "+0m" is a claim of change that the number contradicts, so report nothing.
+        + (sleepDiff ? ` (${sleepDiff > 0 ? '+' : '−'}${formatHoursMinutes(Math.abs(sleepDiff))})` : '')
       : null,
   ].filter((x): x is string => x != null)
   if (recovery.length > 0) bullets.push(`Recovery — ${recovery.join(', ')}`)

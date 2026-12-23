@@ -20,5 +20,5 @@ test('a tile with no unit or caption is just label and value', () => {
 });
 
 test('a key/value row speaks as one stop', () => {
-  assert.equal(keyValueSpokenLabel({ label: 'Duration', value: '45 min' }), 'Duration: 45 min');
+  assert.equal(keyValueSpokenLabel({ label: 'Duration', value: '45 min' }), 'Duration: 45 minutes');
 });

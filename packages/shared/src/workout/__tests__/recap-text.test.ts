@@ -4,6 +4,7 @@
 // used to ask of the model, now as properties of the function, checked over every combination of
 // fact patterns rather than a few picked examples.
 import { describe, it, expect } from 'vitest'
+import { formatSessionLength } from '../../format/units'
 import type { RecapFacts } from '@trainingai/shared/workout/session-recap'
 import {
   recapText, recapStandout,
@@ -36,7 +37,7 @@ describe('what stood out — fixed order, first match wins', () => {
   it('a session well over the usual leads when there are no records', () => {
     const f = facts({ durationMin: 65, durationVsMedianPct: 30, rpeDrift: 3, restAdherencePct: 200 })
     expect(recapStandout(f)).toBe('duration')
-    expect(recapText(f)).toMatch(/^This session ran 65 min, 30% longer than your usual for it\./)
+    expect(recapText(f)).toMatch(/^This session ran 1h 05m, 30% longer than your usual for it\./)
   })
 
   it('a session well under the usual leads the same way', () => {
@@ -203,7 +204,10 @@ describe('properties that hold for every recap', () => {
       const allowed = new Set(
         Object.values(f).filter((v): v is number => typeof v === 'number').map(v => Math.abs(v)),
       )
-      for (const n of numbersIn(recapText(f))) {
+      // A length from an hour up is written as hours and minutes. Only that exact text is taken out, so
+      // its parts are not allowed anywhere else.
+      const text = f.durationMin == null ? recapText(f) : recapText(f).replaceAll(formatSessionLength(f.durationMin), '')
+      for (const n of numbersIn(text)) {
         expect(allowed.has(n), `${n} in "${recapText(f)}" for ${JSON.stringify(f)}`).toBe(true)
       }
     }

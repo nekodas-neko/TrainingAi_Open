@@ -2,7 +2,7 @@ import { segmentHeading, segmentKindLabel } from '../data/figure-labels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { toAestDay } from '@trainingai/shared/date-utils';
-import { formatDistanceKm, formatMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatSessionLength } from '@trainingai/shared/format/units';
 import { getProtocol } from '@trainingai/shared/fitness-tests/protocols';
 import {
   AppButton,
@@ -426,7 +426,7 @@ export function GuidedActivityScreen({
         <>
           <AppText variant="heading">{protocol?.name ?? 'Interval walk'}</AppText>
           <Grid>
-            <MetricTile label="Duration" value={formatMinutes(seconds / 60, { unit: false })} unit="min" />
+            <MetricTile label="Duration" value={formatSessionLength(seconds / 60)} />
             <MetricTile
               label={
                 guidance.kind === 'walk'

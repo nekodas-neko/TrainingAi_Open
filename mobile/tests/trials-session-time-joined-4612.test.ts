@@ -61,8 +61,8 @@ test('the tiles show the chosen session, and a failed read of the split does not
   await dom.act(async () => dom.root.render(dom.h(SessionTimingTrialScreen, { onBack: () => {} })));
   await dom.act(async () => dom.wait(10));
   const tiles = [...doc().querySelectorAll('[data-kind=tile]')].map((tile) => [...tile.querySelectorAll('p')].map((p) => p.textContent));
-  assert.deepEqual(tiles, [['Usual', '62 min'], ['Budget', '50 min'], ['Over', '12 min']]);
-  assert.match(text(), /took 54 to 70 min \(median 62 min\)/);
+  assert.deepEqual(tiles, [['Usual', '1h 02m'], ['Budget', '50 min'], ['Over', '12 min']]);
+  assert.match(text(), /took 54 min to 1h 10m \(median 1h 02m\)/);
   assert.match(text(), /Couldn’t load where the time went/);
   assert.match(text(), /Length is the time from start to finish/);
   assert.deepEqual([...asked].sort(), [liftingReadSpec.path, sessionTimeSpec.path].sort());
