@@ -1,13 +1,31 @@
 import { z } from 'zod'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { VS_QUESTION, type DayCheckin } from '@trainingai/shared/types/day-checkin'
+import { isOwnReadinessSource, liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
+import { BASELINE_CONTRIBUTOR_KEYS, READINESS_MIN_CORE_INPUTS, type BaselineContributorKey } from '@trainingai/shared/health/readiness-composite'
+import type { OuraDailyDerivedRow } from '@/lib/data/repository'
 import { isPartialNight, withoutPartialDuration } from '@trainingai/shared/health/partial-night'
 import { mergeByDate, type SleepRow } from '@/lib/sleep/merge-sessions'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
-import { meanRecords } from '../group'
+import { meanRecords, periodStart } from '../group'
 
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null)
 const instant = (s: string | null | undefined) => (s ? new Date(s) : null)
+
+/** Why a day has no readiness, where the row can say. Undefined: nothing was recorded. */
+function readinessGap(row: OuraDailyDerivedRow | undefined): string | undefined {
+  if (!row) return undefined
+  if (row.readinessScore != null) {
+    return isOwnReadinessSource(row.readinessSource)
+      ? 'scored on an older scale that cannot be converted to the current one'
+      : 'the stored score is not this app\'s own'
+  }
+  // #4260: the composite stores its contributors and no score when too few of them had a value.
+  const contributors = row.readinessContributors as Partial<Record<BaselineContributorKey, { gap?: unknown }>> | null | undefined
+  if (!contributors) return undefined
+  const inputs = BASELINE_CONTRIBUTOR_KEYS.filter(k => contributors[k] && contributors[k].gap !== 'no_input').length
+  return inputs < READINESS_MIN_CORE_INPUTS ? 'withheld: too few inputs that night' : undefined
+}
 
 /** One night per wake date, assembled exactly as the sleep screen and the Sleep Score assemble it. */
 async function nights(ctx: ToolContext, from: string, to: string) {
@@ -43,9 +61,11 @@ async function nightRecords(ctx: ToolContext, from: string, to: string, dropPart
   const scoreBy = new Map(scores.map(s => [s.day, s]))
   const nightBy = new Map(merged.map(n => [n.date, n]))
   const batteryBy = new Map(battery.map(x => [x.date, x]))
+  // The app's own readiness, every day on the current scale, as its trends show it.
+  const readiness = liveReadinessByDayOnCurrentScale(scores)
   const dates = new Set<string>(nightBy.keys())
   for (const b of body) if (b.hrvMs != null || b.restingHeartRate != null || b.spo2Pct != null) dates.add(b.date)
-  for (const s of scores) if (s.sleepScore != null || s.readinessScore != null) dates.add(s.day)
+  for (const s of scores) if (s.sleepScore != null || s.readinessScore != null || readinessGap(s)) dates.add(s.day)
   for (const x of battery) dates.add(x.date)
 
   return [...dates].filter(d => d >= from && d <= to).sort((a, b) => b.localeCompare(a)).map(date => {
@@ -74,7 +94,8 @@ async function nightRecords(ctx: ToolContext, from: string, to: string, dropPart
       breaths_per_minute: n?.respiratoryRate ?? null,
       blood_oxygen_pct: b?.spo2Pct ?? null,
       estimated_sleep_score: s?.sleepScore ?? null,
-      estimated_readiness_score: s?.readinessScore ?? null,
+      estimated_readiness_score: readiness.get(date) ?? null,
+      ...(!readiness.has(date) && readinessGap(s) ? { estimated_readiness_score_missing_because: readinessGap(s) } : {}),
       estimated_body_battery_high: batteryBy.get(date)?.dayMax ?? null,
       estimated_body_battery_low: batteryBy.get(date)?.dayMin ?? null,
     }
@@ -163,8 +184,21 @@ export const sleepAndRecoveryTool = defineTool({
       ? { defaultDays: 30, maxDays: MAX_DETAIL_DAYS }
       : { defaultDays: MAX_SUMMARY_DAYS, maxDays: MAX_SUMMARY_DAYS })
     const days = await nightRecords(ctx, from, to, group !== 'day')
-    const records = group === 'day' ? days : meanRecords(days, group, NIGHT_MEANS)
+    const records = group === 'day' ? days : meanRecords(days, group, NIGHT_MEANS).map(r => {
+      // A mean says which days of its period have a reading but no readiness to add to it.
+      const without = days.filter(x => periodStart(x.date, group) === r.period_start && 'estimated_readiness_score_missing_because' in x)
+      const reasons = [...new Set(without.map(x => x.estimated_readiness_score_missing_because))]
+      return without.length
+        ? { ...r, readiness_days_without_score: Object.fromEntries(reasons.map(why => [why, without.filter(x => x.estimated_readiness_score_missing_because === why).length])) }
+        : r
+    })
     const { items, page } = paginate(records, args, 200, 100)
-    return { data: { from, to, group, records: items, page }, rows: items.length }
+    return {
+      data: { from, to, group, records: items, page },
+      rows: items.length,
+      reasons: days.some(r => 'estimated_readiness_score_missing_because' in r)
+        ? { estimated_readiness_score: 'estimated_readiness_score_missing_because or readiness_days_without_score says why, otherwise not recorded' }
+        : {},
+    }
   },
 })
