@@ -1,3 +1,4 @@
+import { HR_RETENTION_DAYS, RR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { dropSparseHrHours, DENSITY_GATED_HR_SOURCES } from '@trainingai/shared/health/intraday-hr-contributors'
 import { workoutHrSpanVerdict, type WorkoutHrSpan } from '@trainingai/shared/workout/workout-hr-density'
 import { eq, and, or, gte, lte, lt, asc, desc, isNotNull, isNull, inArray, sql, getTableColumns, type SQL, type SQLWrapper } from 'drizzle-orm'
@@ -1448,7 +1449,7 @@ export async function tombstoneBleSleepNightsExcept(
  * 2026-08-29 and took `main` red, because the unawaited prune below deleted the rows it had just
  * written. That test now derives its fixtures from this constant.
  */
-export const HR_RETENTION_DAYS = 180
+export { HR_RETENTION_DAYS }
 
 // Throttled retention prune — fires at most once per 24h, fire-and-forget.
 let lastHeartrateStorePrune = 0
@@ -2658,8 +2659,13 @@ export async function insertRrIntervals(db: Db, userId: string, rows: { at: Date
   const now = Date.now()
   if (shouldPrune(lastRrIntervalsPrune, now, RR_PRUNE_THROTTLE_MS)) {
     lastRrIntervalsPrune = now
-    db.execute(sql`DELETE FROM rr_intervals WHERE at < now() - interval '90 days'`).catch(err => recordPruneFailure(db, 'rr_intervals', err))
+    pruneRrIntervals(db).catch(err => recordPruneFailure(db, 'rr_intervals', err))
   }
+}
+
+/** Delete beat intervals past `RR_RETENTION_DAYS`. */
+export async function pruneRrIntervals(db: Db | Tx): Promise<void> {
+  await db.execute(sql`DELETE FROM rr_intervals WHERE at < now() - (${RR_RETENTION_DAYS} || ' days')::interval`)
 }
 
 export async function getRrForWindow(db: Db, userId: string, from: Date, to: Date) {

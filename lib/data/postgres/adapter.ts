@@ -168,6 +168,7 @@ import * as hcHistory from './slices/health-connect-history-import'
 import * as shadowReadinessSlice from './slices/shadow-readiness'
 import * as nativeRefreshTokens from './slices/native-refresh-tokens'
 import * as ouraCloudTokens from './slices/oura-cloud-tokens'
+import { assignFriendCode } from './friend-code'
 import { mergeSet, initialSourceMap, HEALTH_SOURCES, type HealthSource, type SourceColumn } from '@/lib/data/health-source'
 import type {
   PeriodizationPhase,
@@ -648,16 +649,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }
   }
 
-  private async generateUniqueFriendCode(): Promise<string> {
-    for (let i = 0; i < 100; i++) {
-      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-      const code = 'TAI-' + Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
-      const existing = await this.db.select({ id: s.users.id }).from(s.users).where(eq(s.users.friendCode, code)).limit(1)
-      if (existing.length === 0) return code
-    }
-    throw new Error('Could not generate unique friend code')
-  }
-
   async upsertUser(user: Omit<User, 'id' | 'createdAt' | 'isActive' | 'isAdmin'>, forceActive?: boolean): Promise<User> {
     // LA-61: normalised here, at the boundary, so no caller can store or match a raw provider value.
     const email = normalizeEmail(user.email)
@@ -706,11 +697,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return this.ensureUserDefaults(this.rowToUser(r))
   }
 
+  async regenerateFriendCode(userId: string): Promise<string | null> {
+    return assignFriendCode(this.db, userId)
+  }
+
   private async ensureUserDefaults(returnedUser: User): Promise<User> {
     if (!returnedUser.friendCode) {
-      const code = await this.generateUniqueFriendCode()
-      await this.db.update(s.users).set({ friendCode: code }).where(eq(s.users.id, returnedUser.id))
-      returnedUser.friendCode = code
+      returnedUser.friendCode = await assignFriendCode(this.db, returnedUser.id, { onlyIfMissing: true }) ?? undefined
     }
 
     // Gate all seeding behind a single existence check — established users skip 4+ queries per login.
@@ -1739,7 +1732,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   // ── Queries ───────────────────────────────────────────────────────────────
-  async getCalendarData(userId: string, year: number, month: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; activityDays: Record<string, string[]> }> {
+  async getCalendarData(userId: string, year: number, month: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }> {
     // Boundaries are local midnight in the user's own zone, so a session logged in the evening
     // doesn't land on the next calendar day. `aestMidnight` normalises month overflow, so
     // `month + 1` rolls December → January safely (the hand-rolled `Date.UTC(...) - 10h` this
@@ -1774,6 +1767,33 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (!trainedDays[r.dateKey].includes(r.sessionName)) trainedDays[r.dateKey].push(r.sessionName)
     }
 
+    // #4610: what the Training calendar dots. "Trained" is a completed workout on the local day it was
+    // completed, as the "last done" cards read it: a workout never finished has no day, and one that
+    // crossed midnight belongs to the day it finished. `trainedDays` above (started, with a logged
+    // lift) still feeds the streak, the week strip and the trials, which this does not change.
+    const completedRows = await this.db.select({
+      dateKey: sql<string>`to_char(${s.workoutSessions.completedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
+      sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+    })
+      .from(s.workoutSessions)
+      .leftJoin(s.programSessions, and(
+        eq(s.workoutSessions.programSessionId, s.programSessions.id),
+        sql`EXISTS (SELECT 1 FROM ${s.programs} WHERE ${s.programs.id} = ${s.programSessions.programId} AND ${s.programs.userId} = ${userId})`,
+      ))
+      .where(and(
+        eq(s.workoutSessions.userId, userId),
+        gte(s.workoutSessions.completedAt, from),
+        lt(s.workoutSessions.completedAt, to),
+        isNull(s.workoutSessions.deletedAt),
+      ))
+      .orderBy(asc(s.workoutSessions.completedAt))
+
+    const completedDays: Record<string, string[]> = {}
+    for (const r of completedRows) {
+      if (!completedDays[r.dateKey]) completedDays[r.dateKey] = []
+      if (!completedDays[r.dateKey].includes(r.sessionName)) completedDays[r.dateKey].push(r.sessionName)
+    }
+
     // activity_logs.date is a plain 'YYYY-MM-DD' already in the user's local day
     const nextMonth = month === 12 ? 1 : month + 1
     const nextYear  = month === 12 ? year + 1 : year
@@ -1798,7 +1818,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (!activityDays[dateKey].includes(r.activityType)) activityDays[dateKey].push(r.activityType)
     }
 
-    return { trainedDays, activityDays }
+    return { trainedDays, completedDays, activityDays }
   }
 
   async getRecentTrainedDays(userId: string, days: number, timezone: string = DEFAULT_TZ): Promise<Record<string, string[]>> {

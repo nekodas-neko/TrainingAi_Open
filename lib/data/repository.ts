@@ -639,6 +639,8 @@ export interface WorkoutRepository {
 
   // ── Users ──────────────────────────────────────────────────────────────────
   upsertUser(user: Omit<User, 'id' | 'createdAt' | 'isActive' | 'isAdmin'>, forceActive?: boolean): Promise<User>
+  /** #4943: replaces this user's friend code and returns the new one; null when there is no such user. */
+  regenerateFriendCode(userId: string): Promise<string | null>
   listUsers(limit?: number, offset?: number): Promise<User[]>
   /** Inactive accounts with no data under them: the console's "Pending approval" group. */
   countPendingApprovalUsers(): Promise<number>
@@ -1049,7 +1051,7 @@ export interface WorkoutRepository {
 
   // ── Queries ────────────────────────────────────────────────────────────────
   getFirstWorkoutDateForProgram(userId: string, programSessionIds: string[]): Promise<Date | null>
-  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>
+  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>
   // Rolling-window trained-day map (not month-aligned) for streak/week-strip
   // widgets that must not lose data at calendar-month boundaries.
   getRecentTrainedDays(userId: string, days: number, timezone?: string): Promise<Record<string, string[]>>

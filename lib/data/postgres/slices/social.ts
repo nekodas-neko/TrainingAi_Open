@@ -4,6 +4,7 @@ import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
 import * as s from '../schema'
+import { friendCodeFromInput } from '../friend-code'
 import type { Friendship, Season } from '@trainingai/shared/types/friends'
 import type { SavedMeal } from '@trainingai/shared/types/nutrition'
 import type { UserPreferences } from '@trainingai/shared/user/preferences'
@@ -141,10 +142,9 @@ async function recordDecline(tx: Tx, requesterId: string, recipientId: string): 
 }
 
 export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode: string): Promise<Friendship> {
-  const upper = emailOrCode.toUpperCase()
   const [found] = await db.select().from(s.users)
     // LA-61: stored emails are normalised, so the typed one must be too, or a capital letter misses.
-    .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, upper)))
+    .where(or(eq(sql`lower(${s.users.email})`, normalizeEmail(emailOrCode)), eq(s.users.friendCode, friendCodeFromInput(emailOrCode))))
     .limit(1)
   if (found && found.id === requesterId) throw new UserFacingError('Cannot add yourself')
   // #4942: an account that was never invited (`is_active = false`) is no account to ask. It takes the

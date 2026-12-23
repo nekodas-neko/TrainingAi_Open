@@ -1,6 +1,7 @@
 import { GoogleGenAI, Modality } from '@google/genai';
 import sharp from 'sharp';
 import { takeDevAiCall } from '@/lib/ai/dev-call-budget';
+import { isUnbilledAiFailure, releaseAiCall, reserveAiCall } from '@/lib/ai/daily-limit';
 import { AI_SECTIONS, IMAGE_MODEL_ID, logAiCall } from '@/lib/ai/instrument';
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text';
 
@@ -341,6 +342,7 @@ function logImageRequest(
 }
 
 async function callGeminiImage(
+  userId: string,
   model: string,
   contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'],
 ): Promise<Buffer> {
@@ -350,7 +352,9 @@ async function callGeminiImage(
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await new Promise(r => setTimeout(r, 2000 * attempt));
     // #2816. This calls Gemini directly, outside instrument.ts, on the same key and balance —
-    // so each attempt takes from the dev budget itself. A no-op in production.
+    // so each attempt takes from the dev budget itself (a no-op in production) and from the
+    // account's daily limit (#4631).
+    const reservation = await reserveAiCall(userId);
     takeDevAiCall();
     const started = Date.now();
     let response: Awaited<ReturnType<typeof ai.models.generateContent>>;
@@ -361,6 +365,7 @@ async function callGeminiImage(
         config: { responseModalities: [Modality.IMAGE] },
       });
     } catch (err) {
+      if (isUnbilledAiFailure(err)) await releaseAiCall(reservation);
       logImageRequest(model, started, false);
       throw err;
     }
@@ -374,8 +379,9 @@ async function callGeminiImage(
   throw new Error(`${model}: ${lastError}`);
 }
 
-async function callImagen(model: string, prompt: string): Promise<Buffer> {
+async function callImagen(userId: string, model: string, prompt: string): Promise<Buffer> {
   const ai = getAi();
+  const reservation = await reserveAiCall(userId);
   takeDevAiCall();
   const started = Date.now();
   let response: Awaited<ReturnType<typeof ai.models.generateImages>>;
@@ -386,6 +392,7 @@ async function callImagen(model: string, prompt: string): Promise<Buffer> {
       config: { numberOfImages: 1, aspectRatio: '3:4' },
     });
   } catch (err) {
+    if (isUnbilledAiFailure(err)) await releaseAiCall(reservation);
     logImageRequest(model, started, false);
     throw err;
   }
@@ -405,6 +412,7 @@ async function callImagen(model: string, prompt: string): Promise<Buffer> {
  * pose transition stays consistent.
  */
 export async function generateExercisePair(
+  userId: string,
   exerciseName: string,
   gender: 'male' | 'female',
   muscles: MuscleGroup[],
@@ -420,12 +428,12 @@ export async function generateExercisePair(
 
   if (model.startsWith('imagen-')) {
     [startRaw, endRaw] = await Promise.all([
-      callImagen(model, startPromptText),
-      callImagen(model, endPromptText),
+      callImagen(userId, model, startPromptText),
+      callImagen(userId, model, endPromptText),
     ]);
   } else {
     // Start frame — include reference style anchor if available
-    startRaw = await callGeminiImage(model, refB64
+    startRaw = await callGeminiImage(userId, model, refB64
       ? [{ parts: [
           { inlineData: { data: refB64, mimeType: 'image/png' } },
           { text: `${startPromptText} Match the visual style, rendering quality, figure proportions, and muscle definition aesthetic of the reference image. Only the exercise and pose should differ.` },
@@ -435,7 +443,7 @@ export async function generateExercisePair(
 
     // End frame — reference + start frame for maximum consistency
     const startB64 = startRaw.toString('base64');
-    endRaw = await callGeminiImage(model, [{
+    endRaw = await callGeminiImage(userId, model, [{
       parts: [
         ...(refB64 ? [{ inlineData: { data: refB64, mimeType: 'image/png' } }] : []),
         { inlineData: { data: startB64, mimeType: 'image/jpeg' } },
@@ -454,15 +462,16 @@ export async function generateExercisePair(
 
 /** Generate a single frame (used for testing individual images). */
 export async function generateExerciseImage(
+  userId: string,
   prompt: string,
   model: ImageGenModel = DEFAULT_MODEL,
 ): Promise<{ buffer: Buffer; mimeType: string }> {
   let raw: Buffer;
 
   if (model.startsWith('imagen-')) {
-    raw = await callImagen(model, prompt);
+    raw = await callImagen(userId, model, prompt);
   } else {
-    raw = await callGeminiImage(model, prompt);
+    raw = await callGeminiImage(userId, model, prompt);
   }
 
   const buffer = await removeWhiteBackground(raw);

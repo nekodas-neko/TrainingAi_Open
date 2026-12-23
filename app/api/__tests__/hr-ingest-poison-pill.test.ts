@@ -64,7 +64,7 @@ describe('POST /api/hr-ingest — per-sample tolerance (G-2)', () => {
   it('SEC-I1: drops out-of-window timestamps per-sample (far past / far future), no batch reject', async () => {
     const res = await post({ samples: [
       { at: T, bpm: 120 },                    // in window → kept
-      { at: 1_700_000_000_000, bpm: 121 },    // ~2023, > 7 days past → dropped
+      { at: 1_700_000_000_000, bpm: 121 },    // ~2023, past what the server keeps → dropped
       { at: Date.now() + 10 * 60_000, bpm: 122 }, // 10 min future → dropped
     ] })
     expect(res.status).toBe(200)

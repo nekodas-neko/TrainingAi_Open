@@ -120,6 +120,7 @@ test('a history download stopped by a drop carries on when the connection return
     resumeIfInterrupted: async () => {
       order.push('resume');
     },
+    background: () => {},
   };
   const listener = followHistoryDownload(download, () => [
     Promise.resolve().then(() => order.push('upload')),

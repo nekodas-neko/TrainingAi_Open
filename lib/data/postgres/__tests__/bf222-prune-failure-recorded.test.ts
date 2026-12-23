@@ -12,7 +12,9 @@ describe('BF-222 prune failures are recorded', () => {
     const pruneBody = src.match(/export async function pruneHeartrate\([^)]*\)[^{]*\{([^]*?)\n\}\n/)?.[1] ?? ''
     expect(pruneBody).toMatch(/DELETE FROM oura_heartrate/)
     expect(src).toMatch(/pruneHeartrate\(db\)\.catch\(err => recordPruneFailure\(db, 'oura_heartrate', err\)\)/)
-    expect(src).toMatch(/DELETE FROM rr_intervals[^\n]*\.catch\(err => recordPruneFailure\(db, 'rr_intervals', err\)\)/)
+    const rrBody = src.match(/export async function pruneRrIntervals\([^)]*\)[^{]*\{([^]*?)\n\}\n/)?.[1] ?? ''
+    expect(rrBody).toMatch(/DELETE FROM rr_intervals/)
+    expect(src).toMatch(/pruneRrIntervals\(db\)\.catch\(err => recordPruneFailure\(db, 'rr_intervals', err\)\)/)
     expect(src).not.toMatch(/console\.error\('\[prune\] (oura_heartrate|rr_intervals) failed:'/)
   })
 

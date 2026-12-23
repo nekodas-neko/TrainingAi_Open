@@ -144,6 +144,7 @@ test('an on-device activity keeps the calories the user typed or the server esti
 
 test('the calendar gives a session dot per trained session and one activity dot, whatever the separator', () => {
   const { markers, dots } = calendarMarks({
+    timezone: 'Australia/Brisbane',
     month: '2026-10',
     trainedDays: { '2026/10/05': ['Push'], '2026-10-06': ['Pull', 'Legs'] },
     activityDays: { '2026/10/05': ['Walk'], '2026-10-09': ['Run'] },
@@ -255,4 +256,26 @@ test('the periodization caption sits above rows only, and names typed estimates 
 
 test('the Use prior data confirm button names its session (#4441)', () => {
   assert.equal(applyPriorDataConfirmLabel('Upper A'), 'Use prior data for Upper A');
+});
+
+test('#4610: a workout on the phone is marked on the day it finished, and only once finished', () => {
+  const { markers } = calendarMarks({
+    month: '2026-12',
+    trainedDays: {},
+    activityDays: {},
+    activities: [],
+    timezone: 'Australia/Brisbane',
+    workouts: [
+      {
+        date: '2026-12-09',
+        status: 'completed',
+        sessionName: 'Over midnight',
+        completedAt: Date.parse('2026-12-09T14:20:00Z'),
+      },
+      { date: '2026-12-08', status: 'active', sessionName: 'Unfinished', completedAt: null },
+    ],
+    sessionColor: () => 'session',
+    activityColor: 'activity',
+  });
+  assert.deepEqual(markers, { '2026-12-10': ['Over midnight'] });
 });

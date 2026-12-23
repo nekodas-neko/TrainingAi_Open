@@ -40,7 +40,6 @@ const MoreContent = More.Tab;
 export interface TabShellSession {
   userId: string;
   isAdmin?: boolean;
-  friendCode?: string | null;
   sex?: string | null;
   heightCm?: number | null;
   dateOfBirth?: string | null;
@@ -168,7 +167,7 @@ export function TabShell({ initialTab, session }: { initialTab: TabKey; session:
       case "nutrition":
         return <NutritionContent userId={session.userId} />;
       case "more":
-        return <MoreContent friendCode={session.friendCode} />;
+        return <MoreContent />;
     }
   }
 

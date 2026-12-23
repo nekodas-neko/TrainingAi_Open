@@ -15,7 +15,7 @@ vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: '00000000-0000
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: vi.fn(() => true) }))
 
 const dayAgo = (n: number) => shiftDateStr(todayInTz(TZ), -n)
-/** Local midday on that day: clear of any boundary, and inside the route's seven-day tolerance. */
+/** Local midday on that day: clear of any boundary, and inside what the route accepts. */
 const middayOn = (day: string) => fromZonedTime(`${day}T12:00:00`, TZ).getTime()
 
 describe.skipIf(!canRun)('POST /api/hr-ingest and the zone-minutes cache (#2439)', () => {

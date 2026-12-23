@@ -1014,18 +1014,29 @@ export class WorkoutResources {
       ) {
         continue;
       }
-      const data = entry.state.data as { trainedDays: Record<string, string[]> };
+      const data = entry.state.data as {
+        trainedDays: Record<string, string[]>;
+        completedDays?: Record<string, string[]>;
+      };
       const trainedDays = { ...data.trainedDays };
+      const completedDays = data.completedDays && { ...data.completedDays };
       for (const [date, sessions] of names) {
         delete trainedDays[date];
         delete trainedDays[date.replace(/-/g, '/')];
         if (sessions.length) {
           trainedDays[date.replace(/-/g, '/')] = sessions;
         }
+        // #4610: an edit can take a finished workout off a day, never finish one.
+        const key = date.replace(/-/g, '/');
+        const kept = completedDays?.[key]?.filter((name) => sessions.includes(name));
+        if (completedDays && kept) {
+          if (kept.length) completedDays[key] = kept;
+          else delete completedDays[key];
+        }
       }
       this.publish(entry, {
         ...entry.state,
-        data: entry.spec.schema.parse({ ...data, trainedDays }),
+        data: entry.spec.schema.parse({ ...data, trainedDays, completedDays }),
         saved: true,
       });
     }
