@@ -43,22 +43,12 @@ export function ProgramCard({
           .filter(Boolean)
           .join(' · ')}
         trailing={
-          <Stack direction="row" gap="sm">
-            {!program.isActive && (
-              <IconButton
-                icon="check"
-                label={`Set ${program.name} as active`}
-                disabled={busy}
-                onPress={onActivate}
-              />
-            )}
-            <IconButton
-              icon="edit"
-              label={`Edit ${program.name}`}
-              disabled={busy}
-              onPress={onEdit}
-            />
-          </Stack>
+          <IconButton
+            icon="edit"
+            label={`Edit ${program.name}`}
+            disabled={busy}
+            onPress={onEdit}
+          />
         }
       >
         <Stack style={{ padding: theme.spacing.sm }}>
@@ -88,6 +78,15 @@ export function ProgramCard({
             accessibilityLabel={`Share program sheet for ${program.name}`}
             onPress={() => void Share.share({ message: programSheet(program).text }).catch(() => undefined)}
           />
+          {!program.isActive && (
+            <AppButton
+              title="Make this my active program"
+              variant="surface"
+              disabled={busy}
+              accessibilityLabel={`Make ${program.name} my active program`}
+              onPress={onActivate}
+            />
+          )}
           {/* Inside the opened row, away from Edit. The confirmation is in ProgramsScreen. */}
           <AppButton
             title={DELETE_PROGRAM_TITLE}
