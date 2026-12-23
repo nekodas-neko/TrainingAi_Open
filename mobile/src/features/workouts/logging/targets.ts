@@ -71,10 +71,15 @@ export function uploadedPlannedWeight(set: Pick<WorkoutSet, 'plannedWeight'>, un
 }
 
 /**
- * The planned weights a lift's recorded sets are scored against. The server reads a planned weight
- * more than `MAX_BAR_ROUNDING_KG` over its percentage of the basis as not coming from that basis, and
- * scores the set on the percentage alone, which raises the estimate. A barbell plan rounded up in kg
- * and again in pounds can cross that, so such a lift keeps its raw plan.
+ * The planned weights a lift's recorded sets are scored against.
+ *
+ * A set done at exactly its raw kg plan keeps that plan: the unit was switched to pounds after the
+ * sets were filled in, or an earlier build stored it, and a higher plan would read it as a shortfall.
+ *
+ * The server reads a planned weight more than `MAX_BAR_ROUNDING_KG` over its percentage of the basis
+ * as not coming from that basis, and scores the set on the percentage alone, which raises the
+ * estimate. A barbell plan rounded up in kg and again in pounds can cross that, so such a lift keeps
+ * its raw plan.
  */
 export function uploadedPlannedWeights(
   exercise: Pick<WorkoutExercise, 'sets' | 'estimated1rm' | 'weightUnit'>,
@@ -90,7 +95,11 @@ export function uploadedPlannedWeights(
       shown - (basis * set.planned.percent) / 100 > MAX_BAR_ROUNDING_KG + 1e-6
     );
   });
-  return recorded.map((set) => uploadedPlannedWeight(set, overshoots ? 'kg' : exercise.weightUnit));
+  return recorded.map((set) =>
+    overshoots || Number(set.weight.trim().replace(',', '.')) === set.plannedWeight
+      ? set.plannedWeight
+      : uploadedPlannedWeight(set, exercise.weightUnit),
+  );
 }
 
 /** The weight a set opens on for a lift logged in `unit` (#4072). */

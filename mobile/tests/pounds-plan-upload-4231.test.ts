@@ -118,6 +118,68 @@ test('one set over the limit keeps the whole lift on its raw plan', () => {
   assert.deepEqual(uploaded(l).plannedWeights, [50, 55, 55]);
 });
 
+// The unit switched after sets were recorded leaves every weight as it was filled in, the raw kg bar;
+// so does a workout an earlier build queued that way. Those sets were done at the raw plan.
+for (const equipment of [['dumbbell'], ['barbell']]) {
+  for (const [name, rawSets] of [
+    ['after set 1, the later sets typed in pounds', 1],
+    ['after set 3', 3],
+  ] as const) {
+    test(`a ${equipment[0]} lift switched to pounds ${name} is not marked down`, () => {
+      const l = lift('lb', equipment, 20, 60);
+      l.exercise.sets = l.exercise.sets.map((set, i) =>
+        i < rawSets ? { ...set, weight: String(l.bar) } : set,
+      );
+      const body = uploaded(l);
+      const shown = body.plannedWeights.at(-1)!;
+      assert.deepEqual(body.plannedWeights, [0, 1, 2].map((i) => (i < rawSets ? l.bar : shown)));
+      if (rawSets === 3) {
+        assert.equal(serverEstimate(body), serverEstimate(body, [l.bar, l.bar, l.bar]));
+      }
+      assert.equal(exerciseResult(l.workout, l.exercise).estimate, serverEstimate(body));
+    });
+  }
+}
+
+test('a queued workout holding the raw kg weight typed with a comma keeps its raw plan', () => {
+  const l = lift('lb', ['dumbbell'], 20, 60);
+  l.exercise.sets = l.exercise.sets.map((set) => ({ ...set, weight: String(l.bar).replace('.', ',') }));
+  const queued = JSON.parse(JSON.stringify(l.workout)) as typeof l.workout;
+  assert.deepEqual(mutationFor(queued, { id: l.exercise.logId, domain: 'workout_log', exerciseId: l.exercise.id }).payload,
+    mutationFor(l.workout, { id: l.exercise.logId, domain: 'workout_log', exerciseId: l.exercise.id }).payload);
+  assert.deepEqual(uploaded({ ...l, workout: queued }).plannedWeights, [l.bar, l.bar, l.bar]);
+});
+
+// Sets done at the shown weight, at the raw kg weight and in between, with plans that differ set to
+// set: some convertible, some not. Nothing may score above the raw plan.
+test('a pounds lift with mixed sets never scores above its raw plan', () => {
+  let cases = 0;
+  for (const equipment of [['dumbbell'], ['barbell']]) {
+    for (let basis = 5; basis <= 260; basis += 3.75) {
+      for (let percent = 35; percent <= 100; percent += 5) {
+        const l = lift('lb', equipment, basis, percent);
+        const other = lift('lb', equipment, basis, percent - 5);
+        const weights = [l.done, l.bar, other.bar];
+        for (let turn = 0; turn < 3; turn += 1) {
+          l.exercise.sets = l.exercise.sets.map((set, i) => ({
+            ...set,
+            planned: i === 1 ? other.planned : l.planned,
+            plannedWeight: i === 1 ? other.bar : l.bar,
+            weight: String(weights[(i + turn) % 3]),
+          }));
+          const body = uploaded(l);
+          const raw = serverEstimate(body, [l.bar, other.bar, l.bar]);
+          const now = serverEstimate(body);
+          assert.ok(now <= raw, `${equipment[0]} ${basis} kg at ${percent}%, turn ${turn}: ${now} over ${raw}`);
+          assert.equal(exerciseResult(l.workout, l.exercise).estimate, now);
+          cases += 1;
+        }
+      }
+    }
+  }
+  assert.ok(cases > 5000);
+});
+
 test('a kilogram lift uploads its raw plan and keeps its estimate', () => {
   for (const [equipment, basis, percent] of [
     [['dumbbell'], 37.5, 20],
