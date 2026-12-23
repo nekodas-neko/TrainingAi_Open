@@ -412,6 +412,19 @@ export function computeBlendedScore(
 // days are deliberately NOT excluded, unlike the baseline. Re-exported for its existing test.
 export { latestRestingHrRow }
 
+/**
+ * Why there is no readiness score, if there is none. #4260: with exactly one baseline input recorded
+ * the composite is withheld, and neither existing sentence is true of that day ("Nothing recorded",
+ * or history that waiting would fix), so it carries no reason and the surfaces show the dash alone.
+ */
+function readinessAvailability(
+  value: number | null, composite: ReadinessCompositeResult | null, staleNight: boolean,
+): MetricAvailability {
+  const result = metricAvailability('readiness', value, composite?.contributors ?? {}, staleNight)
+  const oneInput = composite != null && composite.score == null && composite.coreInputs > 0
+  return oneInput && !staleNight ? { ...result, gap: null } : result
+}
+
 export async function buildReadinessPayload(
   userId: string,
   tz: string,
@@ -762,13 +775,17 @@ export async function buildReadinessPayload(
 
   // ── Score + source ──────────────────────────────────────────────────────────
 
+  // #4260: the composite gave no number (fewer than two of its four baseline inputs). Nothing else is
+  // served in its place: `score` below stays a number only for the gates that are closed by this flag.
+  const compositeWithheld = ownComposite != null && ownComposite.score == null
+
   let score: number
   let source: ReadinessScoreResponse['source']
 
   // issue 2151: there used to be a first arm here that blended Oura's own readiness score with ACWR
   // and the temperature ladder. `oura_daily.readiness_score` has been NULL since the 2026-07-07
   // re-key (the Cloud integration is gone), so it never ran; only these arms do.
-  if (ownComposite) {
+  if (ownComposite?.score != null) {
     score  = ownComposite.score
     source = 'custom'
   } else {
@@ -792,9 +809,9 @@ export async function buildReadinessPayload(
   // (plus today's activity and load) was served as today's. A stale night serves no score, the way a
   // stale sleep score is shown as none (#3667); `nightDate` says which night it was.
   const nightIsStale = night.nightDate != null && !isCurrentNightDate(night.nightDate, todayIso)
-  const readinessDisplayScore = !nightIsStale && (baselineHrv != null || baselineRhr != null || ownComposite != null) ? score : null
+  const readinessDisplayScore = !nightIsStale && !compositeWithheld && (baselineHrv != null || baselineRhr != null || ownComposite != null) ? score : null
 
-  const hasSufficientData = (sleepHours != null || lastNightPartial) && (baselineHrv != null || baselineRhr != null || ownComposite != null)
+  const hasSufficientData = !compositeWithheld && (sleepHours != null || lastNightPartial) && (baselineHrv != null || baselineRhr != null || ownComposite != null)
 
   // Early deload — the periodization modes the app drives, and not already in deload.
   //
@@ -844,7 +861,7 @@ export async function buildReadinessPayload(
     }
     // issue 2151: early deload is gated on the HRV baseline alone. Oura's readiness score used to be
     // a second way in, but it is permanently null, so it never opened this gate.
-    if (!inDeloadPhase && baselineHrv != null && acwr != null) {
+    if (!inDeloadPhase && !compositeWithheld && baselineHrv != null && acwr != null) {
       earlyDeloadRecommended = earlyDeloadFires(score, acwr, nightIsStale)
       if (earlyDeloadRecommended) {
         earlyDeload = {
@@ -891,9 +908,13 @@ export async function buildReadinessPayload(
   // #3976: whether this read's readiness differs from what today's row held before the persist. The
   // verdict refresh below runs only then, so an unchanged read pays nothing for it.
   let readinessChanged = false
-  if (ownComposite && night.nightDate === todayIso) {
-    readinessChanged = readinessSnapshotChanged(derivedToday, {
-      readinessScore: score,
+  // #4260: a withheld composite stores no score. Its contributors are still recorded, so the readers
+  // that ask whether readiness is still learning can, and the radar's flag is not lost. A score an
+  // earlier read stored today is left with the contributors it was computed from.
+  if (ownComposite && night.nightDate === todayIso && !(compositeWithheld && derivedToday?.readinessScore != null)) {
+    const storedScore = compositeWithheld ? undefined : score
+    readinessChanged = storedScore != null && readinessSnapshotChanged(derivedToday, {
+      readinessScore: storedScore,
       readinessContributors: ownComposite.contributors,
       readinessModelVersion: READINESS_MODEL_VERSION,
     })
@@ -913,7 +934,7 @@ export async function buildReadinessPayload(
     derivedPersists.push({ day: todayIso, pillar: 'readiness', patch: {
       // `score`, not `ownComposite.score`: on this branch it is the composite less the radar's
       // suppression, the number `readinessDisplayScore` serves (#3086).
-      readinessScore: score,
+      readinessScore: storedScore,
       readinessContributors: ownComposite.contributors,
       // The radar ran on the same night inputs (`illnessNightFields`), whenever the composite did.
       // Until #3086 only the ring's rollup stored these, so after the switch to the Oura API the
@@ -1026,7 +1047,7 @@ export async function buildReadinessPayload(
     // signal. The local `score` above stays a number because the early-deload gate and the band label
     // read it, and the gate is itself closed without a recovery baseline. The load component stays in
     // `components` below, so the breakdown still shows what did contribute.
-    score: readinessDisplayScore, label: nightIsStale ? null : bandLabel,
+    score: readinessDisplayScore, label: nightIsStale || compositeWithheld ? null : bandLabel,
     components: { sleep: sleepComponent, hrv: hrvScore, rhr: rhrScore, load: loadScore },
     hasSufficientData,
     earlyDeloadRecommended,
@@ -1042,7 +1063,7 @@ export async function buildReadinessPayload(
     availability: [
       // Keyed on the DISPLAY score: derived from the raw one it read `present` for a score of 5 built
       // from load alone, and the chip showed a dash with no reason (#2336).
-      metricAvailability('readiness', readinessDisplayScore, ownComposite?.contributors ?? {}, nightIsStale),
+      readinessAvailability(readinessDisplayScore, ownComposite, nightIsStale),
       metricAvailability('sleep', sleepScore100),
       metricAvailability('activity', ownActivityScore),
       // #2423. The two lowest-coverage pillars. Present/absent only, like sleep and activity: neither

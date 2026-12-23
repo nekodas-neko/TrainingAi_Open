@@ -148,6 +148,9 @@ describe.skipIf(!canRun)('backfill-derived-scores (F-2)', () => {
     // against 10 carrying both, and no other writer produces the first shape.
     await seedNight(0)
     await seedSummary(0)
+    // The night before gives the ring's baselines: a readiness number needs two inputs (#4260), and a
+    // first-ever night has no baseline to judge any of them against.
+    await seedSummary(1)
 
     // A stamp from a different pillar, already on the row. `model_versions` merges per key (Q-273),
     // so writing readiness must add to this rather than replace it — the property the route's own

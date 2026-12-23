@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { resolveSnapshot, assembleInputs, hardRunEnd } from '../assemble-plan-context'
 import { weekIndexSince } from '../week-index'
 import { zoneMaxFromTests, isFullCooperTest } from '../../health/hr-zones'
+import { targetsForRunType } from '../hr-targets'
 import { dateStrMidnightInTz, shiftDateStr } from '../../date-utils'
 
 const TZ = 'Australia/Sydney'
@@ -29,17 +30,17 @@ describe('#4304 resolveSnapshot picks', () => {
     t({ testType: '6mwt', date: day(140), maxHr: 120, vo2maxEst: 38, durationSec: 360 }),
     t({ testType: 'resting_hrr', date: day(141), maxHr: 110 }),
   ]
-  it('owner shape: the Cooper peak is the max HR, and nothing else moves', async () => {
+  it('owner shape: the max HR is the zones\' Cooper/age blend, and nothing else moves', async () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW)
     const snap = await resolveSnapshot(repoWith(owner), 'u', TZ)
-    expect(snap.maxHr).toBe(175)
+    expect(snap.maxHr).toBe(181) // (175 + 187) / 2
     expect(snap.vo2max).toBe(44)
     expect(snap.source).toBe('baseline')
   })
-  it('keeps the Cooper peak past 90 days', async () => {
+  it('keeps the Cooper test past 90 days', async () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW)
     const snap = await resolveSnapshot(repoWith([t({ testType: 'cooper12', date: day(200), maxHr: 175, durationSec: 720 })]), 'u', TZ)
-    expect(snap.maxHr).toBe(175)
+    expect(snap.maxHr).toBe(181)
     expect(snap.source).toBe('baseline')
   })
   it('takes the newest Cooper, not the oldest; a newer 6MWT does not set max HR', async () => {
@@ -50,7 +51,7 @@ describe('#4304 resolveSnapshot picks', () => {
       t({ testType: '6mwt', date: day(5), maxHr: 125, vo2maxEst: 40, durationSec: 360 }),
     ]
     const snap = await resolveSnapshot(repoWith(tests), 'u', TZ)
-    expect(snap.maxHr).toBe(178)
+    expect(snap.maxHr).toBe(183) // (178 + 187) / 2
     expect(snap.vo2max).toBe(40) // newest estimate, picked independently
   })
   it('an early-ended Cooper newer than a full one does not set max HR', async () => {
@@ -59,7 +60,7 @@ describe('#4304 resolveSnapshot picks', () => {
       t({ testType: 'cooper12', date: day(60), maxHr: 176, vo2maxEst: 45, durationSec: 720 }),
       t({ testType: 'cooper12', date: day(2), maxHr: 140, durationSec: 180 }),
     ]
-    expect((await resolveSnapshot(repoWith(tests), 'u', TZ)).maxHr).toBe(176)
+    expect((await resolveSnapshot(repoWith(tests), 'u', TZ)).maxHr).toBe(182)
   })
   it('no usable Cooper falls back to the age estimate', async () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW)
@@ -161,5 +162,28 @@ describe('#4305 hard-run gate', () => {
     expect(gate.hoursSinceLastHardRun).toBeCloseTo(13, 1) // not 31 from midnight
     const noLog = await assembleInputs(gateRepo([run('2026-12-01', 'tempo')]).repo, 'u', TZ, fit, plan)
     expect(noLog.gate.hoursSinceLastHardRun).toBeCloseTo(7, 1) // end of local day
+  })
+})
+
+describe('#4307 run targets use the zones\' max', () => {
+  const at = async (tests: T[]) => {
+    vi.useFakeTimers(); vi.setSystemTime(NOW)
+    const fitness = await resolveSnapshot(repoWith(tests), 'u', TZ)
+    return { maxHr: fitness.maxHr, interval: targetsForRunType('interval', fitness) }
+  }
+  const restingHr = 60 // no readings, so the default
+  const top = (maxHr: number) => targetsForRunType('interval', { maxHr, restingHr } as never)
+
+  it('tested: the max and the targets are those of zoneMaxFromTests, under the raw peak', async () => {
+    const cooper = t({ testType: 'cooper12', date: day(10), maxHr: 175, durationSec: 720 })
+    const out = await at([cooper])
+    expect(out.maxHr).toBe(zoneMaxFromTests(187, [cooper]).maxHr)
+    expect(out.interval).toEqual(top(181))
+    expect(out.interval).not.toEqual(top(175))
+  })
+  it('untested: the age estimate, as before', async () => {
+    const out = await at([])
+    expect(out.maxHr).toBe(187)
+    expect(out.interval).toEqual(top(187))
   })
 })

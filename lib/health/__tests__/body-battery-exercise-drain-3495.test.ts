@@ -58,6 +58,7 @@ function stubRepo(f: Fixture) {
       totalCharged: 0, totalDrained: 0, restingHr: 58, hrMax: 180, hrMaxObserved: null, hrSampleCount: 0, modelVersion: 'v7:x',
     }],
     getDaytimeHrvModel: async () => null,
+    listFitnessTests: async () => [],
     getWorkoutSessionsFrom: async () => (f.workouts ?? []).map((w, i) => ({
       id: `w${i}`, userId: 'u', sessionName: 'Session', startedAt: w.startedAt, completedAt: w.completedAt,
       exercises: [{ volume: w.volume }], isEarlyDeload: false, wasOverride: false,

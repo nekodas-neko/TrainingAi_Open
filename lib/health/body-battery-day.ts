@@ -3,7 +3,7 @@ import { READ } from '@trainingai/shared/health/read-names'
 import { shiftDateStr, ageFromDob, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { tryEnsureServerOuraConstants } from '@/lib/oura-models/constants-inject'
-import { hrMaxFromAge, hrReserve } from '@trainingai/shared/health/hr-zones'
+import { hrMaxFromAge, hrReserve, zoneMaxFromTests } from '@trainingai/shared/health/hr-zones'
 import { meanRestingHr } from '@trainingai/shared/health/resting-hr-mean'
 import { perDeviceNormal, normalOrCarriedOver, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
@@ -237,11 +237,16 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   // data the estimate reads 190 against a real 90-day peak of 168, and an inflated ceiling makes
   // every heart rate a smaller fraction of reserve — which is why drain almost never triggered.
   // See resolveBatteryHrMax for why this is NOT resolveMaxHr from observed-hr.ts.
-  const hrMaxResolved = resolveBatteryHrMax(
-    snapshotHistory.map(r => r.hrMaxObserved),
-    hrMaxFromAge(age),
-    restingHr,
-  )
+  const dailyPeaks = snapshotHistory.map(r => r.hrMaxObserved)
+  const ageMax = hrMaxFromAge(age)
+  let hrMaxResolved = resolveBatteryHrMax(dailyPeaks, ageMax, restingHr)
+  // #4260: with too few days of peaks to trust, the fallback is the zones' ceiling, so a Cooper test
+  // counts here as it does there. Only the fallback reads the tests: an observed ceiling is unchanged,
+  // and bounded to `date` so a re-derive never uses a test done after the day.
+  if (hrMaxResolved.source === 'estimated') {
+    const tests = await reads.settle(READ.fitnessTests, async () => repo.listFitnessTests(userId, '2000-01-01', date), [])
+    hrMaxResolved = resolveBatteryHrMax(dailyPeaks, zoneMaxFromTests(ageMax, tests).maxHr, restingHr)
+  }
   const hrMax = hrMaxResolved.hrMax
   const reserve = hrReserve(hrMax, restingHr)
 

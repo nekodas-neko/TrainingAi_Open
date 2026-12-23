@@ -54,6 +54,7 @@ function fixture(lostWorkoutsFor: string | null) {
     getOuraDaytimeSignals: async () => ({ temp: [], met: [] }),
     getBodyBatteryHistory: async (_u: string, from: string, to: string) => [...rows.values()].filter(r => r.date >= from && r.date <= to).map(r => ({ ...r })),
     getDaytimeHrvModel: async () => null,
+    listFitnessTests: async () => [],
     getWorkoutSessionsFrom: async (_u: string, from: Date) => {
       if (lostWorkoutsFor && from.getTime() === dateStrMidnightInTz(lostWorkoutsFor, TZ).getTime()) throw new Error('connection terminated unexpectedly')
       return []

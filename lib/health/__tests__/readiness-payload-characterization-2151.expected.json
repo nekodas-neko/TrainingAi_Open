@@ -114,19 +114,19 @@
     ]
   },
   "buildReadinessPayload characterization (issue 2151) > sleep only": {
-    "score": 62,
-    "readinessDisplayScore": 62,
-    "label": "Moderate",
+    "score": null,
+    "readinessDisplayScore": null,
+    "label": null,
     "components": {
       "sleep": 21,
       "hrv": 0,
       "rhr": 0,
       "load": 5
     },
-    "hasSufficientData": true,
+    "hasSufficientData": false,
     "earlyDeloadRecommended": false,
     "earlyDeload": null,
-    "source": "custom",
+    "source": "none",
     "inputsAvailable": [
       "sleep"
     ],
@@ -141,8 +141,8 @@
     "availability": [
       {
         "metric": "readiness",
-        "state": "present",
-        "gap": null,
+        "state": "absent",
+        "gap": "no_input",
         "degradedInputs": [
           {
             "key": "restingHeartRate",
@@ -268,9 +268,9 @@
     ]
   },
   "buildReadinessPayload characterization (issue 2151) > RHR baseline only, no sleep: recovery signal without sleep": {
-    "score": 72,
-    "readinessDisplayScore": 72,
-    "label": "High",
+    "score": null,
+    "readinessDisplayScore": null,
+    "label": null,
     "components": {
       "sleep": 0,
       "hrv": 0,
@@ -295,7 +295,7 @@
     "availability": [
       {
         "metric": "readiness",
-        "state": "present",
+        "state": "absent",
         "gap": null,
         "degradedInputs": [
           {
