@@ -137,7 +137,7 @@ const restate = (sc: Scenario, p: AiPrescription, id: Id, change: Partial<LiftPr
 const CHANGES: Partial<LiftPreference>[] = [
   { repRange: { min: 10, max: 13 } },
   { repRange: { min: 20, max: 23 } },
-  { oneShot: { loadStep: 'lighter', setAt: new Date('2026-11-25T02:00:00Z') } },
+  { oneShot: { loadStep: 'lighter', setsDelta: null, setAt: new Date('2026-11-25T02:00:00Z') } },
 ]
 
 /** Main lift held to a step or three under its plan; the secondary free, or held above or below the main. */
