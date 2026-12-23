@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, gate, keyOf, reads, rereads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { ladder } from '../src/features/trials/data/best-efforts.ts';
 import { hubItems } from '../src/features/trials/data/hub-list.ts';
@@ -61,6 +61,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   gate.current = 'on';
+  rereads.count = 0;
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -205,6 +206,21 @@ test('no runs says so in each tab; a failed or unfinished read never does', asyn
   await render();
   assert.ok(doc().querySelector('[data-ui=Skeleton]'));
   assert.doesNotMatch(text(), /No run/);
+});
+
+test('switched off: nothing of the runs is drawn or read', async () => {
+  put(LOGS);
+  gate.current = 'off';
+  await render();
+  assert.equal(text(), 'off');
+  assert.equal(asked.size, 0);
+});
+
+test('Retry on a failed read reads the runs again', async () => {
+  reads.set(keyOf(raceRunsSpec), { error: 'down' });
+  await render();
+  await dom.click('Retry');
+  assert.equal(rereads.count, 1);
 });
 
 test('the screen adds no formula, sends nothing, draws no map and gives no advice or verdict', () => {

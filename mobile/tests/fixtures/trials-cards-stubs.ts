@@ -43,7 +43,9 @@ export const workout = { catalog: null as unknown };
 export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: workout.catalog });
 export const useWeightUnitsByName = () => () => 'kg' as const;
 /** The Trial switch as a test sets it; `retries` counts the switches' own retry. */
-export const gate = { current: 'on' as 'on' | 'failed', retries: 0 };
+export const gate = { current: 'on' as 'on' | 'off' | 'failed', retries: 0 };
+/** How often a screen asked a read again. */
+export const rereads = { count: 0 };
 export const useTrialGate = () => gate.current;
 export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => void (gate.retries += 1) });
 export const TrialOff = () => h('p', null, 'off');
@@ -60,7 +62,7 @@ export const asked = new Set<string>();
 export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }, gate?: string) {
   if (gate === 'on') asked.add(spec.path);
   const read = reads.get(keyOf(spec)) ?? {};
-  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {}, resources: { connection: { userId: 'user-1' } } };
+  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => void (rereads.count += 1), resources: { connection: { userId: 'user-1' } } };
 }
 export const BarChart = ({ label, bars }: Props) =>
   h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.spokenValue ?? bar.value}`)));
