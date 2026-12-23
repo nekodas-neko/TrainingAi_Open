@@ -57,7 +57,8 @@ export function useLastSetLines() {
         applied,
         programInvalidatedAt: program.at,
       }))
-      .catch(() => none)
+      // Unreadable is unknown: nothing is called never logged, and the program's copy cannot be judged.
+      .catch(() => ({ ...none, programInvalidatedAt: Number.POSITIVE_INFINITY }))
       .then((read) => {
         if (live) setSaved(read);
       });
@@ -99,7 +100,7 @@ export function useLastSetLines() {
       const key = liftKey(lift.name);
       return lastSetLine(
         last.get(key),
-        recordDays ? (recordDays.get(key) ?? null) : undefined,
+        recordDays?.get(key),
         { exerciseType: lift.exerciseType, weightUnit: unitOf(lift.name) },
         today,
       );

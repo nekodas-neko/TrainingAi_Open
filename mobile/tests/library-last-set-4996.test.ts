@@ -34,9 +34,9 @@ test('the line reads in the lift’s own unit', () => {
   assert.equal(lastSetLine({ date: ago(1), weight: 10, reps: 6 }, null, { exerciseType: 'bodyweight', weightUnit: 'kg' }, today), 'Last: +10 kg × 6, yesterday');
 });
 
-test('“Not logged yet” only where the records list says so, and no set older than the record', () => {
-  assert.equal(lastSetLine(undefined, null, weighted, today), 'Not logged yet');
-  assert.equal(lastSetLine(undefined, undefined, weighted, today), '\u00a0', 'records not read: unknown');
+test('“Not logged yet” only for a lift known never to have been logged, and no set older than the record', () => {
+  assert.equal(lastSetLine(null, undefined, weighted, today), 'Not logged yet');
+  assert.equal(lastSetLine(undefined, undefined, weighted, today), '\u00a0', 'not known either way');
   assert.equal(lastSetLine(undefined, ago(40), weighted, today), '\u00a0', 'logged, but the sets are not on the phone');
   assert.equal(lastSetLine(held, ago(1), weighted, today), '\u00a0', 'a newer session exists than the held one');
 });
@@ -83,6 +83,17 @@ test('a queued or confirmed history edit is laid over what the phone holds, and 
   assert.equal(found({ days: [dayCopy(ago(1), 80)], operations: [gone] }), undefined);
 });
 
+test('never logged takes a current, empty read of that lift’s history and nothing else holding a log', () => {
+  const empty = (savedAt = Date.now(), current = true) => ({ name: 'Test press', savedAt, current, entries: [] });
+  assert.equal(found({}), undefined, 'no read at all: unknown');
+  assert.equal(found({ histories: [empty()] }), null);
+  assert.equal(found({ histories: [empty(Date.now(), false)] }), undefined, 'the read was invalidated');
+  assert.equal(found({ histories: [empty()], unsent: true }), undefined);
+  assert.equal(found({ histories: [empty()], recordTimes: new Map([['test press', 1]]) }), undefined, 'a record');
+  const underway = { ...workout('a', today, set('60', '8')), status: 'active' };
+  assert.equal(found({ histories: [empty()], journal: [underway] }), undefined, 'logged in the workout under way');
+});
+
 test('a saved copy counts only while nothing has invalidated it and it is newer than what the phone knows', () => {
   assert.equal(found({ histories: [historyCopy(ago(20), 15, Date.now(), false)] }), undefined, 'invalidated');
   const earlier = Date.now() - 10 * 86_400_000;
@@ -104,7 +115,8 @@ test('the whole list takes its last sets from one read of the saved copies, and 
       date,
       exercises: [{ name, sessionName: 'A', exerciseType: 'weighted', weightKg: weight, setWeights: [weight], sets: 1, reps: [8], timeToCompleteSet: null, loggedAt: null, exerciseLogId: 'l', workoutSessionId: 'w' }],
     });
-  const values = new Map<string, string>([day(ago(3), 'Test move 0', 80), day(ago(10), 'Test move 1', 40)]);
+  const history = copy({ path: '/api/exercise-history', query: { name: 'Test move 3' } }, { entries: [], exerciseType: 'weighted' });
+  const values = new Map<string, string>([day(ago(3), 'Test move 0', 80), day(ago(10), 'Test move 1', 40), history]);
   const batches: number[] = [];
   const asked: string[] = [];
   const storage = {
@@ -136,6 +148,7 @@ test('the whole list takes its last sets from one read of the saved copies, and 
   assert.equal(line('Test move 1'), 'Last: 88.2 lb × 8, 10 days ago');
   assert.equal(line('Test move 2'), '\u00a0');
   assert.equal(line('Test move 3'), 'Not logged yet');
+  assert.equal(line('Test move 4'), '\u00a0', 'its history was never read');
   assert.deepEqual(batches, [2], 'every saved day in one read');
   assert.deepEqual([...new Set(asked)].sort(), ['/api/exercise-library', '/api/personal-records']);
 });

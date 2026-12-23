@@ -51,8 +51,11 @@ const dashed = (date: string) => date.slice(0, 10).replace(/\//g, '-');
  * day wins; between two sets of one day the later known one does, and the journal is listed first. A saved
  * copy counts only when nothing has invalidated it and it was saved after the newest thing the phone knows
  * about that lift: an older one may be missing a session, or hold one since changed.
+ *
+ * A lift maps to null when it has never been logged: its own history was read, is current and is empty,
+ * and nothing else on the phone holds a log of it. A lift that is absent is not known either way.
  */
-export function lastSets(sources: Sources): Map<string, LastSet> {
+export function lastSets(sources: Sources): Map<string, LastSet | null> {
   const { journal, days, histories, program, operations, unsent, recordTimes, dayOf } = sources;
   const knownDay = new Map<string, string>();
   const knownAt = new Map(recordTimes);
@@ -97,6 +100,14 @@ export function lastSets(sources: Sources): Map<string, LastSet> {
     }
   }
 
+  // A workout still under way has logged its finished sets too.
+  for (const workout of journal) {
+    if (workout.status !== 'active') continue;
+    for (const exercise of workout.exercises) {
+      if (exercise.sets.some((set) => set.completedAt !== null)) know(exercise.name, workout.date);
+    }
+  }
+
   // Every date is learnt before any copy is judged: one copy can show that another is behind.
   for (const day of days) for (const exercise of day.exercises) if (laid(exercise)) know(exercise.name, day.date);
   for (const history of histories) for (const entry of history.entries) know(history.name, entry.date);
@@ -123,22 +134,33 @@ export function lastSets(sources: Sources): Map<string, LastSet> {
       if (counts(program, lift.name)) take(lift.name, lift.lastDate, lift.lastWeights, lift.lastReps ?? []);
     }
   }
-  return new Map([...out].map(([key, { date, weight, reps }]) => [key, { date, weight, reps }]));
+  const result = new Map<string, LastSet | null>(
+    [...out].map(([key, { date, weight, reps }]) => [key, { date, weight, reps }]),
+  );
+  const dateless = new Set(
+    program.lifts.filter((lift) => lift.lastReps?.length || lift.lastWeights.length).map((lift) => liftKey(lift.name)),
+  );
+  for (const history of histories) {
+    const key = liftKey(history.name);
+    if (unsent || history.entries.length || !counts(history, history.name)) continue;
+    if (!knownDay.has(key) && !knownAt.has(key) && !dateless.has(key)) result.set(key, null);
+  }
+  return result;
 }
 
 /**
- * The line under a lift. `recordDay` is the day of the lift's record, null when the records list has no
- * such lift and undefined while the list has not been read. "Not logged yet" is said only when the list
- * says so; a held set older than the record is not the last one, so it is not shown. Unknown is blank,
- * which keeps the row its height.
+ * The line under a lift. `last` is null when the lift has never been logged and undefined when that is
+ * not known; `recordDay` is the day of the lift's record, if the records list was read and has one. A
+ * held set older than the record is not the last one, so it is not shown. Unknown is blank, which keeps
+ * the row its height. A missing record says nothing: a deload or baseline set earns none.
  */
 export function lastSetLine(
-  last: LastSet | undefined,
+  last: LastSet | null | undefined,
   recordDay: string | null | undefined,
   lift: { exerciseType: 'weighted' | 'bodyweight'; weightUnit: 'kg' | 'lb' },
   today: string,
 ): string {
-  if (!last) return recordDay === null ? 'Not logged yet' : '\u00a0';
+  if (!last) return last === null && !recordDay ? 'Not logged yet' : '\u00a0';
   if (recordDay && recordDay > last.date) return '\u00a0';
   if (last.weight === null && lift.exerciseType === 'weighted') return '\u00a0';
   const set = formatSetLoad(lift, { weight: String(last.weight ?? 0), reps: String(last.reps) });
