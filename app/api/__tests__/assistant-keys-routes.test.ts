@@ -49,6 +49,7 @@ describe.skipIf(!canRun)('assistant key routes (#5019)', () => {
   })
 
   afterAll(async () => {
+    vi.unstubAllEnvs()
     if (canRun) await raw(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[USER_A, USER_B]])
   })
 
@@ -77,6 +78,8 @@ describe.skipIf(!canRun)('assistant key routes (#5019)', () => {
   })
 
   it('a key is not a sign-in: the app’s bearer check refuses it', async () => {
+    // CI has no secret, and the bearer check reads one before it refuses anything.
+    vi.stubEnv('AUTH_SECRET', 'test-secret-5019-'.padEnd(40, 'x'))
     const { key } = await (await post({ name: 'x', areas: ['body'] })).json()
     const { bearerSession } = await import('@/lib/auth/bearer-session')
     const repo = await (await import('@/lib/data')).getRepository()
