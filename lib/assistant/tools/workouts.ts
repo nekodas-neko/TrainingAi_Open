@@ -3,8 +3,9 @@ import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared
 import { plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { displayOneRm, isBodyweightType, isEstimatedOneRm } from '@trainingai/shared/1rm'
 import type { WorkoutSession } from '@trainingai/shared/types/log'
-import { defineTool, rangeInput, pageInput, resolveRange, paginate, ToolInputError, MAX_SUMMARY_DAYS, type ToolResult } from '../tool'
+import { defineTool, rangeInput, pageInput, resolveRange, paginate, ToolInputError, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
 import { round } from '../group'
+import { volumeReason, volumeWithheld } from '../body-weight'
 
 /** The estimated max as the app shows it: kilograms, or a rep max for a bodyweight lift. */
 export function estimatedMax(stored: number | null | undefined, exerciseType?: string | null) {
@@ -14,7 +15,12 @@ export function estimatedMax(stored: number | null | undefined, exerciseType?: s
     : { estimated_one_rep_max_kg: value }
 }
 
-function summary(w: WorkoutSession, tz: string) {
+const exerciseVolume = (ctx: ToolContext, e: WorkoutSession['exercises'][number]) =>
+  volumeWithheld(ctx, e.exerciseName, e.exerciseType) ? null : e.volume ?? null
+
+function summary(w: WorkoutSession, ctx: ToolContext) {
+  const { tz } = ctx
+  const withheld = w.exercises.some(e => volumeWithheld(ctx, e.exerciseName, e.exerciseType))
   const minutes = plausibleSessionActiveMin(w.startedAt, w.completedAt, w.pausedSec)
   return {
     id: w.id,
@@ -23,7 +29,7 @@ function summary(w: WorkoutSession, tz: string) {
     name: w.sessionName,
     duration_minutes: minutes === null ? null : Math.round(minutes),
     finished: !!w.completedAt,
-    volume_kg: round(w.exercises.reduce((sum, e) => sum + (e.volume ?? 0), 0)),
+    volume_kg: withheld ? null : round(w.exercises.reduce((sum, e) => sum + (e.volume ?? 0), 0)),
     session_rpe: w.sessionRpe ?? null,
     phase: w.phaseType ?? null,
     deload: w.isEarlyDeload || w.phaseType === 'deload' || w.intensityMode === 'deload',
@@ -45,12 +51,12 @@ export const workoutsTool = defineTool({
       return {
         data: {
           workout: {
-            ...summary(w, ctx.tz),
+            ...summary(w, ctx),
             exercises: w.exercises.map(e => ({
               exercise: e.exerciseName,
               type: e.exerciseType ?? 'weighted',
               ...estimatedMax(e.estimated1rm, e.exerciseType),
-              volume_kg: e.volume ?? null,
+              volume_kg: exerciseVolume(ctx, e),
               sets: e.sets.map(s => ({
                 set_number: s.setNumber,
                 weight_kg: s.weightKg,
@@ -63,7 +69,7 @@ export const workoutsTool = defineTool({
           },
         },
         rows: 1,
-        reasons: { phase: 'not part of a phased program', estimated_one_rep_max_kg: 'no estimate for this entry, as on a deload', estimated_rep_max_reps: 'no estimate for this entry, as on a deload', duration_minutes: 'no usable finish time' },
+        reasons: { ...volumeReason(ctx), phase: 'not part of a phased program', estimated_one_rep_max_kg: 'no estimate for this entry, as on a deload', estimated_rep_max_reps: 'no estimate for this entry, as on a deload', duration_minutes: 'no usable finish time' },
       }
     }
 
@@ -80,13 +86,13 @@ export const workoutsTool = defineTool({
       ? await ctx.repo.getWorkoutSessionsFrom(ctx.userId, items[items.length - 1].startedAt, new Date(items[0].startedAt.getTime() + 1))
       : []
     const workouts = full.filter(w => wanted.has(w.id)).reverse().map(w => ({
-      ...summary(w, ctx.tz),
+      ...summary(w, ctx),
       exercises: w.exercises.map(e => ({ exercise: e.exerciseName, sets: e.sets.length })),
     }))
     return {
       data: { from, to, workouts, page },
       rows: workouts.length,
-      reasons: { phase: 'not part of a phased program', duration_minutes: 'no usable finish time' },
+      reasons: { ...volumeReason(ctx), phase: 'not part of a phased program', duration_minutes: 'no usable finish time' },
     }
   },
 })

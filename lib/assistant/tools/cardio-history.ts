@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_SUMMARY_DAYS, type ToolResult } from '../tool'
 import { byPeriod, mean } from '../group'
+import { NEEDS_BODY_REASON } from '../body-weight'
 
 export const cardioHistoryTool = defineTool({
   name: 'cardio_history',
@@ -45,12 +46,17 @@ export const cardioHistoryTool = defineTool({
         max_heart_rate_bpm: t.maxHr ?? null,
         resting_heart_rate_bpm: t.restingHr ?? null,
         heart_rate_drop_1_min_bpm: t.hrr1Bpm ?? null,
-        estimated_vo2max_ml_per_kg_min: t.vo2maxEst ?? null,
+        // The Burr 2011 walk-test estimate takes body weight; the other two equations do not.
+        estimated_vo2max_ml_per_kg_min: !ctx.areas.has('body') && t.method === 'burr_2011' ? null : t.vo2maxEst ?? null,
         method: t.method ?? null,
         note: t.notes ?? null,
       }))
       const { items, page } = paginate(tests, args, 100)
-      return { data: { from, to, tests: items, page }, rows: items.length }
+      return {
+        data: { from, to, tests: items, page },
+        rows: items.length,
+        reasons: ctx.areas.has('body') ? {} : { estimated_vo2max_ml_per_kg_min: NEEDS_BODY_REASON },
+      }
     }
 
     // Picked field by field: a log also carries a title, a route and an elevation profile, any of
@@ -68,7 +74,8 @@ export const cardioHistoryTool = defineTool({
       cadence_steps_per_minute: a.cadenceSpm ?? null,
       elevation_gain_m: a.elevationGainM ?? null,
       elevation_loss_m: a.elevationLossM ?? null,
-      estimated_calories_kcal: a.caloriesBurned ?? null,
+      // Often worked out from body weight, and a stored row does not say which were.
+      estimated_calories_kcal: ctx.areas.has('body') ? a.caloriesBurned ?? null : null,
       splits: (a.splits ?? []).map(s => ({ km: s.km, pace_seconds_per_km: s.paceSec })),
       best_efforts_seconds: a.bestEfforts ?? {},
       note: a.notes ?? null,
@@ -78,7 +85,10 @@ export const cardioHistoryTool = defineTool({
     return {
       data: { from, to, activities: items, page },
       rows: items.length,
-      reasons: { imported_from: 'logged in the app' },
+      reasons: {
+        imported_from: 'logged in the app',
+        ...(ctx.areas.has('body') ? {} : { estimated_calories_kcal: NEEDS_BODY_REASON }),
+      },
     }
   },
 })

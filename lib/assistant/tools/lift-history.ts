@@ -3,6 +3,7 @@ import { toAestDay } from '@trainingai/shared/date-utils'
 import { isBodyweightType } from '@trainingai/shared/1rm'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, ToolInputError, MAX_SUMMARY_DAYS } from '../tool'
 import { estimatedMax } from './workouts'
+import { volumeReason, volumeWithheld } from '../body-weight'
 
 /** More entries of one lift than anyone logs in a decade. */
 const ALL_ENTRIES = 5000
@@ -30,7 +31,7 @@ export const liftHistoryTool = defineTool({
       const r = records.find(x => x.exerciseName === name)
       return r ? { date: toAestDay(r.achievedAt, ctx.tz), ...estimatedMax(r.estimated1rm, typeOf(name)) } : null
     }
-    const reasons = { record: 'no record stored for this lift', estimated_one_rep_max_kg: 'no estimate for this entry, as on a deload', estimated_rep_max_reps: 'no estimate for this entry, as on a deload' }
+    const reasons = { ...volumeReason(ctx), record: 'no record stored for this lift', estimated_one_rep_max_kg: 'no estimate for this entry, as on a deload', estimated_rep_max_reps: 'no estimate for this entry, as on a deload' }
 
     if (!args.lift) {
       const lifts = names.map(name => ({ lift: name, type: typeOf(name), record: recordOf(name) }))
@@ -57,7 +58,7 @@ export const liftHistoryTool = defineTool({
         workout: row.sessionName,
         deload: row.isEarlyDeload || row.phaseType === 'deload' || row.exerciseDeloaded,
         ...estimatedMax(row.estimated1rm, type),
-        volume_kg: row.volume ?? null,
+        volume_kg: volumeWithheld(ctx, name, type) ? null : row.volume ?? null,
         best_set: heaviest ? { weight_kg: heaviest.weight_kg, reps: heaviest.reps } : null,
         sets,
       }

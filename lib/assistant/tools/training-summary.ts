@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_SUMMARY_DAYS } from '../tool'
 import { periodStart, round } from '../group'
+import { volumeReason, volumeWithheld } from '../body-weight'
 
 function nextPeriod(start: string, group: 'week' | 'month'): string {
   // 32 days from the first of a month is always inside the next one.
@@ -28,6 +29,18 @@ export const trainingSummaryTool = defineTool({
       .sort((a, b) => b.localeCompare(a))
     const { items, page } = paginate(starts, args, 26, 12)
 
+    // Which periods hold a volume this key may not be told.
+    const withheld = new Set<string>()
+    if (!ctx.areas.has('body') && items.length) {
+      const logged = await ctx.repo.getWorkoutSessionsFrom(ctx.userId,
+        dateStrMidnightInTz(items[items.length - 1], ctx.tz), dateStrMidnightInTz(nextPeriod(items[0], group), ctx.tz))
+      for (const w of logged) {
+        if (w.completedAt && w.exercises.some(e => volumeWithheld(ctx, e.exerciseName, e.exerciseType))) {
+          withheld.add(periodStart(toAestDay(w.startedAt, ctx.tz), group))
+        }
+      }
+    }
+
     const periods = []
     for (const start of items) {
       const next = nextPeriod(start, group)
@@ -40,11 +53,11 @@ export const trainingSummaryTool = defineTool({
         sessions: totals.sessionCount,
         sets: totals.totalSets,
         rest_days_marked: restDays.length,
-        volume_kg: round(totals.totalVolumeKg),
+        volume_kg: withheld.has(start) ? null : round(totals.totalVolumeKg),
         training_minutes: Math.round(totals.totalMinutes),
         weighted_sets_by_muscle: Object.fromEntries(Object.entries(muscles).map(([m, n]) => [m, round(n)])),
       })
     }
-    return { data: { from, to, group, periods, page }, rows: periods.length }
+    return { data: { from, to, group, periods, page }, rows: periods.length, reasons: volumeReason(ctx) }
   },
 })
