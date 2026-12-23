@@ -8,7 +8,9 @@ import { hubItems } from '../src/features/trials/data/hub-list.ts';
 import { mealList, slotRows } from '../src/features/trials/data/meal-slots.ts';
 import { mealSessionsSpec } from '../src/features/trials/data/meal-sessions.ts';
 import { nutrientDaysSpec } from '../src/features/trials/data/nutrient-days.ts';
-import { proteinView } from '../src/features/trials/data/protein-meals.ts';
+import { proteinView, weekDates } from '../src/features/trials/data/protein-meals.ts';
+import { proteinReadsFrom } from '../src/features/trials/data/protein-store-reads.ts';
+import { emptyNutrition } from '../src/features/nutrition/data/NutritionStore.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { joinedScreen, trialById } from '../src/features/trials/registry.ts';
 
@@ -80,6 +82,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   phone.mealTypes = MEALS;
+  phone.readingDays = [];
   phone.days = Array.from({ length: 7 }, (_, i) => (i === 6 ? WEEK[1] : i === 5 ? WEEK[0] : { date: `2026-12-${11 + i}`, logs: [] }));
   put(nutrientDaysSpec, { from: '2026-11-17', to: '2026-12-16', days: [], slots: SLOTS });
 });
@@ -118,4 +121,37 @@ test('a failed calories read keeps the protein, and unread meals keep the calori
   assert.match(text(), /Couldn’t load your meals, so protein is missing\./);
   assert.ok(stops().some((label) => label === 'Breakfast. 510 kcal on average, over 9 days it was logged'), stops().join(' | '));
   assert.doesNotMatch(text(), /\b0 g\b|\b0 kcal\b|No food logged/);
+});
+
+const unread = () => weekDates('2026-12-17').map((date) => ({ date, logs: null }));
+
+test('while the seven days are still being read, no line says there are no meals or that they could not be read', async () => {
+  phone.days = unread();
+  phone.readingDays = phone.days.map((day) => day.date);
+  await render();
+  assert.match(text(), /Protein is still loading\./);
+  assert.doesNotMatch(text(), /No meals logged|Couldn’t load your meals|could not be read|No food logged/);
+  // Some days in, the rest still on the way: none of those is called unread, today included.
+  phone.days = unread().map((day, i) => (i === 0 ? { ...day, logs: [{ mealTypeId: 'b', proteinG: 40 }] } : day)) as never;
+  phone.readingDays = phone.days.slice(1).map((day) => day.date);
+  await render();
+  assert.match(text(), /Protein is still loading\./);
+  assert.match(text(), /Today is still loading\./);
+  assert.doesNotMatch(text(), /No meals logged|could not be read/);
+});
+
+test('a week with nothing logged says so in words, once it has been read', async () => {
+  phone.days = weekDates('2026-12-17').map((date) => ({ date, logs: [] }));
+  await render();
+  assert.match(text(), /No meals logged in the last 7 days/);
+  assert.doesNotMatch(text(), /No meals logged\. this week|Nothing logged today/);
+});
+
+test('a day is still being read until it is held or has failed', () => {
+  const dates = weekDates('2026-12-17');
+  const state = { ...emptyNutrition, ready: true, loaded: [`logs:${dates[0]}`], loading: [`logs:${dates[2]}`], errors: { [`logs:${dates[1]}`]: 'down', [`logs:${dates[2]}`]: 'down' } };
+  const reads = proteinReadsFrom(state, dates);
+  assert.deepEqual(reads.readingDays, dates.slice(2));
+  assert.equal(reads.readingMeals, false);
+  assert.equal(proteinReadsFrom({ ...state, loading: ['mealTypes'] }, dates).readingMeals, true);
 });

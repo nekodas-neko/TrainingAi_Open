@@ -24,6 +24,8 @@ export const TextField = () => null;
 export const useProteinReads = (dates: readonly string[]) => ({
   mealTypes: ctl.protein?.mealTypes ?? null,
   days: ctl.protein?.days ?? dates.map(() => ({ logs: null })),
+  readingDays: [] as string[],
+  readingMeals: false,
   refresh: () => {},
   loading: false,
 });

@@ -8,6 +8,7 @@ import {
   Card,
   PageLayout,
   Stack,
+  StateCard,
   StatusIndicator,
   TabPanel,
   TextField,
@@ -51,7 +52,7 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
   const [draft, setDraft] = useState('');
   const dates = weekDates(today);
   // The meal types and the seven days come from the nutrition store the phone already holds: no request.
-  const { mealTypes, days, refresh, loading } = useProteinReads(dates, gate);
+  const { mealTypes, days, readingDays, readingMeals, refresh, loading } = useProteinReads(dates, gate);
   const view = mealTypes ? proteinView(mealTypes, days, today, threshold.grams) : null;
   const todayLogs = days[days.length - 1].logs;
   const bars = (rows: SlotRow[]) =>
@@ -74,6 +75,11 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
   );
   const list = mealList(mealTypes ?? [], view?.week ?? [], calories.data ? slotRows(calories.data.slots) : [], threshold.grams);
   const proteinUnread = !view || !days.some((day) => !!day.logs);
+  // A line about none or about a failed read waits for its read to finish (#4612).
+  const reading = readingMeals || readingDays.length > 0;
+  const unreadDays = view ? view.missingDays - readingDays.length : 0;
+  const todayReading = readingDays.includes(today);
+  const emptyWeek = !!view && !proteinUnread && !reading && view.missingDays === 0 && view.week.length === 0;
   const refreshBoth = () => {
     refresh();
     calories.refresh();
@@ -94,7 +100,7 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
         <StatusIndicator
           label="Meals and timing"
           busy={loading || calories.loading}
-          error={proteinStatusError(view, !!todayLogs) ?? (calories.data ? calories.error : null)}
+          error={proteinStatusError(view && { missingDays: unreadDays }, !!todayLogs || todayReading) ?? (calories.data ? calories.error : null)}
           onRetry={refreshBoth}
         />
       }
@@ -110,28 +116,26 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
                 <FigureRow key={row.key} title={row.name} value={row.kcal} lines={row.lines} label={row.label} />
               ))}
             </Stack>
-            {view && reachedText(view.weekReached, threshold.grams) ? (
+            {!proteinUnread && view && view.week.length > 0 && reachedText(view.weekReached, threshold.grams) ? (
               <AppText variant="label">{reachedText(view.weekReached, threshold.grams)} this week</AppText>
             ) : null}
-            {proteinUnread ? (
-              loading ? (
-                <AppText tone="muted">Protein is still loading.</AppText>
-              ) : (
-                <InlineRetry message="Couldn’t load your meals, so protein is missing." label={PROTEIN_RETRY.meals} onRetry={refresh} />
-              )
-            ) : view && view.missingDays > 0 ? (
+            {!proteinUnread && unreadDays > 0 ? (
               <InlineRetry
-                message={`${view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.`}
+                message={`${unreadDays === 1 ? '1 day' : `${unreadDays} days`} could not be read, so the week covers fewer days.`}
                 label={PROTEIN_RETRY.days}
                 onRetry={refresh}
               />
+            ) : reading ? (
+              <AppText tone="muted">Protein is still loading.</AppText>
+            ) : proteinUnread ? (
+              <InlineRetry message="Couldn’t load your meals, so protein is missing." label={PROTEIN_RETRY.meals} onRetry={refresh} />
             ) : null}
             {calories.data ? null : calories.error ? (
               <InlineRetry message="Couldn’t load your calories." onRetry={calories.refresh} what="calories" />
             ) : (
               <AppText tone="muted">Calories are still loading.</AppText>
             )}
-            {list.length === 0 && !proteinUnread && calories.data ? (
+            {list.length === 0 && !proteinUnread && !reading && calories.data ? (
               <AppText tone="muted">No food logged yet. Log food in your meal slots and each one shows here.</AppText>
             ) : null}
           </Card>
@@ -169,11 +173,15 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
               <AppButton title="Clear amount" accessibilityLabel="Clear protein amount per meal" variant="ghost" onPress={() => threshold.set(null)} />
             )}
           </Card>
-          {view && !proteinUnread ? (
+          {emptyWeek ? (
+            <StateCard title="No meals logged in the last 7 days" message="Log your food and the protein in each meal shows here." />
+          ) : view && !proteinUnread ? (
             <>
               <Card>
                 <AppText variant="heading">Today</AppText>
-                {!todayLogs ? (
+                {!todayLogs && todayReading ? (
+                  <AppText tone="muted">Today is still loading.</AppText>
+                ) : !todayLogs ? (
                   <InlineRetry message="Today could not be read." label={PROTEIN_RETRY.today} onRetry={refresh} />
                 ) : view.today.length === 0 ? (
                   <AppText tone="muted">Nothing logged today yet.</AppText>
