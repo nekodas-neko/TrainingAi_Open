@@ -89,6 +89,8 @@ export function WalkScreen({
   const latest = useRef({ rec, select });
   latest.current = { rec, select };
   useEffect(() => {
+    // A draft read again (the screen hidden and shown) comes back without the pick, which is not kept.
+    if (!draft.ready) applied.current = false;
     if (draft.ready && latest.current.rec && !applied.current && !touched.current) {
       applied.current = true;
       latest.current.select('Today', false);
