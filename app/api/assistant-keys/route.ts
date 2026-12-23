@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { withNoStore, noStore } from '@/lib/api/no-store'
+import { withNoStore } from '@/lib/api/no-store'
 import { tooManyRequests, refusalResponse } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { ASSISTANT_AREAS, MAX_ASSISTANT_KEY_NAME_LENGTH, MAX_LIVE_ASSISTANT_KEYS } from '@trainingai/shared/assistant/key'
@@ -25,7 +25,7 @@ const CreateSchema = z.object({
     .nullish(),
 }).strict()
 
-async function getHandler() {
+async function getHandler(_req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const repo = await getRepository()
@@ -35,19 +35,19 @@ async function getHandler() {
 
 export const GET = withNoStore(getHandler)
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   const session = await auth()
-  if (!session?.user?.id) return noStore(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }))
-  if (!rateLimit(`assistant-key-create:${session.user.id}`, 10, 60 * 60 * 1000)) return noStore(tooManyRequests())
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`assistant-key-create:${session.user.id}`, 10, 60 * 60 * 1000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
-    return noStore(read.reason === 'too_large'
+    return read.reason === 'too_large'
       ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-      : NextResponse.json({ error: 'Invalid body' }, { status: 400 }))
+      : NextResponse.json({ error: 'Invalid body' }, { status: 400 })
   }
   const parsed = CreateSchema.safeParse(read.body)
-  if (!parsed.success) return noStore(NextResponse.json({ error: 'Invalid body' }, { status: 400 }))
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
 
   const key = newAssistantKey()
   try {
@@ -62,9 +62,11 @@ export async function POST(req: NextRequest) {
       signedInAt: session.signedInAt,
     })
     // The only time the key leaves the server: it is stored as a hash and cannot be shown again.
-    return noStore(NextResponse.json({ key, ...assistantKeyView(row) }, { status: 201 }))
+    return NextResponse.json({ key, ...assistantKeyView(row) }, { status: 201 })
   } catch (err) {
     logError('[assistant-keys] create failed', err)
-    return noStore(refusalResponse(err, 'Could not make the key'))
+    return refusalResponse(err, 'Could not make the key')
   }
 }
+
+export const POST = withNoStore(postHandler)

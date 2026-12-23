@@ -16,10 +16,10 @@ describe.skipIf(!canRun)('body history and injuries', () => {
     await makeAccount(USER)
     const repo = await getRepository()
     await repo.upsertBodyMetrics(USER, [
-      { date: d(2), weightKg: 61, bodyFatPct: 24, waistCm: 70, caloriesKcal: 1999 },
+      { date: d(2), weightKg: 61, bodyFatPct: 24, waistCm: 70, calories: 1999 },
       { date: d(1), weightKg: 63 },
       // Food only: not a body measurement.
-      { date: d(3), caloriesKcal: 1888 },
+      { date: d(3), calories: 1888 },
       { date: d(400), weightKg: 55 },
     ], 'manual')
     await raw(

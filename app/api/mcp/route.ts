@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { noStore } from '@/lib/api/no-store'
+import { withNoStore } from '@/lib/api/no-store'
 import { tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { clientIp } from '@trainingai/shared/http/client-ip'
@@ -26,11 +26,11 @@ const MEMORY_ONLY = { memoryOnly: true }
 
 /** One answer for every key that does not work, whatever is wrong with it. */
 function refused(): NextResponse {
-  return noStore(NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } }))
+  return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } })
 }
 
-export async function POST(req: NextRequest) {
-  if (!rateLimit(`mcp-address:${clientIp(req)}`, PER_ADDRESS_PER_MINUTE, 60_000, MEMORY_ONLY)) return noStore(tooManyRequests())
+async function postHandler(req: NextRequest): Promise<Response> {
+  if (!rateLimit(`mcp-address:${clientIp(req)}`, PER_ADDRESS_PER_MINUTE, 60_000, MEMORY_ONLY)) return tooManyRequests()
 
   const presented = /^Bearer ([^\s]+)$/.exec(req.headers.get('authorization') ?? '')?.[1]
   const keyHash = presented ? hashAssistantKey(presented) : null
@@ -40,16 +40,16 @@ export async function POST(req: NextRequest) {
     const repo = await getRepository()
     const key = await repo.findLiveAssistantKeyByHash(keyHash)
     if (!key) return refused()
-    if (!rateLimit(`mcp-key:${key.id}`, PER_KEY_PER_MINUTE, 60_000, MEMORY_ONLY)) return noStore(tooManyRequests())
+    if (!rateLimit(`mcp-key:${key.id}`, PER_KEY_PER_MINUTE, 60_000, MEMORY_ONLY)) return tooManyRequests()
 
     const read = await readJsonLimited(req, MAX_BODY_BYTES)
     if (!read.ok) {
-      return noStore(read.reason === 'too_large'
+      return read.reason === 'too_large'
         ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-        : NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }))
+        : NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
     // A batch would carry many calls past the per-key limit as one request.
-    if (Array.isArray(read.body)) return noStore(NextResponse.json({ error: 'Send one message at a time' }, { status: 400 }))
+    if (Array.isArray(read.body)) return NextResponse.json({ error: 'Send one message at a time' }, { status: 400 })
 
     const user = await repo.getUserById(key.userId)
     if (!user?.isActive) return refused()
@@ -63,13 +63,15 @@ export async function POST(req: NextRequest) {
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     try {
       await server.connect(transport)
-      return noStore(await transport.handleRequest(req, { parsedBody: read.body }))
+      return await transport.handleRequest(req, { parsedBody: read.body })
     } finally {
       await server.close()
     }
   } catch (err) {
     // Not a 401: a lookup that failed says nothing about the key.
     logError('[mcp] request failed', err)
-    return noStore(NextResponse.json({ error: 'Unavailable, try again' }, { status: 503 }))
+    return NextResponse.json({ error: 'Unavailable, try again' }, { status: 503 })
   }
 }
+
+export const POST = withNoStore(postHandler)
