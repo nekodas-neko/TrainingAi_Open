@@ -1,8 +1,8 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import * as s from '@/lib/data/postgres/schema'
-import { normalizeMuscle } from '@trainingai/shared/muscles'
-import { INJURY_AREA_WHITESPACE, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, normalizeInjuryArea } from '@trainingai/shared/injury-area'
+import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
+import { INJURY_AREA_WHITESPACE, INJURY_NOTE_MAX, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, mergeInjuryNote, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
 import type { PatchChange } from '../patch'
 import { driftAgainst } from './types'
@@ -142,6 +142,21 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
   return row ?? null
 }
 
+const MOVE_REFUSED = 'The area of a logged injury is changed in Health → Injuries'
+const NOTE_FULL = `The new detail does not fit in the logged note (${INJURY_NOTE_MAX} characters). Shorten the note in Health → Injuries, or leave the note off`
+
+/** #4452: true when the proposed note would be added to the stored one and the two do not fit. */
+function noteTooLong(stored: string | null, added: string | undefined): boolean {
+  const merged = mergeInjuryNote(stored, added)
+  return merged !== stored && (merged?.length ?? 0) > INJURY_NOTE_MAX
+}
+
+/** #4452: true when a proposal names one logged injury's area as `from` and another area as `to`. */
+async function movesLoggedInjury(db: Db, userId: string, from: unknown, to: string): Promise<boolean> {
+  if (typeof from !== 'string' || injuryAreaKey(from) === injuryAreaKey(to)) return false
+  return !!await activeInjury(db, userId, from)
+}
+
 /** One owner-scoped injury row by id, resolved or not (a recovered injury is still the one asked about). */
 async function injuryRow(db: Db, userId: string, id: string) {
   const [row] = await db
@@ -185,32 +200,30 @@ function injuryDrift(
   changes: PatchChange[],
 ): Drift[] {
   const stored = storedFields(existing, changes)
+  // #4452: a note is added to the stored one, not put in its place. One that would add nothing is held
+  // already, so it reads as holding: the phone asks this after an apply whose answer it lost.
+  const note = changes.find(c => c.field === 'notes')
+  const noteHeld = note != null && !!existing.notes && mergeInjuryNote(existing.notes, String(note.to ?? '')) === existing.notes
+  if (noteHeld && note.from !== existing.notes) stored.notes = note.to
   const drifted = driftAgainst(changes.filter(c => c.field !== 'resolved' && c.from != null), stored)
   if (drifted.length > 0) return drifted
   const area = changes.find(c => c.field === 'muscleName')
   const severity = changes.find(c => c.field === 'severity')?.to as string | undefined
-  const note = changes.find(c => c.field === 'notes')
   const repeat = area != null && area.from == null
     && (severity === undefined || severity === existing.severity)
-    && (note === undefined || (note.to ?? null) === (existing.notes ?? null))
+    && (note === undefined || noteHeld || (note.to ?? null) === (existing.notes ?? null))
   return repeat ? driftAgainst(changes, stored, c => c.field === 'resolved') : []
 }
 
 /**
- * Muscle groups on a program row are unsided and often plural ("shoulders"); an injury is written
- * the way a person says it ("left shoulder"). Strip the side and match on the singular stem, or
- * the affected-exercise count silently reads zero for every side-qualified injury — which is most
- * of them, and looks identical to "nothing in your program trains this".
+ * The program's exercises the injury keeps out of the builders and the swap lists, by the filter those
+ * use (`excludeInjuredExercises` over the exercise library), so the card's count can promise nothing the
+ * filter will not do. An area no library muscle is named after, and an exercise not in the library,
+ * count nothing (#4452).
  */
-function injuryMuscleKey(raw: string): string {
-  const stripped = raw.trim().toLowerCase().replace(/^(left|right|l|r)\s+/, '')
-  return normalizeMuscle(stripped).replace(/s$/, '')
-}
-
-/** How many exercises in the active program train the injured muscle — a count, not advice. */
 async function affectedExercises(db: Db, userId: string, muscleName: string): Promise<string[]> {
   const rows = await db
-    .select({ name: s.sessionExercises.exerciseName, muscles: s.sessionExercises.muscleGroups })
+    .select({ name: s.sessionExercises.exerciseName })
     .from(s.sessionExercises)
     .innerJoin(s.programSessions, eq(s.sessionExercises.sessionId, s.programSessions.id))
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
@@ -221,8 +234,15 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
       isNull(s.sessionExercises.deletedAt),
       isNull(s.programSessions.deletedAt),
     ))
-  const target = injuryMuscleKey(muscleName)
-  return rows.filter(r => (r.muscles ?? []).some(m => injuryMuscleKey(m) === target)).map(r => promptSafeLine(r.name))
+  if (rows.length === 0) return []
+  const library = await db
+    .select({ name: s.exerciseLibrary.name, muscles: s.exerciseLibrary.muscles, equipment: s.exerciseLibrary.equipment })
+    .from(s.exerciseLibrary)
+    .where(inArray(s.exerciseLibrary.name, rows.map(r => r.name)))
+  const entries = library.map(e => ({ name: e.name, muscles: (e.muscles ?? []) as { muscle: string; role: string }[], equipment: e.equipment ?? [] }))
+  const kept = new Set(excludeInjuredExercises(entries, [muscleName]).map(e => e.name))
+  const removed = new Set(entries.filter(e => !kept.has(e.name)).map(e => e.name))
+  return rows.filter(r => removed.has(r.name)).map(r => promptSafeLine(r.name))
 }
 
 // `today` is the person's day in their own zone (see `handlerFor`), never computed here.
@@ -245,6 +265,12 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const existing = muscle ? await activeInjury(db, userId, muscle) : null
 
     const consequences: Consequence[] = []
+    let refusal: string | undefined
+    // Said on the card, so the person is not left to find out by holding to apply.
+    const area = patch.changes.find(c => c.field === 'muscleName')
+    if (!resolving && muscle && await movesLoggedInjury(db, userId, area?.from, muscle)) {
+      consequences.push({ kind: 'warn', text: `This cannot be applied. ${MOVE_REFUSED}` })
+    }
     if (resolving) {
       consequences.push({ kind: 'good', text: 'Your program stops working around it from your next session' })
       // #4411: whether the injury is recovered is compared like every other field, so a lost answer to
@@ -258,6 +284,23 @@ export const injuryHandler = (today: string): DomainHandler => ({
     }
 
     if (muscle) {
+      const severity = patch.changes.find(c => c.field === 'severity')?.to as string | undefined
+      const notes = patch.changes.find(c => c.field === 'notes')?.to as string | undefined
+      // #4452: one active injury per area, so a second one there updates the first. The card says so,
+      // with the severity and the note as they will be stored.
+      if (existing) {
+        const kept = severity && severity !== existing.severity
+          ? `: severity goes from ${existing.severity} to ${severity}`
+          : `. Severity stays ${existing.severity}`
+        consequences.push({ kind: 'warn', text: `This updates your logged ${muscle} injury${kept}` })
+        if (noteTooLong(existing.notes, notes)) {
+          refusal = NOTE_FULL
+          consequences.push({ kind: 'warn', text: `This cannot be applied. ${NOTE_FULL}` })
+        } else {
+          const note = mergeInjuryNote(existing.notes, notes)
+          if (note) consequences.push({ kind: 'info', text: `Note will read: ${promptSafeLine(note)}` })
+        }
+      }
       const affected = await affectedExercises(db, userId, muscle)
       if (affected.length > 0) {
         consequences.push({
@@ -270,7 +313,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
       // it would otherwise be silent. Severity feeds real prescription decisions, and the manual
       // injury sheet has always made the user tap it, so the confirmation has to say what it is
       // about to record. A supplied severity needs no line: it is already a visible change row.
-      if (!patch.changes.some(c => c.field === 'severity')) {
+      if (!existing && !severity) {
         consequences.push({
           kind: 'info',
           text: `Recorded as ${ASSUMED_SEVERITY} — change it in Health → Injuries if that is not right`,
@@ -288,6 +331,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
       consequences,
       drift: existing ? injuryDrift(existing, patch.changes) : [],
       target: { id: existing?.id ?? null, label: muscle ? `${muscle} injury` : 'injury' },
+      ...(refusal ? { refusal } : {}),
     }
   },
 
@@ -346,6 +390,11 @@ export const injuryHandler = (today: string): DomainHandler => ({
     return db.transaction(async tx => {
       const t = tx as unknown as Db
       await lockInjuryAreaKey(t, userId, injuryAreaKeySql(muscleName))
+      // #4452: an injury's area is not changed here. A proposal from one logged area to another would leave
+      // that injury active and add a second one, so it is refused; the person edits it on the injury screen.
+      if (await movesLoggedInjury(t, userId, muscleChange.from, muscleName)) {
+        return { ok: false, reason: 'invalid', detail: MOVE_REFUSED }
+      }
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
         // #4411: a repeat is refused, an update is not. A change that names no stored area (`from` null) for an
@@ -355,21 +404,29 @@ export const injuryHandler = (today: string): DomainHandler => ({
         // name its `from` values gets the ordinary check against what is stored.
         const drift = injuryDrift(existing, accepted)
         if (drift.length > 0) return { ok: false, reason: 'stale', drift }
+        // #4452: the stored note is kept and the new detail added; nothing is cut to make it fit.
+        if (noteTooLong(existing.notes, notes)) return { ok: false, reason: 'invalid', detail: NOTE_FULL }
+        const note = mergeInjuryNote(existing.notes, notes)
+        const noteWritten = note !== existing.notes
         // Already logged and unresolved — update rather than stacking a duplicate, which would make
         // `activeInjuredMusclesInSession` count the same problem twice.
         const updated = await t.update(s.injuries)
-          .set({ ...(severity ? { severity } : {}), ...(notes !== undefined ? { notes } : {}), updatedAt: new Date() })
+          .set({ ...(severity ? { severity } : {}), ...(noteWritten ? { notes: note } : {}), updatedAt: new Date() })
           .where(and(eq(s.injuries.id, existing.id), eq(s.injuries.userId, userId)))
           .returning({ id: s.injuries.id })
         if (updated.length !== 1) throw new Error('injury update wrote no row')
         return {
           ok: true,
-          summary: `Updated ${muscleName} injury (${severity ?? existing.severity})`,
+          // The same words as the card's: what was updated, and what the note reads now.
+          summary: `Updated your logged ${muscleName} injury (${severity ?? existing.severity})${note ? `. Note: ${promptSafeLine(note)}` : ''}`,
+          // Undo checks the row against the record, so the record holds the note as it was stored, and no
+          // note change at all when nothing was added.
+          recorded: accepted.flatMap(c => c.field !== 'notes' ? [c] : noteWritten ? [{ ...c, to: note ?? '' } as PatchChange] : []),
           // Only the fields this change wrote (#4420). Undo restores what is recorded here, so a field the
           // change did not touch, and the person has since edited, is not put back to an older value.
           beforeState: {
             ...(severity ? { severity: existing.severity } : {}),
-            ...(notes !== undefined ? { notes: existing.notes } : {}),
+            ...(noteWritten ? { notes: existing.notes } : {}),
             existed: true,
           },
           targetId: existing.id,

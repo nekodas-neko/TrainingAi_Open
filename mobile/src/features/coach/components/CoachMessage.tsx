@@ -16,6 +16,7 @@ import { singleFlight, undoFromRow, undoneInHistory } from '../data/appliedUndo'
 import { userLabel } from '../data/speaker';
 import { CoachWidget, type Destination } from './CoachWidget';
 import { ChartPart } from './CoachChartPart';
+import { appliedIn } from '../data/changeOutcome';
 type Part = {
   type: string;
   text?: string;
@@ -135,6 +136,7 @@ function CoachMessageView({
         return (
           <CoachWidget
             key={p.toolCallId}
+            appliedBefore={appliedIn(parts)}
             input={p.input}
             onResult={
               live && p.state === 'input-available'

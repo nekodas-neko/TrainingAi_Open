@@ -30,7 +30,7 @@ const SAMPLE: Record<string, { from: unknown; to: unknown }> = {
   phaseSetId: { from: UUID_A, to: UUID_B },
   sessionsPerCycle: { from: 6, to: 7 },
   phaseMode: { from: 'manual', to: 'automatic' },
-  muscleName: { from: null, to: 'Test area' },
+  muscleName: { from: null, to: 'lats' },
   severity: { from: null, to: 'mild' },
   notes: { from: null, to: 'a made-up note' },
   resolved: { from: false, to: true },

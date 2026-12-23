@@ -71,7 +71,11 @@ export interface DomainHandler {
     accepted: PatchChange[],
     prepared?: unknown,
   ): Promise<
-    | { ok: true; summary: string; beforeState: Record<string, unknown>; targetId: string }
+    | {
+        ok: true; summary: string; beforeState: Record<string, unknown>; targetId: string
+        /** The accepted changes as they were written, when a `to` differs from the one asked for (#4452). */
+        recorded?: PatchChange[]
+      }
     | Exclude<ApplyOutcome, { ok: true }>
   >
   /**

@@ -9,6 +9,9 @@
 // #4406: a chart is checked on the server and answered in the same request, so nothing waits for the
 // phone's "shown" any more. The loop gets one more step that only writes, and a model that keeps
 // charting numbers the check refuses is cut off after two refusals.
+//
+// #4451: the sentence comes first and the chart ends the reply, so a chart drawn with its sentence
+// stops the loop instead of paying for another model call (see {@link chartEndsReply}).
 
 import { isPersonLeaving } from '@/lib/ai/person-left'
 
@@ -26,7 +29,7 @@ export const WORDS_ONLY_NOTE = 'Write your answer now, in words, from the tool r
 /** Appended to the system prompt on the last step. Withholding every tool with `toolChoice: 'none'`
  *  was tried first and was not enough on its own: Gemini still emitted a call (usually a chart), which
  *  then failed as an unknown tool. */
-export const FINAL_STEP_NOTE = 'You have used all your data lookups for this reply. Answer the user now from the tool results above: in prose, or with one renderChart if a chart answers it. Call no other tool.'
+export const FINAL_STEP_NOTE = 'You have used all your data lookups for this reply. Answer the user now from the tool results above: in prose, or, if a chart answers it, with one sentence followed by one renderChart. Call no other tool.'
 
 /** The `prepareStep` override for step `stepNumber` (0-based): none before the last step, except that the
  *  step number always goes to the tools. `refusedCharts` is how many charts this reply has had refused. */
@@ -96,12 +99,41 @@ export function isGuardError(error: unknown): boolean {
   return GUARD_ERROR_RE.test(String((error as Error | undefined)?.message ?? error))
 }
 
-/** Stops the loop at its step limit, or as soon as a step ran into a guard: the model called a tool it
- *  was told it could not, and another model call would only repeat it. */
-export function coachStopWhen({ steps }: { steps: Array<{ content?: Array<{ type: string; error?: unknown }> }> }): boolean {
-  if (steps.length >= COACH_LOOP_STEPS) return true
+type StepContent = { type: string; error?: unknown; text?: string; toolName?: string; providerExecuted?: boolean }
+type Step = { content?: StepContent[] }
+
+const contentOf = (step: Step | undefined) => step?.content ?? []
+const toolCalls = (step: Step | undefined) => contentOf(step).filter(c => c.type === 'tool-call' && !c.providerExecuted)
+
+/**
+ * #4451: true when the last step drew its chart and the reply already has its sentence, so nothing is
+ * left to write. It is false, and the model gets another step, when:
+ *  - the step called anything besides charts (a read it still has to answer from);
+ *  - a chart was refused (its extra try);
+ *  - no sentence was written with the chart. A chart alone reads as unfinished, so the model writes it
+ *    under the chart, as every chart reply did before.
+ * The sentence may sit in the chart's own step or in a step just before it that only tried a chart and
+ * had it refused, which is already on screen when the second try lands. Text in a step that also read
+ * data was written before the data was in, so it does not count.
+ */
+export function chartEndsReply(steps: Step[]): boolean {
   const last = steps[steps.length - 1]
-  return !!last?.content?.some(c => c.type === 'tool-error' && isGuardError(c.error))
+  const calls = toolCalls(last)
+  if (calls.length === 0 || calls.some(c => c.toolName !== 'renderChart')) return false
+  if (contentOf(last).some(c => c.type === 'tool-error')) return false
+  const onlyCharts = (step: Step) => toolCalls(step).length > 0 && toolCalls(step).every(c => c.toolName === 'renderChart')
+  for (let i = steps.length - 1; i >= 0 && onlyCharts(steps[i]); i--) {
+    if (contentOf(steps[i]).some(c => c.type === 'text' && c.text?.trim())) return true
+  }
+  return false
+}
+
+/** Stops the loop at its step limit, once a chart has ended the reply, or as soon as a step ran into a
+ *  guard: the model called a tool it was told it could not, and another model call would only repeat it. */
+export function coachStopWhen({ steps }: { steps: Step[] }): boolean {
+  if (steps.length >= COACH_LOOP_STEPS) return true
+  if (contentOf(steps[steps.length - 1]).some(c => c.type === 'tool-error' && isGuardError(c.error))) return true
+  return chartEndsReply(steps)
 }
 
 /** The reply's last words when the loop stopped on a guard (#4406 round 2). The stream would otherwise
@@ -164,6 +196,34 @@ export function withReadFailure(
   })
 }
 
+/**
+ * #4451. A reply that ends with the chart ends on a step the server has already answered, and an app
+ * that resends on `lastAssistantMessageIsCompleteWithToolCalls` (the web app, a phone build from before
+ * #4406's review) would take that for a tool call still waiting on the model and send the conversation
+ * again. So such a stream is closed with an empty step: no tool in it, nothing to draw, nothing sent to
+ * the model later. A card waiting for the person has no result, and is left as the last step.
+ */
+export function withClosedLastStep(stream: ReadableStream<UiChunk>): ReadableStream<UiChunk> {
+  let calls = new Set<string>()
+  let answered = new Set<string>()
+  return stream.pipeThrough(new TransformStream<UiChunk, UiChunk>({
+    transform(chunk, controller) {
+      const id = chunk.toolCallId as string
+      if (chunk.type === 'start-step') { calls = new Set(); answered = new Set() }
+      else if (!chunk.providerExecuted && (chunk.type === 'tool-input-available' || chunk.type === 'tool-input-error')) calls.add(id)
+      else if (chunk.type === 'tool-output-available' || chunk.type === 'tool-output-error') answered.add(id)
+      else if (chunk.type === 'finish' && calls.size > 0 && [...calls].every(c => answered.has(c))) {
+        controller.enqueue({ type: 'start-step' })
+        controller.enqueue({ type: 'finish-step' })
+        // The SDK publishes a step start only when something is written after it. Metadata is that
+        // something: it is no part, and it is neither saved with the thread nor sent to the model.
+        controller.enqueue({ type: 'message-metadata', messageMetadata: {} })
+      }
+      controller.enqueue(chunk)
+    },
+  }))
+}
+
 /** The reply's UI message stream, with the closing sentence when the loop stopped on a guard. `onError`
  *  makes the text of every other error, as `toUIMessageStream` takes it. */
 export function coachUiStream(
@@ -173,9 +233,10 @@ export function coachUiStream(
   readFailure?: { signal?: AbortSignal; onFailure: (e: unknown) => string },
 ): ReadableStream<UiChunk> {
   let sawGuard = false
-  const stream = withGuardReply(
+  // The closing step sits outside the guard reply, which is itself a step with no tool in it.
+  const stream = withClosedLastStep(withGuardReply(
     result.toUIMessageStream({ onError: e => { if (isGuardError(e)) sawGuard = true; return onError(e) } }),
     () => sawGuard,
-  )
+  ))
   return readFailure ? withReadFailure(stream, readFailure) : stream
 }
