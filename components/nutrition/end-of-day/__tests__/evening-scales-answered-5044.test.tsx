@@ -8,15 +8,19 @@ import { createRoot, type Root } from 'react-dom/client'
 
 let saved: Record<string, unknown> | null = null
 let held: Promise<void> | null = null
+let broken = false
+let signals: Promise<void> | null = null
+let battery: unknown = null
 const upsertDayCheckin = vi.fn(async (_row: Record<string, unknown>) => {})
 const queueMutation = vi.fn(async (_m: { payload: Record<string, unknown> }) => {})
 vi.mock('@/lib/local-store', () => ({
-  getLocalStore: () => ({ getDayCheckin: async () => { await held; return saved }, upsertDayCheckin, queueMutation }),
+  getLocalStore: () => ({ getDayCheckin: async () => { await held; if (broken) throw new Error('no connection'); return saved }, upsertDayCheckin, queueMutation }),
 }))
 vi.mock('@/lib/local-store/push-then-revalidate', () => ({ pushThenRevalidate: () => {} }))
 vi.mock('@/lib/cache-groups', () => ({ invalidateHealthTrends: async () => {} }))
 vi.mock('@/lib/sqlite/cache', () => ({
-  cachedFetch: async () => {}, cachedFetchToday: async () => {},
+  cachedFetch: async () => { await signals },
+  cachedFetchToday: async (_k: string, _u: string, _t: number, set: (d: unknown) => void) => { await signals; set(battery) },
   readCacheSync: () => null, readTodayCacheSync: () => null, isBodyMetadataFresh: () => false,
 }))
 vi.mock('@/components/shell/user-timezone-provider', () => ({ useUserTimezone: () => 'Australia/Brisbane' }))
@@ -64,8 +68,8 @@ const save = async () => {
   return { queued: queueMutation.mock.calls[0][0].payload, row: upsertDayCheckin.mock.calls[0][0] }
 }
 
-beforeEach(() => { saved = null; held = null; upsertDayCheckin.mockClear(); queueMutation.mockClear() })
-afterEach(() => { act(() => root?.unmount()); host?.remove() })
+beforeEach(() => { saved = null; held = null; broken = false; signals = null; battery = null; upsertDayCheckin.mockClear(); queueMutation.mockClear() })
+afterEach(() => { act(() => root?.unmount()); host?.remove(); vi.unstubAllGlobals() })
 
 describe('the web end-of-day review', () => {
   it('queues only the tapped scale as answered and writes null locally for the rest', async () => {
@@ -98,6 +102,35 @@ describe('the web end-of-day review', () => {
     expect(queueMutation).not.toHaveBeenCalled()
     release()
     await settle()
+    expect((await save()).queued.eveningAnswered).toEqual(['mentalDrain'])
+  })
+
+  it('saves without waiting for the readings that fill in the unanswered scales', async () => {
+    signals = new Promise<void>(() => {})
+    saved = { physicalTiredness: null, mentalDrain: 5, barelyMoved: null, hydration: null, lateHeavyMeal: null, soreMuscles: [], journal: null }
+    await openOnWrapUp()
+    expect((await save()).queued.eveningAnswered).toEqual(['mentalDrain'])
+  })
+
+  it('a reading that arrives late fills in only the unanswered scales', async () => {
+    let release = () => {}
+    signals = new Promise<void>(resolve => { release = resolve })
+    battery = { label: 'Drained', current: 10, drained: 80, unmeasured: false }
+    await openOnWrapUp()
+    await press(scale('mentalDrain'))
+    const before = scale('physicalTiredness').textContent
+    release()
+    await settle()
+    expect(scale('mentalDrain').textContent).toBe('3')
+    expect(scale('physicalTiredness').textContent).not.toBe(before)
+    expect((await save()).queued.eveningAnswered).toEqual(['mentalDrain'])
+  })
+
+  it('reads the server when the phone copy cannot be read, and can still save', async () => {
+    broken = true
+    const day = { physicalTiredness: null, mentalDrain: 5, barelyMoved: null, hydration: null, lateHeavyMeal: null, soreMuscles: [], journal: null }
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify(day)))
+    await openOnWrapUp()
     expect((await save()).queued.eveningAnswered).toEqual(['mentalDrain'])
   })
 })
