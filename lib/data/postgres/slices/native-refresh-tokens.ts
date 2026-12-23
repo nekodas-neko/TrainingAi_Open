@@ -352,19 +352,21 @@ export async function lockEveryNativeFamily(tx: Tx, userId: string): Promise<voi
 
 /**
  * #3797: end every native sign-in the account has, inside the caller's transaction. Used when a
- * password is cleared by linking a sign-in method onto the account: whoever signed in with that
- * password, on any device, is signed out. Every row not yet revoked is revoked (rotated and expired
- * ones too, so presenting one later reads as revoked rather than as reuse). The reason is
- * `password_change`, the CHECK's value for exactly this; a new value would need a migration.
+ * password is cleared by linking a sign-in method onto the account (whoever signed in with that
+ * password, on any device, is signed out), and when an account is switched off or on (#4990). Every
+ * row not yet revoked is revoked (rotated and expired ones too, so presenting one later reads as
+ * revoked rather than as reuse). `reason` is one of the CHECK's values.
  *
  * Fails closed: after the UPDATE, a row still unrevoked (one a concurrent sign-in inserted that this
  * statement could not see) throws, and the caller's transaction, the link included, rolls back.
  * Returns how many rows it revoked.
  */
-export async function revokeEveryNativeSignIn(tx: Tx, userId: string): Promise<number> {
+export async function revokeEveryNativeSignIn(
+  tx: Tx, userId: string, reason: NativeRefreshTokenRevokedReason = 'password_change',
+): Promise<number> {
   await lockEveryNativeFamily(tx, userId)
   const revoked = await tx.update(t)
-    .set({ revokedAt: sql`now()`, revokedReason: 'password_change' })
+    .set({ revokedAt: sql`now()`, revokedReason: reason })
     .where(and(eq(t.userId, userId), isNull(t.revokedAt)))
     .returning({ id: t.id })
   const [left] = await tx.select({ n: sql<number>`count(*)::int` }).from(t)

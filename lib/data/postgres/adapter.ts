@@ -919,18 +919,23 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return accountDeletion.countPendingApprovalUsers(this.db)
   }
 
-  // RV-48: `.returning()` so the caller can tell an activation from a no-op. The predicate is
-  // unchanged — this reports the match rather than altering it.
+  // RV-48: the result tells an activation from an id that matched nobody. #4990: it also ends any
+  // sign-in from before, and if that fails the account stays off (`setAccountActive`).
   async activateUser(userId: string): Promise<boolean> {
-    const rows = await this.db.update(s.users).set({ isActive: true })
-      .where(eq(s.users.id, userId)).returning({ id: s.users.id })
-    return rows.length > 0
+    return authData.setAccountActive(this.db, userId, true)
   }
 
+  // #4990: ends the account's sign-ins with the switch-off. If that fails the account is still
+  // switched off, and the caller is told by `SignInsNotEndedError`.
   async deactivateUser(userId: string): Promise<boolean> {
-    const rows = await this.db.update(s.users).set({ isActive: false })
-      .where(eq(s.users.id, userId)).returning({ id: s.users.id })
-    return rows.length > 0
+    try {
+      return await authData.setAccountActive(this.db, userId, false)
+    } catch (cause) {
+      const rows = await this.db.update(s.users).set({ isActive: false })
+        .where(eq(s.users.id, userId)).returning({ id: s.users.id })
+      if (rows.length === 0) return false
+      throw new authData.SignInsNotEndedError(cause)
+    }
   }
 
   async setUserAdmin(args: { actingAdminId: string; targetUserId: string; makeAdmin: boolean; ownerId: string | null }) {
