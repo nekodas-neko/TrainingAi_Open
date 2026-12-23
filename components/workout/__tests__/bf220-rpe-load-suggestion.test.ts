@@ -96,3 +96,15 @@ describe('BF-220 — the set he just logged can move the next one', () => {
     expect(db.weightKg % 1.25).toBeCloseTo(0, 5)
   })
 })
+
+// #5040: a kg cut lands on the plate step at or below it.
+describe('#5040 — the suggested cut rounds down', () => {
+  it('takes the step below, where the nearest step was above the cut load', () => {
+    // 6 of 7 reps cuts 6.86%: 40 kg gives 37.26 kg, which the nearest 2.5 kg step would raise to 37.5.
+    expect(rpeLoadSuggestion(OWNER_SET, 40, { equipment: ['barbell'] })!.weightKg).toBe(35)
+  })
+
+  it('offers nothing where the bar is already the smallest', () => {
+    expect(rpeLoadSuggestion(OWNER_SET, 5, DUMBBELL)).toBeNull()
+  })
+})

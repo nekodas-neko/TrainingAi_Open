@@ -30,6 +30,11 @@ export function mroundStepUp(value: number, step: number): number {
   return Math.max(MIN_BAR_KG, Math.min(MAX_BAR_KG, Math.ceil(value / step) * step))
 }
 
+/** #5040: a CUT load on its plate step: the step at or below it, so the cut always shows on the bar. */
+export function mroundStepDown(value: number, step: number): number {
+  return Math.max(MIN_BAR_KG, Math.min(MAX_BAR_KG, Math.floor(value / step + 1e-9) * step))
+}
+
 /** #2762: true when `mroundStepUp` would cut this prescription down to MAX_BAR_KG, so the screen
  *  can say the bar is capped instead of showing 250 as if it were the real figure. */
 export function barIsCapped(value: number | null | undefined): boolean {

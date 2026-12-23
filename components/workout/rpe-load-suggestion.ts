@@ -1,6 +1,6 @@
 import { computeRpeAdjustment, loadCutPhase } from '@trainingai/shared/ai-periodization/autoregulation'
 import { expectedRpe } from '@trainingai/shared/ai-periodization/expected-rpe'
-import { mroundStep, weightStepFor } from './utils'
+import { mroundStepDown, weightStepFor } from '@trainingai/shared/workout/load-rounding'
 
 /** The set he just logged, as the card already holds it. */
 export interface LoggedSetOutcome {
@@ -89,7 +89,7 @@ export function rpeLoadSuggestion(
   // this entry's ask — and `pctMultiplier === 1` covers every no-op case in one read.
   if (adj.pctMultiplier >= 1 || adj.note == null) return null
 
-  const weightKg = mroundStep(currentWeightKg * adj.pctMultiplier, weightStepFor(ctx.equipment))
+  const weightKg = mroundStepDown(currentWeightKg * adj.pctMultiplier, weightStepFor(ctx.equipment))
   // A cut that rounds back to the weight already on the card is not a suggestion.
   if (weightKg >= currentWeightKg) return null
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lbsToKg } from '@trainingai/shared/workout/units';
-import { droppedLoad } from '@trainingai/shared/workout/load-rounding';
+import { droppedLoad, mroundStep, weightStepFor } from '@trainingai/shared/workout/load-rounding';
+import { computeRpeAdjustment } from '@trainingai/shared/ai-periodization/autoregulation';
 import { createWorkout } from '../src/features/workouts/logging/workout.ts';
 import { droppedKg, loadSuggestion } from '../src/features/workouts/logging/targets.ts';
 import { loggingFixture, programId } from './logging-fixture.ts';
@@ -48,4 +49,29 @@ test('a drop never reaches 0 lb: a 2.5 lb lift gets no suggestion, and droppedLo
   assert.equal(suggestion(lbsToKg(2.5), 'lb'), null);
   assert.equal(droppedLoad(lbsToKg(2.4), 'lb').value, 2.5);
   assert.equal(droppedLoad(lbsToKg(1), 'lb').value, 2.5);
+});
+
+// #5040: a kg cut lands on the plate step at or below it, never back up on a heavier one.
+test('a kg drop rounds down to the plate step', () => {
+  const planned = createWorkout(f.session, programId, null, true, T, f.uuid).exercises[0].sets[0].planned!.reps;
+  const { pctMultiplier } = computeRpeAdjustment(
+    { role: 'primary', rpeDelta: 3, rm1Trend: 'flat', repCompletionRate: (planned - 1) / planned },
+    { phase: 'normal', currentReps: planned, band: { repMin: planned, repMax: planned } },
+  );
+  let below = 0;
+  for (let weight = 20; weight <= 200; weight += 2.5) {
+    const cut = weight * pctMultiplier;
+    const step = weightStepFor(f.session.exercises[0].equipment);
+    const nearest = mroundStep(cut, step);
+    const got = suggestion(weight, 'kg');
+    assert.ok(got, `${weight} kg offers a drop`);
+    assert.ok(got.weightKg <= cut + 1e-9 && got.weightKg < weight, `${weight} kg is cut`);
+    assert.ok(nearest - got.weightKg <= step + 1e-9, `${weight} kg is at most a step below the nearest`);
+    if (got.weightKg < nearest) below += 1;
+  }
+  assert.ok(below > 0, 'some loads used to round back up');
+});
+
+test('a kg drop never goes under the smallest bar', () => {
+  assert.equal(suggestion(5, 'kg'), null);
 });
