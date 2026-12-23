@@ -82,7 +82,8 @@ export function BedAndWakeTrialScreen({ onBack }: { onBack: () => void }) {
     const skipped = !wakeTimeExists(stored.value.wake, today, timezone);
     const short = notEnoughText(medians);
     const value = !stored.loaded ? null : short ? null : plan ? plan.lightsOutText : skipped ? null : 'Set wake time';
-    const answer = plan?.label ?? short ?? (skipped ? WAKE_SKIPPED_TEXT : 'Type a wake time to see the bedtime.');
+    // An unread wake time is not a missing one (#4612).
+    const answer = plan?.label ?? short ?? (!stored.loaded ? 'Reading your saved wake time…' : skipped ? WAKE_SKIPPED_TEXT : 'Type a wake time to see the bedtime.');
 
     const strip = stripView(nights, today, timezone);
     const from = shiftDateStr(today, -(SHORT_STRIP_NIGHTS - 1));
@@ -132,7 +133,7 @@ export function BedAndWakeTrialScreen({ onBack }: { onBack: () => void }) {
                   ) : skipped ? (
                     <AppText style={tabular}>{WAKE_SKIPPED_TEXT}</AppText>
                   ) : (
-                    <AppText tone="muted">Type a wake time to see it counted back.</AppText>
+                    <AppText tone="muted">{stored.loaded ? 'Type a wake time to see it counted back.' : 'Reading your saved wake time…'}</AppText>
                   )}
                 </Stack>
                 <AppText variant="caption" tone="muted">{BEDTIME_NOTE}</AppText>

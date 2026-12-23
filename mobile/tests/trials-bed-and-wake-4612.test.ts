@@ -49,6 +49,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   phone.stored = { wake: '07:00' };
+  phone.unread = false;
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -156,4 +157,12 @@ test('each tile says how many nights it covers, since two cover fewer than the s
     [...doc().querySelectorAll('[data-kind=tile]')].map((tile) => tile.getAttribute('data-caption')),
     ['over 14 nights', 'over 14 nights', 'over 30 nights'],
   );
+});
+
+test('a wake time still being read is not asked for', async () => {
+  reads.set(keyOf(sleepSpec(TODAY)), { data: nights(20) });
+  phone.unread = true;
+  await render();
+  assert.ok(labels().some((label) => label.includes('Reading your saved wake time')), labels().join(' | '));
+  assert.ok(!labels().some((label) => label.includes('Type a wake time')));
 });
