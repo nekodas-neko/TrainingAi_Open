@@ -22,7 +22,6 @@ type Sources = {
     exercises: readonly {
       logId: string;
       name: string;
-      skipped: boolean;
       sets: readonly { weight: string; reps: string; completedAt: number | null }[];
     }[];
   }[];
@@ -84,7 +83,8 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
     const workout = journal[index];
     if (workout.status !== 'completed') continue;
     for (const exercise of workout.exercises) {
-      const done = exercise.skipped ? [] : exercise.sets.filter((set) => set.completedAt !== null);
+      // Sets finished before the lift was skipped are uploaded, so they are its last ones.
+      const done = exercise.sets.filter((set) => set.completedAt !== null);
       if (!done.length) continue;
       const lifted = laid({
         exerciseLogId: exercise.logId,
@@ -119,7 +119,9 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
 
   for (const day of days) {
     for (const exercise of day.exercises) {
-      const lifted = counts(day, exercise.name) ? laid(exercise) : undefined;
+      // A saved day says nothing of a later one, however lately it was saved.
+      const newest = dashed(day.date) >= (knownDay.get(liftKey(exercise.name)) ?? '');
+      const lifted = newest && counts(day, exercise.name) ? laid(exercise) : undefined;
       if (lifted) {
         take(exercise.name, day.date, weightsOf(lifted), lifted.reps, Date.parse(exercise.loggedAt ?? '') || 0);
       }

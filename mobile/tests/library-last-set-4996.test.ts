@@ -102,6 +102,21 @@ test('a saved copy counts only while nothing has invalidated it and it is newer 
   assert.equal(found({ histories: [historyCopy(ago(20), 15)], unsent: true }), undefined, 'a change is still to upload');
 });
 
+test('a saved day is not the last one while the phone knows a later day', () => {
+  // An old day opened today is current; the later one was retired by a food log.
+  const days = [dayCopy(ago(200), 40), dayCopy(ago(21), 80, Date.now(), false)];
+  assert.equal(found({ days }), undefined);
+  assert.equal(found({ days: [dayCopy(ago(200), 40), dayCopy(ago(21), 80)] })?.weight, 80);
+});
+
+test('sets finished before the lift was skipped count: they are uploaded', () => {
+  const skipped = workout('b', today, set('80', '5'), set('80', '5', null));
+  skipped.exercises[0].skipped = true;
+  assert.equal(found({ journal: [workout('a', ago(7), set('60', '5')), skipped] })?.weight, 80);
+  const empty = { name: 'Test press', savedAt: Date.now(), current: true, entries: [] };
+  assert.equal(found({ journal: [skipped], histories: [empty] })?.weight, 80, 'not “never logged”');
+});
+
 const lift = (n: number, name: string) => ({ id: `lift-${n}`, name, equipment: ['Barbell'], muscles: [], exerciseType: 'weighted' });
 const origin = 'https://example.com';
 const userId = '40000000-0000-4000-8000-000000000001';
