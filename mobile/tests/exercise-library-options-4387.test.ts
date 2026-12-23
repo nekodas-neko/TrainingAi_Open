@@ -18,6 +18,7 @@ const dom = await loadDom([
       '../components/ExerciseHeading',
       '../components/ExerciseHistory',
       '../data/WorkoutDataProvider',
+      '../data/useLastSetLines',
     ],
   },
 ]);

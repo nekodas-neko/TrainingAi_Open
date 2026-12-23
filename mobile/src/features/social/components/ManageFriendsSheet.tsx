@@ -18,6 +18,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { SocialActions } from '../data/SocialActions';
+import { YourCode } from './YourCode';
 import { friendName, pendingRequests, type Friendship } from '../data/models';
 import { acceptedFriends } from '../../trials/data/friend-compare';
 import { useTrialGateQuiet } from '../../trials/data/useTrials';
@@ -104,6 +105,7 @@ export function ManageFriendsSheet({
           busy={action.busy}
           onPress={() => void change('add', draft.value.value)}
         />
+        <YourCode />
         {!!incoming.length && (
           <>
             <AppText variant="eyebrow" tone="muted">

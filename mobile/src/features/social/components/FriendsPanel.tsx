@@ -255,7 +255,7 @@ export function FriendsPanel({
                   <TouchSurface
                     key={entry.userId}
                     accessibilityRole="button"
-                    accessibilityLabel={`Rank ${index + 1}, ${entry.displayName}${entry.isSelf ? ', you' : ''}, ${rankLabel(value, period, metric)}`}
+                    accessibilityLabel={`Rank ${index + 1}, ${entry.displayName}${entry.isSelf ? ', you' : ''}, ${metric === 'streak' && period === 'weekly' ? 'current streak ' : ''}${rankLabel(value, period, metric)}`}
                     onPress={() => openProfile(entry.userId)}
                   >
                     <Card tone={entry.isSelf ? 'brand' : 'neutral'}>

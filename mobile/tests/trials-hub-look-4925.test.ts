@@ -30,7 +30,7 @@ test('only an open group’s row is tinted', async () => {
 test('the footer is one line', async () => {
   await newPhone();
   await showHub();
-  assert.match(text(), /Every Trial is off until you switch it on\. Your choices stay on this phone\.$/);
+  assert.ok(text().endsWith('Every Trial is off until you switch it on. Trials never change your scores or anything you’ve logged; a program a trainer sends changes your plan only if you switch it on. Your choices and notes stay on this phone.'));
   assert.doesNotMatch(text(), /Median:|features to try/);
   await leave();
 });

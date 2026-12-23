@@ -394,6 +394,10 @@ export function daysBetweenDateStrs(fromStr: string, toStr: string): number {
   return Math.round((to - from) / 86_400_000)
 }
 
+/** How long ago a calendar day was, counted in days: "today", "yesterday", "3 days ago". */
+export const daysAgoText = (days: number): string =>
+  days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
+
 export type DateDisplayStyle =
   | 'short'
   | 'long'

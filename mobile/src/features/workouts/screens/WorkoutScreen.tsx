@@ -6,6 +6,7 @@ import {
   IconButton,
   Notice,
   PageLayout,
+  Stack,
   StateCard,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -20,12 +21,14 @@ function WorkoutScreenImpl({
   openWorkout,
   openSession,
   openPrograms,
+  openLibrary,
   openCardio,
 }: {
   openAccount: () => void;
   openWorkout: (id: string) => void;
   openSession: (id: string) => void;
   openPrograms: () => void;
+  openLibrary: () => void;
   openCardio: () => void;
 }) {
   const workout = useWorkoutContext();
@@ -48,7 +51,12 @@ function WorkoutScreenImpl({
       landing
       title="Workout"
       subtitle="Choose a session to start"
-      actions={<IconButton icon="program" label="Program" onPress={openPrograms} />}
+      actions={
+        <Stack direction="row" gap="xs">
+          <IconButton icon="search" label="Exercise library" onPress={openLibrary} />
+          <IconButton icon="program" label="Program" onPress={openPrograms} />
+        </Stack>
+      }
     >
       {catalog && sessions.length > 0 ? (
         <Carousel

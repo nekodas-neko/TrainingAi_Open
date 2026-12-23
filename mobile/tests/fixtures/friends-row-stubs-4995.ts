@@ -35,7 +35,7 @@ export const StateCard = ({ title, message, action, onAction }: Props): ReactNod
 
 export const useTheme = () => ({ theme: { spacing: { xs: 4, md: 12, lg: 16 }, sizes: { touchTarget: 48 }, colors: { border: '#000', raised: '#111', brand: '#0af' }, friends: { purple: '#90f', gold: '#fc0' } } });
 export const useTrialGateQuiet = () => (control.challengesOn ? 'on' : 'off');
-export const StartChallengeSheet = none, ManageFriendsSheet = none, VialResponses = none;
+export const StartChallengeSheet = none, YourCode = none, ManageFriendsSheet = none, VialResponses = none;
 export const useWorkoutDraft = () => ({ resources: {}, value: { value: '' }, setValue: () => {}, ready: true, error: null });
 // The real hook, so an error kept from one action to the next is seen here too.
 export { useWorkoutAction } from '../../src/features/workouts/data/useWorkoutAction.ts';
