@@ -197,6 +197,32 @@ describe('a set that starts at the bottom', () => {
     expect(names(r)).toEqual(Array(3).fill('up down'))
   })
 
+  // Hands on straight arms at the bottom, the weight picked up from lower still and set down again.
+  it.each([
+    ['no pause', { restMs: 0, turnMs: 0 }],
+    ['a short pause at both ends', { restMs: 300, turnMs: 300 }],
+    ['a long pause at both ends', { restMs: 1000, turnMs: 1000 }],
+  ])('counts every curl when the weight is picked up and set down in the clip, with %s', (_, pause) => {
+    for (const reps of [2, 3, 5, 8]) {
+      const curls = set({ startsAt: 'bottom', reps, leadMs: 300, tailMs: 300, ...pause })
+      const r = analyse(
+        buildPathTrack({
+          from: -0.15,
+          restHeight: 0.42,
+          stretches: [[500, -0.15], [900, 0], ...curls.stretches, [900, -0.15], [500, -0.15]],
+        }),
+      )
+      expect(r.reps).toHaveLength(reps)
+      expect(names(r)).toEqual(Array(reps).fill('up down'))
+    }
+  })
+
+  it('invents no curl when the clip opens and closes in the middle of one', () => {
+    const curls = buildPathTrack({ ...set({ startsAt: 'bottom', reps: 6, restMs: 0, turnMs: 0, leadMs: 0, tailMs: 0 }), restHeight: 0.42 })
+    const r = analyse(cut(curls, 600, curls[curls.length - 1].tMs - 600))
+    expect(r.reps).toHaveLength(4)
+  })
+
   it('counts nothing in a still clip', () => {
     expect(analyse(buildTrack({ reps: [], leadMs: 4000, noise: 0.01 })).reps).toHaveLength(0)
   })

@@ -47,6 +47,9 @@ export interface SignalSample {
   value: number
   /** Which unbroken stretch of readable frames this sample belongs to. */
   segment: number
+  /** How far the hands are above where they hang on straight arms, in this frame. Null when the wrists do
+   *  not drive the signal, or the shoulders or hips cannot be seen here. */
+  aboveHangPx: number | null
 }
 
 export interface DrivingSignal {
@@ -182,7 +185,9 @@ export function buildDrivingSignal(
         n += 1
       }
     }
-    samples.push({ index: i, tMs: frames[i].tMs, value: sum / n, segment: segment[i] })
+    const hang = driver === 'wrists' ? hangingHeightPx([frames[i]], size, minVis) : null
+    const height = sum / n
+    samples.push({ index: i, tMs: frames[i].tMs, value: height, segment: segment[i], aboveHangPx: hang == null ? null : height - hang })
   }
 
   const hangingBelowPx = driver === 'wrists' ? hangingHeightPx(frames, size, minVis) : null

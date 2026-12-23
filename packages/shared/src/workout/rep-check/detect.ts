@@ -358,6 +358,11 @@ function chooseReading(
   if (down === 0 || down < up) return fromBottom
   const topHeight = median(fromTop.reps.map(r => r.peak.value))
   if (hangingBelowPx != null && topHeight != null && topHeight < hangingBelowPx) return fromBottom
+  // Arms straight down at the bottoms between reps: a curl, a row or a pull from the floor, which start
+  // there. Picking the weight up and setting it down would otherwise add one more matched rep read from the
+  // top. The first turn may be the pick-up itself, so it does not count. No squat or bench press hangs there.
+  const atBottoms = median(turning.slice(1).flatMap(t => (t.kind === 'trough' ? samples[t.sampleIndex].aboveHangPx ?? [] : [])))
+  if (atBottoms != null && atBottoms < 0) return fromBottom
   const { top, bottom } = pauses(samples, turning)
   const both = top != null && bottom != null
   if (down > up) return both && bottom - top > REST_MARGIN_MS ? fromBottom : fromTop
