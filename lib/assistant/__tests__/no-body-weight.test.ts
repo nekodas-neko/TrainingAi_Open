@@ -5,7 +5,7 @@ import { getRepository } from '@/lib/data'
 import { call, makeAccount, makeKey, raw } from './helpers'
 
 const canRun = !!process.env.DATABASE_URL?.includes('localhost')
-const USER = '00000000-0000-4000-8000-0000000501a8'
+const USER = '00000000-0000-4000-8000-0000000501ad'
 const LIFT = 'Madeup Bodyweight Row'
 const d = (back: number) => shiftDateStr(todayInTz('Australia/Brisbane'), -back)
 
