@@ -140,7 +140,10 @@ export async function POST(req: Request) {
     // insight. Ours only: Oura's readiness contributors are never ours (#3000).
     const contributors = todayDerived?.readinessContributors
     if (todayReadiness != null) headline = { label: 'Readiness', value: `${todayReadiness}/100`, band: bandLabel(todayReadiness) }
-    weakest = weakestContributor(contributors)
+    // #4260: with the score withheld, a contributor with a `gap` holds a neutral value, not a reading.
+    weakest = weakestContributor(withheld
+      ? Object.fromEntries(Object.entries(contributors ?? {}).filter(([, c]) => (c as { gap?: unknown } | null)?.gap == null))
+      : contributors)
     // Today is excluded from its own baseline, so "above the past week" cannot be satisfied by
     // today's own value sitting in the series it is compared against.
     // #3824: today and the past week on one scale, so a week spanning #3778 is not read as a rise.
