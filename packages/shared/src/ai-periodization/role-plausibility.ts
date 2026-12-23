@@ -70,10 +70,12 @@ export interface RolePricedExercise {
 // pricing loop: such a loop runs in list order and the anchor is not necessarily first (one
 // program's primary sits second in its session), so an in-loop cap would bind on some sessions
 // and silently no-op on others.
-export function capLoadToAnchor<T extends RolePricedExercise>(exercises: T[]): T[] {
+export function capLoadToAnchor<T extends RolePricedExercise & { anchorPct?: number }>(exercises: T[]): T[] {
   const anchor = sessionAnchorRole(exercises.map(e => e.role))
   if (!anchor) return exercises
-  const anchorPcts = exercises.filter(e => e.role === anchor).map(e => e.pct)
+  // #4130: an anchor lightened for a sore muscle anchors at the load it had before (`anchorPct`), so
+  // the lightening stays on the lifts that train that muscle.
+  const anchorPcts = exercises.filter(e => e.role === anchor).map(e => e.anchorPct ?? e.pct)
   if (anchorPcts.length === 0) return exercises
   const anchorPct = Math.max(...anchorPcts)
   return exercises.map(e =>
@@ -85,6 +87,17 @@ export interface StoredRoleCapExercise {
   sessionExerciseId: string
   sets: number
   pct: number
+  deloaded?: boolean
+  preDeload?: { pct: number }
+  preSoreness?: { pct: number }
+  soreFromPct?: number
+}
+
+/** #4130: the load a row lightened for one sore muscle had before it, or undefined for any other row.
+ *  In a deload plan `preDeload` is the program's full numbers, not this, so it is not read there. */
+function loadBeforeLightening(e: StoredRoleCapExercise, deloadPlan: boolean): number | undefined {
+  if (!e.deloaded) return undefined
+  return e.soreFromPct ?? e.preSoreness?.pct ?? (deloadPlan ? undefined : e.preDeload?.pct)
 }
 
 // Read-side counterpart to the generation-time role rules, for prescriptions ALREADY stored.
@@ -108,10 +121,13 @@ export interface StoredRoleCapExercise {
 export function applyStoredRoleCaps<T extends StoredRoleCapExercise>(
   exercises: T[],
   roleById: Map<string, string>,
+  deloadPlan = false,
 ): T[] {
   const priced = exercises.flatMap(e => {
     const role = roleById.get(e.sessionExerciseId)
-    return role ? [{ id: e.sessionExerciseId, role, pct: e.pct }] : []
+    return role
+      ? [{ id: e.sessionExerciseId, role, pct: e.pct, anchorPct: loadBeforeLightening(e, deloadPlan) }]
+      : []
   })
   const cappedPct = new Map(capLoadToAnchor(priced).map(e => [e.id, e.pct]))
 

@@ -1221,11 +1221,24 @@ async function runPrescriptionGeneration(
   // Exercises with no program role are excluded rather than defaulted to 'primary': a default
   // would let an unknown movement invent an anchor for a session that has none, defeating the
   // no-primary case entirely.
+  // #4130: a lift lightened for a sore muscle anchors at the load it would have had, or its lightened
+  // load would pull the lifts that do not train that muscle down with it.
+  const soreFromPct = new Map(
+    [...deloadedIds].flatMap(id => {
+      const full = preDeloadById.get(id)
+      const role = roleById.get(id)
+      return full && role
+        ? [[id, clampPrescribedPct(full.pct, intensityZoneForRole(signals.trainingGoal, loadPhase, role))] as const]
+        : []
+    }),
+  )
   const cappedPct = new Map(
     capLoadToAnchor(
       parsed.exercises.flatMap(ex => {
         const role = roleById.get(ex.session_exercise_id)
-        return role ? [{ id: ex.session_exercise_id, role, pct: ex.pct }] : []
+        return role
+          ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: soreFromPct.get(ex.session_exercise_id) }]
+          : []
       }),
     ).map(e => [e.id, e.pct]),
   )
@@ -1236,7 +1249,9 @@ async function runPrescriptionGeneration(
     capLoadToAnchor(
       parsed.exercises.flatMap(ex => {
         const role = roleById.get(ex.session_exercise_id)
-        return role ? [{ id: ex.session_exercise_id, role, pct: appliedById.get(ex.session_exercise_id)?.generated?.pct ?? ex.pct }] : []
+        return role
+          ? [{ id: ex.session_exercise_id, role, pct: appliedById.get(ex.session_exercise_id)?.generated?.pct ?? ex.pct, anchorPct: soreFromPct.get(ex.session_exercise_id) }]
+          : []
       }),
     ).map(e => [e.id, e.pct]),
   )
@@ -1365,6 +1380,11 @@ async function runPrescriptionGeneration(
         deloaded: true,
         deloadNote: perExDeload.notes[ex.session_exercise_id],
         preDeload: preDeloadById.get(ex.session_exercise_id),
+        // Recorded only where `preDeload` will not say it on a later read: a deload plan keeps the
+        // program's full numbers there, and a forced zone or clamp can differ from the model's own.
+        ...((isDeloadPlan(forcedMove ?? state.phase, parsed.phase_action)
+          || soreFromPct.get(ex.session_exercise_id) !== preDeloadById.get(ex.session_exercise_id)?.pct)
+          && { soreFromPct: soreFromPct.get(ex.session_exercise_id) }),
       }),
     })),
     estimatedSessionDurationMin,
