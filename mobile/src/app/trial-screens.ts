@@ -17,6 +17,8 @@ export type TrialScreenProps = {
   openPrograms: () => void;
   /** The friend a screen was opened for, from their profile; null from the hub. */
   friendId: string | null;
+  /** The tab a joined screen opens on, when an old screen name asked for one; null for the first. */
+  tab: string | null;
 };
 
 type Loader = () => ComponentType<TrialScreenProps>;
@@ -67,7 +69,7 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
   'more-trial-route-repeats': () =>
     (require('../features/trials/screens/RouteRepeatsTrialScreen') as typeof import('../features/trials/screens/RouteRepeatsTrialScreen')).RouteRepeatsTrialScreen,
   'more-trial-cheer-queue': () =>
-    (require('../features/trials/screens/CheerQueueTrialScreen') as typeof import('../features/trials/screens/CheerQueueTrialScreen')).CheerQueueTrialScreen,
+    (require('../features/trials/screens/CheersTrialScreen') as typeof import('../features/trials/screens/CheersTrialScreen')).CheersTrialScreen,
   'more-trial-challenge-sizer': () =>
     (require('../features/trials/screens/ChallengeSizerTrialScreen') as typeof import('../features/trials/screens/ChallengeSizerTrialScreen')).ChallengeSizerTrialScreen,
   'more-trial-programs-sent': () =>
@@ -144,12 +146,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/BedAndWakeTrialScreen') as typeof import('../features/trials/screens/BedAndWakeTrialScreen')).BedAndWakeTrialScreen,
   'more-trial-month': () =>
     (require('../features/trials/screens/YourMonthTrialScreen') as typeof import('../features/trials/screens/YourMonthTrialScreen')).YourMonthTrialScreen,
-  'more-trial-pr-wall': () =>
-    (require('../features/trials/screens/FriendPrWallTrialScreen') as typeof import('../features/trials/screens/FriendPrWallTrialScreen')).FriendPrWallTrialScreen,
   'more-trial-friends-week': () =>
     (require('../features/trials/screens/FriendsWeekTrialScreen') as typeof import('../features/trials/screens/FriendsWeekTrialScreen')).FriendsWeekTrialScreen,
-  'more-trial-reactions': () =>
-    (require('../features/trials/screens/FriendReactionsTrialScreen') as typeof import('../features/trials/screens/FriendReactionsTrialScreen')).FriendReactionsTrialScreen,
   'more-trial-challenges': () =>
     (require('../features/trials/screens/FriendChallengesTrialScreen') as typeof import('../features/trials/screens/FriendChallengesTrialScreen')).FriendChallengesTrialScreen,
   'more-trial-compare-friend': () =>

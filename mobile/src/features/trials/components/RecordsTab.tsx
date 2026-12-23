@@ -1,84 +1,42 @@
 import { useState } from 'react';
-import { todayInTz } from '@trainingai/shared/date-utils';
-import {
-  AppText,
-  Avatar,
-  Card,
-  ChipPicker,
-  Icon,
-  PageLayout,
-  Skeleton,
-  Stack,
-  StateCard,
-  StatusIndicator,
-  TabPanel,
-  TouchSurface,
-} from '../../../shared/ui';
+import { AppText, Avatar, Card, ChipPicker, Icon, Skeleton, Stack, StateCard, TouchSurface } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { feedSpec } from '../../social/data/models';
 import { OPENS_PROFILE_HINT, filterWall, prWallRows, wallEmpty, wallExercises, wallRowSpoken } from '../data/pr-wall';
-import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { TrialOff } from '../components/TrialOff';
-import { ReadFailedCard } from '../components/ReadFailedCard';
+import { InlineRetry } from './InlineRetry';
+import { ReadFailedCard } from './ReadFailedCard';
+import { useRefreshOn } from './useRefreshOn';
 
-/** Trial: friends' recent personal records, narrowed to one exercise. Reads `/api/friends/feed`, as Community does. */
-export function FriendPrWallTrialScreen({
-  onBack,
-  openProfile,
-}: {
-  onBack: () => void;
-  openProfile: (id: string) => void;
-}) {
+/** Friends' recent personal records, narrowed to one exercise. Reads `/api/friends/feed`, as Community does. */
+export function RecordsTab({ openProfile, refreshToken }: { openProfile: (id: string) => void; refreshToken: number }) {
   const { theme } = useTheme();
-  const { timezone } = useWorkoutContext();
-  const gate = useTrialGate('friends-pr-wall', todayInTz(timezone));
-  const feed = useTrialResource(feedSpec, gate);
+  const feed = useTrialResource(feedSpec, 'on');
+  useRefreshOn(refreshToken, feed.refresh);
   const [exercise, setExercise] = useState<string | null>(null);
-  const events = feed.data?.events ?? [];
-  const all = prWallRows(events, feed.data?.users ?? {});
+  if (!feed.data) {
+    return feed.error ? (
+      <ReadFailedCard title="Couldn’t load your friends’ records" loading={feed.refreshing} onRetry={feed.refresh} />
+    ) : (
+      <Card>
+        <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+      </Card>
+    );
+  }
+  const events = feed.data.events;
+  const all = prWallRows(events, feed.data.users);
   const options = wallExercises(all);
   // A filter for an exercise that has left the feed is no filter.
   const chosen = exercise !== null && options.includes(exercise) ? exercise : null;
   const rows = filterWall(all, chosen);
   const empty = wallEmpty(events, all);
-  const shown = trialView({ gate, hasData: !!feed.data, loading: feed.loading, empty: !!empty });
   return (
-    <PageLayout
-      title="Friends’ PR wall"
-      subtitle="Trial · recent records"
-      onBack={onBack}
-      actions={
-        gate === 'on' ? (
-          <StatusIndicator
-            label="Friends’ PR wall"
-            busy={feed.loading}
-            error={feed.data ? feed.error : null}
-            onRetry={feed.refresh}
-          />
-        ) : undefined
-      }
-    >
-      <TabPanel refreshing={feed.refreshing} onRefresh={gate === 'on' ? feed.refresh : undefined}>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : shown === 'loading' ? (
-            <Card>
-              <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
-            </Card>
-          ) : shown === 'failed' ? (
-            <ReadFailedCard
-              title="Couldn’t load your friends’ records"
-              loading={feed.refreshing}
-              onRetry={feed.refresh}
-            />
-          ) : shown === 'empty' && empty ? (
-            <StateCard title={empty.title} message={empty.message} />
-          ) : (
-            <>
+    <>
+      {feed.error ? <InlineRetry message="Couldn’t update. This is the last copy." onRetry={feed.refresh} what="your friends’ records" /> : null}
+      {empty ? (
+        <StateCard title={empty.title} message={empty.message} />
+      ) : (
+        <>
               <ChipPicker
                 label="Exercise"
                 value={chosen}
@@ -123,10 +81,8 @@ export function FriendPrWallTrialScreen({
                   </TouchSurface>
                 ))}
               </Card>
-            </>
-          )}
-        </Stack>
-      </TabPanel>
-    </PageLayout>
+        </>
+      )}
+    </>
   );
 }

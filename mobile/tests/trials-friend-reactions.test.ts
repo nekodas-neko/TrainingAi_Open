@@ -89,14 +89,14 @@ function fixture() {
 const writes = (f: ReturnType<typeof fixture>) => f.state.requests.filter((r) => r.method !== 'GET');
 
 test('the trial is listed, starts off, and its screen is the one App opens', () => {
-  const trial = trialById('friends-reactions');
+  const trial = trialById('cheers');
   assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-reactions');
-  assert.ok(TRIALS.some((t) => t.id === 'friends-reactions'));
+  assert.equal(trial.screen, 'more-trial-cheer-queue');
+  assert.ok(TRIALS.some((t) => t.id === 'cheers'));
   const state = defaultTrialState();
-  assert.equal(state['friends-reactions'].on, false);
-  assert.equal(trialMayRead(trialGate(state, 'friends-reactions')), false, 'off asks for nothing');
-  assert.match(readFileSync(join(import.meta.dirname, '../src/app/trial-screens.ts'), 'utf8'), /'more-trial-reactions': \(\) =>/);
+  assert.equal(state['cheers'].on, false);
+  assert.equal(trialMayRead(trialGate(state, 'cheers')), false, 'off asks for nothing');
+  assert.match(readFileSync(join(import.meta.dirname, '../src/app/trial-screens.ts'), 'utf8'), /'more-trial-cheer-queue': \(\) =>/);
 });
 
 test('a cheer is shown only for your own live cheer on that event', () => {
@@ -188,7 +188,7 @@ test('the Friends activity feed schema accepts a server with and without the eve
 });
 
 test('turning the trial off forgets the list and every saved count, and leaves the feed Community reads', async (t) => {
-  const views = TRIAL_VIEWS['friends-reactions']();
+  const views = TRIAL_VIEWS['cheers']();
   assert.ok(views.some((view) => view.path === '/api/friends/reactions'));
   assert.ok(!views.some((view) => view.path === '/api/friends/feed'), 'the feed is Community’s, not the trial’s');
   const db = sqliteFixture();
@@ -213,7 +213,7 @@ test('turning the trial off forgets the list and every saved count, and leaves t
   await resources.load(feedSpec);
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
   assert.equal((await saved('/api/friends/reactions/unseen')).length, 3);
-  await forgetTrialViews(resources, 'friends-reactions');
+  await forgetTrialViews(resources, 'cheers');
   assert.deepEqual(await saved('/api/friends/reactions'), [], 'the list goes');
   assert.deepEqual(await saved('/api/friends/reactions/unseen'), [], 'and every saved count, whatever its cursor');
   assert.equal((await saved('/api/friends/feed')).length, 1, 'Community’s feed stays');
@@ -233,7 +233,7 @@ test('the controls and the count read only through the trial’s gate, and the f
   const control = panel.indexOf('<IconButton');
   const rowButton = panel.indexOf('</Pressable>');
   assert.ok(rowButton > 0 && control > rowButton, 'the cheer button is not nested in the row’s button');
-  assert.match(src('features/settings/screens/MoreScreen.tsx'), /useUnseenReactions\(useTrialGateQuiet\('friends-reactions'\)\)/);
+  assert.match(src('features/settings/screens/MoreScreen.tsx'), /useUnseenReactions\(useTrialSurfaceGate\('cheers'\)\)/);
 });
 
 test('the Friends tab is spoken with what the count means (#4713)', () => {
@@ -246,6 +246,6 @@ test('the Friends tab is spoken with what the count means (#4713)', () => {
 test('the switch-off line is true: it keeps the time you last looked, so it does not say everything is cleared (#4924)', async () => {
   const { switchOffNoteFor, SWITCH_OFF_NOTE } = await import('../src/features/trials/data/trial-switch.ts');
   assert.match(readFileSync(join(import.meta.dirname, '../src/features/trials/data/useFriendReactions.ts'), 'utf8'), /REACTIONS_SEEN_KEY = 'trials\.friend-reactions-seen\.v1'/, 'the phone keeps a seen-up-to time under its own key');
-  assert.notEqual(switchOffNoteFor('friends-reactions'), SWITCH_OFF_NOTE);
-  assert.match(switchOffNoteFor('friends-reactions'), /keeps the time you last looked/);
+  assert.notEqual(switchOffNoteFor('cheers'), SWITCH_OFF_NOTE);
+  assert.match(switchOffNoteFor('cheers'), /keeps the time you last looked/);
 });

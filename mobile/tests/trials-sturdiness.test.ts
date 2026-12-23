@@ -51,6 +51,15 @@ test('the one trial hook reads through the gate, and every trial screen uses it'
       }
       continue;
     }
+    // Cheers reads inside its tabs, one tab open at a time, as Meals and timing does.
+    if (name === 'CheersTrialScreen.tsx') {
+      for (const tab of ['CheerTab', 'RecordsTab', 'YourCheersTab']) {
+        const text = read(`components/${tab}.tsx`);
+        assert.match(text, /useTrialResource\(/, `${tab} reads through useTrialResource`);
+        assert.doesNotMatch(text, /useWorkoutResource\b|usePassiveResource|trialMayRead/, `${tab} has no read of its own`);
+      }
+      continue;
+    }
     assert.match(source, /useTrialResource\(/, `${name} reads through useTrialResource`);
     assert.doesNotMatch(source, /useWorkoutResource\b|usePassiveResource|trialMayRead/, `${name} has no read of its own`);
   }
@@ -117,7 +126,7 @@ test('turning a trial off removes its saved copy, whatever day it was taken, and
   // Turning off a trial that owns no view removes nothing.
   await forgetTrialViews(resources, 'eat-next');
   assert.ok((await saved('/api/muscle-sets')).length === 1);
-  assert.deepEqual(TRIAL_VIEWS['friends-pr-wall'](), []);
+  assert.deepEqual(TRIAL_VIEWS['cheers']().filter((view) => view.path.includes('feed')), []);
   assert.match(read('data/useTrials.ts'), /void forgetTrialViews\(resources, id, stillOn\)/, 'the hub’s switch calls it with the trials still on');
 });
 
@@ -143,7 +152,7 @@ test('a view two trials share stays while either is on, and goes with the last o
 
 test('every trial screen passes its own gate, and every trial is remounted for a new account (#4617 review)', () => {
   for (const name of screens) {
-    if (name === 'MealsAndTimingTrialScreen.tsx') continue; // reads inside its tabs, checked above
+    if (name === 'MealsAndTimingTrialScreen.tsx' || name === 'CheersTrialScreen.tsx') continue; // read inside their tabs, checked above
     const source = read(`screens/${name}`);
     const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
@@ -215,14 +224,14 @@ test('plates and warm-up, bed and wake times and protein trials read through the
 });
 
 test('the friends’ reactions trial is covered by the same gates: its screen, its controls and its saved views (#4680)', () => {
-  assert.ok(screens.includes('FriendReactionsTrialScreen.tsx'), 'its screen is one the checks above cover');
-  const paths = TRIAL_VIEWS['friends-reactions']().map((view) => view.path);
+  assert.ok(screens.includes('CheersTrialScreen.tsx'), 'its screen is one the checks above cover');
+  const paths = TRIAL_VIEWS['cheers']().map((view) => view.path);
   assert.deepEqual(paths, ['/api/friends/reactions', '/api/friends/reactions/unseen'], 'turning it off forgets exactly its own two views');
   // The controls on Friends and the count on its entry read through the trial's gate hook, not a read of their own.
   const hook = read('data/useFriendReactions.ts');
   assert.doesNotMatch(hook, /useWorkoutResource\b|usePassiveResource/, 'no read of its own');
   assert.equal([...hook.matchAll(/useTrialResource\(/g)].length, 2, 'the list and the count, both gated');
-  assert.match(hook, /useTrialGateQuiet\('friends-reactions'\)/, 'the controls follow the same switch and record nothing');
+  assert.match(hook, /useTrialSurfaceGate\('cheers'\)/, 'the controls follow the same switch and record nothing');
   // The phone's place in the list is a time the server gave and is kept per account, never a server read.
   assert.match(hook, /storage\.account\(connection\.origin, connection\.userId\)/);
 });

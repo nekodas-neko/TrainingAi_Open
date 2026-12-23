@@ -161,9 +161,10 @@ export function useTrialGateWithRetry(id: TrialId, today: string) {
   const { state, change, readFailed, retry } = useTrials();
   const gate = trialGate(state, id, readFailed);
   const opened = state?.[id].lastOpened ?? null;
+  const surfacesOff = state?.[id].surfacesOff === true;
   useEffect(() => {
-    if (gate === 'on' && opened !== today) change(id, { lastOpened: today });
-  }, [gate, opened, today, id, change]);
+    if (gate === 'on' && (opened !== today || surfacesOff)) change(id, { lastOpened: today, ...(surfacesOff ? { surfacesOff: undefined } : {}) });
+  }, [gate, opened, surfacesOff, today, id, change]);
   return { gate, retry };
 }
 
@@ -175,4 +176,14 @@ export function useTrialGateWithRetry(id: TrialId, today: string) {
 export function useTrialGateQuiet(id: TrialId) {
   const same = useCallback((shown: TrialState, next: TrialState) => shown[id].on === next[id].on, [id]);
   return trialGate(useTrials(same).state, id);
+}
+
+/**
+ * The gate for what a joined Trial shows outside its own screen (a badge, a button elsewhere). Off also while the
+ * join still holds those back: the Trials that showed them were off, and the joined screen has not been opened.
+ */
+export function useTrialSurfaceGate(id: TrialId) {
+  const same = useCallback((shown: TrialState, next: TrialState) => shown[id].on === next[id].on && shown[id].surfacesOff === next[id].surfacesOff, [id]);
+  const { state } = useTrials(same);
+  return state?.[id].surfacesOff ? ('off' as const) : trialGate(state, id);
 }

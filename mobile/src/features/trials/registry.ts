@@ -34,12 +34,12 @@ export type TrialDef = {
 
 export const TRIALS = [
   {
-    id: 'friends-pr-wall',
-    name: 'Friends’ PR wall',
-    sentence: 'Your friends’ latest personal records, which you can narrow down to a single exercise.',
-    screen: 'more-trial-pr-wall',
+    id: 'cheers',
+    name: 'Cheers',
+    sentence: 'Cheer what your friends did, see their records and who cheered you in Friends.',
+    screen: 'more-trial-cheer-queue',
     group: 'friends',
-    added: '2026-12-12',
+    added: '2026-12-23',
   },
   {
     id: 'tape-measurements',
@@ -128,14 +128,6 @@ export const TRIALS = [
     screen: 'more-trial-meal-timing',
     group: 'food',
     added: '2026-12-23',
-  },
-  {
-    id: 'friends-reactions',
-    name: 'Friends’ reactions',
-    sentence: 'Who cheered your records and workouts. You cheer from a friend’s item in Friends.',
-    screen: 'more-trial-reactions',
-    group: 'friends',
-    added: '2026-12-14',
   },
   {
     id: 'friends-challenges',
@@ -295,14 +287,6 @@ export const TRIALS = [
     sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
     screen: 'more-trial-run-mileage',
     group: 'running',
-    added: '2026-12-16',
-  },
-  {
-    id: 'cheer-queue',
-    name: 'Cheer queue',
-    sentence: 'Friends’ records and finished workouts from the past week that you haven’t cheered yet.',
-    screen: 'more-trial-cheer-queue',
-    group: 'friends',
     added: '2026-12-16',
   },
   {
@@ -604,7 +588,13 @@ export type TrialId = (typeof TRIALS)[number]['id'];
  */
 export type TrialJoin = {
   into: string;
-  from: readonly { id: string; name: string; screen: string }[];
+  /**
+   * The old Trial that also showed something elsewhere in the app. Unless it was the one on, the joined Trial
+   * shows nothing outside its own screen until that screen has been opened (`surfacesOff`).
+   */
+  surfaces?: string;
+  /** `tab` is the joined screen's tab that holds what the old screen showed, when it is not the first. */
+  from: readonly { id: string; name: string; screen: string; tab?: string }[];
 };
 export const TRIAL_JOINS: readonly TrialJoin[] = [
   {
@@ -691,9 +681,9 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'lift-compare', name: 'Lift compare', screen: 'more-trial-lifts' },
       { id: 'friends-tonight-lifts', name: 'Friends’ numbers for tonight’s lifts', screen: 'more-trial-friends-tonight-lifts' },
-      { id: 'collection-compare', name: 'Collection side by side', screen: 'more-trial-collection' },
+      { id: 'collection-compare', name: 'Collection side by side', screen: 'more-trial-collection', tab: 'achievements' },
       { id: 'together-days', name: 'Together days', screen: 'more-trial-together-days' },
-      { id: 'chasing-trophy', name: 'Chasing the same trophy', screen: 'more-trial-chasing-trophy' },
+      { id: 'chasing-trophy', name: 'Chasing the same trophy', screen: 'more-trial-chasing-trophy', tab: 'achievements' },
     ],
   },
   {
@@ -703,6 +693,15 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'streak-watch', name: 'Streak watch', screen: 'more-trial-streak-watch' },
       { id: 'friends-milestones', name: 'Friends’ milestones', screen: 'more-trial-friends-milestones' },
       { id: 'since-you-looked', name: 'Since you last looked', screen: 'more-trial-since-you-looked' },
+    ],
+  },
+  {
+    into: 'cheers',
+    surfaces: 'friends-reactions',
+    from: [
+      { id: 'cheer-queue', name: 'Cheer queue', screen: 'more-trial-cheer-queue' },
+      { id: 'friends-pr-wall', name: 'Friends’ PR wall', screen: 'more-trial-pr-wall', tab: 'records' },
+      { id: 'friends-reactions', name: 'Friends’ reactions', screen: 'more-trial-reactions', tab: 'yours' },
     ],
   },
 ];
@@ -721,6 +720,11 @@ export type MovedTrial = (typeof MOVED_TRIALS)[number];
 
 /** Old screens of moved Trials that open a screen. Movement balance is a card on a tab, so it has none. */
 const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
+
+/** The tab of the joined screen an old screen name stands for, or null for the first tab or any other name. */
+export function joinedTab(screen: string): string | null {
+  return TRIAL_JOINS.flatMap((join) => join.from).find((old) => old.screen === screen)?.tab ?? null;
+}
 
 /** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */
 export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' {

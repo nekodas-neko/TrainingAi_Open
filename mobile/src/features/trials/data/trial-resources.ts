@@ -34,7 +34,7 @@ const yearRows = (): View[] => {
 const sleep56View = (): View => ({ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56', matchName: 'days-56' });
 const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: behaviourDaysSpec.query });
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
-  'friends-pr-wall': () => [],
+  'cheers': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }],
   'tape-measurements': yearRows,
   // The 90 days of check-in answers, supplements and scores is read by these two alone.
   'behaviour-insights': () => [...yearRows(), behaviourDaysView()],
@@ -57,7 +57,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
   // phone's place in the list is a time the server gave, not a read, and stays.
-  'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }],
   // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
   'friends-challenges': challengeViews,
   // The sleep nights are the app's own. The typed need and the pauses are the person's and stay when the Trial is off, under the trial's own key; only “Delete my sleep need” on the screen removes them (#4824).
@@ -109,7 +108,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
   'crew-totals': () => [],
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
-  'cheer-queue': () => [{ path: reactionsSpec.path }],
   // Reads the friends leaderboard, the app's own view; the totals it last saw are kept on the phone and stay when it is off (#4788).
   // The received list is Training others' saved view under the same key: it goes with the last of the two. The programs list is the app's own.
   'program-follow': () => [{ path: assignedToMeSpec.path }],

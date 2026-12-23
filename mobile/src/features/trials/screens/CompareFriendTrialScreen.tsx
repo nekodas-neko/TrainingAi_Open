@@ -26,13 +26,13 @@ const TABS = [
  * figures, and only while it is open. Everything of the friend's is what the app's screens already showed,
  * held in memory and gone when the screen is left, the friend removed or the Trial switched off.
  */
-export function CompareFriendTrialScreen({ onBack, friendId }: { onBack: () => void; friendId: string | null }) {
+export function CompareFriendTrialScreen({ onBack, friendId, tab: asked = null }: { onBack: () => void; friendId: string | null; tab?: string | null }) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const { gate, retry } = useTrialGateWithRetry('compare-friend', todayInTz(timezone));
   const friends = useTrialResource(friendsSpec, gate);
   const [picked, setPicked] = useState<string | null>(friendId);
-  const [tab, setTab] = useState<(typeof TABS)[number]['value']>('lifts');
+  const [tab, setTab] = useState<(typeof TABS)[number]['value']>(TABS.find((option) => option.value === asked)?.value ?? 'lifts');
   const [refreshToken, setRefreshToken] = useState(0);
   useRefreshOn(refreshToken, friends.refresh);
   const accepted = acceptedFriends(friends.data?.friendships);

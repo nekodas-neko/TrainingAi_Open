@@ -21,6 +21,8 @@ export type TrialRecord = {
   note: string;
   /** Notes from the Trials this one joined, when together they are longer than a note may be. Read only. */
   earlier?: string;
+  /** Joined from Trials that showed nothing outside their own screens: none does until this one is opened. */
+  surfacesOff?: true;
 };
 /**
  * Where the state holds the records of moved Trials that have a note or a Keep / Drop. A symbol: a spread keeps it,
@@ -46,8 +48,9 @@ const recordSchema = z
   verdict: z.enum(['keep', 'drop']).nullable().catch(null),
   note: z.string().catch('').transform((text) => text.slice(0, NOTE_MAX)),
     earlier: z.string().optional().catch(undefined),
+    surfacesOff: z.literal(true).optional().catch(undefined),
   })
-  .transform(({ earlier, ...record }): TrialRecord => (earlier ? { ...record, earlier } : record));
+  .transform(({ earlier, surfacesOff, ...record }): TrialRecord => ({ ...record, ...(earlier ? { earlier } : {}), ...(surfacesOff ? { surfacesOff } : {}) }));
 
 const VERDICT_WORD: Record<Verdict, string> = { keep: 'Keep', drop: 'Drop' };
 
@@ -79,6 +82,7 @@ export function carriedRecord(saved: Record<string, unknown>, join: TrialJoin): 
     verdict: disagree ? null : ([...verdicts][0] ?? null),
     note: fits ? notes : '',
     ...(fits ? {} : { earlier: notes }),
+    ...(join.surfaces && !recordSchema.safeParse(saved[join.surfaces]).data?.on ? { surfacesOff: true as const } : {}),
   };
 }
 

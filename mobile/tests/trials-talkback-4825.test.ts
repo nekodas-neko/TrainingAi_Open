@@ -66,5 +66,5 @@ test('Self-experiments names the experiment on its buttons, and the Friends’ P
   const text = screen('SelfExperiment');
   assert.match(text, /'Clear experiment'/);
   assert.match(text, /title="Restart experiment from today"/);
-  assert.match(screen('FriendPrWall'), /<ChipPicker[\s\S]*?clearable[\s\S]*?\/>/);
+  assert.match(readFileSync(new URL('../src/features/trials/components/RecordsTab.tsx', import.meta.url), 'utf8'), /<ChipPicker[\s\S]*?clearable[\s\S]*?\/>/);
 });

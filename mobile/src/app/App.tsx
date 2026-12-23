@@ -306,6 +306,7 @@ function AppShell() {
           openTraining={() => open({ screen: 'more-trial-trainer' })}
           openPrograms={openPrograms}
           friendId={'friendId' in entry ? entry.friendId : null}
+          tab={'tab' in entry ? (entry.tab ?? null) : null}
         />
       );
     }
@@ -637,7 +638,7 @@ function AppShell() {
                 <TrialLinksProvider
                   links={{
                     friends: navigation.openFriends,
-                    reactions: () => open({ screen: 'more-trial-reactions' }),
+                    reactions: () => open({ screen: 'more-trial-cheer-queue', tab: 'yours' }),
                     challenges: () => open({ screen: 'more-trial-challenges' }),
                     friendMeals: (friendId) => open({ screen: 'friend-meals', friendId }),
                   }}

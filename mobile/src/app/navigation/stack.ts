@@ -1,7 +1,7 @@
 import type { CoachScope } from '../../features/coach/data/models';
 import type { HealthDetail } from '../../features/health/screens/HealthDetailScreen';
 import type { DetailScreen, MoreDetail, Tab } from './tabs';
-import { joinedScreen } from '../../features/trials/registry.ts';
+import { joinedScreen, joinedTab } from '../../features/trials/registry.ts';
 
 /**
  * The app's back stack (#3754): a tab, and the screens opened over it, oldest first. Opening a
@@ -21,7 +21,8 @@ type Plain = Exclude<
   | 'plan-progress'
 >;
 export type Route =
-  | { screen: Plain }
+  /** `tab` names a tab of a joined Trial's screen; an old screen name sets it. */
+  | { screen: Plain; tab?: string }
   | { screen: 'coach'; scope: CoachScope }
   | { screen: 'workout-session'; sessionId: string; fullOverride: boolean }
   | { screen: 'session-explain'; sessionId: string }
@@ -34,7 +35,7 @@ export type Route =
   /** A friend's meal library (#2218). `friendId` is the friend's user id, as on their profile. */
   | { screen: 'friend-meals'; friendId: string }
   /** Compare with a friend, opened for one friend from their profile. */
-  | { screen: 'more-trial-compare-friend'; friendId: string }
+  | { screen: 'more-trial-compare-friend'; friendId: string; tab?: string }
   /** The running screen with its goal picker already open (from the Cardio plan choice). */
   | { screen: 'running'; setup: true }
   | { screen: 'health-detail'; detail: HealthDetail }
@@ -68,7 +69,8 @@ function sameRoute(entry: Entry, route: Route) {
  */
 export function push(nav: Navigation, asked: Route): Navigation {
   // A Trial that was joined into another opens the joined screen.
-  const route = { ...asked, screen: joinedScreen(asked.screen) } as Route;
+  const tab = joinedTab(asked.screen);
+  const route = { ...asked, screen: joinedScreen(asked.screen), ...(tab ? { tab } : {}) } as Route;
   const at = nav.stack.findIndex((entry) => sameRoute(entry, route));
   if (at >= 0) {
     return at === nav.stack.length - 1 ? nav : { ...nav, stack: nav.stack.slice(0, at + 1) };
