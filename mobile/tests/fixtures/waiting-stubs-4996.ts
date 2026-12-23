@@ -25,7 +25,9 @@ export function useWorkoutResource<T>(spec: ResourceSpec<T>) {
   const resources = control.resources!;
   const state = useSyncExternalStore(resources.subscribe, () => resources.state(spec));
   useEffect(() => {
+    const unwatch = resources.watch(spec);
     void resources.load(spec);
+    return unwatch;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the path names the spec, which is rebuilt every render
   }, [resources, spec.path]);
   return { ...state, resources };

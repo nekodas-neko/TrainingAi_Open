@@ -38,6 +38,7 @@ function connect() {
     get: async (k: string) => values.get(k) ?? null,
     set: async (k: string, v: string) => void values.set(k, v),
     remove: async (k: string) => void values.delete(k),
+    keys: async (prefix: string) => [...values.keys()].filter((k) => k.startsWith(prefix)),
   };
   const write = async (verb: string, path: string, body?: unknown) => {
     if (server.refuse) throw server.refuse;
@@ -171,6 +172,16 @@ test('a friend request is answered in one tap, as in Manage Friends', async () =
   await render();
   await press(`Decline Alex Test: ${lines.friend}`);
   assert.equal(server.sent[1], `PATCH /api/friends/${friendRequest.id} decline`);
+});
+
+test('answering a friend request leaves the other things waiting on the card', async () => {
+  server.friendships = [friendRequest, samFriend];
+  server.trainers = [trainer];
+  server.challenges = [invite];
+  await render();
+  await press(`Decline Alex Test: ${lines.friend}`);
+  assert.ok(text().includes(lines.challenge), 'the invite the server still holds');
+  assert.equal(tab(), 'Friends (2)');
 });
 
 test('a request taken back while the card is open goes, and says why', async () => {
