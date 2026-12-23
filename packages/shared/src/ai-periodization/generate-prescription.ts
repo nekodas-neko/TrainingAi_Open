@@ -56,7 +56,7 @@ import { liftWorkingBases, loadLiftPreferences, loadRestateReads, withCheckinHol
 import {
   liftPreferencesStamp, liftsWithMovedHold, liftsWithMovedPreference, restateForMovedPreferences,
 } from '@trainingai/shared/ai-periodization/lift-preference-moved'
-import { holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
+import { capHeldFollowers, holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
 import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, checkinHoldBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import {
@@ -1325,7 +1325,7 @@ async function runPrescriptionGeneration(
     // is no heavier than the bar the person last used for it. A ceiling only, after every rule above
     // (the model, autoregulation, the preference, the anchor cap), and before the time budget so the plan
     // is costed at the load it carries. Never in a deload or baseline, nor on a row the deload cut
-    // (`preferenceFor`), nor on a bodyweight lift. Every other row is left exactly as it was.
+    // (`preferenceFor`), nor on a bodyweight lift. No other row is held; one a held main lift caps follows it.
     const holdCtx = (id: string) => {
       const lp = preferenceFor(id)
       const sig = signalById.get(id)
@@ -1339,6 +1339,8 @@ async function runPrescriptionGeneration(
       const id = ex.session_exercise_id
       ex.pct = Math.min(checkinHeld.pct.get(id) ?? ex.pct, unroundedHeld.get(id) ?? Infinity)
     }
+    // #5051: the role cap again, against the held load, so the stored plan is what every later read shows.
+    capHeldFollowers(rows, checkinHeld.record, id => roleById.get(id), id => anchors.get(id)?.pct)
     return { autoreg, appliedById, uncutPctById, checkinHeld, cutBasis, preferenceFor }
   }
 
@@ -1372,7 +1374,9 @@ async function runPrescriptionGeneration(
   const anchor = sessionAnchorRole(signals.exercises.map(e => e.role))
   const anchorPct = Math.max(0, ...parsed.exercises
     .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
-    .map(ex => anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
+    // A held main lift caps at its held load with or without the cut.
+    .map(ex => Math.min(anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct,
+      checkinHeld.record?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
   for (const ex of parsed.exercises) {
     const note = autoreg.notes[ex.session_exercise_id]
     const basis = cutBasis(ex.session_exercise_id)

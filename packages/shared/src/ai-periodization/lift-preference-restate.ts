@@ -132,10 +132,11 @@ export function restatePlan(ctx: RestateInputs, plan: { programSessionId: string
   // ceiling put back over it (`rewriteHeldRow`), so the plan is still held and still knows its own load.
   const hold = plan.prescription.checkinHold
   const heldRows: NonNullable<AiPrescription['checkinHold']>['rows'] = { ...hold?.rows }
+  const cappedRows: NonNullable<NonNullable<AiPrescription['checkinHold']>['capped']> = { ...hold?.capped }
   const exercises = plan.prescription.exercises.map(ex => {
     const role = slotIds.get(ex.sessionExerciseId)
     if (!role) return ex
-    const { row: out, held } = rewriteHeldRow(ex, hold, row => restatePlanRow(row, pref, {
+    const { row: out, held, capped } = rewriteHeldRow(ex, hold, row => restatePlanRow(row, pref, {
       trainingGoal: ctx.trainingGoal, phase: plan.prescription.phase, role,
       bodyweight: ctx.bodyweight, basisKg: ctx.basisKg, equipment: ctx.equipment,
       budgetHeldRest: plan.prescription.refitBaseline?.restSec?.[ex.sessionExerciseId] != null,
@@ -144,13 +145,18 @@ export function restatePlan(ctx: RestateInputs, plan: { programSessionId: string
       if (held) heldRows[ex.sessionExerciseId] = held
       else delete heldRows[ex.sessionExerciseId]
     }
+    if (hold?.capped?.[ex.sessionExerciseId]) {
+      if (capped) cappedRows[ex.sessionExerciseId] = capped
+      else delete cappedRows[ex.sessionExerciseId]
+    }
     if (out !== ex) changed = true
     return out
   })
-  if (hold && !sameHoldRecord({ ...hold, rows: heldRows }, hold)) changed = true
+  const next = hold && { weekStart: hold.weekStart, rows: heldRows, ...(Object.keys(cappedRows).length > 0 && { capped: cappedRows }) }
+  if (next && !sameHoldRecord(next, hold)) changed = true
   if (!changed) return plan.prescription
   const { checkinHold: _hold, ...rest } = plan.prescription
-  return { ...rest, exercises, ...(hold && Object.keys(heldRows).length > 0 && { checkinHold: { ...hold, rows: heldRows } }) }
+  return { ...rest, exercises, ...(next && Object.keys(heldRows).length > 0 && { checkinHold: next }) }
 }
 
 /**
