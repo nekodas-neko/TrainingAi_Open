@@ -22,6 +22,9 @@ const { WaitingCard } = await import('../src/features/social/components/WaitingC
 const { useWaiting } = await import('../src/features/social/data/useWaiting.ts');
 const { friendsTab } = await import('../src/features/social/data/waiting.ts');
 
+const { TRIALS } = await import('../src/features/trials/registry.ts');
+const trialName = (trial: string) => TRIALS.find((row) => row.id === trial)!.name;
+
 const id = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const me = id(1);
 const sam = id(2);
@@ -127,6 +130,9 @@ test('accepting a trainer shows what agreeing means first, then sends the accept
   await press(`Accept Sam Test: ${lines.trainer}`);
   assert.deepEqual(server.sent, [], 'one tap agrees to nothing');
   assert.match(text(), /will be able to send you programs.*switch it on.*end it at any time/);
+  assert.match(text(), /sees your name and picture/);
+  assert.match(text(), /set schemes are added to yours/);
+  assert.ok(text().includes(`More, Trials, ${trialName('training-others')}`), 'where to end it');
   await press('Accept');
   assert.deepEqual(server.sent, [`PATCH /api/trainer/relationships/${trainer.id} accept`]);
   assert.doesNotMatch(text(), /Waiting for you/);
@@ -151,6 +157,7 @@ test('accepting a team week opens the Trial’s invite, with the note on what th
   await press('Accept');
   assert.deepEqual(server.sent, [`POST /api/friends/challenges/${invite.id}/accept`]);
   assert.doesNotMatch(text(), /Waiting for you/);
+  assert.ok(text().includes(`scoreboard and Leave are under More, Trials, ${trialName('friends-challenges')}`), 'where it went');
 });
 
 test('a declined challenge asks first and goes', async () => {

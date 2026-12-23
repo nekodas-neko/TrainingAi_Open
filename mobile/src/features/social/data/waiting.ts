@@ -4,6 +4,7 @@ import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reaction
 import { peopleGroups, personName } from '../../trials/data/trainer-view.ts';
 import type { ChallengeSummary } from '../../trials/data/friend-challenges.ts';
 import type { TrainerRelationshipRow } from '../../trials/data/trainer-models.ts';
+import { TRIALS, type TrialId } from '../../trials/registry.ts';
 import { friendName, pendingRequests, type Friendship } from './models.ts';
 
 type Person = { key: string; name: string; avatar: string | null; line: string };
@@ -83,8 +84,14 @@ export function friendsTab(waiting: number, unseen: number) {
   };
 }
 
+/** Where a Trial is, by the name it carries there. */
+const inTrials = (id: TrialId) => `under More, Trials, ${TRIALS.find((trial) => trial.id === id)!.name}`;
+
 /** What the person reads before agreeing to a trainer. */
 export const trainerReview = (name: string) => ({
   title: `Accept ${name} as your trainer?`,
-  message: `${name} will be able to send you programs. A program changes your plan only if you switch it on. They see only the programs they sent: ${TRAINER_SEES.join(', ')}. Either of you can end it at any time.`,
+  message: `${name} will be able to send you programs. A program changes your plan only if you switch it on, though its set schemes are added to yours when it arrives. ${name} sees your name and picture, and of your training only the programs they sent: ${TRAINER_SEES.join(', ')}. Either of you can end it at any time; you do that ${inTrials('training-others')}.`,
 });
+
+/** Said once an invite is accepted: the card has gone, so this is the way to what was joined. */
+export const joinedChallenge = `You’re in. The scoreboard and Leave are ${inTrials('friends-challenges')}.`;

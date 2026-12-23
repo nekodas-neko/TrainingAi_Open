@@ -9,7 +9,7 @@ import { relationshipsSpec } from '../../trials/data/trainer-models';
 import { revokeConfirm } from '../../trials/data/trainer-view';
 import { friendsSpec } from '../data/models';
 import { SocialActions } from '../data/SocialActions';
-import { trainerReview, type Waiting } from '../data/waiting';
+import { joinedChallenge, trainerReview, type Waiting } from '../data/waiting';
 
 type Answer = 'accept' | 'decline';
 type Asking = { key: string; answer: Answer } | null;
@@ -30,6 +30,7 @@ export function WaitingCard({ items, resources }: { items: readonly Waiting[]; r
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
+  const [joined, setJoined] = useState(false);
   // Looked up afresh: a request withdrawn while its sheet is open closes the sheet.
   const open = items.find((item) => item.key === asking?.key);
 
@@ -37,6 +38,7 @@ export function WaitingCard({ items, resources }: { items: readonly Waiting[]; r
     if (!actions || !resources) return;
     setAsking(null);
     setProblem(null);
+    setJoined(false);
     setBusy(item.key);
     try {
       if (item.kind === 'friend') await actions.friend.change(answer, item.row.id, item.row);
@@ -46,6 +48,7 @@ export function WaitingCard({ items, resources }: { items: readonly Waiting[]; r
         await actions.challenge[answer](item.challenge.id).catch((error: unknown) => {
           throw new Error(challengeRefusalText(error, answer));
         });
+        setJoined(answer === 'accept');
       }
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Couldn’t do that. Try again.');
@@ -130,6 +133,7 @@ export function WaitingCard({ items, resources }: { items: readonly Waiting[]; r
         </Card>
       )}
       {problem && <Notice title="Waiting for you" message={problem} />}
+      {joined && <Notice title="Challenge joined" message={joinedChallenge} />}
       <Sheet visible={confirm !== null} title="Waiting for you" onClose={() => setAsking(null)}>
         {confirm && open && asking && (
           <ConfirmationCard
