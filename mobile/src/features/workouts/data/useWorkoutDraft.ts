@@ -89,17 +89,27 @@ export function useWorkoutDraft<T>(
       .then((saved) => {
         if (!current) return;
         if (saved) {
-          stored.current = true;
           const { initial: now, rules: asked } = latest.current;
+          let edit: Held<T>['edit'] = null;
           if (seed !== undefined) {
             const from = parsed(seed as T);
-            if (!isClean(saved, from)) hold({ scope: scopeKey, edit: { value: saved, seed: from } });
+            if (!isClean(saved, from)) edit = { value: saved, seed: from };
           } else if (
             !asked.untouched?.(saved) &&
             draftText(saved) !== draftText(parsed(now)) &&
             (asked.keepUnseeded?.(saved, parsed(now)) ?? true)
           ) {
-            hold({ scope: scopeKey, edit: { value: saved, seed: undefined } });
+            edit = { value: saved, seed: undefined };
+          }
+          stored.current = !!edit;
+          if (edit) {
+            hold({ scope: scopeKey, edit });
+          } else {
+            // Left on the phone it would read as something typed once the saved data moved on. It
+            // goes before the form is ready, so every later write is queued after the removal.
+            void Promise.resolve(cur.resources!.clearDraft(key)).catch(() => {
+              stored.current = true;
+            });
           }
         }
         setReady(true);

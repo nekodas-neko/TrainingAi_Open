@@ -15,9 +15,15 @@ const { state } = await import('./fixtures/workout-draft-stubs.ts');
 const { WorkoutResources } = await import(here('../../src/features/workouts/data/WorkoutResources.ts'));
 
 const disk = new Map<string, string>();
+// Set by a test to hold the draft read back, as slow storage would.
+let held: Promise<void> | undefined;
 const resources = new WorkoutResources(
   {
-    get: async (k: string) => disk.get(k) ?? null,
+    get: async (k: string) => {
+      const found = disk.get(k) ?? null;
+      await held;
+      return found;
+    },
     set: async (k: string, v: string) => void disk.set(k, v),
     remove: async (k: string) => void disk.delete(k),
   } as never,
@@ -128,6 +134,38 @@ test('a new item’s draft from before seeds is kept', async () => {
   disk.set('workout-draft.v1:form', JSON.stringify(goals('2400')));
   await open(goals(''), {});
   assert.equal(draft.value.steps, '2400');
+});
+
+for (const [kind, rules] of [['typed text', RULES], ['no typed text', savedForm<Goals>()]] as const) {
+  test(`an old draft that is not used is removed, so it cannot come back later (${kind})`, async () => {
+    await reset();
+    disk.set('workout-draft.v1:form', JSON.stringify(goals('2400')));
+    await open(goals('2400'), rules);
+    await close();
+    assert.equal(stored(), undefined);
+    await open(goals('2400', '2000', 'Renamed'), rules);
+    assert.deepEqual(draft.value, goals('2400', '2000', 'Renamed'));
+  });
+}
+
+test('removing an unused draft leaves what is typed while and after it is read', async () => {
+  await reset();
+  disk.set('workout-draft.v1:form', JSON.stringify(goals('2400')));
+  let release = () => {};
+  held = new Promise<void>((resolve) => (release = resolve));
+  await close();
+  await render(goals('2400'));
+  await type(goals('2500'));
+  await dom.act(async () => {
+    release();
+    await dom.wait(10);
+  });
+  held = undefined;
+  assert.equal(draft.value.steps, '2500');
+  await type(goals('2600'));
+  await close();
+  await open(goals('2400'));
+  assert.equal(draft.value.steps, '2600');
 });
 
 test('rows are merged by id: a swapped exercise and an edited set count both survive', () => {
