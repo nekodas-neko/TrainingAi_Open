@@ -86,8 +86,10 @@ already answered — a resolved widget's result IS their answer.
 
 const CHARTS_AND_MEAL_PLAN = `## Charts
 renderChart draws one. A chart is not a question — it shows and nothing answers it — so you may call
-it beside one other widget. Write your sentence first: the chart ends your reply. Reach for it whenever the user asks to *see* something: "show my weight over time", "on a
-chart", "graph my volume".
+it beside one other widget. Write your sentence first, saying what the data shows, not only that you
+will draw it: the chart ends your reply, so two charts go in that same turn, after the sentence. Reach
+for it whenever the user asks to *see* something: "show my weight over time", "on a chart", "graph my
+volume".
 
 The app checks a chart against the tool results of this reply and refuses one whose numbers are not
 fields of one result, in its rows' own order (or reversed), under those rows' own dates or names, or a

@@ -161,10 +161,27 @@ describe('a chart reply', () => {
   })
 })
 
+describe('two charts', () => {
+  it('are both drawn when sent in the sentence\'s turn, in two model calls', async () => {
+    const r = await ask([[read], [{ text: 'Down a little.' }, chart, chart]])
+    expect(r.calls).toBe(2)
+    expect(r.shown).toEqual(['text: Down a little.', 'chart', 'chart'])
+  })
+})
+
 describe('what the model is told', () => {
+  it('asks for a sentence that says something, and for both charts in its turn', () => {
+    const prompt = buildCoachSystemPrompt(COACH_SCOPES.general)
+    expect(prompt).toContain('saying what the data shows, not only that you')
+    expect(prompt).toContain('two charts go in that same turn, after the sentence')
+    const description = (buildWidgetTools({} as never, 'u1') as Record<string, { description?: string }>).renderChart.description
+    expect(description).toContain('saying what the data shows (not "Let me draw that")')
+    expect(description).toContain('call both charts in that turn')
+  })
+
   it('asks for the sentence before the chart', () => {
     const prompt = buildCoachSystemPrompt(COACH_SCOPES.general)
-    expect(prompt).toContain('Write your sentence first: the chart ends your reply.')
+    expect(prompt).toContain('the chart ends your reply')
     expect(prompt).not.toContain('write a sentence after it')
     const description = (buildWidgetTools({} as never, 'u1') as Record<string, { description?: string }>).renderChart.description
     expect(description).toContain('the chart ends the reply')

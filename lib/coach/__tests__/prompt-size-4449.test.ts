@@ -33,10 +33,11 @@ function modelSees(scopeId: 'general' | 'nutrition', declared?: Declared) {
 // +300). `main` at ce2731916 measured, with the same code above: general 10,682 + 40,343 = 51,025; with lift_preference
 // 10,682 + 44,221 = 54,903; nutrition 11,128 + 29,806 = 40,934 (system prompt + tool definitions = total, characters).
 // #4452 raised them: the list of injury areas in the change tool, and how to use it.
+// #4451 raised the system ceilings by 100: the sentence says what the data shows, two charts share its turn.
 const CEILING = {
-  general: { system: 11_300, tools: 36_700, total: 48_000 },
-  'general + lift_preference': { system: 11_300, tools: 39_500, total: 50_800 },
-  nutrition: { system: 8_300, tools: 21_400, total: 29_600 },
+  general: { system: 11_400, tools: 36_700, total: 48_100 },
+  'general + lift_preference': { system: 11_400, tools: 39_500, total: 50_900 },
+  nutrition: { system: 8_400, tools: 21_400, total: 29_800 },
 } as const
 const MEASURED: Array<[keyof typeof CEILING, ReturnType<typeof modelSees>]> = [
   ['general', modelSees('general')],

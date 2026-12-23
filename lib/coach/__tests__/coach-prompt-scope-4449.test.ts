@@ -17,11 +17,12 @@ describe('the general scope', () => {
   // inside it, is a decision: update this with the reason.
   // #4451: the Charts paragraph now asks for the sentence before the chart, which ends the reply: 10,658.
   // #4452: Pain and injuries gained the rule for naming an area: 10,924.
-  const MAIN_SHA256 = 'e6fbff658acc0735e977e5b5d02a79794ffbf35db6e7545372c99b44b2b9ddbe'
+  // #4451: the sentence says what the data shows, and two charts share its turn: 11,040.
+  const MAIN_SHA256 = '606700732a6dd92810737376f94179a431378e40c552ac36d5fda3199e4cb129'
 
   it('is the prompt main sent, byte for byte', () => {
     const prompt = withoutDataSection(buildCoachSystemPrompt(COACH_SCOPES.general))
-    expect(prompt).toHaveLength(10924)
+    expect(prompt).toHaveLength(11040)
     expect(sha(prompt)).toBe(MAIN_SHA256)
   })
 
