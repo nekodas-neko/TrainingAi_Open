@@ -20,6 +20,9 @@ export function lastNormalSession(
  * slot's plan is kept on the set for that.
  *
  * In a deload the slot's plan stands, so a lighter day is not turned back into a full one.
+ *
+ * `done` is the sets of this slot already logged and set aside by an earlier swap: `source` holds only
+ * what was left, and each set reads the history set at its own place in the slot.
  */
 export function swappedSet(
   workout: Pick<WorkoutRecord, 'intensityMode' | 'phase'>,
@@ -27,6 +30,7 @@ export function swappedSet(
   set: WorkoutSet,
   alternative: Pick<WorkoutExercise, 'name' | 'exerciseType'>,
   history: NormalSession | null,
+  done = 0,
 ): Pick<WorkoutSet, 'planned' | 'slotPlanned' | 'reps' | 'rpe' | 'rpeSource'> {
   const slot = set.slotPlanned === undefined ? set.planned : set.slotPlanned;
   const index = source.sets.findIndex((x) => x.id === set.id);
@@ -41,7 +45,12 @@ export function swappedSet(
   if ((!unloaded || deload) && set.slotPlanned === undefined) {
     return { planned: set.planned, reps: set.reps, rpe: set.rpe, rpeSource: set.rpeSource };
   }
-  const reps = unloaded && !deload ? (history?.reps[index] ?? history?.reps.at(-1)) : undefined;
+  let reps =
+    unloaded && !deload ? (history?.reps[done + index] ?? history?.reps.at(-1)) : undefined;
+  // A "plus one" last set adds its rep on screen. A history whose last set is one above the set
+  // before it has that rep already, so it is taken off the planned figure.
+  const [before, last] = history?.reps.slice(-2) ?? [];
+  if (extra && source.lastSetMode === 'plus1' && reps === last && last === before + 1) reps = before;
   const planned =
     slot && unloaded && !deload
       ? {

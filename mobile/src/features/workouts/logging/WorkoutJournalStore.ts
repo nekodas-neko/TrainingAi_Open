@@ -1248,6 +1248,11 @@ export class WorkoutJournalStore {
               effortShown: false,
             }
           : null;
+        // #4059: sets of this slot an earlier swap already set aside.
+        const slot = source.relogOf ?? source.id;
+        const done = workout.exercises
+          .filter((x) => x.retired && x.relogOf === slot)
+          .reduce((n, x) => n + x.sets.length, 0);
         const basis = { ...source, ...alternative, target80: null, latestWeight: null };
         const replacement = {
           ...source,
@@ -1268,7 +1273,7 @@ export class WorkoutJournalStore {
           target80: null,
           readyStartedAt: now,
           sets: remaining.map((set) => {
-            const plan = swappedSet(workout, source, set, alternative, history);
+            const plan = swappedSet(workout, source, set, alternative, history, done);
             return {
               ...set,
               ...plan,
