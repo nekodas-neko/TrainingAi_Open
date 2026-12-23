@@ -32,6 +32,8 @@ export const StateCard = ({ title, message, action, onAction }: Props) =>
 export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
 export const TextField = () => null;
+export const DateField = () => null;
+export const SwitchRow = () => null;
 export const TimeField = () => null;
 /** What a test holds on the phone: saved targets, and the table answered there. */
 export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null };
@@ -50,6 +52,9 @@ export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => v
 export const switches = { state: null as Record<string, unknown> | null, changes: [] as [string, Record<string, unknown>][] };
 export const useTrials = () => ({ state: switches.state, change: (id: string, patch: Record<string, unknown>) => void switches.changes.push([id, patch]) });
 export const WeeklyReminderCard = ({ quiet }: Props) => h('p', null, quiet ? 'reminder card, paused' : 'reminder card');
+/** The phone's journal, as the notes tab reads it for its sessions. */
+export const journal = { workouts: [] as unknown[] };
+export const useJournalSelector = (select: (state: { data: typeof journal }) => unknown) => select({ data: journal });
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
 export const ExperimentConfirm = () => null;

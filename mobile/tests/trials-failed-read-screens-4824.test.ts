@@ -15,18 +15,16 @@ const dom = await loadDom([
   { from: src('data/useTrialStored.ts'), to: stubs, specifiers: STORE },
   { from: src('data/useExperiment.ts'), to: stubs, specifiers: STORE },
   {
-    from: src('screens/SelfExperimentTrialScreen.tsx'),
+    from: src('components/MorningTest.tsx'),
     to: stubs,
     specifiers: [
       UI,
       '../../../shared/theme/ThemeProvider',
       '../../workouts/WorkoutProvider',
       '../data/useTrials',
-      '../data/useTrialResource',
-      '../components/ComparisonLines',
-      '../components/ExperimentConfirm',
-      '../components/SaveFailedNote',
-      '../components/TrialOff',
+      './ComparisonLines',
+      './ExperimentConfirm',
+      './SaveFailedNote',
     ],
   },
   {
@@ -42,7 +40,7 @@ const dom = await loadDom([
     specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider', './SaveFailedNote'],
   },
 ]);
-const { SelfExperimentTrialScreen } = await import('../src/features/trials/screens/SelfExperimentTrialScreen.tsx');
+const { MorningTest } = await import('../src/features/trials/components/MorningTest.tsx');
 const { FriendsMilestonesTrialScreen } = await import('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx');
 const { WeeklyReminderCard } = await import('../src/features/trials/components/WeeklyReminderCard.tsx');
 const { clearHeldTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
@@ -65,10 +63,10 @@ after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
 
-test('Self-experiments: a failed read shows the failed card, not a skeleton, and Retry shows the stored experiment', async () => {
+test('The test tab: a failed read shows the failed card, not a skeleton, and Retry shows the stored experiment', async () => {
   phone.set(EXPERIMENT_KEY, JSON.stringify({ behaviour: 'steps', metric: 'rhr', start: '2026-12-10' }));
   control.down = true;
-  await dom.act(async () => dom.root.render(dom.h(SelfExperimentTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(MorningTest, { today: '2026-12-17', body: { refresh: () => {} }, days: { refresh: () => {} }, choice: { behaviour: 'steps', metric: 'rhr' }, onChoice: () => {} })));
   await settle();
   assert.match(text(), new RegExp(FAILED));
   assert.equal(doc().querySelector('[data-ui=Skeleton]'), null, 'no skeleton forever');

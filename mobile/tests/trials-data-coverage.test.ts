@@ -114,7 +114,7 @@ test('the lines name the per-group or per-week rule where a Trial withholds that
   assert.ok(lines('weighIn')[0].startsWith('Weekly reality check needs at least 4 weigh-ins in each week it shows: has 30 days'));
   assert.ok(lines('sleep').includes('Day comparisons, weekends needs at least 4 days in each group (8 or more in all): has 30 days.'));
   assert.ok(lines('sleep').includes('Bed and wake times needs 5 days: has 30 days.'), 'a Trial with one overall floor keeps the plain wording');
-  assert.ok(lines('checkin')[0].startsWith('Behaviour insights needs at least 5 days on each side of your usual (10 or more in all)'));
+  assert.ok(lines('checkin')[0].startsWith('What affects my mornings, habits needs at least 5 days on each side of your usual (10 or more in all)'));
   assert.ok(lines('liftHr').every((l) => l.includes('at least 5 days in each group it compares')));
   // The floor a line compares against is the rule's overall least: 8 for two groups of 4, so 7 is under it.
   const seven = full();

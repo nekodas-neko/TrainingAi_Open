@@ -36,9 +36,9 @@ const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: be
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-pr-wall': () => [],
   'tape-measurements': yearRows,
-  // The 90 days of check-in answers, supplements and scores is read by these two alone.
-  'behaviour-insights': () => [...yearRows(), behaviourDaysView()],
-  'self-experiments': () => [...yearRows(), behaviourDaysView()],
+  // Every saved view here is shared with other Trials, so each goes with the last of them; the lifting sessions are held
+  // in memory only. The notes, tags and running experiment are the person's and stay.
+  mornings: () => [...yearRows(), behaviourDaysView(), sleep56View()],
   'main-lifts': yearRows,
   // The year of body rows, and every saved month read of the year review.
   'your-month': () => [...yearRows(), monthReviewView],
@@ -104,8 +104,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The year of body rows, the counted days and the runs are shared with other Trials, so each goes with the last of them; the stored
   // macro targets are this Trial's alone. The lifting sessions are held in memory only. The typed targets are the person's and stay.
   'targets-and-streaks': () => [...yearRows(), { path: nutritionTargetsSpec.path }, countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The lifting sessions are held in memory only; the 56 nights are shared with the night Trials, so they go with the last of them. The notes and tags are the person's and stay.
-  'day-notes': () => [sleep56View()],
   // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.

@@ -17,7 +17,6 @@ import {
   comparisonLines,
   dayNumbers,
 } from '../src/features/trials/data/behaviour-trial.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 
 const TODAY = '2026-12-12';
@@ -43,16 +42,6 @@ function rows(overrides: Record<number, Record<string, unknown>> = {}) {
   }
   return out;
 }
-
-test('two trials are registered, off by default, and say what they do in one sentence', () => {
-  for (const id of ['behaviour-insights', 'self-experiments']) {
-    const trial = trialById(id);
-    assert.ok(trial, id);
-    assert.ok(trial.sentence.endsWith('.'));
-    assert.ok(TRIALS.some((entry) => entry.id === id));
-    assert.ok(id in TRIAL_VIEWS);
-  }
-});
 
 test('a behaviour with enough days shows both averages, the difference and the counts', () => {
   const [steps] = behaviourRows(rows(), 'rhr', TODAY);
@@ -112,8 +101,8 @@ test('the wording says association, not proof, changes nothing, and what is left
   assert.match(SAYS, /association, not proof/i);
   assert.match(SAYS, /changes nothing in your plan or your scores/);
   assert.match(NOT_INCLUDED, /Check-in answers, supplements, alcohol, caffeine and meal times/);
-  assert.match(source('screens/BehaviourInsightsTrialScreen.tsx'), /\{SAYS\}/);
-  assert.match(source('screens/SelfExperimentTrialScreen.tsx'), /\{SAYS\}/);
+  assert.match(source('components/MorningHabits.tsx'), /\{SAYS\}/);
+  assert.match(source('components/MorningTest.tsx'), /\{SAYS\}/);
 });
 
 test('comparison text is the same wording in both trials', () => {
@@ -135,15 +124,13 @@ test('comparison text is the same wording in both trials', () => {
 });
 
 test('turning off a trial that reads the year of body rows removes that saved view', () => {
-  for (const id of ['behaviour-insights', 'self-experiments', 'tape-measurements'] as const) {
+  for (const id of ['mornings', 'tape-measurements'] as const) {
     const views = TRIAL_VIEWS[id]();
     assert.equal(views[0].path, '/api/body-metadata', id);
     assert.equal(views[0].query?.overview, '1');
   }
-  // The two behaviour trials also forget the 90 days of check-ins, supplements and scores; tape does not read it.
-  for (const id of ['behaviour-insights', 'self-experiments'] as const) {
-    assert.deepEqual(TRIAL_VIEWS[id]().slice(1), [{ path: '/api/behaviour-days', query: { days: '90' } }], id);
-  }
+  // Mornings also forgets the 90 days of check-ins, supplements and scores; tape does not read it.
+  assert.deepEqual(TRIAL_VIEWS.mornings()[1], { path: '/api/behaviour-days', query: { days: '90' } });
   assert.equal(TRIAL_VIEWS['tape-measurements']().length, 1);
 });
 
@@ -181,9 +168,8 @@ test('the days read is one saved view with no date in its key, held within the l
 });
 
 test('when the days read failed, the screen shows its error with Retry instead of the "not in what the phone reads" caption', () => {
-  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/BehaviourInsightsTrialScreen.tsx'), 'utf8');
-  assert.match(screen, /const daysFailed = !days\.data && !!days\.error/);
-  assert.match(screen, /daysFailed \? \(\s*<ReadFailedCard[\s\S]*message=\{days\.error/);
+  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/components/MorningHabits.tsx'), 'utf8');
+  assert.match(screen, /stillReading\(days\) \? null : days\.error \? \([\s\S]*<ReadFailedCard[\s\S]*message=\{days\.error/);
   assert.match(screen, /onRetry=\{days\.refresh\}/);
 });
 

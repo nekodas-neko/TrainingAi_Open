@@ -82,8 +82,8 @@ const DEFS: readonly Def[] = [
     label: 'An evening check-in',
     basis: 'days with an evening check-in answer',
     needs: [
-      { trial: 'Behaviour insights', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days on each side of your usual (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
-      { trial: 'Self-experiments', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days before and ${MIN_DAYS_EACH_SIDE} during the experiment (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
+      { trial: 'What affects my mornings, habits', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days on each side of your usual (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
+      { trial: 'What affects my mornings, a test', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days before and ${MIN_DAYS_EACH_SIDE} during the experiment (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
     ],
   },
   {

@@ -22,10 +22,8 @@ type Loader = () => ComponentType<TrialScreenProps>;
 export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
   'more-trial-tape': () =>
     (require('../features/trials/screens/TapeMeasurementsTrialScreen') as typeof import('../features/trials/screens/TapeMeasurementsTrialScreen')).TapeMeasurementsTrialScreen,
-  'more-trial-behaviour': () =>
-    (require('../features/trials/screens/BehaviourInsightsTrialScreen') as typeof import('../features/trials/screens/BehaviourInsightsTrialScreen')).BehaviourInsightsTrialScreen,
-  'more-trial-experiment': () =>
-    (require('../features/trials/screens/SelfExperimentTrialScreen') as typeof import('../features/trials/screens/SelfExperimentTrialScreen')).SelfExperimentTrialScreen,
+  'more-trial-mornings': () =>
+    (require('../features/trials/screens/MorningsTrialScreen') as typeof import('../features/trials/screens/MorningsTrialScreen')).MorningsTrialScreen,
   'more-trial-main-lifts': () =>
     (require('../features/trials/screens/MainLiftsTrialScreen') as typeof import('../features/trials/screens/MainLiftsTrialScreen')).MainLiftsTrialScreen,
   'more-trial-plates-and-warm-up': () =>
@@ -50,8 +48,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/PacePlannerTrialScreen') as typeof import('../features/trials/screens/PacePlannerTrialScreen')).PacePlannerTrialScreen,
   'more-trial-checklist': () =>
     (require('../features/trials/screens/ChecklistTrialScreen') as typeof import('../features/trials/screens/ChecklistTrialScreen')).ChecklistTrialScreen,
-  'more-trial-day-notes': () =>
-    (require('../features/trials/screens/DayNotesTrialScreen') as typeof import('../features/trials/screens/DayNotesTrialScreen')).DayNotesTrialScreen,
   'more-trial-targets-streaks': () =>
     (require('../features/trials/screens/TargetsAndStreaksTrialScreen') as typeof import('../features/trials/screens/TargetsAndStreaksTrialScreen')).TargetsAndStreaksTrialScreen,
   'more-trial-best-efforts': () =>

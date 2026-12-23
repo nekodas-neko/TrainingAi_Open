@@ -15,7 +15,7 @@ import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 // figure the card shows, in place of a source-text pattern that only proved the call was written.
 const stubs = here('./trials-cards-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
-const SCREENS = ['MainLifts', 'TapeMeasurements', 'TargetsAndStreaks', 'SelfExperiment', 'BehaviourInsights', 'YourMonth'] as const;
+const SCREENS = ['MainLifts', 'TapeMeasurements', 'TargetsAndStreaks', 'Mornings', 'YourMonth'] as const;
 const COMMON = [
   '../../../shared/ui',
   '../../../shared/theme/ThemeProvider',
@@ -36,10 +36,10 @@ const COMMON = [
   '../components/WeeklyReminderCard',
 ];
 // The parts of the Main lifts screen, which draw from the same UI kit.
-const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow'].map((name) => ({
+const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow', 'MorningHabits', 'MorningTest', 'MorningTags', 'GroupCard'].map((name) => ({
   from: src(`components/${name}.tsx`),
   to: stubs,
-  specifiers: [...COMMON, './StartAgain'],
+  specifiers: [...COMMON, './StartAgain', './ComparisonLines', './ExperimentConfirm', './SaveFailedNote', './StoredFailedCard'],
 }));
 const dom = await loadDom([
   ...SCREENS.map((name) => ({ from: src(`screens/${name}TrialScreen.tsx`), to: stubs, specifiers: COMMON })),
@@ -52,6 +52,7 @@ const screens = Object.fromEntries(
 
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const mount = async (screen: unknown) => {
+  await dom.act(async () => dom.root.render(null));
   await dom.act(async () => dom.root.render(dom.h(screen, { onBack: () => {} })));
   await dom.act(async () => dom.wait(10));
 };
@@ -141,7 +142,8 @@ test('Streaks: each streak card is one stop, and the cards for a missing goal ar
 test('Self-experiment: the experiment card is one stop that says its title, its start and its result', async () => {
   experiment.current = { behaviour: 'steps', metric: 'rhr', start: day(20) };
   put(yearRowsSpec(today), { measuredOverview: Array.from({ length: 34 }, (_, i) => ({ date: day(i), steps: 6000 + i * 100, restingHr: 55 + (i % 3) })) });
-  await mount(screens.SelfExperiment);
+  await mount(screens.Mornings);
+  await dom.click('A test');
   assertOneStopEach('Self-experiments', 1);
   const stop = doc().querySelector('[data-kind=card] [data-accessible]');
   assert.equal(stop?.getAttribute('data-gap'), 'md', 'the card’s children are spaced md, as before #4836');
@@ -150,7 +152,7 @@ test('Self-experiment: the experiment card is one stop that says its title, its 
 test('Behaviour insights: each behaviour card is one stop with its headline', async () => {
   put(yearRowsSpec(today), { measuredOverview: Array.from({ length: 40 }, (_, i) => ({ date: day(i + 1), steps: 6000 + (i % 7) * 1500, waterMl: 2000, protein: 100, restingHr: 55 + (i % 4), hrv: 60 + (i % 5) })) });
   put(behaviourDaysSpec, { days: [] });
-  await mount(screens.BehaviourInsights);
+  await mount(screens.Mornings);
   assertOneStopEach('Behaviour insights', 2);
 });
 

@@ -131,13 +131,11 @@ test('a view two trials share stays while either is on, and goes with the last o
   t.after(() => resources.cancel());
   await resources.load(yearRowsSpec('2026-12-11'));
   const saved = async () => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes('"/api/body-metadata"'));
-  // Tape and Behaviour insights on; Tape turned off: Behaviour insights still reads the year of rows.
-  await forgetTrialViews(resources, 'tape-measurements', ['behaviour-insights', 'tape-measurements']);
+  // Tape and Mornings on; Tape turned off: Mornings still reads the year of rows.
+  await forgetTrialViews(resources, 'tape-measurements', ['mornings', 'tape-measurements']);
   assert.equal((await saved()).length, 1, 'the shared copy stays while another trial reads it');
-  await forgetTrialViews(resources, 'behaviour-insights', ['self-experiments']);
-  assert.equal((await saved()).length, 1, 'and while the third does');
   // The last one off: nothing still on reads it.
-  await forgetTrialViews(resources, 'self-experiments', []);
+  await forgetTrialViews(resources, 'mornings', []);
   assert.deepEqual(await saved(), [], 'it goes with the last trial that reads it');
 });
 

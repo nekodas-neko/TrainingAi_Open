@@ -145,6 +145,6 @@ test('turning it off forgets only the views no other Trial still reads', async (
   await forgetTrialViews(resources, 'data-health', []);
   assert.deepEqual(forgotten.map((v) => v.path).sort(), ['/api/behaviour-days', '/api/body-metadata', '/api/nutrition/counted-days', '/api/sleep-sessions']);
   forgotten.length = 0;
-  await forgetTrialViews(resources, 'data-health', ['day-comparisons', 'behaviour-insights']);
+  await forgetTrialViews(resources, 'data-health', ['day-comparisons', 'mornings']);
   assert.deepEqual(forgotten, []);
 });
