@@ -112,4 +112,56 @@ describe.skipIf(!canRun)('correcting a logged injury note (#5029)', () => {
     expect(await apply(added)).toMatchObject({ ok: true })
     expect(await rows()).toHaveLength(2)
   })
+
+  // Every card the preview offers without drift or refusal applies; one it calls out of date does not.
+  const sent = async (patch: CoachPatch) => {
+    const card = await preview(patch)
+    return { card, out: await apply(withResolvedChanges(patch, card.resolved, card.target?.id)) }
+  }
+  const severity = (from: string | null, targetId: string | null = null): CoachPatch => CoachPatchSchema.parse({
+    domain: 'injury', targetId,
+    changes: [
+      { id: 'c1', field: 'muscleName', from: null, to: 'shoulders' },
+      { id: 'c2', field: 'severity', from, to: 'severe' },
+    ],
+  })
+  const recover = (id: string) => pool.query(`UPDATE injuries SET resolved_date = '2026-11-30' WHERE id = $1`, [id])
+
+  it('logs a new injury for someone with none, whatever `from` the model gave', async () => {
+    const { card, out } = await sent(severity('mild'))
+    expect(card.drift).toEqual([])
+    expect(out).toMatchObject({ ok: true })
+    expect(await rows()).toMatchObject([{ severity: 'severe' }])
+  })
+
+  it('says on the preview what apply would refuse', async () => {
+    const id = await log('Right')
+    await recover(id)
+    for (const patch of [severity('mild'), severity('mild', id), proposal('Left', 'Right', true)]) {
+      const { card, out } = await sent(patch)
+      expect(card.drift).toMatchObject([{ field: 'muscleName', actual: '—' }])
+      expect(out).toMatchObject({ ok: false, reason: 'stale' })
+    }
+    expect(await rows()).toHaveLength(1)
+  })
+
+  it('logs a new one when the model names a recovered injury for a fresh one, and says so', async () => {
+    const id = await log('Right')
+    await recover(id)
+    const { card, out } = await sent(severity(null, id))
+    expect(card.drift).toEqual([])
+    expect(card.said).toContain('This logs a new injury. The earlier one is no longer active')
+    expect(out).toMatchObject({ ok: true })
+    expect(await rows()).toHaveLength(2)
+  })
+
+  it('refuses a correction with nothing to see in it', async () => {
+    await log('Right')
+    for (const to of ['', ' \u200b\u00ad ']) {
+      const patch = proposal(to, 'Right', true)
+      expect((await preview(patch)).refusal).toBe('The corrected note is empty')
+      expect(await apply(patch)).toMatchObject({ ok: false, reason: 'invalid' })
+    }
+    expect((await rows())[0].notes).toBe('Right')
+  })
 })

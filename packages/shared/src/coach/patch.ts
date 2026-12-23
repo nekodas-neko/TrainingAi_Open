@@ -314,15 +314,18 @@ export const CoachPatchSchema = z.object({
   domain: z.enum(COACH_PATCH_DOMAINS),
   targetId: z.string().uuid().nullable(),
   changes: z.array(PatchChangeSchema).min(1).max(8),
+  // #5029: set by Apply (`withResolvedChanges`), never by the model: the card said it updates the logged
+  // injury `targetId`, so one recovered or removed since makes the card out of date.
+  updatesShown: z.boolean().optional(),
 });
 export type CoachPatch = z.infer<typeof CoachPatchSchema>;
-export const FIELD_LABEL: Record<PatchChange['field'], string> = {
-  exerciseName: 'Exercise',
-  styleId: 'Progression style',
 /** #5029: how the card for a note correction starts its note line; shown only while the note is accepted. */
 export const REPLACES_NOTE = 'This replaces the note. ';
 /** #5029: the drift of a card written for an injury that is no longer active: there is no stored area to name. */
 export const isInjuryGoneDrift = (d: { field: string; actual: string }) => d.field === 'muscleName' && d.actual === '—';
+export const FIELD_LABEL: Record<PatchChange['field'], string> = {
+  exerciseName: 'Exercise',
+  styleId: 'Progression style',
   position: 'Order',
   removed: 'Remove from session',
   newExerciseMuscles: 'New exercise trains',
@@ -379,7 +382,9 @@ export interface ResolvedChange { changeId: string; to: string }
  * it has been recovered or removed since.
  */
 export function withResolvedChanges(patch: CoachPatch, resolved: readonly ResolvedChange[] | undefined, shownTargetId?: string | null): CoachPatch {
-  if (patch.domain === 'injury' && !patch.targetId && shownTargetId) patch = { ...patch, targetId: shownTargetId };
+  if (patch.domain === 'injury' && shownTargetId) {
+    patch = { ...patch, targetId: patch.targetId ?? shownTargetId, updatesShown: true };
+  }
   if (!resolved || resolved.length === 0) return patch;
   const byId = new Map(resolved.map((r) => [r.changeId, r.to]));
   return {

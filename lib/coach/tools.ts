@@ -49,7 +49,7 @@ function scopedSchemas(scope: CoachScope) {
   // #4449: and a scope's change tools carry only the variants of its own domains (a nutrition chat holds
   // no exercise, deload or injury variant), the dial only the numeric ones.
   const patchFor = (numericOnly: boolean) =>
-    CoachPatchSchema.extend({
+    CoachPatchSchema.omit({ updatesShown: true }).extend({
       domain: z.enum(scope.patchDomains as [string, ...string[]]),
       changes: z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8),
     })
