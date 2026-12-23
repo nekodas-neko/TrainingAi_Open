@@ -1,9 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
-import {
-  alertPermission,
-  alertPermissionAskable,
-} from '../../../integrations/notifications/platform';
 import { workoutStatus } from '../../../integrations/workout-status/platform';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useJournalSelector } from '../logging/WorkoutJournalProvider';
@@ -11,7 +7,6 @@ import { selectJournalReady, selectReadyActiveWorkout } from '../logging/journal
 import {
   accountScopeDecision,
   routeOpen,
-  shouldAskPermission,
   startingScope,
   statusDelay,
 } from './sync-decisions';
@@ -56,7 +51,6 @@ export function WorkoutStatusSync({
   const controllerNow = useJournalSelector((_, controller) => controller);
   const reporter = useMemo(() => createWorkoutStatusReporter(workoutStatus), []);
   const active = useJournalSelector(selectReadyActiveWorkout);
-  const activeId = active?.id ?? null;
   const latest = useRef(active);
   latest.current = active;
 
@@ -77,37 +71,6 @@ export function WorkoutStatusSync({
     const timer = setTimeout(send, delay);
     return () => clearTimeout(timer);
   }, [ready, active, reporter]);
-
-  // The permission is asked when a workout is started in this session, never at launch: a workout
-  // already open when the app starts was reconciled above without asking.
-  const baseline = useRef<{ id: string | null } | null>(null);
-  const asked = useRef<string | null>(null);
-  useEffect(() => {
-    if (!ready) return;
-    if (!baseline.current) {
-      baseline.current = { id: activeId };
-      return;
-    }
-    if (!workoutStatus || !activeId) return;
-    let live = true;
-    void (async () => {
-      const ask = shouldAskPermission({
-        moduleAvailable: true,
-        startedHere: activeId !== baseline.current?.id,
-        alreadyAsked: asked.current === activeId,
-        canAskAgain: await alertPermissionAskable(),
-      });
-      if (!ask || !live) return;
-      asked.current = activeId;
-      if (await alertPermission(true)) {
-        reporter.invalidate();
-        reporter.update(latest.current);
-      }
-    })().catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [ready, activeId, reporter]);
 
   // A permission or Live Updates switch changed in system settings takes effect on return. Leaving
   // the app sends the latest state at once: a change made just before Home is still waiting on the

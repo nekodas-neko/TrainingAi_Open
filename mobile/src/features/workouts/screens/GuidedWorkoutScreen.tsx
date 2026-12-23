@@ -45,6 +45,7 @@ import { unseenEffortQuestions } from '../logging/effort';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { hrProfileSpec } from '../../health/data/models';
 import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
+import { RestAlertLine } from '../components/RestAlertLine';
 import { ExerciseReady } from '../components/ExerciseReady';
 import { LoadSuggestion } from '../components/LoadSuggestion';
 import { ExerciseSummary } from '../components/ExerciseSummary';
@@ -335,6 +336,7 @@ export function GuidedWorkoutScreen({
         }
       >
         <WorkoutSaveNotice />
+        <RestAlertLine />
         <PausedBanner workout={workout} />
         {workout.fromSavedPlan && <Badge label="Saved session" />}
         {flow.stage === 'warmup' ? (

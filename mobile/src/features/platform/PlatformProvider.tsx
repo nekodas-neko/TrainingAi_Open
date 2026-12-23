@@ -72,7 +72,6 @@ export function PlatformProvider({ children }: PropsWithChildren) {
   const mealRemindersOn = anyMealReminderOn(useMealTypes());
   const ringBatteryAlertOn = useRingBatteryAlertOn();
   const weeklyCheck = useWeeklyCheck();
-  const requestedRestPermission = useRef<string | null>(null);
   const requestedCuePermission = useRef<string | null>(null);
   const mounted = useRef(false);
   useEffect(() => {
@@ -142,28 +141,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     ? `${restWorkout.id}:${restWorkout.rest.startedAt}:${restWorkout.rest.endsAt}`
     : null;
   const permissionScope = state?.settings.scope;
-  useEffect(() => {
-    if (
-      !foreground ||
-      !permissionScope ||
-      restDeadline === undefined ||
-      restDeadline <= Date.now() ||
-      permission ||
-      requestedRestPermission.current === permissionScope
-    )
-      return;
-    requestedRestPermission.current = permissionScope;
-    void alertPermission(true)
-      .then((allowed) => {
-        if (mounted.current) {
-          setPermission(allowed);
-          setTick((value) => value + 1);
-        }
-      })
-      .catch(() => {});
-  }, [foreground, permissionScope, restDeadline, permission]);
-  // A guided walk or test with cues on asks for notification permission once at its start, as a rest
-  // does above, so the block-change cues can sound with the phone in a pocket (#3647).
+  // A guided walk or test with cues on asks for notification permission once at its start, so the block-change cues can sound with the phone in a pocket (#3647).
   const cuedActivity =
     state?.settings.walkCues &&
     activity.session?.mode === 'active' &&
