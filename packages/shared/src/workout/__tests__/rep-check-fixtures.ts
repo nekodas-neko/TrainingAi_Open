@@ -96,7 +96,6 @@ export function buildPathTrack(spec: PathSpec): LandmarkTrack {
 
 export function buildTrack(spec: TrackSpec): LandmarkTrack {
   const shape = spec.shape ?? 'press'
-  const fps = spec.fps ?? 15
   const lead = spec.leadMs ?? 800
   const tail = spec.tailMs ?? 800
   const windows: Array<RepSpec & { start: number; end: number }> = []

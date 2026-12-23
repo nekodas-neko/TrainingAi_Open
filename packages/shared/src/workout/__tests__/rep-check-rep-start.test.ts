@@ -220,7 +220,6 @@ describe('the sweep: never more reps than were made', () => {
     const counted = cases.map(spec => ({ spec, count: analyse(track(spec)).reps.length }))
     expect(counted.filter(c => c.count > c.spec.reps)).toEqual([])
     const wrong = counted.filter(c => c.count !== c.spec.reps)
-    console.log(`rep start sweep: ${cases.length - wrong.length} of ${cases.length} exact`)
     expect(wrong).toEqual([])
   })
 })
