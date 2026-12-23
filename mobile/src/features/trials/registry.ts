@@ -779,7 +779,17 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
 
 export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 
-/** Trials that became part of a screen the app already had. Movement balance is a card on a tab, so it has no screen to open. */
+/**
+ * Trials that left the hub for a place the app already had. What was typed about one stays on the phone and the
+ * hub still shows it. A group that moves a Trial out adds one entry here.
+ */
+export const MOVED_TRIALS = [
+  { id: 'movement-balance', name: 'Movement balance', went: 'Health, on the Training tab’s Movement Balance card' },
+  { id: 'program-sheet', name: 'Program sheet', went: 'Programs, as Share program sheet on each program' },
+] as const;
+export type MovedTrial = (typeof MOVED_TRIALS)[number];
+
+/** Old screens of moved Trials that open a screen. Movement balance is a card on a tab, so it has none. */
 const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
 
 /** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */

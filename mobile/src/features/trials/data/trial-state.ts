@@ -2,7 +2,7 @@ import { readStored } from './damaged.ts';
 import { z } from 'zod';
 import { registerAccountCache } from '../../../core/account-caches.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
-import { TRIAL_IDS, TRIAL_JOINS, type TrialId, type TrialJoin } from '../registry.ts';
+import { MOVED_TRIALS, TRIAL_IDS, TRIAL_JOINS, type MovedTrial, type TrialId, type TrialJoin } from '../registry.ts';
 
 /**
  * What the hub keeps about each trial, on this phone and per account (the account's scoped store):
@@ -22,12 +22,17 @@ export type TrialRecord = {
   /** Notes from the Trials this one joined, when together they are longer than a note may be. Read only. */
   earlier?: string;
 };
-export type TrialState = Record<TrialId, TrialRecord>;
+/**
+ * Where the state holds the records of moved Trials that have a note or a Keep / Drop. A symbol: a spread keeps it,
+ * and it is neither listed with the Trials nor written back, so the stored records are never rewritten.
+ */
+const MOVED = Symbol('moved trials');
+export type TrialState = Record<TrialId, TrialRecord> & { [MOVED]?: Partial<Record<MovedTrial['id'], TrialRecord>> };
 
 export const offTrial = (): TrialRecord => ({ on: false, lastOpened: null, verdict: null, note: '' });
 
-export function defaultTrialState(): TrialState {
-  return Object.fromEntries(TRIAL_IDS.map((id) => [id, offTrial()])) as TrialState;
+export function defaultTrialState(): Record<TrialId, TrialRecord> {
+  return Object.fromEntries(TRIAL_IDS.map((id) => [id, offTrial()])) as Record<TrialId, TrialRecord>;
 }
 
 const recordSchema = z
@@ -92,7 +97,7 @@ const jsonObject = (raw: string | null): Record<string, unknown> | null => {
  * nothing stored yet starts from the Trials it replaced, until the first write stores it.
  */
 export function parseTrialState(raw: string | null, joins: readonly TrialJoin[] = TRIAL_JOINS): TrialState {
-  const state = defaultTrialState();
+  const state: TrialState = defaultTrialState();
   const saved = jsonObject(raw);
   if (!saved) return state;
   for (const id of TRIAL_IDS) {
@@ -105,8 +110,23 @@ export function parseTrialState(raw: string | null, joins: readonly TrialJoin[] 
     const carried = carriedRecord(saved, join);
     if (carried) byId[join.into] = carried;
   }
+  for (const { id } of MOVED_TRIALS) {
+    const parsed = recordSchema.safeParse(saved[id]);
+    if (parsed.success && (parsed.data.note.trim() || parsed.data.verdict)) state[MOVED] = { ...state[MOVED], [id]: parsed.data };
+  }
   return state;
 }
+
+/** The moved Trials there is something kept about, in the list's order. */
+export const movedNotes = (state: TrialState) =>
+  MOVED_TRIALS.flatMap((trial) => {
+    const record = state[MOVED]?.[trial.id];
+    return record ? [{ ...trial, record }] : [];
+  });
+
+/** What "Trials notes on this phone only" counts: what a reset or sign-out would lose. */
+export const trialNotesCount = (state: TrialState) =>
+  TRIAL_IDS.filter((id) => state[id].note.trim() !== '' || !!state[id].earlier).length + movedNotes(state).length;
 
 /**
  * What goes back into the store: the state, over every record already there under an id this app no longer

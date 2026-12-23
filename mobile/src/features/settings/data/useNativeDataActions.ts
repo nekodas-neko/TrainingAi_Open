@@ -19,7 +19,7 @@ import { useScaleSession } from '../../devices/scale/ScaleProvider';
 import { phoneOnlyLines, pendingChanges, refusedSamplesNote, cutReadingsNote, useQueued, useDroppedSamples, useCutReadings, useUnsaved, unsavedNote, useLost, lostNote } from './device-uploads';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { useTrials } from '../../trials/data/useTrials';
-import { TRIAL_IDS } from '../../trials/registry';
+import { trialNotesCount } from '../../trials/data/trial-state';
 import { runSyncNow } from './sync-now-steps';
 import { syncNowShared } from './sync-now-state';
 export function useNativeDataActions() {
@@ -62,7 +62,7 @@ export function useNativeDataActions() {
     devices: { strapSamples, scaleReadings },
   });
   const trials = useTrials().state;
-  const trialNotes = trials ? TRIAL_IDS.filter((id) => (trials[id].note.trim() !== '' || !!trials[id].earlier)).length : 0;
+  const trialNotes = trials ? trialNotesCount(trials) : 0;
   const phoneOnly = phoneOnlyLines({ journal: journal.data ? journal : { data: { workouts: [] } }, trialNotes });
   async function sync(restore = false) {
     if (!resources) {

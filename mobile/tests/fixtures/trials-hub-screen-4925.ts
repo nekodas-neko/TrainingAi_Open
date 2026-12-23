@@ -15,6 +15,7 @@ const dom = await loadDom([
   { from: trials('components/TrialCard.tsx'), to: stubs, specifiers: ui },
   { from: trials('components/TrialNote.tsx'), to: stubs, specifiers: ui },
   { from: trials('components/SaveFailedNote.tsx'), to: stubs, specifiers: ui },
+  { from: trials('components/MovedNotes.tsx'), to: stubs, specifiers: ui },
   { from: trials('data/useTrials.ts'), to: stubs, specifiers: [...providers, './trial-resources'] },
   { from: trials('data/useTrialsHub.ts'), to: stubs, specifiers: providers },
 ]);

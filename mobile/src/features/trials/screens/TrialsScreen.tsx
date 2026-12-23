@@ -4,12 +4,13 @@ import { AppButton, AppText, Card, ChipPicker, DisclosureIcon, ListRow, PageLayo
 import { OnAccentContext } from '../../../shared/ui/accent-context';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { TRIALS, TRIALS_INTRO, trialById, type TrialId, type TrialScreen } from '../registry';
-import { saveFailedHere, type Verdict } from '../data/trial-state';
+import { movedNotes, saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useTrialsHub } from '../data/useTrialsHub';
 import { isNewTrial } from '../data/hub-memory';
 import { countOn, groupLine, groupSpoken, hubItems, hubSubtitle, onLine, type HubItem } from '../data/hub-list';
 import { useListScroller } from '../components/useListScroller';
+import { MovedNotes } from '../components/MovedNotes';
 import { StartAgain } from '../components/StartAgain';
 import { TrialCard } from '../components/TrialCard';
 import { TrialShortRow } from '../components/TrialShortRow';
@@ -226,7 +227,10 @@ export function TrialsScreen({
         }
         ListFooterComponentStyle={{ marginTop: theme.spacing.lg }}
         ListFooterComponent={
-          <AppText variant="caption" tone="muted">{TRIALS_INTRO}</AppText>
+          <Stack gap="lg">
+            {signedIn && state ? <MovedNotes notes={movedNotes(state)} /> : null}
+            <AppText variant="caption" tone="muted">{TRIALS_INTRO}</AppText>
+          </Stack>
         }
         ListEmptyComponent={
           ready ? (
