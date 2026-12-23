@@ -569,3 +569,74 @@ test('a trainee whose id cannot be used is said, gives no status, and is never "
   assert.equal(rowFor('Sam Test').getAttribute('aria-label'), 'Sam Test. What you sent them could not be asked for.');
   assert.ok(text().includes(unreadableTraineesLine(1)));
 });
+
+// ── The review of the joined screen (#5098) ────────────────────────────────────────────────────────────────
+
+const pressed = (name: string) => named(name)!.getAttribute('aria-pressed');
+const twoPrograms = () => {
+  two();
+  read(PROGRAMS, { programs: [program(), program('Test Peak', 2)] });
+};
+
+test('“Send Sam Test a program” ticks Sam alone, whoever was ticked before', async () => {
+  two();
+  await mount();
+  await click('Send a program');
+  await click('Choose Test Base');
+  await click('Aroha Test');
+  await back();
+  await settle();
+  await click(rowFor('Sam Test'));
+  await click('Send Sam Test a program');
+  assert.equal(pressed('Aroha Test'), 'false');
+  await click('Send to 1 person');
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0]!.path.includes(T(4)), writes[0]!.path);
+});
+
+test('choosing a different program clears the ticks; choosing the same one again keeps them', async () => {
+  twoPrograms();
+  await mount();
+  await click('Send a program');
+  await click('Choose Test Base');
+  await click('Aroha Test');
+  await click('Back to your programs');
+  await click('Choose Test Base');
+  assert.equal(pressed('Aroha Test'), 'true');
+  await click('Back to your programs');
+  await click('Choose Test Peak');
+  assert.equal(pressed('Aroha Test'), 'false');
+  assert.equal((named('Send') as HTMLButtonElement).disabled, true);
+});
+
+test('a person’s own send keeps their tick through the first program chosen', async () => {
+  twoPrograms();
+  await mount();
+  await click(rowFor('Sam Test'));
+  await click('Send Sam Test a program');
+  await click('Choose Test Peak');
+  assert.equal(pressed('Sam Test'), 'true');
+  assert.equal(pressed('Aroha Test'), 'false');
+});
+
+test('while a send runs, neither another person’s send nor another program changes who is ticked', async () => {
+  twoPrograms();
+  let release = () => {};
+  answer.current = () => new Promise((done) => (release = () => done({ ok: true, assignmentId: 'a-1' })));
+  await mount();
+  await click('Send a program');
+  await click('Choose Test Base');
+  await click('Aroha Test');
+  await click('Send to 1 person');
+  await back();
+  await settle();
+  await click(rowFor('Sam Test'));
+  await click('Send Sam Test a program');
+  assert.deepEqual([pressed('Aroha Test'), pressed('Sam Test')], ['true', 'false']);
+  await click('Back to your programs');
+  await click('Choose Test Peak');
+  assert.deepEqual([pressed('Aroha Test'), pressed('Sam Test')], ['true', 'false']);
+  await dom.act(async () => release());
+  await settle();
+  assert.equal(writes.length, 1);
+});

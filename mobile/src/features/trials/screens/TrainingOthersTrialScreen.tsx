@@ -197,8 +197,19 @@ export function TrainingOthersTrialScreen({
     }
   };
   const tick = (id: string, ticking: boolean) => setTicked((now) => (ticking ? (now.includes(id) ? now : [...now, id]) : now.filter((other) => other !== id)));
+  // Ticks belong to the program they were made on; a running send keeps its own until each person has answered.
+  const tickedFor = useRef<string | null>(null);
+  const pickProgram = (id: string) => {
+    if (!busy.current && tickedFor.current && tickedFor.current !== id) setTicked([]);
+    tickedFor.current = id;
+    setChosenId(id);
+  };
   const startSend = (traineeId?: string | null) => {
-    if (traineeId) tick(traineeId, true);
+    // A send asked for from one person is for that person alone, whatever was ticked before.
+    if (traineeId && !busy.current) {
+      setTicked([traineeId]);
+      tickedFor.current = chosenId;
+    }
     setSendOpen(true);
   };
 
@@ -429,7 +440,7 @@ export function TrainingOthersTrialScreen({
             onBack={() => setChosenId(null)}
           />
         ) : (
-          <PickProgram programs={mine!} onPick={setChosenId} openPrograms={openPrograms} />
+          <PickProgram programs={mine!} onPick={pickProgram} openPrograms={openPrograms} />
         )
       }
     </Part>
