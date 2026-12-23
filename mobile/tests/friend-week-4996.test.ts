@@ -21,7 +21,7 @@ const render = (userId: string) =>
 
 beforeEach(async () => {
   await dom.act(async () => dom.root.render(null));
-  Object.assign(control, { entries: leaderboardSpec.schema.parse({ entries: [row('me', true, 1), row('sam', false, 4)] }).entries, error: null });
+  Object.assign(control, { entries: leaderboardSpec.schema.parse({ entries: [row('me', true, 1), row('sam', false, 4)] }).entries, error: null, readAt: Date.now() });
 });
 after(async () => dom.act(async () => dom.root.render(null)));
 
@@ -44,6 +44,17 @@ test('someone the leaderboard does not list has no card and no heading', async (
 
 test('a leaderboard that could not be read shows no card', async () => {
   Object.assign(control, { entries: null, error: 'offline' });
+  await render('sam');
+  assert.equal(text(), 'lifetime');
+});
+
+test('an answer from before this week, or one whose re-read failed, is not shown as this week', async () => {
+  Object.assign(control, { readAt: Date.now() - 8 * 86_400_000 });
+  await render('sam');
+  assert.equal(doc().querySelector('[aria-label^="Sessions this week: 4"]'), null);
+  assert.doesNotMatch(text(), /18/);
+  Object.assign(control, { readAt: Date.now(), error: 'Could not update this view. Showing saved data.' });
+  await dom.act(async () => dom.root.render(null));
   await render('sam');
   assert.equal(text(), 'lifetime');
 });

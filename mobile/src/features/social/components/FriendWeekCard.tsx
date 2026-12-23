@@ -1,3 +1,4 @@
+import { startOfWeekInTz, toAestDay } from '@trainingai/shared/date-utils';
 import { View } from 'react-native';
 import { AppText, Card, Stack } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -12,13 +13,18 @@ const FIGURES: [Metric, string][] = [
 /**
  * "This week" on a friend's profile: the friend's row of the leaderboard's This Week tab, through the
  * same two functions, so the numbers and the words cannot differ from it. The leaderboard holds only
- * accepted friends and you, so nothing is shown for anyone else. Until it has answered, the card's
+ * accepted friends and you, so nothing is shown for anyone else. A saved answer from an earlier week,
+ * or one whose re-read failed, is not "this week" and is not shown. Until there is one, the card's
  * space is held so nothing below it jumps. Renders `children`, the lifetime figures, under it.
  */
 export function FriendWeekCard({ userId, children }: { userId: string; children: React.ReactNode }) {
   const leaderboard = useWorkoutResource(leaderboardSpec);
-  const entry = leaderboard.data?.entries.find((row) => row.userId === userId && !row.isSelf);
-  const waiting = !leaderboard.data && !leaderboard.error;
+  const timezone = leaderboard.resources?.connection.timezone ?? undefined;
+  const readAt = leaderboard.resources?.readAt(leaderboardSpec) ?? null;
+  const current =
+    !leaderboard.error && readAt !== null && toAestDay(new Date(readAt), timezone) >= startOfWeekInTz(timezone);
+  const entry = current ? leaderboard.data?.entries.find((row) => row.userId === userId && !row.isSelf) : undefined;
+  const waiting = !current && !leaderboard.error;
   const card = (
     <Card tone="brand">
       <Stack gap="sm">

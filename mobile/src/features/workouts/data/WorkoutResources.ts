@@ -93,6 +93,8 @@ type Entry = {
   rereading: boolean;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
+  /** When the server answered what is shown, from disk or just now; null when that is not known. */
+  readAt: number | null;
   /**
    * Counts the person's own writes to this view (`invalidate`, `replace`, `forget`; not a background
    * `invalidate`). A view with `writeEndsHold` holds its good copy only while this is unchanged since the
@@ -221,6 +223,10 @@ export class WorkoutResources {
   state<T>(spec: ResourceSpec<T>): ResourceState<T> {
     return (this.entries.get(resourceKey(spec))?.state ?? empty) as ResourceState<T>;
   }
+  /** When the server answered the data this view holds (#4996), for a figure that belongs to a period. */
+  readAt<T>(spec: ResourceSpec<T>): number | null {
+    return this.entries.get(resourceKey(spec))?.readAt ?? null;
+  }
   /**
    * The good copy this view is showing, for a caller that must build on the same figures the screen
    * shows (Start, #4557). Null unless the copy is unmarked, taken the same local day, under HELD_COPY_MS
@@ -260,6 +266,7 @@ export class WorkoutResources {
         writeEndsHold: spec.writeEndsHold,
         rereading: false,
         goodAt: null,
+        readAt: null,
         holdRevision: 0,
         goodHoldRevision: 0,
         readFailed: false,
@@ -436,6 +443,7 @@ export class WorkoutResources {
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
             // value just parsed.
             const overlaid = this.changes.data(entry.spec.path);
+            entry.readAt = saved.savedAt;
             this.publish(entry, {
               data: overlaid === undefined ? data : entry.spec.schema.parse(overlaid),
               loading: false,
@@ -558,6 +566,7 @@ export class WorkoutResources {
         entry.goodHoldRevision = entry.holdRevision;
       }
       entry.denied = false;
+      entry.readAt = this.now();
       this.publish(entry, {
         data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
         loading: false,
@@ -858,6 +867,7 @@ export class WorkoutResources {
     }
     entry.hydrated = true;
     entry.policy.succeeded();
+    entry.readAt = this.now();
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }
@@ -913,6 +923,7 @@ export class WorkoutResources {
     entry.holdRevision++;
     entry.hydrated = true;
     entry.policy.invalidate();
+    entry.readAt = null;
     this.publish(entry, {
       data: null,
       loading: false,
