@@ -8,7 +8,7 @@ import {
   cappedTarget,
   isAmrap,
   loadBasis,
-  plannedKg,
+  shownPlannedKg,
   rampLoadLabel,
 } from '../logging/targets';
 
@@ -69,8 +69,7 @@ export function ExerciseDetails({
             exercise.exerciseType === 'weighted' &&
             isAmrap(workout, exercise, exercise.sets.indexOf(set)) &&
             set.planned &&
-            set.plannedWeight != null &&
-            Math.abs(weight - plannedKg(set.plannedWeight, exercise.weightUnit)) < 1e-6 && (
+            Math.abs(weight - (shownPlannedKg(exercise, set) ?? NaN)) < 1e-6 && (
               <AppText variant="caption" tone="muted">
                 {set.planned.reps} reps = maintain 1RM · {set.planned.reps + 1}+ reps =
                 beat it

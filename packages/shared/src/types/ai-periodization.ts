@@ -47,6 +47,10 @@ export interface AiPrescriptionExercise {
   // Plain-English note when RPE autoregulation adjusted this exercise's load/reps/sets
   // (e.g. "−7.5% load — RPE ran high while your 1RM slipped"). Absent when unchanged.
   autoregNote?: string
+  /** #5092: the cut `autoregNote` names, as the row's load without it and with it (`pct` when the note was
+   *  written), so a lift logged in pounds can state it between two pound weights. True only while the row
+   *  still has the load `to`: a later hold or preference moves `pct`, and that move is not this cut. */
+  loadCut?: { from: number; to: number }
   // Per-exercise deload (mood-log soreness on this exercise's main muscles while the
   // rest of the session trains normally). preDeload keeps the model's original
   // prescription so the user can revert to full weights on the pre-workout screen.

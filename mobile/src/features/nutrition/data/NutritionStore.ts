@@ -37,6 +37,7 @@ import {
 } from '@trainingai/shared/nutrition/meal-image';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
 import { dayCheckinHasAnswers } from '@trainingai/shared/validation/day-checkin';
+import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
 import { SupplementLogSchema } from '@trainingai/shared/validation/supplement';
 import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -316,6 +317,16 @@ function matches(row: unknown, expected: Record<string, unknown>) {
         : JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value)),
   );
 }
+// #5044. A scale left as it opened is stored as null (or, by an older server, as sent), and the list
+// saying which is not stored at all, so neither is part of the read-back.
+function storedCheckin({ eveningAnswered, ...payload }: Record<string, unknown>) {
+  if (Array.isArray(eveningAnswered)) {
+    for (const { key } of EVENING_SCALES) {
+      if (!eveningAnswered.includes(key)) delete payload[key];
+    }
+  }
+  return payload;
+}
 function confirmedOperation(state: NutritionState, op: NutritionOperation) {
   const p = op.payload;
   if (op.domain === 'food_items') {
@@ -360,7 +371,7 @@ function confirmedOperation(state: NutritionState, op: NutritionOperation) {
           });
   }
   if (op.domain === 'day_checkins') {
-    return matches(state.data.checkins[op.date], p);
+    return matches(state.data.checkins[op.date], storedCheckin(p));
   }
   if (op.domain === 'plan_meal_answers') {
     const answer = state.data.answers[op.date]?.find((x) => x.planMealId === p.planMealId);

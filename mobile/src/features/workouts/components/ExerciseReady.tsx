@@ -3,7 +3,7 @@ import { cappedTarget } from '../logging/targets';
 import { barShareOfOneRm } from '@trainingai/shared/1rm';
 import { AppText, Badge, Card, IconButton, Stack } from '../../../shared/ui';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
-import { formatSetLoad, plannedKg } from '../logging/targets';
+import { formatSetLoad, shownPlannedKg } from '../logging/targets';
 import { loadLabel } from '../logging/preferences';
 import { platesCaption } from '../logging/plates';
 import { ExerciseHeading } from './ExerciseHeading';
@@ -100,15 +100,12 @@ export function ExerciseReady({
                 <AppText variant="caption" tone="muted">
                   Set {index + 1}
                   {item.planned
-                    ? ` (${barShareOfOneRm(item.plannedWeight === null ? null : plannedKg(item.plannedWeight, exercise.weightUnit), exercise.estimated1rm) ?? item.planned.percent}%)`
+                    ? ` (${barShareOfOneRm(shownPlannedKg(exercise, item), exercise.estimated1rm) ?? item.planned.percent}%)`
                     : ''}
                 </AppText>
                 <AppText variant="label" tone="brand">
                   {formatSetLoad(exercise, {
-                    weight:
-                      item.plannedWeight === null
-                        ? item.weight
-                        : String(plannedKg(item.plannedWeight, exercise.weightUnit)),
+                    weight: String(shownPlannedKg(exercise, item) ?? item.weight),
                     reps: String(item.planned?.reps ?? item.reps),
                   })}
                 </AppText>

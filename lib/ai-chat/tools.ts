@@ -392,7 +392,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     }),
 
     getDayCheckins: tool({
-      description: 'The subjective morning and evening wellness check-ins for one date. Every 1-5 scale runs 1 = best, 5 = worst (evening: tiredness, mental drain, movement, hydration, late meal; morning: perceived recovery and sleep-quality feel), so a 4 is poor, not "4 out of 5". A morning scale that is null was not answered by the person (the sheet pre-fills untouched ones), so never treat it as a rating. Also sore muscles and the journal.',
+      description: 'The subjective morning and evening wellness check-ins for one date. Every 1-5 scale runs 1 = best, 5 = worst (evening: tiredness, mental drain, movement, hydration, late meal; morning: perceived recovery and sleep-quality feel), so a 4 is poor, not "4 out of 5". A null scale was not answered (an untouched pre-fill is not saved), so never rate it; older evening values may be pre-fills. Also sore muscles and the journal.',
       inputSchema: z.object({
         date: z.string().nullable().describe('YYYY-MM-DD; null = today'),
       }),

@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { todayInTz, DEFAULT_TZ, normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { DayCheckinScalesSchema, DayCheckinExtrasSchema, dayCheckinHasAnswers, resolveVsAnswer } from '@trainingai/shared/validation/day-checkin'
 import { rateLimit } from '@/lib/rate-limit'
-import { answeredMorningScales } from '@trainingai/shared/health/self-report'
+import { answeredEveningScales, answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -91,11 +91,14 @@ export async function POST(req: Request) {
   const saved = await repo.saveDayCheckin(userId, {
     logDate: date,
     phase: b.phase,
-    physicalTiredness: b.physicalTiredness ?? null,
-    mentalDrain: b.mentalDrain ?? null,
-    barelyMoved: b.barelyMoved ?? null,
-    hydration: b.hydration ?? null,
-    lateHeavyMeal: b.lateHeavyMeal ?? null,
+    // #5044: an untouched evening scale is stored as null. Also after the guard.
+    ...answeredEveningScales(b.phase, {
+      physicalTiredness: b.physicalTiredness ?? null,
+      mentalDrain: b.mentalDrain ?? null,
+      barelyMoved: b.barelyMoved ?? null,
+      hydration: b.hydration ?? null,
+      lateHeavyMeal: b.lateHeavyMeal ?? null,
+    }, b.eveningAnswered),
     wakeMood: b.wakeMood ?? null,
     // TN-57: an untouched scale is stored as null, so `count(perceived_recovery)` is the honest
     // count of real answers from here on. Deliberately AFTER the Q-465 guard above — the morning
