@@ -65,20 +65,30 @@ const distanceText = (week: WeekMileage) =>
     ? `${formatDistanceKm(week.km)} from ${week.runs} of ${plural(week.allRuns, 'run', 'runs')}`
     : `${formatDistanceKm(week.km)} in ${plural(week.runs, 'run', 'runs')}`;
 
-/** "This week 21.4 km in 3 runs, longest 10.2 km; last week 18.0 km." */
+/**
+ * The distance half of the summary, after `timeClimbSummary`, which has already said how many runs this week has:
+ * "Distance 21.40 km, longest 10.20 km; last week 18.00 km."
+ */
 export function mileageSummary(weeks: readonly WeekMileage[]): string {
   const [now, last] = weeks;
   if (!now) return '';
   const head =
     now.allRuns === 0
-      ? 'This week no runs yet'
+      ? null
       : now.runs === 0
-        ? `This week ${plural(now.allRuns, 'run', 'runs')}, distance not recorded`
-        : `This week ${distanceText(now)}, longest ${formatDistanceKm(now.longestKm)}`;
-  if (!last) return `${head}.`;
-  const before =
-    last.allRuns === 0 ? 'no runs' : last.runs === 0 ? 'distance not recorded' : last.runs < last.allRuns ? distanceText(last) : formatDistanceKm(last.km);
-  return `${head}; last week ${before}.`;
+        ? 'Distance not recorded'
+        : `Distance ${now.runs < now.allRuns ? distanceText(now) : formatDistanceKm(now.km)}, longest ${formatDistanceKm(now.longestKm)}`;
+  const before = !last
+    ? null
+    : last.allRuns === 0
+      ? 'no runs'
+      : last.runs === 0
+        ? 'distance not recorded'
+        : last.runs < last.allRuns
+          ? distanceText(last)
+          : formatDistanceKm(last.km);
+  if (before === null) return head ? `${head}.` : '';
+  return head ? `${head}; last week ${before}.` : `Last week ${before}.`;
 }
 
 /** The difference from the week before as words: "3.40 km more", "same", "1.20 km less"; null when there is no week to compare. */

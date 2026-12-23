@@ -17,7 +17,7 @@ test('a full history: weeks run Monday to Sunday, newest first, with the differe
   assert.equal(weeks[1].km, 26, 'Sunday 13 Dec belongs to the week of 7 Dec');
   assert.equal(weeks[1].runs, 3);
   assert.equal(weeks[MILEAGE_WEEKS - 1].changeKm, null, 'the oldest week has none in view to compare with');
-  assert.equal(mileageSummary(weeks), 'This week 21.4 km in 3 runs, longest 10.2 km; last week 26.0 km.');
+  assert.equal(mileageSummary(weeks), 'Distance 21.4 km, longest 10.2 km; last week 26.0 km.');
 });
 
 test('a short history leaves the other weeks at zero, and an empty one is all zeros', () => {
@@ -25,7 +25,7 @@ test('a short history leaves the other weeks at zero, and an empty one is all ze
   assert.equal(short.filter((w) => w.runs > 0).length, 1);
   assert.equal(short[0].runs, 0);
   assert.equal(weekRow(short[0], true).figures, 'No runs');
-  assert.equal(mileageSummary(short), 'This week no runs yet; last week no runs.');
+  assert.equal(mileageSummary(short), 'Last week no runs.');
   const none = weeklyMileage([], TODAY);
   assert.ok(none.every((w) => w.km === 0 && w.runs === 0));
 });

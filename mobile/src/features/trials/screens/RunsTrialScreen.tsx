@@ -28,7 +28,7 @@ import { RACE_METHOD, raceRunsSpec, raceTimes } from '../data/race-trial';
 import { ROUTE_NOTE, groupTitle, leftOutLines as routeLeftOut, repeatLine, routeRepeats } from '../data/route-repeats';
 import { MILEAGE_NOTE, changeText, mileageSummary, weekRow, weeklyMileage } from '../data/run-mileage';
 import { MIN_PACING_KM, PACING_NOTE, PACING_RUNS, leftOutLines as pacingLeftOut, runLine, runPacing, summary } from '../data/run-pacing';
-import { TIME_CLIMB_NOTE, climbText, timeText, weeklyTimeClimb } from '../data/run-time-climb';
+import { TIME_CLIMB_NOTE, climbText, timeClimbSummary, timeText, weeklyTimeClimb } from '../data/run-time-climb';
 import { spokenCard } from '../data/spoken';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
@@ -105,7 +105,7 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
           <MetricTile compact label="Time" value={thisWeek.minutes === null ? null : formatHoursMinutes(thisWeek.minutes)} caption={partial(thisWeek.timedRuns)} />
           <MetricTile compact label="Climb" value={thisWeek.climbM === null ? null : `${formatCount(thisWeek.climbM)} m`} caption={partial(thisWeek.climbRuns)} />
         </Grid>
-        <AppText tone="muted">{mileageSummary(mileage)}</AppText>
+        <AppText tone="muted">{`${timeClimbSummary(climb)} ${mileageSummary(mileage)}`}</AppText>
         <Card>
           <AppText variant="heading">{`Last ${BAR_WEEKS} weeks`}</AppText>
           <BarChart

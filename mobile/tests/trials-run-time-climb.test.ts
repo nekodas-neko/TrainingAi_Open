@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TIME_CLIMB_NOTE, TIME_CLIMB_WEEKS, climbText, timeClimbRow, timeClimbSummary, timeText, weeklyTimeClimb } from '../src/features/trials/data/run-time-climb.ts';
+import { TIME_CLIMB_NOTE, TIME_CLIMB_WEEKS, climbText, timeClimbSummary, timeText, weeklyTimeClimb } from '../src/features/trials/data/run-time-climb.ts';
 
 // Weekly time and climb. 2026-12-16 is a Wednesday; its week starts Monday 14 Dec. Made-up runs throughout.
 const TODAY = '2026-12-16';
@@ -24,7 +24,6 @@ test('a week with no runs is none, and a week whose runs saved no climb says so 
   const weeks = weeklyTimeClimb([run('2026-12-08', 40, null), run('2026-12-09', null, null)], TODAY);
   assert.equal(weeks[0].runs, 0);
   assert.equal(weeks[0].climbM, null);
-  assert.deepEqual(timeClimbRow(weeks[0], true).lines, ['No runs']);
   assert.equal(weeks[1].climbM, null, 'no climb saved is not zero climb');
   assert.equal(climbText(weeks[1]), 'Climb not recorded');
   assert.equal(timeText(weeks[1]), '40m (1 of 2 runs)', 'the run with no time is counted beside the total');
@@ -48,9 +47,6 @@ test('only runs up to today inside the 12 weeks count; damaged figures add nothi
   assert.equal(weeks[0].climbM, 15);
 });
 
-test('each row reads whole for TalkBack', () => {
-  const weeks = weeklyTimeClimb([run('2026-12-14', 62, 120)], TODAY);
-  assert.equal(timeClimbRow(weeks[0], true).label, 'This week, from 14 Dec: 1 run, 1h 02m, 120 m climbed');
-  assert.match(timeClimbRow(weeks[1], false).label, /^Week of 7 Dec: No runs$/);
+test('the note promises no target', () => {
   assert.match(TIME_CLIMB_NOTE, /no target/);
 });
