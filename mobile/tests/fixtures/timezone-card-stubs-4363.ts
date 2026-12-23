@@ -17,12 +17,17 @@ export const world = {
   writes: [] as unknown[],
   offline: false,
   retries: 0,
+  retryFails: false,
+  reported: [] as unknown[],
   store: null as any,
 };
 export const deviceTimezone = () => world.phone;
 export const useAccountContext = () => ({
   state: { profile: world.profile ? { timezone: world.profile } : null },
-  retry: async () => void world.retries++,
+  retry: async () => {
+    world.retries++;
+    if (world.retryFails) throw new TypeError('offline');
+  },
 });
 export const useActivitySelector = (select: (state: unknown) => unknown) => select({ session: world.activity });
 export const useWorkoutJournal = () => ({ data: { workouts: world.workouts } });
@@ -36,4 +41,5 @@ export const useHome = (select: (home: unknown) => any) => {
   const state = useSyncExternalStore<object>(world.store.subscribe, world.store.getSnapshot);
   return select({ ...state, store: world.store });
 };
+export const reportError = (error: unknown) => void world.reported.push(error);
 export const failureNotice = (message: string) => message;

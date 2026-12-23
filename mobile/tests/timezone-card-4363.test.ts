@@ -22,13 +22,14 @@ const { world } = await import('./fixtures/timezone-card-stubs-4363.ts');
 const text = () => document.getElementById('root')!.textContent ?? '';
 
 const disk = new Map<string, string>();
-const storage = {
-  get: async (key: string) => disk.get(key) ?? null,
-  set: async (key: string, value: string) => void disk.set(key, value),
-  remove: async (key: string) => void disk.delete(key),
-};
+// One phone's disk, split by account as the app's `storage.account()` splits it.
+const storageFor = (userId: string) => ({
+  get: async (key: string) => disk.get(`${userId}/${key}`) ?? null,
+  set: async (key: string, value: string) => void disk.set(`${userId}/${key}`, value),
+  remove: async (key: string) => void disk.delete(`${userId}/${key}`),
+});
 const open = async (userId = 'account-a') => {
-  world.store = new HomeStore(storage as never, { origin: 'https://example.com', userId } as never, () => 'id');
+  world.store = new HomeStore(storageFor(userId) as never, { origin: 'https://example.com', userId } as never, () => 'id');
   await world.store.initialize();
 };
 const show = () => dom.act(async () => dom.root.render(dom.h(TimezoneCard, { key: Math.random() })));
@@ -88,14 +89,17 @@ test('Keep is remembered after a restart, per account and per phone zone', async
   await show();
   assert.ok(text().includes('Your phone is on Tokyo time'));
   world.phone = 'Europe/London';
-  disk.clear();
+  // The same phone and disk: one account's Keep says nothing for the next.
   await open('account-b');
   await show();
-  assert.ok(text().includes('London'));
+  assert.ok(text().includes('Your phone is on London time'));
+  await open();
+  await show();
+  assert.equal(text(), '');
 });
 
 test('a failed switch says so and stays; a switch saves like the picker and clears the answers', async () => {
-  await open();
+  await open('account-c');
   await world.store.mark('tz-keep:Asia/Tokyo');
   world.offline = true;
   await show();
@@ -108,4 +112,18 @@ test('a failed switch says so and stays; a switch saves like the picker and clea
   assert.deepEqual(world.writes, [['PATCH', '/api/user/profile', { timezone: 'Europe/London' }]]);
   assert.equal(world.retries, 1);
   assert.deepEqual(world.store.getSnapshot().markers, {});
+});
+
+test('a saved zone closes the card even when what follows the save fails', async () => {
+  for (const [user, broken] of [['account-d', 'markOnly'], ['account-e', 'account check']]) {
+    await open(user);
+    Object.assign(world, { writes: [], reported: [], retryFails: broken === 'account check' });
+    if (broken === 'markOnly') world.store.markOnly = async () => Promise.reject(new Error('disk full'));
+    await show();
+    await dom.click('Switch');
+    assert.equal(world.writes.length, 1, broken);
+    assert.equal(text(), '', broken);
+    assert.equal(world.reported.length, 1, broken);
+  }
+  world.retryFails = false;
 });

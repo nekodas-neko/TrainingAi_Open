@@ -7,7 +7,7 @@ import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
 import { writeProfile } from '../../settings/data/write-profile';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { useHome } from '../data/HomeProvider';
 import { KEEP_PREFIX, keepKey, timezoneQuestion } from '../data/timezone-question';
 
@@ -23,6 +23,8 @@ function TimezoneCardImpl() {
   const activity = useActivitySelector((state) => state.session);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Saved, but the profile held here may not have caught up yet.
+  const [switched, setSwitched] = useState<{ from: string; to: string } | null>(null);
   // The phone can change zone while the app is away.
   const [, setResumed] = useState(0);
   useEffect(() => {
@@ -32,11 +34,14 @@ function TimezoneCardImpl() {
     return () => listener.remove();
   }, []);
   const phoneZone = deviceTimezone();
-  const ask = timezoneQuestion(account.state.profile?.timezone, phoneZone, Date.now());
+  const profileZone = account.state.profile?.timezone;
+  const ask = timezoneQuestion(profileZone, phoneZone, Date.now());
+  if (switched && profileZone === switched.to) setSwitched(null);
+  const saved = switched?.from === profileZone && switched?.to === phoneZone;
   const training =
     journal.data.workouts.some((workout) => workout.status === 'active') || activity?.mode === 'active';
   // The markers are read before asking, so a zone already kept never flashes the card.
-  if (!ask || training || !home.ready || !home.store || !resources || home.markers[keepKey(phoneZone)]) {
+  if (!ask || saved || training || !home.ready || !home.store || !resources || home.markers[keepKey(phoneZone)]) {
     return null;
   }
   const { store } = home;
@@ -75,8 +80,11 @@ function TimezoneCardImpl() {
           onPress={() =>
             void answer(async () => {
               await writeProfile(resources!, { timezone: phoneZone });
-              await store.markOnly(KEEP_PREFIX, KEEP_PREFIX, false);
-              await account.retry();
+              setSwitched({ from: profileZone!, to: phoneZone });
+              // The zone has changed: what follows is housekeeping, and the next account check
+              // (on resume, or from the Account screen) reads it if this one does not.
+              await store.markOnly(KEEP_PREFIX, KEEP_PREFIX, false).catch(reportError);
+              await account.retry()?.catch(reportError);
             }, 'Could not switch your timezone. Check the connection and try again.')
           }
         />
