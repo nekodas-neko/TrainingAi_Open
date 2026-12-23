@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import * as s from '@/lib/data/postgres/schema'
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
@@ -214,25 +215,30 @@ async function goneTarget(db: Db, userId: string, patch: CoachPatch): Promise<bo
  * #5029: with no active injury of the area, true when the proposal was written against one that is gone, so
  * applying it would log a new one with a severity and note the card never showed. The one rule of the preview
  * and the apply. It takes evidence: the card said it updates an injury that has since been recovered or
- * removed, or the change names a stored severity or note and such an injury exists (the target, or one of
- * the area). A `from` alone proves nothing, and neither does the model naming an old id for a new injury.
+ * removed, or every severity and note the changes name is what a recovered injury of the area holds, and
+ * that one has a note in common or was recovered in the last week. A `from` alone proves nothing: someone
+ * hurt again where they once recovered must be able to log it, whatever `from` the model filled in.
  */
-async function writtenForGoneInjury(db: Db, userId: string, patch: CoachPatch, muscleName: string): Promise<boolean> {
-  const targetGone = await goneTarget(db, userId, patch)
-  if (targetGone && patch.updatesShown) return true
-  if (!patch.changes.some(c => (c.field === 'severity' || c.field === 'notes') && c.from != null && c.from !== '')) return false
-  if (targetGone) return true
-  const [gone] = await db
-    .select({ id: s.injuries.id })
+async function writtenForGoneInjury(db: Db, userId: string, patch: CoachPatch, muscleName: string, today: string): Promise<boolean> {
+  if (patch.updatesShown && await goneTarget(db, userId, patch)) return true
+  const named = patch.changes.filter(c => (c.field === 'severity' || c.field === 'notes') && String(c.from ?? '').trim() !== '')
+  if (named.length === 0) return false
+  const gone = await db
+    .select({ severity: s.injuries.severity, notes: s.injuries.notes, resolvedDate: s.injuries.resolvedDate })
     .from(s.injuries)
     .where(and(
       eq(s.injuries.userId, userId),
       sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(muscleName)}`,
-      or(isNotNull(s.injuries.resolvedDate), isNotNull(s.injuries.deletedAt)),
+      isNotNull(s.injuries.resolvedDate),
     ))
-    .limit(1)
-  return !!gone
+  const recent = shiftDateStr(today, -GONE_RECENTLY_DAYS)
+  return gone.some(row =>
+    named.every(c => String(c.from).trim() === String((c.field === 'severity' ? row.severity : row.notes) ?? '').trim())
+    && (named.some(c => c.field === 'notes') || row.resolvedDate! >= recent))
 }
+
+/** A severity alone is one of three words, so it only points at an injury recovered this recently. */
+const GONE_RECENTLY_DAYS = 7
 
 const goneDrift = (changeId: string, muscleName: string): Drift =>
   ({ changeId, field: 'muscleName', expected: muscleName, actual: '—' })
@@ -350,7 +356,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
         consequences.push({ kind: 'warn', text: `This cannot be applied. ${BLANK_CORRECTION}` })
       }
       if (!existing && area && !isBlankInjuryArea(muscle)) {
-        if (await writtenForGoneInjury(db, userId, patch, normalizeInjuryArea(muscle))) {
+        if (await writtenForGoneInjury(db, userId, patch, normalizeInjuryArea(muscle), today)) {
           gone = [goneDrift(area.id, muscle)]
         } else if (await goneTarget(db, userId, patch)) {
           consequences.push({ kind: 'warn', text: 'This logs a new injury. The earlier one is no longer active' })
@@ -513,7 +519,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
         }
       }
 
-      if (await writtenForGoneInjury(t, userId, { ...patch, changes: accepted }, muscleName)) {
+      if (await writtenForGoneInjury(t, userId, { ...patch, changes: accepted }, muscleName, today)) {
         return { ok: false, reason: 'stale', drift: [goneDrift(muscleChange.id, muscleName)] }
       }
 

@@ -134,8 +134,30 @@ describe.skipIf(!canRun)('correcting a logged injury note (#5029)', () => {
     expect(await rows()).toMatchObject([{ severity: 'severe' }])
   })
 
+  it('logs a fresh injury of an area recovered before, whatever `from` the model gave', async () => {
+    // Long ago with the same severity, and last week with another one or another note.
+    for (const [date, patch] of [['2025-03-01', severity('mild')], ['2026-11-30', severity('moderate')], ['2026-11-30', proposal('Left', 'Centre')]] as const) {
+      await pool.query(`DELETE FROM injuries WHERE user_id = $1`, [U])
+      const id = await log('Right', 'mild')
+      await pool.query(`UPDATE injuries SET resolved_date = $2 WHERE id = $1`, [id, date])
+      const { card, out } = await sent(patch)
+      expect(card.drift).toEqual([])
+      expect(out).toMatchObject({ ok: true })
+      expect(await rows()).toHaveLength(2)
+    }
+  })
+
+  it('logs one again after the first was removed', async () => {
+    const id = await log(null, 'mild')
+    await pool.query(`UPDATE injuries SET deleted_at = now() WHERE id = $1`, [id])
+    const { card, out } = await sent(severity('mild'))
+    expect(card.drift).toEqual([])
+    expect(out).toMatchObject({ ok: true })
+    expect(await rows()).toMatchObject([{ severity: 'severe' }])
+  })
+
   it('says on the preview what apply would refuse', async () => {
-    const id = await log('Right')
+    const id = await log('Right', 'mild')
     await recover(id)
     for (const patch of [severity('mild'), severity('mild', id), proposal('Left', 'Right', true)]) {
       const { card, out } = await sent(patch)
