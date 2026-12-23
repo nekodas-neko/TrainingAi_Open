@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { deviceHealthGranted } from '../../../integrations/device-health/granted';
-import { useScale } from '../../devices/scale/ScaleProvider';
-import { useStrap } from '../../devices/strap/StrapProvider';
+import { useScaleSession } from '../../devices/scale/ScaleProvider';
+import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { ouraAccountState, ouraConnectionSpec, ouraFeedLastDataAt, type OuraStatus } from '../../devices/data/oura';
 import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
-import { useAppleImport, useAppleSleep } from '../../health/HealthProvider';
+import { useAppleImportSelector, useAppleSleep } from '../../health/HealthProvider';
 import { bodyOverviewSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { anySourceConnected, everHadReading } from './energy-source';
@@ -37,24 +37,36 @@ function useHealthPermission() {
   return granted;
 }
 
+type Paired = { ready: boolean; paired: unknown };
+/** Whether a strap or scale is remembered; the live readings it publishes change nothing here. */
+type Session = { subscribe(listener: () => void): () => void; getSnapshot(): Paired } | null;
+const noSubscribe = () => () => {};
+function usePaired(session: Session) {
+  const read = () => {
+    const state = session?.getSnapshot();
+    return state?.ready ? !!state.paired : null;
+  };
+  return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
+}
+
 /** True only once it is known that nothing is connected and no reading has ever arrived. */
 export function useNoEnergySource() {
   const connection = useWorkoutResource(ouraConnectionSpec);
-  const imported = useAppleImport();
+  const importReady = useAppleImportSelector((state) => state.ready);
+  // `needsPermission` is the Android import's; Apple's has none.
+  const importing = useAppleImportSelector(
+    (state) => state.enabled && !(state as { needsPermission?: boolean }).needsPermission,
+  );
   const granted = useHealthPermission();
-  const strap = useStrap().state;
-  const scale = useScale().state;
+  const strap = usePaired(useStrapSession());
+  const scale = usePaired(useScaleSession());
   const nights = useHealthSelector((state) => state.sleep);
   const phoneNights = useAppleSleep().nights;
   const connected = anySourceConnected({
     ring: ringState(connection.data),
-    healthApp: !imported.ready
-      ? null
-      : imported.enabled && !imported.needsPermission
-        ? true
-        : granted,
-    strap: strap.ready ? !!strap.paired : null,
-    scale: scale.ready ? !!scale.paired : null,
+    healthApp: !importReady ? null : importing ? true : granted,
+    strap,
+    scale,
   });
   // A year of figures is read only for someone with nothing connected.
   const { today } = useHealthClock();
