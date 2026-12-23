@@ -28,6 +28,7 @@ import {
   prescribedWeight,
 } from './targets.ts';
 import { carryWeightForward } from './carry.ts';
+import { swappedSet, type NormalSession } from './swap-plan.ts';
 import { liftKey, timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
 import {
   keepRaw,
@@ -1212,6 +1213,8 @@ export class WorkoutJournalStore {
       | 'lastWeights'
     > &
       Partial<Pick<SessionPreview['exercises'][number], 'allTimePr1rm' | 'prevFromBaseline'>>,
+    // #4059: the incoming lift's last normal session, when the phone holds it.
+    history: NormalSession | null = null,
   ) => {
     const now = this.now();
     const archiveId = this.uuid();
@@ -1249,6 +1252,7 @@ export class WorkoutJournalStore {
         const replacement = {
           ...source,
           ...alternative,
+          slotName: source.slotName ?? source.name,
           logId: archive ? replacementLogId : source.logId,
           mainMuscles: alternative.mainMuscles ?? alternative.muscles,
           secondaryMuscles: alternative.secondaryMuscles ?? [],
@@ -1263,15 +1267,19 @@ export class WorkoutJournalStore {
           latestWeight: null,
           target80: null,
           readyStartedAt: now,
-          sets: remaining.map((set) => ({
-            ...set,
-            id: setIds.get(set.id)!,
-            weight: String(initialWeightIn(basis, set.planned, source.weightUnit)),
-            filledWeight: String(initialWeightIn(basis, set.planned, source.weightUnit)),
-            startedAt: null,
-            plannedWeight: prescribedWeight(basis, set.planned),
-            suggestionHandled: false,
-          })),
+          sets: remaining.map((set) => {
+            const plan = swappedSet(workout, source, set, alternative, history);
+            return {
+              ...set,
+              ...plan,
+              id: setIds.get(set.id)!,
+              weight: String(initialWeightIn(basis, plan.planned, source.weightUnit)),
+              filledWeight: String(initialWeightIn(basis, plan.planned, source.weightUnit)),
+              startedAt: null,
+              plannedWeight: prescribedWeight(basis, plan.planned),
+              suggestionHandled: false,
+            };
+          }),
         };
         const rested = endRest(running(workout), now);
         return {

@@ -13,6 +13,7 @@ import {
 import { useJournalSelector } from '../logging/WorkoutJournalProvider';
 import { selectController } from '../logging/journal-selectors';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
+import { lastNormalSession, type NormalSession } from '../logging/swap-plan';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { ResourceStatus } from './ResourceStatus';
 
@@ -63,11 +64,13 @@ export function InjuryControls({
       let lastReps: number[] = [];
       let lastWeights: number[] = [];
       let lastDate: string | null = null;
+      let normal: NormalSession | null = null;
       if (library.resources) {
         const spec = exerciseHistorySpec(alternative.name);
         await library.resources.load(spec);
         const history = library.resources.state(spec).data;
         const latest = history?.entries[0];
+        normal = history ? lastNormalSession(history.entries) : null;
         if (latest) {
           estimated1rm = latest.estimated1rm;
           lastReps = latest.reps;
@@ -91,7 +94,7 @@ export function InjuryControls({
         lastReps,
         lastWeights,
         lastDate,
-      });
+      }, normal);
       if (!saved) {
         throw new Error(
           'Could not save the exercise swap. Your existing sets are unchanged.',
