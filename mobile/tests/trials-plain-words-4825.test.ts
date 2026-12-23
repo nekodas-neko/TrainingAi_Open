@@ -23,7 +23,6 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'recomp-lens': 'RecompLensTrialScreen.tsx',
     'friends-challenges': 'FriendChallengesTrialScreen.tsx',
     'friends-reactions': 'FriendReactionsTrialScreen.tsx',
-    'friends-milestones': 'FriendsMilestonesTrialScreen.tsx',
     'race-times': 'RaceTimesTrialScreen.tsx',
     'program-follow': 'ProgramFollowTrialScreen.tsx',
     'programs-sent': 'ProgramsSentTrialScreen.tsx',
@@ -57,8 +56,7 @@ test('the pace planner reads in one go', () => {
 test('Sleep debt, Streak watch and the quiet subtitles say one thing each', () => {
   assert.match(trialById('sleep-debt')!.sentence, /running debt/);
   assert.doesNotMatch(trialById('sleep-debt')!.sentence, /gap|ledger/);
-  assert.doesNotMatch(trialById('streak-watch')!.sentence, /best streak/);
-  assert.doesNotMatch(trialById('friends-week')!.sentence, /longest streaks/);
+  assert.doesNotMatch(trialById('friends-weekly')!.sentence, /longest streaks/);
   assert.match(screenFile('SleepDebtTrialScreen.tsx'), /Pause counting \(illness or travel\)/);
   for (const file of ['PlatesAndWarmUpTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
   assert.match(screenFile('YourMonthTrialScreen.tsx'), /subtitle="Trial · this month and last"/);

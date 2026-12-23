@@ -93,9 +93,9 @@ test('the hub: a failed read of the switches stops a switch from writing over th
   await updateTrial(scoped, 'eat-next', { on: true, note: 'kept' });
   const control = { down: true, sets: 0 };
   const broken = unreadable(scoped, control);
-  await assert.rejects(updateTrial(broken, 'streak-watch', { on: true }));
+  await assert.rejects(updateTrial(broken, 'friends-weekly', { on: true }));
   assert.equal(control.sets, 0, 'nothing was written');
-  const restored = await updateTrialOrRestore(broken, 'streak-watch', { on: true });
+  const restored = await updateTrialOrRestore(broken, 'friends-weekly', { on: true });
   assert.equal(restored.ok, false);
   assert.equal(restored.state, null, 'the screen keeps the switches it last read');
   assert.equal(control.sets, 0);
@@ -103,8 +103,8 @@ test('the hub: a failed read of the switches stops a switch from writing over th
   const state = await readTrialState(scoped);
   assert.equal(state['main-lifts'].on, true);
   assert.equal(state['eat-next'].note, 'kept');
-  assert.equal(state['streak-watch'].on, false);
-  const after = await updateTrialOrRestore(broken, 'streak-watch', { on: true });
+  assert.equal(state['friends-weekly'].on, false);
+  const after = await updateTrialOrRestore(broken, 'friends-weekly', { on: true });
   assert.equal(after.ok, true);
   assert.equal(after.state['main-lifts'].on, true);
 });

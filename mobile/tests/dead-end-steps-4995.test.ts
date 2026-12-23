@@ -19,6 +19,8 @@ const screen = (name: string) => ({
     '../components/InlineRetry',
     '../components/TrialOff',
     '../components/TrialLinks',
+    '../components/SinceSection',
+    '../components/MilestonesSection',
   ],
 });
 const dom = await loadDom([screen('TeamWeekCatchUpTrialScreen'), screen('FriendChallengesTrialScreen'), screen('FriendsWeekTrialScreen')]);

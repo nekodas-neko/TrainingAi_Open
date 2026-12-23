@@ -180,3 +180,32 @@ export function lastTrainedText(daysAgo: number | null, neverTrained = false): s
 export const currentStreakText = (days: number) =>
   days > 0 ? `Current streak ${plural(days, 'day', 'days')}` : 'No current streak';
 export const bestStreakText = (days: number) => (days > 0 ? `Best streak ${plural(days, 'day', 'days')}` : 'No streak yet');
+
+export type WeekRow = StreakRow & { isSelf: boolean; sessions: number; records: number; place: number };
+
+/**
+ * Friends' week as one list: everyone on the leaderboard, you included, most sessions this week first. Each row
+ * joins what the week card and the streak list said about that person; the place counts those who did more.
+ */
+export function weekRows(
+  entries: readonly EntryLike[],
+  events: readonly EventLike[],
+  today: string,
+  timezone: string | null | undefined,
+): WeekRow[] {
+  const records = new Map(weekCard(entries, events, today, timezone).records.map((row) => [row.userId, row.count]));
+  const byId = new Map(entries.map((entry) => [entry.userId, entry]));
+  return streakRows(entries.map((entry) => ({ ...entry, isSelf: false })), events, today, timezone)
+    .map((row) => {
+      const entry = byId.get(row.userId)!;
+      return {
+        ...row,
+        name: entry.isSelf ? 'You' : row.name,
+        isSelf: entry.isSelf,
+        sessions: entry.weeklySessions,
+        records: records.get(row.userId) ?? 0,
+        place: 1 + entries.filter((other) => other.weeklySessions > entry.weeklySessions).length,
+      };
+    })
+    .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
+}

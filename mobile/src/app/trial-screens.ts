@@ -68,16 +68,12 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/RouteRepeatsTrialScreen') as typeof import('../features/trials/screens/RouteRepeatsTrialScreen')).RouteRepeatsTrialScreen,
   'more-trial-cheer-queue': () =>
     (require('../features/trials/screens/CheerQueueTrialScreen') as typeof import('../features/trials/screens/CheerQueueTrialScreen')).CheerQueueTrialScreen,
-  'more-trial-friends-milestones': () =>
-    (require('../features/trials/screens/FriendsMilestonesTrialScreen') as typeof import('../features/trials/screens/FriendsMilestonesTrialScreen')).FriendsMilestonesTrialScreen,
   'more-trial-challenge-sizer': () =>
     (require('../features/trials/screens/ChallengeSizerTrialScreen') as typeof import('../features/trials/screens/ChallengeSizerTrialScreen')).ChallengeSizerTrialScreen,
   'more-trial-programs-sent': () =>
     (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
   'more-trial-whats-new': () =>
     (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
-  'more-trial-since-you-looked': () =>
-    (require('../features/trials/screens/SinceYouLookedTrialScreen') as typeof import('../features/trials/screens/SinceYouLookedTrialScreen')).SinceYouLookedTrialScreen,
   'more-trial-team-week-catch-up': () =>
     (require('../features/trials/screens/TeamWeekCatchUpTrialScreen') as typeof import('../features/trials/screens/TeamWeekCatchUpTrialScreen')).TeamWeekCatchUpTrialScreen,
   'more-trial-team-week-result': () =>
@@ -156,8 +152,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/FriendReactionsTrialScreen') as typeof import('../features/trials/screens/FriendReactionsTrialScreen')).FriendReactionsTrialScreen,
   'more-trial-challenges': () =>
     (require('../features/trials/screens/FriendChallengesTrialScreen') as typeof import('../features/trials/screens/FriendChallengesTrialScreen')).FriendChallengesTrialScreen,
-  'more-trial-streak-watch': () =>
-    (require('../features/trials/screens/StreakWatchTrialScreen') as typeof import('../features/trials/screens/StreakWatchTrialScreen')).StreakWatchTrialScreen,
   'more-trial-compare-friend': () =>
     (require('../features/trials/screens/CompareFriendTrialScreen') as typeof import('../features/trials/screens/CompareFriendTrialScreen')).CompareFriendTrialScreen,
   'more-trial-streaks': () =>

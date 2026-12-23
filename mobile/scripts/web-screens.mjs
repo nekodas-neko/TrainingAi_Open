@@ -226,7 +226,6 @@ function screenList(ids) {
     ['trial-main-lifts', route('More', { screen: 'more-trial-main-lifts' })],
     ['trial-month', route('More', { screen: 'more-trial-month' })],
     ['trial-friends-week', route('More', { screen: 'more-trial-friends-week' })],
-    ['trial-streak-watch', route('More', { screen: 'more-trial-streak-watch' })],
     ['trial-reactions', route('More', { screen: 'more-trial-reactions' })],
     ['trial-challenges', route('More', { screen: 'more-trial-challenges' })],
     ['trial-compare-friend', route('More', { screen: 'more-trial-compare-friend' })],

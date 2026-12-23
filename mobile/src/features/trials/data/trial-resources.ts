@@ -44,8 +44,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'your-month': () => [...yearRows(), monthReviewView],
   // Read through views the rest of the app keeps (leaderboard, feed, friends, records, achievements) or holds in
   // memory only (a friend's lifts and profile are never saved), so a trial turned off has nothing to forget.
-  'friends-week': () => [],
-  'streak-watch': () => [],
+  'friends-weekly': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }, ...challengeViews()],
   'compare-friend': () => [],
   'plates-and-warm-up': () => [],
   // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
@@ -112,7 +111,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
   'cheer-queue': () => [{ path: reactionsSpec.path }],
   // Reads the friends leaderboard, the app's own view; the totals it last saw are kept on the phone and stay when it is off (#4788).
-  'friends-milestones': () => [],
   // The received list is Training others' saved view under the same key: it goes with the last of the two. The programs list is the app's own.
   'program-follow': () => [{ path: assignedToMeSpec.path }],
   // The lifting sessions are held in memory only; the 56 counted days and the 90 days of runs are shared with the Trials that read them, so each goes with the last of them. The typed targets are the person's and stay.
@@ -134,7 +132,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-meals-protein': () => [],
   'whats-new': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list, the new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the cursor and the seen feed events are kept on the phone, as a typed value is.
-  'since-you-looked': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }, ...challengeViews()],
   // The challenge list and every saved scoreboard share one path, so one view takes them all; it goes with the last Trial that reads it.
   'team-week-catch-up': challengeViews,
   // The same challenge views as the catch-up line; they go with the last Trial that reads them.

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { beforeEach, after, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset } from './fixtures/trials-friends-catch-up-stubs.ts';
+import { control, reset, useTrialGate, useTrialResource } from './fixtures/trials-friends-catch-up-stubs.ts';
+import { feedSpec } from '../src/features/social/data/models.ts';
 import { control as shared } from './fixtures/trials-group-d-stubs.ts';
-import { DEFAULT_TZ } from '@trainingai/shared/date-utils';
+import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils';
 import {
   friendEventCounts,
   inviteCount,
@@ -22,29 +23,24 @@ const src = (file: string) => here(`../../src/features/trials/${file}`);
 const UI = '../../../shared/ui';
 const dom = await loadDom([
   {
-    from: src('screens/SinceYouLookedTrialScreen.tsx'),
+    from: src('components/SinceSection.tsx'),
     to: stubs,
-    specifiers: [
-      UI,
-      '../../../shared/theme/ThemeProvider',
-      '../../account/AccountProvider',
-      '../../workouts/WorkoutProvider',
-      '../data/useTrials',
-      '../data/useTrialResource',
-      '../data/useTrialStored',
-      '../components/StoredFailedCard',
-      '../components/SaveFailedNote',
-      '../components/TrialOff',
-      '../components/TrialLinks',
-    ],
+    specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../account/AccountProvider', '../data/useTrialResource', '../data/useTrialStored', './StoredFailedCard', './SaveFailedNote', './TrialLinks'],
   },
+  { from: src('components/ReadFailedCard.tsx'), to: stubs, specifiers: [UI] },
 ]);
-const { SinceYouLookedTrialScreen } = await import('../src/features/trials/screens/SinceYouLookedTrialScreen.tsx');
+const { SinceSection } = await import('../src/features/trials/components/SinceSection.tsx');
+/** The section as the joined screen draws it: the screen reads the feed and hands it over. */
+const Harness = () => {
+  const gate = useTrialGate();
+  const feed = useTrialResource(feedSpec, gate);
+  return dom.h(SinceSection, { switchGate: gate, today: todayInTz('UTC'), timezone: 'UTC', feed: feed as never, refreshToken: 0 });
+};
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const settle = () => dom.act(async () => dom.wait(10));
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(SinceYouLookedTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(Harness)));
   await settle();
 };
 const buttons = () => [...doc().querySelectorAll('button')];
@@ -263,16 +259,17 @@ test('no friends at all reads as nothing new, not as a failure', async () => {
 test('off: nothing is asked for and nothing is shown or stored', async () => {
   shared.gate = 'off';
   await render();
-  assert.equal(text(), 'off');
+  assert.equal(text(), '');
   assert.ok(control.asked.every((a) => a.gate !== 'on'), 'no read was allowed');
   assert.deepEqual(control.changes, []);
 });
 
-test('a stamp that cannot be read shows the stored-failed card and asks for nothing', async () => {
+test('a stamp that cannot be read shows the stored-failed card and counts nothing', async () => {
   control.stored = { loaded: false, failed: true, value: { at: null, seen: null } };
   await render();
   assert.ok(doc().querySelector('[data-ui=StoredFailed]'));
-  assert.ok(control.asked.every((a) => a.gate !== 'on'));
+  // The feed is the screen's own, for the week list; nothing else is asked for without the stamp.
+  assert.ok(control.asked.every((a) => a.path === feedSpec.path || a.gate !== 'on'));
   assert.deepEqual(control.changes, []);
 });
 
@@ -314,9 +311,9 @@ test('the prefix names the weekday inside a week, and the date beyond it', () =>
   assert.match(sincePrefix({ at: '2026-12-03T01:00:00.000Z', seen: null }, '2026-12-16', tz), /^Since 3 Dec/);
 });
 
-test('the hub lists it with a sentence and forgets its saved views when it is switched off', () => {
-  assert.ok(trialById('since-you-looked'));
-  const views = TRIAL_VIEWS['since-you-looked']();
+test('Friends’ week, which holds this line, forgets its saved views when it is switched off', () => {
+  assert.ok(trialById('friends-weekly'));
+  const views = TRIAL_VIEWS['friends-weekly']();
   assert.ok(views.some((v) => v.path === '/api/friends/reactions/unseen' && v.queryMatches?.({}) === true));
   assert.ok(views.some((v) => v.path === '/api/friends/challenges'));
 });

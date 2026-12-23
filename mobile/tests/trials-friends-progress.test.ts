@@ -21,13 +21,13 @@ const entry = (userId: string, displayName: string, weeklySessions: number, allT
 const pr = (userId: string, exerciseName: string, occurredAt: string) => ({ type: 'pr', userId, occurredAt, payload: { exerciseName, weightKg: 100 } });
 const done = (userId: string, occurredAt: string) => ({ type: 'achievement', userId, occurredAt, payload: { achievementName: 'Workout completed' } });
 
-test('the two trials are registered, off by default, and own no saved view', () => {
-  const screens = { 'friends-week': 'more-trial-friends-week', 'streak-watch': 'more-trial-streak-watch' } as const;
+test('Friends’ week is registered, off by default, and forgets its saved views', () => {
+  const screens = { 'friends-weekly': 'more-trial-friends-week' } as const;
   for (const [id, screen] of Object.entries(screens)) {
     assert.equal(trialById(id)?.screen, screen);
     assert.ok(TRIAL_IDS.includes(id as never));
     assert.equal(defaultTrialState()[id as keyof ReturnType<typeof defaultTrialState>].on, false);
-    assert.deepEqual(TRIAL_VIEWS[id as keyof typeof TRIAL_VIEWS](), [], `${id} saves nothing a trial must forget`);
+    assert.ok(TRIAL_VIEWS[id as keyof typeof TRIAL_VIEWS]().length > 0, `${id} forgets what the since line saved`);
   }
 });
 

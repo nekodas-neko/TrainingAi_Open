@@ -113,7 +113,7 @@ export function useTrials(same?: (shown: TrialState, next: TrialState) => boolea
         const stillOn = held ? (Object.keys(held) as TrialId[]).filter((other) => other !== id && held[other]?.on) : [];
         void forgetTrialViews(resources, id, stillOn).catch(() => undefined);
         // Which friends' events were seen is not kept once the Trial is off (#4854); the server's time is.
-        if (id === 'since-you-looked') {
+        if (id === 'friends-weekly') {
           if (accountKey) {
             const stamp = heldStored.get(heldStoredKey(accountKey, SINCE_KEY)) as SinceStamp | undefined;
             if (stamp) heldStored.set(heldStoredKey(accountKey, SINCE_KEY), { ...stamp, seen: null });

@@ -1,11 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
-import { SaveFailedNote } from '../components/SaveFailedNote';
+import { AppButton, AppText, Card, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { feedSpec, friendsSpec } from '../../social/data/models';
-import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { challengesSpec } from '../data/friend-challenges';
 import { reactionsSpec, unseenSpec } from '../data/friend-reactions';
 import {
@@ -23,31 +20,40 @@ import {
   sincePrefix,
   type SinceStamp,
 } from '../data/since-you-looked';
-import { trialView, type TrialGate } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
+import type { TrialGate } from '../data/trial-state';
+import type { useTrialResource as TrialRead } from '../data/useTrialResource';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
-import { StoredFailedCard } from '../components/StoredFailedCard';
-import { TrialOff } from '../components/TrialOff';
-import { useTrialLinks } from '../components/TrialLinks';
-import { ReadFailedCard } from '../components/ReadFailedCard';
+import { ReadFailedCard } from './ReadFailedCard';
+import { SaveFailedNote } from './SaveFailedNote';
+import { StoredFailedCard } from './StoredFailedCard';
+import { useTrialLinks } from './TrialLinks';
+import { useRefreshOn } from './useRefreshOn';
 
 const emptyStamp = (): SinceStamp => ({ at: null, seen: null });
 const readOk = (read: { data: unknown; loading: boolean; refreshing: boolean; saved: boolean; error: string | null }) =>
   !!read.data && !read.loading && !read.refreshing && !read.saved && !read.error;
 
 /**
- * Trial: one line on what arrived since the page was last opened: friends' new records and sessions, cheers
- * on you and challenge invites. It reads the friends feed, the new-reaction count, the reactions list (for the
- * server's own `asOf`) and the challenge list, and keeps what it last saw on this phone alone: the server's
- * `asOf` (from the same read as the cheer count) and the ids of the feed events seen. Never the phone's clock. Both move forward only after every read
- * succeeds, so a failed read never hides what is new.
+ * One line on what arrived since the screen was last opened: friends' new records and sessions, cheers on you and
+ * challenge invites. What it last saw is kept on this phone alone: the server's `asOf` (from the same read as the
+ * cheer count) and the ids of the feed events seen. Never the phone's clock. Both move forward only after every read
+ * succeeds, so a failed read never hides what is new. The feed is read by the screen, once for everything on it.
  */
-export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
+export function SinceSection({
+  switchGate,
+  today,
+  timezone,
+  feed,
+  refreshToken,
+}: {
+  switchGate: TrialGate;
+  today: string;
+  timezone: string | null | undefined;
+  feed: ReturnType<typeof TrialRead<typeof feedSpec.schema._output>>;
+  refreshToken: number;
+}) {
   const { theme } = useTheme();
-  const { timezone } = useWorkoutContext();
-  const today = todayInTz(timezone);
-  const switchGate = useTrialGate('since-you-looked', today);
   const links = useTrialLinks();
   const selfId = useAccountContext().dataReader?.userId ?? null;
   const stamp = useTrialStored<SinceStamp>(SINCE_KEY, readStamp, saveStamp, emptyStamp);
@@ -59,7 +65,6 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
   const since = sinceRef.current;
   // Nothing is asked for until the stamp is read: the counts start from it.
   const gate: TrialGate = since ? switchGate : switchGate === 'off' ? 'off' : 'loading';
-  const feed = useTrialResource(feedSpec, gate);
   const unseen = useTrialResource(unseenSpec(since), gate);
   const challenges = useTrialResource(challengesSpec, gate);
   const reactions = useTrialResource(reactionsSpec, gate);
@@ -91,65 +96,43 @@ export function SinceYouLookedTrialScreen({ onBack }: { onBack: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gate, stamp.loaded, feed, unseen, challenges, reactions, friends]);
   const refresh = () => reads.forEach((read) => read.refresh());
+  // The screen pulls the feed itself; the rest of the line's reads are asked again here.
+  useRefreshOn(refreshToken, () => [unseen, challenges, reactions, friends].forEach((read) => read.refresh()));
   const failed = !have && reads.some((read) => !!read.error);
-  const shown = trialView({ gate, hasData: have, loading: reads.some((read) => read.loading) || !since, empty: false });
   const items = counts ? sinceItems(counts) : [];
   const line = counts && baseline.current ? sinceLine(counts, sincePrefix(baseline.current, today, timezone)) : '';
+  if (switchGate !== 'on') return null;
   return (
-    <PageLayout
-      title="Since you last looked"
-      subtitle="Trial · friends"
-      onBack={onBack}
-      actions={
-        gate === 'on' ? (
-          <StatusIndicator
-            label="Since you last looked"
-            busy={reads.some((read) => read.loading)}
-            error={have ? (reads.find((read) => read.error)?.error ?? null) : null}
-            onRetry={refresh}
-          />
-        ) : undefined
-      }
-    >
-      <TabPanel refreshing={reads.some((read) => read.refreshing)} onRefresh={gate === 'on' ? refresh : undefined}>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : stamp.failed ? (
-            <StoredFailedCard onRetry={stamp.retry} onStartAgain={stamp.startAgain} />
-          ) : failed || shown === 'failed' ? (
-            <ReadFailedCard
-              title="Couldn’t load what’s new"
-              loading={reads.some((read) => read.refreshing)}
-              onRetry={refresh}
+    <Stack gap="sm">
+      {stamp.failed ? (
+        <StoredFailedCard onRetry={stamp.retry} onStartAgain={stamp.startAgain} />
+      ) : failed ? (
+        <ReadFailedCard title="Couldn’t load what’s new" loading={reads.some((read) => read.refreshing)} onRetry={refresh} />
+      ) : !counts ? (
+        <Card>
+          <Skeleton style={{ height: theme.sizes.touchTarget }} />
+        </Card>
+      ) : (
+        <>
+          <Card accessible accessibilityLabel={line}>
+            <AppText tone="brand">{line}</AppText>
+          </Card>
+          {items.map((item) => (
+            <AppButton
+              key={item.key}
+              title={item.text}
+              variant="surface"
+              accessibilityLabel={item.spoken}
+              disabled={!links}
+              onPress={() => links?.[item.opens]()}
             />
-          ) : shown === 'loading' || !counts ? (
-            <Card>
-              <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
-            </Card>
-          ) : (
-            <>
-              <Card accessible accessibilityLabel={line}>
-                <AppText variant="heading">{line}</AppText>
-              </Card>
-              {items.map((item) => (
-                <AppButton
-                  key={item.key}
-                  title={item.text}
-                  variant="surface"
-                  accessibilityLabel={item.spoken}
-                  disabled={!links}
-                  onPress={() => links?.[item.opens]()}
-                />
-              ))}
-              <AppText variant="caption" tone="muted">
-                {SINCE_NOTE}
-              </AppText>
-            </>
-          )}
-          {gate === 'on' && stamp.saveFailed ? <SaveFailedNote /> : null}
-        </Stack>
-      </TabPanel>
-    </PageLayout>
+          ))}
+          <AppText variant="caption" tone="muted">
+            {SINCE_NOTE}
+          </AppText>
+        </>
+      )}
+      {stamp.saveFailed ? <SaveFailedNote /> : null}
+    </Stack>
   );
 }

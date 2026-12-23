@@ -90,20 +90,12 @@ export const TRIALS = [
     added: '2026-12-12',
   },
   {
-    id: 'friends-week',
+    id: 'friends-weekly',
     name: 'Friends’ week',
-    sentence: 'Who trained most this week, who set records, each friend’s streak and where you stand.',
+    sentence: 'What’s new since you looked, each friend’s week and streak, and who’s near a round number.',
     screen: 'more-trial-friends-week',
     group: 'friends',
-    added: '2026-12-13',
-  },
-  {
-    id: 'streak-watch',
-    name: 'Streak watch',
-    sentence: 'Each friend’s streak, and how long ago they last trained, from their activity feed.',
-    screen: 'more-trial-streak-watch',
-    group: 'friends',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'compare-friend',
@@ -314,14 +306,6 @@ export const TRIALS = [
     added: '2026-12-16',
   },
   {
-    id: 'friends-milestones',
-    name: 'Friends’ milestones',
-    sentence: 'The next round number of workouts or weight lifted for you and each friend, and how far off.',
-    screen: 'more-trial-friends-milestones',
-    group: 'friends',
-    added: '2026-12-16',
-  },
-  {
     id: 'program-follow',
     name: 'Program follow-through',
     sentence: 'Each program a trainer sent you, when it arrived and whether it is switched on. Only you see it.',
@@ -399,14 +383,6 @@ export const TRIALS = [
     sentence: 'For a program a trainer sent you: sessions a week against your active one, and new exercises.',
     screen: 'more-trial-whats-new',
     group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'since-you-looked',
-    name: 'Since you last looked',
-    sentence: 'One line on what arrived since you last opened it: friends’ records and sessions, cheers, invites.',
-    screen: 'more-trial-since-you-looked',
-    group: 'friends',
     added: '2026-12-17',
   },
   {
@@ -718,6 +694,15 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'collection-compare', name: 'Collection side by side', screen: 'more-trial-collection' },
       { id: 'together-days', name: 'Together days', screen: 'more-trial-together-days' },
       { id: 'chasing-trophy', name: 'Chasing the same trophy', screen: 'more-trial-chasing-trophy' },
+    ],
+  },
+  {
+    into: 'friends-weekly',
+    from: [
+      { id: 'friends-week', name: 'Friends’ week', screen: 'more-trial-friends-week' },
+      { id: 'streak-watch', name: 'Streak watch', screen: 'more-trial-streak-watch' },
+      { id: 'friends-milestones', name: 'Friends’ milestones', screen: 'more-trial-friends-milestones' },
+      { id: 'since-you-looked', name: 'Since you last looked', screen: 'more-trial-since-you-looked' },
     ],
   },
 ];

@@ -39,18 +39,18 @@ after(async () => {
 });
 
 test('switching it off drops the seen ids and keeps the server time', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, JSON.stringify({ at: AT, seen: ['pr:a', 'session:b'] }));
   const probe: Probe = { current: null };
   await mount(() => useTrials(), probe);
   await settle();
-  await dom.act(async () => probe.current.change('since-you-looked', { on: false }));
+  await dom.act(async () => probe.current.change('friends-weekly', { on: false }));
   await settle();
   assert.deepEqual(JSON.parse(phone.get(SINCE_KEY)!), { at: AT, seen: null });
 });
 
 test('switching another Trial off leaves the seen ids alone', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'sleep-debt': { on: true }, 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'sleep-debt': { on: true }, 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, JSON.stringify({ at: AT, seen: ['pr:a'] }));
   const probe: Probe = { current: null };
   await mount(() => useTrials(), probe);
@@ -61,19 +61,19 @@ test('switching another Trial off leaves the seen ids alone', async () => {
 });
 
 test('a damaged stamp is not rewritten on switch-off', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, '{"at": ');
   const probe: Probe = { current: null };
   await mount(() => useTrials(), probe);
   await settle();
-  await dom.act(async () => probe.current.change('since-you-looked', { on: false }));
+  await dom.act(async () => probe.current.change('friends-weekly', { on: false }));
   await settle();
   assert.equal(phone.get(SINCE_KEY), '{"at": ');
 });
 
 test('the copy held for a repeat visit forgets the seen ids too', async () => {
   const { held, heldStoredKey } = await import('../src/features/trials/data/held-stored.ts');
-  phone.set(TRIALS_KEY, JSON.stringify({ 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, JSON.stringify({ at: AT, seen: ['pr:a'] }));
   const probe: Probe = { current: null };
   await mount(() => useTrials(), probe);
@@ -81,7 +81,7 @@ test('the copy held for a repeat visit forgets the seen ids too', async () => {
   const { trialsAccountKey } = await import('../src/features/trials/data/trial-state.ts');
   const own = heldStoredKey(trialsAccountKey('https://example.test', 'user-a'), SINCE_KEY);
   held.set(own, { at: AT, seen: ['pr:a'] });
-  await dom.act(async () => probe.current.change('since-you-looked', { on: false }));
+  await dom.act(async () => probe.current.change('friends-weekly', { on: false }));
   await settle();
   assert.deepEqual(held.get(own), { at: AT, seen: null });
 });
@@ -91,12 +91,12 @@ async function switchOff() {
   const probe: Probe = { current: null };
   await mount(() => useTrials(), probe);
   await settle();
-  await dom.act(async () => probe.current.change('since-you-looked', { on: false }));
+  await dom.act(async () => probe.current.change('friends-weekly', { on: false }));
   await settle();
 }
 
 test('switching it off removes the damaged copy of the stamp and keeps the server time', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, JSON.stringify({ at: AT, seen: ['pr:a'] }));
   phone.set(damagedKey(SINCE_KEY), DAMAGED);
   await switchOff();
@@ -105,7 +105,7 @@ test('switching it off removes the damaged copy of the stamp and keeps the serve
 });
 
 test('a stamp with no server time goes with its damaged copy', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, JSON.stringify({ at: null, seen: ['pr:a'] }));
   phone.set(damagedKey(SINCE_KEY), DAMAGED);
   await switchOff();
@@ -114,7 +114,7 @@ test('a stamp with no server time goes with its damaged copy', async () => {
 });
 
 test('a damaged stamp stays, but its copy goes', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, '{"at": ');
   phone.set(damagedKey(SINCE_KEY), DAMAGED);
   await switchOff();
@@ -123,7 +123,7 @@ test('a damaged stamp stays, but its copy goes', async () => {
 });
 
 test('switching another Trial off leaves the damaged copy alone', async () => {
-  phone.set(TRIALS_KEY, JSON.stringify({ 'sleep-debt': { on: true }, 'since-you-looked': { on: true } }));
+  phone.set(TRIALS_KEY, JSON.stringify({ 'sleep-debt': { on: true }, 'friends-weekly': { on: true } }));
   phone.set(SINCE_KEY, JSON.stringify({ at: AT, seen: ['pr:a'] }));
   phone.set(damagedKey(SINCE_KEY), DAMAGED);
   const probe: Probe = { current: null };

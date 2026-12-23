@@ -86,7 +86,7 @@ test('rows that open a profile say so (#4713)', async () => {
   const { readFileSync } = await import('node:fs');
   const { OPENS_PROFILE_HINT } = await import('../src/features/trials/data/pr-wall.ts');
   assert.equal(OPENS_PROFILE_HINT, 'Opens their profile');
-  for (const screen of ['FriendPrWallTrialScreen', 'StreakWatchTrialScreen']) {
+  for (const screen of ['FriendPrWallTrialScreen', 'FriendsWeekTrialScreen']) {
     const source = readFileSync(new URL(`../src/features/trials/screens/${screen}.tsx`, import.meta.url), 'utf8');
     assert.match(source, /accessibilityHint=\{OPENS_PROFILE_HINT\}/, screen);
   }

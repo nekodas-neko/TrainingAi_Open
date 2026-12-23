@@ -66,3 +66,6 @@ export const Avatar = () => null;
 export const Icon = () => null;
 export const useTrainingSync = () => ({ store: null });
 export const useWorkoutResources = () => ({ dropUnread: () => {} });
+export const SinceSection = () => null;
+export const useTrialLinks = () => null;
+export const TouchSurface = ({ children, onPress, accessibilityLabel }: Props) => h('button', { 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);
