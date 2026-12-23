@@ -1220,12 +1220,15 @@ async function runPrescriptionGeneration(
     }
     // Each row's load had autoregulation not cut it, to hold a cut's note against.
     const uncutPctById = new Map<string, number>()
+    // A cut row's load without its plate step. A lighter step or a check-in hold can bring both to the same
+    // bar, and the other lifts are capped at the pct, so the lower of the two is kept (#4289).
+    const unroundedPctById = new Map<string, number>()
     // The role's rule, then the cut's plate step where the cut reached the load.
     const settleAndRound = (id: string, role: string, a: { reps: number; pct: number }, rawPct: number, cut: boolean) => {
       const settled = settleRole(role, a)
       const uncut = settleRole(role, { reps: a.reps, pct: rawPct }).pct
       const pct = cut && settled.pct < uncut ? roundCutDown(settled.pct, cutBasis(id), signalById.get(id)?.equipment) : settled.pct
-      return { row: { reps: settled.reps, pct }, uncut }
+      return { row: { reps: settled.reps, pct }, uncut, unrounded: settled.pct }
     }
     // #4128: what the generator makes for the lift with no rep range, its cut rounded the same way.
     const generatedRow = (id: string, role: string, sets: number, pct: number) => {
@@ -1239,9 +1242,10 @@ async function runPrescriptionGeneration(
       const rawSets = ex.sets, rawPct = ex.pct
       ex.reps = a.reps
       ex.sets = a.sets
-      const { row: settledRow, uncut } = settleAndRound(ex.session_exercise_id, role, a, rawPct,
+      const { row: settledRow, uncut, unrounded } = settleAndRound(ex.session_exercise_id, role, a, rawPct,
         isLoadCutNote(autoreg.notes[ex.session_exercise_id]))
       uncutPctById.set(ex.session_exercise_id, uncut)
+      if (settledRow.pct < unrounded) unroundedPctById.set(ex.session_exercise_id, unrounded)
       ex.reps = settledRow.reps
       ex.pct = settledRow.pct
       // #3896: the lift's preference, over the role's own rule. With a rep range the reps are the
@@ -1270,6 +1274,11 @@ async function runPrescriptionGeneration(
         )
         ex.reps = row.reps
         ex.pct = row.pct
+        if (unroundedPctById.has(ex.session_exercise_id)) {
+          const other = applyLiftPreferenceToPlanRow({ ...planRow, pct: unrounded }, lp.preference, prefCtx).row.pct
+          unroundedPctById.set(ex.session_exercise_id, other)
+          ex.pct = Math.min(ex.pct, other)
+        }
         ex.rest_sec = row.restSec
         if (Object.keys(applied).length > 0) appliedById.set(ex.session_exercise_id, applied)
       }
@@ -1317,15 +1326,19 @@ async function runPrescriptionGeneration(
     // (the model, autoregulation, the preference, the anchor cap), and before the time budget so the plan
     // is costed at the load it carries. Never in a deload or baseline, nor on a row the deload cut
     // (`preferenceFor`), nor on a bodyweight lift. Every other row is left exactly as it was.
-    const checkinHeld = holdPlanRows(
-      rows.map(ex => ({ id: ex.session_exercise_id, pct: ex.pct })),
-      id => {
-        const lp = preferenceFor(id)
-        const sig = signalById.get(id)
-        return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
-      },
-    )
-    for (const ex of rows) ex.pct = checkinHeld.pct.get(ex.session_exercise_id) ?? ex.pct
+    const holdCtx = (id: string) => {
+      const lp = preferenceFor(id)
+      const sig = signalById.get(id)
+      return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
+    }
+    const checkinHeld = holdPlanRows(rows.map(ex => ({ id: ex.session_exercise_id, pct: ex.pct })), holdCtx)
+    // A cut rounded onto the held bar: the pct the hold gives without the rounding, when that is the lower.
+    // Not recorded as held: its own load is on this bar anyway, and that is what a later week should keep.
+    const unroundedHeld = holdPlanRows([...unroundedPctById].map(([id, pct]) => ({ id, pct })), holdCtx).pct
+    for (const ex of rows) {
+      const id = ex.session_exercise_id
+      ex.pct = Math.min(checkinHeld.pct.get(id) ?? ex.pct, unroundedHeld.get(id) ?? Infinity)
+    }
     return { autoreg, appliedById, uncutPctById, checkinHeld, cutBasis, preferenceFor }
   }
 
@@ -1367,8 +1380,8 @@ async function runPrescriptionGeneration(
     const equipment = signalById.get(ex.session_exercise_id)?.equipment
     const own = uncutPctById.get(ex.session_exercise_id) ?? ex.pct
     const uncut = roleById.get(ex.session_exercise_id) === anchor || anchorPct === 0 ? own : Math.min(own, anchorPct)
-    // A held row's ceiling binds the uncut load too.
-    const lp = checkinHeld.pct.has(ex.session_exercise_id) ? preferenceFor(ex.session_exercise_id) : undefined
+    // The check-in hold's ceiling binds the uncut load too.
+    const lp = preferenceFor(ex.session_exercise_id)
     const holdBar = lp ? checkinHoldBar(lp.preference, { bodyweight: false }) : null
     const before = Math.min(prescribedBar(basis, uncut, equipment)!, holdBar ?? Infinity)
     const restated = restateCutNote(note, before, prescribedBar(basis, ex.pct, equipment)!)

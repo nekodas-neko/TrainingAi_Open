@@ -19,7 +19,7 @@ export function weightStepFor(equipment?: string[] | null): number {
 }
 
 /** The bar range every plate-rounded weight is clamped to. */
-const MIN_BAR_KG = 5
+export const MIN_BAR_KG = 5
 export const MAX_BAR_KG = 250
 
 export function mroundStep(value: number, step: number): number {

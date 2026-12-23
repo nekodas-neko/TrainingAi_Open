@@ -16,6 +16,7 @@ import { normalizeStoredPrescription } from '../reconcile-prescription'
 import { restatePlanRow } from '../lift-preference-restate'
 
 const BASIS = 76
+let primaryBasis = BASIS
 const mocks = vi.hoisted(() => ({ signals: null as unknown, answer: null as unknown, calls: 0 }))
 vi.mock('../signals', async importOriginal => ({
   ...(await importOriginal<typeof import('../signals')>()),
@@ -122,7 +123,7 @@ function program(kind: Kind, phase: PeriodizationPhase = 'accumulation') {
     },
   }
   const repo = new Proxy({}, { get: (_t, prop: string) => known[prop] ?? (async () => undefined) }) as WorkoutRepository
-  known.listPersonalRecords = async () => new Map(['p', 's', 'a'].map(id => [`Lift ${id}`, BASIS]))
+  known.listPersonalRecords = async () => new Map(['p', 's', 'a'].map(id => [`Lift ${id}`, id === 'p' ? primaryBasis : BASIS]))
   known.getLastRealOneRmBatch = async () => new Map()
   known.getExerciseEstimates = async () => []
   const user = `u-cut-${++users}`
@@ -131,6 +132,7 @@ function program(kind: Kind, phase: PeriodizationPhase = 'accumulation') {
 
 beforeEach(() => {
   mocks.calls = 0
+  primaryBasis = BASIS
   mocks.signals = signals()
   mocks.answer = deloadAnswer()
 })
@@ -213,6 +215,31 @@ describe('#4289 — a cut load is never rounded back up', () => {
     expect(bar(row.pct)).toBe(47.5) // 50 kg after the cut, one step lighter
     // The note is the cut's own share: against the same step without the cut (52.5 kg).
     expect(row.autoregNote).toBe('−9.5% load — RPE ran high while your 1RM slipped')
+  })
+
+  it('a cut that lands on the held bar leaves the other lifts at the load the hold gives, not above it', async () => {
+    // 70% cut to 66.5% is a 52.5 kg bar, held at 47.5 kg as 61%. Rounded first, the cut is already on
+    // 47.5 kg at 62.5%, and the lifts that were not cut would follow that higher figure.
+    mocks.signals = lifts({ ...CUT, ...preference({ checkinHold: { weekStart: '2026-11-23', barKg: 47.5 } }) })
+    for (const pct of [68.5, 70, 72]) {
+      mocks.answer = answer(pct, pct, pct)
+      const plan = read(await generate())
+      expect(bar(rowOf(plan, 'p').pct)).toBe(47.5)
+      expect(rowOf(plan, 'p').pct).toBe(61)
+      expect(rowOf(plan, 's').pct).toBeLessThanOrEqual(61)
+      // The held bar is the same with or without the cut, so there is no cut to report.
+      expect(rowOf(plan, 'p').autoregNote).toBeUndefined()
+    }
+  })
+
+  it('a cut main lift already under the smallest bar does not pull the others down with it', async () => {
+    primaryBasis = 7
+    mocks.signals = lifts()
+    mocks.answer = answer(70, 70, 60)
+    const plan = await generate()
+    expect(prescribedBar(7, rowOf(plan, 'p').pct, ['barbell'])).toBe(5)
+    expect(rowOf(plan, 'p').pct).toBeGreaterThan(60)
+    expect(rowOf(plan, 's').pct).toBeGreaterThan(60)
   })
 
   it('a restate starts from the rounded load the generator made', async () => {
