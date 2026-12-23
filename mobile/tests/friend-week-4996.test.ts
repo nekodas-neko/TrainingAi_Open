@@ -52,7 +52,7 @@ test('a leaderboard that could not be read shows no card', async () => {
 test('an answer from before this week, or one whose re-read failed, is not shown as this week', async () => {
   Object.assign(control, { readAt: Date.now() - 8 * 86_400_000 });
   await render('sam');
-  assert.equal(doc().querySelector('[aria-label^="Sessions this week: 4"]'), null);
+  assert.ok(!doc().querySelector('[aria-label^="Sessions this week: 4"]'), 'last week’s figure is not shown');
   assert.doesNotMatch(text(), /18/);
   Object.assign(control, { readAt: Date.now(), error: 'Could not update this view. Showing saved data.' });
   await dom.act(async () => dom.root.render(null));
