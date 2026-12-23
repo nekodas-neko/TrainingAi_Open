@@ -7,7 +7,7 @@ import { rateLimit, rateLimitRetryAfterSeconds } from '@/lib/rate-limit'
 import { computeBodyComposition, hasValidImpedance, resolveCompositionInputs, SCALE_WEIGHT_ANOMALY_PCT, SCALE_WEIGHT_CLAIM_PCT, type CompositionSkipReason } from '@/lib/scale-ble/composition'
 import { ageFromDob, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { applyScaleReadingToBodyMetrics } from '@/lib/scale-ble/apply-reading'
-import { resolveMeasuredAt } from '@trainingai/shared/validation/ingest-clock'
+import { deviceTimeRefusal } from '@trainingai/shared/validation/ingest-clock'
 import { reportServerError } from '@/lib/observability'
 import { logError } from '@/lib/observability/log-error'
 
@@ -67,7 +67,12 @@ export async function POST(req: Request) {
   const result = BodySchema.safeParse(parsed.body)
   if (!result.success) return NextResponse.json({ error: 'Invalid payload' }, { status: 400 })
   const { weightKg, impedanceOhmsA, impedanceOhmsB, rawHex, measuredAt } = result.data
-  const measuredAtDate = resolveMeasuredAt(measuredAt)
+  // #5012: a weigh-in keeps the time it was measured. One outside the range is refused, never filed
+  // under another time: `measured_at_old` / `measured_at_ahead`, a 400 so every queue keeps it.
+  const now = new Date()
+  const measuredAtDate = measuredAt ? new Date(measuredAt) : now
+  const refused = deviceTimeRefusal(measuredAtDate.getTime(), now.getTime())
+  if (refused) return NextResponse.json({ error: `measured_at_${refused}` }, { status: 400 })
 
   try {
     const repo = await getRepositoryAsync()
@@ -115,7 +120,7 @@ export async function POST(req: Request) {
       status: 'confirmed',
     })
 
-    // `measuredAt` is already clamped to a sane window above, so it is safe to key the day off.
+    // `measuredAt` is inside the accepted range (checked above), so it is safe to key the day off.
     const { trendUpdated } = await applyScaleReadingToBodyMetrics(repo, userId, {
       measuredAt: measuredAtDate, tz, weightKg, composition,
     })
