@@ -1,5 +1,5 @@
 import { deviceHealthName } from '../../../integrations/device-health/platform';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { ILLNESS_CONTEXT_OPTIONS } from '@trainingai/shared/types/day-checkin';
 import { morningScaleOptions } from '../data/morning-scale';
@@ -16,10 +16,13 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { mergeDraft } from '../../workouts/data/draft-rules.ts';
 import { useHealthData } from '../data/HealthDataProvider';
+import { connectivity } from '../../../core/sync/Connectivity';
 import { carriedVsNormal, checkinSpec, verdictSpec } from '../data/checkin';
 import { verdictCopy, type StoredSleepVerdict } from '@trainingai/shared/health/sleep-verdict-copy';
 import { saveSleepValue } from '@trainingai/shared/checkin/save-sleep-value';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
+/** The longest Save waits for today's saved answers before it goes without them. */
+const SAVED_ANSWERS_WAIT_MS = 4_000;
 const draftSchema = z.object({
   correction: z.number().int().min(1).max(5).nullable(),
   acknowledged: z.boolean(),
@@ -76,29 +79,68 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
   // Only the sleep card waits for the server's reads; this phone's own night needs neither (#5089).
   const sleepShown = opened || contentReady || !!localNight;
   const copy = verdict ? verdictCopy(verdict) : null;
+  // Today's saved answers are still on their way. A save replaces the whole row, so one made now
+  // would blank the answers it has not seen (#5089).
+  const unread =
+    !pending && !health.checkins[health.today] && !saved.error && (saved.loading || saved.refreshing);
+  // What the form holds now, for a save that waited.
+  const latest = useRef({ today: health.today, value: draft.value, row });
+  latest.current = { today: health.today, value: draft.value, row };
+  const endWait = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!unread) endWait.current?.();
+  }, [unread]);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      endWait.current?.();
+    };
+  }, []);
+  const waitForSaved = () =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        endWait.current = null;
+        resolve();
+      };
+      const timer = setTimeout(done, SAVED_ANSWERS_WAIT_MS);
+      endWait.current = done;
+    });
+  // A ref, because two taps in one frame both see `saving` as false.
+  const busy = useRef(false);
   async function save() {
-    if (!health.store || saving || !draft.ready) {
+    const { store, today } = health;
+    if (!store || busy.current || !draft.ready) {
       return;
     }
+    busy.current = true;
     setSaving(true);
     setError(null);
     try {
-      // What is saved is what was on screen: a reading that had not arrived is neither announced
-      // nor answered, and an answer already saved for today stays as it was.
+      // A reading that was not on screen at the press is neither announced nor answered.
       const announcedOnScreen = sleepShown ? verdict : null;
+      let form = latest.current;
+      if (unread && !connectivity.isOffline()) {
+        await waitForSaved();
+        if (latest.current.today === today) form = latest.current;
+      }
+      const { value, row } = form;
+      // An answer already saved for today stays as it was where the sleep card was not seen.
       const sleep =
-        !sleepShown && draft.value.correction == null && typeof row?.sleepQualityFeel === 'number'
+        !sleepShown && value.correction == null && typeof row?.sleepQualityFeel === 'number'
           ? { value: row.sleepQualityFeel, touched: !!row.sleepQualityFeelTouched }
-          : saveSleepValue(draft.value.correction, announcedOnScreen);
-      await health.store.saveCheckin(
-        health.today,
+          : saveSleepValue(value.correction, announcedOnScreen);
+      await store.saveCheckin(
+        today,
         {
           phase: 'morning',
           perceivedRecovery: null,
           perceivedRecoveryTouched: false,
           sleepQualityFeel: sleep.value,
           sleepQualityFeelTouched: sleep.touched,
-          illnessContext: draft.value.illness,
+          illnessContext: value.illness,
           ...carriedVsNormal(row),
           motivation: null,
           restingSoreness: null,
@@ -107,18 +149,24 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
           journal: null,
         },
         announcedOnScreen
-          ? draft.value.correction != null
+          ? value.correction != null
             ? 'corrected'
-            : draft.value.acknowledged
+            : value.acknowledged
               ? 'acknowledged'
               : undefined
           : undefined,
       );
-      draft.setValue((value) => ({ ...value, edited: false }));
-      onClose();
+      if (open.current) {
+        draft.setValue((value) => ({ ...value, edited: false }));
+        onClose();
+      } else {
+        // Closed while it waited: the form is gone, so its stored draft goes here.
+        await draft.resources?.clearDraft(`morning-checkin:${today}`);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save your check-in.');
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
