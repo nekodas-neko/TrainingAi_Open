@@ -663,3 +663,30 @@ test('when the list of programs sent to you fails, the comparison says it could 
   await click(alert.querySelector('button')!);
   assert.deepEqual([...refreshed].sort(), [ASSIGNED, PROGRAMS].sort());
 });
+
+for (const [what, key] of [['notes', TRAINER_NOTES_KEY], ['kept sends', SENT_RECORD_KEY]] as const) {
+  test(`damaged ${what} can be read again or started again from the main list, with nobody accepted`, async () => {
+    full();
+    read(RELATIONSHIPS, { asTrainer: [], asTrainee: [] });
+    phone.set(key, '{"half');
+    await mount();
+    assert.match(text(), /Couldn’t read what you saved/);
+    assert.ok(named('Retry'));
+    await click('Start again');
+    assert.equal(phone.get(key), '{"half', 'asked first');
+    await click([...doc().querySelectorAll('[data-ui=Confirm] button')][0]!);
+    assert.equal(phone.has(key), false);
+    assert.doesNotMatch(text(), /Couldn’t read what you saved/);
+  });
+
+  test(`damaged ${what} are said once while a person is open`, async () => {
+    full();
+    phone.set(key, '{"half');
+    await mount();
+    await click(rowFor('Aroha Test'));
+    assert.equal(text().split('Couldn’t read what you saved').length - 1, 1);
+    await click(rowFor('Aroha Test'));
+    await click(rowFor('Kit Test'));
+    assert.equal(text().split('Couldn’t read what you saved').length - 1, 1);
+  });
+}

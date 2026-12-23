@@ -238,6 +238,7 @@ export function TrainingOthersTrialScreen({
   const noteStore = notes.failed ? (
     <StoredFailedCard onRetry={notes.retry} onStartAgain={notes.startAgain} />
   ) : null;
+  const recordStore = record.failed ? <StoredFailedCard onRetry={record.retry} onStartAgain={record.startAgain} /> : null;
   const deletes = (
     <>
       {notes.loaded && Object.keys(notes.value).length > 0 ? (
@@ -311,9 +312,7 @@ export function TrainingOthersTrialScreen({
             )}
             {notes.saveFailed ? <SaveFailedNote /> : null}
             {notes.refused ? <AppText tone="danger" variant="caption" accessibilityRole="alert">{NOT_READ_NOTE}</AppText> : null}
-            {record.failed ? (
-              <StoredFailedCard onRetry={record.retry} onStartAgain={record.startAgain} />
-            ) : record.loaded ? (
+            {recordStore ?? (record.loaded ? (
               <>
                 <SentSinceCard
                   name={shown.name}
@@ -336,7 +335,7 @@ export function TrainingOthersTrialScreen({
               <Card>
                 <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
               </Card>
-            )}
+            ))}
             <AppButton title={`Send ${shown.name} a program`} variant="surface" onPress={() => startSend(open.traineeId)} />
             <AppButton title={`Stop training ${shown.name}`} variant="surface" disabled={action.busy} onPress={() => setEnding(open)} />
           </>
@@ -425,6 +424,13 @@ export function TrainingOthersTrialScreen({
       {received.error && !received.data ? (
         <InlineRetry message="The programs sent to you could not be read." onRetry={received.refresh} what="programs sent to you" />
       ) : null}
+      {/* An accepted person who is open already shows these; with nobody accepted this is the only way to them. */}
+      {open?.status === 'accepted' && open.traineeId ? null : (
+        <>
+          {noteStore}
+          {recordStore}
+        </>
+      )}
       {deletes}
       <AppText variant="caption" tone="muted">
         {PIPELINE_NOTE}
