@@ -1357,6 +1357,8 @@ async function runPrescriptionGeneration(
   // A sore day is first worked out as a fresh one, from the numbers each lightened lift had before, so
   // no lift is capped higher than it would be then.
   const anchors = new Map<string, Anchor>()
+  // #5050: and that fresh row itself, which the lift comes back with when the soreness clears.
+  const freshDayById = new Map<string, NonNullable<AiPrescriptionExercise['freshDay']>>()
   if (deloadedIds.size > 0) {
     const fresh = parsed.exercises.map(ex => {
       const full = deloadedIds.has(ex.session_exercise_id) ? preDeloadById.get(ex.session_exercise_id) : undefined
@@ -1373,6 +1375,18 @@ async function runPrescriptionGeneration(
         pct: ex.pct,
         generatedPct: settled.appliedById.get(id)?.generated?.pct ?? ex.pct,
         uncutPct: settled.uncutPctById.get(id) ?? ex.pct,
+      })
+      const lp = settled.preferenceFor(id)
+      const sets = applyPlanSetsDelta(ex.sets, lp?.preference,
+        { trainingGoal: signals.trainingGoal, phase: loadPhase, role: roleById.get(id) ?? UNCLASSIFIED_EXERCISE_ROLE })
+      const applied = appliedAfterBudgetRest(sets == null ? settled.appliedById.get(id) : mergeApplied(settled.appliedById.get(id), {
+        setsDelta: lp!.preference.oneShot!.setsDelta!, oneShotSetAt: lp!.preference.oneShot!.setAt.toISOString(),
+      }), ex.rest_sec)
+      freshDayById.set(id, {
+        sets: sets ?? ex.sets, reps: ex.reps, restSec: ex.rest_sec,
+        // Before the hold: it is applied when the soreness clears, as it stands then.
+        pct: settled.checkinHold?.rows[id]?.pct ?? settled.checkinHold?.capped?.[id]?.pct ?? ex.pct,
+        ...liftPreferenceField(applied),
       })
     }
   }
@@ -1514,6 +1528,7 @@ async function runPrescriptionGeneration(
         preDeload: preDeloadById.get(ex.session_exercise_id),
         // #4130: the load a later read or restate caps the other lifts at (`applyStoredRoleCaps`).
         soreFromPct: anchors.get(ex.session_exercise_id)?.pct,
+        freshDay: freshDayById.get(ex.session_exercise_id),
       }),
     })),
     estimatedSessionDurationMin,

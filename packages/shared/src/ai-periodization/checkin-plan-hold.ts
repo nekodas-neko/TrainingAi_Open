@@ -82,8 +82,13 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
     return role ? [{ id, role, pct: r.pct, anchorPct: anchorPctOf(id) }] : []
   })
   const anchor = sessionAnchorRole(priced.map(p => p.role))
-  // The anchors the hold reached: each is at the load its record says it was held to.
-  const held = priced.filter(p => p.role === anchor && record.rows[p.id]?.heldPct === p.pct)
+  // The anchors the hold reached: each is at the load its record says it was held to. One lightened for
+  // a sore muscle anchors at its fresh-day load (`anchorPct`), so that is the figure looked at (#5050).
+  const held = priced.flatMap(p => {
+    const m = p.role === anchor ? record.rows[p.id] : undefined
+    const at = p.anchorPct ?? p.pct
+    return m && (p.anchorPct != null ? m.soreHeld : m.heldPct) === at ? [{ id: p.id, pct: at }] : []
+  })
   if (held.length === 0) return
   const capped = new Map(capLoadToAnchor(priced).map(p => [p.id, p.pct]))
   for (const row of rows) {
@@ -132,7 +137,8 @@ export function sameHoldRecord(a: CheckinHoldRecord | undefined, b: CheckinHoldR
   const alike = (x: CheckinHoldRecord['rows'] = {}, y: CheckinHoldRecord['rows'] = {}) => {
     const ids = Object.keys(x)
     return ids.length === Object.keys(y).length
-      && ids.every(id => y[id] != null && y[id].pct === x[id].pct && y[id].heldPct === x[id].heldPct)
+      && ids.every(id => y[id] != null && y[id].pct === x[id].pct && y[id].heldPct === x[id].heldPct
+        && y[id].soreFrom === x[id].soreFrom && y[id].soreHeld === x[id].soreHeld)
   }
   return a.weekStart === b.weekStart && alike(a.rows, b.rows) && alike(a.capped, b.capped)
 }
@@ -178,6 +184,23 @@ export function holdStoredPrescription(
     if (next === ex.pct) return ex
     return { ...ex, pct: next }
   })
+  // #5050: the fresh-day load of a lightened row, which caps the other lifts, is held like any load, so
+  // they follow a sore main lift down as they would on a fresh day.
+  const soreFrom = new Map<string, number>()
+  for (const ex of stored.exercises) {
+    const id = ex.sessionExerciseId
+    if (!full.has(id) || ex.soreFromPct == null) continue
+    const m = marker?.rows[id]
+    const own = m?.soreFrom != null && ex.soreFromPct === m.soreHeld ? m.soreFrom : ex.soreFromPct
+    const ctx = ctxFor(ex)
+    const bar = ctx ? checkinHoldBar(ctx.preference, ctx) : null
+    const next = bar != null ? pctUnderBar(own, ctx!.basisKg, ctx!.equipment, bar) : own
+    soreFrom.set(id, next)
+    if (next >= own) continue
+    const pct = rows.find(r => r.sessionExerciseId === id)!.pct
+    recorded[id] = { ...(recorded[id] ?? { pct, heldPct: pct }), soreFrom: own, soreHeld: next }
+    lowered = true
+  }
   // #5051: a lift the held main lift capped stays with it while that hold stands at the same load.
   const capped: NonNullable<CheckinHoldRecord['capped']> = {}
   for (const [id, c] of Object.entries(marker?.capped ?? {})) {
@@ -185,7 +208,7 @@ export function holdStoredPrescription(
     if (i < 0) continue
     // A row a deload cut keeps its record, as a held one does above.
     if (exercises[i].deloaded) { capped[id] = c; continue }
-    if (recorded[c.by]?.heldPct !== c.heldPct) continue
+    if ((recorded[c.by]?.soreHeld ?? recorded[c.by]?.heldPct) !== c.heldPct) continue
     // The heaviest main lift caps the others. When another one is above this load now (its hold went, or a
     // preference raised it), the row goes back to its own load and the reader's role cap has the say.
     if (exercises.some(e => c.anchors?.includes(e.sessionExerciseId) && e.pct > c.heldPct)) continue
@@ -196,16 +219,21 @@ export function holdStoredPrescription(
   if (roleOf && !stored.deload) {
     const priced = exercises.map(e => ({ session_exercise_id: e.sessionExerciseId, pct: e.pct, deloaded: e.deloaded }))
     const record: CheckinHoldRecord = { weekStart, rows: recorded, capped }
-    capHeldFollowers(priced, record, roleOf, id => stored.exercises.find(x => x.sessionExerciseId === id)?.soreFromPct)
+    capHeldFollowers(priced, record, roleOf, id => soreFrom.get(id) ?? stored.exercises.find(x => x.sessionExerciseId === id)?.soreFromPct)
     Object.assign(capped, record.capped)
     priced.forEach((r, i) => { if (r.pct !== exercises[i].pct) exercises[i] = { ...exercises[i], pct: r.pct } })
   }
   const served = exercises.map((e, i) => {
     const was = stored.exercises[i]
     if (!full.has(e.sessionExerciseId)) return e
-    return e.pct === was.preDeload!.pct ? was : { ...was, preDeload: { ...was.preDeload!, pct: e.pct } }
+    const sore = soreFrom.get(e.sessionExerciseId) ?? was.soreFromPct
+    if (e.pct === was.preDeload!.pct && sore === was.soreFromPct) return was
+    return { ...was, preDeload: { ...was.preDeload!, pct: e.pct }, ...(sore != null && { soreFromPct: sore }) }
   })
-  const changed = served.some((e, i) => e.pct !== stored.exercises[i].pct || e.preDeload?.pct !== stored.exercises[i].preDeload?.pct)
+  const changed = served.some((e, i) => {
+    const was = stored.exercises[i]
+    return e.pct !== was.pct || e.preDeload?.pct !== was.preDeload?.pct || e.soreFromPct !== was.soreFromPct
+  })
   // Only carried records (deloaded rows) left: they keep the week they were made in.
   const record = Object.keys(recorded).length > 0 || Object.keys(capped).length > 0
     ? { weekStart: lowered ? weekStart : marker!.weekStart, rows: recorded, ...(Object.keys(capped).length > 0 && { capped }) }

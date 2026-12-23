@@ -459,7 +459,8 @@ describe('the AI path: the preference holds after the model, whatever it answere
     const base = await generate(2)
     const p = await generate(2, withPref(SCENARIOS[2].signals, 'a', pref({ repRange: { min: 15, max: 20 }, restSec: 45 })))
     // #4130: `soreFromPct` is the load the lift would have had without soreness, where the preference does apply.
-    expect(byId(p, 'a')).toEqual({ ...byId(base, 'a'), soreFromPct: expect.any(Number) })
+    // #5050: and `freshDay` records that row, preference included.
+    expect(byId(p, 'a')).toEqual({ ...byId(base, 'a'), soreFromPct: expect.any(Number), freshDay: expect.any(Object) })
     expect(byId(p, 'a').deloaded).toBe(true)
   })
 

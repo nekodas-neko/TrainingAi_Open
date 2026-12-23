@@ -210,7 +210,7 @@ describe('generation: the model plan, autoregulation and the rules fallback', ()
         listCheckinHeldLifts: async () => new Set<string>(),
       }), 'Australia/Brisbane')
       expect(calls[0]?.[2]).toEqual({ checkinWeekStart: '2026-11-16' })
-      expect(JSON.stringify({ stored: stored[0], prompt: mocks.prompts[0] }, null, 2)).toBe(golden[`ai:${i}`])
+      expect(JSON.stringify({ stored: stored[0], prompt: mocks.prompts[0] }, (k, v) => (k === 'freshDay' ? undefined : v), 2)).toBe(golden[`ai:${i}`])
     }
   })
 })

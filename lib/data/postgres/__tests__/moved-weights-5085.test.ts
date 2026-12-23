@@ -263,4 +263,32 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085, #5086)', 
       expect(await fullOf(p)).toBe(own)
     })
   })
+
+  describe('#5050: the soreness clears before the workout', () => {
+    it('stores the fresh-day row with the sore one, and the lift comes back through it', async () => {
+      const p = await person()
+      await pool.query(
+        `INSERT INTO mood_logs (user_id, log_date, energy_level, sleep_quality, body_state, sore_muscles) VALUES ($1,$2,'normal','good','{sore_muscles}','{Back}')`,
+        [p.id, todayInTz(TZ)])
+      const answer = model(p.slot)
+      answer.exercises[1].pct = 92
+      mocks.answer = answer
+      const made = await generate(p.id, p.session, repo, TZ)
+      if (!made.ok) throw new Error(made.error)
+      const sore = row(await stored(p), p, SECOND)
+      expect(sore.preDeload!.pct).toBe(92)
+      expect(sore.freshDay!.pct).toBeLessThan(92)
+
+      const plan = await read(p)
+      const exercises = NAMES.map(name => ({ sessionExerciseId: p.slot[name], name, muscleAssignments: [{ muscle: name === SECOND ? 'back' : 'quadriceps', role: 'main' as const }] }))
+      const out = reevaluate(plan, {
+        soreMusclesInSession: [], hoursSinceLastSession: 72, activeInjuredMusclesInSession: [], trainingGoal: 'strength',
+        exercises, illnessFlag: null, selfReportedSick: false,
+      }, { phase: 'accumulation', prescription: plan, prescriptionStatus: 'auto_applied', prescriptionExpiresAt: null })
+      await repo.updatePrescriptionExercisesCache(p.id, p.session, out.prescription)
+      const back = row(await stored(p), p, SECOND)
+      expect(back.deloaded).toBe(false)
+      expect(back.pct).toBe(sore.freshDay!.pct)
+    })
+  })
 })
