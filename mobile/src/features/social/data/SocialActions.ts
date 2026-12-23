@@ -3,7 +3,7 @@ import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
 import { friendMealLibraries } from './FriendMealLibraries.ts';
 import { reactionsSpec, unseenSpec } from '../../trials/data/friend-reactions.ts';
-import { challengeViews } from '../../trials/data/friend-challenges.ts';
+import { challengesSpec, challengeViews } from '../../trials/data/friend-challenges.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -119,6 +119,8 @@ export class SocialActions {
         this.resources.load(friendsSpec, true),
         this.resources.load(feedSpec, true),
         this.resources.load(leaderboardSpec, true),
+        // #4996: the forget above emptied the invites the Waiting card draws; read what the server still holds.
+        ...(kind === 'remove' || kind === 'decline' ? [this.resources.load(challengesSpec, true)] : []),
       ]);
       if (updated.some((result) => result.status === 'rejected')) {
         throw new Error(

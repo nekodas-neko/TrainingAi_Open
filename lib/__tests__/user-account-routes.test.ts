@@ -26,7 +26,7 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser,
 vi.mock('@/lib/data', () => {
   const repo = async () => ({
     getUserCredentials, getUserById, updateUserPassword, signInStampFor, updateUserProfile, updateUserAvatar,
-    countWorkoutSessions, getUserPreferences, updateUserPreferences, getUserProviders: async () => ['google'],
+    countWorkoutSessions, getUserPreferences, updateUserPreferences, getUserProviders: async () => ['google'], giveMissingFriendCode: async () => undefined,
     getLatestIdentityLinkedAt,
   })
   return { getRepository: repo, getRepositoryAsync: repo }

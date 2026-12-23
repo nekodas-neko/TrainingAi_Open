@@ -10,8 +10,9 @@ import {
   rrContradictsBpm,
 } from '@trainingai/shared/validation/plausibility'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { MAX_RR_PER_SAMPLE, HR_RETENTION_DAYS, RR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
+import { MAX_RR_PER_SAMPLE, RR_RETENTION_DAYS } from '@trainingai/shared/devices/hr-sample-limits'
 import { toAestDay, DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { deviceTimeRefusal } from '@trainingai/shared/validation/ingest-clock'
 
 // 2,000 samples of `{at, bpm, rr[<=16]}` is ~240 KB of JSON at the schema's own limit. 512 KB
 // matches the `oura-ble/samples` sibling.
@@ -48,11 +49,9 @@ const RR_WALK_MAX_MS = 60_000
 // SEC-I1: reject timestamps a bad phone clock (or a crafted call) would plant far
 // outside the window the strap could actually cover. Dropped per-sample, so one bad
 // row doesn't lose the flush, and counted in the answer so the phone keeps them (#5008).
-const FUTURE_TOLERANCE_MS = 60_000
 // A strap backlog can be days or weeks old (a phone with no signal), so anything the server still
-// keeps is accepted. One day short of each clean-up, so it does not delete what was just taken.
+// keeps is accepted (`deviceTimeRefusal`). Beat intervals are kept for less long.
 const DAY_MS = 24 * 60 * 60_000
-const HR_PAST_TOLERANCE_MS = (HR_RETENTION_DAYS - 1) * DAY_MS
 const RR_PAST_TOLERANCE_MS = (RR_RETENTION_DAYS - 1) * DAY_MS
 
 export async function POST(req: Request) {
@@ -75,12 +74,10 @@ export async function POST(req: Request) {
 
   const repo = await getRepositoryAsync()
   const now = Date.now()
-  const oldest = now - HR_PAST_TOLERANCE_MS
-  const newest = now + FUTURE_TOLERANCE_MS
   const rrOldest = now - RR_PAST_TOLERANCE_MS
-  const samples = parsed.data.samples.filter(s => s.at >= oldest && s.at <= newest)
-  const refusedOld = parsed.data.samples.filter(s => s.at < oldest).length
-  const refusedFuture = parsed.data.samples.filter(s => s.at > newest).length
+  const samples = parsed.data.samples.filter(s => !deviceTimeRefusal(s.at, now))
+  const refusedOld = parsed.data.samples.filter(s => deviceTimeRefusal(s.at, now) === 'old').length
+  const refusedFuture = parsed.data.samples.filter(s => deviceTimeRefusal(s.at, now) === 'ahead').length
   // On an exact-timestamp collision the strap's reading replaces what is stored, and the same reading
   // sent again changes nothing. The read-side bucket precedence is the real merge rule.
   const hrSamples = samples

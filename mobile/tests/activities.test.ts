@@ -390,6 +390,45 @@ test('an edit made while uploading is not acknowledged by the older write', asyn
   assert.equal(f.requests.length, 2);
 });
 
+test('an edit made while the server files the activity under its own id is sent under that id (#5012)', async () => {
+  const f = fixture(),
+    store = f.create();
+  await store.initialize();
+  await store.start(type);
+  await store.begin();
+  f.advance(60_000);
+  await store.finish();
+  await store.save('Australia/Brisbane');
+  await store.sync();
+  const old = store.getSnapshot().rows[0].payload;
+  const serverId = '20000000-0000-4000-8000-000000000002';
+  const sentIds: string[] = [];
+  let stored: Record<string, unknown> | null = null;
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  // An import already sits at this minute: the server takes that row over and keeps its id, and
+  // afterwards answers any other id at this minute with a refusal.
+  f.connection.post = async (_, body) => {
+    const { payload } = (body as { mutations: { payload: Record<string, unknown> & { id: string; date: string } }[] }).mutations[0];
+    sentIds.push(payload.id);
+    if (!stored) await held;
+    else if (payload.id !== serverId)
+      return { processed: 0, errors: [{ id: payload.id, domain: 'activity_logs', date: payload.date, error: 'Another activity is already logged' }] };
+    stored = { distanceKm: null, notes: null, ...payload, id: serverId };
+    return { processed: 1, errors: [] };
+  };
+  f.connection.get = async (_, query) => ({ date: query!.date, activityLogs: stored ? [stored] : [] });
+  const upload = store.sync();
+  while (!sentIds.length) await new Promise((r) => setImmediate(r));
+  await store.saveRecord({ ...old, title: 'Edited title' });
+  release();
+  await upload;
+  await store.sync();
+  assert.deepEqual(sentIds, [old.id, serverId]);
+  const rows = store.getSnapshot().rows;
+  assert.deepEqual(rows.map((row) => [row.payload.id, row.payload.title, row.pending]), [[serverId, 'Edited title', false]]);
+});
+
 test('same-minute canonical IDs are accepted only after complete field readback', () => {
   const payload = {
     id,

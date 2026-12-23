@@ -17,10 +17,11 @@ import { useRefreshOnTabShow } from "@/components/shell/tab-visibility";
 type Period = "weekly" | "alltime";
 type Metric = "sessions" | "volume" | "streak";
 
-function getRankValue(entry: LeaderboardEntry, period: Period, metric: Metric): number {
+export function getRankValue(entry: LeaderboardEntry, period: Period, metric: Metric): number {
   if (metric === "sessions") return period === "weekly" ? entry.weeklySessions : entry.allTimeSessions;
   if (metric === "volume") return period === "weekly" ? entry.weeklyVolumeKg : entry.allTimeVolumeKg;
-  return period === "weekly" ? entry.weeklyStreak : entry.allTimeStreak;
+  // "This Week" is the streak running now, not the best run of weeks ever (#5036).
+  return period === "weekly" ? (entry.currentStreak ?? 0) : entry.allTimeStreak;
 }
 
 function formatValue(value: number, metric: Metric): string {

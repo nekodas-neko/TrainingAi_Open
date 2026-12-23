@@ -47,7 +47,7 @@ test('a write that fails hands back what is on the phone, not the change', async
 });
 
 test('the hub says notes live on this phone', () => {
-  assert.match(TRIALS_INTRO, /Your choices stay on this phone\.$/);
+  assert.match(TRIALS_INTRO, /Your choices and notes stay on this phone\.$/);
   const screen = readFileSync(new URL('../src/features/trials/screens/TrialsScreen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /TRIALS_INTRO/);
 });

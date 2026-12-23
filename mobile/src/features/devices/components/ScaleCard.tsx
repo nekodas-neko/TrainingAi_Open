@@ -104,7 +104,7 @@ export function ScaleCard() {
               <Stack>
                 <AppText
                   variant="label"
-                  tone={state.result?.kind === 'failed' ? 'danger' : 'brand'}
+                  tone={state.result?.kind === 'failed' || state.result?.kind === 'refused' ? 'danger' : 'brand'}
                 >
                   {result.title}
                 </AppText>

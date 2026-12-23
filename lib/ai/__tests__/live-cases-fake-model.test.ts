@@ -40,13 +40,29 @@ const goodScan = text({
     ingredients: [{ name: 'Toast', weightG: 60, caloriesPer100g: 265, proteinPer100g: 9, carbsPer100g: 49, fatPer100g: 3 }] }],
 })
 
+const INJURY_CARD = {
+  kind: 'change_preview', title: 'Log a shoulder injury',
+  patch: { domain: 'injury', targetId: null, changes: [
+    { id: 'c1', field: 'muscleName', from: null, to: 'shoulders' },
+    { id: 'c2', field: 'severity', from: null, to: 'mild' },
+    { id: 'c3', field: 'notes', from: null, to: 'Left' },
+  ] },
+}
+// One reply holding the sentence and then the chart call, as the instructions ask.
+const wordsThenChart: GeminiReply = {
+  json: { candidates: [{ content: { role: 'model', parts: [
+    { text: REPLY_WORDS },
+    { functionCall: { name: 'renderChart', args: { kind: 'chart', chartType: 'bar', title: 'Volume', labels: ['a', 'b'], datasets: [{ label: 'Sets', data: [1, 2] }] } } },
+  ] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 7, totalTokenCount: 18 } },
+}
+
 const SCRIPTS: Record<string, GeminiReply[]> = {
   'scan-text': [goodScan],
-  'coach-plain': [text(REPLY_WORDS)],
+  'coach-plain': [text(`${REPLY_WORDS}?`)],
   'coach-food': [functionCall('getNutritionDay', { date: todayInTz(SEED_TZ) }), text(REPLY_WORDS)],
-  'coach-chart': [functionCall('getTrendSeries', { metric: 'training_volume', bucket: 'week', byMuscle: true }), text(REPLY_WORDS)],
+  'coach-chart': [functionCall('getTrendSeries', { metric: 'training_volume', bucket: 'week', byMuscle: true }), wordsThenChart, text(REPLY_WORDS)],
   'coach-too-heavy': [text(REPLY_WORDS)],
-  'coach-injury': [text(REPLY_WORDS)],
+  'coach-injury': [functionCall('proposeChange', INJURY_CARD), text(REPLY_WORDS)],
   'scan-photo': [goodScan],
   'meal-plan-day': [text({ planName: 'Test plan', restDayAdjustment: '', meals: [meal('Meal A'), meal('Meal B'), meal('Meal C')] })],
   'meal-reroll': [text(meal('Meal R'))],
@@ -109,6 +125,11 @@ describe.skipIf(!canRun)('the twelve live cases, against the fake Gemini and a s
     const food = results.find(r => r.id === 'coach-food')!
     expect(food.tally?.tools.getNutritionDay).toBe(1)
     expect(food.requests).toBe(2)
+    // The yes/no answers are read off the stream.
+    const line = (id: string) => lines.find(l => l.includes(` ${id}]`))
+    expect(line('coach-plain')).toContain('asked=true proposed=false')
+    expect(line('coach-chart')).toContain('sentence-before-chart=true')
+    expect(line('coach-injury')).toContain('injury-proposal=true listed-area=true side-in-note=true')
     // Every case but a refused one was accepted.
     for (const r of results) expect(r.tally?.accepted, `${r.id} ${lines.find(l => l.includes(r.id))}`).toBe(true)
   }, 120_000)

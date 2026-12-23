@@ -16,6 +16,7 @@ const dom = await loadDom([
       '../../workouts/data/useWorkoutDraft',
       '../../workouts/data/useWorkoutAction',
       '../data/SocialActions',
+      './YourCode',
       '../../trials/data/useTrials',
       '../../trials/components/StartChallengeSheet',
     ],

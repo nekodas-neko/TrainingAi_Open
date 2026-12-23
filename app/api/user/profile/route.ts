@@ -63,6 +63,8 @@ async function readProfile() {
   // `sessionsValidFrom` and `signInsValidFrom` are the server's own cutoffs (the client reads
   // `/api/account/data-epoch`); neither is sent (#3435, #3829).
   const { passwordHash, sessionsValidFrom: _cutoff, signInsValidFrom: _signInCutoff, ...user } = userWithHash
+  // #5022: the one write here. An account made before codes were given at registration has none.
+  if (!user.friendCode) user.friendCode = await repo.giveMissingFriendCode(user.id)
   return NextResponse.json(
     { user, hasPassword: !!passwordHash, signInProviders: await repo.getUserProviders(user.id) },
     { headers: { "Cache-Control": "private, no-store" } },

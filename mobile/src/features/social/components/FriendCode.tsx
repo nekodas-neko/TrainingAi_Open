@@ -3,7 +3,8 @@ import { AccessibilityInfo, Share } from 'react-native';
 import { AppText, IconButton, Stack, StatusIndicator } from '../../../shared/ui';
 import { friendCodeShareText } from '../friend-code-share';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
-export function FriendCode({ code }: { code: string | null | undefined }) {
+/** `spread` puts the code at the left and Copy and Share at the right, as in Manage Friends. */
+export function FriendCode({ code, spread = false }: { code: string | null | undefined; spread?: boolean }) {
   const share = useWorkoutAction(),
     copy = useWorkoutAction();
   const [copied, setCopied] = useState(false);
@@ -14,12 +15,13 @@ export function FriendCode({ code }: { code: string | null | undefined }) {
   }, [copied]);
   const error = share.error ?? copy.error;
   return (
-    <Stack direction="row" align="center" justify="center" gap="xs">
+    <Stack direction="row" align="center" justify={spread ? undefined : 'center'} gap="xs">
       <AppText
         selectable
         mono
         variant="caption"
-        tone="muted"
+        tone={spread ? undefined : 'muted'}
+        style={spread ? { flex: 1 } : undefined}
         accessibilityLabel={`Your friend code: ${code ?? 'unavailable'}`}
         accessibilityHint="Touch and hold to copy your friend code"
       >

@@ -35,11 +35,9 @@ const reading = (measuredAt?: string) => ({
 // Two days back at 22:00 UTC — 08:00 the next morning in Brisbane, so it exercises the case where
 // the UTC and local days differ.
 //
-// **Derived from the clock, never hardcoded.** The route clamps anything older than
-// `INGEST_PAST_TOLERANCE_MS` (7 days) to `now`, so a fixed date silently ages out of the window and
-// the test starts failing on a date nobody chose. That is exactly what happened: it was pinned to
-// `2026-07-27T22:00:00Z`, and at 22:00 UTC on 2026-08-03 it crossed the seven-day line and began
-// failing on every branch, `main` included.
+// **Derived from the clock, never hardcoded.** The route refuses a reading older than
+// `DEVICE_PAST_TOLERANCE_MS`, so a fixed date silently ages out of the window and the test starts
+// failing on a date nobody chose. It happened once, with a shorter window.
 const backdated = (() => {
   const d = new Date()
   d.setUTCDate(d.getUTCDate() - 2)

@@ -30,6 +30,7 @@ import { CollectionCompareSection, LiftCompareSection, TogetherDaysSection } fro
 import { ChasingTrophySection } from '../../trials/components/ChasingTrophySection';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
 import { useFriendMeals } from '../data/useFriendMeals';
+import { FriendWeekCard } from '../components/FriendWeekCard';
 export function FriendProfileScreen({
   userId,
   onBack,
@@ -147,25 +148,27 @@ function Profile({
                 </AppText>
               </Stack>
             </Stack>
-            <Grid columns={profile.totalDistanceKm > 0 ? 4 : 3} gap="xs">
-              {[
-                ['Sessions', formatCount(profile.lifetimeSessions)],
-                ['Volume', formatLifetimeVolume(profile.lifetimeVolumeKg)],
-                ['Best streak', plural(profile.bestStreak, 'day', 'days')],
-                ...(profile.totalDistanceKm > 0
-                  ? [['Distance', formatLifetimeDistance(profile.totalDistanceKm)]]
-                  : []),
-              ].map(([label, value]) => (
-                <Card key={label}>
-                  <AppText variant="heading" numberOfLines={1} adjustsFontSizeToFit>
-                    {value}
-                  </AppText>
-                  <AppText variant="micro" tone="muted">
-                    {label}
-                  </AppText>
-                </Card>
-              ))}
-            </Grid>
+            <FriendWeekCard userId={userId}>
+              <Grid columns={profile.totalDistanceKm > 0 ? 4 : 3} gap="xs">
+                {[
+                  ['Sessions', formatCount(profile.lifetimeSessions)],
+                  ['Volume', formatLifetimeVolume(profile.lifetimeVolumeKg)],
+                  ['Best streak', plural(profile.bestStreak, 'day', 'days')],
+                  ...(profile.totalDistanceKm > 0
+                    ? [['Distance', formatLifetimeDistance(profile.totalDistanceKm)]]
+                    : []),
+                ].map(([label, value]) => (
+                  <Card key={label}>
+                    <AppText variant="heading" numberOfLines={1} adjustsFontSizeToFit>
+                      {value}
+                    </AppText>
+                    <AppText variant="micro" tone="muted">
+                      {label}
+                    </AppText>
+                  </Card>
+                ))}
+              </Grid>
+            </FriendWeekCard>
             {mealsPending && (
               // Holds the Meals row's height until the answer is known, so nothing below it jumps.
               <View

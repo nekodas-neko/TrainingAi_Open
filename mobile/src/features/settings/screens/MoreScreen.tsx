@@ -37,7 +37,9 @@ import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
 import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
-import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reactions';
+import { WaitingCard } from '../../social/components/WaitingCard';
+import { useWaiting } from '../../social/data/useWaiting';
+import { friendsTab } from '../../social/data/waiting';
 import { useUnseenReactions } from '../../trials/data/useFriendReactions';
 import { useTrialGateQuiet, useTrials } from '../../trials/data/useTrials';
 import { usePreloadTrialsHub } from '../../trials/data/useTrialsHub';
@@ -95,9 +97,11 @@ function MoreScreenImpl({
     seasons = useWorkoutResource(seasonsSpec);
   const user = profile.data?.user;
   const adminPending = useAdminPending();
-  // The Friends' reactions trial (#4680): the count of new cheers on the Friends entry; nothing is read while it is off.
+  // The Friends entry counts what is waiting, else new cheers (#4680), which are read only while that Trial is on.
   const unseen = useUnseenReactions(useTrialGateQuiet('friends-reactions'));
-  const newReactions = unseenLabel(unseen);
+  const waiting = useWaiting(tab === 'friends');
+  const waitingError = tab === 'friends' ? waiting.error : null;
+  const friendsEntry = friendsTab(waiting.items.length, unseen);
   // The Trials row counts the switches that are on (#4925); a note typed in a Trial does not re-draw More.
   const trials = useTrials(sameOnCount).state;
   usePreloadTrialsHub();
@@ -116,8 +120,9 @@ function MoreScreenImpl({
         <StatusIndicator
           label="Profile"
           busy={profile.loading || history.loading || seasons.loading}
-          error={profile.error ?? history.error ?? seasons.error}
+          error={profile.error ?? history.error ?? seasons.error ?? waitingError}
           onRetry={() => {
+            if (waitingError) waiting.pull();
             profile.refresh();
             history.refresh();
             seasons.refresh();
@@ -134,8 +139,8 @@ function MoreScreenImpl({
             { value: 'profile', label: 'Profile' },
             {
               value: 'friends',
-              label: newReactions ? `Friends (${newReactions})` : 'Friends',
-              accessibilityLabel: friendsTabSpoken(unseen),
+              label: friendsEntry.label,
+              accessibilityLabel: friendsEntry.spoken,
             },
           ]}
           onChange={setTab}
@@ -143,10 +148,13 @@ function MoreScreenImpl({
           size="xs"
         />
       </Stack>
-      <TabPanel>
+      <TabPanel refreshing={waiting.pulling} onRefresh={tab === 'friends' ? waiting.pull : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {tab === 'friends' ? (
-            <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} />
+            <>
+              <WaitingCard items={waiting.items} resources={waiting.resources} incomplete={!!waiting.error} />
+              <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} />
+            </>
           ) : (
             <>
               <Stack

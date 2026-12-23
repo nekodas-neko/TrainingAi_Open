@@ -69,6 +69,7 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
             async (change) => {
               const date = change.date.replace(/\//g, '-');
               await Promise.all([
+                resources?.rememberHistory(change),
                 resources?.resave(daySpec(date)),
                 resources?.resave(
                   calendarSpec(Number(date.slice(0, 4)), Number(date.slice(5, 7))),
