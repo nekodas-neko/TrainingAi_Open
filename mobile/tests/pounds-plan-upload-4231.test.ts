@@ -111,11 +111,12 @@ test('a 7.5 kg pounds plan uploads as 17.5 lb', () => {
   assert.deepEqual(uploaded(l).plannedWeights, [lbsToKg(17.5), lbsToKg(17.5), lbsToKg(17.5)]);
 });
 
-test('one set over the limit keeps the whole lift on its raw plan', () => {
+test('one set over the limit keeps only that set on its raw plan', () => {
   const l = lift('lb', ['barbell'], 100, 53);
   const light = { ...l.planned, percent: 50 };
   l.exercise.sets[0] = { ...l.exercise.sets[0], planned: light, plannedWeight: 50 };
-  assert.deepEqual(uploaded(l).plannedWeights, [50, 55, 55]);
+  assert.deepEqual(uploaded(l).plannedWeights, [lbsToKg(112.5), 55, 55]);
+  assert.ok(serverEstimate(uploaded(l)) <= serverEstimate(uploaded(l), [50, 55, 55]));
 });
 
 // The unit switched after sets were recorded leaves every weight as it was filled in, the raw kg bar;
