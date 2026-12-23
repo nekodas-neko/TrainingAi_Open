@@ -143,7 +143,8 @@ export function holdStoredPrescription(
   for (const [id, c] of Object.entries(marker?.capped ?? {})) {
     const i = exercises.findIndex(e => e.sessionExerciseId === id)
     if (i < 0 || exercises[i].deloaded || recorded[c.by]?.heldPct !== c.heldPct) continue
-    capped[id] = c
+    // The load it has of its own as it now stands: its own hold may have gone while the cap stays.
+    capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct } : c
     if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
   }
   const changed = exercises.some((e, i) => e.pct !== stored.exercises[i].pct)

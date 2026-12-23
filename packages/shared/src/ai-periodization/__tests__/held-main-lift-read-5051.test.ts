@@ -196,6 +196,21 @@ describe('#5051 — a held main lift reads the same at generation and later', ()
     expect(undone.checkinHold).toBeUndefined()
   })
 
+  it('keeps the load a follower has of its own when only its own hold goes', () => {
+    const stored = {
+      exercises: [{ sessionExerciseId: 'p', pct: 57.5 }, { sessionExerciseId: 's', pct: 57.5 }],
+      checkinHold: {
+        weekStart: '2026-11-23',
+        rows: { p: { pct: 72, heldPct: 57.5 }, s: { pct: 70, heldPct: 65 } },
+        capped: { s: { pct: 65, heldPct: 57.5, by: 'p' } },
+      },
+    } as unknown as AiPrescription
+    const ctx = { preference: { repRange: null, restSec: null, oneShot: null, ...held }, basisKg: BASIS, equipment: ['barbell'], bodyweight: false }
+    const second = holdStoredPrescription(stored, '2026-11-23', ex => (ex.sessionExerciseId === 'p' ? ctx : undefined))
+    expect(loads(second)).toEqual([['p', 57.5], ['s', 57.5]])
+    expect(loads(holdStoredPrescription(second, '2026-11-30', () => undefined))).toEqual([['p', 72], ['s', 70]])
+  })
+
   it('a no-model rewrite of a capped row runs on its own load, under the same ceiling', () => {
     const record = { weekStart: '2026-11-23', rows: { p: { pct: 72, heldPct: 57.5 } }, capped: { s: { pct: 70, heldPct: 57.5, by: 'p' } } }
     const row = { sessionExerciseId: 's', pct: 57.5 }
