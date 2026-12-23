@@ -13,7 +13,7 @@ export function ExperimentConfirm({
 }) {
   const copy = action ? experimentConfirm(action) : null;
   return (
-    <Sheet visible={action !== null} title="Self-experiments" onClose={onCancel}>
+    <Sheet visible={action !== null} title="What affects my mornings" onClose={onCancel}>
       {action && copy && (
         <ConfirmationCard
           title={copy.title}

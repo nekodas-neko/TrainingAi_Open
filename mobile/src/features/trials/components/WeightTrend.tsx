@@ -69,7 +69,14 @@ function Figures({ rows, today }: { rows: readonly Row[]; today: string }) {
               yAxis
               formatTick={(tick) => String(Math.round((tick + floor) * 10) / 10)}
               height={theme.sizes.weekVolumeChart}
-              bars={weeks.map((w) => ({ label: String(Number(w.from.slice(8))), value: w.kg === null ? 0 : w.kg - floor, colors: [theme.colors.brand] }))}
+              // Each bar says its own week and weight: the drawn value is only the height above the floor.
+              bars={weeks.map((w) => ({
+                label: String(Number(w.from.slice(8))),
+                accessibleLabel: `Week of ${formatDateDisplay(w.from, 'short')}`,
+                spokenValue: w.kg === null ? 'no weigh-in' : formatKg(w.kg),
+                value: w.kg === null ? 0 : w.kg - floor,
+                colors: [theme.colors.brand],
+              }))}
             />
             <AppText variant="caption" tone="muted">{`Weekly average weigh-in in kg, by the day each week starts, from ${formatDateDisplay(weeks[0].from, 'short')}. The bars start at ${floor} kg, not at zero.`}</AppText>
           </Stack>
@@ -107,18 +114,20 @@ export function WeightTrend({
   body: PartRead;
   /** Null until the body read has answered with its history. */
   rows: readonly Row[] | null;
-  stored: { value: ChaptersState; loaded: boolean; failed: boolean; saveFailed: boolean; retry: () => void; startAgain?: () => void; change: (next: ChaptersState) => void };
+  stored: { value: ChaptersState; loaded: boolean; failed: boolean; saveFailed: boolean; retry: () => void; startAgain?: () => void; change: (next: ChaptersState, onSaved?: () => void) => void };
   draft: ChapterDraft;
   onDraft: (draft: ChapterDraft) => void;
 }) {
   const { theme } = useTheme();
   const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState(false);
   const cards = rows ? chapterCards(rows.map((row) => ({ ...row, date: normalizeDateParamIso(row.date) ?? row.date })), stored.value, today) : [];
   const add = () => {
     const problem = chapterError(stored.value, draft.date, draft.name, today);
     setError(problem);
     if (problem) return;
-    stored.change(withChapter(stored.value, draft.date, draft.name));
+    setAdded(false);
+    stored.change(withChapter(stored.value, draft.date, draft.name), () => setAdded(true));
     onDraft({ ...draft, name: '' });
   };
   return (
@@ -140,6 +149,10 @@ export function WeightTrend({
             <TextField label="Start date (year-month-day)" value={draft.date} onChangeText={(date) => onDraft({ ...draft, date })} placeholder="2026-11-03" />
             {error ? <AppText tone="muted">{error}</AppText> : null}
             <AppButton title="Add chapter" variant="surface" onPress={add} />
+            {/* A chapter's card needs the readings, so without them the save has to be said. */}
+            {added && !rows ? (
+              <AppText tone="muted" accessibilityRole="alert">Saved on this phone. It shows here once your readings load.</AppText>
+            ) : null}
           </Card>
           {stored.value.length === 0 ? <AppText tone="muted">{CHAPTERS_EMPTY}</AppText> : null}
           {cards.map((card) => (

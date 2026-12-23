@@ -115,6 +115,22 @@ test('Trend: this week, waist and lean over 8 weeks, the weeks, then the named s
   assert.deepEqual([...asked], [yearRowsSpec(TODAY).path], 'the other tabs have not read');
 });
 
+test('Trend: each bar speaks its week’s real weight, not its height above the floor', async () => {
+  fill();
+  await render();
+  const spoken = [...doc().querySelectorAll('[data-bar]')].map((el) => el.textContent);
+  assert.deepEqual(spoken, weeklyWeights(rows, TODAY).map((week) => `Week of ${formatDateDisplay(week.from, 'short')}: ${week.kg === null ? 'no weigh-in' : formatKg(week.kg)}`));
+});
+
+test('a chapter added while the readings have failed says it was saved', async () => {
+  reads.set(keyOf(yearRowsSpec(TODAY)), { error: 'down' });
+  await render();
+  assert.doesNotMatch(text(), /Saved on this phone/);
+  await type('Chapter name', 'Another block');
+  await dom.click('Add chapter');
+  assert.match(text(), /Saved on this phone\. It shows here once your readings load\./);
+});
+
 test('Tape: the measurements read as before', async () => {
   fill();
   await render();
