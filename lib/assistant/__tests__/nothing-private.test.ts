@@ -4,6 +4,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { ASSISTANT_AREAS } from '@trainingai/shared/assistant/key'
 import { getRepository } from '@/lib/data'
+import { AssignProgramBodySchema } from '@trainingai/shared/validation/trainer'
 import { ASSISTANT_TOOLS } from '../tools'
 import { call, makeAccount, makeKey, raw, toolNames } from './helpers'
 
@@ -72,6 +73,26 @@ describe.skipIf(!canRun)('what the assistant connection never returns', () => {
       await raw(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, notes) VALUES ($1, 'Quads', 'mild', $2, $3)`,
         [id, d(3), id === USER ? 'ask zelda.q@example.com' : 'OTHERMARKER'])
     }
+    // A program a named trainer assigned, whose set scheme clashes with one the trainee already has,
+    // so the copy is named after the trainer.
+    await repo.saveProgressionStyle(USER, {
+      id: '', userId: USER, name: 'Made Up Triples',
+      sets: [{ id: '', styleId: '', setNumber: 1, pct: 80, reps: 3, restSec: 120, useFor1rm: true }],
+    })
+    const style = await repo.saveProgressionStyle(OTHER, {
+      id: '', userId: OTHER, name: 'Made Up Triples',
+      sets: [{ id: '', styleId: '', setNumber: 1, pct: 85, reps: 3, restSec: 150, useFor1rm: true }],
+    })
+    await raw(`INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES ($1, $2, 'accepted')`, [OTHER, USER])
+    await repo.assignProgramToTrainee(OTHER, USER, AssignProgramBodySchema.shape.program.parse({
+      name: 'Assigned Made Up Block',
+      sessions: [{
+        name: 'Assigned day', timeBudgetMinutes: 60,
+        exercises: [{ exerciseName: 'Madeup Squat', muscleGroups: ['Quads'], styleId: style.id }],
+      }],
+    }))
+    const copied = await raw(`SELECT name FROM progression_styles WHERE user_id = $1 AND name LIKE '%(from%'`, [USER])
+    expect(copied.rows.map(r => r.name)).toEqual(['Made Up Triples (from Otherperson)'])
     key = (await makeKey(USER)).key
   })
 
@@ -98,6 +119,6 @@ describe.skipIf(!canRun)('what the assistant connection never returns', () => {
     }
     // The walk saw the data it was walking.
     const all = outputs.join('')
-    for (const seen of ['Madeup Squat', 'Made up bowl', 'Ferritin', '1450', '[email removed]']) expect(all).toContain(seen)
+    for (const seen of ['Madeup Squat', 'Made up bowl', 'Ferritin', '1450', '[email removed]', 'Assigned Made Up Block', 'Made Up Triples']) expect(all).toContain(seen)
   })
 })

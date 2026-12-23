@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { toAestDay } from '@trainingai/shared/date-utils'
+import { withoutTrainerName } from '@/lib/data/postgres/slices/style-copy-name'
 import { defineTool, pageInput, paginate } from '../tool'
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -40,7 +41,8 @@ export const programsTool = defineTool({
               muscles: e.muscleGroups,
               set_scheme: style
                 ? {
-                  name: style.name,
+                  // A scheme copied in from a trainer's program can carry their name (#5019).
+                  name: withoutTrainerName(style.name),
                   sets: style.sets.map(x => ({ percent_of_max: x.pct, reps: x.reps, rest_seconds: x.restSec })),
                 }
                 : null,
