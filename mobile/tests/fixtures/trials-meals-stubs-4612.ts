@@ -12,5 +12,5 @@ export const SpokenRow = () => null;
 export const SaveFailedNote = () => null;
 export const StartAgain = () => null;
 export const EatingWindowStrip = () => null;
-export const BarChart = () => null;
+export const BarChart = ({ bars }: { bars: { label: string }[] }) => h('div', { 'data-kind': 'bars' }, bars.map((bar, i) => h('span', { key: i }, bar.label)));
 export const ReadFailedCard = () => null;

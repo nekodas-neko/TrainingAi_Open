@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { todayInTz } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { AppText, BarChart, Card, ChipPicker, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -93,11 +93,15 @@ export function NutrientSourcesTrialScreen({ onBack }: { onBack: () => void }) {
           ? nutrientRows(days.data, chip)
           : null;
     // A day with nothing recorded has no bar, so a gap is never drawn as zero.
-    const bars = (rows ?? [])
-      .filter((row) => row.amount !== null)
-      .slice(0, 7)
-      .reverse()
-      .map((row) => ({ label: row.title.split(' ')[0], value: row.amount as number, accessibleLabel: row.title, colors: [theme.colors.brand] }));
+    const latest = (rows ?? []).filter((row) => row.amount !== null).slice(0, 7).reverse();
+    // A weekday alone names a bar only while the days run on: with a gap, "Mon … Mon" says nothing, so the date is shown.
+    const inARow = latest.every((row, i) => i === 0 || row.date === shiftDateStr(latest[i - 1].date, 1));
+    const bars = latest.map((row) => ({
+      label: inARow ? row.title.split(' ')[0] : formatDateDisplay(row.date, 'short'),
+      value: row.amount as number,
+      accessibleLabel: row.title,
+      colors: [theme.colors.brand],
+    }));
     const gap = chip !== 'protein' && days.data ? emptyDaysLine(emptyDays(days.data)) : null;
     return (
       <Card>
@@ -152,7 +156,7 @@ export function NutrientSourcesTrialScreen({ onBack }: { onBack: () => void }) {
                 )}
               </Stack>
               <AppText variant="caption" tone="muted">
-                {chip === 'protein' ? `Each day’s protein is the counted day’s total; only days marked complete are shown. ${FOOD_SOURCES_BASIS}` : ranked ? `${FOOD_SOURCES_BASIS} Each day: ${NUTRIENT_DAYS_BASIS}` : NUTRIENT_DAYS_BASIS}
+                {chip === 'protein' ? `Each day’s protein is the total for that day; only days marked complete are shown. ${FOOD_SOURCES_BASIS}` : ranked ? `${FOOD_SOURCES_BASIS} Each day: ${NUTRIENT_DAYS_BASIS}` : NUTRIENT_DAYS_BASIS}
               </AppText>
             </>
           )}

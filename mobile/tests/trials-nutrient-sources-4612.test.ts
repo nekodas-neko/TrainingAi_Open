@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { asked, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
@@ -89,4 +90,18 @@ test('one failing read leaves the other card, and never reads as none', async ()
   assert.match(text(), /Couldn’t load your foods\./);
   assert.ok(stops().some((label) => label.endsWith('120 g')));
   assert.doesNotMatch(text(), /No complete day/);
+});
+
+const barLabels = () => [...doc().querySelectorAll('[data-kind=bars] span')].map((bar) => bar.textContent);
+const counted = (date: string) => ({ date, isToday: false, calories: 2000, proteinG: 100, foodLoggingComplete: true });
+
+test('bars are named by weekday while the days run on, and by date when they do not', async () => {
+  fill();
+  put(countedReadSpec(TODAY), ['2026-12-15', '2026-12-16'].map(counted));
+  await render();
+  assert.deepEqual(barLabels(), ['2026-12-15', '2026-12-16'].map((date) => formatDateDisplay(date, 'weekday-date').split(' ')[0]));
+  put(countedReadSpec(TODAY), ['2026-12-07', '2026-12-14'].map(counted));
+  await render();
+  assert.deepEqual(barLabels(), ['2026-12-07', '2026-12-14'].map((date) => formatDateDisplay(date, 'short')));
+  assert.match(text(), /Each day’s protein is the total for that day/);
 });

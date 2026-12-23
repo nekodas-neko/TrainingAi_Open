@@ -28,7 +28,7 @@ export function hasSlots(answer: NutrientDaysAnswer): boolean {
 }
 
 export const MEAL_SLOTS_BASIS =
-  'The last 30 days up to yesterday. Each slot is averaged only over the days you logged something in it, so a slot you skipped on a day does not count as zero. Slots follow your own meal slots, in your order. Nothing in the app reads it.';
+  'Calories cover the last 30 days up to yesterday; protein covers today and the last 7 days. Each slot is averaged only over the days you logged something in it, so a slot you skipped on a day does not count as zero. Slots follow your own meal slots, in your order. Nothing in the app reads it.';
 
 export type MealRow = { key: string; name: string; kcal: string | null; lines: string[]; label: string };
 

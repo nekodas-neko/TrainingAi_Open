@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
-import { TRIALS, TRIAL_IDS, TRIALS_INTRO, trialById } from '../src/features/trials/registry.ts';
+import { TRIALS, TRIAL_IDS, TRIALS_INTRO, joinedScreen, trialById } from '../src/features/trials/registry.ts';
 import {
   NOTE_MAX,
   TRIALS_KEY,
@@ -147,4 +147,11 @@ test('a failed save is shown on the card that failed, and on no other (#4713)', 
   assert.equal(saveFailedHere('streaks', 'lift-compare'), false);
   assert.equal(saveFailedHere(null, 'streaks'), false);
   assert.match(SAVE_FAILED_NOTE, /^Couldn’t save that/);
+});
+
+test('the web screen list opens each Trial by its own screen name, not one that was joined away', () => {
+  const list = readFileSync(new URL('../scripts/web-screens.mjs', import.meta.url), 'utf8');
+  const screens = [...list.matchAll(/screen: '(more-trial-[\w-]+)'/g)].map((m) => m[1]);
+  assert.ok(screens.length > 10);
+  assert.deepEqual(screens.filter((screen) => joinedScreen(screen) !== screen), []);
 });

@@ -5,7 +5,7 @@ import { asked, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { eatingWindowSpec } from '../src/features/trials/data/eating-window.ts';
 import { hubItems } from '../src/features/trials/data/hub-list.ts';
-import { mealList, slotRows } from '../src/features/trials/data/meal-slots.ts';
+import { MEAL_SLOTS_BASIS, mealList, slotRows } from '../src/features/trials/data/meal-slots.ts';
 import { mealSessionsSpec } from '../src/features/trials/data/meal-sessions.ts';
 import { nutrientDaysSpec } from '../src/features/trials/data/nutrient-days.ts';
 import { proteinView, weekDates } from '../src/features/trials/data/protein-meals.ts';
@@ -187,4 +187,8 @@ test('a tab tap keeps the page, the tab control and a half-typed amount', async 
     assert.ok(control() === button, `${tab} drew a new tab control`);
   }
   assert.equal(input().value, '4');
+});
+
+test('the footer under the meals says which figures each window covers', () => {
+  assert.match(MEAL_SLOTS_BASIS, /^Calories cover the last 30 days up to yesterday; protein covers today and the last 7 days\./);
 });
