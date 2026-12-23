@@ -12,7 +12,7 @@ import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { programMoveMark } from '../program-phase'
 import { normalizeStoredPrescription } from '../reconcile-prescription'
-import { holdStoredPrescription, rewriteHeldRow } from '../checkin-plan-hold'
+import { capHeldFollowers, holdStoredPrescription, rewriteHeldRow, type CheckinHoldRecord } from '../checkin-plan-hold'
 import { restatePlan } from '../lift-preference-restate'
 
 const BASIS = 76
@@ -210,6 +210,23 @@ describe('#5051 — a held main lift reads the same at generation and later', ()
     const second = holdStoredPrescription(stored, '2026-11-23', ex => (ex.sessionExerciseId === 'p' ? ctx : undefined))
     expect(loads(second)).toEqual([['p', 57.5], ['s', 57.5]])
     expect(loads(holdStoredPrescription(second, '2026-11-30', () => undefined))).toEqual([['p', 72], ['s', 70]])
+  })
+
+  it('lets a follower go when the other main lift is heavier than the one that capped it', () => {
+    const rows = [
+      { session_exercise_id: 'x', pct: 64 }, { session_exercise_id: 'y', pct: 63 }, { session_exercise_id: 'z', pct: 73 },
+    ]
+    const record: CheckinHoldRecord = { weekStart: '2026-11-23', rows: { x: { pct: 75, heldPct: 64 } } }
+    capHeldFollowers(rows, record, id => (id === 'z' ? 'secondary' : 'primary'), () => undefined)
+    expect(record.capped).toEqual({ z: { pct: 73, heldPct: 64, by: 'x', anchors: ['y'] } })
+    const plan = (y: number) => ({
+      exercises: rows.map(r => ({ sessionExerciseId: r.session_exercise_id, pct: r.session_exercise_id === 'y' ? y : r.pct })), checkinHold: record,
+    }) as unknown as AiPrescription
+    const ctx = { preference: { repRange: null, restSec: null, oneShot: null, checkinHold: { weekStart: '2026-11-23', barKg: 50 } }, basisKg: BASIS, equipment: ['barbell'], bodyweight: false }
+    const served = (y: number) => holdStoredPrescription(plan(y), '2026-11-23', ex => (ex.sessionExerciseId === 'x' ? ctx : undefined))
+    expect(rowOf(served(63), 'z').pct).toBe(64)
+    expect(rowOf(served(77.5), 'z').pct).toBe(73)
+    expect(served(77.5).checkinHold?.capped).toBeUndefined()
   })
 
   it('keeps the followers\u2019 record when a restate leaves no held row', () => {

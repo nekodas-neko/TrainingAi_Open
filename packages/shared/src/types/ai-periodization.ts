@@ -195,11 +195,12 @@ export interface AiPrescription {
    *  (`holdStoredPlanUnderCheckin`). A row whose pct is no longer `heldPct` was rewritten since and is
    *  left as it is. Absent on every plan the hold never lowered.
    *  `capped` (#5051): the other rows a held main lift (`by`) capped at generation, kept the same way,
-   *  so they get their load back once that row is no longer held at it. */
+   *  so they get their load back once that row is no longer held at it. `anchors` are the session's other
+   *  main lifts, when it has any: once one of them is heavier than the cap, the cap no longer stands. */
   checkinHold?: {
     weekStart: string
     rows: Record<string, { pct: number; heldPct: number }>
-    capped?: Record<string, { pct: number; heldPct: number; by: string }>
+    capped?: Record<string, { pct: number; heldPct: number; by: string; anchors?: string[] }>
   }
   // What a no-model duration re-fit starts from (RV-202 ②). Changing the time budget used to
   // re-run the whole model call for work that is pure arithmetic — the budget stage is

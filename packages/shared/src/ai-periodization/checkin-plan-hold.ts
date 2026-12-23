@@ -92,7 +92,8 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
     // Only as far as a held load: a lift above another, unheld main lift is not the hold's doing.
     const by = held.find(p => p.pct === next)?.id
     if (next == null || next >= row.pct || !by) continue
-    record.capped = { ...record.capped, [id]: { pct: row.pct, heldPct: next, by } }
+    const anchors = priced.filter(p => p.role === anchor && p.id !== by).map(p => p.id)
+    record.capped = { ...record.capped, [id]: { pct: row.pct, heldPct: next, by, ...(anchors.length > 0 && { anchors }) } }
     row.pct = next
   }
 }
@@ -176,6 +177,9 @@ export function holdStoredPrescription(
     // A row a deload cut keeps its record, as a held one does above.
     if (exercises[i].deloaded) { capped[id] = c; continue }
     if (recorded[c.by]?.heldPct !== c.heldPct) continue
+    // The heaviest main lift caps the others. When another one is above this load now (its hold went, or a
+    // preference raised it), the row goes back to its own load and the reader's role cap has the say.
+    if (exercises.some(e => c.anchors?.includes(e.sessionExerciseId) && e.pct > c.heldPct)) continue
     // The load it has of its own as it now stands: its own hold may have gone while the cap stays.
     capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct } : c
     if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
