@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { AppText, Avatar, Card, ChipPicker, Icon, Skeleton, Stack, StateCard, TouchSurface } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { feedSpec } from '../../social/data/models';
@@ -13,16 +12,20 @@ export function RecordsTab({
   openProfile,
   refreshToken,
   onRefreshing,
+  exercise,
+  onExercise,
 }: {
   openProfile: (id: string) => void;
   refreshToken: number;
   onRefreshing: (refreshing: boolean) => void;
+  /** The filter, held by the screen so it is still there after a look at another tab. */
+  exercise: string | null;
+  onExercise: (exercise: string | null) => void;
 }) {
   const { theme } = useTheme();
   const feed = useTrialResource(feedSpec, 'on');
   useRefreshOn(refreshToken, feed.refresh);
   useReportRefreshing(feed.refreshing, onRefreshing);
-  const [exercise, setExercise] = useState<string | null>(null);
   if (!feed.data) {
     return feed.error ? (
       <ReadFailedCard title="Couldn’t load your friends’ records" loading={feed.refreshing} onRetry={feed.refresh} />
@@ -50,7 +53,7 @@ export function RecordsTab({
                 label="Exercise"
                 value={chosen}
                 options={options.map((name) => ({ label: name, value: name }))}
-                onChange={setExercise}
+                onChange={onExercise}
                 horizontal
                 clearable
               />

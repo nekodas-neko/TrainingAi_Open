@@ -74,3 +74,13 @@ test('“Cheer all” keeps going while you look at another tab, and says how fa
   assert.equal(sent.writes.length, 2);
   assert.match(text(), /Sent 2 cheers\./);
 });
+
+test('the Records exercise filter is still set after a look at another tab', async () => {
+  const rows = () => [...(globalThis as unknown as { document: Document }).document.querySelectorAll('button[aria-label*="Sam Test"]')].length;
+  await mount('records');
+  await dom.click('Deadlift');
+  assert.equal(rows(), 1);
+  await dom.click('Yours');
+  await dom.click('Records');
+  assert.equal(rows(), 1);
+});

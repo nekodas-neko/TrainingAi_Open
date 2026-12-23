@@ -23,6 +23,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
   const today = todayInTz(timezone);
   const { gate, retry } = useTrialGateWithRetry('cheers', today);
   const sending = useCheerBatch(gate);
+  const [exercise, setExercise] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(asked === 'records' || asked === 'yours' ? asked : 'cheer');
   const [refreshToken, setRefreshToken] = useState(0);
   // Known once the first tab has read; never a number that was not counted.
@@ -54,7 +55,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
                 {tab === 'cheer' ? (
                   <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onCount={setWaiting} onRefreshing={setRefreshing} sending={sending} />
                 ) : tab === 'records' ? (
-                  <RecordsTab openProfile={openProfile} refreshToken={refreshToken} onRefreshing={setRefreshing} />
+                  <RecordsTab openProfile={openProfile} refreshToken={refreshToken} onRefreshing={setRefreshing} exercise={exercise} onExercise={setExercise} />
                 ) : (
                   <YourCheersTab openedAt={openedAt} refreshToken={refreshToken} onRefreshing={setRefreshing} />
                 )}
