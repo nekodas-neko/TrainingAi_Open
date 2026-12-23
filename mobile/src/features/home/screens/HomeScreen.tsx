@@ -4,6 +4,7 @@ import { useActivitySelector } from '../../activities/data/ActivityProvider';
 import { HomeSection, HiddenHomeSections } from '../components/HomeSection';
 import { HomeHeader } from '../components/HomeHeader';
 import { HomeEnergy } from '../components/HomeEnergy';
+import { TimezoneCard } from '../components/TimezoneCard';
 import { UnusualDayCard } from '../components/UnusualDayCard';
 import { WeeklyCheckin } from '../components/WeeklyCheckin';
 import { memo, useCallback, useEffect, useState } from 'react';
@@ -266,6 +267,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
               onDetailsSeen={stable.acknowledgeSetAside}
               badge={adminSignups}
             />
+            <TimezoneCard />
             <UnusualDayCard />
             <HomeEnergy onOpen={navigation.openHealthDetail} />
             {scores?.illnessAdvisory && scores.illnessFlag === 'watch' && (

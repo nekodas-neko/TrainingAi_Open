@@ -32,6 +32,7 @@ import {
   profilePatch,
   timezoneOptions,
 } from '../data/profile';
+import { writeProfile } from '../data/write-profile';
 import { failureNotice } from '../../../core/reporting/index.ts';
 // Name, birth year, height, sex and timezone are what the current app's Edit profile sheet and
 // Profile details hold. Activity level and Fitness goal are on the Goals screen there, and here.
@@ -161,13 +162,7 @@ function ProfileDetailsForm({
     setSaving((x) => x + 1);
     setError(null);
     try {
-      await draft.resources.write('PATCH', '/api/user/profile', body, [
-        '/api/user/profile',
-        '/api/nutrition',
-        '/api/hr-profile',
-        '/api/readiness',
-        '/api/body-battery',
-      ]);
+      await writeProfile(draft.resources, body);
       const next = markProfileSaved(current.current, keys, fields);
       current.current = next;
       draft.setValue(next);
