@@ -2,6 +2,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { useLayoutEffect, useState } from 'react';
 import { syncNowShared } from '../data/sync-now-state';
 import { SyncHealthCard } from '../components/SyncHealthCard';
+import { AssistantCard } from '../components/AssistantCard';
 import {
   AppButton,
   AppText,
@@ -332,6 +333,8 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
               onPress={() => void exportData()}
             />
           </Card>
+          {/* Keyed by account, so nothing of one person's keys is left for the next. */}
+          <AssistantCard key={account.state.profile?.id ?? ''} reader={account.dataReader} />
         </Stack>
       </TabPanel>
     </PageLayout>
