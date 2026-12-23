@@ -162,6 +162,8 @@ export const historySchema = z.object({
       sets: finite,
       weightKg: z.array(finite),
       reps: z.array(finite),
+      // Absent from an older server or saved copy (#5066).
+      plannedReps: z.array(finite.nullable()).optional(),
       estimated1rm: finite.nullable(),
       volume: finite.nullable(),
       isDeload: z.boolean(),

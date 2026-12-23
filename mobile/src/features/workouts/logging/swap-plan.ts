@@ -3,14 +3,16 @@ import { expectedRpe } from './targets.ts';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout.ts';
 
 /** A lift's last session that was not a deload, as the phone's saved history holds it. */
-export type NormalSession = { reps: number[]; weightKg: number[] };
+export type NormalSession = { reps: number[]; weightKg: number[]; plannedReps?: (number | null)[] };
 
 /** The newest entry that was not a deload (the history list is newest first), or null. */
 export function lastNormalSession(
-  entries: readonly { reps: number[]; weightKg: number[]; isDeload: boolean }[],
+  entries: readonly (NormalSession & { isDeload: boolean })[],
 ): NormalSession | null {
   const entry = entries.find((x) => !x.isDeload && x.reps.length > 0);
-  return entry ? { reps: entry.reps, weightKg: entry.weightKg } : null;
+  if (!entry) return null;
+  const { reps, weightKg, plannedReps } = entry;
+  return { reps, weightKg, ...(plannedReps ? { plannedReps } : {}) };
 }
 
 /**
@@ -47,19 +49,25 @@ export function swappedSet(
   }
   let reps =
     unloaded && !deload ? (history?.reps[done + index] ?? history?.reps.at(-1)) : undefined;
-  // A "plus one" last set adds its rep on screen. A history of level sets with a last one a rep above
-  // them has that rep already, so it is taken off the planned figure. A single rise (10, 11) says
+  // A "plus one" last set adds its rep on screen. A history last set done a rep above its plan has that
+  // rep already, so it is taken off the planned figure (#5066). Where the history holds no plan for it,
+  // level sets with a last one a rep above them are read the same way; a single rise (10, 11) says
   // nothing about a planned extra rep, so it keeps its own number (#5057).
-  const before = history?.reps.slice(0, -1) ?? [];
   if (
     extra &&
     source.lastSetMode === 'plus1' &&
-    before.length > 1 &&
-    before.every((x) => x === before[0]) &&
+    reps !== undefined &&
     reps === history?.reps.at(-1) &&
-    reps === before[0] + 1
+    // The set read is the history's own last one, or stands in for a place past it.
+    done + index >= history.reps.length - 1
   ) {
-    reps = before[0];
+    const planned = history.plannedReps?.[history.reps.length - 1];
+    const before = history.reps.slice(0, -1);
+    if (planned != null) {
+      if (reps === planned + 1) reps = planned;
+    } else if (before.length > 1 && before.every((x) => x === before[0]) && reps === before[0] + 1) {
+      reps = before[0];
+    }
   }
   const planned =
     slot && unloaded && !deload

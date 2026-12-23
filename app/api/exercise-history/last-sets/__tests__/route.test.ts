@@ -162,6 +162,20 @@ describe.skipIf(!canRun)('GET /api/exercise-history/last-sets (#5035)', () => {
       .toBe('Last: 135 lb × 8, 3 days ago')
   })
 
+  it('lets the history answer say what each set was planned for (#5066)', async () => {
+    auth.user = USER
+    await pool.query(
+      `UPDATE set_logs SET planned_reps = 12 WHERE set_number = 1 AND exercise_log_id IN
+         (SELECT el.id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+          WHERE ws.user_id = $1 AND el.exercise_name = 'T5035 Pullup')`,
+      [USER],
+    )
+    const { GET: history } = await import('../../route')
+    const { NextRequest } = await import('next/server')
+    const body = await (await history(new NextRequest('http://localhost/api/exercise-history?name=T5035%20Pullup'))).json()
+    expect(body.entries[0].plannedReps).toEqual([12, null])
+  })
+
   it('refuses no session and any parameter', async () => {
     auth.user = ''
     expect((await ask()).status).toBe(401)

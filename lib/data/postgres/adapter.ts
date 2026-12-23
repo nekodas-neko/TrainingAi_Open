@@ -2418,6 +2418,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const setRows = await this.db.select({
       exerciseLogId: s.setLogs.exerciseLogId, weightKg: s.setLogs.weightKg, reps: s.setLogs.reps,
       intensityPct: s.setLogs.intensityPct, rpe: s.setLogs.rpe, rpeSource: s.setLogs.rpeSource,
+      plannedReps: s.setLogs.plannedReps,
     })
       .from(s.setLogs)
       .where(and(inArray(s.setLogs.exerciseLogId, elIds), isNull(s.setLogs.deletedAt)))
@@ -2431,6 +2432,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       sets: setRows.filter(ss => ss.exerciseLogId === r.id).map(ss => ({
         weightKg: ss.weightKg, reps: ss.reps,
         intensityPct: ss.intensityPct ?? undefined, rpe: ss.rpe ?? undefined, rpeSource: ss.rpeSource ?? undefined,
+        plannedReps: ss.plannedReps ?? undefined,
       })),
     }))
   }
