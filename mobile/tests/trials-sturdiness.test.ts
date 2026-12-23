@@ -29,6 +29,11 @@ const ORIGIN = 'https://example.com';
 const trialsDir = join(import.meta.dirname, '../src/features/trials');
 const read = (path: string) => readFileSync(join(trialsDir, path), 'utf8');
 const screens = readdirSync(join(trialsDir, 'screens')).filter((name) => name.endsWith('TrialScreen.tsx'));
+/** Screens that read inside their tabs, one tab open at a time (#4612): each tab is held to the same rules. */
+const TAB_READERS: Record<string, string[]> = {
+  'MealsAndTimingTrialScreen.tsx': ['MealSlotsTab', 'MealDayTab', 'MealTrainingTab'],
+  'ZonesTrialScreen.tsx': ['useZonesByDayTab', 'useZoneSourcesTab'],
+};
 
 test('a request is allowed only while the trial reads as on', () => {
   assert.equal(trialMayRead('on'), true);
@@ -42,9 +47,8 @@ test('the one trial hook reads through the gate, and every trial screen uses it'
   assert.ok(screens.length >= 3, 'the trial screens are found');
   for (const name of screens) {
     const source = read(`screens/${name}`);
-    // Meals and timing reads inside its tabs, one tab open at a time: each tab is held to the same rule.
-    if (name === 'MealsAndTimingTrialScreen.tsx') {
-      for (const tab of ['MealSlotsTab', 'MealDayTab', 'MealTrainingTab']) {
+    if (TAB_READERS[name]) {
+      for (const tab of TAB_READERS[name]) {
         const text = read(`components/${tab}.tsx`);
         assert.match(text, /useTrialResource\(/, `${tab} reads through useTrialResource`);
         assert.doesNotMatch(text, /useWorkoutResource\b|usePassiveResource|trialMayRead/, `${tab} has no read of its own`);
@@ -141,9 +145,10 @@ test('a view two trials share stays while either is on, and goes with the last o
 
 test('every trial screen passes its own gate, and every trial is remounted for a new account (#4617 review)', () => {
   for (const name of screens) {
-    if (name === 'MealsAndTimingTrialScreen.tsx') continue; // reads inside its tabs, checked above
     const source = read(`screens/${name}`);
-    const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
+    const texts = TAB_READERS[name]?.map((tab) => read(`components/${tab}.tsx`)) ?? [source];
+    const calls = texts.flatMap((text) => [...text.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim()));
+    if (name === 'MealsAndTimingTrialScreen.tsx') continue; // its tabs name their gate their own way, checked above
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
     // A joined screen reads a tab only while it is open (#4612): `only` is the gate, or 'loading' for a hidden tab.
     // Either spelling: `only(tab)`, or a condition that chooses between the gate and 'loading'.
@@ -245,7 +250,7 @@ test('the streaks and race-time trials forget only their own saved views when tu
   await resources.load(raceRunsSpec);
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
   assert.equal((await saved('/api/activity-logs')).length, 2, 'Health’s 30-day copy and the trial’s 90-day copy');
-  await forgetTrialViews(resources, 'race-times');
+  await forgetTrialViews(resources, 'runs');
   const left = await saved('/api/activity-logs');
   assert.equal(left.length, 1, 'only the trial’s 90-day copy goes');
   assert.ok(left[0].includes('"30"'), 'Health’s 30-day copy stays');

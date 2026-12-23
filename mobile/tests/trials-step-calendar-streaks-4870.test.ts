@@ -13,18 +13,18 @@ const stubs = here('./trials-calendar-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
 const dom = await loadDom([
   {
-    from: src('screens/StepCalendarTrialScreen.tsx'),
+    from: src('screens/StepsTrialScreen.tsx'),
     to: stubs,
     specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
   },
-  { from: src('components/StepCalendarGrid.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] },
+  { from: src('components/StepCalendarGrid.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/ui/Pressable', '../../../shared/theme/ThemeProvider'] },
 ]);
-const { StepCalendarTrialScreen } = await import('../src/features/trials/screens/StepCalendarTrialScreen.tsx');
+const { StepsTrialScreen } = await import('../src/features/trials/screens/StepsTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const stops = () => [...doc().querySelectorAll('[data-accessible]')].map((el) => el.getAttribute('aria-label') ?? '');
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(StepCalendarTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(StepsTrialScreen, { onBack: () => {} })));
   await dom.act(async () => dom.wait(10));
 };
 const BODY = '/api/body-metadata';

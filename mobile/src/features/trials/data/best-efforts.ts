@@ -98,4 +98,4 @@ export function ladder(logs: readonly Log[], today: string): Rung[] {
 export const NO_EFFORT_MESSAGE = `No run in the last ${BEST_EFFORT_DAYS} days has a recorded 1 km or 5 km effort. They come from a run saved with its route, so a treadmill run has none.`;
 
 export const BEST_EFFORT_NOTE =
-  'The fastest stretch of that length inside each run, as the run was saved. Only 1 km and 5 km are recorded, so there is no mile or 10 km here. Race times predicts from a run; this shows what you did.';
+  'The fastest stretch of that length inside each run, as the run was saved. Only 1 km and 5 km are recorded, so there is no mile or 10 km here. A predicted time is worked out from one run; a done time is what you ran.';

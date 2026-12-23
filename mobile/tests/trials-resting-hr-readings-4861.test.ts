@@ -4,26 +4,23 @@ import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-wear-steps-stubs.ts';
 import { READING_NOTE, movementLine, readingWeeks, weekText } from '../src/features/trials/data/resting-hr-readings.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { notEnough } from '../src/features/trials/data/not-enough.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 // #4861 item 3: Resting heart rate, three readings. Made-up numbers; the clock is held at local midday of the fixture day (#4855).
 const stubs = here('./trials-wear-steps-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
+const UI_AND_DATA = ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', './TrialOff', '../data/useTrialResource', '../../workouts/data/WorkoutDataProvider'];
 const dom = await loadDom([
-  {
-    from: src('screens/RestingHrReadingsTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
-  },
-  { from: src('components/SpokenRow.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
+  { from: src('screens/ZonesTrialScreen.tsx'), to: stubs, specifiers: UI_AND_DATA },
+  { from: src('components/useZonesByDayTab.tsx'), to: stubs, specifiers: UI_AND_DATA },
+  { from: src('components/useZoneSourcesTab.tsx'), to: stubs, specifiers: UI_AND_DATA },
 ]);
-const { RestingHrReadingsTrialScreen } = await import('../src/features/trials/screens/RestingHrReadingsTrialScreen.tsx');
+const { ZonesTrialScreen } = await import('../src/features/trials/screens/ZonesTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(RestingHrReadingsTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(ZonesTrialScreen, { onBack: () => {} })));
+  if (control.gate === 'on') await dom.click('Where they come from');
   await dom.act(async () => dom.wait(10));
 };
 const BODY = '/api/body-metadata';
@@ -127,7 +124,7 @@ test('rendered: an empty history, a failed read with Retry, and the Trial off', 
   control.reads[BODY] = { data: { measuredOverview: [] } };
   control.reads[SLEEP] = { data: [] };
   await render();
-  assert.match(text(), /No resting heart rate in these weeks/);
+  assert.match(text(), /No resting heart rate in the last 8 weeks/);
   control.reads[BODY] = { data: { measuredOverview: [body(1, 58)] } };
   control.reads[SLEEP] = { data: null, error: 'down', loading: false };
   await render();
@@ -137,12 +134,4 @@ test('rendered: an empty history, a failed read with Retry, and the Trial off', 
   control.gate = 'off';
   await render();
   assert.equal(text(), 'off');
-});
-
-test('Resting heart rate, three readings is in the hub with a sentence in the hub’s style, and forgets the shared views with the last Trial', () => {
-  const trial = trialById('resting-hr-readings')!;
-  assert.equal(trial.name, 'Resting heart rate, three readings');
-  assert.equal(trial.screen, 'more-trial-resting-hr-readings');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
-  assert.deepEqual(TRIAL_VIEWS['resting-hr-readings']().map((v) => v.path), ['/api/body-metadata', '/api/sleep-sessions']);
 });

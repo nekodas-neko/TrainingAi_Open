@@ -5,26 +5,24 @@ import { here, loadDom } from './fixtures/dom-harness.ts';
 import { control, reset } from './fixtures/trials-calendar-stubs.ts';
 import { ZERO_STEPS_RULE_WITH_TREADMILL } from '../src/features/trials/data/weekday-weekend.ts';
 import { BAND_MIN_DAYS, calendarMonth, compactSteps, dayText, daysInMonth, shiftMonth, stepCalendar } from '../src/features/trials/data/step-calendar.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 // #4867 item 1: Step calendar. Made-up dates and counts; the clock is held at local midday of the fixture day (#4855).
 const stubs = here('./trials-calendar-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
 const dom = await loadDom([
   {
-    from: src('screens/StepCalendarTrialScreen.tsx'),
+    from: src('screens/StepsTrialScreen.tsx'),
     to: stubs,
     specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
   },
-  { from: src('components/StepCalendarGrid.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider'] },
+  { from: src('components/StepCalendarGrid.tsx'), to: stubs, specifiers: ['../../../shared/ui', '../../../shared/ui/Pressable', '../../../shared/theme/ThemeProvider'] },
 ]);
-const { StepCalendarTrialScreen } = await import('../src/features/trials/screens/StepCalendarTrialScreen.tsx');
+const { StepsTrialScreen } = await import('../src/features/trials/screens/StepsTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const stops = () => [...doc().querySelectorAll('[data-accessible]')].map((el) => el.getAttribute('aria-label') ?? '');
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(StepCalendarTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(StepsTrialScreen, { onBack: () => {} })));
   await dom.act(async () => dom.wait(10));
 };
 const BODY = '/api/body-metadata';
@@ -206,14 +204,6 @@ test('rendered: a short history, an empty one, a failed read with Retry, and the
   await render();
   assert.equal(text(), 'off');
   assert.ok(control.asked.some((a) => a.gate === 'off'), 'the reads are asked for through the gate, which keeps them from the network');
-});
-
-test('Step calendar is in the hub with a sentence in the hub’s style, and its saved view is the shared year of body rows', () => {
-  const trial = trialById('step-calendar')!;
-  assert.equal(trial.name, 'Step calendar');
-  assert.equal(trial.screen, 'more-trial-step-calendar');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
-  assert.deepEqual(TRIAL_VIEWS['step-calendar']().map((v) => v.path), ['/api/body-metadata']);
 });
 
 test('#4874: a stored zero is a recorded day of 0 on the grid, a day with no row is not, and the note says so', async () => {

@@ -235,7 +235,7 @@ function screenList(ids) {
     ['trial-meal-timing', route('More', { screen: 'more-trial-meal-timing' })],
     ['trial-trainer', route('More', { screen: 'more-trial-trainer' })],
     ['trial-targets-streaks', route('More', { screen: 'more-trial-targets-streaks' })],
-    ['trial-race-times', route('More', { screen: 'more-trial-race-times' })],
+    ['trial-runs', route('More', { screen: 'more-trial-runs' })],
     ['settings', route('More', { screen: 'settings' })],
     ['more-data', route('More', { screen: 'more-data' })],
     ['more-about', route('More', { screen: 'more-about' })],

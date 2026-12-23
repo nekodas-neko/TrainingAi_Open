@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { encodeRoute } from '@trainingai/shared/activity/route-encoding';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { groupSummary, groupTitle, leftOutLines, repeatLine, routeRepeats, routeRepeatsSpec } from '../src/features/trials/data/route-repeats.ts';
 import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
 const TODAY = '2026-12-14';
 // Made-up coordinates and numbers only.
@@ -78,36 +74,4 @@ test('it reads the run list Race times reads, which already carries each run’s
   assert.equal(routeRepeatsSpec, raceRunsSpec);
   const shape = routeRepeatsSpec.schema.safeParse({ activityLogs: [{ id: 'a', date: '2026-12-01', activityType: 'run', distanceKm: 5, routePolyline: road() }] });
   assert.ok(shape.success && shape.data.activityLogs[0].routePolyline === road());
-});
-
-test('it is in the hub, off until switched on, and forgets the runs only when no other run trial is on', async () => {
-  const trial = trialById('route-repeats')!;
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-route-repeats');
-  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60 && trial.sentence.length < 110);
-  assert.equal(defaultTrialState()['route-repeats'].on, false);
-  assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
-  const forgotten: { path: string }[][] = [];
-  const resources = { forgetViews: async (views: { path: string }[]) => void forgotten.push(views) } as never;
-  await forgetTrialViews(resources, 'route-repeats', ['route-repeats']);
-  assert.deepEqual(forgotten.flat().map((v) => v.path), ['/api/activity-logs']);
-  forgotten.length = 0;
-  await forgetTrialViews(resources, 'route-repeats', ['run-pacing']);
-  assert.deepEqual(forgotten, [], 'Run pacing still reads the 90 days, so the saved copy stays');
-  assert.deepEqual(TRIAL_VIEWS['route-repeats']().map((v) => v.path), ['/api/activity-logs']);
-});
-
-test('the screen reads through the gate, labels each figure, draws no map and sends nothing', () => {
-  const root = new URL('../src/features/trials/', import.meta.url);
-  const screen = readFileSync(new URL('screens/RouteRepeatsTrialScreen.tsx', root), 'utf8');
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 1);
-  assert.match(screen, /<TrialOff \/>/);
-  assert.match(screen, /Couldn’t load your runs/);
-  assert.match(screen, /accessible accessibilityLabel=\{line\.label\}/);
-  assert.match(screen, /accessible accessibilityLabel=\{head\.label\}/);
-  const data = readFileSync(new URL('data/route-repeats.ts', root), 'utf8');
-  for (const source of [screen, data]) {
-    assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(|storage|setItem|MapView|<Polyline|<Svg/);
-    assert.doesNotMatch(source, /you should|try to|recommend|aim for|best for you|worse|good run|bad run/i);
-  }
 });
