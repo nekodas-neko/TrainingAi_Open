@@ -230,7 +230,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(liftOf(redo.state, BP)).toMatchObject({ offerStatus: 'declined' })
   })
 
-  it('pain: accept logs an injury through the Coach writer (this user\'s, with no free text); undo removes it', async () => {
+  it('pain: accept logs an injury through the Coach writer (this user\'s, where it hurt as its note); undo removes it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'pain')!
     expect(offer).toMatchObject({ muscles: ['chest'] })
@@ -238,7 +238,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
     const injury = (await pool.query(`SELECT id, user_id, muscle_name, notes, deleted_at FROM injuries WHERE user_id = $1`, [A])).rows
     expect(injury).toHaveLength(1)
-    expect(injury[0]).toMatchObject({ muscle_name: 'chest', notes: null, deleted_at: null })
+    expect(injury[0]).toMatchObject({ muscle_name: 'chest', notes: 'front of the shoulder', deleted_at: null })
     expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: injury[0].id })
     // Changing the pain answer while the injury stands is refused until it is undone.
     await expect(fullSave({ pain: false })).rejects.toMatchObject({ status: 409, code: 'undo_first' })
@@ -246,6 +246,22 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(undone.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'open', injuryId: null })
     expect((await pool.query(`SELECT deleted_at FROM injuries WHERE id = $1`, [injury[0].id])).rows[0].deleted_at).not.toBeNull()
     await fullSave({ pain: false })
+  })
+
+  // #4452: the list's word for `core` is `abs`, which filters none of those exercises, and it has none for
+  // `abductors`. Both keep the library's name. A main muscle no area can be made from is not offered.
+  it.each([['core'], ['abductors']])('pain: a lift whose main muscle is %s is offered and stored under that name', async muscle => {
+    const set = (muscles: string[]) => pool.query(`UPDATE exercise_library SET muscles = $2::jsonb WHERE name = $1`,
+      [BP, JSON.stringify(muscles.map(m => ({ muscle: m, role: 'main' })))])
+    await set([muscle, 'cardio'])
+    try {
+      const { state } = await fullSave()
+      expect(state.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ muscles: [muscle] })
+      await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+      expect((await pool.query(`SELECT muscle_name FROM injuries WHERE user_id = $1`, [A])).rows).toEqual([{ muscle_name: muscle }])
+    } finally {
+      await set(['chest'])
+    }
   })
 
   // #4411: the person already has an active injury for the muscle the offer names.

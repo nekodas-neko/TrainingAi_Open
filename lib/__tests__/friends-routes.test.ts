@@ -468,14 +468,14 @@ describe('GET /api/profile/[userId]', () => {
     expect((await (await profile(FRIEND)).json()).trophyCase).toEqual(['century', 'iron-will', 'first-lift'])
   })
 
-  it('computes achievements for the profile being viewed, in the VIEWER\'s timezone', async () => {
-    // The viewer reads the page, so the day boundaries are theirs — the subject's stored timezone
-    // is in the row above and must not be the one used.
+  it('computes a friend\'s achievements in the FRIEND\'s timezone', async () => {
+    // #5011: the badges count in their owner's days. With the viewer's, changing your own timezone and
+    // watching which badges move would narrow down what time of day a friend trains.
     sessionUser = { id: ME, timezone: 'America/New_York' }
     getFriendIds.mockResolvedValue([FRIEND])
-    dbResults = [[userRow()]]
+    dbResults = [[userRow({ timezone: 'Europe/Berlin' })]]
     await profile(FRIEND)
-    expect(computeAchievements).toHaveBeenCalledWith(FRIEND, 'America/New_York')
+    expect(computeAchievements).toHaveBeenCalledWith(FRIEND, 'Europe/Berlin')
   })
 
   it('answers no-store, because a friend\'s stats are not shared-cacheable', async () => {

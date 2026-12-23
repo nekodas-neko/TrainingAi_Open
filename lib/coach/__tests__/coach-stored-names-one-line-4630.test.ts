@@ -43,7 +43,10 @@ describe('stored names reach Coach text as one line (#4630)', () => {
   })
 
   it('injury: the affected exercises line', async () => {
-    const rows = new Map<unknown, unknown[]>([[s.sessionExercises, [{ name: BAD, muscles: ['shoulders'] }]]])
+    const rows = new Map<unknown, unknown[]>([
+      [s.sessionExercises, [{ name: BAD }]],
+      [s.exerciseLibrary, [{ name: BAD, muscles: [{ muscle: 'shoulders', role: 'main' }] }]],
+    ])
     const patch: CoachPatch = { domain: 'injury', targetId: null, changes: [{ id: 'c1', field: 'muscleName', from: null, to: 'shoulders' }] }
     const out = await injuryHandler('2026-12-13').preview(fakeDb(rows), 'u-1', patch)
     const warn = out.consequences.find(c => /train/.test(c.text))

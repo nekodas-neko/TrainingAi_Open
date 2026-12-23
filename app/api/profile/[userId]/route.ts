@@ -35,20 +35,27 @@ async function getHandler(_req: Request, { params }: { params: Promise<{ userId:
   }
 
   const db = getDb()
-  const tz = session.user.timezone ?? DEFAULT_TZ
+  // `.then` runs it once: a query builder awaited twice would read twice.
+  const userRead = db.select().from(s.users).where(eq(s.users.id, userId)).limit(1).then(rows => rows)
+  // #5011: badges count in their owner's days, not the viewer's. With the viewer's, changing your own
+  // timezone and watching which badges move would narrow down what time of day a friend trains.
+  const badgesRead = userId === session.user.id
+    ? computeAchievements(userId, session.user.timezone ?? DEFAULT_TZ)
+    : userRead.then(rows => (rows[0] ? computeAchievements(userId, rows[0].timezone ?? DEFAULT_TZ) : null))
 
-  const [userRow, distanceRes, achievementsResult] = await Promise.all([
-    db.select().from(s.users).where(eq(s.users.id, userId)).limit(1),
+  const [userRow, distanceRes, badges] = await Promise.all([
+    userRead,
     db.execute(sql`
       SELECT COALESCE(SUM(distance_km), 0)::float AS total
       FROM activity_logs
       WHERE user_id = ${userId}::uuid
     `),
-    computeAchievements(userId, tz),
+    badgesRead,
   ])
 
   const user = userRow[0]
-  if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!user || !badges) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const achievementsResult = badges
 
   const totalDistanceKm = Number((distanceRes.rows[0] as { total: number })?.total ?? 0)
 

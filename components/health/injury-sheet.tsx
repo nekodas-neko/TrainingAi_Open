@@ -7,17 +7,11 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@trainingai/shared/utils";
 import { todayInTz } from "@trainingai/shared/date-utils";
+import { INJURY_AREAS } from "@trainingai/shared/injury-area";
 import type { Injury } from "@trainingai/shared/types/injury";
 import { getLocalStore } from "@/lib/local-store";
 import { pushThenRevalidate } from "@/lib/local-store/push-then-revalidate";
 import { invalidateInjuryWrites } from "@/lib/cache-groups";
-
-const MUSCLE_OPTIONS = [
-  'chest', 'shoulders', 'biceps', 'triceps', 'forearms',
-  'abs', 'obliques', 'hip flexors',
-  'quads', 'hamstrings', 'glutes', 'calves', 'adductors',
-  'traps', 'upper back', 'lats', 'lower back',
-]
 
 type Severity = 'mild' | 'moderate' | 'severe'
 
@@ -207,7 +201,7 @@ export function InjurySheet({ open, onOpenChange, injury, onSaved, onDeleted, us
           <div>
             <p className="text-xs font-semibold text-muted-foreground mb-2">Muscle</p>
             <div className="flex flex-wrap gap-2">
-              {MUSCLE_OPTIONS.map(m => (
+              {INJURY_AREAS.map(m => (
                 <button
                   key={m}
                   type="button"

@@ -1,5 +1,6 @@
 /**
- * The one rule for an injury's body area (#4426, from #4420), importable by the server and the phone.
+ * The one rule for an injury's body area (#4426, from #4420), importable by the server and the phone, and
+ * the one list of areas a new one is picked from ({@link INJURY_AREAS}).
  *
  * Surrounding whitespace is trimmed, every run of inner whitespace becomes one space, and case is ignored
  * when two areas are compared. "Left  shoulder", " left shoulder" and "LEFT SHOULDER" are one area.
@@ -9,6 +10,17 @@
  * The SQL form of the key lives on the server (`injuryAreaKeySql` in `lib/coach/domains/injury.ts`) and is
  * built from `INJURY_AREA_WHITESPACE` below, so the two cannot disagree about what a space is.
  */
+
+/**
+ * #4452. The areas an injury can be logged against from the editors, the Coach and the weekly check-in.
+ * An injury filters exercises only when its area is exactly a muscle name the exercise library uses.
+ */
+export const INJURY_AREAS = [
+  'chest', 'shoulders', 'biceps', 'triceps', 'forearms',
+  'abs', 'obliques', 'hip flexors',
+  'quads', 'hamstrings', 'glutes', 'calves', 'adductors',
+  'traps', 'upper back', 'lats', 'lower back',
+] as const
 
 /**
  * What counts as whitespace in an injury's area: JavaScript's `\s`, written out once. Postgres' own `\s`
@@ -22,6 +34,37 @@ const WHITESPACE_RUN = new RegExp(INJURY_AREA_WHITESPACE, 'g')
 /** Surrounding whitespace trimmed, every run of inner whitespace one space. Case is kept. */
 export function normalizeInjuryArea(area: string): string {
   return area.replace(WHITESPACE_RUN, ' ').replace(/^ | $/g, '')
+}
+
+/** The longest note an injury holds: the bound the injury routes validate. */
+export const INJURY_NOTE_MAX = 1000
+
+/** How two notes are compared: case, spacing, outer punctuation and a leading "Also" ignored. */
+const noteKey = (text: string) =>
+  text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/^(?:also\b[ ,:]*)+/, '').replace(/[ .!?;,]+$/, '')
+const noteSentences = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/).map(noteKey).filter(Boolean)
+
+/**
+ * The note an injury holds after a new detail is added to it (#4452): the stored note is kept and the
+ * detail follows as "Also …". A detail the note already says, sentence for sentence, adds nothing, and a
+ * detail that is the stored note written out with more after it is taken as it stands. Nothing is cut
+ * here: the caller checks the result against {@link INJURY_NOTE_MAX} and says when it does not fit.
+ */
+export function mergeInjuryNote(stored: string | null | undefined, added: string | null | undefined): string | null {
+  const kept = stored?.trim() ?? ''
+  const full = added?.trim() ?? ''
+  if (!full) return stored ?? null
+  if (!kept) return full
+  // "Also left" is joined as "Also left.", not "Also also left.", and a repeat of it adds nothing.
+  const detail = full.replace(/^(?:also\b[ ,:]*)+/i, '')
+  if (!detail) return stored ?? null
+  const have = noteSentences(kept)
+  if (noteKey(detail) === noteKey(kept) || noteSentences(detail).every(d => have.includes(d))) return stored ?? null
+  const bare = kept.replace(/[ .!?;,]+$/, '').toLowerCase()
+  if (full.toLowerCase().startsWith(bare) && !/^[\p{L}\p{N}]/u.test(full.slice(bare.length))) return full
+  // "Left" reads "Also left."; "I felt it" and "AC joint" keep their capitals.
+  const lowered = /^(?!I\b)\p{Lu}(\p{Ll}|\s|$)/u.test(detail) ? detail[0].toLowerCase() + detail.slice(1) : detail
+  return `${kept}${/[.!?]$/.test(kept) ? '' : '.'} Also ${lowered}${/[.!?]$/.test(lowered) ? '' : '.'}`
 }
 
 /** The key two spellings of one area share: the normal form, lower case. */

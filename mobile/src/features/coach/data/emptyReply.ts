@@ -7,7 +7,7 @@ export const COACH_EMPTY_TEXT = 'Coach did not answer. Retry to get a reply.';
 type Part = { type: string; text?: string; toolCallId?: string; state?: string; url?: string };
 
 /** Whether a reply part puts something on screen; mirrors what `CoachMessage` renders (#4405). */
-function showsSomething(part: Part) {
+export function showsSomething(part: Part) {
   if (part.type === 'text') return typeof part.text === 'string' && !!stripToolCitations(part.text).trim();
   if (part.type === 'source-url') return !!part.url;
   return (

@@ -286,23 +286,29 @@ describe.skipIf(!canRun)('AI Coach — phase 3 write domains', () => {
     expect(await handler.currentState(db, STRANGER, inj.id)).toBeNull()
   })
 
-  it('counts affected exercises for a side-qualified injury', async () => {
-    // The program stores "shoulders"; a person says "left shoulder". Without stripping the side and
-    // the plural, this count reads zero for almost every real injury — which looks identical to
-    // "nothing in your program trains this" and is much worse than saying nothing.
+  it('counts affected exercises by the filter that keeps them out, not by a looser rule of its own (#4452)', async () => {
+    // "left shoulder" removes nothing from a builder or a swap list, so the card must not say it does.
+    await pool.query(
+      `INSERT INTO exercise_library (name, muscles) VALUES ('Q4452 Overhead Press', '[{"muscle":"shoulders","role":"main"}]'::jsonb)
+       ON CONFLICT (name) DO NOTHING`)
     const [{ id: progId }] = (await pool.query(
       `INSERT INTO programs (user_id, name, is_active) VALUES ($1, 'Domain Test', true) RETURNING id`, [OWNER])).rows
     const [{ id: sessId }] = (await pool.query(
       `INSERT INTO program_sessions (program_id, name, position) VALUES ($1, 'Push', 0) RETURNING id`, [progId])).rows
     await pool.query(
       `INSERT INTO session_exercises (session_id, exercise_name, muscle_groups, position)
-       VALUES ($1, 'Overhead Press', ARRAY['shoulders'], 0)`, [sessId])
+       VALUES ($1, 'Q4452 Overhead Press', ARRAY['shoulders'], 0)`, [sessId])
 
-    const preview = await previewPatch(db, OWNER, injuryPatch())
-    const texts = preview.consequences.map(c => c.text).join(' | ')
-    expect(texts).toContain('Overhead Press')
+    const textsFor = async (area: string) => {
+      const patch = injuryPatch()
+      patch.changes[0] = { id: 'i1', field: 'muscleName', from: null, to: area }
+      return (await previewPatch(db, OWNER, patch)).consequences.map(c => c.text).join(' | ')
+    }
+    expect(await textsFor('shoulders')).toContain('Q4452 Overhead Press')
+    expect(await textsFor('left shoulder')).not.toContain('Q4452 Overhead Press')
 
     await pool.query(`DELETE FROM programs WHERE id = $1`, [progId])
+    await pool.query(`DELETE FROM exercise_library WHERE name = 'Q4452 Overhead Press'`)
   })
 
   // Q-227. The owner asked "what do you think it is?" about lower-back pain and got a card offering

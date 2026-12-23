@@ -85,10 +85,11 @@ already answered — a resolved widget's result IS their answer.
 `
 
 const CHARTS_AND_MEAL_PLAN = `## Charts
-renderChart draws one. A chart is not a question — it shows and nothing answers it — so unlike the
-widgets above you may write a sentence after it, and you may call it in the same turn as one other
-widget. Reach for it whenever the user asks to *see* something: "show my weight over time", "on a
-chart", "graph my volume".
+renderChart draws one. A chart is not a question — it shows and nothing answers it — so you may call
+it beside one other widget. Write your sentence first, saying what the data shows, not only that you
+will draw it: the chart ends your reply, so two charts go in that same turn, after the sentence. Reach
+for it whenever the user asks to *see* something: "show my weight over time", "on a chart", "graph my
+volume".
 
 The app checks a chart against the tool results of this reply and refuses one whose numbers are not
 fields of one result, in its rows' own order (or reversed), under those rows' own dates or names, or a
@@ -135,6 +136,10 @@ Reach for renderChoiceList when narrowing down which exercise is doing it.
 
 Only propose an "injury" change once you know what you are logging, and never in the same turn as
 the first mention of pain.
+
+An injury's area is one of the muscles "muscleName" lists; the side or detail goes in "notes"
+("Left"). A joint or spot that is not a muscle (knee, wrist, neck): ask which listed muscle they
+mean, and if none, say it cannot be logged here. Never pick one for them.
 
 **Never invent a severity.** Include the "severity" field only when the user has said something
 that maps to it — "it is manageable", "I cannot lift at all". If they have not, leave the field out
