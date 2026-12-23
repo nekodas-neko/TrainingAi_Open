@@ -1674,6 +1674,30 @@ export const nativeRefreshTokens = pgTable('native_refresh_tokens', {
   check('native_refresh_tokens_replaced_check', sql`${t.replacedBy} IS NULL OR (${t.rotatedAt} IS NOT NULL AND ${t.replacedBy} <> ${t.id})`),
 ]))
 
+// ── Assistant keys (#5019) ───────────────────────────────────────────────────
+// The hash and name CHECKs live in the migration with the rest of the constraints.
+
+export const assistantKeys = pgTable('assistant_keys', {
+  id:         uuid('id').primaryKey().defaultRandom(),
+  userId:     uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name:       text('name').notNull(),
+  keyHash:    text('key_hash').notNull(),
+  last4:      text('last4').notNull(),
+  areas:      text('areas').array().notNull(),
+  createdAt:  timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  expiresAt:  timestamp('expires_at', { withTimezone: true }),
+  revokedAt:  timestamp('revoked_at', { withTimezone: true }),
+}, (t) => ([
+  unique('assistant_keys_key_hash_key').on(t.keyHash),
+  index('assistant_keys_user_idx').on(t.userId),
+  check('assistant_keys_key_hash_check', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
+  check('assistant_keys_last4_check', sql`${t.last4} ~ '^[A-Za-z0-9_-]{4}$'`),
+  check('assistant_keys_name_check', sql`char_length(${t.name}) BETWEEN 1 AND 80 AND btrim(${t.name}) <> ''`),
+  check('assistant_keys_areas_check', sql`cardinality(${t.areas}) >= 1 AND ${t.areas} <@ ARRAY['body', 'training', 'cardio', 'sleep_recovery', 'food', 'injuries']::text[]`),
+  check('assistant_keys_expiry_check', sql`${t.expiresAt} IS NULL OR ${t.expiresAt} > ${t.createdAt}`),
+]))
+
 // ── Oura Ring ─────────────────────────────────────────────────────────────────
 
 export const ouraTokens = pgTable('oura_tokens', {

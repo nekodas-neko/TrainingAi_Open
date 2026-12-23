@@ -7,6 +7,7 @@
 // Every FK column is filled, nullable ones included, and filled with THIS user's own parent row — so
 // the cross-links a cascade can trip on (an exercise log naming the user's own progression style, a
 // schedule day naming the user's own program session) are all present at once.
+import { randomBytes } from 'crypto'
 import type { Pool } from 'pg'
 
 type Rule = 'a' | 'r' | 'c' | 'n' | 'd'
@@ -206,6 +207,12 @@ export async function seedEveryUserTable(
     if (table === 'friend_challenges') {
       if (!('starts_on' in values)) values.starts_on = '2026-09-15'
       if (!('ends_on' in values)) values.ends_on = '2026-09-21'
+    }
+    // assistant_keys (#5019): CHECKs refuse the generic text hash, last four and empty area list.
+    if (table === 'assistant_keys') {
+      values.key_hash ??= randomBytes(32).toString('hex')
+      values.last4 ??= 'abcd'
+      values.areas ??= ['body']
     }
     if (table === 'health_connect_records') {
       if (!('record_payload' in values)) values.record_payload = '{}'
