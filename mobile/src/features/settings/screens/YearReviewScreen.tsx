@@ -22,6 +22,7 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { yearReviewView } from '../data/year-review-state';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { SignInCard } from '../../account/components/SignIn';
 const schema = z.object({
   sessionCount: z.number(),
   totalSets: z.number(),
@@ -78,11 +79,15 @@ export function YearReviewScreen({
       <TabPanel refreshing={state.refreshing} onRefresh={state.refresh}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
           {view === 'signed-out' ? (
-            <StateCard
-              title="Connect your account"
-              message="Sign in to see your year."
-              action="Sign in"
-              onAction={openAccount}
+            <SignInCard
+              otherwise={
+                <StateCard
+                  title="Connect your account"
+                  message="Sign in to see your year."
+                  action="Sign in"
+                  onAction={openAccount}
+                />
+              }
             />
           ) : view === 'failed' ? (
             <StateCard

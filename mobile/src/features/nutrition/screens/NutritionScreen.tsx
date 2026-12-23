@@ -76,6 +76,7 @@ import {
   totals,
   weeklySpec,
 } from '../data/models';
+import { SignInCard } from '../../account/components/SignIn';
 /** The lock key for a meal group's logs: the group id, else the first log. */
 const groupKey = (logs: readonly FoodLog[]) => logs[0].mealGroupId ?? logs[0].id;
 function NutritionScreenImpl({
@@ -364,10 +365,14 @@ function NutritionScreenImpl({
           refreshing={manualRefresh}
         >
           {!n.connected || n.denied ? (
-            <>
-              <AppText>Sign in to load your nutrition records.</AppText>
-              <AppButton title="Sign in" onPress={openAccount} />
-            </>
+            <SignInCard
+              otherwise={
+                <>
+                  <AppText>Sign in to load your nutrition records.</AppText>
+                  <AppButton title="Sign in" onPress={openAccount} />
+                </>
+              }
+            />
           ) : !n.ready && n.error ? (
             <NutritionRecordsCard error={n.error} reopen={() => n.store?.initialize()} />
           ) : available ? (

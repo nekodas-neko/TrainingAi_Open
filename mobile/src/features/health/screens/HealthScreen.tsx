@@ -24,6 +24,7 @@ import { HealthViewPlaceholder, HealthViewReady } from '../components/HealthView
 import { preloadHealthView, pullHealth } from '../data/pull-refresh';
 import { HealthSyncNotice } from '../components/HealthSyncNotice';
 import { SleepNight } from '../components/SleepNight';
+import { SignInCard } from '../../account/components/SignIn';
 
 const panels = [
   { id: 'body', label: 'Body' },
@@ -130,11 +131,17 @@ function HealthScreenImpl({
       </View>
       {!health.connected || health.denied ? (
         <View style={{ paddingHorizontal: theme.spacing.lg }}>
-          <StateCard
-            title="Connect your account"
-            message={health.error ?? 'Sign in to load your health records.'}
+          <SignInCard
+            otherwise={
+              <>
+                <StateCard
+                  title="Connect your account"
+                  message={health.error ?? 'Sign in to load your health records.'}
+                />
+                <AppButton title="Sign in" onPress={openAccount} />
+              </>
+            }
           />
-          <AppButton title="Sign in" onPress={openAccount} />
         </View>
       ) : (
         <Carousel

@@ -2,6 +2,7 @@ import { useOpenAccount } from '../../account/OpenAccount';
 import { Badge, Notice, StateCard, StatusIndicator } from '../../../shared/ui';
 import type { ResourceState } from '../data/WorkoutResources';
 import { statusVisible } from '../../health/data/status-visible';
+import { SignInCard } from '../../account/components/SignIn';
 
 export function ResourceStatus({
   state,
@@ -36,11 +37,15 @@ export function ResourceStatus({
   }
   if (state.connected === false) {
     return (
-      <StateCard
-        title="Connect your account"
-        message="Sign in to load this view."
-        action={openAccount ? 'Sign in' : undefined}
-        onAction={openAccount ?? undefined}
+      <SignInCard
+        otherwise={
+          <StateCard
+            title="Connect your account"
+            message="Sign in to load this view."
+            action={openAccount ? 'Sign in' : undefined}
+            onAction={openAccount ?? undefined}
+          />
+        }
       />
     );
   }

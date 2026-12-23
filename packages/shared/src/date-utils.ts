@@ -168,7 +168,7 @@ export function dateStrMidnightInTz(dateStr: string, tz = DEFAULT_TZ): Date {
 
 /** Minutes the zone sits ahead of UTC at an instant (`formatInTimeZone`, i.e. Intl, is exact at a
  *  transition; date-fns-tz's `getTimezoneOffset` is not). */
-function utcOffsetMin(atMs: number, tz: string): number {
+export function utcOffsetMin(atMs: number, tz: string): number {
   const m = /^([+-])(\d{2}):(\d{2})$/.exec(formatInTimeZone(new Date(atMs), tz, 'xxx'))
   return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0
 }

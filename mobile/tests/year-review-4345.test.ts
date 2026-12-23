@@ -8,7 +8,7 @@ const at = (path: string) => new URL(path, import.meta.url).href;
 const screen = at('../src/features/settings/screens/YearReviewScreen.tsx');
 const stubs = at('./fixtures/year-review-stubs.ts');
 const replaced =
-  /^((\.\.\/)+shared\/(ui|theme\/ThemeProvider)|\.\.\/\.\.\/workouts\/(data\/WorkoutDataProvider|logging\/WorkoutJournalProvider|WorkoutProvider))$/;
+  /^((\.\.\/)+shared\/(ui|theme\/ThemeProvider)|\.\.\/\.\.\/workouts\/(data\/WorkoutDataProvider|logging\/WorkoutJournalProvider|WorkoutProvider)|\.\.\/\.\.\/account\/components\/SignIn)$/;
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL === screen && replaced.test(specifier)) return { url: stubs, shortCircuit: true };

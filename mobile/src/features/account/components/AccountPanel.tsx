@@ -1,16 +1,18 @@
 import { deviceHealthName } from '../../../integrations/device-health/platform';
-import {
-  AppText,
-  AppButton,
-  Card,
-  LoadingIndicator,
-  AppleSignInButton,
-} from '../../../shared/ui';
+import { AppText, AppButton, Card, AppleSignInButton } from '../../../shared/ui';
 import { useState } from 'react';
 import { useAccountContext } from '../AccountProvider';
 import { canRetryAccountCheck } from '../session';
 import { SignOutSheet } from '../../settings/components/SignOutSheet';
 import { ChangePasswordSheet } from './ChangePasswordSheet';
+import {
+  AccountMessage,
+  AccountProgress,
+  CancelSignIn,
+  RetryClearingSignIn,
+  SignInButtons,
+  accountStatusLabel,
+} from './SignIn';
 
 /** What stands where "Change password" would, for an account that has no password (#4573). */
 function noPasswordLine(providers: readonly ('apple' | 'google')[]) {
@@ -23,16 +25,6 @@ export function AccountPanel() {
   const account = useAccountContext();
   const [signingOut, setSigningOut] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  const accountStatus = {
-    loading: 'Loading account…',
-    signedOut: 'Not signed in',
-    signingIn: 'Signing in…',
-    checking: 'Checking account…',
-    signedIn: account.state.profile
-      ? 'Signed in'
-      : 'Session saved. Account verification needed.',
-    storageError: 'Sign-in storage needs attention',
-  }[account.state.status];
   return (
     <Card>
       <AppText variant="heading">TrainingAi account</AppText>
@@ -40,10 +32,8 @@ export function AccountPanel() {
         <AppText tone="muted">{account.reason}</AppText>
       ) : (
         <>
-          <AppText variant="label">{accountStatus}</AppText>
-          {['loading', 'signingIn', 'checking'].includes(account.state.status) && (
-            <LoadingIndicator accessibilityLabel="Checking account sign-in" />
-          )}
+          <AppText variant="label">{accountStatusLabel(account.state)}</AppText>
+          <AccountProgress account={account} />
           {account.state.profile && (
             <>
               <AppText variant="label">
@@ -57,29 +47,8 @@ export function AccountPanel() {
               )}
             </>
           )}
-          {account.state.message && (
-            <AppText accessibilityRole="alert" tone="muted">
-              {account.state.message}
-            </AppText>
-          )}
-          {(account.state.status === 'signedOut' ||
-            (account.state.status === 'signingIn' && account.state.attemptStale)) && (
-            <>
-              {account.state.status === 'signedOut' && account.appleAvailable && (
-                <AppleSignInButton
-                  onPress={() => {
-                    void account.signInWithApple();
-                  }}
-                />
-              )}
-              <AppButton
-                title="Sign in with Google or email"
-                onPress={() => {
-                  void account.signIn();
-                }}
-              />
-            </>
-          )}
+          <AccountMessage account={account} />
+          <SignInButtons account={account} appleFirst />
           {account.state.status === 'signedIn' &&
             account.state.profile &&
             !account.state.profile.signInProviders.includes('apple') &&
@@ -101,23 +70,8 @@ export function AccountPanel() {
               Apple connected
             </AppText>
           )}
-          {account.state.status === 'signingIn' && (
-            <AppButton
-              title="Cancel sign-in"
-              variant="ghost"
-              onPress={() => {
-                void account.cancel();
-              }}
-            />
-          )}
-          {account.state.status === 'storageError' && (
-            <AppButton
-              title="Retry clearing sign-in"
-              onPress={() => {
-                void account.signOut();
-              }}
-            />
-          )}
+          <CancelSignIn account={account} />
+          <RetryClearingSignIn account={account} />
           {canRetryAccountCheck(account.state) && (
             <AppButton
               title="Retry account check"

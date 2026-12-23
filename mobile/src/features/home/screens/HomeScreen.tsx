@@ -4,6 +4,7 @@ import { useActivitySelector } from '../../activities/data/ActivityProvider';
 import { HomeSection, HiddenHomeSections } from '../components/HomeSection';
 import { HomeHeader } from '../components/HomeHeader';
 import { HomeEnergy } from '../components/HomeEnergy';
+import { TimezoneCard } from '../components/TimezoneCard';
 import { UnusualDayCard } from '../components/UnusualDayCard';
 import { WeeklyCheckin } from '../components/WeeklyCheckin';
 import { memo, useCallback, useEffect, useState } from 'react';
@@ -56,6 +57,7 @@ import { useAppleImportSelector, useAppleSleep } from '../../health/HealthProvid
 import { waitingCount } from '../../activities/data/sync-health';
 import { CoachFab } from '../../coach/components/CoachFab';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
+import { SignInCard } from '../../account/components/SignIn';
 
 export type HomeNavigation = {
   openCoach: () => void;
@@ -69,6 +71,8 @@ export type HomeNavigation = {
   openWorkout: (id: string) => void;
   openMore: () => void;
   openAccount: () => void;
+  openDevices: () => void;
+  openData: () => void;
   openAdmin: () => void;
   openPrograms: () => void;
   openStats: () => void;
@@ -228,11 +232,17 @@ function HomeScreenImpl(navigation: HomeNavigation) {
     >
       {!showHome ? (
         <View style={{ padding: theme.spacing.lg }}>
-          <StateCard
-            title="Connect your account"
-            message="Sign in to see your training, health and nutrition together."
+          <SignInCard
+            otherwise={
+              <>
+                <StateCard
+                  title="Connect your account"
+                  message="Sign in to see your training, health and nutrition together."
+                />
+                <AppButton title="Sign in" onPress={navigation.openAccount} />
+              </>
+            }
           />
-          <AppButton title="Sign in" onPress={navigation.openAccount} />
         </View>
       ) : (
         <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>
@@ -259,8 +269,13 @@ function HomeScreenImpl(navigation: HomeNavigation) {
               onDetailsSeen={stable.acknowledgeSetAside}
               badge={adminSignups}
             />
+            <TimezoneCard />
             <UnusualDayCard />
-            <HomeEnergy onOpen={navigation.openHealthDetail} />
+            <HomeEnergy
+              onOpen={navigation.openHealthDetail}
+              openDevices={navigation.openDevices}
+              openData={navigation.openData}
+            />
             {scores?.illnessAdvisory && scores.illnessFlag === 'watch' && (
               <AppText variant="micro" tone="muted">
                 {scores.illnessAdvisory}
