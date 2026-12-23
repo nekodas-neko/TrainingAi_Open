@@ -29,6 +29,11 @@ export const MAX_BRIDGE_MS = 400
  *  not enough to round a lockout away. */
 export const SMOOTH_HALF_WINDOW_MS = 120
 
+/** Hands this share of the torso's length below the shoulders are hanging on straight arms. A squat,
+ *  a bench press or a press from the shoulders keeps them far higher at the top of a rep; the lockout
+ *  of a deadlift leaves them a whole arm down. */
+export const HANGING_TORSO_FRACTION = 0.7
+
 export interface UnreadStretch {
   fromMs: number
   toMs: number
@@ -49,6 +54,9 @@ export interface DrivingSignal {
    *  Rep detection widens its minimum rise to a multiple of this, so a still clip's wobble is
    *  never read as reps. */
   noisePx: number
+  /** Wrist heights below this are arms hanging by the sides. Null when the wrists do not drive the
+   *  signal, or the shoulders and hips were never seen. */
+  hangingBelowPx: number | null
   samples: SignalSample[]
   /** Stretches of the clip with no readable driving points that were too long to bridge. */
   unread: UnreadStretch[]
@@ -94,6 +102,19 @@ export function jitterPx(raw: ReadonlyArray<number | null>): number {
   }
   const m = median(d2)
   return m == null ? 0 : (1.4826 * m) / Math.sqrt(6)
+}
+
+function hangingHeightPx(frames: readonly LandmarkFrame[], size: FrameSize, minVisibility: number): number | null {
+  const heights = frames.flatMap(f => {
+    const shoulders = driverHeightPx(f, size, 'shoulders', minVisibility)
+    const hips = driverHeightPx(f, size, 'hips', minVisibility)
+    if (shoulders == null || hips == null) return []
+    // The torso's length in the picture, not its height: bent over, it lies nearly level.
+    const [s1, s2, h1, h2] = [...DRIVER_POINTS.shoulders, ...DRIVER_POINTS.hips].map(n => pointPx(f.points[n]!, size))
+    const torso = Math.hypot((s1.x + s2.x - h1.x - h2.x) / 2, (s1.y + s2.y - h1.y - h2.y) / 2)
+    return [shoulders - HANGING_TORSO_FRACTION * torso]
+  })
+  return median(heights) ?? null
 }
 
 export function buildDrivingSignal(
@@ -164,5 +185,6 @@ export function buildDrivingSignal(
     samples.push({ index: i, tMs: frames[i].tMs, value: sum / n, segment: segment[i] })
   }
 
-  return { noisePx: jitterPx(raw), samples, unread }
+  const hangingBelowPx = driver === 'wrists' ? hangingHeightPx(frames, size, minVis) : null
+  return { noisePx: jitterPx(raw), hangingBelowPx, samples, unread }
 }

@@ -71,16 +71,34 @@ function inRanges(t: number, ranges: Array<[number, number]> | undefined): boole
   return !!ranges?.some(([a, b]) => t >= a && t <= b)
 }
 
+/** One stretch of a drawn path: over `ms`, the wrists move to `to` (height above rest, as a share of
+ *  the frame) from wherever the stretch before left them. The same `to` twice is a hold. */
+export type Stretch = [ms: number, to: number]
+
+export interface PathSpec extends Pick<TrackSpec, 'fps' | 'noise' | 'seed' | 'hiddenWrists' | 'restHeight'> {
+  from: number
+  stretches: Stretch[]
+}
+
+export function buildPathTrack(spec: PathSpec): LandmarkTrack {
+  const total = spec.stretches.reduce((sum, [ms]) => sum + ms, 0)
+  return drawFrames(spec, total, t => {
+    let start = 0
+    let level = spec.from
+    for (const [ms, to] of spec.stretches) {
+      if (t < start + ms) return { lift: level + (to - level) * smooth((t - start) / ms), bulge: 0 }
+      start += ms
+      level = to
+    }
+    return { lift: level, bulge: 0 }
+  })
+}
+
 export function buildTrack(spec: TrackSpec): LandmarkTrack {
   const shape = spec.shape ?? 'press'
   const fps = spec.fps ?? 15
   const lead = spec.leadMs ?? 800
   const tail = spec.tailMs ?? 800
-  const noise = spec.noise ?? 0
-  const rand = seededRandom(spec.seed ?? 1)
-  const rest = spec.restHeight ?? 0.55
-  const gauss = () => (rand() + rand() + rand() - 1.5) * 2 // roughly unit spread
-
   const windows: Array<RepSpec & { start: number; end: number }> = []
   let cursor = lead
   for (const r of spec.reps) {
@@ -94,10 +112,7 @@ export function buildTrack(spec: TrackSpec): LandmarkTrack {
     endMs = cursor + p.periodMs * p.fraction
   }
 
-  const frames: LandmarkFrame[] = []
-  const count = Math.floor((endMs / 1000) * fps)
-  for (let i = 0; i <= count; i++) {
-    const t = Math.round((i * 1000) / fps)
+  return drawFrames(spec, endMs, t => {
     let lift = 0
     let bulge = 0
     for (const w of windows) {
@@ -107,6 +122,26 @@ export function buildTrack(spec: TrackSpec): LandmarkTrack {
         bulge = (w.driftFrac ?? 0) * Math.sin(Math.PI * phase)
       }
     }
+    return { lift, bulge }
+  })
+}
+
+function drawFrames(
+  spec: Pick<TrackSpec, 'fps' | 'noise' | 'seed' | 'hiddenWrists' | 'hiddenKnees' | 'restHeight'>,
+  endMs: number,
+  at: (t: number) => { lift: number; bulge: number },
+): LandmarkTrack {
+  const fps = spec.fps ?? 15
+  const noise = spec.noise ?? 0
+  const rand = seededRandom(spec.seed ?? 1)
+  const rest = spec.restHeight ?? 0.55
+  const gauss = () => (rand() + rand() + rand() - 1.5) * 2 // roughly unit spread
+
+  const frames: LandmarkFrame[] = []
+  const count = Math.floor((endMs / 1000) * fps)
+  for (let i = 0; i <= count; i++) {
+    const t = Math.round((i * 1000) / fps)
+    const { lift, bulge } = at(t)
     const wristY = 1 - (rest + lift) + gauss() * noise
     const wristXL = 0.42 + bulge + gauss() * noise
     const wristXR = 0.58 + bulge + gauss() * noise
