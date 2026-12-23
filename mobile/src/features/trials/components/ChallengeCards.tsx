@@ -227,7 +227,8 @@ export function ChallengeCard({
         ) : (
           <Skeleton style={{ height: theme.sizes.touchTarget * 2 }} />
         )}
-        {week && !challenge.finished && <AppText>{catchUpLine(challenge.metric, week)}</AppText>}
+        {/* What is left while it runs; once over, the sentence Share sends. */}
+        {week && <AppText>{challenge.finished ? resultText(challenge, week) : catchUpLine(challenge.metric, week)}</AppText>}
         {week && challenge.finished && (
           <AppButton
             title="Share this result"

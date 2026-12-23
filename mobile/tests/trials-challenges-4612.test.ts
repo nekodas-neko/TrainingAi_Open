@@ -80,6 +80,8 @@ test('a running team week says what is left, and a finished one shares exactly t
   control.boards[done.id] = board(done, { total: 11, reached: true, daysLeft: 0 });
   await render();
   assert.match(text(), /7 of 10 sessions with 4 days left: 3 to go, under 1 a day\./);
+  // Shown, not only shared, with how many were in it.
+  assert.match(text(), /11 of 10 sessions, 4 people\. Reached\./);
   await dom.click('Share this result');
   assert.deepEqual(control.shared, [resultText(done, { total: 11, target: 10, reached: true, daysLeft: 0, memberCount: 4 })]);
 });
