@@ -1,4 +1,5 @@
 import { effortNoteBesideArrow } from '@trainingai/shared/ai-periodization/autoregulation';
+import { isLoadCutNote, restateCutNote } from '@trainingai/shared/ai-periodization/cut-load';
 import { supersetPartners } from '../logging/superset-label';
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription';
 import { capitalize } from '@trainingai/shared/format/capitalize';
@@ -25,7 +26,7 @@ export type PlanPrescription = {
   deload?: boolean;
   estimatedSessionDurationMin: number;
   fullSession?: { estimatedSessionDurationMin: number } | null;
-  exercises?: readonly { sessionExerciseId: string; autoregNote?: string; deloadNote?: string }[];
+  exercises?: readonly { sessionExerciseId: string; autoregNote?: string; cutFromKg?: number; deloadNote?: string }[];
 };
 
 export type PlanStartInput = {
@@ -186,6 +187,25 @@ function change(
   return { direction: delta > 0 ? 'up' : 'down', amount };
 }
 
+/**
+ * The plan's note for a lift logged in pounds. A cut's percentage is worked out from the kg bars, and
+ * the phone rounds each to a pound dumbbell, so here it is the one between the two weights shown
+ * (#5092). A cut the pound rounding hides is not named; what else the note says stays.
+ */
+function noteIn(note: string | undefined, cutFromKg: number | undefined, exercise: ExercisePreview, unit: 'kg' | 'lb') {
+  if (note === undefined || unit === 'kg' || cutFromKg === undefined || !isLoadCutNote(note)) {
+    return note;
+  }
+  const loads = lifted(exercise) ? plannedLoads(exercise, unit) : [];
+  if (!loads.length) {
+    return note;
+  }
+  return (
+    restateCutNote(note, plannedKg(cutFromKg, unit), Math.max(...loads)) ??
+    (note.split(' · ').slice(1).join(' · ') || undefined)
+  );
+}
+
 type JournalWorkout = {
   sessionId: string;
   status: string;
@@ -318,14 +338,14 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
   const notes = new Map(
     (prescription?.exercises ?? []).map((row) => [
       row.sessionExerciseId,
-      { autoreg: row.autoregNote?.trim(), deload: row.deloadNote?.trim() },
+      { autoreg: row.autoregNote?.trim(), cutFromKg: row.cutFromKg, deload: row.deloadNote?.trim() },
     ]),
   );
   const rows = input.exercises.map((exercise): PlanRow => {
     const unit = weightUnitOf(input.units, exercise.id);
     const lines = notes.get(exercise.id);
     const moved = change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen);
-    const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines?.autoreg) ?? null);
+    const note = pending ? null : ((exercise.deloaded ? lines?.deload : noteIn(lines?.autoreg, lines?.cutFromKg, exercise, unit)) ?? null);
     return {
       id: exercise.id,
       name: exercise.name,

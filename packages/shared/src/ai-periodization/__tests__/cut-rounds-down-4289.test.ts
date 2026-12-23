@@ -179,6 +179,9 @@ describe('#4289 — a cut load is never rounded back up', () => {
     expect(bar(68.5)).toBe(52.5)
     expect(bar(row.pct)).toBe(50)
     expect(row.autoregNote).toBe('−9.1% load — RPE ran high while your 1RM slipped')
+    // #5092: the bar the percentage is from goes with it, and only with it.
+    expect(row.cutFromKg).toBe(55)
+    expect(rowOf(await generate(), 's')).not.toHaveProperty('cutFromKg')
   })
 
   it('a cut that did not show at all now shows one step down', () => {
@@ -229,6 +232,7 @@ describe('#4289 — a cut load is never rounded back up', () => {
       expect(rowOf(plan, 's').pct).toBeLessThanOrEqual(61)
       // The held bar is the same with or without the cut, so there is no cut to report.
       expect(rowOf(plan, 'p').autoregNote).toBeUndefined()
+      expect(rowOf(plan, 'p')).not.toHaveProperty('cutFromKg')
     }
   })
 

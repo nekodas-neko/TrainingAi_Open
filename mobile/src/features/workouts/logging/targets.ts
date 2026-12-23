@@ -70,6 +70,14 @@ export function uploadedPlannedWeight(set: Pick<WorkoutSet, 'plannedWeight'>, un
   return set.plannedWeight === null ? null : plannedKg(set.plannedWeight, unit);
 }
 
+/** A set's planned weight (kg) as the screen shows it: in the unit its field was filled in (#5092). */
+export function shownPlannedKg(
+  exercise: Pick<WorkoutExercise, 'weightUnit'>,
+  set: Pick<WorkoutSet, 'plannedWeight' | 'shownUnit'>,
+) {
+  return uploadedPlannedWeight(set, set.shownUnit ?? exercise.weightUnit);
+}
+
 /**
  * The planned weights a lift's recorded sets are scored against, decided set by set, each in the unit
  * it was shown in (`shownUnit`, else the lift's). A set keeps its
@@ -85,7 +93,7 @@ export function uploadedPlannedWeights(
 ) {
   const basis = exercise.estimated1rm;
   return recorded.map((set) => {
-    const shown = uploadedPlannedWeight(set, set.shownUnit ?? exercise.weightUnit);
+    const shown = shownPlannedKg(exercise, set);
     const liftedRaw = Number(set.weight.trim().replace(',', '.')) === set.plannedWeight;
     const overshoots =
       basis !== null &&
