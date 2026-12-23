@@ -370,14 +370,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'friends-meals-protein',
-    name: 'Friends’ meals by protein',
-    sentence: 'Meals your friends chose to share, in one list by grams of protein for each 100 kcal.',
-    screen: 'more-trial-friends-meals-protein',
-    group: 'friends',
-    added: '2026-12-17',
-  },
-  {
     id: 'before-you-send',
     name: 'Before you send',
     sentence: 'Trainers: pick one of your programs and see what sending it to a trainee will change or drop.',
@@ -694,6 +686,7 @@ export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 export const MOVED_TRIALS = [
   { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement Balance card', place: 'health-training' },
   { id: 'program-sheet', name: 'Program sheet', group: 'lifting', went: 'Programs, as Share program sheet on each program', place: 'programs' },
+  { id: 'friends-meals-protein', name: 'Friends’ meals by protein', group: 'friends', went: 'a friend’s shared meals, as the Protein sort', place: 'friends' },
 ] as const;
 export type MovedTrial = (typeof MOVED_TRIALS)[number];
 

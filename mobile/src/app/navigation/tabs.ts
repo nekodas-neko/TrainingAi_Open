@@ -76,7 +76,6 @@ export type MoreDetail =
   | 'more-trial-programs-sent'
   | 'more-trial-whats-new'
   | 'more-trial-program-week-fit'
-  | 'more-trial-friends-meals-protein'
   | 'more-trial-before-you-send'
   | 'more-trial-trainee-pipeline'
   | 'more-trial-who-sees-what'

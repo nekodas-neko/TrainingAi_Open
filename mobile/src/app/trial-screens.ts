@@ -76,8 +76,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
   'more-trial-program-week-fit': () =>
     (require('../features/trials/screens/ProgramWeekFitTrialScreen') as typeof import('../features/trials/screens/ProgramWeekFitTrialScreen')).ProgramWeekFitTrialScreen,
-  'more-trial-friends-meals-protein': () =>
-    (require('../features/trials/screens/FriendsMealsProteinTrialScreen') as typeof import('../features/trials/screens/FriendsMealsProteinTrialScreen')).FriendsMealsProteinTrialScreen,
   'more-trial-before-you-send': () =>
     (require('../features/trials/screens/BeforeYouSendTrialScreen') as typeof import('../features/trials/screens/BeforeYouSendTrialScreen')).BeforeYouSendTrialScreen,
   'more-trial-trainee-notes': () =>

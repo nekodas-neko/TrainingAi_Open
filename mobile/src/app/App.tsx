@@ -402,6 +402,7 @@ function AppShell() {
             openTrial={(screen) => open({ screen })}
             openMoved={(place) => {
               if (place === 'programs') open({ screen: 'programs' });
+              else if (place === 'friends') navigation.openFriends();
               else {
                 selectTab('Health');
                 setHealthPanel('training');
@@ -640,7 +641,6 @@ function AppShell() {
                     friends: navigation.openFriends,
                     reactions: () => open({ screen: 'more-trial-cheer-queue', tab: 'yours' }),
                     challenges: () => open({ screen: 'more-trial-challenges' }),
-                    friendMeals: (friendId) => open({ screen: 'friend-meals', friendId }),
                   }}
                 >
                   <TrialSwitchGuard screen={entry.screen} onBack={back}>

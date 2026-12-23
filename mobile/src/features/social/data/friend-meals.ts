@@ -1,4 +1,4 @@
-import { formatKcal } from '@trainingai/shared/format/number';
+import { formatFixed, formatKcal } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { text as foldedName } from '@trainingai/shared/nutrition/food-item-identity';
 import type { SharedMeal } from '@trainingai/shared/nutrition/label-payload';
@@ -49,6 +49,34 @@ export function portionFigures(meal: SharedMeal) {
     carbsG: per(total.carbsG),
     fatG: per(total.fatG),
   };
+}
+
+/**
+ * Grams of protein for each 100 kcal of the whole recipe (the portion count cancels). Null for a meal with no
+ * calories, which has no figure rather than a division by zero.
+ */
+export function proteinPer100Kcal(meal: SharedMeal): number | null {
+  const total = sumMacroTotals(meal.ingredients);
+  if (!Number.isFinite(total.calories) || !Number.isFinite(total.proteinG) || total.calories <= 0) return null;
+  return (total.proteinG * 100) / total.calories;
+}
+
+/** Protein for each 100 kcal as shown, to one decimal: "12.7 g protein per 100 kcal". */
+export function proteinDensity(meal: SharedMeal): string | null {
+  const per100 = proteinPer100Kcal(meal);
+  return per100 === null ? null : `${formatFixed(Math.round(per100 * 10) / 10, 1)} g protein per 100 kcal`;
+}
+
+/**
+ * Highest protein for each 100 kcal first. Figures are compared as shown, so two meals that read the same are ordered
+ * by name. A meal with no calories has no figure and goes last; nothing is left out.
+ */
+export function byProtein<T extends { meal: SharedMeal }>(meals: readonly T[]): T[] {
+  const figure = (entry: T) => {
+    const per100 = proteinPer100Kcal(entry.meal);
+    return per100 === null ? -1 : Math.round(per100 * 10) / 10;
+  };
+  return [...meals].sort((a, b) => figure(b) - figure(a) || a.meal.name.localeCompare(b.meal.name, undefined, { sensitivity: 'base' }));
 }
 
 /** "2 portions · 640 kcal · P 52 C 61 F 17 per portion" (a single portion skips the first part). */
