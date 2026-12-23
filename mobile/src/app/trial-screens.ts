@@ -48,8 +48,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/FoodGapTrialScreen') as typeof import('../features/trials/screens/FoodGapTrialScreen')).FoodGapTrialScreen,
   'more-trial-deload': () =>
     (require('../features/trials/screens/DeloadTrialScreen') as typeof import('../features/trials/screens/DeloadTrialScreen')).DeloadTrialScreen,
-  'more-trial-bedtime': () =>
-    (require('../features/trials/screens/BedtimePlanTrialScreen') as typeof import('../features/trials/screens/BedtimePlanTrialScreen')).BedtimePlanTrialScreen,
   'more-trial-pace-planner': () =>
     (require('../features/trials/screens/PacePlannerTrialScreen') as typeof import('../features/trials/screens/PacePlannerTrialScreen')).PacePlannerTrialScreen,
   'more-trial-checklist': () =>
@@ -118,8 +116,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WaterScaleTrialScreen') as typeof import('../features/trials/screens/WaterScaleTrialScreen')).WaterScaleTrialScreen,
   'more-trial-who-recorded': () =>
     (require('../features/trials/screens/WhoRecordedTrialScreen') as typeof import('../features/trials/screens/WhoRecordedTrialScreen')).WhoRecordedTrialScreen,
-  'more-trial-sleep-strip': () =>
-    (require('../features/trials/screens/SleepStripTrialScreen') as typeof import('../features/trials/screens/SleepStripTrialScreen')).SleepStripTrialScreen,
   'more-trial-feel-score': () =>
     (require('../features/trials/screens/FeelScoreTrialScreen') as typeof import('../features/trials/screens/FeelScoreTrialScreen')).FeelScoreTrialScreen,
   'more-trial-body-chapters': () =>
@@ -164,8 +160,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/RunPacingTrialScreen') as typeof import('../features/trials/screens/RunPacingTrialScreen')).RunPacingTrialScreen,
   'more-trial-together-days': () =>
     (require('../features/trials/screens/TogetherDaysTrialScreen') as typeof import('../features/trials/screens/TogetherDaysTrialScreen')).TogetherDaysTrialScreen,
-  'more-trial-sleep-regularity': () =>
-    (require('../features/trials/screens/SleepRegularityTrialScreen') as typeof import('../features/trials/screens/SleepRegularityTrialScreen')).SleepRegularityTrialScreen,
+  'more-trial-bed-wake': () =>
+    (require('../features/trials/screens/BedAndWakeTrialScreen') as typeof import('../features/trials/screens/BedAndWakeTrialScreen')).BedAndWakeTrialScreen,
   'more-trial-protein': () =>
     (require('../features/trials/screens/ProteinByMealTrialScreen') as typeof import('../features/trials/screens/ProteinByMealTrialScreen')).ProteinByMealTrialScreen,
   'more-trial-month': () =>

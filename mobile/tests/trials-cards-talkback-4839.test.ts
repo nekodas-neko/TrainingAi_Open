@@ -15,7 +15,7 @@ import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 // figure the card shows, in place of a source-text pattern that only proved the call was written.
 const stubs = here('./trials-cards-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
-const SCREENS = ['MainLifts', 'TapeMeasurements', 'Streaks', 'SleepRegularity', 'SelfExperiment', 'BehaviourInsights', 'YourMonth'] as const;
+const SCREENS = ['MainLifts', 'TapeMeasurements', 'Streaks', 'SelfExperiment', 'BehaviourInsights', 'YourMonth'] as const;
 const COMMON = [
   '../../../shared/ui',
   '../../../shared/theme/ThemeProvider',
@@ -131,13 +131,6 @@ test('Streaks: each streak card is one stop, and the cards for a missing goal ar
   await mount(screens.Streaks);
   assertOneStopEach('Streaks', 3);
   assert.match(doc().body.textContent ?? '', /No steps goal is set/, 'the missing-goal card is there');
-});
-
-test('Sleep regularity: the bedtime and wake time cards are one stop each', async () => {
-  const nights = Array.from({ length: 9 }, (_, i) => ({ date: day(i + 1), durationHours: 7.5, sleepStart: `${day(i + 2)}T23:0${i % 5}:00.000Z`, sleepEnd: `${day(i + 1)}T07:0${i % 5}:00.000Z` }));
-  put(sleepSpec(today), nights);
-  await mount(screens.SleepRegularity);
-  assertOneStopEach('Sleep regularity', 1);
 });
 
 test('Self-experiment: the experiment card is one stop that says its title, its start and its result', async () => {

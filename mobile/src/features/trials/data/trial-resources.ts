@@ -49,8 +49,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'collection-compare': () => [],
   'lift-compare': () => [],
   'plates-and-warm-up': () => [],
-  // The sleep nights are read by Your month and Health as well.
-  'sleep-regularity': () => [],
   // The trial now reads the nutrition store the phone holds; these are the saved copies an earlier version made, cleared when it is switched off.
   'protein-by-meal': () => [
     { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true, matchName: 'any' },
@@ -148,8 +146,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The nights are the app's own; the typed wake time is the person's and stays.
-  'bedtime-plan': () => [],
   // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
   'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
@@ -214,7 +210,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Reads a video the person picks and never keeps it: the track is held in memory for the visit and dropped with
   // it. Only the numbers the person chooses to keep are stored, for 14 days.
   'rep-check': () => [],
-  'sleep-strip': () => [sleep56View()],
+  // The nights are the app's own view; the typed wake time is the person's and stays.
+  'bed-and-wake': () => [],
 };
 
 export const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? view.matchName : null]);

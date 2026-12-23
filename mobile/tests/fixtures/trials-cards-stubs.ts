@@ -23,6 +23,8 @@ export const PageLayout = ({ children, title }: Props) => h('main', { 'data-titl
 export const StatusIndicator = () => null;
 export const ChipPicker = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const SegmentedControl = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
+export const ListRow = ({ title, subtitle, trailing, accessibilityLabel, expanded, onPress }: Props) =>
+  h('button', { 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: () => onPress?.() }, title, subtitle ? h('p', null, subtitle) : null, trailing);
 export const ProgressBar = () => null;
 export const LineChart = () => null;
 export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message));
@@ -35,7 +37,7 @@ export const phone = { stored: null as unknown, sex: 'male' as 'male' | 'female'
 export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: phone.stored ?? (empty ? empty() : {}), change: () => {} });
 export const ConfirmationCard = () => null;
 
-export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
+export const useTheme = () => ({ theme: { spacing: { xs: 4, sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000', brand: '#0f0' }, radii: { small: 4 } } });
 export const workout = { catalog: null as unknown };
 export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: workout.catalog });
 export const useWeightUnitsByName = () => () => 'kg' as const;

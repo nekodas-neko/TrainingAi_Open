@@ -27,7 +27,7 @@ test('the Trials that keep a typed or chosen value say so, in the same words as 
 });
 
 test('a Trial with nothing to clear and nothing typed does not say it clears', () => {
-  for (const id of ['sleep-regularity'] as const) {
+  for (const id of ['night-breaks'] as const) {
     assert.deepEqual(TRIAL_VIEWS[id](), [], id);
     assert.equal(switchOffNoteFor(id), SAVES_NOTHING_NOTE, id);
   }

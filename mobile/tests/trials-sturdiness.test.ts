@@ -174,14 +174,14 @@ test('the tape trial says how far back it reads', () => {
   assert.doesNotMatch(source, /12 months/);
 });
 
-test('plates and warm-up, sleep regularity and protein trials read through the gate, and turning protein off forgets the saved reads an earlier version left', async (t) => {
-  for (const name of ['PlatesAndWarmUpTrialScreen.tsx', 'SleepRegularityTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
+test('plates and warm-up, bed and wake times and protein trials read through the gate, and turning protein off forgets the saved reads an earlier version left', async (t) => {
+  for (const name of ['PlatesAndWarmUpTrialScreen.tsx', 'BedAndWakeTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
     assert.ok(screens.includes(name), `${name} is a trial screen the checks above cover`);
   }
   // The protein screen reads the phone's nutrition store, not seven requests (#4792).
   assert.equal([...read('screens/ProteinByMealTrialScreen.tsx').matchAll(/foodLogsSpec/g)].length, 0);
   assert.deepEqual(TRIAL_VIEWS['plates-and-warm-up'](), []);
-  assert.deepEqual(TRIAL_VIEWS['sleep-regularity'](), []);
+  assert.deepEqual(TRIAL_VIEWS['bed-and-wake'](), []);
   const db = sqliteFixture();
   t.after(() => db.connection.close());
   const storage = (await createLocalStorage(db.database)).account(ORIGIN, 'one');

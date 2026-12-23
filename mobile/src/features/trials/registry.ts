@@ -130,12 +130,12 @@ export const TRIALS = [
     added: '2026-12-22',
   },
   {
-    id: 'sleep-regularity',
-    name: 'Sleep regularity',
-    sentence: 'How much your bedtime and wake time vary over the last 14 nights.',
-    screen: 'more-trial-sleep-regularity',
+    id: 'bed-and-wake',
+    name: 'Bed and wake times',
+    sentence: 'Tomorrow’s bedtime, your last nights on one clock, and how much your bed and wake times vary.',
+    screen: 'more-trial-bed-wake',
     group: 'sleep',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'protein-by-meal',
@@ -426,14 +426,6 @@ export const TRIALS = [
     added: '2026-12-16',
   },
   {
-    id: 'bedtime-plan',
-    name: 'Bedtime for tomorrow',
-    sentence: 'Counts tomorrow’s wake time back over your own usual sleep hours and time to fall asleep.',
-    screen: 'more-trial-bedtime',
-    group: 'sleep',
-    added: '2026-12-16',
-  },
-  {
     id: 'food-gap',
     name: 'Foods for the gap',
     sentence: 'The protein still to go today, and the foods you log whose usual portion comes closest to it.',
@@ -626,14 +618,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'sleep-strip',
-    name: 'Sleep strip',
-    sentence: 'Each of the last four weeks’ nights as a thin bar on one clock, so drift and weekend shifts show.',
-    screen: 'more-trial-sleep-strip',
-    group: 'sleep',
-    added: '2026-12-18',
-  },
-  {
     id: 'feel-against-score',
     name: 'Feel against score',
     sentence: 'The mornings you tapped how recovered you felt, beside the readiness the app stored that day.',
@@ -773,6 +757,14 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'readiness-lifts', name: 'Readiness and lifts', screen: 'more-trial-readiness-lifts' },
       { id: 'best-time', name: 'Training time and strength', screen: 'more-trial-best-time' },
+    ],
+  },
+  {
+    into: 'bed-and-wake',
+    from: [
+      { id: 'sleep-regularity', name: 'Sleep regularity', screen: 'more-trial-sleep-regularity' },
+      { id: 'sleep-strip', name: 'Sleep strip', screen: 'more-trial-sleep-strip' },
+      { id: 'bedtime-plan', name: 'Bedtime for tomorrow', screen: 'more-trial-bedtime' },
     ],
   },
 ];
