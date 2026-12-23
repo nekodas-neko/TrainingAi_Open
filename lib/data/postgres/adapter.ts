@@ -6655,6 +6655,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // `errors` on purpose — an error dead-letters the mutation, and a discarded field is not a
     // reason to throw away the fields that landed.
     const warnings: NonNullable<PushResult['warnings']> = []
+    const filed: NonNullable<PushResult['filed']> = []
 
     // Resolve the user's timezone once — used by the workout_log branch.
     // Non-fatal: a transient DB error here must not 500 the whole batch
@@ -7150,11 +7151,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             continue
           }
           const { startTime, durationMin, endTime: providedEndTime } = parsed.data
-          await this.saveActivityLog(userId, {
+          const saved = await this.saveActivityLog(userId, {
             ...parsed.data,
             id: p.id,
             endTime: deriveEndTime(startTime, durationMin, providedEndTime),
           }, { overwrite: true })
+          // #5060: a retry of a save whose answer was lost is matched to the same row by
+          // `sameActivity`, so it is told the same id as the first time.
+          if (saved.id !== p.id && mut.id) filed.push({ id: mut.id, rowId: saved.id })
           processed++
         } else if (mut.domain === 'fitness_tests') {
           const p = clean as Record<string, unknown>
@@ -7691,7 +7695,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
     }
 
-    return warnings.length > 0 ? { processed, errors, warnings } : { processed, errors }
+    return { processed, errors, ...(warnings.length && { warnings }), ...(filed.length && { filed }) }
   }
 
   private rowToInjury(r: typeof s.injuries.$inferSelect): Injury {

@@ -398,6 +398,12 @@ export interface PushResult {
    * these without quarantining anything.
    */
   warnings?: Array<{ id?: string; domain: string; date: string; warning: string }>;
+  /**
+   * #5060 — activities filed under a row the server already had (an import taken over, or a deleted
+   * one revived) rather than the id sent: `id` is the mutation, `rowId` the row. A client that
+   * ignores it behaves as before.
+   */
+  filed?: Array<{ id: string; rowId: string }>;
 }
 
 export interface UserGoals {
