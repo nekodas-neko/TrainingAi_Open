@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { readSession, unexcusedMissAtPlan, type SessionReadLog, type SessionReadSet } from '../session-read'
 import { nextTimeChanges } from '../plan-progress'
 import { lbsToKg } from '../../workout/units'
+import { plannedLoad } from '../../workout/load-rounding'
 
 // 7.5 kg planned; the phone shows 17.5 lb (7.94 kg), what the lifter lifts and what is now uploaded.
 const shown = lbsToKg(17.5)
@@ -51,6 +52,26 @@ describe('next time, for a pounds bar against a kg next bar', () => {
     expect(next(55, 52.5)).toBe('down')
     expect(next(10, 11.25)).toBe('up')
     expect(next(11.25, 10)).toBe('down')
+  })
+  // #5023: a real 1.25 kg step on a pounds dumbbell is always a heavier dumbbell on the screen.
+  it('every 1.25 kg dumbbell step from 5 to 60 kg reads as it moves', () => {
+    for (let from = 5; from < 60; from += 1.25) {
+      const plan = plannedLoad(from, 'lb').kg
+      expect(next(plan, from + 1.25, plan), `${from} up`).toBe('up')
+      expect(next(plannedLoad(from + 1.25, 'lb').kg, from), `${from} down`).toBe('down')
+    }
+  })
+  it('a held pounds lift reads hold at every dumbbell load', () => {
+    for (let kg = 5; kg <= 60; kg += 1.25) {
+      expect(next(plannedLoad(kg, 'lb').kg, kg), `${kg}`).toBe('hold')
+    }
+  })
+  it('a kg plan is compared as stored', () => {
+    for (let kg = 5; kg <= 60; kg += 1.25) {
+      expect(next(kg, kg), `${kg} held`).toBe('hold')
+      expect(next(kg, kg + 1.25), `${kg} up`).toBe('up')
+      expect(next(kg + 1.25, kg), `${kg} down`).toBe('down')
+    }
   })
   it('with no planned weight, the done weight is compared as before', () => {
     expect(next(null, 40, 41)).toBe('down')

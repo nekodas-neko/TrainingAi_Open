@@ -21,8 +21,7 @@
 import { daysBetweenDateStrs, shiftDateStr, toAestDay } from '../date-utils'
 import { computeRm1Trend } from './signals'
 import { repCompletionFromSetLogs } from './rep-completion'
-import { LB_PLAN_STEP } from '../workout/load-rounding'
-import { lbsToKg } from '../workout/units'
+import { plannedLoad } from '../workout/load-rounding'
 import {
   classifySets, countedEffort, isReadableLog, readLog, REST_FULL_RATIO,
   type SessionReadLog, type SessionVerdict,
@@ -424,10 +423,11 @@ export function nextTimeChanges(
     const plannedKg = topSet(newest.sets.filter(s => s.plannedWeightKg != null && s.plannedWeightKg > 0).map(s => ({ weightKg: s.plannedWeightKg! })))?.weightKg
     const fromKg = plannedKg ?? topSet(newest.sets)?.weightKg
     if (fromKg == null) continue
-    // #4231: a pounds lift's stored plan is a 2.5 lb step while the next bar is a kg plate step, so two
-    // plans closer than one 2.5 lb step are the same bar. Kg plate steps are all larger than that.
-    const sameWithin = plannedKg == null ? 1e-6 : lbsToKg(LB_PLAN_STEP) - 1e-6
-    const direction = Math.abs(toKg - fromKg) < sameWithin ? 'hold' : toKg > fromKg ? 'up' : 'down'
+    // #4231: a pounds lift stores its plan as a 2.5 lb step while the next bar is a kg plate step, so the
+    // next bar is compared as that lift would show it. No kg plate step is a whole number of 2.5 lb (#5023).
+    const inPounds = plannedKg != null && Math.abs(plannedLoad(plannedKg, 'lb').kg - plannedKg) < 1e-6
+    const nextKg = inPounds ? plannedLoad(toKg, 'lb').kg : toKg
+    const direction = Math.abs(nextKg - fromKg) < 1e-6 ? 'hold' : nextKg > fromKg ? 'up' : 'down'
     // A reason that disagrees with the bar is dropped, not shown (#4258): the line then falls back to the
     // plan's own direction, and a hold left with no reason is the plan's own bar and is not listed.
     const why = agreeingWhy(directionOf(readLog(newest, lift.weightStepKg, lift.repCeiling)).why, direction)
