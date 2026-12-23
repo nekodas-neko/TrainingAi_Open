@@ -227,13 +227,13 @@ test('two differently named predicates on one path are two views', () => {
 });
 
 test('forgetting a Trial keeps a predicate view another Trial still reads only when it is the same predicate', async () => {
-  const sleep = TRIAL_VIEWS['late-sessions']().find((view) => view.queryMatches)!;
+  const sleep = TRIAL_VIEWS['day-notes']().find((view) => view.queryMatches)!;
   const forgotten: unknown[][] = [];
   const resources = { forgetViews: async (views: unknown[]) => void forgotten.push(views) };
-  await forgetTrialViews(resources, 'late-sessions', ['day-notes']);
+  await forgetTrialViews(resources, 'day-notes', ['before-records']);
   assert.ok(sleep.matchName);
-  assert.deepEqual(forgotten, [], 'day-notes reads the same 56-night view, so it stays');
-  await forgetTrialViews(resources, 'late-sessions', []);
+  assert.deepEqual(forgotten, [], 'another Trial reads the same 56-night view, so it stays');
+  await forgetTrialViews(resources, 'day-notes', []);
   assert.equal(forgotten.length, 1);
 });
 

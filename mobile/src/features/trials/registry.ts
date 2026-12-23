@@ -226,12 +226,12 @@ export const TRIALS = [
     added: '2026-12-22',
   },
   {
-    id: 'last-meal',
-    name: 'Last meal to bedtime',
-    sentence: 'Nights grouped by the gap from last food to sleep, with time to fall asleep, heart rate and HRV.',
-    screen: 'more-trial-last-meal',
+    id: 'affects-my-night',
+    name: 'What affects my night',
+    sentence: 'Your nights after a late meal, a late session or a tagged day, compared the same way.',
+    screen: 'more-trial-affects-night',
     group: 'sleep',
-    added: '2026-12-15',
+    added: '2026-12-23',
   },
   {
     id: 'best-efforts',
@@ -367,14 +367,6 @@ export const TRIALS = [
     sentence: 'Each program a trainer sent you, when it arrived and whether it is switched on. Only you see it.',
     screen: 'more-trial-program-follow',
     group: 'trainers',
-    added: '2026-12-16',
-  },
-  {
-    id: 'late-sessions',
-    name: 'Late sessions and sleep',
-    sentence: 'Evening sessions against the night that followed: time to sleep, sleep hours, heart rate and HRV.',
-    screen: 'more-trial-late-sessions',
-    group: 'sleep',
     added: '2026-12-16',
   },
   {
@@ -634,14 +626,6 @@ export const TRIALS = [
     added: '2026-12-18',
   },
   {
-    id: 'tagged-mornings',
-    name: 'Mornings after a tag',
-    sentence: 'Resting heart rate, HRV and sleep on mornings you ticked alcohol or travel, beside the others.',
-    screen: 'more-trial-tagged-mornings',
-    group: 'sleep',
-    added: '2026-12-18',
-  },
-  {
     id: 'trainee-notes',
     name: 'Notes on my trainees',
     sentence: 'Trainers: your own note on each person you train, with a day to come back to it if you like.',
@@ -765,6 +749,14 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'sleep-regularity', name: 'Sleep regularity', screen: 'more-trial-sleep-regularity' },
       { id: 'sleep-strip', name: 'Sleep strip', screen: 'more-trial-sleep-strip' },
       { id: 'bedtime-plan', name: 'Bedtime for tomorrow', screen: 'more-trial-bedtime' },
+    ],
+  },
+  {
+    into: 'affects-my-night',
+    from: [
+      { id: 'last-meal', name: 'Last meal to bedtime', screen: 'more-trial-last-meal' },
+      { id: 'late-sessions', name: 'Late sessions and sleep', screen: 'more-trial-late-sessions' },
+      { id: 'tagged-mornings', name: 'Mornings after a tag', screen: 'more-trial-tagged-mornings' },
     ],
   },
 ];

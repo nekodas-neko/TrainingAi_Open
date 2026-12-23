@@ -38,10 +38,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/SupplementAdherenceTrialScreen') as typeof import('../features/trials/screens/SupplementAdherenceTrialScreen')).SupplementAdherenceTrialScreen,
   'more-trial-lift-factors': () =>
     (require('../features/trials/screens/LiftFactorsTrialScreen') as typeof import('../features/trials/screens/LiftFactorsTrialScreen')).LiftFactorsTrialScreen,
-  'more-trial-last-meal': () =>
-    (require('../features/trials/screens/LastMealTrialScreen') as typeof import('../features/trials/screens/LastMealTrialScreen')).LastMealTrialScreen,
-  'more-trial-late-sessions': () =>
-    (require('../features/trials/screens/LateSessionsTrialScreen') as typeof import('../features/trials/screens/LateSessionsTrialScreen')).LateSessionsTrialScreen,
+  'more-trial-affects-night': () =>
+    (require('../features/trials/screens/AffectsMyNightTrialScreen') as typeof import('../features/trials/screens/AffectsMyNightTrialScreen')).AffectsMyNightTrialScreen,
   'more-trial-before-records': () =>
     (require('../features/trials/screens/BeforeRecordsTrialScreen') as typeof import('../features/trials/screens/BeforeRecordsTrialScreen')).BeforeRecordsTrialScreen,
   'more-trial-food-gap': () =>
@@ -120,8 +118,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/FeelScoreTrialScreen') as typeof import('../features/trials/screens/FeelScoreTrialScreen')).FeelScoreTrialScreen,
   'more-trial-body-chapters': () =>
     (require('../features/trials/screens/BodyChaptersTrialScreen') as typeof import('../features/trials/screens/BodyChaptersTrialScreen')).BodyChaptersTrialScreen,
-  'more-trial-tagged-mornings': () =>
-    (require('../features/trials/screens/TaggedMorningsTrialScreen') as typeof import('../features/trials/screens/TaggedMorningsTrialScreen')).TaggedMorningsTrialScreen,
   'more-trial-night-breaks': () =>
     (require('../features/trials/screens/NightBreaksTrialScreen') as typeof import('../features/trials/screens/NightBreaksTrialScreen')).NightBreaksTrialScreen,
   'more-trial-step-calendar': () =>

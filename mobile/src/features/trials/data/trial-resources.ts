@@ -85,13 +85,11 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'supplement-adherence': () => [],
   'deload': yearRows,
   'lift-factors': () => [],
-  'last-meal': () => [],
   // The lifting sessions are held in memory only; the 56-night read is the one Weekday versus weekend and the other night Trials read, so it goes with the last of them.
   // The records list is the app's own; the lifting sessions and the 91 days of HRV nights are held in memory only. The 56 counted days and the 56 nights are shared with Weekday versus weekend and the other trials that read them, so each goes with the last of them.
   // The sessions with their food totals are held in memory only; the 56 counted days are shared with Weekday versus weekend and the other trials that read them, so they go with the last of them.
   'meals-around-training': () => [countedDaysView()],
   'before-records': () => [countedDaysView(), sleep56View()],
-  'late-sessions': () => [sleep56View()],
   // The 90 days of runs are the saved view Race times reads under the same key: it goes with the last of the two.
   // The year of body rows is shared with the Tape trial and the other trials that read it.
   'recomp-lens': yearRows,
@@ -205,13 +203,14 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'feel-against-score': () => [behaviourDaysView()],
   // The year of body rows is shared with the body Trials; the chapter names and dates are the person's and stay.
   'body-chapters': yearRows,
-  // The 90 days of check-in answers, the year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
-  'tagged-mornings': () => [...yearRows(), behaviourDaysView(), sleep56View()],
   // Reads a video the person picks and never keeps it: the track is held in memory for the visit and dropped with
   // it. Only the numbers the person chooses to keep are stored, for 14 days.
   'rep-check': () => [],
   // The nights are the app's own view; the typed wake time is the person's and stays.
   'bed-and-wake': () => [],
+  // The meal nights and lifting sessions are held in memory only; the year of body rows, the 90 days of check-ins and the
+  // 56 nights are shared with the Trials that read them, so each goes with the last of them.
+  'affects-my-night': () => [...yearRows(), behaviourDaysView(), sleep56View()],
 };
 
 export const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? view.matchName : null]);

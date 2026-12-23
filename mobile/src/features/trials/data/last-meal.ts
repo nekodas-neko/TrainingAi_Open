@@ -38,7 +38,7 @@ export type MealNight = z.infer<typeof mealSleepSpec.schema>['nights'][number];
 export const GAPS = ['under2', 'twoToFour', 'over4'] as const;
 export type Gap = (typeof GAPS)[number];
 export const GAP_LABEL: Record<Gap, string> = { under2: 'Under 2 h', twoToFour: '2 to 4 h', over4: 'Over 4 h' };
-type Metric = 'latency' | 'lowestHr' | 'hrv';
+type Metric = 'latency' | 'lowestHr' | 'hrv' | 'sleep';
 
 /** Hours between the last food and the sleep start: 2 h and 4 h themselves are in the middle bucket. */
 export function gapBucket(gapMs: number): Gap {
@@ -55,7 +55,8 @@ export type LastMeal = {
   noSleep: number;
 };
 
-export function lastMeal(nights: readonly MealNight[], today: string): LastMeal {
+/** `hours` is each date's sleep in hours, from the sleep nights, where the screen has read them. */
+export function lastMeal(nights: readonly MealNight[], today: string, hours: ReadonlyMap<string, number> = new Map()): LastMeal {
   const from = shiftDateStr(today, -NIGHTS);
   const seen = new Set<string>();
   const rows: { group: Gap; values: Record<Metric, number | null> }[] = [];
@@ -76,11 +77,12 @@ export function lastMeal(nights: readonly MealNight[], today: string): LastMeal 
         latency: n.onsetLatencySec === null ? null : positive(n.onsetLatencySec / 60),
         lowestHr: positive(n.lowestHeartRate),
         hrv: positive(n.averageHrvMs),
+        sleep: hours.get(date) ?? null,
       },
     });
   }
   return {
-    groups: groupedComparison(rows, GAPS, ['latency', 'lowestHr', 'hrv'] as const),
+    groups: groupedComparison(rows, GAPS, ['latency', 'lowestHr', 'hrv', 'sleep'] as const),
     measured: seen.size,
     noFood,
     noSleep: Math.max(0, NIGHTS - seen.size),
