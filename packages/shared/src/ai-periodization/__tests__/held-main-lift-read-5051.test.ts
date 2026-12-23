@@ -142,7 +142,6 @@ const ok = (r: Awaited<ReturnType<typeof generatePrescriptionForSession>>) => {
 }
 const rowOf = (p: AiPrescription, id: string) => p.exercises.find(e => e.sessionExerciseId === id)!
 
-const NOTE = '−5% load — RPE ran high while your 1RM slipped'
 const bar = (pct: number, equipment = ['barbell']) => prescribedBar(BASIS, pct, equipment)!
 const roles = new Map([['p', 'primary'], ['s', 'secondary'], ['a', 'accessory']])
 const read = (p: AiPrescription) => normalizeStoredPrescription(p, 'accumulation', roles)
@@ -157,11 +156,6 @@ const answer = (p: number, s: number, a: number) => {
   const out = stayAnswer()
   ;[p, s, a].forEach((pct, i) => { out.exercises[i].pct = pct })
   return out
-}
-async function generate() {
-  const h = program('ai_dynamic')
-  ok(await h.run())
-  return h.db.get('push')!.prescription!
 }
 const preference = (over: object) => ({
   liftPreference: { preference: { repRange: null, restSec: null, oneShot: null, ...over }, basisKg: BASIS },
