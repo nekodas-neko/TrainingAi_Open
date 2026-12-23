@@ -36,9 +36,14 @@ type Sources = {
   };
   /**
    * The server's last set of every lift, or null when none is held. `current` is true when it was read
-   * after the last change to a lift's history, so a lift it does not name has never been logged.
+   * after the last change to a lift's history, so a lift it does not name has never been logged. `changes`
+   * are the edits and deletes its rows may not hold: a row read after a confirmed one is the newer copy.
    */
-  server?: { rows: z.infer<typeof lastSetsSpec.schema>['lifts']; current: boolean } | null;
+  server?: {
+    rows: z.infer<typeof lastSetsSpec.schema>['lifts'];
+    current: boolean;
+    changes: readonly HistoryOperation[];
+  } | null;
   /** The lifts to answer for when the server's list says they were never logged. */
   names?: readonly string[];
   /** History edits and deletes, confirmed and queued, in the order made. */
@@ -71,7 +76,7 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
     if (date && dashed(date) > (knownDay.get(key) ?? '')) knownDay.set(key, dashed(date));
     if (at > (knownAt.get(key) ?? 0)) knownAt.set(key, at);
   };
-  const laid = (lifted: Lifted) => overlayHistory([lifted], [...operations])[0];
+  const laid = (lifted: Lifted, changes = operations) => overlayHistory([lifted], [...changes])[0];
   const weightsOf = (lifted: Lifted) =>
     lifted.setWeights.length ? lifted.setWeights : lifted.weightKg === null ? [] : [lifted.weightKg];
 
@@ -128,7 +133,7 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
       setWeights: row.weightKg === null ? [] : [row.weightKg],
       weightKg: row.weightKg,
       reps: [row.reps],
-    });
+    }, server!.changes);
     if (!lifted) return [];
     const at = Date.parse(row.loggedAt) || 0;
     const date = dayOf(at);

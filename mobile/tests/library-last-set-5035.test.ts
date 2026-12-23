@@ -6,12 +6,19 @@ import { HistoryOutbox, type HistoryOperation } from '../src/features/workouts/d
 import { exerciseHistorySpec, lastSetsSpec } from '../src/features/workouts/data/models.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
+import { control as admin } from './fixtures/admin-exercises-stubs-5035.ts';
 import { control } from './fixtures/library-last-set-stubs-4996.ts';
 
 // #5035: the library shows every lift's last set, from one server read. Made-up lifts and numbers.
 const stubs = here('./library-last-set-stubs-4996.ts');
 const src = (path: string) => here(`../../src/features/workouts/${path}`);
+const panel = here('../../src/features/admin/components/AdminExercisesPanel.tsx');
 const dom = await loadDom([
+  {
+    from: panel,
+    to: here('./admin-exercises-stubs-5035.ts'),
+    specifiers: ['react-native', '../../../shared/ui/Pressable', '../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/data/WorkoutDataProvider', './ConfirmSheet', './GifReviewSheet'],
+  },
   {
     from: src('screens/ExerciseLibraryScreen.tsx'),
     to: stubs,
@@ -20,6 +27,7 @@ const dom = await loadDom([
   { from: src('data/useLastSetLines.ts'), to: stubs, specifiers: ['../WorkoutProvider', '../logging/WorkoutJournalProvider', './WorkoutDataProvider', './HistoryQueueProvider'] },
 ]);
 const { ExerciseLibraryScreen } = await import('../src/features/workouts/screens/ExerciseLibraryScreen.tsx');
+const { AdminExercisesPanel } = await import('../src/features/admin/components/AdminExercisesPanel.tsx');
 after(async () => dom.act(async () => dom.root.render(null)));
 
 const today = todayInTz('Australia/Brisbane');
@@ -137,6 +145,45 @@ test('a confirmed edit never shows the old set while the phone reads its copies 
   await dom.act(async () => release());
   await flush();
   assert.equal(line(0), 'Last: 70 kg × 6, 3 days ago');
+});
+
+test('a row the server sent after a confirmed edit is the newer copy; a queued edit still wins over it', async () => {
+  let shownByServer = row(0, 3, 80, 8);
+  const { resources } = phone(async () => ({ lifts: [shownByServer] }));
+  const edit = (id: string, weights: number[], reps: number[]) =>
+    ({ id, domain: 'exercise_log_edit', date: ago(3), payload: { exerciseLogId: logId(0), weights, reps } }) as unknown as HistoryOperation;
+  await resources.rememberHistory(edit('q1', [70], [6]));
+  await dom.wait(5);
+  // Changed again somewhere else, and read since.
+  shownByServer = row(0, 3, 90, 5);
+  resources.invalidate(['/api/exercise-history']);
+  await dom.wait(5);
+  await mount(resources);
+  assert.equal(line(0), 'Last: 90 kg × 5, 3 days ago');
+  control.queued = [edit('q2', [75], [4])];
+  await show();
+  assert.equal(line(0), 'Last: 75 kg × 4, 3 days ago');
+});
+
+test('renaming a lift as the admin has the last sets read again under its new name', async () => {
+  const { resources, asked } = phone(async () => ({ lifts: [] }));
+  await resources.load(lastSetsSpec);
+  const sent: unknown[] = [];
+  resources.write = (async (method, path, body, invalidate) => {
+    sent.push([method, path, (body as { name: string }).name]);
+    resources.invalidate(invalidate ?? []);
+  }) as WorkoutResources['write'];
+  admin.resources = resources;
+  const press = async (name: string) =>
+    dom.act(async () => (doc().querySelector(`[data-name="${name}"]`) as HTMLElement).click());
+  await dom.act(async () => dom.root.render(dom.h(AdminExercisesPanel, { exercises: [{ ...lift(0), instructions: null, gifUrl: null, imageUrl: null }] as never })));
+  await press('Edit Test move 0');
+  await press('Exercise name');
+  await press('Save');
+  await flush();
+  assert.deepEqual(sent, [['PATCH', '/api/admin/exercises', 'Test move new']]);
+  await resources.load(lastSetsSpec);
+  assert.equal(asked.filter((path) => path === lastSetsSpec.path).length, 2);
 });
 
 test('a lift’s history opened from the library fills its row at once', async () => {

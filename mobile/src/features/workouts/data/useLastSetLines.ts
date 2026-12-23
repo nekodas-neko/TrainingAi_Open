@@ -7,6 +7,7 @@ import { liftKey } from '../logging/preferences';
 import { useWorkoutResource } from './WorkoutDataProvider';
 import { useHistoryQueue } from './HistoryQueueProvider';
 import type { HistoryOperation } from './HistoryOutbox';
+import type { AppliedHistory } from './WorkoutResources';
 import {
   dayExerciseSchema,
   exerciseHistorySpec,
@@ -20,7 +21,7 @@ import { lastSetLine, lastSets } from './last-sets';
 const daySchema = z.object({ date: z.string(), exercises: z.array(dayExerciseSchema) });
 
 type Saved = Pick<Parameters<typeof lastSets>[0], 'days' | 'histories'> & {
-  applied: HistoryOperation[];
+  applied: AppliedHistory[];
   /** What was queued when the copies were read: a change confirmed since is not yet in `applied`. */
   queued: HistoryOperation[];
   programInvalidatedAt: number;
@@ -91,35 +92,42 @@ export function useLastSetLines(library: readonly LibraryExercise[] | undefined,
   }, [resources, invalidations, queued, opened]);
   const serverRows = server.data?.lifts;
   const serverReadAt = resources?.readAt(lastSetsSpec) ?? null;
-  const last = useMemo(
-    () =>
-      saved &&
-      lastSets({
-        journal,
-        days: saved.days,
-        histories: saved.histories,
-        program: {
-          lifts: catalog?.program?.sessions.flatMap((session) => session.exercises) ?? [],
-          savedAt: catalog?.savedAt ?? 0,
-          current: (catalog?.savedAt ?? 0) >= saved.programInvalidatedAt,
-        },
-        server: serverRows
-          ? { rows: serverRows, current: serverReadAt !== null && serverReadAt >= saved.historyInvalidatedAt }
-          : null,
-        names: library?.map((lift) => lift.name),
-        operations: [
-          ...saved.applied,
-          ...saved.queued.filter((change) => !queued.some((waiting) => waiting.id === change.id)),
-          ...queued,
-        ],
-        unsent: queued.length > 0 || saved.queued.length > 0,
-        recordTimes: new Map(
-          records.data?.records.map((row) => [liftKey(row.exerciseName), Date.parse(row.achievedAt) || 0]),
-        ),
-        dayOf: (at) => toAestDay(new Date(at), timezone),
-      }),
-    [saved, journal, catalog, queued, records.data, serverRows, serverReadAt, library, timezone],
-  );
+  const last = useMemo(() => {
+    if (!saved) return null;
+    // A change confirmed since the copies were read is in neither the queue nor `applied` yet.
+    const waiting = [
+      ...saved.queued.filter((change) => !queued.some((other) => other.id === change.id)),
+      ...queued,
+    ];
+    const current = serverReadAt !== null && serverReadAt >= saved.historyInvalidatedAt;
+    return lastSets({
+      journal,
+      days: saved.days,
+      histories: saved.histories,
+      program: {
+        lifts: catalog?.program?.sessions.flatMap((session) => session.exercises) ?? [],
+        savedAt: catalog?.savedAt ?? 0,
+        current: (catalog?.savedAt ?? 0) >= saved.programInvalidatedAt,
+      },
+      server: serverRows
+        ? {
+            rows: serverRows,
+            current,
+            changes: [
+              ...saved.applied.filter((change) => !current || (change.confirmedAt ?? 0) > serverReadAt),
+              ...waiting,
+            ],
+          }
+        : null,
+      names: library?.map((lift) => lift.name),
+      operations: [...saved.applied, ...waiting],
+      unsent: queued.length > 0 || saved.queued.length > 0,
+      recordTimes: new Map(
+        records.data?.records.map((row) => [liftKey(row.exerciseName), Date.parse(row.achievedAt) || 0]),
+      ),
+      dayOf: (at) => toAestDay(new Date(at), timezone),
+    });
+  }, [saved, journal, catalog, queued, records.data, serverRows, serverReadAt, library, timezone]);
   const recordDays = useMemo(
     () =>
       records.data &&
