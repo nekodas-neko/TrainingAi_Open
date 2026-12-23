@@ -8,6 +8,12 @@ export interface WeekDeltaOptions {
   unit?: string
   /** Digits after the point for both figures. */
   decimals?: number
+  /**
+   * Writes both the amount and the week before, in place of `decimals` and `unit`, for a figure
+   * that is not a plain number (sleep as `7h 18m`). Pass values already in the unit it prints, so the
+   * amount is the difference of the two as shown.
+   */
+  format?: (value: number) => string
   /** Whether a RISE is the good direction. Stress is the one that is not. */
   higherIsBetter?: boolean
 }
@@ -21,7 +27,7 @@ export interface WeekDeltaOptions {
 export function weekDelta(
   week: number | null,
   priorWeek: number | null,
-  { unit = '', decimals = 0, higherIsBetter = true }: WeekDeltaOptions = {},
+  { unit = '', decimals = 0, format, higherIsBetter = true }: WeekDeltaOptions = {},
 ): { text: string; cue: DeltaCue } {
   if (week == null || priorWeek == null) {
     // This week first: a tile with nothing of its own says so, whether or not an earlier week exists.
@@ -29,10 +35,10 @@ export function weekDelta(
   }
   const change = week - priorWeek
   const rose = change > 0
-  const against = priorWeek.toFixed(decimals)
+  const against = format ? format(priorWeek) : priorWeek.toFixed(decimals)
   if (Math.abs(change) < Number.EPSILON) return { text: `Level with ${against}`, cue: 'same' }
   return {
-    text: `${rose ? '↑' : '↓'} ${Math.abs(change).toFixed(decimals)}${unit} on ${against}`,
+    text: `${rose ? '↑' : '↓'} ${format ? format(Math.abs(change)) : `${Math.abs(change).toFixed(decimals)}${unit}`} on ${against}`,
     cue: rose === higherIsBetter ? 'good' : 'bad',
   }
 }

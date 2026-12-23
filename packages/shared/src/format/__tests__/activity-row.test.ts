@@ -1,3 +1,4 @@
+import { formatSessionLength } from '../units'
 import { describe, it, expect } from 'vitest'
 import { formatDateDisplay, formatTime12h } from '@trainingai/shared/date-utils'
 import { activityRowText } from '@trainingai/shared/format/activity-row'
@@ -40,7 +41,7 @@ describe('activityRowText', () => {
             const oldSubtitle =
               formatDateDisplay(log.date) +
               (startTime ? ` · ${formatTime12h(startTime)}` : '') +
-              (durationMin ? ` · ${Math.round(durationMin)} min` : '')
+              (durationMin ? ` · ${formatSessionLength(durationMin)}` : '')
             const oldFacts = [
               distanceKm != null ? `${Number(distanceKm).toFixed(2)} km` : null,
               caloriesBurned != null ? `${Math.round(caloriesBurned)} kcal` : null,

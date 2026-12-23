@@ -8,7 +8,7 @@ import { targetsForRunType } from '@trainingai/shared/running/hr-targets';
 import { runCardFitness } from '../data/run-card-fitness';
 import { recommendRunType } from '@trainingai/shared/running/recommend-run-type';
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
-import { formatDistanceKm } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 import type { RunType } from '@trainingai/shared/running/types';
 import {
   AppButton,
@@ -287,7 +287,9 @@ export function RunningScreen({
                         disabled={action.busy || minutes <= 10}
                         onPress={() => void override(type, Math.max(10, minutes - 10))}
                       />
-                      <AppText variant="heading">{minutes} min</AppText>
+                      <AppText variant="heading" accessibilityLabel={spokenDurations(formatSessionLength(minutes))}>
+                        {formatSessionLength(minutes)}
+                      </AppText>
                       <IconButton
                         icon="plus"
                         label="Add 10 minutes"
@@ -327,8 +329,23 @@ export function RunningScreen({
                   <Card>
                     <AppText variant="heading">{label[prescription.type]}</AppText>
                     {data.isPushSession && <Badge label="Push" tone="activity" />}
-                    <AppText variant="caption" tone="muted">
-                      {prescription.durationMin ?? '—'} min
+                    <AppText
+                      variant="caption"
+                      tone="muted"
+                      accessibilityLabel={
+                        prescription.durationMin == null
+                          ? undefined
+                          : spokenDurations(
+                              [
+                                formatSessionLength(prescription.durationMin),
+                                prescription.distanceKm == null ? '' : `${formatDistanceKm(prescription.distanceKm)} target`,
+                                `Zone ${prescription.targets.zoneIds.join('–')}`,
+                                `${prescription.targets.hrLowBpm}–${prescription.targets.hrHighBpm} bpm`,
+                              ].filter(Boolean).join(' · '),
+                            )
+                      }
+                    >
+                      {prescription.durationMin == null ? '—' : formatSessionLength(prescription.durationMin)}
                       {prescription.distanceKm != null
                         ? ` · ${formatDistanceKm(prescription.distanceKm)} target`
                         : ''}{' '}

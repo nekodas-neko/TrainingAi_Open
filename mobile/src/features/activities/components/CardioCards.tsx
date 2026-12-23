@@ -10,6 +10,7 @@ import {
 } from '@trainingai/shared/health/hr-source-copy';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
+import { spokenDurations } from '@trainingai/shared/format/units';
 import {
   AppText,
   Card,
@@ -281,11 +282,11 @@ export function WeekList({ days, today }: { days: readonly HeartHealthDay[]; tod
                 {formatDateDisplay(date, 'weekday')}
               </AppText>
               <View style={{ flex: 1 }}>
-                <AppText variant="caption" numberOfLines={1}>
+                <AppText variant="caption" numberOfLines={1} accessibilityLabel={spokenDurations(line)}>
                   {line}
                 </AppText>
                 {sub !== '' && (
-                  <AppText variant="micro" tone="muted">
+                  <AppText variant="micro" tone="muted" accessibilityLabel={spokenDurations(sub)}>
                     {sub}
                   </AppText>
                 )}

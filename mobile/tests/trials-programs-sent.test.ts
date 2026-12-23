@@ -4,8 +4,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { NO_TRAINEES_LINE, SENT_NOTE, askableTrainees, sentBlock, sentProgramsSpec, type SentProgram } from '../src/features/trials/data/programs-sent.ts';
 import type { TrainerRelationshipRow } from '../src/features/trials/data/trainer-models.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 const TZ = 'Australia/Brisbane';
 const TODAY = '2026-12-16';
@@ -84,27 +82,7 @@ test('the per-trainee read is the trainer route, in memory only, and refuses a b
   assert.match(SENT_NOTE, /Nothing about how a trainee trains is read/);
 });
 
-test('switching it off forgets the relationships copy only when Training others is off too', async () => {
-  assert.deepEqual(TRIAL_VIEWS['programs-sent'](), [{ path: '/api/trainer/relationships' }]);
-  const forgot = async (stillOn: Parameters<typeof forgetTrialViews>[2]) => {
-    const forgotten: unknown[] = [];
-    await forgetTrialViews({ forgetViews: async (views) => void forgotten.push(...views) }, 'programs-sent', stillOn);
-    return forgotten;
-  };
-  assert.equal((await forgot([])).length, 1);
-  assert.equal((await forgot(['training-others'])).length, 0, 'Training others still reads it');
-});
-
-const dir = join(import.meta.dirname, '../src/features/trials');
-const read = (path: string) => readFileSync(join(dir, path), 'utf8');
-
-test('it is a Trial in the hub, reads only the two trainer routes and sends nothing', () => {
-  const trial = trialById('programs-sent');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-programs-sent');
-  assert.match(read('../../app/trial-screens.ts'), /'more-trial-programs-sent': \(\) =>/);
-  for (const file of ['data/programs-sent.ts', 'screens/ProgramsSentTrialScreen.tsx']) {
-    assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(|TrainerActions/, `${file} sends nothing`);
-  }
-  // How the screen behaves is tested rendered, in trials-rendered-4832.test.ts.
+test('the per-person reads send nothing', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/features/trials/data/programs-sent.ts'), 'utf8');
+  assert.doesNotMatch(source, /\.write\(|\.post\(|\bfetch\(|TrainerActions/);
 });

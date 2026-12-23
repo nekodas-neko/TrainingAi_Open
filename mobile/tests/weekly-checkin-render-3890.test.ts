@@ -215,7 +215,7 @@ test('the result: every kind of row, its offers and undos, each calling with ids
   press('Keep it');
   press('Undo: Squat: Heavy');
   press('Undo: Days off: Wed, Sat');
-  press('Undo: Session length: 45 min');
+  press('Undo: Session length: 45 minutes');
   assert.deepEqual(offers, [
     [`lift:${ID.rowLift}`, { kind: 'step_up', liftId: ID.rowLift }, 'accept'],
     ['pain', { kind: 'pain' }, 'accept'],

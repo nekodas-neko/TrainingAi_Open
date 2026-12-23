@@ -1,8 +1,8 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { FRIEND_FIGURES, TRAINER_SEES } from '@trainingai/shared/sharing/what-others-see';
-import type { Friendship } from '../../social/data/models.ts';
-import { peopleGroups } from './trainer-view.ts';
-import type { TrainerRelationshipRow } from './trainer-models.ts';
+import type { Friendship } from './models.ts';
+import { peopleGroups } from '../../trials/data/trainer-view.ts';
+import type { TrainerRelationshipRow } from '../../trials/data/trainer-models.ts';
 
 /**
  * Who sees what (#4840): plain counts of who can see which figures of yours. It reveals nothing new: the counts come from

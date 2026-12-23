@@ -56,23 +56,22 @@ describe('the recovery bullet labels each clause it prints', () => {
 })
 
 describe('a delta is printed only when it survives the printed precision', () => {
-  it('omits a sleep change that rounds to +0.0 h', () => {
-    // 7.32 − 7.29 is a real difference and an unreportable one: "+0.0 h" asserts a change that
+  it('omits a sleep change that rounds to no minutes', () => {
+    // 7.322 − 7.318 is a real difference and an unreportable one: "+0m" asserts a change that
     // the number beside it contradicts.
-    const line = recoveryLine(metrics({ sleepHours: wow(7.32, 7.29) }))
+    const line = recoveryLine(metrics({ sleepHours: wow(7.322, 7.318) }))
 
-    expect(line).toBe('• Recovery — sleep averaging 7.3 h a night')
-    expect(line).not.toContain('0.0')
+    expect(line).toBe('• Recovery — sleep averaging 7h 19m a night')
   })
 
-  it('prints a sleep change once it reaches a tenth of an hour', () => {
-    expect(recoveryLine(metrics({ sleepHours: wow(7.4, 7.3) })))
-      .toBe('• Recovery — sleep averaging 7.4 h a night (+0.1 h)')
+  it('writes the change as the difference of the two weeks in whole minutes', () => {
+    expect(recoveryLine(metrics({ sleepHours: wow(7.3, 6.9) })))
+      .toBe('• Recovery — sleep averaging 7h 18m a night (+24m)')
   })
 
   it('prints a drop with a minus sign rather than a hyphen', () => {
     expect(recoveryLine(metrics({ sleepHours: wow(6.9, 7.4) })))
-      .toContain('(−0.5 h)')
+      .toContain('(−30m)')
   })
 })
 

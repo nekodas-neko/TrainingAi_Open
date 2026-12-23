@@ -69,6 +69,7 @@ import { SignedInDevicesScreen } from '../features/devices/screens/SignedInDevic
 import { YearReviewScreen } from '../features/settings/screens/YearReviewScreen';
 import { CollectionScreen } from '../features/collection/screens/CollectionScreen';
 import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
+import { WhoSeesWhatScreen } from '../features/social/screens/WhoSeesWhatScreen';
 import { isTrialScreen, trialScreenFor } from './trial-screens';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
@@ -262,6 +263,7 @@ function AppShell() {
       setHealthPanel('training');
     },
     openCollection: () => open({ screen: 'collection' }),
+    openWhoSeesWhat: () => open({ screen: 'who-sees-what' }),
     openPlanProgress: () => openPlanProgress(false),
     openDevices: () => open({ screen: 'more-devices' }),
     openSettings,
@@ -301,9 +303,6 @@ function AppShell() {
           key={accountKey}
           onBack={back}
           openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
-          openFriends={navigation.openFriends}
-          openNutrition={() => navigation.openNutrition()}
-          openTraining={() => open({ screen: 'more-trial-trainer' })}
           openPrograms={openPrograms}
           friendId={'friendId' in entry ? entry.friendId : null}
           tab={'tab' in entry ? (entry.tab ?? null) : null}
@@ -322,6 +321,16 @@ function AppShell() {
             onBack={back}
             openMeals={() => open({ screen: 'friend-meals', friendId: entry.friendId })}
             openCompare={() => open({ screen: 'more-trial-compare-friend', friendId: entry.friendId })}
+          />
+        );
+      case 'who-sees-what':
+        return (
+          <WhoSeesWhatScreen
+            key={accountKey}
+            onBack={back}
+            openFriends={navigation.openFriends}
+            openNutrition={() => navigation.openNutrition()}
+            openTraining={() => open({ screen: 'more-trial-trainer' })}
           />
         );
       case 'friend-meals':
@@ -616,6 +625,7 @@ function AppShell() {
             openAdmin={navigation.openAdmin}
             openYear={navigation.openYear}
             openCollection={navigation.openCollection}
+            openWhoSeesWhat={navigation.openWhoSeesWhat}
             openTrials={navigation.openTrials}
           />
         </ScrollToTop.Provider>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, after, afterEach, beforeEach, mock } from 'node:test';
+import { useCallback, useState } from 'react';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // #4874 item 2: friends' and trainees' figures are held in memory only, and are dropped on leaving, so a repeat visit
@@ -7,10 +8,8 @@ import { here, loadDom } from './fixtures/dom-harness.ts';
 const stubs = here('./trials-revisit-stubs-4874.ts');
 const src = (f: string) => here(`../../src/features/${f}`);
 const UI = '../../../shared/ui';
-const base = [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials'];
 const dom = await loadDom([
-  { from: src('trials/screens/ProgramsSentTrialScreen.tsx'), to: stubs, specifiers: [...base, '../components/TrialOff'] },
-  { from: src('trials/screens/TraineePipelineTrialScreen.tsx'), to: stubs, specifiers: [...base, '../components/TrialOff', '../components/InlineRetry'] },
+  { from: src('trials/components/TraineeReader.tsx'), to: stubs, specifiers: ['../data/useTrials'] },
   { from: src('trials/components/LiftTarget.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider'] },
   { from: src('trials/components/FriendCompareSections.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', './InlineRetry'] },
   { from: src('trials/components/CompareLiftsTab.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../../workouts/logging/WorkoutJournalProvider', './InlineRetry'] },
@@ -18,8 +17,7 @@ const dom = await loadDom([
 ]);
 const { WorkoutResources } = await import('../src/features/workouts/data/WorkoutResources.ts');
 const { WorkoutResourcesProvider } = await import('../src/features/workouts/data/WorkoutDataProvider.tsx');
-const { ProgramsSentTrialScreen } = await import('../src/features/trials/screens/ProgramsSentTrialScreen.tsx');
-const { TraineePipelineTrialScreen } = await import('../src/features/trials/screens/TraineePipelineTrialScreen.tsx');
+const { TraineeReader } = await import('../src/features/trials/components/TraineeReader.tsx');
 const { LiftTarget } = await import('../src/features/trials/components/LiftTarget.tsx');
 const { TogetherDays } = await import('../src/features/trials/components/FriendCompareSections.tsx');
 const { CompareLiftsTab } = await import('../src/features/trials/components/CompareLiftsTab.tsx');
@@ -34,7 +32,6 @@ beforeEach(() => mock.timers.enable({ apis: ['Date'], now: NOW }));
 afterEach(() => mock.timers.reset());
 after(async () => { await dom.act(async () => dom.root.render(null)); });
 
-const rel = (over: object) => ({ id: U(300), trainerId: ME, traineeId: FRIEND, status: 'accepted', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', otherUser: { id: FRIEND, displayName: 'Sam Test', name: null, avatar: null }, ...over });
 const friendship = { id: U(400), requesterId: ME, addresseeId: FRIEND, status: 'accepted', createdAt: 'x', updatedAt: 'x', otherUser: { id: FRIEND, displayName: 'Sam Test', name: 'Sam Test', avatar: null, friendCode: null, equippedTitle: null } };
 
 function world() {
@@ -86,16 +83,14 @@ const programs = (name: string, assignedAt = '2026-12-10T02:00:00.000Z') => ({ p
 const records = { records: [{ exerciseId: SQ, exerciseName: 'Back Squat', estimated1rm: 142, achievedAt: '2026-12-01T00:00:00.000Z' }] };
 const lifts = (kg: number) => ({ lifts: [{ exerciseId: SQ, exerciseName: 'Back Squat', estimated1rm: kg, achievedAt: '2026-12-01T00:00:00.000Z' }] });
 
-test('Programs I have sent: a second visit does not paint the last visit\'s programs for a trainee', async () => {
+test('Training others: a second visit does not paint the last visit\'s programs for a trainee', async () => {
   const w = world(); ctl.gate = 'on';
-  w.answers['/api/trainer/relationships'] = { asTrainer: [rel({})], asTrainee: [] };
-  await revisit(w, () => dom.h(ProgramsSentTrialScreen as any, { onBack: () => {} }), `/api/trainer/trainees/${FRIEND}/programs`, programs('Alpha block'), /Alpha block/, programs('Beta block'), /Beta block/);
-});
-
-test('Trainee pipeline: a second visit does not paint the last visit\'s programs for a trainee', async () => {
-  const w = world(); ctl.gate = 'on';
-  w.answers['/api/trainer/relationships'] = { asTrainer: [rel({})], asTrainee: [] };
-  await revisit(w, () => dom.h(TraineePipelineTrialScreen as any, { onBack: () => {} }), `/api/trainer/trainees/${FRIEND}/programs`, programs('x', '2026-12-09T02:00:00.000Z'), /program sent 7 days ago/, programs('x', '2026-12-13T02:00:00.000Z'), /program sent 3 days ago/);
+  const Shown = () => {
+    const [line, setLine] = useState('');
+    const report = useCallback((_id: string, answer: any) => setLine(answer?.programs?.map((p: any) => p.name).join(' ') ?? ''), []);
+    return dom.h('div', null, line, dom.h(TraineeReader as any, { traineeId: FRIEND, gate: 'on', report }) as any);
+  };
+  await revisit(w, () => dom.h(Shown as any, {}), `/api/trainer/trainees/${FRIEND}/programs`, programs('Alpha block'), /Alpha block/, programs('Beta block'), /Beta block/);
 });
 
 test('Lift targets: a second visit does not paint the last visit\'s figures for a friend\'s target', async () => {

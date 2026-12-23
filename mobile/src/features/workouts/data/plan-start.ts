@@ -9,6 +9,7 @@ import type { ExercisePreview } from '../catalog';
 import { loadLabel, weightUnitOf } from '../logging/preferences';
 import { initialWeight, plannedKg, prescribedWeight } from '../logging/targets';
 import { intensityToggleModel } from './intensity-toggle';
+import { formatSessionLength, formatSessionLengthRange } from '@trainingai/shared/format/units';
 
 // The AI plan's pre-workout screen (#3900, mockup 1A): one card for the day's plan, one Start, and
 // Deload as a quiet second choice. This is its view model, so each state's header, button and
@@ -384,12 +385,10 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
   const minutesText = (() => {
     if (someStayLight && deloadMinutes != null && fullMinutes != null) {
       // Part of the session is full and part light: the honest figure is the span between them.
-      const low = Math.round(Math.min(deloadMinutes, fullMinutes));
-      const high = Math.round(Math.max(deloadMinutes, fullMinutes));
-      return low === high ? ` · about ${low} min` : ` · about ${low}–${high} min`;
+      return ` · about ${formatSessionLengthRange(Math.min(deloadMinutes, fullMinutes), Math.max(deloadMinutes, fullMinutes))}`;
     }
     const minutes = someStayLight && deloadMinutes != null ? deloadMinutes : (toggle.card?.minutes ?? input.durationMinutes);
-    return minutes != null ? ` · about ${Math.round(minutes)} min` : '';
+    return minutes != null ? ` · about ${formatSessionLength(minutes)}` : '';
   })();
   const suggestion = suggestionOf(prescription, input.prescriptionStatus, drives);
   // A rest or swap plan's text is in its note above Start; the card does not say it twice.

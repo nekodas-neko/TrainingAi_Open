@@ -123,6 +123,28 @@ export function fitRows(
     });
 }
 
+/** A scheduled weekday you trained on in this many of the 4 weeks or more is one you train. */
+export const USUAL_WEEKS = 2;
+
+export type FitGroup = { key: 'train' | 'rarely'; days: string; verdict: string; spoken: string };
+
+/**
+ * The program's scheduled weekdays in two groups: those you train (at least `USUAL_WEEKS` of the last 4 weeks) and
+ * those you rarely do. A group with no day is left out.
+ */
+export function fitGroups(cells: readonly FitCell[]): FitGroup[] {
+  const scheduled = cells.filter((cell) => cell.scheduled);
+  const groups = [
+    { key: 'train' as const, verdict: 'You train these', cells: scheduled.filter((cell) => cell.weeks >= USUAL_WEEKS) },
+    { key: 'rarely' as const, verdict: 'You rarely train', cells: scheduled.filter((cell) => cell.weeks < USUAL_WEEKS) },
+  ];
+  return groups.flatMap((group) => {
+    if (group.cells.length === 0) return [];
+    const days = list(group.cells.map((cell) => cell.day));
+    return [{ key: group.key, days, verdict: group.verdict, spoken: `${days}: ${group.verdict.toLowerCase()}.` }];
+  });
+}
+
 /** The words for one cell of the strip: "Mon: in the program, trained 4 of 4 weeks". */
 export function cellLabel(cell: FitCell, counted: boolean): string {
   const parts = [cell.scheduled ? 'in the program' : 'not in the program'];

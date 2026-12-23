@@ -24,6 +24,7 @@ import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities } from '../data/ActivityProvider';
 import { defaultWalk, walkConfigSchema, walkPlan } from '../data/guidance';
 import { cardioWeekSpec, walkSegmentStatsSpec } from '../data/models';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 const schema = z.object({
   config: walkConfigSchema,
   custom: walkConfigSchema.nullable(),
@@ -142,9 +143,14 @@ export function WalkScreen({
                           ? 'The classic method, repeated'
                           : 'Shorter session, same rhythm'}
                   </AppText>
-                  <AppText variant="caption">
+                  <AppText
+                    variant="caption"
+                    accessibilityLabel={spokenDurations(
+                      `${config.sets} × ${config.fastSec / 60}/${config.slowSec / 60} min · ~${formatSessionLength(plan.totalSec / 60)} total`,
+                    )}
+                  >
                     {config.sets} × {config.fastSec / 60}/{config.slowSec / 60} min · ~
-                    {Math.round(plan.totalSec / 60)} min total
+                    {formatSessionLength(plan.totalSec / 60)} total
                   </AppText>
                 </Stack>
               )}
@@ -210,7 +216,9 @@ export function WalkScreen({
         value={config.treadmill}
         onValueChange={(value) => edit('treadmill', value)}
       />
-      <AppText variant="label">Total: ~{Math.round(plan.totalSec / 60)} min</AppText>
+      <AppText variant="label" accessibilityLabel={spokenDurations(`Total: about ${formatSessionLength(plan.totalSec / 60)}`)}>
+        Total: ~{formatSessionLength(plan.totalSec / 60)}
+      </AppText>
       <AppButton
         title={activity.session ? 'Resume activity' : 'Start walk'}
         disabled={!draft.ready || !activity.ready}

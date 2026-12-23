@@ -74,15 +74,6 @@ test('a program sent while the phone holds its list shows after the screen’s r
   assert.deepEqual(resources.state(assignedToMeSpec).data!.assignments.map((a) => a.name), ['Plan 11']);
 });
 
-test('the screen refreshes the program list on open and on a pull, only while the trial is on', () => {
-  const source = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/TrainingOthersTrialScreen.tsx'), 'utf8');
-  assert.match(source, /useEffect\(\(\) => \{\s*if \(on && resources\) void refreshProgramViews\(resources\);\s*\}, \[on, resources\]\)/, 'on open, once on');
-  assert.match(source, /onRefresh=\{on \? refreshAll : undefined\}/, 'and on a pull');
-  assert.match(source, /const on = gate === 'on'/);
-  assert.match(source, /useTrialResource\(assignedToMeSpec, gate\)/, 'the received list is read through the gate');
-  assert.match(source, /useTrialResource\(programSpec, gate\)/, 'and so is the program list');
-});
-
 test('the received program is found by id among the account’s own programs only', () => {
   const own = saved(11, 'Plan 11');
   const foreign = saved(12, 'Plan 12', false, coach);

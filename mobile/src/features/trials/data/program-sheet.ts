@@ -1,6 +1,7 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { getScheduledSessionsPerWeekFor } from '@trainingai/shared/schedule-utils';
 import { WEEKDAYS } from './best-time';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 /**
  * Program sheet (#4833), shared from the Program screen: one of the person's own programs as a plain-text sheet to copy or share. At the top five
@@ -120,7 +121,7 @@ export function programSheet(program: SheetProgram): Sheet {
   const sessions = byPosition(live(program.sessions)).map((session, sessionIndex): SheetSession => {
     const exercises = byPosition(live(session.exercises));
     const groups: number[] = [];
-    const budget = typeof session.timeBudgetMinutes === 'number' && session.timeBudgetMinutes > 0 ? `about ${session.timeBudgetMinutes} min` : null;
+    const budget = typeof session.timeBudgetMinutes === 'number' && session.timeBudgetMinutes > 0 ? `about ${formatSessionLength(session.timeBudgetMinutes)}` : null;
     const when = [budget, weekdaysOf(program, session.id)].filter(Boolean).join(', ');
     const rows = exercises.map((exercise, index) => {
       const muscles = [...new Set((exercise.muscleGroups ?? []).map((m) => m.trim()).filter(Boolean))];

@@ -1,6 +1,6 @@
 import { ageFromDob, formatTimeOfDay, toAestDay, formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
-import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatSessionLength } from '@trainingai/shared/format/units';
 import { formatPaceValue } from '@trainingai/shared/health/vdot';
 import type { HrZone } from '@trainingai/shared/health/hr-zones';
 import type { CadenceSeriesPoint } from '@trainingai/shared/health/cadence';
@@ -105,7 +105,7 @@ export function activityCards(input: {
   const progress = hero ? stepTargetProgress(hero.value, input.stepTargetPerDay) : null;
 
   const tiles: CardTile[] = [];
-  if (session.activeSec >= 60) tiles.push({ label: 'Time', value: formatHoursMinutes(session.activeSec / 60) });
+  if (session.activeSec >= 60) tiles.push({ label: 'Time', value: formatSessionLength(session.activeSec / 60) });
   else if (session.activeSec > 0) tiles.push({ label: 'Time', value: '<1 min' });
   const distance = route ? route.distanceKm : summary.distanceKm;
   const estimated = !route && summary.distanceEstimated;

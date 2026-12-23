@@ -2,6 +2,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
 import { lastTrainedLabel as agoLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import type { IconName } from '../../../shared/ui/Icon.tsx';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 export type SessionFact = { icon: IconName; text: string };
 
@@ -34,7 +35,7 @@ export function sessionFacts(
 ): SessionFact[] {
   const facts: SessionFact[] = [];
   if (session.durationMinutes !== null)
-    facts.push({ icon: 'history', text: `~${Math.round(session.durationMinutes)} min` });
+    facts.push({ icon: 'history', text: `~${formatSessionLength(session.durationMinutes)}` });
   facts.push({ icon: 'workout', text: plural(session.exercises.length, 'exercise', 'exercises') });
   facts.push({
     icon: 'calendarPlain',

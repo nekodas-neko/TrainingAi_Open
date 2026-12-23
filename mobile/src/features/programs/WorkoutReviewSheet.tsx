@@ -26,6 +26,7 @@ import {
   type Review,
 } from './review-model';
 import { failureNotice } from '../../core/reporting/index.ts';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 export function WorkoutReviewSheet({
   sessionId,
@@ -140,6 +141,17 @@ export function WorkoutReviewSheet({
     });
   }
   const warmup = data ? Math.max(0, data.totalBudgetMin - data.proposal.budgetMin) : 0;
+  const working = data ? formatSessionLength(data.proposal.projectedDurationMin) : '';
+  const lengthLine = !data
+    ? ''
+    : data.totalBudgetMin === 0
+      ? `≈${working} · No time limit`
+      : `≈${formatSessionLength(warmup + data.proposal.projectedDurationMin)} of ${formatSessionLength(data.totalBudgetMin)} — ${data.proposal.fitsBudget ? 'fits' : 'still over'}`;
+  const workingLine = !data
+    ? ''
+    : data.totalBudgetMin === 0
+      ? 'Estimated working time; no duration cap.'
+      : `~${warmup} min warmup + ${working} working (≤${formatSessionLength(data.proposal.budgetMin)} target)`;
   return (
     <Sheet
       visible
@@ -184,25 +196,11 @@ export function WorkoutReviewSheet({
       {data && (
         <>
           <Card tone={data.proposal.fitsBudget ? 'activity' : 'checkin'}>
-            <AppText variant="heading">
-              {data.totalBudgetMin === 0 ? (
-                `≈${data.proposal.projectedDurationMin} min · No time limit`
-              ) : (
-                <>
-                  ≈{warmup + data.proposal.projectedDurationMin} of {data.totalBudgetMin} min —{' '}
-                  {data.proposal.fitsBudget ? 'fits' : 'still over'}
-                </>
-              )}
+            <AppText variant="heading" accessibilityLabel={spokenDurations(lengthLine)}>
+              {lengthLine}
             </AppText>
-            <AppText variant="caption" tone="muted">
-              {data.totalBudgetMin === 0 ? (
-                'Estimated working time; no duration cap.'
-              ) : (
-                <>
-                  ~{warmup} min warmup + {data.proposal.projectedDurationMin} min working (≤
-                  {data.proposal.budgetMin} min target)
-                </>
-              )}
+            <AppText variant="caption" tone="muted" accessibilityLabel={spokenDurations(workingLine)}>
+              {workingLine}
             </AppText>
           </Card>
           <AppText tone="muted">{data.reasoning}</AppText>

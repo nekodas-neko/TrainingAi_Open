@@ -20,6 +20,7 @@ import {
   type WalkChoice,
 } from '../data/detected-walks';
 import { useHome } from '../data/HomeProvider';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 /**
  * Review a detected walk: save it as a walk or a run, change its times first if they are off, or
@@ -108,9 +109,13 @@ export function DetectedWalkSheet({
           />
         ))}
       </Stack>
-      <AppText variant="caption" tone="muted">
+      <AppText
+        variant="caption"
+        tone="muted"
+        accessibilityLabel={minutes === null ? undefined : spokenDurations(formatSessionLength(minutes))}
+      >
         {minutes !== null
-          ? `${minutes} min`
+          ? formatSessionLength(minutes)
           : 'Enter a start and an end time, the end after the start.'}
       </AppText>
     </Sheet>

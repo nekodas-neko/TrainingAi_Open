@@ -6,6 +6,7 @@ import { AppText } from './AppText';
 import { Icon, type IconName } from './Icon';
 import { Stack } from './Stack';
 import { PRESSED_OPACITY } from './pressFeedback';
+import { spokenDurations } from '@trainingai/shared/format/units';
 
 export type TimelineRowMetric = {
   icon?: IconName;
@@ -51,7 +52,7 @@ function TimelineRowImpl({
       accessibilityLabel={[
         time,
         title,
-        ...metrics.map((metric) => metric.text),
+        ...metrics.map((metric) => spokenDurations(metric.text)),
         savedLocally ? 'Saved on this phone' : null,
       ]
         .filter(Boolean)

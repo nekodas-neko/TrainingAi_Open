@@ -282,7 +282,7 @@ test('building a program calls no model', () => {
   const files = [
     'data/trainer-assign.ts',
     'data/trainer-actions.ts',
-    'components/TrainerBuild.tsx',
+    'components/SendProgram.tsx',
     ...readdirSync(join(dir, 'screens')).filter((name) => name.startsWith('TrainingOthers')).map((name) => `screens/${name}`),
   ];
   for (const file of files) {

@@ -31,3 +31,5 @@ export const programSpec = { path: '/api/workout-templates' };
 export const friendsSpec = { path: '/api/friends' };
 export const mealSharingSpec = { path: '/api/user/preferences' };
 export const isSharing = (data: { shareMealLibrary?: unknown } | null | undefined) => data?.shareMealLibrary === true;
+// An always-on read (#4612), for a screen that is not a Trial: the same reads and log, with no gate.
+export const useWorkoutResource = (spec: { path: string; query?: Record<string, string> }) => useTrialResource(spec, 'on');

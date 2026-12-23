@@ -42,9 +42,11 @@ function relative(iso: string) {
 export function FriendsPanel({
   openProfile,
   openAccount,
+  openWhoSeesWhat,
 }: {
   openProfile: (id: string) => void;
   openAccount: () => void;
+  openWhoSeesWhat: () => void;
 }) {
   const { theme } = useTheme();
   const [view, setView] = useState('feed'),
@@ -301,6 +303,7 @@ export function FriendsPanel({
               />
             )}
           </StableContent>
+          <AppButton title="Who sees what" variant="surface" onPress={openWhoSeesWhat} />
         </>
       )}
       <ManageFriendsSheet

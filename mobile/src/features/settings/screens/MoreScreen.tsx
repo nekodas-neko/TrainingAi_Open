@@ -64,6 +64,7 @@ function MoreScreenImpl({
   openAdmin,
   openYear,
   openCollection,
+  openWhoSeesWhat,
   openTrials,
   openFriendProfile,
   tabRequest = null,
@@ -81,6 +82,7 @@ function MoreScreenImpl({
   openAdmin: () => void;
   openYear: () => void;
   openCollection: () => void;
+  openWhoSeesWhat: () => void;
   openTrials: () => void;
   openFriendProfile: (id: string) => void;
   /** Asks More to show a view; with none, it opens on Profile as it always did. */
@@ -153,7 +155,7 @@ function MoreScreenImpl({
           {tab === 'friends' ? (
             <>
               <WaitingCard items={waiting.items} resources={waiting.resources} incomplete={!!waiting.error} />
-              <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} />
+              <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} openWhoSeesWhat={openWhoSeesWhat} />
             </>
           ) : (
             <>

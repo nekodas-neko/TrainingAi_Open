@@ -7,6 +7,7 @@ import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
 import { PLAN_ROWS_SHOWN, type PlanStartModel } from '../data/plan-start';
+import { spokenDurations } from '@trainingai/shared/format/units';
 
 /** The day's plan on the AI program (mockup 1A): header, meta line, the lifts, and why. */
 export function PlanStartCard({
@@ -28,7 +29,7 @@ export function PlanStartCard({
         </AppText>
         {model.typeLabel && <Badge label={model.typeLabel} />}
       </Stack>
-      <AppText variant="caption" tone="muted">
+      <AppText variant="caption" tone="muted" accessibilityLabel={spokenDurations(model.meta)}>
         {model.meta}
       </AppText>
       {model.failure && (

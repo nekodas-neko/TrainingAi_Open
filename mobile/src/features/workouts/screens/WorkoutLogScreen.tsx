@@ -16,7 +16,6 @@ import {
   StateCard,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { formatDuration } from '../../../shared/hooks/useClock';
 import { useJournalSelector } from '../logging/WorkoutJournalProvider';
 import { selectController, selectJournalReady } from '../logging/journal-selectors';
 import type { WorkoutRecord } from '../logging/workout';
@@ -48,6 +47,7 @@ import { WorkoutXp } from '../../rewards/components/WorkoutXp';
 import { WorkoutCalendarAction } from '../../platform/components/WorkoutCalendarAction';
 import { StaleWorkoutCard, useStaleWorkout } from '../components/StaleWorkoutCard';
 import { SignInCard } from '../../account/components/SignIn';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 const noWorkouts: WorkoutRecord[] = [];
 
@@ -178,7 +178,7 @@ export function WorkoutLogScreen({
     );
   }
   const result = workoutResult(workout, bodyweightKg);
-  const duration = formatDuration(activeElapsedMs(workout, workout.completedAt!) / 1000);
+  const duration = formatSessionLength(activeElapsedMs(workout, workout.completedAt!) / 60_000);
   // #3671: the records this session set, and the share line the current app adds for them.
   const records = personalRecordNames(workout);
   const shareWorkout = () => {
@@ -269,7 +269,12 @@ export function WorkoutLogScreen({
               <AppText variant="eyebrow" tone="muted" style={{ textAlign: 'center' }}>
                 {stat.label}
               </AppText>
-              <AppText variant="pageTitle" tone="brand" style={{ textAlign: 'center' }}>
+              <AppText
+                variant="pageTitle"
+                tone="brand"
+                style={{ textAlign: 'center' }}
+                accessibilityLabel={spokenDurations(stat.value)}
+              >
                 {stat.value}
               </AppText>
             </Card>
