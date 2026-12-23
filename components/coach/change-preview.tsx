@@ -5,7 +5,7 @@ import { AlertTriangleIcon, CheckIcon, ClockIcon, Loader2Icon } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@trainingai/shared/utils";
-import { FIELD_LABEL, FIELD_UNIT, withResolvedChanges, type PatchChange, type ResolvedChange } from "@/lib/coach/patch";
+import { FIELD_LABEL, FIELD_UNIT, REPLACES_NOTE, isInjuryGoneDrift, withResolvedChanges, type PatchChange, type ResolvedChange } from "@/lib/coach/patch";
 import { GOAL_LOCAL_STORAGE_KEYS } from "@/lib/coach/domains/goals";
 import { clearCalorieGoalSeeds } from "@/lib/home/home-prefs";
 import { invalidateCoachChange } from "@/lib/cache-groups";
@@ -60,6 +60,9 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
   const [drift, setDrift] = useState<Drift[]>([]);
   // A relative rep request as the range the server worked out: Apply sends this, not the word (#3896).
   const [resolved, setResolved] = useState<ResolvedChange[] | undefined>(undefined);
+  // #5029: rows the preview reads differently from the proposal, and the injury the card says it updates.
+  const [shown, setShown] = useState<{ changeId: string; from: string | null; to: string }[]>([]);
+  const [targetId, setTargetId] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Guards a double-tap on Apply. Five rapid taps once fired four complete-workout POSTs.
@@ -78,6 +81,8 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
         setConsequences(data.consequences ?? []);
         setDrift(data.drift ?? []);
         setResolved(Array.isArray(data.resolved) ? data.resolved : undefined);
+        setShown(Array.isArray(data.shown) ? data.shown : []);
+        setTargetId(data.target?.id ?? null);
       })
       .catch(() => {
         // A failed preview must not block the change — it costs the consequence list, not the
@@ -91,6 +96,8 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
 
   const acceptedIds = args.patch.changes.filter(c => accepted[c.id]).map(c => c.id);
   const isStale = drift.length > 0;
+  // #5029: with the Note row off, nothing replaces the note.
+  const noteOff = args.patch.changes.some(c => c.field === "notes" && !accepted[c.id]);
   const inert = disabled || !onApplied;
 
   async function handleApply() {
@@ -102,7 +109,7 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
       const res = await fetch("/api/coach/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ patch: withResolvedChanges(args.patch, resolved), acceptedChangeIds: acceptedIds }),
+        body: JSON.stringify({ patch: withResolvedChanges(args.patch, resolved, targetId), acceptedChangeIds: acceptedIds }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 409) {
@@ -142,7 +149,9 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
       </div>
 
       <div>
-        {args.patch.changes.map((change: PatchChange) => (
+        {args.patch.changes.map((change: PatchChange) => {
+          const row = shown.find(x => x.changeId === change.id) ?? change;
+          return (
           <div key={change.id} className="flex items-center gap-3 px-3.5 py-3 border-b border-border/40">
             <div className="flex-1 min-w-0">
               <div className="text-[13px] font-semibold">{FIELD_LABEL[change.field]}</div>
@@ -151,9 +160,9 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
                   <span className="text-muted-foreground">Removed from the session</span>
                 ) : (
                   <>
-                    <span className="line-through text-muted-foreground">{renderValue(change.from, change.field)}</span>
+                    <span className="line-through text-muted-foreground">{renderValue(row.from, change.field)}</span>
                     <span className="text-muted-foreground mx-1.5">→</span>
-                    <span className="font-semibold">{renderValue(change.to, change.field)}</span>
+                    <span className="font-semibold">{renderValue(row.to, change.field)}</span>
                   </>
                 )}
               </div>
@@ -165,7 +174,8 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
               aria-label={`Accept ${FIELD_LABEL[change.field]} change`}
             />
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {consequences && consequences.length > 0 && (
@@ -175,7 +185,9 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
             return (
               <div key={i} className="flex items-start gap-2.5 px-3.5 py-1.5">
                 <Icon className="h-3.5 w-3.5 flex-none mt-0.5" style={{ color: CONSEQUENCE_COLOR[c.kind] }} />
-                <span className="text-[12px] text-muted-foreground leading-snug">{c.text}</span>
+                <span className="text-[12px] text-muted-foreground leading-snug">
+                  {noteOff ? c.text.replace(REPLACES_NOTE, "") : c.text}
+                </span>
               </div>
             );
           })}
@@ -185,8 +197,10 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
       {isStale && (
         <div className="mx-3.5 mb-2 rounded-lg px-3 py-2 bg-[color-mix(in_oklch,var(--accent-amber)_12%,transparent)]">
           <p className="text-[12px]" style={{ color: "var(--accent-amber)" }}>
-            This suggestion is out of date — {drift[0].field} is now {drift[0].actual}, not {drift[0].expected}. Ask
-            again for a fresh one.
+            This suggestion is out of date — {isInjuryGoneDrift(drift[0])
+              ? "the injury is no longer active."
+              : `${FIELD_LABEL[drift[0].field as PatchChange["field"]]?.toLowerCase() ?? drift[0].field} is now ${drift[0].actual}, not ${drift[0].expected}.`}{" "}
+            Ask again for a fresh one.
           </p>
         </div>
       )}

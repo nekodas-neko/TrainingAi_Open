@@ -2,8 +2,9 @@
 //
 // A lift the saved check-in for a week answered "Heavy" for is held for that week (its local Monday to
 // Sunday): no prescribed bar of it is heavier than the bar the person last used for it. A ceiling,
-// never a floor, and only on the load: sets and reps are not changed by it, and every other lift is
-// left exactly as it was. Enforced in code after the model, as the preference clamp is.
+// never a floor, and only on the load: sets and reps are not changed by it, and no other lift is held.
+// The lifts capped by a held main lift follow it, since the main lift is the heaviest of a session
+// (`capLoadToAnchor`). Enforced in code after the model, as the preference clamp is.
 //
 // The hold arrives through the one per-lift reader (`loadLiftPreferences`, `checkinHold` on the lift's
 // preference). It is applied:
@@ -22,6 +23,7 @@
 // its last bar.
 // Not in a deload or a baseline, not on a row a deload cut, not on a bodyweight lift.
 import { formatInTimeZone } from 'date-fns-tz'
+import { capLoadToAnchor, sessionAnchorRole } from '@trainingai/shared/ai-periodization/role-plausibility'
 import { weekStartForDay } from '@trainingai/shared/date-utils'
 import { checkinHoldBar, pctUnderBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { liftPreferenceBases, loadLiftPreferences } from '@trainingai/shared/ai-periodization/lift-preference-read'
@@ -62,12 +64,75 @@ export function holdPlanRows(
   return weekStart ? { pct, record: { weekStart, rows: recorded } } : { pct }
 }
 
+/**
+ * #5051: the role cap, applied to plan rows once the hold has lowered them. A row the held main lift caps
+ * is lowered to it and recorded in `record.capped` with the load it had, so it gets that load back when
+ * the main lift is no longer held there. Rewrites `rows` and `record` in place.
+ */
+export function capHeldFollowers<R extends { session_exercise_id: string; pct: number }>(
+  rows: R[],
+  record: CheckinHoldRecord | undefined,
+  roleOf: (id: string) => string | undefined,
+  anchorPctOf: (id: string) => number | undefined,
+): void {
+  if (!record) return
+  const priced = rows.flatMap(r => {
+    const id = r.session_exercise_id
+    const role = roleOf(id)
+    return role ? [{ id, role, pct: r.pct, anchorPct: anchorPctOf(id) }] : []
+  })
+  const anchor = sessionAnchorRole(priced.map(p => p.role))
+  // The anchors the hold reached: each is at the load its record says it was held to.
+  const held = priced.filter(p => p.role === anchor && record.rows[p.id]?.heldPct === p.pct)
+  if (held.length === 0) return
+  const capped = new Map(capLoadToAnchor(priced).map(p => [p.id, p.pct]))
+  for (const row of rows) {
+    const id = row.session_exercise_id
+    const next = capped.get(id)
+    // Only as far as a held load: a lift above another, unheld main lift is not the hold's doing.
+    const by = held.find(p => p.pct === next)?.id
+    if (next == null || next >= row.pct || !by) continue
+    const anchors = priced.filter(p => p.role === anchor && p.id !== by).map(p => p.id)
+    record.capped = { ...record.capped, [id]: { pct: row.pct, heldPct: next, by, ...(anchors.length > 0 && { anchors }) } }
+    row.pct = next
+  }
+}
+
+/**
+ * The hold on a plan being generated: each held row lowered, then noted in the record at the load it ends
+ * with. `unrounded` is a cut row's load without its plate step, which the hold can take lower than the
+ * rounded one; that lower pct is what the other lifts are capped against, so it is recorded too.
+ * Rewrites `rows` in place; absent when the hold lowered nothing.
+ */
+export function holdGeneratedRows(
+  rows: { session_exercise_id: string; pct: number }[],
+  unrounded: ReadonlyMap<string, number>,
+  ctxFor: (id: string) => HoldRowCtx | undefined,
+): CheckinHoldRecord | undefined {
+  const held = holdPlanRows(rows.map(r => ({ id: r.session_exercise_id, pct: r.pct })), ctxFor)
+  const other = holdPlanRows([...unrounded].map(([id, pct]) => ({ id, pct })), ctxFor)
+  const weekStart = (held.record ?? other.record)?.weekStart
+  const recorded = { ...held.record?.rows }
+  for (const row of rows) {
+    const id = row.session_exercise_id
+    const next = Math.min(held.pct.get(id) ?? row.pct, other.pct.get(id) ?? Infinity)
+    if (next >= row.pct) continue
+    row.pct = next
+    // Lowered by the unrounded pass alone: the load it ends with is its own, on the bar it already had.
+    if (recorded[id]?.heldPct !== next) recorded[id] = { pct: recorded[id]?.pct ?? next, heldPct: next }
+  }
+  return weekStart && Object.keys(recorded).length > 0 ? { weekStart, rows: recorded } : undefined
+}
+
 /** Two hold records alike, whatever their key order (a stored plan comes back from `jsonb` reordered). */
 export function sameHoldRecord(a: CheckinHoldRecord | undefined, b: CheckinHoldRecord | undefined): boolean {
   if (!a || !b) return !a && !b
-  const ids = Object.keys(a.rows)
-  return a.weekStart === b.weekStart && ids.length === Object.keys(b.rows).length
-    && ids.every(id => b.rows[id] != null && b.rows[id].pct === a.rows[id].pct && b.rows[id].heldPct === a.rows[id].heldPct)
+  const alike = (x: CheckinHoldRecord['rows'] = {}, y: CheckinHoldRecord['rows'] = {}) => {
+    const ids = Object.keys(x)
+    return ids.length === Object.keys(y).length
+      && ids.every(id => y[id] != null && y[id].pct === x[id].pct && y[id].heldPct === x[id].heldPct)
+  }
+  return a.weekStart === b.weekStart && alike(a.rows, b.rows) && alike(a.capped, b.capped)
 }
 
 /**
@@ -83,7 +148,6 @@ export function holdStoredPrescription(
 ): AiPrescription {
   const marker = stored.checkinHold
   const recorded: CheckinHoldRecord['rows'] = {}
-  let changed = false
   let lowered = false
   const exercises = stored.exercises.map(ex => {
     const m = marker?.rows[ex.sessionExerciseId]
@@ -93,17 +157,38 @@ export function holdStoredPrescription(
       if (m) recorded[ex.sessionExerciseId] = m
       return ex
     }
-    const base = m && ex.pct === m.heldPct ? m.pct : ex.pct
+    const c = marker?.capped?.[ex.sessionExerciseId]
+    const uncapped = c && ex.pct === c.heldPct ? c.pct : ex.pct
+    const base = m && uncapped === m.heldPct ? m.pct : uncapped
     const ctx = stored.deload ? undefined : ctxFor(ex)
     const bar = ctx ? checkinHoldBar(ctx.preference, ctx) : null
     const next = bar != null ? pctUnderBar(base, ctx!.basisKg, ctx!.equipment, bar) : base
-    if (next < base) { recorded[ex.sessionExerciseId] = { pct: base, heldPct: next }; lowered = true }
+    // A row held onto the bar it already had (`pct` === `heldPct`) stays held while its lift is.
+    const standing = bar != null && m != null && m.pct === m.heldPct && next === m.heldPct
+    if (next < base || standing) { recorded[ex.sessionExerciseId] = { pct: base, heldPct: next }; lowered = true }
     if (next === ex.pct) return ex
-    changed = true
     return { ...ex, pct: next }
   })
+  // #5051: a lift the held main lift capped stays with it while that hold stands at the same load.
+  const capped: NonNullable<CheckinHoldRecord['capped']> = {}
+  for (const [id, c] of Object.entries(marker?.capped ?? {})) {
+    const i = exercises.findIndex(e => e.sessionExerciseId === id)
+    if (i < 0) continue
+    // A row a deload cut keeps its record, as a held one does above.
+    if (exercises[i].deloaded) { capped[id] = c; continue }
+    if (recorded[c.by]?.heldPct !== c.heldPct) continue
+    // The heaviest main lift caps the others. When another one is above this load now (its hold went, or a
+    // preference raised it), the row goes back to its own load and the reader's role cap has the say.
+    if (exercises.some(e => c.anchors?.includes(e.sessionExerciseId) && e.pct > c.heldPct)) continue
+    // The load it has of its own as it now stands: its own hold may have gone while the cap stays.
+    capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct } : c
+    if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
+  }
+  const changed = exercises.some((e, i) => e.pct !== stored.exercises[i].pct)
   // Only carried records (deloaded rows) left: they keep the week they were made in.
-  const record = Object.keys(recorded).length > 0 ? { weekStart: lowered ? weekStart : marker!.weekStart, rows: recorded } : undefined
+  const record = Object.keys(recorded).length > 0 || Object.keys(capped).length > 0
+    ? { weekStart: lowered ? weekStart : marker!.weekStart, rows: recorded, ...(Object.keys(capped).length > 0 && { capped }) }
+    : undefined
   if (!changed && sameHoldRecord(record, marker)) return stored
   const { checkinHold: _previous, ...rest } = stored
   return { ...rest, exercises, ...(record && { checkinHold: record }) }
@@ -114,16 +199,28 @@ export function holdStoredPrescription(
  * record stays true. The rule is run on the row's own load (`pct` in the record), and the hold's ceiling
  * (`heldPct`, which depends only on the bar it holds to) is put back over the result: a result at or
  * under it needs no hold and drops its record. A row the hold did not lower is rewritten as it is.
- * Returns the new row and the new record for it (absent: none).
+ * Returns the new row and the new record for it (absent: none). `capped` is the same for a row a held
+ * main lift capped (`record.capped`, #5051): the rule runs on the row's own load too.
  */
 export function rewriteHeldRow<R extends { sessionExerciseId: string; pct: number }>(
   row: R,
   record: CheckinHoldRecord | undefined,
   rewrite: (row: R) => R,
-): { row: R; held?: { pct: number; heldPct: number } } {
+): { row: R; held?: { pct: number; heldPct: number }; capped?: NonNullable<CheckinHoldRecord['capped']>[string] } {
+  const c = record?.capped?.[row.sessionExerciseId]
+  if (c && row.pct === c.heldPct) {
+    const input = { ...row, pct: c.pct }
+    const own = rewriteHeldRow(input, { ...record!, capped: undefined }, rewrite)
+    if (own.row === input) return { row, held: record!.rows[row.sessionExerciseId], capped: c }
+    if (own.row.pct <= c.heldPct) return { row: own.row, held: own.held }
+    return { row: { ...own.row, pct: c.heldPct }, held: own.held, capped: { ...c, pct: own.row.pct } }
+  }
   const m = record?.rows[row.sessionExerciseId]
   if (!m || row.pct !== m.heldPct) return { row: rewrite(row) }
-  const own = rewrite({ ...row, pct: m.pct })
+  const input = { ...row, pct: m.pct }
+  const own = rewrite(input)
+  // Held onto the bar it already had, and the rule leaves it there: still held.
+  if (m.pct === m.heldPct && own.pct === m.heldPct) return { row: own === input ? row : own, held: m }
   if (own.pct <= m.heldPct) return { row: own }
   return { row: { ...own, pct: m.heldPct }, held: { pct: own.pct, heldPct: m.heldPct } }
 }

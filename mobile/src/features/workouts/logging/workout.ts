@@ -83,6 +83,9 @@ const exerciseSchema = z.object({
   supersetGroup: z.number().int().nonnegative().nullable().default(null),
   relogOf: z.uuid().nullable().default(null),
   retired: z.boolean().default(false),
+  /** #5057: on a retired entry, the entry whose swap set these sets aside. A re-log shares its slot's
+   *  `relogOf`, so that alone does not say whose sets they were. Kept on the phone, never uploaded. */
+  swappedFrom: z.uuid().optional(),
   skipped: z.boolean().default(false),
   // #3745: the answer to "how did this exercise feel?" after its last set (logging/effort.ts).
   // Null until the rest card asks; a workout saved before this build reads as never asked.

@@ -193,8 +193,15 @@ export interface AiPrescription {
    *  the pct the plan had (`pct`) and the pct it was lowered to (`heldPct`), so the plan is given its own
    *  load back when it is served outside that week, after an undo, or when the lift is no longer held
    *  (`holdStoredPlanUnderCheckin`). A row whose pct is no longer `heldPct` was rewritten since and is
-   *  left as it is. Absent on every plan the hold never lowered. */
-  checkinHold?: { weekStart: string; rows: Record<string, { pct: number; heldPct: number }> }
+   *  left as it is. Absent on every plan the hold never lowered.
+   *  `capped` (#5051): the other rows a held main lift (`by`) capped at generation, kept the same way,
+   *  so they get their load back once that row is no longer held at it. `anchors` are the session's other
+   *  main lifts, when it has any: once one of them is heavier than the cap, the cap no longer stands. */
+  checkinHold?: {
+    weekStart: string
+    rows: Record<string, { pct: number; heldPct: number }>
+    capped?: Record<string, { pct: number; heldPct: number; by: string; anchors?: string[] }>
+  }
   // What a no-model duration re-fit starts from (RV-202 ②). Changing the time budget used to
   // re-run the whole model call for work that is pure arithmetic — the budget stage is
   // deterministic — but it cannot re-run against the STORED plan, because the budget passes

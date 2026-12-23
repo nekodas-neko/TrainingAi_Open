@@ -1,10 +1,11 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import * as s from '@/lib/data/postgres/schema'
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
 import { INJURY_AREA_WHITESPACE, INJURY_NOTE_MAX, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, mergeInjuryNote, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
-import type { PatchChange } from '../patch'
+import { REPLACES_NOTE, type CoachPatch, type PatchChange } from '../patch'
 import { driftAgainst } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 
@@ -190,6 +191,58 @@ function storedFields(
   return { muscleName, severity: row.severity, notes: row.notes }
 }
 
+/** #5029: a note change marked as a correction of the stored note, with a note to put there. */
+const isCorrection = (c: PatchChange | undefined) =>
+  c?.field === 'notes' && c.correction === true && !isBlankInjuryArea(String(c.to))
+
+/** #5029: a correction with nothing a person can see in it: refused, not stored as the note. */
+const isBlankCorrection = (c: PatchChange | undefined) =>
+  c?.field === 'notes' && c.correction === true && isBlankInjuryArea(String(c.to))
+const BLANK_CORRECTION = 'The corrected note is empty'
+
+/** The injury a proposal names as its target, recovered or removed since: the person's own, or nothing. */
+async function goneTarget(db: Db, userId: string, patch: CoachPatch): Promise<boolean> {
+  if (!patch.targetId) return false
+  const [row] = await db
+    .select({ resolvedDate: s.injuries.resolvedDate, deletedAt: s.injuries.deletedAt })
+    .from(s.injuries)
+    .where(and(eq(s.injuries.id, patch.targetId), eq(s.injuries.userId, userId)))
+    .limit(1)
+  return !!row && (row.resolvedDate != null || row.deletedAt != null)
+}
+
+/**
+ * #5029: with no active injury of the area, true when the proposal was written against one that is gone, so
+ * applying it would log a new one with a severity and note the card never showed. The one rule of the preview
+ * and the apply. It takes evidence: the card said it updates an injury that has since been recovered or
+ * removed, or every severity and note the changes name is what a recovered injury of the area holds, and
+ * that one has a note in common or was recovered in the last week. A `from` alone proves nothing: someone
+ * hurt again where they once recovered must be able to log it, whatever `from` the model filled in.
+ */
+async function writtenForGoneInjury(db: Db, userId: string, patch: CoachPatch, muscleName: string, today: string): Promise<boolean> {
+  if (patch.updatesShown && await goneTarget(db, userId, patch)) return true
+  const named = patch.changes.filter(c => (c.field === 'severity' || c.field === 'notes') && String(c.from ?? '').trim() !== '')
+  if (named.length === 0) return false
+  const gone = await db
+    .select({ severity: s.injuries.severity, notes: s.injuries.notes, resolvedDate: s.injuries.resolvedDate })
+    .from(s.injuries)
+    .where(and(
+      eq(s.injuries.userId, userId),
+      sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(muscleName)}`,
+      isNotNull(s.injuries.resolvedDate),
+    ))
+  const recent = shiftDateStr(today, -GONE_RECENTLY_DAYS)
+  return gone.some(row =>
+    named.every(c => String(c.from).trim() === String((c.field === 'severity' ? row.severity : row.notes) ?? '').trim())
+    && (named.some(c => c.field === 'notes') || row.resolvedDate! >= recent))
+}
+
+/** A severity alone is one of three words, so it only points at an injury recovered this recently. */
+const GONE_RECENTLY_DAYS = 7
+
+const goneDrift = (changeId: string, muscleName: string): Drift =>
+  ({ changeId, field: 'muscleName', expected: muscleName, actual: '—' })
+
 /**
  * The one rule for a proposal against an active injury, used by the preview and by the apply so they
  * cannot disagree. A change that names its `from` is checked against what is stored; one that names
@@ -204,9 +257,16 @@ function injuryDrift(
   // #4452: a note is added to the stored one, not put in its place. One that would add nothing is held
   // already, so it reads as holding: the phone asks this after an apply whose answer it lost.
   const note = changes.find(c => c.field === 'notes')
-  const noteHeld = note != null && !!existing.notes && mergeInjuryNote(existing.notes, String(note.to ?? '')) === existing.notes
+  const correcting = isCorrection(note)
+  // #5029: a correction is held only when the note reads exactly it.
+  const noteHeld = note != null && !!existing.notes
+    && (correcting ? String(note.to) : mergeInjuryNote(existing.notes, String(note.to ?? ''))) === existing.notes
   if (noteHeld && note.from !== existing.notes) stored.notes = note.to
   const drifted = driftAgainst(changes.filter(c => c.field !== 'resolved' && c.from != null), stored)
+  // #5029: a correction replaces the note, so it has to name the note it replaces.
+  if (correcting && note!.from == null && existing.notes && !noteHeld) {
+    drifted.push({ changeId: note!.id, field: 'notes', expected: '—', actual: existing.notes })
+  }
   if (drifted.length > 0) return drifted
   const area = changes.find(c => c.field === 'muscleName')
   const severity = changes.find(c => c.field === 'severity')?.to as string | undefined
@@ -266,6 +326,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const existing = muscle ? await activeInjury(db, userId, muscle) : null
 
     const consequences: Consequence[] = []
+    // #5029: what the note's change row reads, so it agrees with the line under it.
+    let shown: PreviewResult['shown']
     let refusal: string | undefined
     // Said on the card, so the person is not left to find out by holding to apply.
     const area = patch.changes.find(c => c.field === 'muscleName')
@@ -284,9 +346,22 @@ export const injuryHandler = (today: string): DomainHandler => ({
       }
     }
 
+    let gone: Drift[] = []
     if (muscle) {
       const severity = patch.changes.find(c => c.field === 'severity')?.to as string | undefined
-      const notes = patch.changes.find(c => c.field === 'notes')?.to as string | undefined
+      const noteChange = patch.changes.find(c => c.field === 'notes')
+      const notes = noteChange?.to as string | undefined
+      if (isBlankCorrection(noteChange)) {
+        refusal = BLANK_CORRECTION
+        consequences.push({ kind: 'warn', text: `This cannot be applied. ${BLANK_CORRECTION}` })
+      }
+      if (!existing && area && !isBlankInjuryArea(muscle)) {
+        if (await writtenForGoneInjury(db, userId, patch, normalizeInjuryArea(muscle), today)) {
+          gone = [goneDrift(area.id, muscle)]
+        } else if (await goneTarget(db, userId, patch)) {
+          consequences.push({ kind: 'warn', text: 'This logs a new injury. The earlier one is no longer active' })
+        }
+      }
       // #4452: one active injury per area, so a second one there updates the first. The card says so,
       // with the severity and the note as they will be stored.
       if (existing) {
@@ -294,12 +369,17 @@ export const injuryHandler = (today: string): DomainHandler => ({
           ? `: severity goes from ${existing.severity} to ${severity}`
           : `. Severity stays ${existing.severity}`
         consequences.push({ kind: 'warn', text: `This updates your logged ${muscle} injury${kept}` })
-        if (noteTooLong(existing.notes, notes)) {
+        const correcting = isCorrection(noteChange)
+        if (!correcting && noteTooLong(existing.notes, notes)) {
           refusal = NOTE_FULL
           consequences.push({ kind: 'warn', text: `This cannot be applied. ${NOTE_FULL}` })
         } else {
-          const note = mergeInjuryNote(existing.notes, notes)
-          if (note) consequences.push({ kind: 'info', text: `Note will read: ${promptSafeLine(note)}` })
+          const note = correcting ? notes! : mergeInjuryNote(existing.notes, notes)
+          if (note) {
+            const replaces = correcting && !!existing.notes && existing.notes !== note
+            consequences.push({ kind: 'info', text: `${replaces ? REPLACES_NOTE : ''}Note will read: ${promptSafeLine(note)}` })
+            if (noteChange) shown = [{ changeId: noteChange.id, from: existing.notes, to: note }]
+          }
         }
       }
       const affected = await affectedExercises(db, userId, muscle)
@@ -330,9 +410,10 @@ export const injuryHandler = (today: string): DomainHandler => ({
 
     return {
       consequences,
-      drift: existing ? injuryDrift(existing, patch.changes) : [],
+      drift: existing ? injuryDrift(existing, patch.changes) : gone,
       target: { id: existing?.id ?? null, label: muscle ? `${muscle} injury` : 'injury' },
       ...(refusal ? { refusal } : {}),
+      ...(shown ? { shown } : {}),
     }
   },
 
@@ -340,7 +421,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const muscleChange = accepted.find(c => c.field === 'muscleName')
     const resolving = accepted.find(c => c.field === 'resolved' && c.to === true)
     const severity = accepted.find(c => c.field === 'severity')?.to as string | undefined
-    const notes = accepted.find(c => c.field === 'notes')?.to as string | undefined
+    const noteChange = accepted.find(c => c.field === 'notes')
+    const notes = noteChange?.to as string | undefined
 
     if (resolving) {
       const id = patch.targetId
@@ -382,6 +464,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const muscleName = normalizeInjuryArea(String(muscleChange.to ?? ''))
     // #4425: an area that is only whitespace normalises to "" and would be stored as an injury with no name.
     if (muscleName === '' || isBlankInjuryArea(muscleName)) return { ok: false, reason: 'invalid', detail: 'The body area is empty' }
+    if (isBlankCorrection(noteChange)) return { ok: false, reason: 'invalid', detail: BLANK_CORRECTION }
 
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
@@ -406,8 +489,9 @@ export const injuryHandler = (today: string): DomainHandler => ({
         const drift = injuryDrift(existing, accepted)
         if (drift.length > 0) return { ok: false, reason: 'stale', drift }
         // #4452: the stored note is kept and the new detail added; nothing is cut to make it fit.
-        if (noteTooLong(existing.notes, notes)) return { ok: false, reason: 'invalid', detail: NOTE_FULL }
-        const note = mergeInjuryNote(existing.notes, notes)
+        const correcting = isCorrection(noteChange)
+        if (!correcting && noteTooLong(existing.notes, notes)) return { ok: false, reason: 'invalid', detail: NOTE_FULL }
+        const note = correcting ? notes! : mergeInjuryNote(existing.notes, notes)
         const noteWritten = note !== existing.notes
         // Already logged and unresolved — update rather than stacking a duplicate, which would make
         // `activeInjuredMusclesInSession` count the same problem twice.
@@ -422,7 +506,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
           summary: `Updated your logged ${muscleName} injury (${severity ?? existing.severity})${note ? `. Note: ${promptSafeLine(note)}` : ''}`,
           // Undo checks the row against the record, so the record holds the note as it was stored, and no
           // note change at all when nothing was added.
-          recorded: accepted.flatMap(c => c.field !== 'notes' ? [c] : noteWritten ? [{ ...c, to: note ?? '' } as PatchChange] : []),
+          recorded: accepted.flatMap(c => c.field !== 'notes' ? [c]
+            : noteWritten ? [{ ...c, from: existing.notes, to: note ?? '' } as PatchChange] : []),
           // Only the fields this change wrote (#4420). Undo restores what is recorded here, so a field the
           // change did not touch, and the person has since edited, is not put back to an older value.
           beforeState: {
@@ -432,6 +517,10 @@ export const injuryHandler = (today: string): DomainHandler => ({
           },
           targetId: existing.id,
         }
+      }
+
+      if (await writtenForGoneInjury(t, userId, { ...patch, changes: accepted }, muscleName, today)) {
+        return { ok: false, reason: 'stale', drift: [goneDrift(muscleChange.id, muscleName)] }
       }
 
       const [created] = await t

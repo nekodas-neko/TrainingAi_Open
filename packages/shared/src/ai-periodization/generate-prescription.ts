@@ -56,7 +56,7 @@ import { liftWorkingBases, loadLiftPreferences, loadRestateReads, withCheckinHol
 import {
   liftPreferencesStamp, liftsWithMovedHold, liftsWithMovedPreference, restateForMovedPreferences,
 } from '@trainingai/shared/ai-periodization/lift-preference-moved'
-import { holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
+import { capHeldFollowers, holdGeneratedRows, holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
 import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, checkinHoldBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import {
@@ -316,7 +316,22 @@ export function buildRulesPrescription(
       source: 'rules',
     }
   }
-  return asWritten
+  return asWritten && capRulesFollowers(asWritten, signals)
+}
+
+/**
+ * #5051: the lifts a held main lift caps, stored capped as in the model path. Here and not in
+ * `buildProgramAsWrittenPrescription`: what `Full` restores keeps each lift's own load.
+ */
+function capRulesFollowers(plan: AiPrescription, signals: PrescriptionSignals): AiPrescription {
+  if (!plan.checkinHold) return plan
+  const roleById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
+  const rows = plan.exercises.map(e => ({ session_exercise_id: e.sessionExerciseId, pct: e.pct }))
+  const record = { ...plan.checkinHold }
+  capHeldFollowers(rows, record, id => roleById.get(id), () => undefined)
+  if (!record.capped) return plan
+  const exercises = plan.exercises.map((e, i) => ({ ...e, pct: rows[i].pct }))
+  return { ...plan, exercises, ...prescriptionFigures(exercises, signals), checkinHold: record }
 }
 
 /**
@@ -1325,21 +1340,17 @@ async function runPrescriptionGeneration(
     // is no heavier than the bar the person last used for it. A ceiling only, after every rule above
     // (the model, autoregulation, the preference, the anchor cap), and before the time budget so the plan
     // is costed at the load it carries. Never in a deload or baseline, nor on a row the deload cut
-    // (`preferenceFor`), nor on a bodyweight lift. Every other row is left exactly as it was.
+    // (`preferenceFor`), nor on a bodyweight lift. No other row is held; one a held main lift caps follows it.
     const holdCtx = (id: string) => {
       const lp = preferenceFor(id)
       const sig = signalById.get(id)
       return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
     }
-    const checkinHeld = holdPlanRows(rows.map(ex => ({ id: ex.session_exercise_id, pct: ex.pct })), holdCtx)
-    // A cut rounded onto the held bar: the pct the hold gives without the rounding, when that is the lower.
-    // Not recorded as held: its own load is on this bar anyway, and that is what a later week should keep.
-    const unroundedHeld = holdPlanRows([...unroundedPctById].map(([id, pct]) => ({ id, pct })), holdCtx).pct
-    for (const ex of rows) {
-      const id = ex.session_exercise_id
-      ex.pct = Math.min(checkinHeld.pct.get(id) ?? ex.pct, unroundedHeld.get(id) ?? Infinity)
-    }
-    return { autoreg, appliedById, uncutPctById, checkinHeld, cutBasis, preferenceFor }
+    // A cut rounded onto the held bar takes the pct the hold gives without the rounding, when that is lower.
+    const checkinHold = holdGeneratedRows(rows, unroundedPctById, holdCtx)
+    // #5051: the role cap again, against the held load, so the stored plan is what every later read shows.
+    capHeldFollowers(rows, checkinHold, id => roleById.get(id), id => anchors.get(id)?.pct)
+    return { autoreg, appliedById, uncutPctById, checkinHold, cutBasis, preferenceFor }
   }
 
   // A sore day is first worked out as a fresh one, from the numbers each lightened lift had before, so
@@ -1364,7 +1375,7 @@ async function runPrescriptionGeneration(
       })
     }
   }
-  const { autoreg, appliedById, uncutPctById, checkinHeld, cutBasis, preferenceFor } =
+  const { autoreg, appliedById, uncutPctById, checkinHold, cutBasis, preferenceFor } =
     await settleLoads(parsed.exercises, deloadedIds, anchors)
 
   // #4289: a cut's note says what is shown now that every rule above has had its say on the load: the
@@ -1372,7 +1383,9 @@ async function runPrescriptionGeneration(
   const anchor = sessionAnchorRole(signals.exercises.map(e => e.role))
   const anchorPct = Math.max(0, ...parsed.exercises
     .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
-    .map(ex => anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
+    // A held main lift caps at its held load with or without the cut.
+    .map(ex => Math.min(anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct,
+      checkinHold?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
   for (const ex of parsed.exercises) {
     const note = autoreg.notes[ex.session_exercise_id]
     const basis = cutBasis(ex.session_exercise_id)
@@ -1514,7 +1527,7 @@ async function runPrescriptionGeneration(
     // #3890: recorded only when the check-in's budget shaped the plan, so a serve-time re-fit knows it
     // is already fitted (and an undo knows to give the length back). Absent for everyone else.
     ...(checkinFitMin != null && { checkinBudgetMin: checkinFitMin }),
-    ...(checkinHeld.record && { checkinHold: checkinHeld.record }),
+    ...(checkinHold && { checkinHold }),
     refitBaseline,
     ...(droppedIdSet.size > 0 && { droppedExerciseIds: [...droppedIdSet] }),
   }
