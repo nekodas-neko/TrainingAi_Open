@@ -1,4 +1,5 @@
 import { effortNoteBesideArrow } from '@trainingai/shared/ai-periodization/autoregulation';
+import { isLoadCutNote, restateCutNote } from '@trainingai/shared/ai-periodization/cut-load';
 import { supersetPartners } from '../logging/superset-label';
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription';
 import { capitalize } from '@trainingai/shared/format/capitalize';
@@ -6,7 +7,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import type { ExercisePreview } from '../catalog';
 import { loadLabel, weightUnitOf } from '../logging/preferences';
-import { initialWeight, plannedKg } from '../logging/targets';
+import { initialWeight, plannedKg, prescribedWeight } from '../logging/targets';
 import { intensityToggleModel } from './intensity-toggle';
 
 // The AI plan's pre-workout screen (#3900, mockup 1A): one card for the day's plan, one Start, and
@@ -25,7 +26,7 @@ export type PlanPrescription = {
   deload?: boolean;
   estimatedSessionDurationMin: number;
   fullSession?: { estimatedSessionDurationMin: number } | null;
-  exercises?: readonly { sessionExerciseId: string; autoregNote?: string; deloadNote?: string }[];
+  exercises?: readonly ({ sessionExerciseId: string; deloadNote?: string } & PlanNoteRow)[];
 };
 
 export type PlanStartInput = {
@@ -186,6 +187,32 @@ function change(
   return { direction: delta > 0 ? 'up' : 'down', amount };
 }
 
+type PlanNoteRow = { pct?: number; autoregNote?: string; loadCut?: { from: number; to: number } };
+
+/**
+ * The plan's note for a lift logged in pounds. A cut's percentage is worked out from the kg bars, and
+ * the phone rounds each to a pound dumbbell, so here it is worked out from the two pound weights, both
+ * from today's 1RM (#5092). Once something else has moved the load the note stands as written, since
+ * that move is not this cut. A cut the pound rounding hides is not named; what else the note says stays.
+ */
+function noteIn(row: PlanNoteRow, exercise: ExercisePreview, unit: 'kg' | 'lb') {
+  const note = row.autoregNote?.trim();
+  const cut = row.loadCut;
+  if (!note || unit === 'kg' || !cut || row.pct !== cut.to || !isLoadCutNote(note)) {
+    return note;
+  }
+  const bar = (percent: number) => {
+    const weight = prescribedWeight(exercise, { number: 1, reps: 1, percent, restSeconds: 0 });
+    return weight === null ? null : plannedKg(weight, unit);
+  };
+  const before = bar(cut.from);
+  const after = bar(cut.to);
+  if (before === null || after === null || after !== Math.max(...plannedLoads(exercise, unit))) {
+    return note;
+  }
+  return restateCutNote(note, before, after) ?? (note.split(' · ').slice(1).join(' · ') || undefined);
+}
+
 type JournalWorkout = {
   sessionId: string;
   status: string;
@@ -318,14 +345,14 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
   const notes = new Map(
     (prescription?.exercises ?? []).map((row) => [
       row.sessionExerciseId,
-      { autoreg: row.autoregNote?.trim(), deload: row.deloadNote?.trim() },
+      { row, deload: row.deloadNote?.trim() },
     ]),
   );
   const rows = input.exercises.map((exercise): PlanRow => {
     const unit = weightUnitOf(input.units, exercise.id);
     const lines = notes.get(exercise.id);
     const moved = change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen);
-    const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines?.autoreg) ?? null);
+    const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines && noteIn(lines.row, exercise, unit)) ?? null);
     return {
       id: exercise.id,
       name: exercise.name,
