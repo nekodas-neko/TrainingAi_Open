@@ -1,0 +1,216 @@
+/**
+ * #5085, #5086, #5050: what is STORED when the weekly check-in's hold or a sore muscle moves a weight, and
+ * what a lift comes back at once that has gone. Real writers on a real Postgres; the model is a mock
+ * (0 model requests). Runs only with DATABASE_URL. Made-up names and numbers.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import pg from 'pg'
+import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
+import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/types/ai-periodization'
+import { ddlLockForTimedSteps } from './test-ddl-lock'
+
+const mocks = vi.hoisted(() => ({
+  answer: null as unknown,
+  started: null as null | (() => void),
+  release: null as null | Promise<void>,
+}))
+vi.mock('@/lib/ai/instrument', () => ({
+  loggedGenerateObject: async () => {
+    mocks.started?.()
+    await mocks.release
+    return { object: structuredClone(mocks.answer) }
+  },
+}))
+
+const canRun = !!process.env.DATABASE_URL
+const TZ = 'Australia/Brisbane'
+const MAIN = 'R5085 Squat'
+const SECOND = 'R5085 Row'
+const CURL = 'R5085 Curl'
+const NAMES = [MAIN, SECOND, CURL]
+const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
+const local = (day: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, day), TZ).getTime() + hour * 3_600_000)
+const NOW = local(2, 18)
+
+describe.skipIf(!canRun)('a moved weight lands where it should (#5085)', () => {
+  let pool: import('pg').Pool
+  ddlLockForTimedSteps(() => pool)
+  let repo: import('@/lib/data/repository').WorkoutRepository
+  let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
+  let generate: typeof import('@trainingai/shared/ai-periodization/generate-prescription').generatePrescriptionForSession
+  let engine: typeof import('@/lib/weekly-checkin/engine')
+  let hold: typeof import('@trainingai/shared/ai-periodization/checkin-plan-hold')
+  let normalize: typeof import('@trainingai/shared/ai-periodization/reconcile-prescription').normalizeStoredPrescription
+  const users: string[] = []
+  const libIds: string[] = []
+  const lib: Record<string, string> = {}
+  let counter = 0
+
+  interface Person { id: string; session: string; slot: Record<string, string>; roles: Map<string, string> }
+
+  const model = (slot: Person['slot']) => ({
+    phase: 'accumulation', phase_action: 'stay', deload: false, reasoning: 'test plan',
+    exercises: [
+      { session_exercise_id: slot[MAIN], name: MAIN, sets: 4, reps: 5, pct: 75, rest_sec: 180 },
+      { session_exercise_id: slot[SECOND], name: SECOND, sets: 3, reps: 8, pct: 70, rest_sec: 120 },
+      { session_exercise_id: slot[CURL], name: CURL, sets: 3, reps: 12, pct: 60, rest_sec: 90 },
+    ],
+  })
+
+  /** One AI-plan session: a main lift and two lifts that follow it. Each was last lifted at 60 kg, every rep hit. */
+  const person = async (): Promise<Person> => {
+    const id = `00000000-0000-4000-8000-00000050${String(++counter).padStart(4, '0')}`
+    users.push(id)
+    await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `r5085-${id}@example.com`, TZ])
+    const program = (await pool.query(
+      `INSERT INTO programs (user_id, name, phase_mode, is_active, training_goal, created_at)
+       VALUES ($1,'Moved 5085','ai_dynamic',true,'strength', now() - interval '90 days') RETURNING id`, [id])).rows[0].id
+    const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position, time_budget_minutes) VALUES ($1,'Upper 5085',0,75) RETURNING id`, [program])).rows[0].id
+    const schedule = (await pool.query(`INSERT INTO schedules (program_id, type) VALUES ($1,'weekly') RETURNING id`, [program])).rows[0].id
+    await pool.query(`INSERT INTO schedule_days (schedule_id, day_of_week, session_id) VALUES ($1,0,$2)`, [schedule, session])
+    const slot: Record<string, string> = {}
+    const roles = new Map<string, string>()
+    for (const [pos, name, role, muscle] of [[0, MAIN, 'primary', 'quadriceps'], [1, SECOND, 'secondary', 'back'], [2, CURL, 'accessory', 'biceps']] as const) {
+      slot[name] = (await pool.query(
+        `INSERT INTO session_exercises (session_id, exercise_name, exercise_id, position, exercise_role, muscle_groups) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [session, name, lib[name], pos, role, [muscle]])).rows[0].id
+      roles.set(slot[name], role)
+      await pool.query(`INSERT INTO exercise_estimates (user_id, exercise_name, exercise_id, estimated_1rm) VALUES ($1,$2,$3,100)`, [id, name, lib[name]])
+    }
+    for (let d = 0; d < 3; d++) {
+      const ws = (await pool.query(
+        `INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at) VALUES ($1,$2,'Upper 5085',$3,$4) RETURNING id`,
+        [id, session, local(d, 12), local(d, 13)])).rows[0].id
+      for (const name of NAMES) {
+        const el = (await pool.query(
+          `INSERT INTO exercise_logs (workout_session_id, exercise_name, exercise_id, estimated_1rm, logged_at) VALUES ($1,$2,$3,100,$4) RETURNING id`,
+          [ws, name, lib[name], local(d, 12.5)])).rows[0].id
+        for (let n = 1; n <= 3; n++) {
+          await pool.query(
+            `INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps, planned_reps, planned_weight_kg, planned_pct, rest_time_sec, planned_rest_sec)
+             VALUES ($1,$2,50,5,5,50,50,150,150)`, [el, n])
+        }
+      }
+    }
+    await pool.query(
+      `INSERT INTO session_periodization (user_id, program_session_id, phase, sessions_in_phase, baseline_complete, prescription, prescription_status)
+       VALUES ($1,$2,'accumulation',2,true,NULL,'consumed')`, [id, session])
+    return { id, session, slot, roles }
+  }
+
+  const stored = async (p: Person): Promise<AiPrescription> =>
+    (await pool.query(`SELECT prescription FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`, [p.id, p.session])).rows[0].prescription
+  const row = (plan: AiPrescription, p: Person, name: string): AiPrescriptionExercise => plan.exercises.find(e => e.sessionExerciseId === p.slot[name])!
+  const pcts = (plan: AiPrescription, p: Person) => NAMES.map(n => row(plan, p, n).pct)
+
+  const ctxFor = (p: Person) => ({ db, repo, userId: p.id, tz: TZ, now: NOW })
+  const checkinHeavy = (p: Person) => engine.saveCheckin(ctxFor(p), {
+    weekStart: W0, lifts: [{ sessionExerciseId: p.slot[MAIN], answer: 'heavy' }], pain: null, swap: null, daysOff: null, shorterSessionMin: null,
+  })
+  const undo = async (p: Person) => {
+    const c = (await pool.query(`SELECT c.id AS checkin, e.id AS lift FROM weekly_checkins c JOIN weekly_checkin_exercises e ON e.checkin_id = c.id WHERE c.user_id = $1 AND e.exercise_name = $2`, [p.id, MAIN])).rows[0]
+    await engine.undoCheckinEffect(ctxFor(p), c.checkin, { kind: 'lift', liftId: c.lift })
+  }
+
+  /** The plan as a read serves it: the week's hold, then the role cap. */
+  const read = async (p: Person) => {
+    const state = (await repo.getSessionPeriodization(p.id, p.session))!
+    const held = await hold.holdStoredPlanUnderCheckin(p.id, p.session, repo, TZ, state)
+    return normalize(held.prescription!, held.phase, p.roles)
+  }
+  /** What the workout screen does: reads the plan and caches the one it shows. */
+  const screen = async (p: Person) => {
+    const plan = await read(p)
+    await repo.updatePrescriptionExercisesCache(p.id, p.session, plan)
+    return plan
+  }
+
+  const generateFor = async (p: Person) => {
+    mocks.answer = model(p.slot)
+    const r = await generate(p.id, p.session, repo, TZ)
+    if (!r.ok) throw new Error(r.error)
+    return r.prescription
+  }
+  const generateWhile = async (p: Person, change: () => Promise<unknown>) => {
+    mocks.answer = model(p.slot)
+    const started = new Promise<void>(resolve => { mocks.started = resolve })
+    let go!: () => void
+    mocks.release = new Promise<void>(resolve => { go = resolve })
+    const generating = generate(p.id, p.session, repo, TZ)
+    generating.catch(() => undefined)
+    await started
+    await change()
+    go()
+    mocks.started = null
+    mocks.release = null
+    const r = await generating
+    if (!r.ok) throw new Error(r.error)
+    return r.prescription
+  }
+
+  beforeAll(async () => {
+    const client = await import('@/lib/data/postgres/client')
+    await client.ensureSchema()
+    pool = client.getPool()
+    db = client.getDb()
+    repo = await (await import('@/lib/data')).getRepositoryAsync()
+    generate = (await import('@trainingai/shared/ai-periodization/generate-prescription')).generatePrescriptionForSession
+    engine = await import('@/lib/weekly-checkin/engine')
+    hold = await import('@trainingai/shared/ai-periodization/checkin-plan-hold')
+    normalize = (await import('@trainingai/shared/ai-periodization/reconcile-prescription')).normalizeStoredPrescription
+    for (const name of NAMES) {
+      let found = (await pool.query(`SELECT id FROM exercise_library WHERE name = $1`, [name])).rows[0]?.id
+      if (!found) {
+        found = (await pool.query(`INSERT INTO exercise_library (name, equipment) VALUES ($1, ARRAY['barbell']) RETURNING id`, [name])).rows[0].id
+        libIds.push(found)
+      }
+      lib[name] = found
+    }
+  })
+
+  afterAll(async () => {
+    await pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [users])
+    await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[])`, [libIds])
+  })
+
+  describe('#5085: lifts a held main lift caps', () => {
+    /** The loads of a plan nobody held. */
+    const planned = async () => {
+      const p = await person()
+      await generateFor(p)
+      return pcts(await read(p), p)
+    }
+
+    it('a check-in saved mid-generation stores what a read shows', async () => {
+      const p = await person()
+      const answer = await generateWhile(p, () => checkinHeavy(p))
+      const plan = await stored(p)
+      expect(pcts(plan, p)).toEqual(pcts(await read(p), p))
+      expect(pcts(answer, p)).toEqual(pcts(plan, p))
+      const [main, second, curl] = pcts(plan, p)
+      expect([second, curl]).toEqual([main, main])
+    })
+
+    for (const cached of [false, true]) {
+      const how = cached ? 'after the workout screen cached the plan' : 'with no plan cached'
+      it(`saved mid-generation, then undone ${how}: every lift is back at its own`, async () => {
+        const own = await planned()
+        const p = await person()
+        await generateWhile(p, () => checkinHeavy(p))
+        if (cached) await screen(p)
+        await undo(p)
+        expect(pcts(await read(p), p)).toEqual(own)
+      })
+
+      it(`saved after generation, then undone ${how}: every lift is back at its own`, async () => {
+        const own = await planned()
+        const p = await person()
+        await generateFor(p)
+        await checkinHeavy(p)
+        if (cached) await screen(p)
+        await undo(p)
+        expect(pcts(await read(p), p)).toEqual(own)
+      })
+    }
+  })
+})

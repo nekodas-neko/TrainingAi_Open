@@ -167,6 +167,6 @@ export async function reevaluateStoredPlanForToday(i: ReevaluateForTodayInputs):
       equipment: lib?.equipment ?? [],
       bodyweight: lib?.exerciseType === 'bodyweight',
     }
-  })
+  }, id => programSession.exercises.find(e => e.id === id)?.exerciseRole)
   return { kind: 'reevaluated', prescription: { ...reheld, reevaluatedInputsKey: inputsKey } }
 }
