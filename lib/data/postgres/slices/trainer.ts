@@ -35,10 +35,13 @@ const forbidden = () => new UserFacingError('Forbidden', 403)
 
 // ── Row mapper ────────────────────────────────────────────────────────────────
 
+/**
+ * #5034: a switched-off account is named by nothing, on either side. Its id stays, so the row can
+ * still be listed and ended.
+ */
 function counterparty(u: typeof s.users.$inferSelect | null): TrainerCounterparty {
-  return u
-    ? { id: u.id, displayName: u.displayName, name: u.name, avatar: u.avatar }
-    : { id: null, displayName: null, name: null, avatar: null }
+  if (!u?.isActive) return { id: u?.id ?? null, displayName: null, name: null, avatar: null }
+  return { id: u.id, displayName: u.displayName, name: u.name, avatar: u.avatar }
 }
 
 /**
