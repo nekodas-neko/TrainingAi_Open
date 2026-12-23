@@ -20,7 +20,9 @@
  * the model the lifter had reported them.
  */
 
-/** The two morning scales that carry a touched flag. Nothing else on the check-in has one. */
+import { EVENING_SCALES, type EveningScaleKey } from '@trainingai/shared/types/day-checkin'
+
+/** The two morning scales that carry a touched flag. */
 export interface MorningSelfReport {
   perceivedRecovery: number | null
   sleepQualityFeel: number | null
@@ -52,4 +54,47 @@ export function answeredMorningScales(
     perceivedRecovery: c.perceivedRecoveryTouched ? c.perceivedRecovery : null,
     sleepQualityFeel: c.sleepQualityFeelTouched ? c.sleepQualityFeel : null,
   }
+}
+
+/**
+ * The evening scales as answered (#5044). The sheet opens with all five filled in and sends the keys
+ * of the ones the person tapped; a scale not in that list is stored as null. There are no columns for
+ * it, so the stored null is the whole record. An absent list is an older build: its values are kept
+ * as sent. A morning save ignores the list.
+ *
+ * Same ordering rule as above: call this AFTER `dayCheckinHasAnswers`, so an untouched evening save
+ * is still accepted as a check-in.
+ */
+export function answeredEveningScales(
+  phase: 'evening' | 'morning',
+  scales: Record<EveningScaleKey, number | null>,
+  answered: readonly EveningScaleKey[] | null | undefined,
+): Record<EveningScaleKey, number | null> {
+  if (phase !== 'evening' || answered == null) return scales
+  const out = { ...scales }
+  for (const { key } of EVENING_SCALES) if (!answered.includes(key)) out[key] = null
+  return out
+}
+
+/**
+ * The scales a reopened evening sheet starts from, one at a time: a saved answer is shown and stays
+ * answered; anything else gets the pre-filled value and stays unanswered. A saved value is an answer
+ * when it is a number and the row's `eveningAnswered` (present on a change still queued on the phone)
+ * does not leave it out. A stored row never has that list, so its numbers all read as answered.
+ */
+export function reopenEveningScales(
+  saved: unknown,
+  prefill: Record<EveningScaleKey, number>,
+): { scales: Record<EveningScaleKey, number>; answered: EveningScaleKey[] } {
+  const row = (saved && typeof saved === 'object' ? saved : {}) as Record<string, unknown>
+  const listed = Array.isArray(row.eveningAnswered) ? row.eveningAnswered : null
+  const scales = { ...prefill }
+  const answered: EveningScaleKey[] = []
+  for (const { key } of EVENING_SCALES) {
+    const value = row[key]
+    if (typeof value !== 'number' || value < 1 || value > 5 || (listed && !listed.includes(key))) continue
+    scales[key] = value
+    answered.push(key)
+  }
+  return { scales, answered }
 }

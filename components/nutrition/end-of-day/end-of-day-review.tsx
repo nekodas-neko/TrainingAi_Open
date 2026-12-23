@@ -13,6 +13,7 @@ import { cachedFetch, readCacheSync, cachedFetchToday, readTodayCacheSync, isBod
 import { useUserTimezone } from '@/components/shell/user-timezone-provider'
 import { BODY_BATTERY_TTL, TTL_MEDIUM } from '@trainingai/shared/cache-ttl'
 import { prefillEveningScales } from '@trainingai/shared/nutrition/day-checkin-prefill'
+import { answeredEveningScales, reopenEveningScales } from '@trainingai/shared/health/self-report'
 import { buildTodayInsight } from '@trainingai/shared/nutrition/day-insight'
 import type { EveningScaleKey } from '@trainingai/shared/types/day-checkin'
 import { useCountedEstimateRows } from '@/app/nutrition/use-estimated-meals'
@@ -60,12 +61,15 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
   const estimates = useCountedEstimateRows({ userId, date, serverRows: serverEstimateRows })
   const pageGradient = usePageGradient('sleep')
   const isLight = useHeroColorScheme() === 'light'
-  const [scales, setScales] = useState<Record<EveningScaleKey, number>>({ ...DEFAULT_SCALES })
+  const [values, setValues] = useState<Record<EveningScaleKey, number>>({ ...DEFAULT_SCALES })
+  // #5044. The scales the person has answered; the rest are only showing their pre-filled value.
+  const [answered, setAnswered] = useState<EveningScaleKey[]>([])
   const [soreMuscles, setSoreMuscles] = useState<string[]>([])
   const [journal, setJournal] = useState('')
   // Seeded in the `init` effect below (gated on `open`), not here — a cache read in a
   // useState lazy initializer causes a hydration mismatch (CLAUDE.md rule).
   const [battery, setBattery] = useState<BodyBattery | null>(null)
+  const [bodyToday, setBodyToday] = useState<{ steps: number | null; waterMl: number | null }>({ steps: null, waterMl: null })
   const [saving, setSaving] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [stepIndex, setStepIndex] = useState(0)
@@ -89,50 +93,21 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
     if (loaded) return
     let cancelled = false
 
+    // Only the person's own saved day, the phone's copy first: Save waits for this (#5044), so nothing
+    // that can hang or fail for good may stand in front of it.
     async function init() {
-      let bb: BodyBattery | null = readTodayCacheSync<BodyBattery | null>('body-battery') ?? null
-      await cachedFetchToday<BodyBattery | null>('body-battery', '/api/body-battery', BODY_BATTERY_TTL, d => { bb = d }).catch(() => {})
-      if (!cancelled) setBattery(bb)
-
-      type BodyMetaToday = { today?: { date: string; steps?: number | null; waterMl?: number | null } | null }
-      let meta = readCacheSync<BodyMetaToday | null>('body-metadata')
-      if (meta && !isBodyMetadataFresh(meta, tz)) meta = null
-      await cachedFetch<BodyMetaToday | null>(
-        'body-metadata', '/api/body-metadata', TTL_MEDIUM, d => { if (isBodyMetadataFresh(d, tz)) meta = d },
-      ).catch(() => {})
-      const steps: number | null = meta?.today?.steps ?? null
-      const waterMl: number | null = meta?.today?.waterMl ?? null
-
+      const fromApi = () =>
+        fetch('/api/day-checkin?date=' + date + '&phase=evening').then(r => (r.ok ? r.json() : null)).catch(() => null)
       const store = userId ? getLocalStore(userId) : null
-      const saved = store
-        ? await store.getDayCheckin(date, 'evening')
-        : await fetch('/api/day-checkin?date=' + date + '&phase=evening').then(r => (r.ok ? r.json() : null)).catch(() => null)
-
+      const saved = store ? await store.getDayCheckin(date, 'evening').catch(fromApi) : await fromApi()
       if (cancelled) return
 
+      const reopened = reopenEveningScales(saved, DEFAULT_SCALES)
+      setValues(reopened.scales)
+      setAnswered(reopened.answered)
       if (saved) {
-        setScales({
-          physicalTiredness: saved.physicalTiredness ?? 3,
-          mentalDrain: saved.mentalDrain ?? 3,
-          barelyMoved: saved.barelyMoved ?? 3,
-          hydration: saved.hydration ?? 3,
-          lateHeavyMeal: saved.lateHeavyMeal ?? 3,
-        })
         setSoreMuscles(saved.soreMuscles ?? [])
         setJournal(saved.journal ?? '')
-      } else {
-        const pre = prefillEveningScales({
-          batteryLabel: (measuredBattery(bb)?.label ?? null) as 'Charged' | 'Good' | 'Low' | 'Drained' | null,
-          steps,
-          waterMl,
-        })
-        setScales({
-          physicalTiredness: pre.physicalTiredness,
-          mentalDrain: pre.mentalDrain,
-          barelyMoved: pre.barelyMoved,
-          hydration: pre.hydration,
-          lateHeavyMeal: pre.lateHeavyMeal,
-        })
       }
       setLoaded(true)
     }
@@ -141,7 +116,47 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
     return () => {
       cancelled = true
     }
-  }, [open, loaded, userId, date, tz])
+  }, [open, loaded, userId, date])
+
+  // The day's readings the unanswered scales are filled in from. They only change what is shown.
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    type BodyMetaToday = { today?: { date: string; steps?: number | null; waterMl?: number | null } | null }
+
+    async function readBattery() {
+      let bb: BodyBattery | null = readTodayCacheSync<BodyBattery | null>('body-battery') ?? null
+      setBattery(bb)
+      await cachedFetchToday<BodyBattery | null>('body-battery', '/api/body-battery', BODY_BATTERY_TTL, d => { bb = d }).catch(() => {})
+      if (!cancelled) setBattery(bb)
+    }
+    async function readBody() {
+      let meta = readCacheSync<BodyMetaToday | null>('body-metadata')
+      if (meta && !isBodyMetadataFresh(meta, tz)) meta = null
+      const show = () => setBodyToday({ steps: meta?.today?.steps ?? null, waterMl: meta?.today?.waterMl ?? null })
+      show()
+      await cachedFetch<BodyMetaToday | null>(
+        'body-metadata', '/api/body-metadata', TTL_MEDIUM, d => { if (isBodyMetadataFresh(d, tz)) meta = d },
+      ).catch(() => {})
+      if (!cancelled) show()
+    }
+
+    void readBattery()
+    void readBody()
+    return () => {
+      cancelled = true
+    }
+  }, [open, tz])
+
+  // An answered scale shows the person's value; the rest show the pre-filled one.
+  const scales = useMemo(() => {
+    const shown = prefillEveningScales({
+      batteryLabel: (measuredBattery(battery)?.label ?? null) as 'Charged' | 'Good' | 'Low' | 'Drained' | null,
+      ...bodyToday,
+    })
+    for (const key of answered) shown[key] = values[key]
+    return shown
+  }, [battery, bodyToday, answered, values])
 
   const totals = logs.reduce(
     (acc, l) => ({
@@ -166,7 +181,8 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
   }
 
   async function handleSave() {
-    if (saving) return
+    // Before the saved day has loaded, a save would write nulls over its answers (#5044).
+    if (saving || !loaded) return
     setSaving(true)
     const payload = {
       phase: 'evening' as const,
@@ -177,6 +193,7 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
       lateHeavyMeal: scales.lateHeavyMeal,
       soreMuscles,
       journal: journal.trim() || null,
+      eveningAnswered: answered,
     }
     try {
       const store = userId ? getLocalStore(userId) : null
@@ -186,9 +203,12 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
       let savedLocally = false
       if (store) {
         try {
+        // The list is not a column: the local row holds what the server will store.
+        const { eveningAnswered, ...row } = payload
         await store.upsertDayCheckin({
           logDate: date,
-          ...payload,
+          ...row,
+          ...answeredEveningScales('evening', scales, eveningAnswered),
           wakeMood: null, perceivedRecovery: null, motivation: null,
           sleepQualityFeel: null, restingSoreness: null,
           illnessContext: null, perceivedRecoveryTouched: false, sleepQualityFeelTouched: false,
@@ -259,7 +279,7 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
           )}
           {step === 'wrapUp' && (
             <>
-              <WellnessSection scales={scales} onScale={(k, v) => setScales(s => ({ ...s, [k]: v }))} soreMuscles={soreMuscles} onToggleMuscle={toggleMuscle} />
+              <WellnessSection scales={scales} onScale={(k, v) => { setValues(s => ({ ...s, [k]: v })); setAnswered(a => (a.includes(k) ? a : [...a, k])) }} soreMuscles={soreMuscles} onToggleMuscle={toggleMuscle} />
               <JournalSection value={journal} onChange={setJournal} />
               <TodayInsightCard text={insight} />
             </>
@@ -282,7 +302,7 @@ export function EndOfDayReview({ open, onClose, mealTypes, logs, date, userId, t
             </Button>
           )}
           {isLast ? (
-            <Button onClick={handleSave} disabled={saving} className="flex-1 h-12 gap-2">
+            <Button onClick={handleSave} disabled={saving || !loaded} className="flex-1 h-12 gap-2">
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               Save
             </Button>
