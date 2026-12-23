@@ -81,13 +81,13 @@
   description: Opened from outside the repository — the owner looks before any agent acts on it
 - name: 'needs: device'
   color: 'e99695'
-  description: Waiting on a check that needs the phone
+  description: Needs a look on the phone (on a closed issue, built but not yet seen there)
 - name: 'blocked'
   color: 'e99695'
   description: Waiting on another issue — say which in the body ("Blocked by #N")
 - name: 'later'
   color: 'ededed'
-  description: Parked idea — kept, not queued. The daily grooming pass reviews it; remove to queue it
+  description: 'Parked idea, closed and listed on #5110. Reopen and remove this to queue it'
 
 # --- who picks it up (owner request, 2026-10-05: triage assigns to BugFix or the Implementer) ---
 - name: 'agent: bugfix'
