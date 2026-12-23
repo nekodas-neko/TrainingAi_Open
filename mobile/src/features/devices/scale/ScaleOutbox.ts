@@ -39,7 +39,7 @@ const reading = z.object({
   measuredAt: z.string(),
   // The server's refusals of this reading (400, 413), counted until it is set aside (#4719).
   rejected: rejectionSchema.optional(),
-  // Set aside at once for its time (#5012): sending it again changes nothing soon.
+  // Refused for its time (#5012), to word it in Sync health once it is set aside.
   refused: refusal.optional(),
 });
 export type ScaleReading = z.infer<typeof reading>;
@@ -220,10 +220,17 @@ export class ScaleOutbox {
       } catch (error) {
         const refused = error instanceof ApiError && error.status === 400 ? refusalCodes[error.code ?? ''] : undefined;
         if (refused) {
-          const rejected = { error: `push rejected: ${refused}`, at: this.now(), attempts: MAX_MUTATION_ATTEMPTS };
+          // A time that is too old stays too old. One a little ahead (a phone clock running fast) has passed
+          // by a later try, so that one is counted and tried again before it is set aside.
+          const error = `push rejected: ${refused}`;
+          const rejected =
+            refused === 'ahead'
+              ? countRefusal(next.rejected, error, this.now())
+              : { error, at: this.now(), attempts: MAX_MUTATION_ATTEMPTS };
           this.readings = this.readings.map((x) => (x === next ? { ...next, refused, rejected } : x));
           await this.save().catch(() => {});
-          this.onOutcome({ kind: 'refused', reading: next });
+          if (deadLettered({ rejected })) this.onOutcome({ kind: 'refused', reading: next });
+          else stopped = true;
           continue;
         }
         // A 400 or 413 is about this reading. It is counted and kept; after repeated refusals it is
@@ -237,7 +244,7 @@ export class ScaleOutbox {
           break;
         }
         const rejected = countRefusal(next.rejected, `push rejected: HTTP ${status}`, this.now());
-        this.readings = this.readings.map((x) => (x === next ? { ...next, rejected } : x));
+        this.readings = this.readings.map((x) => (x === next ? { ...next, refused: undefined, rejected } : x));
         await this.save().catch(() => {});
         this.onOutcome({ kind: 'rejected', reading: next });
         stopped = true;
@@ -264,8 +271,9 @@ export class ScaleOutbox {
       .filter((x) => deadLettered(x))
       .map((x) => {
         const item = failedItem('scale', idOf(x), 'scale_reading', '', x.rejected!);
-        // Left out for its time: say why. No count of attempts, there was one answer.
-        return x.refused ? { ...item, error: refusedWords[x.refused], attempts: 0 } : item;
+        // Left out for its time: say why. One too old had a single answer, so no count of attempts.
+        if (!x.refused) return item;
+        return { ...item, error: refusedWords[x.refused], attempts: x.refused === 'old' ? 0 : item.attempts };
       });
   }
   retryState(id: string): RetryState {

@@ -1414,7 +1414,11 @@ export class ActivityStore {
                   pending: false,
                   rejected: undefined,
                 }
-              : item,
+              : // Saved again while this one was on its way: the newer copy belongs to the same activity, so
+                // it takes the server's id too. Under the old one it would clash with itself (#5012).
+                activityRow && item.payload.id === row.payload.id
+                ? { ...item, payload: { ...item.payload, id: String(confirmed.id) } }
+                : item,
           ),
           session:
             activityRow && data.session?.id === activityRow.payload.id
