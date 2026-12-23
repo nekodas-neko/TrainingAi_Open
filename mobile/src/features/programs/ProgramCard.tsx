@@ -83,7 +83,7 @@ export function ProgramCard({
               title="Make this my active program"
               variant="surface"
               disabled={busy}
-              accessibilityLabel={`Make ${program.name} my active program`}
+              accessibilityLabel={`Make this my active program: ${program.name}`}
               onPress={onActivate}
             />
           )}

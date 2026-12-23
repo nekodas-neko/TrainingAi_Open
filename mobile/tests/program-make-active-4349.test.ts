@@ -32,6 +32,8 @@ test('an inactive program: no tick on the row, a named button above Delete, and 
   assert.deepEqual([...root().querySelectorAll('header i')].map((i) => i.getAttribute('data-icon')), ['edit']);
   const list = buttons();
   assert.equal(list.indexOf(TITLE), list.indexOf('Delete program') - 1);
+  const named = [...root().querySelectorAll('button')].find((b) => b.textContent === TITLE)!;
+  assert.equal(named.getAttribute('aria-label'), `${TITLE}: Test program`, 'the spoken name holds the visible words');
   await dom.click(TITLE);
   assert.equal(activations, 1);
 });
