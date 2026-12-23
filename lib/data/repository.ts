@@ -1169,7 +1169,7 @@ export interface WorkoutRepository {
   /** Q-387 — `foodLoggingCompletedAt` is optional and LEFT ALONE when omitted: finishing a food log
    *  and filling in the evening check-in are separate acts on the same row, and this upsert
    *  overwrites every column it names. Pass `null` to undo; omit to preserve. */
-  saveDayCheckin(userId: string, checkin: Omit<import('@trainingai/shared/types/day-checkin').DayCheckin, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'foodLoggingCompletedAt'> & { foodLoggingCompletedAt?: Date | null }): Promise<import('@trainingai/shared/types/day-checkin').DayCheckin>
+  saveDayCheckin(userId: string, checkin: Omit<import('@trainingai/shared/types/day-checkin').DayCheckin, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'foodLoggingCompletedAt'> & { foodLoggingCompletedAt?: Date | null }, notGiven?: readonly import('@trainingai/shared/validation/day-checkin').DayCheckinColumn[]): Promise<import('@trainingai/shared/types/day-checkin').DayCheckin>
 
   // ── Blood panels ───────────────────────────────────────────────────────────
   /**

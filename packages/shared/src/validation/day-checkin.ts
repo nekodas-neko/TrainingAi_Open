@@ -23,7 +23,8 @@ export const DayCheckinScalesSchema = z.object({
 // (SYNC-P4) so an outbox payload can't write an unbounded journal string or
 // non-string soreMuscles entries straight through unvalidated.
 export const DayCheckinExtrasSchema = z.object({
-  soreMuscles: z.array(z.string()).default([]),
+  // Absent = not given, and the stored list stays (#5104). `[]` clears it.
+  soreMuscles: z.array(z.string()).optional(),
   journal: z.string().max(2000).nullable().optional(),
   // Q-113: replaces `motivation`; touched flags distinguish a genuine self-report from an
   // accepted score-derived prefill on perceivedRecovery/sleepQualityFeel.
@@ -110,6 +111,11 @@ export function dayCheckinHasAnswers(body: {
   vsYesterday?: string | null
   [key: string]: unknown
 }): boolean {
+  // #5104. A sheet now sends only what the person gave, so an untouched Save carries no value. What it
+  // does carry says the sheet was submitted: the morning one its sleep flag, the evening one its list
+  // of tapped scales. Both builds before this send numbers, so neither line changes what they get.
+  if (body.phase === 'morning' && body.sleepQualityFeelTouched === false && body.sleepQualityFeel == null) return true
+  if (body.phase === 'evening' && Array.isArray(body.eveningAnswered)) return true
   if (ANSWER_SCALES.some(k => typeof body[k] === 'number')) return true
   // TN-58 (LB-124). It counts, and this line is load-bearing: the comparative control REPLACES the
   // absolute scale rather than joining it, so a morning check-in whose only answer is this one is
@@ -120,4 +126,69 @@ export function dayCheckinHasAnswers(body: {
   if (typeof body.journal === 'string' && body.journal.trim().length > 0) return true
   if (Array.isArray(body.soreMuscles) && body.soreMuscles.length > 0) return true
   return false
+}
+
+// ── #5104: what a save gives, and what it leaves alone ──────────────────────
+// Three states per answer: the key absent (not given, the stored value stays), `null` (cleared), a
+// value. Older clients send whole rows with `null` meaning clear, which reads the same way here.
+
+const OWN_COLUMNS = [...ANSWER_SCALES.filter(k => k !== 'perceivedRecovery' && k !== 'sleepQualityFeel'),
+  'illnessContext', 'soreMuscles', 'journal'] as const
+/** A column, and the flag that only travels with it. */
+const FLAGGED = [['perceivedRecovery', 'perceivedRecoveryTouched'], ['sleepQualityFeel', 'sleepQualityFeelTouched']] as const
+const VS_COLUMNS = ['vsNormal', 'vsQuestion', 'vsNormalTouched'] as const
+
+export type DayCheckinColumn =
+  | (typeof OWN_COLUMNS)[number] | (typeof FLAGGED)[number][number] | (typeof VS_COLUMNS)[number]
+
+/** Every column a check-in answers, for a write that is about something else on the row. */
+export const DAY_CHECKIN_COLUMNS: readonly DayCheckinColumn[] = [...OWN_COLUMNS, ...FLAGGED.flat(), ...VS_COLUMNS]
+
+type Body = Record<string, unknown>
+const gave = (body: Body, key: string) => body[key] !== undefined
+const gaveVs = (body: Body) => gave(body, 'vsNormal') || gave(body, 'vsYesterday')
+
+/** The stored columns this body says nothing about. Both server write paths leave those as they are. */
+export function dayCheckinColumnsNotGiven(body: Body): DayCheckinColumn[] {
+  return [
+    ...OWN_COLUMNS.filter(key => !gave(body, key)),
+    ...FLAGGED.filter(([key]) => !gave(body, key)).flat(),
+    ...(gaveVs(body) ? [] : VS_COLUMNS),
+  ]
+}
+
+/**
+ * A day's row with one queued save laid over it, as the server will store it: what the phone shows
+ * before the upload is read back.
+ */
+export function applyDayCheckin(base: unknown, payload: Body): Body {
+  const { eveningAnswered, ...given } = payload
+  const row: Body = { ...(base && typeof base === 'object' ? (base as Body) : {}) }
+  for (const [key, flag] of FLAGGED) if (!gave(given, key)) delete given[flag]
+  for (const [key, value] of Object.entries(given)) if (value !== undefined) row[key] = value
+  if (payload.phase === 'evening' && Array.isArray(eveningAnswered)) {
+    for (const { key } of EVENING_SCALES) {
+      if (gave(payload, key) && !eveningAnswered.includes(key)) row[key] = null
+    }
+  }
+  return row
+}
+
+/**
+ * What is left of an older unsent save once a newer one for the same day and phase has gone: only the
+ * answers the newer one did not give. Null when nothing is left to send.
+ */
+export function remainingDayCheckin(older: Body, newer: Body): Body | null {
+  const out: Body = { ...older }
+  for (const key of OWN_COLUMNS) if (gave(newer, key)) delete out[key]
+  for (const [key, flag] of FLAGGED) {
+    if (gave(newer, key)) {
+      delete out[key]
+      delete out[flag]
+    }
+  }
+  if (gaveVs(newer)) for (const key of [...VS_COLUMNS, 'vsYesterday']) delete out[key]
+  if (Array.isArray(out.eveningAnswered)) out.eveningAnswered = out.eveningAnswered.filter(key => gave(out, String(key)))
+  const answers = [...OWN_COLUMNS, ...FLAGGED.map(([key]) => key), 'vsNormal', 'vsYesterday']
+  return answers.some(key => gave(out, key)) ? out : null
 }

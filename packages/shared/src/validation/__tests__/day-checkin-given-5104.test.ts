@@ -1,0 +1,37 @@
+// #5104: what a queued check-in gives, how the phone lays it over the day, and what is left of an
+// older one once a newer one has gone.
+import { describe, it, expect } from 'vitest'
+import { applyDayCheckin, dayCheckinHasAnswers, remainingDayCheckin } from '../day-checkin'
+
+describe('a check-in payload that carries only what was given', () => {
+  it('counts an untouched Save of either sheet as a check-in', () => {
+    expect(dayCheckinHasAnswers({ phase: 'morning', sleepQualityFeelTouched: false })).toBe(true)
+    expect(dayCheckinHasAnswers({ phase: 'evening', eveningAnswered: [] })).toBe(true)
+    expect(dayCheckinHasAnswers({ phase: 'morning' })).toBe(false)
+    expect(dayCheckinHasAnswers({ phase: 'evening' })).toBe(false)
+  })
+
+  it('lays only its keys over the day', () => {
+    const day = { sleepQualityFeel: 2, sleepQualityFeelTouched: true, illnessContext: 'sick' }
+    expect(applyDayCheckin(day, { phase: 'morning', sleepQualityFeelTouched: false }))
+      .toEqual({ ...day, phase: 'morning' })
+    expect(applyDayCheckin(day, { phase: 'morning', illnessContext: null }))
+      .toEqual({ ...day, phase: 'morning', illnessContext: null })
+  })
+
+  it('shows an unlisted scale from an older build as the server will store it', () => {
+    expect(applyDayCheckin(null, { phase: 'evening', hydration: 3, mentalDrain: 4, eveningAnswered: ['mentalDrain'] }))
+      .toEqual({ phase: 'evening', hydration: null, mentalDrain: 4 })
+  })
+
+  it('leaves an older save the answers the newer one did not give', () => {
+    const older = { phase: 'morning', sleepQualityFeel: 2, sleepQualityFeelTouched: true, illnessContext: 'sick' }
+    expect(remainingDayCheckin(older, { phase: 'morning', illnessContext: null }))
+      .toEqual({ phase: 'morning', sleepQualityFeel: 2, sleepQualityFeelTouched: true })
+    expect(remainingDayCheckin(older, older)).toBeNull()
+    expect(remainingDayCheckin(
+      { phase: 'evening', hydration: 1, mentalDrain: 2, eveningAnswered: ['hydration', 'mentalDrain'] },
+      { phase: 'evening', hydration: 5, eveningAnswered: ['hydration'] },
+    )).toEqual({ phase: 'evening', mentalDrain: 2, eveningAnswered: ['mentalDrain'] })
+  })
+})

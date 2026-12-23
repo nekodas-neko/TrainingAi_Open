@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { currentReadinessScore } from '@trainingai/shared/health/sleep-card-night';
 import { CURRENT_VS_QUESTION } from '@trainingai/shared/types/day-checkin';
 import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
-import { readinessVerdictSpec } from '../../health/data/checkin';
+import { overlayCheckin, readinessVerdictSpec } from '../../health/data/checkin';
 import { readinessSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
@@ -35,7 +35,7 @@ export function useReadinessQuestion() {
   const pending = operations.filter(
     (op) => op.domain === 'day_checkins' && op.date === today,
   );
-  const row = pending.at(-1)?.payload ?? checkins[today] ?? null;
+  const row = overlayCheckin(checkins[today], pending);
   const feelAnswered =
     row?.vsNormal != null && (row.vsNormalTouched as boolean | null | undefined) === true;
   // A queued answer is only in `readinessResponses` until its POST lands, so offline or in flight it
@@ -55,12 +55,7 @@ export function useReadinessQuestion() {
     setBusy(true);
     setError(null);
     try {
-      await store.saveCheckin(
-        today,
-        feelCheckin(row, feel, CURRENT_VS_QUESTION) as Parameters<
-          typeof store.saveCheckin
-        >[1],
-      );
+      await store.saveCheckin(today, feelCheckin(feel, CURRENT_VS_QUESTION));
       await store.respondToReadiness(today, 'rated');
       verdict.refresh();
     } catch (failure) {
