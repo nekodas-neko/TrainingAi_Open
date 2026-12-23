@@ -150,6 +150,10 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
                     <MetricTile compact label="Since best" value={since} />
                   </Grid>
                   {noLevel ? <AppText variant="caption" tone="muted">{noLevel}</AppText> : null}
+                  {/* With a level, this sits under it in "More on this lift". */}
+                  {chosenOnPhone && !level && (profile.data || !profile.loading) ? (
+                    <AppButton title="Change table" variant="ghost" onPress={phone.clear} />
+                  ) : null}
                   {!best ? (
                     <AppText tone="muted">{`No ${label.toLowerCase()} logged yet. Its figures show here once it is.`}</AppText>
                   ) : null}

@@ -151,3 +151,19 @@ test('with a weight and no table, the question is the only reason given', async 
   assert.match(text(), /Which table should compare you\?/);
   assert.doesNotMatch(text(), /in the last 12 months, so there is no level/);
 });
+
+test('a table answered on the phone can be changed even when the lift has no level', async () => {
+  squat();
+  put(profileSpec, { user: {} });
+  put(bodyOverviewSpec(today), { latestWeightKg: null });
+  await mount();
+  assert.equal([...doc().querySelectorAll('button')].filter((b) => b.textContent === 'Change table').length, 1);
+});
+
+test('with a table from the account there is nothing to change', async () => {
+  squat();
+  put(profileSpec, { user: { sex: 'male' } });
+  put(bodyOverviewSpec(today), { latestWeightKg: null });
+  await mount();
+  assert.doesNotMatch(text(), /Change table/);
+});
