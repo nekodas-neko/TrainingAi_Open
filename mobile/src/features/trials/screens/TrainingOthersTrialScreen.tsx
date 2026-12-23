@@ -330,7 +330,7 @@ export function TrainingOthersTrialScreen({
           </>
         ) : null}
         {open.status === 'pending' ? (
-          <AppButton title={`Cancel request to ${shown.name}`} variant="surface" disabled={action.busy} onPress={() => setEnding(open)} />
+          <AppButton title={`Cancel request to ${shown.name}`} variant="surface" disabled={action.busy} onPress={() => setEnding(askedRow(open))} />
         ) : null}
       </Stack>
     );

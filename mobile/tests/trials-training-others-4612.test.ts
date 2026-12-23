@@ -640,3 +640,12 @@ test('while a send runs, neither another person’s send nor another program cha
   await settle();
   assert.equal(writes.length, 1);
 });
+
+test('cancelling a request the server names nobody for still says who was asked', async () => {
+  full();
+  read(RELATIONSHIPS, { asTrainer: [person(3, 'x', { status: 'pending', otherUser: { id: T(3), displayName: null, name: null, avatar: null } })], asTrainee: [] });
+  await mount();
+  await click(rowFor('Someone you asked'));
+  await click('Cancel request to Someone you asked');
+  assert.match(text(), /Someone you asked will not be asked any more\./);
+});
