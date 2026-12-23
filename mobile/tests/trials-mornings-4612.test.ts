@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, experiment, gate, keyOf, phone, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, experiment, gate, keyOf, phone, reads, rereads } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { sleepSpec } from '../src/features/health/data/models.ts';
 import { SAYS, behaviourDaysSpec, behaviourRows, trialRows } from '../src/features/trials/data/behaviour-trial.ts';
@@ -143,6 +143,15 @@ test('a failed read on one tab is told there and does not blank the others', asy
   await dom.click('Tags');
   assert.match(text(), /Couldn’t load your sleep and lifts/);
   assert.match(text(), /Your tags/);
+});
+
+test('Retry on the failed readings card asks again for the body rows and the days (#4713)', async () => {
+  fill();
+  reads.set(keyOf(yearRowsSpec(TODAY)), { error: 'down' });
+  await render();
+  rereads.paths = [];
+  await dom.click('Retry');
+  assert.deepEqual(rereads.paths, [yearRowsSpec(TODAY).path, behaviourDaysSpec.path]);
 });
 
 test('with the Trial off, deleting the notes is still reachable', async () => {
