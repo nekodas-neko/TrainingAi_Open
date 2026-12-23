@@ -6,11 +6,8 @@ import {
   AppText,
   BarChart,
   Card,
-  PageLayout,
   Stack,
   StateCard,
-  StatusIndicator,
-  TabPanel,
   TextField,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -33,7 +30,8 @@ import { MEAL_SLOTS_BASIS, mealList, slotRows } from '../data/meal-slots';
 import { nutrientDaysSpec } from '../data/nutrient-days';
 import { useTrialResource } from '../data/useTrialResource';
 import { FigureRow } from './FigureRow';
-import type { MealsTabProps } from './meals-tab';
+import type { MealsTab } from './meals-tab';
+import type { TrialGate } from '../data/trial-state';
 import { InlineRetry } from './InlineRetry';
 import { SaveFailedNote } from './SaveFailedNote';
 import { StartAgain } from './StartAgain';
@@ -42,11 +40,10 @@ import { StartAgain } from './StartAgain';
  * Meals and timing, the Meals tab: each meal slot with its usual calories and protein, how many meals reached the
  * amount you set, and today's and the week's protein. There is no default amount, and nothing here advises on one.
  */
-export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
+export function useMealSlotsTab(gate: TrialGate): MealsTab {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = 'on' as const;
   const calories = useTrialResource(nutrientDaysSpec, gate);
   const threshold = useProteinThreshold();
   const [draft, setDraft] = useState('');
@@ -91,23 +88,14 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
       setDraft('');
     }
   };
-  return (
-    <PageLayout
-      title="Meals and timing"
-      subtitle="Trial · calories 30 days, protein 7"
-      onBack={onBack}
-      actions={
-        <StatusIndicator
-          label="Meals and timing"
-          busy={loading || calories.loading}
-          error={proteinStatusError(view && { missingDays: unreadDays }, !!todayLogs || todayReading) ?? (calories.data ? calories.error : null)}
-          onRetry={refreshBoth}
-        />
-      }
-    >
-      <TabPanel refreshing={loading || calories.refreshing} onRefresh={refreshBoth}>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {tabs}
+  return {
+    subtitle: 'Trial · calories 30 days, protein 7',
+    busy: loading || calories.loading,
+    error: proteinStatusError(view && { missingDays: unreadDays }, !!todayLogs || todayReading) ?? (calories.data ? calories.error : null),
+    refreshing: loading || calories.refreshing,
+    refresh: refreshBoth,
+    body: () => (
+      <>
           <Card>
             <AppText variant="heading">Your meals</AppText>
             <AppText variant="caption" tone="muted">Average calories and protein in each, over the days you logged it.</AppText>
@@ -210,8 +198,7 @@ export function MealSlotsTab({ onBack, tabs }: MealsTabProps) {
           ) : null}
           <AppText variant="caption" tone="muted">{MEAL_SLOTS_BASIS}</AppText>
           {threshold.saveFailed ? <SaveFailedNote /> : null}
-        </Stack>
-      </TabPanel>
-    </PageLayout>
-  );
+      </>
+    ),
+  };
 }

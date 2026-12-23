@@ -168,3 +168,23 @@ test('two slots with one name stay two rows, each with its own figures', () => {
   const second = proteinView(twice, [{ date: '2026-12-17', logs: [{ mealTypeId: 's2', proteinG: 40 }] }], '2026-12-17', null);
   assert.deepEqual(mealList(twice, second.week, slotRows([{ name: 'Snack', avgKcal: 700, days: 3 }]), null).map((row) => [row.key, row.kcal, row.lines.length]), [['s2', '700 kcal', 2]]);
 });
+
+test('a tab tap keeps the page, the tab control and a half-typed amount', async () => {
+  await render();
+  const page = () => doc().querySelector('main');
+  const control = () => [...doc().querySelectorAll('button')].find((button) => button.textContent === 'Training');
+  const [first, button] = [page(), control()];
+  const input = () => doc().querySelector('input')!;
+  const window = doc().defaultView!;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+  await dom.act(async () => {
+    setter.call(input(), '4');
+    input().dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  for (const tab of ['Training', 'The day', 'Meals']) {
+    await dom.click(tab);
+    assert.equal(page(), first, tab);
+    assert.equal(control(), button, tab);
+  }
+  assert.equal(input().value, '4');
+});

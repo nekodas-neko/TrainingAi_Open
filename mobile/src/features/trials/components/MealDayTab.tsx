@@ -1,28 +1,27 @@
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, Skeleton } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { EatingWindowStrip } from './EatingWindowStrip';
 import { GroupCard } from './GroupCard';
 import { cards, coverageLines, eatingWindow, eatingWindowSpec } from '../data/eating-window';
 import { trainingLiftsSpec } from '../data/training-days';
-import { trialView } from '../data/trial-state';
+import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
 import { WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
 import { ReadFailedCard } from './ReadFailedCard';
 
-import type { MealsTabProps } from './meals-tab';
+import type { MealsTab } from './meals-tab';
 
 /**
  * Meals and timing, for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
  * medians, split into lifting days and other days, and a strip of the windows. Read-only; it describes and advises nothing.
  */
-export function MealDayTab({ onBack, tabs }: MealsTabProps) {
+export function useMealDayTab(gate: TrialGate): MealsTab {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = 'on' as const;
   const eaten = useTrialResource(eatingWindowSpec, gate);
   const counted = useTrialResource(weekCountedDaysSpec(today), gate);
   const lifts = useTrialResource(trainingLiftsSpec, gate);
@@ -37,16 +36,14 @@ export function MealDayTab({ onBack, tabs }: MealsTabProps) {
   const shown = trialView({ gate, hasData: !!result, loading: busy, empty: false });
   const refresh = () => reads.forEach((r) => r.refresh());
   const error = reads.find((r) => r.error)?.error ?? null;
-  return (
-    <PageLayout
-      title="Meals and timing"
-      subtitle="Trial · last 30 days"
-      onBack={onBack}
-      actions={<StatusIndicator label="Meals and timing" busy={busy} error={result ? error : null} onRetry={refresh} />}
-    >
-      <TabPanel refreshing={refreshing} onRefresh={refresh}>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {tabs}
+  return {
+    subtitle: 'Trial · last 30 days',
+    busy,
+    error: result ? error : null,
+    refreshing: refreshing,
+    refresh,
+    body: () => (
+      <>
           {shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -72,8 +69,7 @@ export function MealDayTab({ onBack, tabs }: MealsTabProps) {
               </AppText>
             </>
           )}
-        </Stack>
-      </TabPanel>
-    </PageLayout>
-  );
+      </>
+    ),
+  };
 }

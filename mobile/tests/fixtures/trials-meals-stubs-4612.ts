@@ -1,5 +1,9 @@
 // The Meals tab's stand-ins: the shared components and held reads of trials-cards-stubs, plus the phone's food logs.
 export * from './trials-cards-stubs.ts';
+import { createElement as h } from 'react';
+
+export const TextField = ({ value, onChangeText }: { value: string; onChangeText: (text: string) => void }) =>
+  h('input', { value, onChange: (event: { target: { value: string } }) => onChangeText(event.target.value) });
 
 export const phone = { mealTypes: null as null | { id: string; name: string; sortOrder: number }[], days: [] as { date: string; logs: { mealTypeId: string; proteinG: number }[] | null }[], readingDays: [] as string[] };
 export const useProteinReads = () => ({ mealTypes: phone.mealTypes, days: phone.days, readingDays: phone.readingDays, readingMeals: false, refresh: () => {}, loading: false });

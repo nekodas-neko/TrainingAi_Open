@@ -26,7 +26,9 @@ const dom = await loadDom([
 ]);
 const { control, phone, ctl } = await import('./fixtures/trials-save-note-stubs-4874.ts');
 const { MainLiftsTrialScreen } = await import('../src/features/trials/screens/MainLiftsTrialScreen.tsx');
-const { MealSlotsTab } = await import('../src/features/trials/components/MealSlotsTab.tsx');
+const { useMealSlotsTab } = await import('../src/features/trials/components/MealSlotsTab.tsx');
+// The tab's content alone: the screen around it is covered by trials-meals-and-timing-4612.
+const MealSlotsTab = (_props: { again?: number }) => useMealSlotsTab('on').body() as never;
 const { FriendsMilestonesTrialScreen } = await import('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx');
 const { SinceYouLookedTrialScreen } = await import('../src/features/trials/screens/SinceYouLookedTrialScreen.tsx');
 const { WeeklyReminderCard } = await import('../src/features/trials/components/WeeklyReminderCard.tsx');
@@ -78,14 +80,14 @@ test('Main lifts: a failed save of the table answer shows the note on the screen
 test('Protein by meal: a failed clear of the amount shows the note, and it stays when the meals read then fails', async () => {
   await saveThreshold({ get: async (k: string) => phone.get(k) ?? null, set: async (k: string, v: string) => void phone.set(k, v), remove: async (k: string) => void phone.delete(k) } as never, 30);
   ctl.protein = { mealTypes: [], days: Array.from({ length: 7 }, () => ({ logs: [] })) };
-  await show(h(MealSlotsTab, { onBack: () => {}, tabs: null }));
+  await show(h(MealSlotsTab, {}));
   await settle();
   control.failSets = true;
   await dom.click('Clear amount');
   await settle();
   assert.match(text(), NOTE);
   ctl.protein = null;
-  await show(h(MealSlotsTab, { onBack: () => {}, tabs: null, again: 1 }));
+  await show(h(MealSlotsTab, { again: 1 }));
   await settle();
   assert.match(text(), /Couldn’t load your meals/);
   assert.match(text(), NOTE);
