@@ -73,6 +73,8 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
     (night) => night.date === health.today && night.localOnly,
   );
   const verdict = localNight ? null : opened ? snapshot : announcedVerdict;
+  // Only the sleep card waits for the server's reads; this phone's own night needs neither (#5089).
+  const sleepShown = opened || contentReady || !!localNight;
   const copy = verdict ? verdictCopy(verdict) : null;
   async function save() {
     if (!health.store || saving || !draft.ready) {
@@ -81,7 +83,13 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      const sleep = saveSleepValue(draft.value.correction, verdict);
+      // What is saved is what was on screen: a reading that had not arrived is neither announced
+      // nor answered, and an answer already saved for today stays as it was.
+      const announcedOnScreen = sleepShown ? verdict : null;
+      const sleep =
+        !sleepShown && draft.value.correction == null && typeof row?.sleepQualityFeel === 'number'
+          ? { value: row.sleepQualityFeel, touched: !!row.sleepQualityFeelTouched }
+          : saveSleepValue(draft.value.correction, announcedOnScreen);
       await health.store.saveCheckin(
         health.today,
         {
@@ -98,7 +106,7 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
           soreMuscles: [],
           journal: null,
         },
-        verdict
+        announcedOnScreen
           ? draft.value.correction != null
             ? 'corrected'
             : draft.value.acknowledged
@@ -137,14 +145,16 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
         <AppButton
           title="Save"
           busy={saving}
-          disabled={!contentReady || !health.ready || !health.store}
+          disabled={!draft.ready || !health.ready || !health.store}
           onPress={() => void save()}
         />
       }
     >
-      {opened || contentReady ? (
+      {draft.ready ? (
         <>
-          {(copy || localNight) && (
+          {!sleepShown ? (
+            <Skeleton style={{ height: 220 }} />
+          ) : (copy || localNight) && (
             <Card>
               <AppText variant="caption">
                 {copy?.line ??
