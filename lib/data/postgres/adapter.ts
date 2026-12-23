@@ -2009,9 +2009,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
   async listFinishedSessionsByProgram(userId: string, from: Date) { return prog.listFinishedSessionsByProgram(this.db, userId, from) }
   async programExerciseIds(userId: string, programId: string) { return prog.programExerciseIds(this.db, userId, programId) }
-  async getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]> {
+  async getWorkoutSessionsFrom(userId: string, from: Date, to?: Date): Promise<WorkoutSession[]> {
     const wsRows = await this.db.select().from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
       .orderBy(asc(s.workoutSessions.startedAt))
     return this.buildWorkoutSessions(wsRows)
   }
