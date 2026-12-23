@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { guideFor, guideMeaning } from '@trainingai/shared/health/contributor-guide';
 import { scoreBand } from '@trainingai/shared/health/score-band';
@@ -89,12 +89,17 @@ export function ContributorCard({
   const nodes = useRef(new Map<string, View>());
   const jump = useHealthAnchor();
   const { theme } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const factors = contributorFactors({ contributors, weights, provisional, cases, extras, temperature });
   if (!factors.length) {
     return null;
   }
   const weakest = weights ? null : weakestFactor(factors);
   const anyLearning = !!weights && factors.some((f) => f.learning);
+  // The word "learning" needs a wider column than a score; every row takes it so the tracks line up.
+  const valueWidth = factors.some((f) => f.learning)
+    ? Math.round(52 * Math.max(1, fontScale))
+    : 32;
   const bandColors: Record<string, string> = {
     High: theme.anatomy.main,
     Moderate: theme.anatomy.secondary,
@@ -132,7 +137,7 @@ export function ContributorCard({
           <Pressable
             key={f.key}
             accessibilityRole="button"
-            accessibilityLabel={`Explain ${f.label}`}
+            accessibilityLabel={`Explain ${f.label}${f.learning ? ', learning' : ''}`}
             onPress={() => jump(nodes.current.get(f.key) ?? null)}
             style={{
               minHeight: theme.sizes.touchTarget,
@@ -148,27 +153,35 @@ export function ContributorCard({
                 {guideFor(f.key) && <Icon name="forward" size={12} tone="muted" />}
               </Stack>
               <View style={{ flex: 1 }}>
-                <ProgressBar
-                  height={10}
-                  value={f.learning ? (f.weight ?? 0) : f.score! / 100}
-                  color={
-                    f.learning ? undefined : bandColors[scoreBand(f.score!).label]
-                  }
-                />
+                {f.learning ? (
+                  // No score yet: an empty dashed track, never a short bar that reads as a low one.
+                  <View
+                    testID={`learning-track-${f.key}`}
+                    style={{
+                      height: 10,
+                      borderRadius: theme.radii.pill,
+                      borderWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: theme.colors.muted,
+                    }}
+                  />
+                ) : (
+                  <ProgressBar
+                    height={10}
+                    value={f.score! / 100}
+                    color={bandColors[scoreBand(f.score!).label]}
+                  />
+                )}
               </View>
               <AppText
-                variant="factorValue"
+                variant={f.learning ? 'micro' : 'factorValue'}
                 tone={f.learning ? 'muted' : undefined}
                 style={[
-                  { width: 32, textAlign: 'right', fontVariant: ['tabular-nums'] },
+                  { width: valueWidth, textAlign: 'right', fontVariant: ['tabular-nums'] },
                   f.learning ? null : { color: bandColors[scoreBand(f.score!).label] },
                 ]}
               >
-                {f.learning
-                  ? weights?.[f.key] != null
-                    ? `${Math.round(weights[f.key] * 100)}%`
-                    : '—'
-                  : f.score}
+                {f.learning ? 'learning' : f.score}
               </AppText>
             </Stack>
           </Pressable>
@@ -184,7 +197,7 @@ export function ContributorCard({
         )}
         {anyLearning && (
           <AppText variant="micro" tone="muted">
-            Factors still learning your baseline show how much they count (%) instead of a score.
+            Learning rows have no score yet. Tap one to see what it needs.
           </AppText>
         )}
       </Card>
