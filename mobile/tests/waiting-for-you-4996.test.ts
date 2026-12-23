@@ -34,7 +34,7 @@ const invite = { id: id(20), metric: 'sessions', mode: 'compete', target: null, 
 const friendRequest = { id: id(30), requesterId: id(3), addresseeId: me, status: 'pending', createdAt: 'x', updatedAt: 'x', otherUser: user(id(3), 'Alex Test') };
 const samFriend = { id: id(31), requesterId: sam, addresseeId: me, status: 'accepted', createdAt: 'x', updatedAt: 'x', otherUser: user(sam, 'Sam Test', 'https://example.com/sam.png') };
 
-const server = { trainers: [] as object[], challenges: [] as object[], friendships: [] as object[], sent: [] as string[], refuse: null as unknown };
+const server = { trainers: [] as object[], challenges: [] as object[], friendships: [] as object[], sent: [] as string[], refuse: null as unknown, down: null as string | null };
 function connect() {
   const values = new Map<string, string>();
   const storage = {
@@ -64,6 +64,7 @@ function connect() {
     userId: me,
     timezone: 'Australia/Brisbane',
     get: async (path: string) => {
+      if (path === server.down) throw new ApiError(500);
       if (path === '/api/friends') return { friendships: server.friendships };
       if (path === '/api/friends/challenges') return { challenges: server.challenges, asOf: 'x' };
       if (path === '/api/trainer/relationships') return { asTrainer: [], asTrainee: server.trainers };
@@ -77,9 +78,15 @@ function connect() {
   return new WorkoutResources(storage, connection);
 }
 
-function Host() {
-  const waiting = useWaiting();
-  return dom.h('div', null, dom.h('p', { id: 'tab' }, friendsTab(waiting.items.length, 0).label), dom.h(WaitingCard, { items: waiting.items, resources: waiting.resources }));
+function Host({ open = true }: { open?: boolean }) {
+  const waiting = useWaiting(open);
+  return dom.h(
+    'div',
+    null,
+    dom.h('p', { id: 'tab' }, friendsTab(waiting.items.length, 0).label),
+    dom.h('button', { onClick: () => waiting.pull() }, 'pull'),
+    dom.h(WaitingCard, { items: waiting.items, resources: waiting.resources, incomplete: !!waiting.error }),
+  );
 }
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const settle = () => dom.act(async () => dom.wait(20));
@@ -99,7 +106,7 @@ const lines = { trainer: 'Wants to be your trainer', challenge: 'Invited you to 
 
 beforeEach(async () => {
   await dom.act(async () => dom.root.render(null));
-  Object.assign(server, { trainers: [], challenges: [], friendships: [], sent: [], refuse: null });
+  Object.assign(server, { trainers: [], challenges: [], friendships: [], sent: [], refuse: null, down: null });
   control.resources = connect();
 });
 after(async () => dom.act(async () => dom.root.render(null)));
@@ -191,6 +198,30 @@ test('answering a friend request leaves the other things waiting on the card', a
   assert.equal(tab(), 'Friends (2)');
 });
 
+test('a list that could not be read is said, not passed off as short, and a pull reads it again', async () => {
+  server.trainers = [trainer];
+  server.challenges = [invite];
+  server.down = '/api/friends/challenges';
+  await render();
+  assert.match(text(), /Couldn’t check everything/);
+  server.down = null;
+  await press('pull');
+  assert.doesNotMatch(text(), /Couldn’t check everything/);
+  assert.ok(text().includes(lines.challenge));
+});
+
+test('opening Friends reads a stale list again', async () => {
+  await dom.act(async () => dom.root.render(dom.h(Host, { open: false })));
+  await settle();
+  server.trainers = [trainer];
+  control.resources!.invalidate(['/api/trainer/relationships']);
+  await settle();
+  assert.equal(tab(), 'Friends');
+  await dom.act(async () => dom.root.render(dom.h(Host, { open: true })));
+  await settle();
+  assert.equal(tab(), 'Friends (1)');
+});
+
 test('a request taken back while the card is open goes, and says why', async () => {
   server.trainers = [trainer];
   await render();
@@ -207,4 +238,12 @@ test('one number: the card’s rows while anything waits, else the new cheers, a
   assert.deepEqual(friendsTab(0, 3), { label: 'Friends (3)', spoken: 'Friends, 3 new reactions' });
   assert.deepEqual(friendsTab(2, 3), { label: 'Friends (2)', spoken: 'Friends, 2 waiting for you, 3 new reactions' });
   assert.deepEqual(friendsTab(1, 0), { label: 'Friends (1)', spoken: 'Friends, 1 waiting for you' });
+});
+
+test('More gives the Friends view a pull to refresh and counts those reads in its error indicator', async () => {
+  const { readFileSync } = await import('node:fs');
+  const more = readFileSync(new URL('../src/features/settings/screens/MoreScreen.tsx', import.meta.url), 'utf8');
+  assert.match(more, /useWaiting\(tab === 'friends'\)/);
+  assert.match(more, /onRefresh=\{tab === 'friends' \? waiting\.pull : undefined\}/);
+  assert.match(more, /error=\{[^}]*\?\? waitingError\}/);
 });

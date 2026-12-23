@@ -99,7 +99,8 @@ function MoreScreenImpl({
   const adminPending = useAdminPending();
   // The Friends entry counts what is waiting, else new cheers (#4680), which are read only while that Trial is on.
   const unseen = useUnseenReactions(useTrialGateQuiet('friends-reactions'));
-  const waiting = useWaiting();
+  const waiting = useWaiting(tab === 'friends');
+  const waitingError = tab === 'friends' ? waiting.error : null;
   const friendsEntry = friendsTab(waiting.items.length, unseen);
   // The Trials row counts the switches that are on (#4925); a note typed in a Trial does not re-draw More.
   const trials = useTrials(sameOnCount).state;
@@ -119,8 +120,9 @@ function MoreScreenImpl({
         <StatusIndicator
           label="Profile"
           busy={profile.loading || history.loading || seasons.loading}
-          error={profile.error ?? history.error ?? seasons.error}
+          error={profile.error ?? history.error ?? seasons.error ?? waitingError}
           onRetry={() => {
+            if (waitingError) waiting.pull();
             profile.refresh();
             history.refresh();
             seasons.refresh();
@@ -146,11 +148,11 @@ function MoreScreenImpl({
           size="xs"
         />
       </Stack>
-      <TabPanel>
+      <TabPanel refreshing={waiting.pulling} onRefresh={tab === 'friends' ? waiting.pull : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {tab === 'friends' ? (
             <>
-              <WaitingCard items={waiting.items} resources={waiting.resources} />
+              <WaitingCard items={waiting.items} resources={waiting.resources} incomplete={!!waiting.error} />
               <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} />
             </>
           ) : (

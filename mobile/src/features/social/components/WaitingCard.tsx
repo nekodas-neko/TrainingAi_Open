@@ -16,7 +16,16 @@ type Asking = { key: string; answer: Answer } | null;
 const nothing = () => {};
 
 /** The one card at the top of Friends: everything waiting on this person, answered where it shows. */
-export function WaitingCard({ items, resources }: { items: readonly Waiting[]; resources: WorkoutResources | null }) {
+export function WaitingCard({
+  items,
+  resources,
+  incomplete = false,
+}: {
+  items: readonly Waiting[];
+  resources: WorkoutResources | null;
+  /** One of the lists could not be read, so these may not be everything waiting. */
+  incomplete?: boolean;
+}) {
   const { theme } = useTheme();
   const actions = useMemo(
     () =>
@@ -92,10 +101,15 @@ export function WaitingCard({ items, resources }: { items: readonly Waiting[]; r
 
   return (
     <>
-      {items.length > 0 && (
+      {(items.length > 0 || incomplete) && (
         <Card tone="brand">
           <Stack gap="md">
             <AppText variant="heading">Waiting for you</AppText>
+            {incomplete && (
+              <AppText variant="caption" tone="muted">
+                Couldn’t check everything, so something may be missing. Pull down to try again.
+              </AppText>
+            )}
             {items.map((item) => (
               <Stack key={item.key} gap="sm">
                 <Stack direction="row" align="center">
