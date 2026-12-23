@@ -85,3 +85,12 @@ test('a send that lands while its sheet is open closes it', async () => {
   assert.equal(dialog(), null);
   assert.match(text(), /Challenge started\./);
 });
+
+test('it can be closed while the friends list is loading, and when it could not be read', async () => {
+  for (const read of [{ data: null, loading: true }, { data: null, error: 'offline' }]) {
+    control.reads[friendsSpec.path] = read;
+    await dom.click('New challenge');
+    await dom.click('Close');
+    assert.doesNotMatch(text(), /Close|Couldn’t load your friends/);
+  }
+});

@@ -18,18 +18,25 @@ export function NewChallenge({ writes, onClose, onStarted }: { writes: ReturnTyp
     setOpen(false);
     onClose();
   };
+  // Each state has its own way out: until the sheet opens, nothing else on the screen closes this.
+  const closeButton = <AppButton title="Close" variant="ghost" onPress={close} />;
   if (!friends.data) {
-    return friends.error ? (
-      <InlineRetry message="Couldn’t load your friends." onRetry={friends.refresh} what="your friends" />
-    ) : (
-      <Skeleton style={{ height: theme.sizes.touchTarget }} />
+    return (
+      <>
+        {friends.error ? (
+          <InlineRetry message="Couldn’t load your friends." onRetry={friends.refresh} what="your friends" />
+        ) : (
+          <Skeleton style={{ height: theme.sizes.touchTarget }} />
+        )}
+        {closeButton}
+      </>
     );
   }
   if (accepted.length === 0) {
     return (
       <>
         <AppText tone="muted">A challenge needs a friend. Add one in More → Friends.</AppText>
-        <AppButton title="Close" variant="ghost" onPress={close} />
+        {closeButton}
       </>
     );
   }
