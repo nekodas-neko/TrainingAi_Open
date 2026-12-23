@@ -1,9 +1,10 @@
 import { daysAgoText, daysBetweenDateStrs } from '@trainingai/shared/date-utils';
+import { lastSetOf } from '@trainingai/shared/workout/last-set';
 import type { z } from 'zod';
 import { liftKey } from '../logging/preferences.ts';
 import { formatSetLoad } from '../logging/targets.ts';
 import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
-import type { historySchema, DayExercise } from './models.ts';
+import type { historySchema, lastSetsSpec, DayExercise } from './models.ts';
 
 /** A lift's last set as the phone holds it. `weight` is kilograms; null when the copy has none. */
 export type LastSet = { date: string; weight: number | null; reps: number };
@@ -33,6 +34,18 @@ type Sources = {
   program: Copy & {
     lifts: readonly { name: string; lastDate?: string | null; lastWeights: number[]; lastReps?: number[] }[];
   };
+  /**
+   * The server's last set of every lift, or null when none is held. `current` is true when it was read
+   * after the last change to a lift's history, so a lift it does not name has never been logged. `changes`
+   * are the edits and deletes its rows may not hold: a row read after a confirmed one is the newer copy.
+   */
+  server?: {
+    rows: z.infer<typeof lastSetsSpec.schema>['lifts'];
+    current: boolean;
+    changes: readonly HistoryOperation[];
+  } | null;
+  /** The lifts to answer for when the server's list says they were never logged. */
+  names?: readonly string[];
   /** History edits and deletes, confirmed and queued, in the order made. */
   operations: readonly HistoryOperation[];
   /** True while a history change waits to upload: the copies that name no log cannot have it laid over. */
@@ -55,7 +68,7 @@ const dashed = (date: string) => date.slice(0, 10).replace(/\//g, '-');
  * and nothing else on the phone holds a log of it. A lift that is absent is not known either way.
  */
 export function lastSets(sources: Sources): Map<string, LastSet | null> {
-  const { journal, days, histories, program, operations, unsent, recordTimes, dayOf } = sources;
+  const { journal, days, histories, program, operations, unsent, recordTimes, dayOf, server, names } = sources;
   const knownDay = new Map<string, string>();
   const knownAt = new Map(recordTimes);
   const know = (name: string, date: string | null | undefined, at = 0) => {
@@ -63,20 +76,20 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
     if (date && dashed(date) > (knownDay.get(key) ?? '')) knownDay.set(key, dashed(date));
     if (at > (knownAt.get(key) ?? 0)) knownAt.set(key, at);
   };
-  const laid = (lifted: Lifted) => overlayHistory([lifted], [...operations])[0];
+  const laid = (lifted: Lifted, changes = operations) => overlayHistory([lifted], [...changes])[0];
   const weightsOf = (lifted: Lifted) =>
     lifted.setWeights.length ? lifted.setWeights : lifted.weightKg === null ? [] : [lifted.weightKg];
 
   type Found = LastSet & { at: number };
   const out = new Map<string, Found>();
   const take = (name: string, date: string | null | undefined, weights: readonly number[], reps: readonly number[], at = 0) => {
-    const count = reps.at(-1);
-    if (!date || count === undefined || !(count > 0)) return;
+    const last = lastSetOf(weights, reps);
+    if (!date || !last) return;
     const key = liftKey(name);
     const day = dashed(date);
     const held = out.get(key);
     if (held && (held.date > day || (held.date === day && !(at && held.at && at > held.at)))) return;
-    out.set(key, { date: day, weight: weights[reps.length - 1] ?? weights.at(-1) ?? null, reps: count, at });
+    out.set(key, { date: day, ...last, at });
   };
 
   for (let index = journal.length - 1; index >= 0; index--) {
@@ -112,6 +125,21 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
   for (const day of days) for (const exercise of day.exercises) if (laid(exercise)) know(exercise.name, day.date);
   for (const history of histories) for (const entry of history.entries) know(history.name, entry.date);
   for (const lift of program.lifts) know(lift.name, lift.lastDate);
+  // The server's rows name their logs, so what the phone has changed and not sent is laid over them.
+  const rows = (server?.rows ?? []).flatMap((row) => {
+    const lifted = laid({
+      exerciseLogId: row.exerciseLogId,
+      workoutSessionId: row.workoutSessionId,
+      setWeights: row.weightKg === null ? [] : [row.weightKg],
+      weightKg: row.weightKg,
+      reps: [row.reps],
+    }, server!.changes);
+    if (!lifted) return [];
+    const at = Date.parse(row.loggedAt) || 0;
+    const date = dayOf(at);
+    know(row.name, date, at);
+    return [{ name: row.name, date, at, lifted }];
+  });
   const counts = (copy: Copy, name: string) => {
     const key = liftKey(name);
     return copy.current && copy.savedAt >= (knownAt.get(key) ?? 0) && dayOf(copy.savedAt) >= (knownDay.get(key) ?? '');
@@ -126,6 +154,10 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
         take(exercise.name, day.date, weightsOf(lifted), lifted.reps, Date.parse(exercise.loggedAt ?? '') || 0);
       }
     }
+  }
+  for (const { name, date, at, lifted } of rows) {
+    // A later day the phone knows of, without holding its sets, leaves this one behind.
+    if (date >= (knownDay.get(liftKey(name)) ?? '')) take(name, date, weightsOf(lifted), lifted.reps, at);
   }
   if (!unsent) {
     for (const history of histories) {
@@ -146,6 +178,16 @@ export function lastSets(sources: Sources): Map<string, LastSet | null> {
     const key = liftKey(history.name);
     if (unsent || history.entries.length || !counts(history, history.name)) continue;
     if (!knownDay.has(key) && !knownAt.has(key) && !dateless.has(key)) result.set(key, null);
+  }
+  // A lift the server's list does not name has never been logged, once nothing here says otherwise.
+  if (server?.current && !unsent) {
+    const listed = new Set(server.rows.map((row) => liftKey(row.name)));
+    for (const name of names ?? []) {
+      const key = liftKey(name);
+      if (!result.has(key) && !listed.has(key) && !knownDay.has(key) && !knownAt.has(key) && !dateless.has(key)) {
+        result.set(key, null);
+      }
+    }
   }
   return result;
 }

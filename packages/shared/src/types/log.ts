@@ -68,7 +68,7 @@ export interface ExerciseHistoryLogRow {
   phaseType?: ProgramPhaseType
   /** `exercise_logs.exercise_deloaded`: an AI per-exercise deload, stored with `estimated_1rm = 0` (#3666). */
   exerciseDeloaded: boolean
-  sets: Pick<SetLog, 'weightKg' | 'reps' | 'intensityPct' | 'rpe' | 'rpeSource'>[]
+  sets: Pick<SetLog, 'weightKg' | 'reps' | 'intensityPct' | 'rpe' | 'rpeSource' | 'plannedReps'>[]
 }
 
 export interface WorkoutSession {

@@ -6,6 +6,7 @@ import { NUTRITION_DAYS_KEPT } from '../../nutrition/data/nutrition-persistence.
 import {
   calendarSpec,
   daySpec,
+  lastSetsSpec,
   recordsSpec,
   strengthSpec,
   streakDataSpec,
@@ -21,6 +22,7 @@ const summaries: Record<string, ResourceSpec<unknown>> = {
   streak: streakDataSpec,
   strength: strengthSpec,
   records: recordsSpec,
+  lastSets: lastSetsSpec,
   weights: weightsSpec,
   progress: progressSpec,
   activities: activityHistorySpec,

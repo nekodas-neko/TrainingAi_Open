@@ -1279,7 +1279,8 @@ export class WorkoutJournalStore {
           latestWeight: null,
           target80: null,
           readyStartedAt: now,
-          sets: remaining.map((set) => {
+          // Filled in again below in the lift's unit, so no set keeps an earlier one (#5031).
+          sets: remaining.map(({ shownUnit: _old, ...set }) => {
             const plan = swappedSet(workout, source, set, alternative, history, done);
             return {
               ...set,

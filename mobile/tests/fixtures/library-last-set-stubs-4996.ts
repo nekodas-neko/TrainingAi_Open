@@ -16,8 +16,8 @@ const box = ({ children }: Props) => h('div', null, children);
 export const Stack = box, Card = box, WorkoutLayout = box, AppText = box;
 const none = () => null;
 export const ResourceStatus = none, ExerciseHeading = none, ExerciseHistory = none, MuscleMap = none, Sheet = none, IconButton = none, Picker = none, TextField = none;
-export const ListRow = ({ title, subtitle, highlight }: Props) =>
-  h('div', { 'data-row': title }, highlight ?? subtitle.split('\n').at(-1));
+export const ListRow = ({ title, subtitle, highlight, onPress }: Props) =>
+  h('div', { 'data-row': title, onClick: onPress }, highlight ?? subtitle.split('\n').at(-1));
 export const useTheme = () => ({ theme: { sizes: { timerRing: 10 }, spacing: { lg: 16, md: 12 } } });
 const data = { workouts: null as unknown };
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: { savedAt: control.catalogSavedAt, program: { sessions: [{ exercises: control.program }] } } });

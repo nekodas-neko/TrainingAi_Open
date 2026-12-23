@@ -170,7 +170,7 @@ test('Tape: adding a measurement writes it for today, and a refused send keeps w
   await dom.click('Add measurement');
   assert.deepEqual(sent.writes, [['POST', '/api/body-metadata', { localDate: TODAY, waistCm: 84.5 }, ['/api/body-metadata']]]);
   assert.equal(value(), '');
-  assert.match(text(), /Saved for today/);
+  assert.match(text(), /Waist saved for today\./);
 });
 
 test('Tape: what is typed or picked while a send is under way survives the answer', async () => {
@@ -189,6 +189,10 @@ test('Tape: what is typed or picked while a send is under way survives the answe
     await dom.wait(5);
   });
   assert.equal(value(), '99');
+  assert.match(text(), /Waist saved for today\./, 'names what was sent, not the chest figure under it');
+  await type('Centimetres, for today', '100');
+  assert.doesNotMatch(text(), /saved for today/);
+  await type('Centimetres, for today', '99');
   sent.hold = null;
   await dom.click('Add measurement');
   assert.deepEqual(sent.writes.map((write) => write[2]), [{ localDate: TODAY, waistCm: 84.5 }, { localDate: TODAY, chestCm: 99 }], 'still on Chest');

@@ -47,13 +47,13 @@ const keyOf = (exercise: LibraryExercise) => exercise.id;
 
 export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   const state = useWorkoutResource(librarySpec);
-  const lineFor = useLastSetLines();
   const { theme } = useTheme();
   const [search, setSearch] = useState('');
   const [equipment, setEquipment] = useState('all');
   const [muscle, setMuscle] = useState('all');
   const [selected, setSelected] = useState<LibraryExercise | null>(null);
   const library = state.data?.exercises;
+  const lineFor = useLastSetLines(library, selected?.name);
   const equipmentOptions = useMemo(
     () => [
       { value: 'all', label: 'All' },

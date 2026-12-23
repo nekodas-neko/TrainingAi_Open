@@ -165,7 +165,7 @@ test('the whole list takes its last sets from one read of the saved copies, and 
   assert.equal(line('Test move 3'), 'Not logged yet');
   assert.equal(line('Test move 4'), '\u00a0', 'its history was never read');
   assert.deepEqual(batches, [2], 'every saved day in one read');
-  assert.deepEqual([...new Set(asked)].sort(), ['/api/exercise-library', '/api/personal-records']);
+  assert.deepEqual([...new Set(asked)].sort(), ['/api/exercise-history/last-sets', '/api/exercise-library', '/api/personal-records']);
 });
 
 test('the phone remembers which saved views were invalidated, also after a restart', async () => {

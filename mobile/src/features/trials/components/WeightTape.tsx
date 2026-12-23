@@ -22,6 +22,8 @@ type SetDraft = (next: TapeDraft | ((current: TapeDraft) => TapeDraft)) => void;
 function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeDraft; onDraft: SetDraft }) {
   const resources = useWorkoutResources();
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  // Named, since the picker may have moved on to an unsent figure by the time the answer arrives (#5074).
+  const [savedLabel, setSavedLabel] = useState('');
   const value = measurementFromInput(draft.value);
   const save = async () => {
     if (value === null || !resources) return;
@@ -30,6 +32,7 @@ function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeD
       await resources.write('POST', BODY_PATH, { localDate: today, [draft.measure]: value }, [BODY_PATH]);
       // The send takes a while: clear only what was sent, never what has been typed or picked since.
       onDraft((current) => (current.measure === draft.measure && current.value === draft.value ? { ...current, value: '' } : current));
+      setSavedLabel(TAPE_MEASURES.find(({ key }) => key === draft.measure)!.label);
       setState('saved');
     } catch {
       // What was typed stays, so it can be sent again.
@@ -59,7 +62,7 @@ function AddMeasurement({ today, draft, onDraft }: { today: string; draft: TapeD
       {state === 'failed' ? (
         <AppText tone="muted" accessibilityRole="alert">The measurement didn’t send. Check your connection and try again.</AppText>
       ) : state === 'saved' ? (
-        <AppText tone="muted" accessibilityRole="alert">Saved for today.</AppText>
+        <AppText tone="muted" accessibilityRole="alert">{`${savedLabel} saved for today.`}</AppText>
       ) : null}
       <AppButton title="Add measurement" variant="surface" disabled={value === null || state === 'saving'} onPress={() => void save()} />
     </Card>
