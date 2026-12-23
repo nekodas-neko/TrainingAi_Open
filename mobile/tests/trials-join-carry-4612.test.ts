@@ -97,3 +97,20 @@ test('the joined Trial is not tagged new to someone who had seen an old one', ()
   assert.deepEqual(parseHub(JSON.stringify({ open: [], seen: ['old-b'] }), [join]).seen, ['old-b', into]);
   assert.deepEqual(parseHub(JSON.stringify({ open: [], seen: [TRIAL_IDS[0]] }), [join]).seen, [TRIAL_IDS[0]]);
 });
+
+test('a healthy value from before the joined Trials takes no damaged-copy slot', async () => {
+  const older = JSON.stringify({ [TRIAL_IDS[0]]: record({ on: true, note: 'n' }), 'plate-loader': record({ note: 'joined' }), 'program-sheet': record({ verdict: 'keep' }) });
+  const { storage, data } = memory({ [TRIALS_KEY]: older });
+  await readTrialState(storage);
+  await updateTrial(storage, TRIAL_IDS[1], { on: true });
+  assert.equal(data.has(`${TRIALS_KEY}.damaged`), false);
+});
+
+test('a value whose entry would lose something is still copied first', async () => {
+  for (const entry of ['nonsense', record({ note: 'x'.repeat(NOTE_MAX + 1) }), record({ lastOpened: 'soon' })]) {
+    const raw = JSON.stringify({ [TRIAL_IDS[0]]: entry });
+    const { storage, data } = memory({ [TRIALS_KEY]: raw });
+    await readTrialState(storage);
+    assert.equal(JSON.parse(data.get(`${TRIALS_KEY}.damaged`)!)[0].raw, raw);
+  }
+});

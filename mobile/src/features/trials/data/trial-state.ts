@@ -134,6 +134,18 @@ export const trialNotesCount = (state: TrialState) =>
  */
 const serialised = (raw: string | null, state: TrialState) => JSON.stringify({ ...jsonObject(raw), ...state });
 
+/** Ids that left the hub. Their records are expected in a stored value and are written back as they are. */
+const RETIRED_IDS = new Set<string>([...TRIAL_JOINS.flatMap((join) => join.from.map((old) => old.id)), ...MOVED_TRIALS.map((trial) => trial.id)]);
+
+/** The stored entries as this app reads them. A key it has never had is left out, so it gets a copy. */
+function comparable(raw: string | null, state: TrialState) {
+  const read = Object.entries(jsonObject(raw) ?? {}).flatMap(([id, stored]) => {
+    if (Object.hasOwn(state, id)) return [[id, state[id as TrialId]]];
+    return RETIRED_IDS.has(id) ? [[id, stored]] : [];
+  });
+  return JSON.stringify(Object.fromEntries(read));
+}
+
 async function readStoredTrials(storage: ScopedStorage): Promise<{ raw: string | null; state: TrialState }> {
   let raw: string | null = null;
   const state = await readStored(
@@ -141,7 +153,9 @@ async function readStoredTrials(storage: ScopedStorage): Promise<{ raw: string |
     TRIALS_KEY,
     (text) => parseTrialState((raw = text)),
     undefined,
-    (value) => serialised(raw, value),
+    // Compared entry by entry with what is stored: an id the value has never had is not a loss, and would
+    // otherwise spend a damaged-copy slot on the first read after every new Trial.
+    (value) => comparable(raw, value),
   );
   return { raw, state };
 }
