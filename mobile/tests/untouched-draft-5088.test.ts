@@ -180,3 +180,44 @@ test('rows are merged by id: a swapped exercise and an edited set count both sur
   assert.deepEqual(mergeDraft(seed, { rows: [seed.rows[1]] }, saved), { rows: [saved.rows[1]] });
   assert.deepEqual(mergeDraft(seed, mine, { rows: [saved.rows[1]] }).rows[0], row('a', 'Squat', 5));
 });
+
+type Placed = { id: string; position: number; sets: number; supersetGroup?: number | null };
+const placed = (...ids: string[]): { rows: Placed[] } => ({
+  rows: ids.map((id, position) => ({ id, position, sets: 3 })),
+});
+const ids = (merged: { rows: Placed[] }) => merged.rows.map((row) => row.id);
+
+test('a row they removed stays removed when another row’s removal renumbered it', () => {
+  const merged = mergeDraft(
+    placed('a', 'b', 'c'),
+    { rows: placed('a', 'b', 'c').rows.slice(0, 2) },
+    placed('b', 'c'),
+  );
+  assert.deepEqual(ids(merged), ['b']);
+});
+
+test('a row removed elsewhere goes when they only reordered, and their order stands', () => {
+  const merged = mergeDraft(placed('a', 'b', 'c'), placed('b', 'c', 'a'), placed('a', 'c'));
+  assert.deepEqual(ids(merged), ['c', 'a']);
+});
+
+test('a renumbered set number is not a change either', () => {
+  const set = (id: string, setNumber: number) => ({ id, setNumber, reps: 8 });
+  const merged = mergeDraft(
+    { sets: [set('a', 1), set('b', 2), set('c', 3)] },
+    { sets: [set('a', 1), set('b', 2)] },
+    { sets: [set('b', 1), set('c', 2)] },
+  );
+  assert.deepEqual(merged.sets.map((row) => row.id), ['b']);
+});
+
+test('losing a superset partner is not a change to the row; unlinking the pair is', () => {
+  const pair = (rows: [string, number | null][]) => ({
+    rows: rows.map(([id, supersetGroup], position) => ({ id, position, sets: 3, supersetGroup })),
+  });
+  const seed = pair([['a', 0], ['b', 0]]);
+  // They removed a, which unlinked b; b was removed elsewhere, which unlinked a.
+  assert.deepEqual(ids(mergeDraft(seed, pair([['b', null]]), pair([['a', null]]))), []);
+  // They unlinked the pair by hand, so it is kept.
+  assert.deepEqual(ids(mergeDraft(seed, pair([['a', null], ['b', null]]), pair([]))), ['a', 'b']);
+});

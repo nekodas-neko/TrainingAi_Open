@@ -10,12 +10,13 @@ export type DraftRules<T> = {
 };
 
 /** The same data, whatever the key order; an absent key and an undefined one are one thing. */
-export function draftText(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    isRecord(item)
+export function draftText(value: unknown, skip?: ReadonlySet<string>): string {
+  return JSON.stringify(value, (key, item: unknown) => {
+    if (skip?.has(key)) return undefined;
+    return isRecord(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : item,
-  );
+      : item;
+  });
 }
 const same = (a: unknown, b: unknown) => draftText(a) === draftText(b);
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,6 +54,24 @@ function merge(seed: unknown, mine: unknown, saved: unknown): unknown {
   }
   return mine;
 }
+// A row's place, which the app rewrites on every row when one moves or goes: program sessions and
+// exercises on a reorder, style sets on a save. A change to it alone is not a change to the row.
+const PLACE = new Set(['position', 'setNumber']);
+const rowText = (row: unknown) => draftText(row, PLACE);
+/** `row` as it was before the app unlinked it from a superset whose other rows are gone from `rows`. */
+function relinked(row: unknown, before: unknown, seed: unknown[], rows: unknown[]) {
+  if (!isRecord(row) || !isRecord(before) || row.supersetGroup != null) return row;
+  const group = before.supersetGroup;
+  if (group == null) return row;
+  const alone = !seed.some(
+    (other) =>
+      isRecord(other) &&
+      other.supersetGroup === group &&
+      idOf(other) !== idOf(before) &&
+      rows.some((kept) => idOf(kept) === idOf(other)),
+  );
+  return alone ? { ...row, supersetGroup: group } : row;
+}
 function mergeRows(seed: unknown[], mine: unknown[], saved: unknown[]): unknown[] {
   const byId = (rows: unknown[]) => new Map(rows.map((row) => [idOf(row), row]));
   const was = byId(seed);
@@ -77,8 +96,11 @@ function mergeRows(seed: unknown[], mine: unknown[], saved: unknown[]): unknown[
     const theirs = own.get(id);
     const current = now.get(id);
     // Removed on one side: it goes, unless the other side changed it since.
-    if (theirs === undefined) return same(current, was.get(id)) ? [] : [current];
-    if (current === undefined) return same(theirs, was.get(id)) ? [] : [theirs];
+    const before = was.get(id);
+    const kept = (row: unknown, rows: unknown[]) =>
+      rowText(relinked(row, before, seed, rows)) === rowText(before) ? [] : [row];
+    if (theirs === undefined) return kept(current, saved);
+    if (current === undefined) return kept(theirs, mine);
     return [merge(was.get(id), theirs, current)];
   });
 }
