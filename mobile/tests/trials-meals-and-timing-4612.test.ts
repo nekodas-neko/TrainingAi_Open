@@ -183,8 +183,8 @@ test('a tab tap keeps the page, the tab control and a half-typed amount', async 
   });
   for (const tab of ['Training', 'The day', 'Meals']) {
     await dom.click(tab);
-    assert.equal(page(), first, tab);
-    assert.equal(control(), button, tab);
+    assert.ok(page() === first, `${tab} drew a new page`);
+    assert.ok(control() === button, `${tab} drew a new tab control`);
   }
   assert.equal(input().value, '4');
 });
