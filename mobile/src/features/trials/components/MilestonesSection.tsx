@@ -22,8 +22,9 @@ import { StoredFailedCard } from './StoredFailedCard';
 /**
  * The next round number of lifetime workouts or weight lifted for you and each friend, from the leaderboard the
  * screen read. The totals it last saw are kept on this phone so a milestone passed since shows for 7 days.
+ * With no friends nothing is drawn (`hidden`), but the totals are still kept: that is what drops a removed friend's.
  */
-export function MilestonesSection({ entries, today, stale }: { entries: readonly BoardEntry[]; today: string; stale: boolean }) {
+export function MilestonesSection({ entries, today, stale, hidden }: { entries: readonly BoardEntry[]; today: string; stale: boolean; hidden: boolean }) {
   const { theme } = useTheme();
   const seen = useTrialStored<Seen>(MILESTONES_SEEN_KEY, readSeen, saveSeen, emptySeen);
   // Remember what this read showed, once the earlier totals are read; never from a read that has failed since.
@@ -35,6 +36,7 @@ export function MilestonesSection({ entries, today, stale }: { entries: readonly
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, seen.loaded, seen.value, stale, today]);
   if (seen.failed) return <StoredFailedCard onRetry={seen.retry} onStartAgain={seen.startAgain} />;
+  if (hidden) return seen.saveFailed ? <SaveFailedNote /> : null;
   const rows = milestoneRows(entries);
   const passed = seen.loaded ? passedLines(seen.value, entries, today) : [];
   return (

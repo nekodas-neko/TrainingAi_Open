@@ -134,7 +134,7 @@ export function FriendsWeekTrialScreen({ onBack, openProfile }: { onBack: () => 
                   </AppText>
                 </>
               )}
-              {entries && !noFriends ? <MilestonesSection entries={entries} today={today} stale={board.error !== null} /> : null}
+              {entries ? <MilestonesSection entries={entries} today={today} stale={board.error !== null} hidden={noFriends} /> : null}
             </>
           )}
         </Stack>

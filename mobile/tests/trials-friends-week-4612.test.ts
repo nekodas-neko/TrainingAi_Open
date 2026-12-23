@@ -91,3 +91,14 @@ test('while the leaderboard loads, nothing says there are no friends', async () 
   await mount();
   assert.doesNotMatch(text(), /No friends yet|trained yet|Close to a round number/);
 });
+
+test('with the last friend gone, their stored totals are dropped, yours are kept and no rows are drawn', async () => {
+  phone.changes = [];
+  phone.stored = { totals: { me: { sessions: 190, kg: 900 }, gone: { sessions: 50, kg: 500 } }, passed: [], day: day(1) };
+  put(leaderboardSpec, { entries: entries.filter((row) => row.isSelf) });
+  put(feedSpec, { users: {}, events: [] });
+  await mount();
+  assert.match(text(), /No friends yet/);
+  assert.doesNotMatch(text(), /Close to a round number/);
+  assert.deepEqual(Object.keys((phone.changes.at(-1) as { totals: object }).totals), ['me']);
+});

@@ -37,8 +37,11 @@ export const DateField = () => null;
 export const SwitchRow = () => null;
 export const TimeField = () => null;
 /** What a test holds on the phone: saved targets, and the table answered there. */
-export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null };
-export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: (_next?: unknown, onSaved?: () => void) => void onSaved?.() });
+export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null, changes: [] as unknown[] };
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: (next?: unknown, onSaved?: () => void) => {
+  phone.changes.push(next);
+  onSaved?.();
+} });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { xs: 4, sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000', brand: '#0f0' }, radii: { small: 4 } } });
