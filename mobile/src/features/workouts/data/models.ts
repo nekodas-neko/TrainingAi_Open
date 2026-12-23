@@ -491,6 +491,7 @@ const aiExercise = z
     // Why this lift's load was cut or pushed, or that an effort answer changed nothing. A bad value
     // is no note, never a refusal of the whole plan.
     autoregNote: text.optional().catch(undefined),
+    loadCut: z.object({ from: finite, to: finite }).optional().catch(undefined),
     deloadNote: text.optional().catch(undefined),
     preDeload: z.object({ pct: finite, reps: finite, sets: finite }).optional(),
   })

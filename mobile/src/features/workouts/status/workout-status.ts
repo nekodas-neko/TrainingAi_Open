@@ -4,7 +4,7 @@ import type {
   WorkoutStatusPayload,
 } from '../../../integrations/workout-status/types.ts';
 import { loadLabel } from '../logging/preferences.ts';
-import { plannedKg } from '../logging/targets.ts';
+import { shownPlannedKg } from '../logging/targets.ts';
 import { pipPhaseFor, workoutPhaseOf } from '../pip/pip.ts';
 import { nextExerciseFlow, workoutFlow } from '../logging/flow.ts';
 import { readyTimer } from '../logging/ready-timer.ts';
@@ -24,8 +24,8 @@ const numberIn = (text: string) => {
 export function knownLoad(exercise: WorkoutExercise, set: WorkoutSet | undefined) {
   if (!set) return null;
   // A blank field falls back to the plan as the workout screen shows it (#5024).
-  const planned = set.plannedWeight === null ? null : plannedKg(set.plannedWeight, exercise.weightUnit);
-  const weight = exercise.exerciseType === 'bodyweight' ? null : (numberIn(set.weight) ?? planned);
+  const weight =
+    exercise.exerciseType === 'bodyweight' ? null : (numberIn(set.weight) ?? shownPlannedKg(exercise, set));
   const typed = numberIn(set.reps);
   const reps = typed !== null && Number.isInteger(typed) ? typed : (set.planned?.reps ?? null);
   const weightText = weight === null ? null : loadLabel(weight, exercise.weightUnit);
