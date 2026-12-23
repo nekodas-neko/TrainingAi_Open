@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppButton, AppText, Badge, Card, ConfirmationCard, ProgressBar, Sheet, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { InlineRetry } from './InlineRetry';
@@ -52,6 +52,7 @@ function ConfirmSheet({
   busy,
   onConfirm,
   onClose,
+  onDismiss,
 }: {
   visible: boolean;
   sheetTitle: string;
@@ -62,9 +63,10 @@ function ConfirmSheet({
   busy: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  onDismiss?: () => void;
 }) {
   return (
-    <Sheet visible={visible} title={sheetTitle} onClose={onClose}>
+    <Sheet visible={visible} title={sheetTitle} onClose={onClose} onDismiss={onDismiss}>
       <ConfirmationCard
         title={title}
         message={message}
@@ -97,9 +99,25 @@ function Header({ challenge, note }: { challenge: ChallengeSummary; note: string
 }
 
 /** An invite: who asked, what it measures, and Accept or Decline. */
-export function InviteCard({ challenge, controls }: { challenge: ChallengeSummary; controls: Controls }) {
+export function InviteCard({
+  challenge,
+  controls,
+  closing = false,
+  onDeclineSheet,
+}: {
+  challenge: ChallengeSummary;
+  controls: Controls;
+  /** For a card shown in a sheet: the invite has gone, so its decline sheet closes first. */
+  closing?: boolean;
+  /** Told when the decline sheet opens, and again once it has gone, so that sheet closes after it. */
+  onDeclineSheet?: (open: boolean) => void;
+}) {
   const busy = controls.busyKey === challenge.id;
   const [declining, setDeclining] = useState(false);
+  if (closing && declining) setDeclining(false);
+  useEffect(() => {
+    if (declining) onDeclineSheet?.(true);
+  }, [declining, onDeclineSheet]);
   return (
     <Card>
       <Stack gap="md">
@@ -129,6 +147,7 @@ export function InviteCard({ challenge, controls }: { challenge: ChallengeSummar
           busy={busy}
           onConfirm={() => controls.onDecline(challenge.id)}
           onClose={() => setDeclining(false)}
+          onDismiss={() => onDeclineSheet?.(false)}
         />
       </Stack>
     </Card>

@@ -248,11 +248,14 @@ test('feed reads each friend once from users, and a feed cached before users sti
   assert.deepEqual(cached.users, {});
   assert.equal(cached.events[0].avatar, 'data:image/jpeg;base64,BBBB');
 });
-test('weekly streak ranks use weeks and all-time streaks use days', () => {
-  const row = { weeklyStreak: 3, allTimeStreak: 9 } as Parameters<typeof rankValue>[0];
-  assert.equal(rankValue(row, 'weekly', 'streak'), 3);
-  assert.equal(rankLabel(3, 'weekly', 'streak'), '3 weeks');
+test('the This Week streak is the current day streak, and All Time the best one', () => {
+  const row = { weeklyStreak: 3, currentStreak: 6, allTimeStreak: 9 } as Parameters<typeof rankValue>[0];
+  assert.equal(rankValue(row, 'weekly', 'streak'), 6);
+  assert.equal(rankLabel(6, 'weekly', 'streak'), '6 days');
+  assert.equal(rankLabel(1, 'weekly', 'streak'), '1 day');
   assert.equal(rankLabel(9, 'alltime', 'streak'), '9 days');
+  const older = { weeklyStreak: 3, allTimeStreak: 9 } as Parameters<typeof rankValue>[0];
+  assert.equal(rankLabel(rankValue(older, 'weekly', 'streak'), 'weekly', 'streak'), '—');
 });
 
 test('removing or declining a friend forgets their meal library (#2218)', async () => {

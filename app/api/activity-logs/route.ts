@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { z } from 'zod'
-import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/activity-log'
+import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
@@ -48,8 +49,17 @@ export async function POST(req: NextRequest) {
   const repo = await getRepository()
   // The session's timezone saves the zone-minutes drop its own read of it (#3862).
   const tz = session.user.timezone
-  const activityLog = await repo.saveActivityLog(session.user.id, { ...body.data, endTime }, tz ? { tz } : undefined)
-  return NextResponse.json({ activityLog }, { status: 201 })
+  // #5012: the minute holds one activity, and the first one stays. The id chosen here says whether
+  // this request stored it; if not, the sender is told whether it was its own retry.
+  const id = randomUUID()
+  const sent = { ...body.data, endTime }
+  const activityLog = await repo.saveActivityLog(session.user.id, { ...sent, id }, { pastTombstone: true, ...(tz ? { tz } : {}) })
+  if (activityLog.id === id) return NextResponse.json({ activityLog, outcome: 'saved' }, { status: 201 })
+  if (sameActivity(sent, activityLog)) return NextResponse.json({ activityLog, outcome: 'already_saved' })
+  return NextResponse.json(
+    { error: activityClashMessage(body.data.date, startTime!), outcome: 'different_activity' },
+    { status: 409 },
+  )
 }
 
 const DeleteBody = z.object({ id: z.string().uuid() }).strict()

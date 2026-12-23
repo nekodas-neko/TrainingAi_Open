@@ -71,6 +71,14 @@ const empty: ResourceState = {
  * all day when one read never recovers.
  */
 export const HELD_COPY_MS = 30 * 60_000;
+/** The views whose last invalidation is remembered, for a reader that trusts only copies saved since (#4996). */
+const MARKED_PATHS = ['/api/day-log', '/api/exercise-history', '/api/workout-data'];
+// Under the saved views' prefix, so it goes out in the same batch as the epoch.
+const MARKS_KEY = 'workout-resource-invalidated.v1';
+const APPLIED_KEY = 'workout-history-applied.v1';
+const APPLIED_KEPT = 200;
+type Marks = Record<string, { epoch: number; at: number }>;
+
 /** Old saved copies removed in one transaction: small enough that a screen read waits briefly behind it. */
 export const REMOVE_BATCH = 100;
 
@@ -85,6 +93,8 @@ type Entry = {
   rereading: boolean;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
+  /** When the server answered what is shown, from disk or just now; null when that is not known. */
+  readAt: number | null;
   /**
    * Counts the person's own writes to this view (`invalidate`, `replace`, `forget`; not a background
    * `invalidate`). A view with `writeEndsHold` holds its good copy only while this is unchanged since the
@@ -213,6 +223,10 @@ export class WorkoutResources {
   state<T>(spec: ResourceSpec<T>): ResourceState<T> {
     return (this.entries.get(resourceKey(spec))?.state ?? empty) as ResourceState<T>;
   }
+  /** When the server answered the data this view holds (#4996), for a figure that belongs to a period. */
+  readAt<T>(spec: ResourceSpec<T>): number | null {
+    return this.entries.get(resourceKey(spec))?.readAt ?? null;
+  }
   /**
    * The good copy this view is showing, for a caller that must build on the same figures the screen
    * shows (Start, #4557). Null unless the copy is unmarked, taken the same local day, under HELD_COPY_MS
@@ -252,6 +266,7 @@ export class WorkoutResources {
         writeEndsHold: spec.writeEndsHold,
         rereading: false,
         goodAt: null,
+        readAt: null,
         holdRevision: 0,
         goodHoldRevision: 0,
         readFailed: false,
@@ -428,6 +443,7 @@ export class WorkoutResources {
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
             // value just parsed.
             const overlaid = this.changes.data(entry.spec.path);
+            entry.readAt = saved.savedAt;
             this.publish(entry, {
               data: overlaid === undefined ? data : entry.spec.schema.parse(overlaid),
               loading: false,
@@ -550,6 +566,7 @@ export class WorkoutResources {
         entry.goodHoldRevision = entry.holdRevision;
       }
       entry.denied = false;
+      entry.readAt = this.now();
       this.publish(entry, {
         data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
         loading: false,
@@ -684,6 +701,73 @@ export class WorkoutResources {
       key.slice(prefix.length),
     );
   }
+  /**
+   * Every saved copy of a path that belongs to this account, read from the phone in one go: nothing is
+   * requested. A copy that does not parse is left out. `current` is false for a copy saved before the
+   * last invalidation of its path.
+   */
+  async savedViews<T>(
+    path: string,
+    schema: ZodType<T>,
+  ): Promise<{ query: Record<string, string>; data: T; savedAt: number; current: boolean }[]> {
+    if (!this.storage.keys) return [];
+    const mark = await this.invalidation(path);
+    const keys = await this.savedEntryKeys(path);
+    const stored = keys.map((key) => `workout-resource.v1:${key}`);
+    const values = this.storage.getMany
+      ? await this.storage.getMany(stored)
+      : new Map(await Promise.all(stored.map(async (key) => [key, await this.storage.get(key)] as const)));
+    return keys.flatMap((key, index) => {
+      try {
+        const saved = JSON.parse(values.get(stored[index]) ?? '');
+        if (saved.origin !== this.connection.origin || saved.userId !== this.connection.userId) return [];
+        const [, query] = JSON.parse(key) as [string, [string, string][]];
+        return [{
+          query: Object.fromEntries(query),
+          data: schema.parse(saved.data),
+          savedAt: Number(saved.savedAt) || 0,
+          current: (saved.cacheEpoch ?? 0) >= mark.epoch,
+        }];
+      } catch {
+        return [];
+      }
+    });
+  }
+  private marks: Marks | null = null;
+  /**
+   * When each marked path was last invalidated. A path with no record (the first run of a build that
+   * keeps one) is taken as invalidated by whatever was invalidated last, as nothing says which it was.
+   */
+  private async readMarks(): Promise<Marks> {
+    if (this.marks) return this.marks;
+    const raw = await this.storage.get(MARKS_KEY);
+    const marks: Marks = raw ? (JSON.parse(raw) as Marks) : {};
+    const missing = MARKED_PATHS.filter((path) => !marks[path]);
+    if (missing.length) {
+      const epoch = await this.readEpoch();
+      for (const path of missing) marks[path] = { epoch, at: 0 };
+      // Not awaited: an invalidation is not made to wait a turn for it.
+      void this.storage.set(MARKS_KEY, JSON.stringify(marks)).catch(reportError);
+    }
+    this.marks ??= marks;
+    return this.marks;
+  }
+  /** The last invalidation of a marked path, after any still being written down. */
+  async invalidation(path: string): Promise<{ epoch: number; at: number }> {
+    const read = this.invalidationWrites.then(() => this.readMarks());
+    this.invalidationWrites = read.then(() => undefined, () => undefined);
+    return (await read)[path] ?? { epoch: 0, at: 0 };
+  }
+  /** The history edits and deletes the server has confirmed, for what this phone still holds unedited. */
+  async appliedHistory(): Promise<HistoryOperation[]> {
+    const raw = await this.storage.get(APPLIED_KEY);
+    return raw ? (JSON.parse(raw) as HistoryOperation[]) : [];
+  }
+  async rememberHistory(change: HistoryOperation) {
+    if (change.domain === 'activity_logs') return;
+    const kept = [...(await this.appliedHistory()), change].slice(-APPLIED_KEPT);
+    await this.storage.set(APPLIED_KEY, JSON.stringify(kept));
+  }
   // Each step is its own try, so one failing leaves the rest to run and the new copy untouched.
   private async sweepOldCopies(spec: Entry['spec']) {
     if (!this.storage.keys) return;
@@ -783,6 +867,7 @@ export class WorkoutResources {
     }
     entry.hydrated = true;
     entry.policy.succeeded();
+    entry.readAt = this.now();
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }
@@ -838,6 +923,7 @@ export class WorkoutResources {
     entry.holdRevision++;
     entry.hydrated = true;
     entry.policy.invalidate();
+    entry.readAt = null;
     this.publish(entry, {
       data: null,
       loading: false,
@@ -942,10 +1028,20 @@ export class WorkoutResources {
     paths = withRewardState(paths);
     this.invalidationListeners.forEach((listener) => listener(paths));
     const generation = this.generation;
+    const at = this.now();
     this.invalidationWrites = this.invalidationWrites
       .then(async () => {
+        // Read before the epoch moves, so a path with no record is not dated by this invalidation.
+        const marks = this.marks ?? (await this.readMarks().catch(() => null));
         const next = (await this.readEpoch()) + 1;
-        await this.storage.set('workout-resource-epoch.v1', String(next));
+        const marked = MARKED_PATHS.filter((path) => paths.some((prefix) => path.startsWith(prefix)));
+        if (marks) for (const path of marked) marks[path] = { epoch: next, at };
+        const written = this.storage.set('workout-resource-epoch.v1', String(next));
+        if (marks && marked.length) {
+          await Promise.all([written, this.storage.set(MARKS_KEY, JSON.stringify(marks))]);
+        } else {
+          await written;
+        }
         if (generation === this.generation) {
           this.epoch = Promise.resolve(next);
         }

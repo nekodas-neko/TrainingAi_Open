@@ -751,6 +751,7 @@ export interface WorkoutRepository {
   getTimingBaselineDate(userId: string): Promise<string | null>
   setTimingBaselineDate(userId: string, date: string | null): Promise<void>
   createEmailUser(email: string, passwordHash: string, name?: string, isActive?: boolean): Promise<User>
+  giveMissingFriendCode(userId: string): Promise<string | undefined>
 
   // ── Invites ────────────────────────────────────────────────────────────────
   listInvites(): Promise<string[]>
@@ -889,7 +890,7 @@ export interface WorkoutRepository {
   confirmScaleSample(userId: string, id: number): Promise<ScalePendingSample | null>
   /** Ownership-checked; returns whether a matching pending row was found and dismissed. */
   dismissScaleSample(userId: string, id: number): Promise<boolean>
-  saveActivityLog(userId: string, log: Omit<ActivityLog, 'id' | 'userId' | 'createdAt'> & { id?: string }, opts?: { overwrite?: boolean; tz?: string }): Promise<ActivityLog>
+  saveActivityLog(userId: string, log: Omit<ActivityLog, 'id' | 'userId' | 'createdAt'> & { id?: string }, opts?: { overwrite?: boolean; tz?: string; pastTombstone?: boolean }): Promise<ActivityLog>
   listActivityLogs(userId: string, from: string, to: string): Promise<ActivityLog[]>
   /** Ownership-checked single row; the metrics PATCH needs the stored duration to rate-check a patch. */
   getActivityLogById(userId: string, id: string): Promise<ActivityLog | null>

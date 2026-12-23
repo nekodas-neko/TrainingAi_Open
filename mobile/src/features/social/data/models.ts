@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { formatLifetimeVolume, formatVolumeKg } from '@trainingai/shared/format/number';
 import { formatLoadKg } from '@trainingai/shared/format/units';
 import { z } from 'zod';
@@ -98,7 +99,8 @@ export function rankValue(entry: LeaderboardEntry, period: Period, metric: Metri
     return period === 'weekly' ? entry.weeklyVolumeKg : entry.allTimeVolumeKg;
   }
   if (metric === 'streak') {
-    return period === 'weekly' ? entry.weeklyStreak : entry.allTimeStreak;
+    // "This week" is the streak running now (#5036); -1 when an older server does not say.
+    return period === 'weekly' ? (entry.currentStreak ?? -1) : entry.allTimeStreak;
   }
   return period === 'weekly' ? entry.weeklySessions : entry.allTimeSessions;
 }
@@ -108,7 +110,9 @@ export function rankLabel(value: number, period: Period, metric: Metric) {
       ? formatVolumeKg(value)
       : formatLifetimeVolume(value)
     : metric === 'streak'
-      ? `${value} ${period === 'weekly' ? 'weeks' : 'days'}`
+      ? value < 0
+        ? '—'
+        : plural(value, 'day', 'days')
       : String(value);
 }
 export function pendingRequests(rows: Friendship[]) {

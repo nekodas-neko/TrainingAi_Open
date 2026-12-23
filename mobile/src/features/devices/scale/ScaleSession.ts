@@ -251,7 +251,7 @@ export class ScaleSession {
     const result: WeighResult =
       outcome.kind === 'verdict'
         ? resultOfVerdict(outcome.verdict, outcome.reading.weightKg)
-        : { kind: 'failed' };
+        : { kind: outcome.kind === 'refused' ? 'refused' : 'failed' };
     this.publish({ result, ...this.counts(this.outbox) });
   }
 
