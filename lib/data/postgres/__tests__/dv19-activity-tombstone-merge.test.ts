@@ -50,10 +50,13 @@ describe.skipIf(!canRun)('activity push at the minute of a deleted activity (DV-
     expect(await row()).toEqual([{ id: old, title: 'New walk', deleted: false }])
   })
 
-  it('an explicit same-minute save updates the type and returns the canonical ID',async()=>{
+  it('an edit of the same activity updates its type; another id at its minute does not (#5012)',async()=>{
     const old=randomUUID();
     await repo.saveActivityLog(USER,walk(old,'Walk'),{overwrite:true});
-    const saved=await repo.saveActivityLog(USER,{...walk(randomUUID(),'Treadmill'),activityType:'treadmill'},{overwrite:true});
+    const treadmill={activityType:'treadmill'};
+    await expect(repo.saveActivityLog(USER,{...walk(randomUUID(),'Treadmill'),...treadmill},{overwrite:true}))
+      .rejects.toThrow('Another activity is already logged');
+    const saved=await repo.saveActivityLog(USER,{...walk(old,'Treadmill'),...treadmill},{overwrite:true});
     expect(saved.id).toBe(old);
     expect(saved.activityType).toBe('treadmill');
     expect(await row()).toHaveLength(1);

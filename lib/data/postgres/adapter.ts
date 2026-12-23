@@ -94,7 +94,7 @@ import { ouraMovementSeries, ouraRecordingIncomplete, ouraAlgorithmVersion } fro
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
 import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
-import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/activity-log'
+import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
@@ -3225,7 +3225,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rounded > 0 ? rounded : null
   }
 
-  async saveActivityLog(userId: string, log: Omit<ActivityLog, 'id' | 'userId' | 'createdAt'> & { id?: string }, opts?: { overwrite?: boolean; tz?: string }): Promise<ActivityLog> {
+  async saveActivityLog(userId: string, log: Omit<ActivityLog, 'id' | 'userId' | 'createdAt'> & { id?: string }, opts?: { overwrite?: boolean; tz?: string; pastTombstone?: boolean }): Promise<ActivityLog> {
     const { id, ...data } = log
     const caloriesBurned = data.caloriesBurned ?? await this.deriveActivityKcal(userId, data.activityType, data.durationMin ?? null)
     // Q-307: pace was read from the column and never derived, so it was absent on 32 of 39 logs
@@ -3308,8 +3308,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         //
         // Moving onto the minute of a DIFFERENT LIVE row of the user's is refused, not merged. Both
         // rows have their own id, which devices and prescribed runs point at, so a merge would
-        // have to delete one of them; the natural-key merge further down is for a new id, where
-        // nothing is lost.
+        // have to delete one of them.
         //
         // #4311: a clash with a TOMBSTONE is not refused. The unique index covers tombstones, but
         // the person cannot see one, so the refusal named an activity that was not there and Preview
@@ -3328,7 +3327,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
                 eq(s.activityLogs.startTime, data.startTime),
                 ne(s.activityLogs.id, id!),
               )).limit(1)
-            if (clash && !clash.deletedAt) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
+            if (clash && !clash.deletedAt) throw new Error(activityClashMessage(data.date, data.startTime))
             if (clash) {
               // Only while it is still a tombstone: a create revived it between the read and here,
               // so it is live now and the edit is refused like any live clash (the push retries).
@@ -3340,7 +3339,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
                   isNotNull(s.activityLogs.deletedAt),
                 ))
                 .returning({ id: s.activityLogs.id })
-              if (cleared.length !== 1) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
+              if (cleared.length !== 1) throw new Error(activityClashMessage(data.date, data.startTime))
             }
           }
           return x.update(s.activityLogs)
@@ -3356,6 +3355,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         ? await this.db.insert(s.activityLogs).values(values).onConflictDoUpdate({
             target: [s.activityLogs.userId, s.activityLogs.date, s.activityLogs.startTime],
             targetWhere: isNotNull(s.activityLogs.startTime),
+            // #5012. A new id never overwrites a live activity logged in the app. It still takes over
+            // a deleted row (DV-19) and a Health Connect import (#3044), and an edit of the same id
+            // goes through.
+            setWhere: sql`${s.activityLogs.deletedAt} IS NOT NULL OR ${s.activityLogs.externalSource} IS NOT NULL OR ${s.activityLogs.id} = excluded.id`,
             // DV-19. The natural-identity index covers tombstones, so a new activity saved at the
             // minute of a deleted one lands on the deleted row, and without this it stays deleted
             // and never reaches any device. Only a DIFFERENT id revives it: a stale edit to the
@@ -3378,12 +3381,30 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             set,
             setWhere: eq(s.activityLogs.userId, userId),
           }).returning()
+      if (!r && data.startTime) {
+        const existing = await this.activityLogAt(userId, data.date, data.startTime)
+        if (existing && sameActivity(log, existing)) return existing
+        throw new Error(activityClashMessage(data.date, data.startTime))
+      }
       await this.dropZoneMinutesForActivityDates(userId, [r?.date ?? data.date], opts?.tz)
       return this.rowToActivityLog(r)
     }
 
     // Default (web create, Health Connect ingest): first-write-wins — an external
     // re-ingest must not clobber a row the user may have edited.
+    // #5012, the in-app create only: the minute index covers tombstones, so a new activity at a
+    // deleted one's minute was answered with the deleted row. Its start time is cleared, as an edit
+    // does (#4311). An import must not pass this, or a deleted session comes back.
+    if (opts?.pastTombstone && data.startTime) {
+      await this.db.update(s.activityLogs)
+        .set({ startTime: null, updatedAt: new Date() })
+        .where(and(
+          eq(s.activityLogs.userId, userId),
+          eq(s.activityLogs.date, data.date),
+          eq(s.activityLogs.startTime, data.startTime),
+          isNotNull(s.activityLogs.deletedAt),
+        ))
+    }
     const [r] = await this.db.insert(s.activityLogs)
       .values(values)
       .onConflictDoNothing()
@@ -3404,6 +3425,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       return this.rowToActivityLog(existing)
     }
     return this.rowToActivityLog(r)
+  }
+
+  private async activityLogAt(userId: string, date: string, startTime: string): Promise<ActivityLog | null> {
+    const [row] = await this.db.select().from(s.activityLogs)
+      .where(and(eq(s.activityLogs.userId, userId), eq(s.activityLogs.date, date), eq(s.activityLogs.startTime, startTime)))
+      .limit(1)
+    return row ? this.rowToActivityLog(row) : null
   }
 
   private rowToActivityLog(r: typeof s.activityLogs.$inferSelect): ActivityLog {

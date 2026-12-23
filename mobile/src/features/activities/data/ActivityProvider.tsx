@@ -27,8 +27,8 @@ import {
   elapsedMs,
   emptyActivity,
   logsCadence,
-  sameActivityValue,
 } from './ActivityStore';
+import { sameActivityValue } from '@trainingai/shared/validation/activity-log';
 import { activityServiceHost } from '../../../integrations/activity-service/platform';
 import { activityHistorySpec, hrProfileSpec } from '../../health/data/models';
 import { overlayCalories, walkSegmentStatsSpec } from './models';
