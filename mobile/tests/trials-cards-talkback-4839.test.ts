@@ -15,7 +15,7 @@ import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 // figure the card shows, in place of a source-text pattern that only proved the call was written.
 const stubs = here('./trials-cards-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
-const SCREENS = ['StrengthLevels', 'TapeMeasurements', 'Streaks', 'SleepRegularity', 'SelfExperiment', 'BehaviourInsights', 'YourMonth', 'RepsLost', 'RepRangeRecords'] as const;
+const SCREENS = ['MainLifts', 'TapeMeasurements', 'Streaks', 'SleepRegularity', 'SelfExperiment', 'BehaviourInsights', 'YourMonth'] as const;
 const COMMON = [
   '../../../shared/ui',
   '../../../shared/theme/ThemeProvider',
@@ -32,8 +32,15 @@ const COMMON = [
   '../components/StoredFailedCard',
   '../components/InlineRetry',
   '../components/StartAgain',
+  '../data/useTrialStored',
 ];
-const dom = await loadDom(SCREENS.map((name) => ({ from: src(`screens/${name}TrialScreen.tsx`), to: stubs, specifiers: COMMON })));
+// The parts of the Main lifts screen, which draw from the same UI kit.
+const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow'].map((name) => ({
+  from: src(`components/${name}.tsx`),
+  to: stubs,
+  specifiers: [...COMMON, './StartAgain'],
+}));
+const dom = await loadDom([...SCREENS.map((name) => ({ from: src(`screens/${name}TrialScreen.tsx`), to: stubs, specifiers: COMMON })), ...PARTS]);
 const screens = Object.fromEntries(
   await Promise.all(SCREENS.map(async (name) => [name, (await import(`../src/features/trials/screens/${name}TrialScreen.tsx`))[`${name}TrialScreen`]])),
 ) as Record<(typeof SCREENS)[number], unknown>;
@@ -93,12 +100,17 @@ after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
 
-test('Strength levels: each lift’s card is one stop whose label has its level and figures', async () => {
-  put(recordsSpec, { records: [{ exerciseName: 'Back Squat', estimated1rm: 140, achievedAt: `${day(3)}T12:00:00.000Z` }, { exerciseName: 'Bench Press', estimated1rm: 90, achievedAt: `${day(5)}T12:00:00.000Z` }] });
+test('Main lifts: the target is one stop, and the level is one stop with its figures', async () => {
+  put(recordsSpec, { records: [{ exerciseName: 'Back Squat', estimated1rm: 140, achievedAt: `${day(3)}T12:00:00.000Z` }] });
   put(bodyOverviewSpec(today), { latestWeightKg: 80 });
   put(profileSpec, { user: { sex: 'male' } });
-  await mount(screens.StrengthLevels);
-  assertOneStopEach('Strength levels', 2);
+  put(exerciseHistorySpec('Back Squat'), { entries: [] });
+  await mount(screens.MainLifts);
+  const stops = [...doc().querySelectorAll('[data-kind=card] [data-accessible]')].map((el) => ({ label: el.getAttribute('aria-label') ?? '', texts: [...el.querySelectorAll('p')].map((p) => p.textContent ?? '') }));
+  assert.ok(stops.some((s) => s.label.startsWith('Your target. ')));
+  const level = stops.find((s) => s.label.startsWith('Level: '));
+  assert.ok(level, 'the level is one stop');
+  for (const text of level.texts) for (const figure of text.match(/\d+(?:\.\d+)?/g) ?? []) assert.ok(level.label.includes(figure), `the label leaves out ${figure}`);
 });
 
 test('Tape: each measurement’s figure and count are one stop', async () => {
@@ -159,17 +171,11 @@ test('Your month: the card is one stop that includes the longest-streak sentence
 
 // #4839 item 4 kept these two empty states on a plain title; the second Trials hub review (#4924) moved them onto the shared notEnough line.
 const SQUAT = [{ exerciseName: 'Back Squat', estimated1rm: 140, achievedAt: `${day(3)}T12:00:00.000Z` }];
-test('Reps lost: a lift with no logged set says it with the shared not-enough line', async () => {
+test('Main lifts: a lift with no logged set says so for the rungs and for reps lost, with the shared not-enough line', async () => {
   put(recordsSpec, { records: SQUAT });
   put(exerciseHistorySpec('Back Squat'), { entries: [] });
-  await mount(screens.RepsLost);
+  await mount(screens.MainLifts);
   assert.match(doc().body.textContent ?? '', /Not enough sessions yet: 0 of at least 1 of squat/);
-  assert.doesNotMatch(doc().body.textContent ?? '', /Not enough data yet/);
-});
-test('Rep range records: a lift with no logged rung says it with the shared not-enough line', async () => {
-  put(recordsSpec, { records: SQUAT });
-  put(exerciseHistorySpec('Back Squat'), { entries: [] });
-  await mount(screens.RepRangeRecords);
   assert.match(doc().body.textContent ?? '', /Not enough sets yet: 0 of at least 1 of squat at 1 to \d+ reps/);
   assert.doesNotMatch(doc().body.textContent ?? '', /Not enough data yet/);
 });

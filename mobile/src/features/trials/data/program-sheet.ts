@@ -3,7 +3,7 @@ import { getScheduledSessionsPerWeekFor } from '@trainingai/shared/schedule-util
 import { WEEKDAYS } from './best-time';
 
 /**
- * Program sheet (#4833): one of the person's own programs as a plain-text sheet to copy or share. At the top five
+ * Program sheet (#4833), shared from the Program screen: one of the person's own programs as a plain-text sheet to copy or share. At the top five
  * counts (sessions, days a week, exercises, main exercises, muscle groups), then each session with its time budget
  * and weekdays and its exercises in order, each with its role and muscles. Only what the program stores is printed:
  * the program holds no sets or reps, so none are printed and none are worked out. Rows marked deleted are left out;
@@ -152,5 +152,3 @@ export function programSheet(program: SheetProgram): Sheet {
   ].join('\n');
   return { name: program.name, counts, countLines: lines, schedule, sessions, text };
 }
-
-export const SHEET_NOTE = 'Your own programs, and any a trainer sent you. The sheet lists what the program stores: sessions, exercises in order, each one’s role and muscles, the weekdays and the time budget. Nothing is sent until you choose where to share it.';

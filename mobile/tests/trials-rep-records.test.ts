@@ -55,11 +55,13 @@ test('a rung is spoken whole, with its unit, date and recency, and an empty one 
   assert.equal(rungLabel(rungs[0], null), '1 rep: no set yet');
 });
 
-test('the screen states its empty and error states and reads through the trial gate', () => {
-  const source = readFileSync(new URL('../src/features/trials/screens/RepRangeRecordsTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /title=\{notEnough\('sets', 0, 1,/);
+test('the joined screen states its empty and error states and reads through the trial gate', () => {
+  const read = (file: string) => readFileSync(new URL(`../src/features/trials/${file}`, import.meta.url), 'utf8');
+  const source = read('components/LiftHistory.tsx');
+  assert.match(source, /notEnough\('sets', 0, 1,/);
   assert.doesNotMatch(source, /Not enough data yet/);
-  assert.match(source, /Couldn’t load your lifts/);
-  assert.match(source, /accessibilityLabel=\{rungLabel\(rung, weight\)\}/);
-  assert.match(source, /useTrialGate\('rep-range-records'/);
+  assert.match(source, /Couldn’t load \$\{name\}/);
+  assert.match(source, /spoken=\{rungLabel\(rung, weight\)\}/);
+  assert.match(source, /useTrialResource\(exerciseHistorySpec\(lift\.exerciseName\), gate\)/);
+  assert.match(read('screens/MainLiftsTrialScreen.tsx'), /useTrialGate\('main-lifts'/);
 });

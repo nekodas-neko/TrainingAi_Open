@@ -34,14 +34,12 @@ const yearRows = (): View[] => {
 const sleep56View = (): View => ({ path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56', matchName: 'days-56' });
 const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: behaviourDaysSpec.query });
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
-  'movement-balance': () => [],
   'friends-pr-wall': () => [],
   'tape-measurements': yearRows,
   // The 90 days of check-in answers, supplements and scores is read by these two alone.
   'behaviour-insights': () => [...yearRows(), behaviourDaysView()],
   'self-experiments': () => [...yearRows(), behaviourDaysView()],
-  // Strength levels reads only views the rest of the app reads (records, the body overview Profile reads, profile).
-  'strength-levels': () => [],
+  'main-lifts': yearRows,
   // The year of body rows, and every saved month read of the year review.
   'your-month': () => [...yearRows(), monthReviewView],
   // Read through views the rest of the app keeps (leaderboard, feed, friends, records, achievements) or holds in
@@ -50,8 +48,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
-  // Reads only the records and exercise library the app reads too; the plate sets and the typed weights are not saved.
-  'plate-loader': () => [],
+  'plates-and-warm-up': () => [],
   // The sleep nights are read by Your month and Health as well.
   'sleep-regularity': () => [],
   // The trial now reads the nutrition store the phone holds; these are the saved copies an earlier version made, cleared when it is switched off.
@@ -72,13 +69,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true, matchName: 'any' }],
   // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
   'friends-challenges': challengeViews,
-  // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
-  'rep-range-records': () => [],
-  'record-age': () => [],
-  // Same two reads as Rep-range records (the records list, each lift's history), both views the exercise sheet reads too.
-  'reps-lost': () => [],
-  // The year of body rows (weigh-ins) is shared; the records, each lift's history and the profile are the app's own.
-  'big-three-dots': yearRows,
   // The 30-day food totals are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'food-sources': () => [],
   // The 30-day nutrient sums are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
@@ -95,12 +85,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   ],
   // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
   'supplement-adherence': () => [],
-  // The sessions and lifts are held in memory only; the year of body rows (resting heart rate, HRV) is shared.
-  'deload-lookback': yearRows,
-  // The lifting sessions, the nights and their food times are each held in memory only (their specs save nothing), so a
-  // trial turned off has no saved copy to forget; its own switch and note are the hub's.
-  'readiness-lifts': () => [],
-  'best-time': () => [],
+  'deload': yearRows,
+  'lift-factors': () => [],
   'last-meal': () => [],
   // The lifting sessions are held in memory only; the 56-night read is the one Weekday versus weekend and the other night Trials read, so it goes with the last of them.
   // The records list is the app's own; the lifting sessions and the 91 days of HRV nights are held in memory only. The 56 counted days and the 56 nights are shared with Weekday versus weekend and the other trials that read them, so each goes with the last of them.
@@ -113,10 +99,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'recomp-lens': yearRows,
   // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
   'together-days': () => [],
-  // The 56-day counted days, nights and year of body rows are shared with Weekday versus weekend; the 90 days of runs with Race times.
-  // The lifting sessions are held in memory only. The view goes with the last trial that reads it.
-  // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
-  'volume-records': () => [],
   // Counts from the reads Weekday versus weekend, the Behaviour trials and Training days read: the 56 counted days and nights, the
   // year of body rows and the 90 days of check-ins (all shared, so each goes with the last trial that reads it). The lifting
   // sessions are held in memory only.
@@ -135,8 +117,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 56 counted days are shared with Weekday versus weekend and the other trials that read them; the stored meal times and the
   // lifting days are held in memory only, so the counted days go with the last trial that reads them.
   'eating-window': () => [countedDaysView()],
-  // The rolled-up sessions are held in memory only, so a trial turned off has no saved copy to forget.
-  'session-time': () => [],
+  'session-timing': () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
   'run-pacing': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
@@ -153,10 +134,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'chasing-trophy': () => [],
   // Your records, the exercise library and the friends list are the app's own views; each friend's lifts are held in memory only and dropped on leaving.
   'crew-totals': () => [],
-  // Reads the records list and the friends list, both the app's own; a friend's lifts are held in memory only. The targets the person typed are theirs and stay.
-  'lift-targets': () => [],
-  // Reads the records and exercise library the app reads too; the typed ladder is the person's and stays.
-  'warm-up-ladder': () => [],
   // The reaction list is the saved view Friends' reactions reads under the same key: it goes with the last of the two. The feed and friends list are the app's own.
   'cheer-queue': () => [{ path: reactionsSpec.path }],
   // Reads the friends leaderboard, the app's own view; the totals it last saw are kept on the phone and stay when it is off (#4788).
@@ -167,16 +144,12 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'weekly-targets': () => [countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The lifting sessions are held in memory only; the 56 nights are shared with the night Trials, so they go with the last of them. The notes and tags are the person's and stay.
   'day-notes': () => [sleep56View()],
-  // The lifting sessions are held in memory only, so there is no saved copy to forget.
-  'session-length': () => [],
   // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The nights are the app's own; the typed wake time is the person's and stays.
   'bedtime-plan': () => [],
-  // The programs and phase sets are the app's own; the lifting sessions are held in memory only. Nothing is typed or saved.
-  'deload-preview': () => [],
   // The usual portions are held in memory only; the nutrition store and the energy read are the app's own. Nothing is typed or saved.
   'food-gap': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
@@ -186,8 +159,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The foods are held in memory only (the spec saves nothing), so a trial turned off has no saved copy to forget.
   'pre-session-foods': () => [],
-  // Both read the programs list (the app's own view) and, for the second, the received list, which Training others and Program follow-through also keep: it goes with the last of them.
-  'program-sheet': () => [],
   // The received list is Training others', What's new's and Program follow-through's saved view under the same key, so it goes with the last of them. Your sessions are held in memory only and the programs list is the app's own.
   'program-week-fit': () => [assignedToMeSpec].map(({ path }) => ({ path })),
   // Each friend's meals are held in memory only (the friend meal screen's own reader) and the friends list is the app's own: there is no saved copy to forget.

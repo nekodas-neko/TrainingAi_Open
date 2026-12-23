@@ -121,7 +121,7 @@ export function warmupLadder(working: number, unit: PlateUnit, bar: number, step
 }
 
 export const LADDER_NOTE =
-  'Each weight is the percent of your working weight, rounded to the nearest load your bar and plates can make, and never below the empty bar. The plate set is the Plate loader’s default. It is a calculator: nothing is added to a workout and nothing in your plan changes.';
+  'Each weight is the percent of your working weight, rounded to the nearest load your bar and plates can make, and never below the empty bar. The plate set is the common default named above. It is a calculator: nothing is added to a workout and nothing in your plan changes.';
 export const LADDER_LOCAL_NOTE =
   'Your ladder is kept on this phone only. It is not sent anywhere and is lost if the app is reinstalled. Turning this Trial off keeps it.';
 export { PLATE_SETS };

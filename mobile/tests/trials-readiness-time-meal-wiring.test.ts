@@ -5,11 +5,11 @@ import { TRIALS, trialById } from '../src/features/trials/registry.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
-const IDS = ['readiness-lifts', 'best-time', 'last-meal'] as const;
-const NAMES = ['ReadinessLiftsTrialScreen', 'BestTimeTrialScreen', 'LastMealTrialScreen'];
+const IDS = ['lift-factors', 'last-meal'] as const;
+const NAMES = ['LiftFactorsTrialScreen', 'LastMealTrialScreen'];
 const src = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}.tsx`, import.meta.url), 'utf8');
 
-test('the three trials are in the hub, off until switched on, each with its own screen and a sentence that says what it shows', () => {
+test('both trials are in the hub, off until switched on, each with its own screen and a sentence that says what it shows', () => {
   for (const id of IDS) {
     const trial = trialById(id)!;
     assert.ok(trial, id);
@@ -18,8 +18,7 @@ test('the three trials are in the hub, off until switched on, each with its own 
     assert.equal(defaultTrialState()[id].on, false);
   }
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length, 'no two trials open the same screen');
-  assert.match(trialById('readiness-lifts')!.sentence, /readiness/);
-  assert.match(trialById('best-time')!.sentence, /start time.*weekday/);
+  assert.match(trialById('lift-factors')!.sentence, /readiness.*start time.*weekday/);
   assert.match(trialById('last-meal')!.sentence, /gap from last food to sleep/);
 });
 

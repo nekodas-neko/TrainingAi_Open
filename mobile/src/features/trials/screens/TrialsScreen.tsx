@@ -3,13 +3,14 @@ import { AccessibilityInfo, FlatList, View } from 'react-native';
 import { AppButton, AppText, Card, ChipPicker, DisclosureIcon, ListRow, PageLayout, Skeleton, Stack, StateCard, TextField } from '../../../shared/ui';
 import { OnAccentContext } from '../../../shared/ui/accent-context';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { TRIALS, TRIALS_INTRO, trialById, type TrialId, type TrialScreen } from '../registry';
-import { saveFailedHere, type Verdict } from '../data/trial-state';
+import { TRIALS, TRIALS_INTRO, trialById, type MovedTrial, type TrialId, type TrialScreen } from '../registry';
+import { movedNotes, saveFailedHere, type Verdict } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { useTrialsHub } from '../data/useTrialsHub';
 import { isNewTrial } from '../data/hub-memory';
 import { countOn, groupLine, groupSpoken, hubItems, hubSubtitle, onLine, type HubItem } from '../data/hub-list';
 import { useListScroller } from '../components/useListScroller';
+import { MovedNotes } from '../components/MovedNotes';
 import { StartAgain } from '../components/StartAgain';
 import { TrialCard } from '../components/TrialCard';
 import { TrialShortRow } from '../components/TrialShortRow';
@@ -21,10 +22,13 @@ import { TrialShortRow } from '../components/TrialShortRow';
 export function TrialsScreen({
   onBack,
   openTrial,
+  openMoved,
   openAccount,
 }: {
   onBack: () => void;
   openTrial: (screen: TrialScreen) => void;
+  /** Opens the place a moved Trial went to. */
+  openMoved: (place: MovedTrial['place']) => void;
   openAccount: () => void;
 }) {
   const { theme } = useTheme();
@@ -121,6 +125,16 @@ export function TrialsScreen({
           </View>
         );
       }
+      if (item.kind === 'moved') {
+        const { name, went, place } = item.moved;
+        return (
+          <View style={frame}>
+            <View style={{ paddingHorizontal: theme.spacing.md }}>
+              <ListRow divider={false} title={name} subtitle={`Moved to ${went}`} accessibilityLabel={`${name}. Moved to ${went}`} onPress={() => openMoved(place)} />
+            </View>
+          </View>
+        );
+      }
       const { trial } = item;
       const record = state?.[trial.id];
       if (!record) return null;
@@ -142,6 +156,7 @@ export function TrialsScreen({
                 lastOpened={record.lastOpened}
                 verdict={record.verdict}
                 note={record.note}
+                earlier={record.earlier}
                 onVerdict={setVerdict}
                 onNote={setNote}
                 headerRef={cardHeader}
@@ -160,7 +175,7 @@ export function TrialsScreen({
         </View>
       );
     },
-    [items.length, theme, state, failedId, expanded, toggle, open, setVerdict, setNote, toggleGroup, isNew, expand, cardHeader],
+    [items.length, theme, state, failedId, expanded, toggle, open, setVerdict, setNote, toggleGroup, isNew, expand, cardHeader, openMoved],
   );
   const onCount = state ? countOn(state) : 0;
   return (
@@ -225,7 +240,10 @@ export function TrialsScreen({
         }
         ListFooterComponentStyle={{ marginTop: theme.spacing.lg }}
         ListFooterComponent={
-          <AppText variant="caption" tone="muted">{TRIALS_INTRO}</AppText>
+          <Stack gap="lg">
+            {signedIn && state ? <MovedNotes notes={movedNotes(state)} /> : null}
+            <AppText variant="caption" tone="muted">{TRIALS_INTRO}</AppText>
+          </Stack>
         }
         ListEmptyComponent={
           ready ? (

@@ -21,7 +21,7 @@ test('the failed-read line is written once, in the shared card', () => {
 test('a screen that shows a failed read of its data uses the shared card, never an error StateCard with a bare Retry', () => {
   const screens = files.filter(({ name }) => name.endsWith('TrialScreen.tsx'));
   const using = screens.filter(({ source }) => /<ReadFailedCard\b/.test(source));
-  assert.ok(using.length >= 85, `most screens use it (${using.length})`);
+  assert.ok(using.length >= screens.length - 5, `all but a few screens use it (${using.length} of ${screens.length})`);
   const hand = screens
     .filter(({ source }) => /<StateCard\s+error\s+title=\{?["`'][^]*?action="Retry"\s+(?:loading=\{[^}]*\}\s+)?onAction=\{/.test(source) && /Couldn’t load/.test(source))
     .map(({ name }) => name);
