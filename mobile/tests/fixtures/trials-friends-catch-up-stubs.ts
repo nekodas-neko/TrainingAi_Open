@@ -71,7 +71,7 @@ export const useTrialLinks = () =>
     : null;
 export const SaveFailedNote = () => null;
 
-export const useTrialGateWithRetry = () => ({ gate: base.gate, retry: () => {} });
+export const useTrialGateWithRetry = () => ({ gate: base.gate, retry: () => void (base.switchRetries += 1) });
 /** Friends’ week draws these two itself; its own tests render them for real. */
 export const SinceSection = () => null;
 export const MilestonesSection = () => null;

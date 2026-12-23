@@ -16,7 +16,7 @@ import { trialView } from '../data/trial-state';
 import { useChallengeWrites } from '../data/useFriendChallenges';
 import { useTrialResource } from '../data/useTrialResource';
 import { useTrialLinks } from '../components/TrialLinks';
-import { useTrialGate } from '../data/useTrials';
+import { useTrialGateWithRetry } from '../data/useTrials';
 
 /**
  * Trial: challenges between friends in one place (#4612): the running ones with what is left, a new one, the
@@ -28,7 +28,7 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
   const { timezone } = useWorkoutContext();
   const links = useTrialLinks();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('challenges', today);
+  const { gate, retry } = useTrialGateWithRetry('challenges', today);
   const list = useTrialResource(challengesSpec, gate);
   const writes = useChallengeWrites();
   const [starting, setStarting] = useState(false);
@@ -66,6 +66,8 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
+          ) : gate === 'failed' ? (
+            <ReadFailedCard title="Couldn’t load your challenges" onRetry={retry} />
           ) : shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />

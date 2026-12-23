@@ -116,3 +116,12 @@ test('a failed list read is never “no challenges”, and off reads nothing', a
   assert.equal(text(), 'off');
   assert.ok(control.asked.every((read) => read.gate !== 'on'));
 });
+
+test('switches that can’t be read show only the failed card, and its Retry asks for them again', async () => {
+  control.reads['/api/friends/challenges'] = list(summary(1));
+  shared.gate = 'failed';
+  await render();
+  assert.equal(text(), 'Couldn’t load your challengesCheck your connection and try again.Retry');
+  await dom.click('Retry');
+  assert.equal(shared.switchRetries, 1);
+});
