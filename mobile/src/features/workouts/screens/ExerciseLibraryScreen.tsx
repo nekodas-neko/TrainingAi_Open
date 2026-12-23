@@ -37,7 +37,8 @@ const ExerciseRow = memo(function ExerciseRow({
       subtitle={`${exercise.muscles
         .filter((item) => item.role === 'main')
         .map((item) => item.muscle)
-        .join(', ')} · ${exercise.equipment.join(', ')}\n${last}`}
+        .join(', ')} · ${exercise.equipment.join(', ')}${last.startsWith('Last:') ? '' : `\n${last}`}`}
+      highlight={last.startsWith('Last:') ? last : undefined}
       onPress={() => onOpen(exercise.id)}
     />
   );

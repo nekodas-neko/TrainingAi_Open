@@ -12,6 +12,7 @@ export function ListRow({
   titleTone,
   subtitle,
   subtitleColor,
+  highlight,
   warning,
   accessibilityLabel,
   trailing,
@@ -32,6 +33,8 @@ export function ListRow({
   subtitleColor?: string;
   /** Spoken name when it must carry more than the title (it should still contain the visible words). */
   accessibilityLabel?: string;
+  /** A line under the subtitle drawn in the brand colour. */
+  highlight?: string;
   /** An amber caution line under the subtitle, with an icon so it is not colour alone. */
   warning?: string;
   trailing?: ReactNode;
@@ -77,6 +80,11 @@ export function ListRow({
             {subtitle}
           </AppText>
         )}
+        {!!highlight && (
+          <AppText variant="caption" tone="brand">
+            {highlight}
+          </AppText>
+        )}
         {warning && (
           <Stack direction="row" gap="xs" align="flex-start">
             <Icon name="alert" color={theme.status.warning} size={12} />
@@ -94,7 +102,7 @@ export function ListRow({
     <Pressable
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
       accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityHint={disabled ? disabledHint || undefined : [accessibilityLabel ? undefined : subtitle, warning].filter(Boolean).join('. ') || undefined}
+      accessibilityHint={disabled ? disabledHint || undefined : [accessibilityLabel ? undefined : subtitle, highlight, warning].filter(Boolean).join('. ') || undefined}
       accessibilityState={{ disabled, checked, expanded }}
       disabled={disabled}
       onPress={() => {

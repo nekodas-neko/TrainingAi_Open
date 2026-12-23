@@ -90,7 +90,7 @@ export function WaitingCard({ items, resources }: { items: readonly Waiting[]; r
   return (
     <>
       {items.length > 0 && (
-        <Card>
+        <Card tone="brand">
           <Stack gap="md">
             <AppText variant="heading">Waiting for you</AppText>
             {items.map((item) => (
