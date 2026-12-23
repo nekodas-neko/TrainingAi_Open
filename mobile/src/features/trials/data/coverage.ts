@@ -55,8 +55,8 @@ const DEFS: readonly Def[] = [
     label: 'Food logging marked complete',
     basis: 'days food logging was marked complete',
     needs: [
-      { trial: 'Training days versus rest days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
-      { trial: 'Weekday versus weekend', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
+      { trial: 'Day comparisons, training days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
+      { trial: 'Day comparisons, weekends', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
     ],
   },
   {
@@ -72,8 +72,8 @@ const DEFS: readonly Def[] = [
     label: 'A measured sleep night',
     basis: 'mornings with a measured night’s sleep',
     needs: [
-      { trial: 'Training days versus rest days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
-      { trial: 'Weekday versus weekend', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
+      { trial: 'Day comparisons, training days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
+      { trial: 'Day comparisons, weekends', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
       { trial: 'Sleep regularity', floor: REGULARITY_MIN_NIGHTS },
     ],
   },

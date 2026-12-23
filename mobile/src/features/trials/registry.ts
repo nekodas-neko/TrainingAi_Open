@@ -194,12 +194,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'weekday-weekend',
-    name: 'Weekday versus weekend',
-    sentence: 'Weekdays against weekends over 8 weeks: calories, protein, steps, sleep and bedtime.',
-    screen: 'more-trial-weekday-weekend',
+    id: 'day-comparisons',
+    name: 'Day comparisons',
+    sentence: 'Weekdays beside weekends, and training days beside rest days, over the last 8 weeks.',
+    screen: 'more-trial-day-comparisons',
     group: 'body',
-    added: '2026-12-15',
+    added: '2026-12-23',
   },
   {
     id: 'supplement-adherence',
@@ -255,14 +255,6 @@ export const TRIALS = [
     sentence: 'On a friend’s profile: the days in the last 8 weeks you both trained, and how many.',
     screen: 'more-trial-together-days',
     group: 'friends',
-    added: '2026-12-15',
-  },
-  {
-    id: 'training-days',
-    name: 'Training days versus rest days',
-    sentence: 'Lifting and run days against rest days over 8 weeks: food, steps, sleep and recovery.',
-    screen: 'more-trial-training-days',
-    group: 'body',
     added: '2026-12-15',
   },
   {
@@ -740,6 +732,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'food-gap', name: 'Foods for the gap', screen: 'more-trial-food-gap' },
       { id: 'pre-session-foods', name: 'What I ate before my sessions', screen: 'more-trial-pre-session-foods' },
+    ],
+  },
+  {
+    into: 'day-comparisons',
+    from: [
+      { id: 'weekday-weekend', name: 'Weekday versus weekend', screen: 'more-trial-weekday-weekend' },
+      { id: 'training-days', name: 'Training days versus rest days', screen: 'more-trial-training-days' },
     ],
   },
 ];

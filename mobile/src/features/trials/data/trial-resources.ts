@@ -64,12 +64,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-challenges': challengeViews,
   // The sleep nights are the app's own. The typed need and the pauses are the person's and stay when the Trial is off, under the trial's own key; only “Delete my sleep need” on the screen removes them (#4824).
   'sleep-debt': () => [],
-  // The 56-day counted days and the 56-night read are this trial's alone (their own queries); the year of body rows is shared.
-  'weekday-weekend': () => [
-    ...yearRows(),
-    countedDaysView(),
-    sleep56View(),
-  ],
+  // The counted days, the year of body rows, the 56 nights and the runs are each shared with other Trials, so each goes with the
+  // last of them. The lifting sessions are held in memory only.
+  'day-comparisons': () => [...yearRows(), countedDaysView(), sleep56View(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
   'supplement-adherence': () => [],
   'deload': yearRows,
@@ -88,12 +85,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
     behaviourDaysView(),
     countedDaysView(),
     sleep56View(),
-  ],
-  'training-days': () => [
-    ...yearRows(),
-    countedDaysView(),
-    sleep56View(),
-    { path: raceRunsSpec.path, query: raceRunsSpec.query },
   ],
   'session-timing': () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.

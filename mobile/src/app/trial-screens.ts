@@ -32,8 +32,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/PlatesAndWarmUpTrialScreen') as typeof import('../features/trials/screens/PlatesAndWarmUpTrialScreen')).PlatesAndWarmUpTrialScreen,
   'more-trial-sleep-debt': () =>
     (require('../features/trials/screens/SleepDebtTrialScreen') as typeof import('../features/trials/screens/SleepDebtTrialScreen')).SleepDebtTrialScreen,
-  'more-trial-weekday-weekend': () =>
-    (require('../features/trials/screens/WeekdayWeekendTrialScreen') as typeof import('../features/trials/screens/WeekdayWeekendTrialScreen')).WeekdayWeekendTrialScreen,
+  'more-trial-day-comparisons': () =>
+    (require('../features/trials/screens/DayComparisonsTrialScreen') as typeof import('../features/trials/screens/DayComparisonsTrialScreen')).DayComparisonsTrialScreen,
   'more-trial-supplement-adherence': () =>
     (require('../features/trials/screens/SupplementAdherenceTrialScreen') as typeof import('../features/trials/screens/SupplementAdherenceTrialScreen')).SupplementAdherenceTrialScreen,
   'more-trial-lift-factors': () =>
@@ -58,8 +58,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/BestEffortsTrialScreen') as typeof import('../features/trials/screens/BestEffortsTrialScreen')).BestEffortsTrialScreen,
   'more-trial-recomp-lens': () =>
     (require('../features/trials/screens/RecompLensTrialScreen') as typeof import('../features/trials/screens/RecompLensTrialScreen')).RecompLensTrialScreen,
-  'more-trial-training-days': () =>
-    (require('../features/trials/screens/TrainingDaysTrialScreen') as typeof import('../features/trials/screens/TrainingDaysTrialScreen')).TrainingDaysTrialScreen,
   'more-trial-nutrient-sources': () =>
     (require('../features/trials/screens/NutrientSourcesTrialScreen') as typeof import('../features/trials/screens/NutrientSourcesTrialScreen')).NutrientSourcesTrialScreen,
   'more-trial-route-repeats': () =>

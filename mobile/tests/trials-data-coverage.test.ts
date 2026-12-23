@@ -98,8 +98,8 @@ test('a short history shows its true count and which Trials still have the days 
   const food = row(coverage(TODAY, reads), 'food');
   assert.equal(food.text, '7 of 30 days');
   assert.deepEqual(food.lines, [
-    'Training days versus rest days needs at least 5 days in each group (10 or more in all): has 7 days, under the floor.',
-    'Weekday versus weekend needs at least 4 days in each group (8 or more in all): has 7 days, under the floor.',
+    'Day comparisons, training days needs at least 5 days in each group (10 or more in all): has 7 days, under the floor.',
+    'Day comparisons, weekends needs at least 4 days in each group (8 or more in all): has 7 days, under the floor.',
   ]);
   assert.equal(MIN_GROUP_N, 5);
   reads.counted = reads.counted.slice(-4);
@@ -117,7 +117,7 @@ test('the lines name the per-group or per-week rule where a Trial withholds that
   const rows = coverage(TODAY, full());
   const lines = (key: string) => row(rows, key).lines;
   assert.ok(lines('weighIn')[0].startsWith('Weekly reality check needs at least 4 weigh-ins in each week it shows: has 30 days'));
-  assert.ok(lines('sleep').includes('Weekday versus weekend needs at least 4 days in each group (8 or more in all): has 30 days.'));
+  assert.ok(lines('sleep').includes('Day comparisons, weekends needs at least 4 days in each group (8 or more in all): has 30 days.'));
   assert.ok(lines('sleep').includes('Sleep regularity needs 5 days: has 30 days.'), 'a Trial with one overall floor keeps the plain wording');
   assert.ok(lines('checkin')[0].startsWith('Behaviour insights needs at least 5 days on each side of your usual (10 or more in all)'));
   assert.ok(lines('liftHr').every((l) => l.includes('at least 5 days in each group it compares')));
@@ -172,7 +172,7 @@ test('the trial is in the hub, off until switched on, reads nothing new, and for
   await forgetTrialViews(resources, 'data-coverage', []);
   assert.deepEqual(forgotten.map((v) => v.path).sort(), ['/api/behaviour-days', '/api/body-metadata', '/api/nutrition/counted-days', '/api/sleep-sessions']);
   forgotten.length = 0;
-  await forgetTrialViews(resources, 'data-coverage', ['weekday-weekend', 'behaviour-insights']);
+  await forgetTrialViews(resources, 'data-coverage', ['day-comparisons', 'behaviour-insights']);
   assert.deepEqual(forgotten, []);
   assert.equal(TRIAL_VIEWS['data-coverage']().length, 4);
 });
