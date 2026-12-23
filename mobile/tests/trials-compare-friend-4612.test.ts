@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, beforeEach, test } from 'node:test';
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
@@ -6,6 +7,7 @@ import { asked, keyOf, panel, phone, reads, rereads, sync } from './fixtures/tri
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { achievementsSpec } from '../src/features/rewards/data/models.ts';
 import { trophyPinsSpec } from '../src/features/rewards/data/trophy.ts';
+import { carriedRecord } from '../src/features/trials/data/trial-state.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { friendProfileSpec, friendsSpec } from '../src/features/social/data/models.ts';
 import { librarySpec, recordsSpec, streakDataSpec } from '../src/features/workouts/data/models.ts';
@@ -240,6 +242,16 @@ test('a bodyweight lift reads the same when it is not on the next session', asyn
   put(friendLiftsSpec(SAM), { lifts: [lift(BENCH, 'Pull-up', 110)] });
   await mount();
   assert.match(stops().find((label) => label?.startsWith('Pull-up'))!, /You: \d+ RM · .+\. Sam Test: \d+ RM · /);
+});
+
+// The profile row stands where four sections stood, so it does not appear for someone who had none of them on.
+test('a friend’s profile offers Compare only if one of its old sections was on, until the screen is opened', () => {
+  const on = { on: true, lastOpened: null, verdict: null, note: '' };
+  assert.equal(carriedRecord({ 'friends-tonight-lifts': on }, join)?.surfacesOff, true);
+  for (const section of ['lift-compare', 'collection-compare', 'together-days', 'chasing-trophy'])
+    assert.equal(carriedRecord({ [section]: on }, join)?.surfacesOff, undefined, section);
+  const profile = readFileSync(new URL('../src/features/social/screens/FriendProfileScreen.tsx', import.meta.url), 'utf8');
+  assert.match(profile, /useTrialSurfaceGate\('compare-friend'\)/);
 });
 
 // The togetherness feed is under a key of its own and saved nowhere; the friend's lifts and profile likewise.

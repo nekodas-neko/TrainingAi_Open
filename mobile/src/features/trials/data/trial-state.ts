@@ -90,7 +90,7 @@ export function carriedRecord(saved: Record<string, unknown>, join: TrialJoin): 
     verdict: disagree ? null : ([...verdicts][0] ?? null),
     note: fits ? notes : '',
     ...(fits ? {} : { earlier: notes }),
-    ...(join.surfaces && !recordSchema.safeParse(saved[join.surfaces]).data?.on ? { surfacesOff: true as const } : {}),
+    ...(join.surfaces && !join.surfaces.some((id) => recordSchema.safeParse(saved[id]).data?.on) ? { surfacesOff: true as const } : {}),
     ...(quiet ? { quiet: true as const } : {}),
   };
 }

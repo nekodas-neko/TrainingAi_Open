@@ -26,7 +26,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useDropOnLeave } from '../../workouts/data/useDropOnLeave';
 import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
 import { achievementSheetFigures } from '../data/achievement-sheet';
-import { useTrialGateQuiet } from '../../trials/data/useTrials';
+import { useTrialSurfaceGate } from '../../trials/data/useTrials';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
 import { useFriendMeals } from '../data/useFriendMeals';
 import { FriendWeekCard } from '../components/FriendWeekCard';
@@ -79,7 +79,7 @@ function Profile({
     hasFriendship: !!friendship,
     library,
   });
-  const compareOn = useTrialGateQuiet('compare-friend') === 'on';
+  const compareOn = useTrialSurfaceGate('compare-friend') === 'on';
   const [selected, setSelected] = useState<z.infer<typeof achievementSchema> | null>(null);
   const xpProgress = profile
     ? levelProgress(profile.xp, profile.currentLevelXp, profile.nextLevelXp)

@@ -391,10 +391,10 @@ export type TrialJoin = {
   /** The old Trial a reminder belonged to: if it was off and the joined one comes up on, the reminder stays quiet. */
   quietFrom?: string;
   /**
-   * The old Trial that also showed something elsewhere in the app. Unless it was the one on, the joined Trial
+   * The old Trials that also showed something elsewhere in the app. Unless one of them was on, the joined Trial
    * shows nothing outside its own screen until that screen has been opened (`surfacesOff`).
    */
-  surfaces?: string;
+  surfaces?: readonly string[];
   /** `tab` is the joined screen's tab that holds what the old screen showed, when it is not the first. */
   from: readonly { id: string; name: string; screen: string; tab?: string }[];
 };
@@ -555,6 +555,8 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
   },
   {
     into: 'compare-friend',
+    // The four that drew a section on a friend's profile.
+    surfaces: ['lift-compare', 'collection-compare', 'together-days', 'chasing-trophy'],
     from: [
       { id: 'lift-compare', name: 'Lift compare', screen: 'more-trial-lifts' },
       { id: 'friends-tonight-lifts', name: 'Friends’ numbers for tonight’s lifts', screen: 'more-trial-friends-tonight-lifts' },
@@ -574,7 +576,7 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
   },
   {
     into: 'cheers',
-    surfaces: 'friends-reactions',
+    surfaces: ['friends-reactions'],
     from: [
       { id: 'cheer-queue', name: 'Cheer queue', screen: 'more-trial-cheer-queue' },
       { id: 'friends-pr-wall', name: 'Friends’ PR wall', screen: 'more-trial-pr-wall', tab: 'records' },
@@ -583,7 +585,7 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
   },
   {
     into: 'challenges',
-    surfaces: 'friends-challenges',
+    surfaces: ['friends-challenges'],
     from: [
       { id: 'friends-challenges', name: 'Friends’ challenges', screen: 'more-trial-challenges' },
       { id: 'challenge-sizer', name: 'Challenge sizer', screen: 'more-trial-challenge-sizer' },
