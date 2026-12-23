@@ -29,13 +29,23 @@ export function mean(values: readonly (number | null | undefined)[], places = 2)
   return real.length ? round(real.reduce((a, b) => a + b, 0) / real.length, places) : null
 }
 
-/** One record per week or month from one record per day. `fields` are the keys to average. */
+/**
+ * One record per week or month from one record per day. `fields` are the keys to average, and
+ * `days_in_mean` says how many days each mean came from: they differ from one figure to the next.
+ */
 export function meanRecords<T extends { date: string }>(
   records: readonly T[], group: 'week' | 'month', fields: readonly (keyof T & string)[],
 ): Record<string, unknown>[] {
-  return byPeriod(records, r => r.date, group).map(([start, rows]) => ({
-    period_start: start,
-    days_recorded: rows.length,
-    ...Object.fromEntries(fields.map(f => [f, mean(rows.map(r => r[f] as number | null | undefined))])),
-  }))
+  return byPeriod(records, r => r.date, group).map(([start, rows]) => {
+    const values = fields.map(f => [f, rows.map(r => r[f] as number | null | undefined)] as const)
+    return {
+      period_start: start,
+      days_recorded: rows.length,
+      ...Object.fromEntries(values.map(([f, v]) => [f, mean(v)])),
+      days_in_mean: Object.fromEntries(values.flatMap(([f, v]) => {
+        const n = v.filter(x => typeof x === 'number' && Number.isFinite(x)).length
+        return n ? [[f, n]] : []
+      })),
+    }
+  })
 }

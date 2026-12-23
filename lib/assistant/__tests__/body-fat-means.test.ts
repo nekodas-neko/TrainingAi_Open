@@ -24,8 +24,8 @@ describe.skipIf(!canRun)('body fat by month', () => {
   it('gives each its own mean and count', async () => {
     const { data } = await call(key, 'body_history', { group: 'month', from: '2025-03-01', to: '2025-03-31' })
     expect(data.records[0]).toMatchObject({
-      estimated_body_fat_pct_corrected_to_dexa: 27, body_fat_days_corrected_to_dexa: 2,
-      estimated_body_fat_pct_uncorrected: 25, body_fat_days_uncorrected: 1,
+      estimated_body_fat_pct_corrected_to_dexa: 27, estimated_body_fat_pct_uncorrected: 25,
+      days_in_mean: { estimated_body_fat_pct_corrected_to_dexa: 2, estimated_body_fat_pct_uncorrected: 1 },
     })
     expect(data.records[0]).not.toHaveProperty('estimated_body_fat_pct')
   })

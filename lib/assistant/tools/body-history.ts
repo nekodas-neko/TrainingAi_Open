@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import type { BodyMetrics } from '@trainingai/shared/types/body'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext } from '../tool'
-import { byPeriod, meanRecords } from '../group'
+import { meanRecords } from '../group'
 
 /** The body columns of one day; the same table holds food, steps and heart figures, which belong to other areas. */
 const DAY_FIELDS = {
@@ -74,18 +74,10 @@ export const bodyHistoryTool = defineTool({
         estimated_body_fat_pct_corrected_to_dexa: d.body_fat_corrected_to_dexa ? d.estimated_body_fat_pct : null,
         estimated_body_fat_pct_uncorrected: d.body_fat_corrected_to_dexa ? null : d.estimated_body_fat_pct,
       }))
-      const inPeriod = new Map(group === 'day' ? [] : byPeriod(split, x => x.date, group))
       const records = group === 'day' ? days : meanRecords(split, group, [
         ...Object.keys(DAY_FIELDS) as (keyof typeof split[number] & string)[],
         'estimated_body_fat_pct_corrected_to_dexa', 'estimated_body_fat_pct_uncorrected',
-      ]).map(r => {
-        const of = inPeriod.get(r.period_start as string)!
-        return {
-          ...r,
-          body_fat_days_corrected_to_dexa: of.filter(x => x.estimated_body_fat_pct_corrected_to_dexa !== null).length,
-          body_fat_days_uncorrected: of.filter(x => x.estimated_body_fat_pct_uncorrected !== null).length,
-        }
-      })
+      ])
       const { items, page } = paginate(records, args, 200, 100)
       return { data: { from, to, group, records: items, page }, rows: items.length }
     }
