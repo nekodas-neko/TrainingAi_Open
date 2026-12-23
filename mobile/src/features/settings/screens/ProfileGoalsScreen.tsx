@@ -28,6 +28,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { formatKcal } from '@trainingai/shared/format/number';
 const profile = z
@@ -172,7 +173,7 @@ function ProfileGoalsForm({
       ]),
     ),
     own: stored.calorieGoalType === 'own',
-  });
+  }, savedForm());
   const f = draft.value;
   const [targets, setTargets] = useState(false);
   const [review, setReview] = useState(false);

@@ -15,6 +15,7 @@ import { WorkoutLayout } from '../workouts/components/WorkoutLayout';
 import { phaseSetsSpec, stylesSpec, type SavedPhaseSet } from '../workouts/data/models';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
+import { savedForm } from '../workouts/data/draft-rules.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { moveItem } from './editor-model';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
@@ -37,7 +38,7 @@ export function PhaseEditor({ phase, onClose }: { phase?: SavedPhaseSet; onClose
         primaryStyleId: item.primaryStyleId ?? undefined,
         secondaryStyleId: item.secondaryStyleId ?? undefined,
       })) ?? [],
-  });
+  }, phase ? savedForm((d) => [d.name, ...d.phases.map((item) => item.name)]) : undefined);
   const value = draft.value;
   async function save() {
     await action.run(async () => {

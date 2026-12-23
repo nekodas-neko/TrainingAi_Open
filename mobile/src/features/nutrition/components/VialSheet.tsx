@@ -1,6 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { daysBetweenDateStrs, isCalendarDate } from '@trainingai/shared/date-utils';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -27,6 +27,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { mergeDraft, savedForm } from '../../workouts/data/draft-rules.ts';
 import { useNutrition } from '../data/NutritionProvider';
 import { confirmedCreate, UnconfirmedCreate } from '../data/confirmed-create';
 import { heartCardView } from '@trainingai/shared/nutrition/heart-response-view';
@@ -69,6 +70,16 @@ const bodySchema = z.object({
   syringeUnitsPerMl: z.number().positive().max(1000),
   openedOn: z.string().refine(isCalendarDate),
 });
+// Strength, water and syringe are one mixture: typed, they are not mixed with another vial's.
+function keepMixture<T extends z.infer<typeof formSchema>>(seed: T, mine: T, saved: T): T {
+  const { strengthMg, waterMl, syringeUnitsPerMl } = mine;
+  const typed =
+    strengthMg !== seed.strengthMg ||
+    waterMl !== seed.waterMl ||
+    syringeUnitsPerMl !== seed.syringeUnitsPerMl;
+  const merged = mergeDraft(seed, mine, saved);
+  return typed ? { ...merged, strengthMg, waterMl, syringeUnitsPerMl } : merged;
+}
 export function VialSheet({
   supplement,
   onClose,
@@ -91,40 +102,22 @@ export function VialSheet({
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
+  // A new vial starts from the current one's mixture, which may load after the sheet opens.
+  const from = edit ?? current;
   const draft = useWorkoutDraft(
     'vial:' + supplement.id + ':' + (edit?.id ?? 'new'),
     formSchema,
     {
       seeded: false,
-      strengthMg: edit ? String(edit.strengthMg) : '',
-      waterMl: edit ? String(edit.waterMl) : '',
-      syringeUnitsPerMl: String(edit?.syringeUnitsPerMl ?? 100),
+      strengthMg: from ? String(from.strengthMg) : '',
+      waterMl: from ? String(from.waterMl) : '',
+      syringeUnitsPerMl: String(from?.syringeUnitsPerMl ?? 100),
       openedOn: edit?.openedOn ?? n.today,
       mg: String(supplement.defaultAmount ?? ''),
     },
+    edit ? savedForm() : { rebase: keepMixture, keepUnseeded: () => false },
   );
   const d = draft.value;
-  const setDraftValue = draft.setValue;
-  // The seed runs once per draft, when it is ready and the vials are loaded; it reads the draft
-  // through a ref so a keystroke does not re-evaluate it.
-  const latestDraft = useRef(d);
-  latestDraft.current = d;
-  useEffect(() => {
-    if (draft.ready && !d.seeded && state.data) {
-      const cur = latestDraft.current;
-      setDraftValue({
-        ...cur,
-        ...(!edit && current && !cur.strengthMg.trim() && !cur.waterMl.trim()
-          ? {
-              strengthMg: String(current.strengthMg),
-              waterMl: String(current.waterMl),
-              syringeUnitsPerMl: String(current.syringeUnitsPerMl),
-            }
-          : {}),
-        seeded: true,
-      });
-    }
-  }, [draft.ready, d.seeded, setDraftValue, current, state.data, edit]);
   const mixture = {
     strengthMg: Number(d.strengthMg),
     waterMl: Number(d.waterMl),

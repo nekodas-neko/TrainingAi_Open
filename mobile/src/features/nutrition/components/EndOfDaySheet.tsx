@@ -35,6 +35,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { mergeDraft } from '../../workouts/data/draft-rules.ts';
 import { useNutrition } from '../data/NutritionProvider';
 import { STEP_TITLES, visibleReviewSteps } from '@trainingai/shared/nutrition/review-steps';
 import { DayReviewTrends, MealBackfill } from './DayReviewDetails';
@@ -77,39 +78,18 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   const health = useHealthData();
   const resources = useWorkoutResources();
   const battery = useWorkoutResource(batterySpec(date), date === n.today);
-  const draft = useWorkoutDraft(`evening-checkin:${date}`, draftSchema, initial);
-  const [index, setIndex] = useState(0);
-  const [logger, setLogger] = useState<string | null>(null);
-  const [digest, setDigest] = useState<string | null>(null);
-  const [digestAnswered, setDigestAnswered] = useState(false);
-  const [digestError, setDigestError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const setDraftValue = draft.setValue;
-  const steps = visibleReviewSteps({
-    mealTypes: n.view.mealTypes,
-    loggedMealTypeIds: Object.entries(n.view.mealStatuses)
-      .filter(([, status]) => status !== 'not_recorded')
-      .map(([id]) => id),
-  });
-  const position = Math.min(index, steps.length - 1);
-  const step = steps[position];
-  useEffect(() => {
-    void n.store?.refresh('checkin', date);
-  }, [n.store, date]);
-  useEffect(() => {
-    if (!draft.ready || draft.value.edited || draft.value.seeded) {
-      return;
-    }
-    if (!n.loaded.includes('checkin:' + date) && !n.errors['checkin:' + date]) {
-      return;
-    }
-    if (date === n.today && battery.loading && !battery.data && !battery.error) {
-      return;
-    }
-    if (health.connected && !health.body && !health.bodyError && !health.error) {
-      return;
-    }
+  // What the form starts from: the saved review, or the estimate from the day so far.
+  const readyToSeed =
+    (n.loaded.includes('checkin:' + date) || !!n.errors['checkin:' + date]) &&
+    !(date === n.today && battery.loading && !battery.data && !battery.error) &&
+    !(health.connected && !health.body && !health.bodyError && !health.error);
+  const draft = useWorkoutDraft(
+    `evening-checkin:${date}`,
+    draftSchema,
+    readyToSeed ? seededReview() : initial,
+    { untouched: (value) => !value.edited, rebase: mergeDraft },
+  );
+  function seededReview(): z.infer<typeof draftSchema> {
     const raw = draftSchema.shape.scales.safeParse(n.view.checkin);
     const journal = z
       .object({
@@ -119,7 +99,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       .passthrough()
       .safeParse(n.view.checkin);
     const body = health.body?.recent.find((row) => row.date === date);
-    setDraftValue({
+    return {
       seeded: true,
       scales: raw.success
         ? raw.data
@@ -131,25 +111,26 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       journal: journal.success ? (journal.data.journal ?? '') : '',
       soreMuscles: journal.success ? (journal.data.soreMuscles ?? []) : [],
       edited: false,
-    });
-  }, [
-    draft.ready,
-    draft.value.seeded,
-    draft.value.edited,
-    setDraftValue,
-    date,
-    n.today,
-    n.view.checkin,
-    n.loaded,
-    n.errors,
-    battery.data,
-    battery.loading,
-    battery.error,
-    health.connected,
-    health.body,
-    health.bodyError,
-    health.error,
-  ]);
+    };
+  }
+  const [index, setIndex] = useState(0);
+  const [logger, setLogger] = useState<string | null>(null);
+  const [digest, setDigest] = useState<string | null>(null);
+  const [digestAnswered, setDigestAnswered] = useState(false);
+  const [digestError, setDigestError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const steps = visibleReviewSteps({
+    mealTypes: n.view.mealTypes,
+    loggedMealTypeIds: Object.entries(n.view.mealStatuses)
+      .filter(([, status]) => status !== 'not_recorded')
+      .map(([id]) => id),
+  });
+  const position = Math.min(index, steps.length - 1);
+  const step = steps[position];
+  useEffect(() => {
+    void n.store?.refresh('checkin', date);
+  }, [n.store, date]);
   // The digest is one request (no model call since #3286). `n.today` is a dependency so the effect notices midnight, but a
   // re-render with the same day must not call the route again: this holds the date last requested.
   const digestRequestedFor = useRef<string | null>(null);

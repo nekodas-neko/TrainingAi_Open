@@ -57,8 +57,9 @@ export function WalkScreen({
         })),
       })
     : null;
-  function select(id: string) {
-    touched.current = true;
+  // `chosen` is false for the week's recommendation, which the screen picks itself and does not keep.
+  function select(id: string, chosen = true) {
+    touched.current ||= chosen;
     draft.setValue((value) => {
       let next = value.config;
       if (id === 'Long') {
@@ -81,7 +82,7 @@ export function WalkScreen({
         };
       }
       return { ...value, config: next, selected: id };
-    });
+    }, chosen);
   }
   // The effect fires when the draft loads or the week's plan arrives; it reads the latest `rec`
   // and `select` through this ref.
@@ -90,7 +91,7 @@ export function WalkScreen({
   useEffect(() => {
     if (draft.ready && latest.current.rec && !applied.current && !touched.current) {
       applied.current = true;
-      latest.current.select('Today');
+      latest.current.select('Today', false);
     }
   }, [draft.ready, week.data]);
   function edit(key: keyof typeof config, value: number | boolean) {

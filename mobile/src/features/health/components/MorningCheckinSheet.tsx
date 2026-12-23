@@ -14,6 +14,7 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { mergeDraft } from '../../workouts/data/draft-rules.ts';
 import { useHealthData } from '../data/HealthDataProvider';
 import { carriedVsNormal, checkinSpec, verdictSpec } from '../data/checkin';
 import { verdictCopy, type StoredSleepVerdict } from '@trainingai/shared/health/sleep-verdict-copy';
@@ -35,12 +36,30 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
   const health = useHealthData();
   const saved = useWorkoutResource(checkinSpec(health.today));
   const announced = useWorkoutResource(verdictSpec(health.today));
-  const draft = useWorkoutDraft(`morning-checkin:${health.today}`, draftSchema, initial);
+  const pending = health.operations
+    .filter((op) => op.domain === 'day_checkins' && op.date === health.today)
+    .at(-1);
+  const row = pending?.payload ?? health.checkins[health.today] ?? saved.data;
+  // An answer not yet edited follows the saved check-in; an edited one stands.
+  const draft = useWorkoutDraft(
+    `morning-checkin:${health.today}`,
+    draftSchema,
+    row
+      ? {
+          ...initial,
+          correction:
+            row.sleepQualityFeelTouched && typeof row.sleepQualityFeel === 'number'
+              ? row.sleepQualityFeel
+              : null,
+          illness: (row.illnessContext as (typeof initial)['illness']) ?? null,
+        }
+      : initial,
+    { untouched: (value) => !value.edited, rebase: mergeDraft },
+  );
   const [opened, setOpened] = useState(false);
   const [snapshot, setSnapshot] = useState<StoredSleepVerdict | null>(null);
   const contentReady = draft.ready && !saved.loading && !announced.loading;
   const announcedVerdict = announced.data?.verdict ?? null;
-  const setDraftValue = draft.setValue;
   // Takes the announced verdict once, when the sheet first has its content; `opened` stops any later change.
   useEffect(() => {
     if (contentReady && !opened) {
@@ -50,27 +69,6 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
   }, [contentReady, opened, announcedVerdict]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pending = health.operations
-    .filter((op) => op.domain === 'day_checkins' && op.date === health.today)
-    .at(-1);
-  const row = pending?.payload ?? health.checkins[health.today] ?? saved.data;
-  useEffect(() => {
-    if (!draft.ready || !row) {
-      return;
-    }
-    setDraftValue((value) =>
-      value.edited
-        ? value
-        : {
-            ...value,
-            correction:
-              row.sleepQualityFeelTouched && typeof row.sleepQualityFeel === 'number'
-                ? row.sleepQualityFeel
-                : null,
-            illness: (row.illnessContext as typeof value.illness) ?? null,
-          },
-    );
-  }, [draft.ready, row, setDraftValue]);
   const localNight = health.sleep.find(
     (night) => night.date === health.today && night.localOnly,
   );

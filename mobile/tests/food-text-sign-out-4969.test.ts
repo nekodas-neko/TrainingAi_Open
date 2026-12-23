@@ -12,7 +12,7 @@ import { here, loadDom } from './fixtures/dom-harness.ts';
 const logger = here('../../src/features/nutrition/components/FoodLogger.tsx');
 const fields = here('../../src/features/nutrition/components/FoodLoggerFields.tsx');
 const draftHook = here('../../src/features/workouts/data/useWorkoutDraft.ts');
-const REAL = new Set(['react', 'zod', './FoodLoggerFields', '../../workouts/data/useWorkoutDraft', './draft-claims', '../../../core/account-caches.ts']);
+const REAL = new Set(['react', 'zod', './FoodLoggerFields', '../../workouts/data/useWorkoutDraft', './draft-claims', './draft-rules.ts', '../../../core/account-caches.ts']);
 
 // What the stand-ins return where FoodLogger looks at the value.
 const special: Record<string, string> = {
@@ -80,7 +80,11 @@ const storage = {
 const DATE = '2030-01-01';
 const KEY = `workout-draft.v1:food-logger:${DATE}:log`;
 const make = () => new WorkoutResources(storage as never, { origin: 'https://made-up.test', userId: 'made-up-user', get: async () => ({}), post: async () => ({}) } as never);
-const savedText = () => JSON.parse(saved.get(KEY) ?? '{}').text ?? '';
+// A draft is stored beside the value the form was seeded with (#5088), or on its own.
+const savedText = () => {
+  const stored = JSON.parse(saved.get(KEY) ?? '{}');
+  return (stored.$draft ?? stored).text ?? '';
+};
 
 // The part of WorkoutResourcesProvider that matters here: it cancels the account's resources.
 function Provider({ resources, children }: { resources: any; children?: unknown }) {

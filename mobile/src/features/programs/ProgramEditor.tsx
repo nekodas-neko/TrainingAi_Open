@@ -16,6 +16,7 @@ import { WorkoutLayout } from '../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
 import { librarySpec, phaseSetsSpec, stylesSpec, type SavedProgram } from '../workouts/data/models';
 import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
+import { savedForm } from '../workouts/data/draft-rules.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { ProgramDraftSchema, programDraft, programPayload } from './editor-model';
@@ -39,7 +40,14 @@ export function ProgramEditor({
   const [draftId] = useState(program?.id ?? 'new');
   const [newId] = useState(randomUUID);
   const key = `program-editor:${draftId}`;
-  const draft = useWorkoutDraft(key, ProgramDraftSchema, initial ?? programDraft(program));
+  const draft = useWorkoutDraft(
+    key,
+    ProgramDraftSchema,
+    initial ?? programDraft(program),
+    program && !initial
+      ? savedForm((d) => [d.name, ...d.sessions.map((session) => session.name)])
+      : undefined,
+  );
   const action = useWorkoutAction();
   const value = draft.value;
   // #3896 step 7: the saved program's lifts, which the "Rep range" row can write for.
@@ -63,8 +71,7 @@ export function ProgramEditor({
       }
       const savedDraft = { ...value, id: value.id || newId };
       const body = programPayload(savedDraft);
-      draft.setValue(savedDraft);
-      await resources.saveDraft(key, savedDraft);
+      await draft.keep(savedDraft);
       await resources.changes.saveProgram(
         { ...body.program, sessions: body.program.sessions! },
         { creating: !program },

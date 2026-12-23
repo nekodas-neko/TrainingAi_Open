@@ -27,6 +27,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { pressLock } from '../data/press-guards';
 import { deleteSupplement } from '../data/supplement-delete';
 import {
@@ -316,7 +317,12 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
   const [error, setError] = useState<string | null>(null);
   const [seed, setSeed] = useState(blank);
   const [remove, setRemove] = useState<Supplement | null>(null);
-  const draft = useWorkoutDraft(`supplement-editor:${edit ?? 'closed'}`, formSchema, seed);
+  const draft = useWorkoutDraft(
+    `supplement-editor:${edit ?? 'closed'}`,
+    formSchema,
+    seed,
+    edit && edit !== 'new' ? savedForm((d) => [d.name, d.dose, d.unit]) : undefined,
+  );
   const f = draft.value;
   const { theme } = useTheme();
   const ordered = bySortOrder(view.supplements);
