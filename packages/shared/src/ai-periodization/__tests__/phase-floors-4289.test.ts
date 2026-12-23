@@ -137,7 +137,6 @@ const ok = (r: Awaited<ReturnType<typeof generatePrescriptionForSession>>) => {
   if (!r.ok) throw new Error(`generation failed: ${r.error}`)
   return r
 }
-const rowOf = (p: AiPrescription, id: string) => p.exercises.find(e => e.sessionExerciseId === id)!
 
 const move = (to: string) => ({ ...stayAnswer(), phase: to, phase_action: 'transition_recommended' })
 const run = async (phase: PeriodizationPhase, weeksDone: number, over: Partial<PrescriptionSignals> = {}, answer?: unknown) => {
