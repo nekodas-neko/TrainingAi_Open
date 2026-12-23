@@ -65,11 +65,11 @@ test('a full program: five counts, sessions in order, exercises in order with ro
     '2. Test fly, accessory, superset A, chest',
     '3. Test pushdown, accessory, superset A, triceps',
   ]);
-  assert.equal(sheet.sessions[0].when, 'about 60 min, Monday and Friday');
+  assert.equal(sheet.sessions[0].when, 'about 1h 00m, Monday and Friday');
   assert.equal(sheet.sessions[1].when, 'about 50 min, Wednesday');
   assert.equal(sheet.sessions[2].when, 'No set weekday', 'a session with no weekday says so and has no budget to print');
   assert.equal(sheet.schedule, 'Schedule: Monday, Wednesday and Friday.');
-  assert.match(sheet.text, /^Test strength 4-day\n3 sessions, 3 days a week, 5 exercises, 3 main, 6 muscle groups\.\nSchedule: Monday, Wednesday and Friday\.\n\nPush \(about 60 min, Monday and Friday\)\n1\. Test press/);
+  assert.match(sheet.text, /^Test strength 4-day\n3 sessions, 3 days a week, 5 exercises, 3 main, 6 muscle groups\.\nSchedule: Monday, Wednesday and Friday\.\n\nPush \(about 1h 00m, Monday and Friday\)\n1\. Test press/);
 });
 
 test('a deleted exercise and a deleted session are left out and not counted; no sets or reps are printed or worked out', () => {

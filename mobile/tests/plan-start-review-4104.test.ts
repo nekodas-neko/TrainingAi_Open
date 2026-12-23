@@ -107,7 +107,7 @@ test('some lifts stay deloaded: the card names them next to the rows and gives t
   )!;
   assert.equal(model.header, "Today's plan · Full · your choice");
   assert.ok(model.notes.includes('2 lifts stay light: Lift b, Lift c'));
-  assert.equal(model.meta, '4 exercises · about 40–62 min');
+  assert.equal(model.meta, '4 exercises · about 40 min–1h 02m');
   assert.doesNotMatch(model.reason ?? '', /skipped today: this runs your full numbers/);
   assert.equal(model.link?.kind, 'deload');
   const one = planStartModel(

@@ -1,5 +1,5 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
-import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatHoursMinutes, formatSessionLength } from '@trainingai/shared/format/units';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import type { SleepRow } from '../../health/data/models.ts';
 import type { TimelineEvent } from './timeline.ts';
@@ -23,7 +23,10 @@ export function timelineMetrics(event: TimelineEvent, compact = false) {
   const values: { label: string; value: string }[] = [];
   const bedtime = ['sleep', 'bedtime'].includes(event.type);
   if (event.durationMin != null && (!compact || !bedtime))
-    values.push({ label: 'Duration', value: formatHoursMinutes(event.durationMin) });
+    values.push({
+      label: 'Duration',
+      value: bedtime ? formatHoursMinutes(event.durationMin) : formatSessionLength(event.durationMin),
+    });
   if (event.sets != null) values.push({ label: 'Sets', value: formatCount(event.sets) });
   if (event.exerciseCount != null)
     values.push({ label: 'Exercises', value: formatCount(event.exerciseCount) });
@@ -112,7 +115,7 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
   let title = timelineTitle(event);
   const duration = () => {
     if (event.durationMin != null)
-      metrics.push({ icon: 'history', text: formatHoursMinutes(event.durationMin) });
+      metrics.push({ icon: 'history', text: formatSessionLength(event.durationMin) });
   };
   switch (event.type) {
     case 'wakeup':

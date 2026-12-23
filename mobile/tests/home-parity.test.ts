@@ -45,7 +45,7 @@ test('a workout card carries "1h 03m", sets and exercises, each singular at one'
     timelineCardContent(event({ durationMin: 45, sets: 12, exerciseCount: 5 })).metrics.map(
       (metric) => metric.text,
     ),
-    ['45m', '12 sets', '5 exercises'],
+    ['45 min', '12 sets', '5 exercises'],
   );
 });
 
@@ -77,7 +77,7 @@ test('a run or walk is named as the current app names it, with its distance', ()
   assert.equal(run.title, 'Outdoor running / 5.2 km');
   assert.deepEqual(
     run.metrics.map((metric) => metric.text),
-    ['31m', '412 kcal'],
+    ['31 min', '412 kcal'],
   );
   assert.equal(
     timelineCardContent(event({ type: 'walk', title: 'Walk' })).title,

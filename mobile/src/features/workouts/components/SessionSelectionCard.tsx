@@ -16,6 +16,7 @@ import { sessionTrainingStatus } from '../catalog';
 import { SessionGlyph } from './SessionGlyph';
 import { RecoveryRow } from './RecoveryRow';
 import { StartWorkoutCard } from './StartWorkoutCard';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 export function SessionSelectionCard({
   session,
@@ -87,8 +88,12 @@ export function SessionSelectionCard({
         {session.durationMinutes !== null && (
           <Stack direction="row" align="center" gap="xs">
             <Icon name="timer" tone="muted" size={theme.sizes.iconSmall} />
-            <AppText variant="caption" tone="muted">
-              ~{Math.round(session.durationMinutes)} min
+            <AppText
+              variant="caption"
+              tone="muted"
+              accessibilityLabel={spokenDurations(`about ${formatSessionLength(session.durationMinutes)}`)}
+            >
+              ~{formatSessionLength(session.durationMinutes)}
             </AppText>
           </Stack>
         )}

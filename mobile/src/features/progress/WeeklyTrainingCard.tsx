@@ -8,6 +8,7 @@ import { useTheme } from '../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { useSessionColors } from '../workouts/useSessionColors';
 import { weeklySpec } from '../workouts/data/models';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 export function WeeklyTrainingCard({
   data,
@@ -34,8 +35,8 @@ export function WeeklyTrainingCard({
     },
     {
       label: 'Avg duration',
-      value: data.avgDurationMin === null ? '—' : String(Math.round(data.avgDurationMin)),
-      unit: 'min per session',
+      value: data.avgDurationMin === null ? '—' : formatSessionLength(data.avgDurationMin),
+      unit: 'per session',
     },
   ];
   return (
@@ -76,7 +77,7 @@ export function WeeklyTrainingCard({
       >
         {stats.map((stat) => (
           <Stack key={stat.label} gap="xxs" align="center" style={{ flex: 1, minWidth: 0 }}>
-            <AppText variant="heading" tone="brand">
+            <AppText variant="heading" tone="brand" accessibilityLabel={spokenDurations(stat.value)}>
               {stat.value}
             </AppText>
             <AppText variant="micro" tone="muted" style={{ textAlign: 'center' }}>

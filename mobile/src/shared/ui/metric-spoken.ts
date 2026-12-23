@@ -1,3 +1,5 @@
+import { spokenDurations } from '@trainingai/shared/format/units';
+
 /** What a screen reader says for a metric tile: label, value, unit, caption, in that order. */
 export function metricSpokenLabel(tile: {
   label: string;
@@ -6,7 +8,7 @@ export function metricSpokenLabel(tile: {
   caption?: string;
 }): string {
   const value = tile.value?.trim();
-  const reading = value ? `${value}${tile.unit ? ` ${tile.unit}` : ''}` : 'no reading';
+  const reading = value ? `${spokenDurations(value)}${tile.unit ? ` ${tile.unit}` : ''}` : 'no reading';
   return [`${tile.label}: ${reading}`, tile.caption?.trim()].filter(Boolean).join(', ');
 }
 

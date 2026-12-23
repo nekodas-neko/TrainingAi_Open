@@ -6,6 +6,7 @@ import {
   shownActivity,
 } from '@trainingai/shared/running/heart-health-copy';
 import { weekDayOutcome, type HeartHealthDay } from './cardio-view';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 // The Cardio Hub's "This week" list and the words under each row (#4100, #4158). The server sends
 // only the days that have a cardio prescription row, and a row is made on a day the hub is opened,
@@ -36,10 +37,12 @@ export function sessionWhy(activity: Pick<HeartHealthActivity, 'durationMin' | '
   const total = durationMin != null && durationMin > 0 ? Math.round(durationMin) : null;
   if (effortMin == null) return 'No heart rate recorded';
   if (effortMin <= 0) {
-    return total ? `${total} min, all below moderate effort` : 'All below moderate effort';
+    return total ? `${formatSessionLength(total)}, all below moderate effort` : 'All below moderate effort';
   }
   if (total != null && effortMin < total) {
-    return `${Math.round(effortMin)} of ${total} min at moderate effort or above`;
+    // Both in minutes under an hour. From an hour up the session's length reads as it does on the line above.
+    const minutes = total < 60 ? String(Math.round(effortMin)) : formatSessionLength(effortMin);
+    return `${minutes} of ${formatSessionLength(total)} at moderate effort or above`;
   }
   return `${min(effortMin)} at moderate effort or above`;
 }

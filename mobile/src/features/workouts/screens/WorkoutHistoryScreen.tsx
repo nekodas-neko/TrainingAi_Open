@@ -25,6 +25,7 @@ import { useWorkoutAction } from '../data/useWorkoutAction';
 import { formatSetLoad } from '../logging/targets';
 import { repsSummary, workoutDaySummary } from '../logging/summary';
 import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 export function HistoryDay({
   date,
@@ -188,12 +189,18 @@ export function HistoryDay({
             )}
           </Stack>
           {state.data?.workoutDurationsById?.[id] && (
-            <AppText variant="caption" tone="muted">
+            <AppText
+              variant="caption"
+              tone="muted"
+              accessibilityLabel={spokenDurations(
+                `${compact ? `${state.data.workoutDurationsById[id]!.start} to ${state.data.workoutDurationsById[id]!.end}, ` : ''}${formatSessionLength(state.data.workoutDurationsById[id]!.minutes)}`,
+              )}
+            >
               {compact
                 ? // The day log sends these already formatted ("7:51 am"), not as instants.
                   `${state.data.workoutDurationsById[id]!.start} → ${state.data.workoutDurationsById[id]!.end} · `
                 : ''}
-              {Math.round(state.data.workoutDurationsById[id]!.minutes)} min
+              {formatSessionLength(state.data.workoutDurationsById[id]!.minutes)}
             </AppText>
           )}
           {entries

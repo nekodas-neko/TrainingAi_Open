@@ -4,6 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { median } from '@trainingai/shared/stats';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration';
 import type { LiftingSession } from './shared-reads';
+import { formatSessionLength, formatSessionLengthRange, spokenDurations } from '@trainingai/shared/format/units';
 
 /**
  * How long the next planned session runs (#4816): for each program session, the median and the range of the active time
@@ -73,7 +74,6 @@ export function sessionLength(
   };
 }
 
-const min = (value: number) => `${Math.round(value)} min`;
 
 /** "Finish about 8:02 pm", "about 12:20 am the next day", or null when there is no start time or no median. */
 export function finishText(length: SessionLength, startTime: string, today: string, timezone: string): string | null {
@@ -107,9 +107,9 @@ export function lengthRow(
 ): LengthRow {
   const length = sessionLength(reads, session.id, session.budgetMinutes);
   const took = length.enough
-    ? `Last ${plural(length.count, 'session', 'sessions')} took ${Math.round(length.minMin!)} to ${min(length.maxMin!)} (median ${min(length.medianMin!)}).`
+    ? `Last ${plural(length.count, 'session', 'sessions')} took ${formatSessionLengthRange(length.minMin!, length.maxMin!).replace('–', ' to ')} (median ${formatSessionLength(length.medianMin!)}).`
     : `${notEnough('sessions', length.count, MIN_LENGTH_SESSIONS)}.`;
-  const budget = length.budgetMin === null ? 'No time budget set.' : `Time budget: ${min(length.budgetMin)}.`;
+  const budget = length.budgetMin === null ? 'No time budget set.' : `Time budget: ${formatSessionLength(length.budgetMin)}.`;
   const finishAt = finishText(length, startTime, today, timezone);
   const finish = finishAt ? `Start ${formatTimeOfDay(localClockTimeToDate(today, startTime, timezone)!, timezone)}: usual finish about ${finishAt}.` : null;
   const note = length.leftOut > 0 ? `${plural(length.leftOut, 'session', 'sessions')} left out: no end time or a timer left running.` : null;
@@ -120,7 +120,7 @@ export function lengthRow(
     budget,
     finish,
     note,
-    label: [session.name, took, budget, finish, note].filter(Boolean).join(' '),
+    label: [session.name, spokenDurations([took, budget, finish, note].filter(Boolean).join(' '))].join(' '),
   };
 }
 

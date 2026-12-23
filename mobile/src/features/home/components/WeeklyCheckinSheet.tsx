@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { CheckinAnswer } from '@trainingai/shared/weekly-checkin/effects';
+import { spokenDurations } from '@trainingai/shared/format/units';
 import {
   AppButton,
   AppText,
@@ -277,7 +278,7 @@ function ResultRowView({
     >
       <Stack direction="row" align="center" gap="sm">
         <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
-          <AppText variant="label">{row.title}</AppText>
+          <AppText variant="label" accessibilityLabel={spokenDurations(row.title)}>{row.title}</AppText>
           <AppText variant="caption" tone="muted">
             {row.status}
           </AppText>
@@ -288,7 +289,7 @@ function ResultRowView({
             variant="ghost"
             busy={busy}
             disabled={blocked}
-            accessibilityLabel={`Undo: ${row.title}`}
+            accessibilityLabel={spokenDurations(`Undo: ${row.title}`)}
             onPress={() => onUndo(row.key, row.undo!)}
           />
         )}

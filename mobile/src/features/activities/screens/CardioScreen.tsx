@@ -60,6 +60,7 @@ import { latestBaselines } from '../data/cardio-view';
 import { CardioTrends } from '../components/CardioTrends';
 import { WalkingTodayCard, WalkingWeekCard } from '../components/WalkingWeekCards';
 import { cardioPlanMode, showStepsQuotaCard } from '../data/cardio-plan-view';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 export function CardioScreen({
   onBack,
@@ -377,10 +378,16 @@ export function CardioScreen({
                       complete={met}
                     />
                     {credited && (
-                      <AppText variant="caption" tone="muted">
+                      <AppText
+                        variant="caption"
+                        tone="muted"
+                        accessibilityLabel={spokenDurations(
+                          `from ${credited.title}${credited.durationMin ? ` · ${formatSessionLength(credited.durationMin)}` : ''}${others > 0 ? ` and ${others} more` : ''}`,
+                        )}
+                      >
                         from <AppText variant="caption">{credited.title}</AppText>
                         {credited.durationMin
-                          ? ` · ${Math.round(credited.durationMin)} min`
+                          ? ` · ${formatSessionLength(credited.durationMin)}`
                           : ''}
                         {others > 0 ? ` and ${others} more` : ''}
                       </AppText>

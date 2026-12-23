@@ -38,3 +38,5 @@ export function drawn(markup: string): { ui: string; props: Record<string, unkno
     props: m[2] ? JSON.parse(m[2].replaceAll('&quot;', '"').replaceAll('&amp;', '&')) : {},
   }));
 }
+export const Badge = shown('Badge');
+export const ProgressBar = shown('ProgressBar');

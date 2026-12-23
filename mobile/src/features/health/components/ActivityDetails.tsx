@@ -5,7 +5,7 @@ import { ActivityEditor } from '../../activities/components/ActivityEditor';
 import { useActivities, useActivityLogs } from '../../activities/data/ActivityProvider';
 import { dayTimeInstant } from '../data/manual-night';
 import { z } from 'zod';
-import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatHoursMinutes, formatSessionLength } from '@trainingai/shared/format/units';
 import { formatPace } from '@trainingai/shared/health/vdot';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
 import {
@@ -127,7 +127,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
         {log.endTime ? ` → ${clockLabel(log.endTime)}` : ''}
       </AppText>
       <Grid columns={3}>
-        <MetricTile label="Duration" value={metricValue(log.durationMin, 'min')} />
+        <MetricTile label="Duration" value={log.durationMin == null ? '—' : formatSessionLength(log.durationMin)} />
         <MetricTile
           label="Distance"
           value={log.distanceKm == null ? '—' : formatDistanceKm(log.distanceKm)}

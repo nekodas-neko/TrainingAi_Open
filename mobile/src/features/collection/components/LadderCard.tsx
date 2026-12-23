@@ -20,6 +20,9 @@ export function LadderCard({ ladder }: { ladder: LadderModel }) {
           {ladder.held}
         </AppText>
       </Stack>
+      <AppText variant="caption" tone="muted">
+        {ladder.rowName}
+      </AppText>
       <TierChain faucet={ladder.faucet} tiers={ladder.tiers} />
       {ladder.merge && (
         <AppText variant="caption" tone="muted">

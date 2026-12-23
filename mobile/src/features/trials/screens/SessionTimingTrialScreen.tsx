@@ -22,6 +22,7 @@ import { SESSIONS, hasSessions, liftLines, sessionTimeSpec, sessionTimeView, typ
 import { liftingReadSpec } from '../data/shared-reads';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 const tabular = { fontVariant: ['tabular-nums' as const] };
 /** Under load, resting and between lifts first; then the whole and what is left. */
@@ -96,9 +97,9 @@ export function SessionTimingTrialScreen({ onBack }: { onBack: () => void }) {
                     onChange={(value) => value && setPicked(value)}
                   />
                   <Grid columns={3} gap="sm">
-                    <MetricTile compact label="Usual" value={length.medianMin === null ? null : `${Math.round(length.medianMin)} min`} caption="median" />
-                    <MetricTile compact label="Budget" value={length.budgetMin === null ? null : `${length.budgetMin} min`} caption="your program" />
-                    <MetricTile compact label="Over" value={over === null ? null : `${over} min`} caption={over === 0 ? 'within budget' : 'usual less budget'} />
+                    <MetricTile compact label="Usual" value={length.medianMin === null ? null : formatSessionLength(length.medianMin)} caption="median" />
+                    <MetricTile compact label="Budget" value={length.budgetMin === null ? null : formatSessionLength(length.budgetMin)} caption="your program" />
+                    <MetricTile compact label="Over" value={over === null ? null : formatSessionLength(over)} caption={over === 0 ? 'within budget' : 'usual less budget'} />
                   </Grid>
                   <Card>
                     <Stack gap="xs" accessible accessibilityLabel={row.label}>

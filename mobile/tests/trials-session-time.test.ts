@@ -34,17 +34,17 @@ test('the medians of a full history, each with its count, and one summary line',
   assert.deepEqual(
     view.figures.map((f) => [f.label, f.text]),
     [
-      ['Total time', '1 h (5 sessions)'],
+      ['Total time', '1h 00m (5 sessions)'],
       ['Under load', '6 min (5 sessions)'],
       ['Resting between sets', '24 min (5 sessions)'],
       ['Between exercises', '9 min (5 sessions)'],
       ['Everything else', '19 min (5 sessions)'],
     ],
   );
-  assert.equal(view.summary, 'The median session ran 1 h: 6 min under load, 24 min resting between sets, 9 min between exercises and 19 min for everything else.');
+  assert.equal(view.summary, 'The median session ran 1h 00m: 6 min under load, 24 min resting between sets, 9 min between exercises and 19 min for everything else.');
   assert.equal(
     view.label,
-    'Median of your last 5 sessions. Total time: 1 h (5 sessions). Under load: 6 min (5 sessions). Resting between sets: 24 min (5 sessions). Between exercises: 9 min (5 sessions). Everything else: 19 min (5 sessions).',
+    'Median of your last 5 sessions. Total time: 1 hour (5 sessions). Under load: 6 minutes (5 sessions). Resting between sets: 24 minutes (5 sessions). Between exercises: 9 minutes (5 sessions). Everything else: 19 minutes (5 sessions).',
   );
 });
 
@@ -57,7 +57,7 @@ test('a short history of 4 sessions is withheld with its count; an empty one has
   assert.equal(hasSessions(data([])), false);
   assert.equal(hasSessions(data(days(1))), true);
   assert.equal(sessionTimeView(data([])).label, 'Median of your last 0 sessions: not enough sessions yet: 0 of at least 5.');
-  assert.equal(sessionTimeView(data(days(20))).figures[0].text, '1 h (20 sessions)');
+  assert.equal(sessionTimeView(data(days(20))).figures[0].text, '1h 00m (20 sessions)');
 });
 
 test('sessions left out for a timer that ran on are counted in words', () => {

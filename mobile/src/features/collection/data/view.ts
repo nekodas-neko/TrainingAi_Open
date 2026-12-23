@@ -1,5 +1,6 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { V2_LADDERS } from '@trainingai/shared/collection/ladder';
+import { collectionRowName } from '@trainingai/shared/collection/rules';
 import {
   FAUCET_ORDER,
   FAUCET_TITLE,
@@ -70,6 +71,8 @@ export function cardModel(collections: Collections): CardModel {
 export interface LadderModel {
   faucet: FaucetKey;
   title: string;
+  /** The row's own name ("Tank"), which the merge line under the chain uses. */
+  rowName: string;
   /** Marked provisional on its own row (the owner marked the Rogue's numbers provisional). */
   provisional: boolean;
   held: string;
@@ -91,6 +94,7 @@ export function ladderModel(faucet: FaucetKey, collections: Collections): Ladder
   return {
     faucet,
     title: FAUCET_TITLE[faucet],
+    rowName: collectionRowName(faucet),
     provisional: faucet === 'cardio',
     held: heldLabel(totalHeld(state)),
     tiers: ladder.tiers.map((tier, i) => ({

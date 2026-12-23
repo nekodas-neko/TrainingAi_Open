@@ -203,7 +203,9 @@ export function walkingWeekModel(walking: WalkingBlock): WalkingWeekModel {
                 : 'empty',
       } as WalkDayCircle;
     }),
-    daysCaption: 'A tick is a day you hit your steps or your minutes.',
+    daysCaption: `Tick: goal hit. Half: part way. Dot: today. Dash: ${
+      week.days.some((day) => day.excluded === 'sick') ? 'rest or sick day' : 'rest day'
+    }.`,
     behindLine: walkingBehindLine(walking),
     basisNote: week.activeMinutesBasis ? BASIS_NOTE[week.activeMinutesBasis] : null,
   };

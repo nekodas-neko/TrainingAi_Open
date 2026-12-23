@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { AppText, Card, LineChart } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { spokenTileText } from '../data/week-view';
 
 /**
  * One Recovery tile of Week in review: label, value, delta, and a sparkline with a dot on every
@@ -58,18 +59,23 @@ export function WeekMetricTile({
           {note}
         </AppText>
       )}
-      <AppText variant="weekTileValue" style={{ fontVariant: ['tabular-nums'] }}>
+      <AppText
+        variant="weekTileValue"
+        style={{ fontVariant: ['tabular-nums'] }}
+        accessibilityLabel={spokenTileText(unit && valueText !== '—' ? `${valueText} ${unit}` : valueText)}
+      >
         {valueText}
         {valueText !== '—' && !!unit && (
           <AppText variant="caption" tone="muted">
-            {/* ml-0.5: a hair of space, not a word space */}
-            {'\u200a'}
+            {/* ml-0.5: a hair of space, not a word space; "min" is a word and takes one */}
+            {unit === 'min' ? ' ' : '\u200a'}
             {unit}
           </AppText>
         )}
       </AppText>
       <AppText
         variant="weekTileDelta"
+        accessibilityLabel={spokenTileText(delta)}
         tone={deltaColor ? undefined : 'muted'}
         style={[{ fontVariant: ['tabular-nums'] }, deltaColor ? { color: deltaColor } : null]}
       >

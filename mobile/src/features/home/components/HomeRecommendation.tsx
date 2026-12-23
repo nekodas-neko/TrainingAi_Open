@@ -36,6 +36,7 @@ import { homeRecommendationModel } from '../data/recommendation-model';
 import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { ChangeTodayButton } from './ChangeTodayButton';
+import { spokenDurations } from '@trainingai/shared/format/units';
 
 function HomeRecommendationImpl({
   trained,
@@ -279,7 +280,7 @@ function HomeRecommendationImpl({
               size={theme.sizes.iconCompact - theme.spacing.xs}
               color={theme.colors.muted}
             />
-            <AppText variant="caption" tone="muted">
+            <AppText variant="caption" tone="muted" accessibilityLabel={spokenDurations(fact.text)}>
               {fact.text}
             </AppText>
           </Stack>

@@ -47,7 +47,10 @@ export function titleCased(text: string): boolean {
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory()
+    // #2560: a folder another test creates and deletes while this one walks.
+    entry.name === '__check_fixture__'
+      ? []
+      : entry.isDirectory()
       ? files(join(dir, entry.name))
       : /\.tsx?$/.test(entry.name)
         ? [join(dir, entry.name)]

@@ -27,10 +27,14 @@ function DayCircle({ day }: { day: WalkDayCircle }) {
   const { theme } = useTheme();
   const size = theme.sizes.control - theme.spacing.sm;
   const filled = day.state === 'done';
-  const ringed = day.state === 'part';
+  const part = day.state === 'part';
+  const leftOut = day.state === 'left-out';
+  const dot = theme.spacing.xs;
   const label = `${day.letter}${day.today ? ', today' : ''}: ${
-    filled ? 'done' : ringed ? 'part way' : day.state === 'left-out' ? 'left out' : 'nothing yet'
+    filled ? 'done' : part ? 'part way' : leftOut ? 'left out' : 'nothing yet'
   }`;
+  // Each state has its own shape, so none differs from another by colour alone (#4576): a tick,
+  // a half-filled circle, a dash, an empty ring; today is the dot under its letter.
   return (
     <Stack align="center" gap="xxs" accessible accessibilityLabel={label}>
       <View
@@ -40,17 +44,32 @@ function DayCircle({ day }: { day: WalkDayCircle }) {
           borderRadius: theme.radii.pill,
           alignItems: 'center',
           justifyContent: 'center',
+          overflow: 'hidden',
           backgroundColor: filled ? theme.colors.brand : 'transparent',
-          borderWidth: ringed || day.today || !filled ? 2 : 0,
-          borderColor: ringed || day.today ? theme.colors.brand : theme.colors.border,
-          opacity: day.state === 'left-out' ? 0.5 : 1,
+          borderWidth: filled ? 0 : 2,
+          borderColor: part ? theme.colors.brand : theme.colors.border,
+          opacity: leftOut ? 0.5 : 1,
         }}
       >
         {filled && <Icon name="check" size={theme.sizes.iconSmall} color={theme.colors.background} />}
+        {part && (
+          <View
+            testID="half"
+            style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%', backgroundColor: theme.colors.brand }}
+          />
+        )}
+        {leftOut && (
+          <View testID="dash" style={{ width: theme.spacing.md, height: 2, backgroundColor: theme.colors.text }} />
+        )}
       </View>
       <AppText variant="micro" tone={day.today ? undefined : 'muted'}>
         {day.letter}
       </AppText>
+      {/* Every day keeps the dot's space, so today's does not push the row out of line. */}
+      <View
+        testID={day.today ? 'today' : undefined}
+        style={{ width: dot, height: dot, borderRadius: theme.radii.pill, backgroundColor: day.today ? theme.colors.brand : 'transparent' }}
+      />
     </Stack>
   );
 }
