@@ -2,24 +2,24 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { GroupCard } from '../components/GroupCard';
-import { TrialOff } from '../components/TrialOff';
+import { GroupCard } from './GroupCard';
 import { TIMING_LINE, WINDOW_DAYS, mealLeftOutLines, mealSessionsSpec, mealsAround, medianCards, sessionLabel, sessionLines, sessionTitle } from '../data/meal-sessions';
 import { countedReadSpec, countedWithin } from '../data/shared-reads';
 import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
-import { ReadFailedCard } from '../components/ReadFailedCard';
+import { ReadFailedCard } from './ReadFailedCard';
+
+import type { MealsTabProps } from './meals-tab';
 
 /**
- * Trial: over the last 30 days of lifting sessions on days the food log was marked complete, the median minutes from
+ * Meals and timing, over the last 30 days of lifting sessions on days the food log was marked complete, the median minutes from
  * the last food to the start, from the end to the next food, and the protein in the 3 hours after, with a list of the sessions.
  */
-export function MealsAroundTrainingTrialScreen({ onBack }: { onBack: () => void }) {
+export function MealTrainingTab({ onBack, tabs }: MealsTabProps) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('meals-around-training', today);
+  const gate = 'on' as const;
   const sessions = useTrialResource(mealSessionsSpec, gate);
   const counted = useTrialResource(countedReadSpec(today), gate);
   // Both reads are needed: sessions without the counted days would count days that were never fully logged.
@@ -33,20 +33,19 @@ export function MealsAroundTrainingTrialScreen({ onBack }: { onBack: () => void 
   };
   return (
     <PageLayout
-      title="Meals around training"
+      title="Meals and timing"
       subtitle={`Trial · last ${WINDOW_DAYS} days`}
       onBack={onBack}
       actions={
-        gate === 'on' ? (
-          <StatusIndicator label="Meals around training" busy={busy} error={result ? (sessions.error ?? counted.error) : null} onRetry={refresh} />
-        ) : undefined
+        (
+          <StatusIndicator label="Meals and timing" busy={busy} error={result ? (sessions.error ?? counted.error) : null} onRetry={refresh} />
+        )
       }
     >
-      <TabPanel refreshing={sessions.refreshing || counted.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
+      <TabPanel refreshing={sessions.refreshing || counted.refreshing} onRefresh={refresh}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : shown === 'loading' ? (
+          {tabs}
+          {shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>

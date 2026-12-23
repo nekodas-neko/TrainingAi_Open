@@ -19,14 +19,14 @@ const dom = await loadDom([
   { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
   { from: src('screens/MainLiftsTrialScreen.tsx'), to: stubs, specifiers: [...base, '../../workouts/logging/WorkoutJournalProvider'] },
   ...['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow'].map((name) => ({ from: src(`components/${name}.tsx`), to: stubs, specifiers: [UI, THEME, '../data/useTrialResource', '../data/useTrials'] })),
-  { from: src('screens/ProteinByMealTrialScreen.tsx'), to: stubs, specifiers: [...base, '../data/protein-reads', '../components/SpokenRow', '../components/InlineRetry'] },
+  { from: src('components/MealSlotsTab.tsx'), to: stubs, specifiers: [...base, '../data/protein-reads', '../data/useTrialResource', './SpokenRow', './InlineRetry', './FigureRow'] },
   { from: src('screens/FriendsMilestonesTrialScreen.tsx'), to: stubs, specifiers: base },
   { from: src('screens/SinceYouLookedTrialScreen.tsx'), to: stubs, specifiers: base },
   { from: src('components/WeeklyReminderCard.tsx'), to: stubs, specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider'] },
 ]);
 const { control, phone, ctl } = await import('./fixtures/trials-save-note-stubs-4874.ts');
 const { MainLiftsTrialScreen } = await import('../src/features/trials/screens/MainLiftsTrialScreen.tsx');
-const { ProteinByMealTrialScreen } = await import('../src/features/trials/screens/ProteinByMealTrialScreen.tsx');
+const { MealSlotsTab } = await import('../src/features/trials/components/MealSlotsTab.tsx');
 const { FriendsMilestonesTrialScreen } = await import('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx');
 const { SinceYouLookedTrialScreen } = await import('../src/features/trials/screens/SinceYouLookedTrialScreen.tsx');
 const { WeeklyReminderCard } = await import('../src/features/trials/components/WeeklyReminderCard.tsx');
@@ -78,14 +78,14 @@ test('Main lifts: a failed save of the table answer shows the note on the screen
 test('Protein by meal: a failed clear of the amount shows the note, and it stays when the meals read then fails', async () => {
   await saveThreshold({ get: async (k: string) => phone.get(k) ?? null, set: async (k: string, v: string) => void phone.set(k, v), remove: async (k: string) => void phone.delete(k) } as never, 30);
   ctl.protein = { mealTypes: [], days: Array.from({ length: 7 }, () => ({ logs: [] })) };
-  await show(h(ProteinByMealTrialScreen, { onBack: () => {} }));
+  await show(h(MealSlotsTab, { onBack: () => {}, tabs: null }));
   await settle();
   control.failSets = true;
   await dom.click('Clear amount');
   await settle();
   assert.match(text(), NOTE);
   ctl.protein = null;
-  await show(h(ProteinByMealTrialScreen, { onBack: () => {}, again: 1 }));
+  await show(h(MealSlotsTab, { onBack: () => {}, tabs: null, again: 1 }));
   await settle();
   assert.match(text(), /Couldn’t load your meals/);
   assert.match(text(), NOTE);

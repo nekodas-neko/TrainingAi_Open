@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { after, afterEach, beforeEach, mock, test } from 'node:test';
+import { here, loadDom } from './fixtures/dom-harness.ts';
+import { asked, keyOf, reads } from './fixtures/trials-cards-stubs.ts';
+import { initialNavigation, push } from '../src/app/navigation/stack.ts';
+import { eatingWindowSpec } from '../src/features/trials/data/eating-window.ts';
+import { hubItems } from '../src/features/trials/data/hub-list.ts';
+import { mealList, slotRows } from '../src/features/trials/data/meal-slots.ts';
+import { mealSessionsSpec } from '../src/features/trials/data/meal-sessions.ts';
+import { nutrientDaysSpec } from '../src/features/trials/data/nutrient-days.ts';
+import { proteinView } from '../src/features/trials/data/protein-meals.ts';
+import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
+import { joinedScreen, trialById } from '../src/features/trials/registry.ts';
+
+// #4612 group 3: Eating window, Calories by meal slot, Protein by meal and Meals around training are one screen.
+// Made-up meals and figures. The protein body's own states are covered by trials-save-note-screens-4874.
+const stubs = here('./trials-cards-stubs.ts');
+const src = (file: string) => here(`../../src/features/trials/${file}`);
+const SHARED = ['../../../shared/ui', '../../../shared/theme/ThemeProvider'];
+
+const meal = (id: string, name: string, sortOrder: number) => ({ id, name, sortOrder });
+const MEALS = [meal('b', 'Breakfast', 1), meal('l', 'Lunch', 2)];
+const WEEK = [
+  { date: '2026-12-16', logs: [{ mealTypeId: 'b', proteinG: 32 }, { mealTypeId: 'l', proteinG: 20 }] },
+  { date: '2026-12-17', logs: [{ mealTypeId: 'b', proteinG: 28 }] },
+];
+const SLOTS = [{ name: 'Breakfast', avgKcal: 510, days: 9 }, { name: 'Snack', avgKcal: 150, days: 3 }];
+
+test('one list of meals: each slot in the person’s order with the figures the old screens showed, and no zero for a missing one', () => {
+  const view = proteinView(MEALS, WEEK, '2026-12-17', 30);
+  const eaten = slotRows(SLOTS);
+  const rows = mealList(MEALS, view.week, eaten, 30);
+  assert.deepEqual(rows.map((row) => [row.name, row.kcal, row.lines]), [
+    ['Breakfast', '510 kcal', ['Protein 30 g · 2 days · reached', 'Calories over 9 days']],
+    ['Lunch', null, ['Protein 20 g · 1 day']],
+    ['Snack', '150 kcal', ['Calories over 3 days']],
+  ]);
+  assert.equal(rows[0].label, 'Breakfast. Protein 30 g over 2 days this week, reached your amount. 510 kcal on average, over 9 days it was logged');
+  assert.equal(rows[1].label, 'Lunch. Protein 20 g over 1 day this week.');
+  assert.deepEqual(mealList(MEALS, [], [], null), []);
+});
+
+test('the four old Trials are one, their screen names open it, and search finds it by each old name', () => {
+  for (const [id, screen, name] of [
+    ['eating-window', 'more-trial-eating-window', 'Eating window'],
+    ['meal-slots', 'more-trial-meal-slots', 'Calories by meal slot'],
+    ['protein-by-meal', 'more-trial-protein', 'Protein by meal'],
+    ['meals-around-training', 'more-trial-meals-around-training', 'Meals around training'],
+  ]) {
+    assert.equal(trialById(id), null, id);
+    assert.equal(joinedScreen(screen), 'more-trial-meal-timing');
+    assert.equal(push(initialNavigation, { screen } as never).stack.at(-1)!.screen, 'more-trial-meal-timing');
+    const found = hubItems({ state: defaultTrialState(), open: [], query: name, onOnly: false, isNew: () => false });
+    assert.ok(found.some((item) => item.kind === 'trial' && item.trial.id === 'meals-and-timing'), name);
+  }
+});
+
+const dom = await loadDom([
+  { from: src('screens/MealsAndTimingTrialScreen.tsx'), to: stubs, specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrials', '../components/TrialOff'] },
+  { from: src('components/MealSlotsTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/protein-reads', '../data/useProteinThreshold', '../data/useTrialResource', './InlineRetry', './SpokenRow', './SaveFailedNote', './StartAgain'] },
+  { from: src('components/MealDayTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrialResource', './EatingWindowStrip', './ReadFailedCard'] },
+  { from: src('components/MealTrainingTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrialResource', './ReadFailedCard'] },
+  { from: src('components/GroupCard.tsx'), to: stubs, specifiers: SHARED },
+  { from: src('components/FigureRow.tsx'), to: stubs, specifiers: SHARED },
+]);
+const { phone } = await import('./fixtures/trials-meals-stubs-4612.ts');
+const { MealsAndTimingTrialScreen } = await import('../src/features/trials/screens/MealsAndTimingTrialScreen.tsx');
+
+const doc = () => (globalThis as unknown as { document: Document }).document;
+const text = () => doc().getElementById('root')!.textContent ?? '';
+const stops = () => [...doc().querySelectorAll('[data-accessible]')].map((el) => el.getAttribute('aria-label') ?? '');
+const put = (spec: { path: string; query?: Record<string, unknown> }, data: unknown) => reads.set(keyOf(spec), { data });
+const render = async () => {
+  await dom.act(async () => dom.root.render(null));
+  await dom.act(async () => dom.root.render(dom.h(MealsAndTimingTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.wait(10));
+};
+beforeEach(() => {
+  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 12, 0, 0) });
+  reads.clear();
+  asked.clear();
+  phone.mealTypes = MEALS;
+  phone.days = Array.from({ length: 7 }, (_, i) => (i === 6 ? WEEK[1] : i === 5 ? WEEK[0] : { date: `2026-12-${11 + i}`, logs: [] }));
+  put(nutrientDaysSpec, { from: '2026-11-17', to: '2026-12-16', days: [], slots: SLOTS });
+});
+afterEach(() => mock.timers.reset());
+after(async () => {
+  await dom.act(async () => dom.root.render(null));
+});
+
+test('only the open tab reads, and switching back and forth never doubles a row', async () => {
+  await render();
+  assert.deepEqual([...asked], [nutrientDaysSpec.path]);
+  const first = stops();
+  assert.ok(first.some((label) => label.startsWith('Breakfast. Protein 30 g')), first.join(' | '));
+  asked.clear();
+  await dom.click('The day');
+  assert.ok(asked.has(eatingWindowSpec.path));
+  assert.ok(!asked.has(mealSessionsSpec.path) && !asked.has(nutrientDaysSpec.path), [...asked].join());
+  asked.clear();
+  await dom.click('Training');
+  assert.ok(asked.has(mealSessionsSpec.path));
+  assert.ok(!asked.has(eatingWindowSpec.path), [...asked].join());
+  for (let i = 0; i < 3; i += 1) {
+    for (const tab of ['Meals', 'The day', 'Training', 'Meals']) await dom.click(tab);
+    assert.deepEqual(stops(), first);
+  }
+});
+
+test('a failed calories read keeps the protein, and unread meals keep the calories: neither shows as none or zero', async () => {
+  reads.set(keyOf(nutrientDaysSpec), { error: 'down' });
+  await render();
+  assert.match(text(), /Couldn’t load your calories\./);
+  assert.ok(stops().includes('Breakfast. Protein 30 g over 2 days this week.'), stops().join(' | '));
+  put(nutrientDaysSpec, { from: '2026-11-17', to: '2026-12-16', days: [], slots: SLOTS });
+  phone.mealTypes = null;
+  await render();
+  assert.match(text(), /Couldn’t load your meals, so protein is missing\./);
+  assert.ok(stops().some((label) => label === 'Breakfast. 510 kcal on average, over 9 days it was logged'), stops().join(' | '));
+  assert.doesNotMatch(text(), /\b0 g\b|\b0 kcal\b|No food logged/);
+});

@@ -15,9 +15,6 @@ import {
   sessionTitle,
   type MealSession,
 } from '../src/features/trials/data/meal-sessions.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 const TODAY = '2026-12-14';
 const TZ = 'Australia/Brisbane'; // UTC+10
@@ -126,13 +123,10 @@ test('the timing sentence sets no target, and the figures give no advice', () =>
   assert.doesNotMatch(TIMING_LINE, /\d|should|aim|target|at least/i);
 });
 
-test('the Trial is in the hub, off, reads its own sessions in memory, and shares only the counted-days view', () => {
-  assert.ok(trialById('meals-around-training'));
-  assert.equal(defaultTrialState()['meals-around-training'].on, false);
+test('the training tab reads its own sessions in memory', () => {
   assert.equal(mealSessionsSpec.cache(), false, 'nothing is saved on the phone');
   assert.deepEqual(mealSessionsSpec.query, { days: String(WINDOW_DAYS) });
-  assert.deepEqual(TRIAL_VIEWS['meals-around-training']().map((v) => v.path), ['/api/nutrition/counted-days']);
-  const screen = readFileSync(new URL('../src/features/trials/screens/MealsAroundTrainingTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /useTrialResource\(mealSessionsSpec, gate\)/);
-  assert.doesNotMatch(screen, /you should|try to|recommend|aim for|better|worse/i);
+  const tab = readFileSync(new URL('../src/features/trials/components/MealTrainingTab.tsx', import.meta.url), 'utf8');
+  assert.match(tab, /useTrialResource\(mealSessionsSpec, gate\)/);
+  assert.doesNotMatch(tab, /you should|try to|recommend|aim for|better|worse/i);
 });

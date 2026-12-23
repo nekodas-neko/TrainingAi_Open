@@ -2,27 +2,27 @@ import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { EatingWindowStrip } from '../components/EatingWindowStrip';
-import { GroupCard } from '../components/GroupCard';
-import { TrialOff } from '../components/TrialOff';
+import { EatingWindowStrip } from './EatingWindowStrip';
+import { GroupCard } from './GroupCard';
 import { cards, coverageLines, eatingWindow, eatingWindowSpec } from '../data/eating-window';
 import { trainingLiftsSpec } from '../data/training-days';
 import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
 import { WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
-import { ReadFailedCard } from '../components/ReadFailedCard';
+import { ReadFailedCard } from './ReadFailedCard';
+
+import type { MealsTabProps } from './meals-tab';
 
 /**
- * Trial: for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
+ * Meals and timing, for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
  * medians, split into lifting days and other days, and a strip of the windows. Read-only; it describes and advises nothing.
  */
-export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
+export function MealDayTab({ onBack, tabs }: MealsTabProps) {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('eating-window', today);
+  const gate = 'on' as const;
   const eaten = useTrialResource(eatingWindowSpec, gate);
   const counted = useTrialResource(weekCountedDaysSpec(today), gate);
   const lifts = useTrialResource(trainingLiftsSpec, gate);
@@ -39,16 +39,15 @@ export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
   const error = reads.find((r) => r.error)?.error ?? null;
   return (
     <PageLayout
-      title="Eating window"
+      title="Meals and timing"
       subtitle="Trial · last 30 days"
       onBack={onBack}
-      actions={gate === 'on' ? <StatusIndicator label="Eating window" busy={busy} error={result ? error : null} onRetry={refresh} /> : undefined}
+      actions={<StatusIndicator label="Meals and timing" busy={busy} error={result ? error : null} onRetry={refresh} />}
     >
-      <TabPanel refreshing={refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
+      <TabPanel refreshing={refreshing} onRefresh={refresh}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : shown === 'loading' ? (
+          {tabs}
+          {shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>

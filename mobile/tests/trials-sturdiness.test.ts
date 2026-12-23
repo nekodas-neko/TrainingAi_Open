@@ -42,10 +42,13 @@ test('the one trial hook reads through the gate, and every trial screen uses it'
   assert.ok(screens.length >= 3, 'the trial screens are found');
   for (const name of screens) {
     const source = read(`screens/${name}`);
-    // Protein by meal reads the nutrition store the phone holds (#4792): no request, so no gate on a read.
-    if (name === 'ProteinByMealTrialScreen.tsx') {
-      assert.match(source, /useProteinReads\(/);
-      assert.doesNotMatch(source, /useTrialResource|useWorkoutResource\b/);
+    // Meals and timing reads inside its tabs, one tab open at a time: each tab is held to the same rule.
+    if (name === 'MealsAndTimingTrialScreen.tsx') {
+      for (const tab of ['MealSlotsTab', 'MealDayTab', 'MealTrainingTab']) {
+        const text = read(`components/${tab}.tsx`);
+        assert.match(text, /useTrialResource\(/, `${tab} reads through useTrialResource`);
+        assert.doesNotMatch(text, /useWorkoutResource\b|usePassiveResource|trialMayRead/, `${tab} has no read of its own`);
+      }
       continue;
     }
     assert.match(source, /useTrialResource\(/, `${name} reads through useTrialResource`);
@@ -140,7 +143,7 @@ test('a view two trials share stays while either is on, and goes with the last o
 
 test('every trial screen passes its own gate, and every trial is remounted for a new account (#4617 review)', () => {
   for (const name of screens) {
-    if (name === 'ProteinByMealTrialScreen.tsx') continue; // reads the phone's own store, no request to gate
+    if (name === 'MealsAndTimingTrialScreen.tsx') continue; // reads inside its tabs, checked above
     const source = read(`screens/${name}`);
     const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
@@ -177,11 +180,11 @@ test('the tape trial says how far back it reads', () => {
 });
 
 test('plates and warm-up, bed and wake times and protein trials read through the gate, and turning protein off forgets the saved reads an earlier version left', async (t) => {
-  for (const name of ['PlatesAndWarmUpTrialScreen.tsx', 'BedAndWakeTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
+  for (const name of ['PlatesAndWarmUpTrialScreen.tsx', 'BedAndWakeTrialScreen.tsx', 'MealsAndTimingTrialScreen.tsx']) {
     assert.ok(screens.includes(name), `${name} is a trial screen the checks above cover`);
   }
-  // The protein screen reads the phone's nutrition store, not seven requests (#4792).
-  assert.equal([...read('screens/ProteinByMealTrialScreen.tsx').matchAll(/foodLogsSpec/g)].length, 0);
+  // The protein figures come from the phone's nutrition store, not seven requests (#4792).
+  assert.equal([...read('components/MealSlotsTab.tsx').matchAll(/foodLogsSpec/g)].length, 0);
   assert.deepEqual(TRIAL_VIEWS['plates-and-warm-up'](), []);
   assert.deepEqual(TRIAL_VIEWS['bed-and-wake'](), []);
   const db = sqliteFixture();
@@ -203,7 +206,7 @@ test('plates and warm-up, bed and wake times and protein trials read through the
   await resources.load(movementSpec('2026-11-14', '2026-12-11'));
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
   assert.equal((await saved('/api/nutrition/food-logs')).length, 2);
-  await forgetTrialViews(resources, 'protein-by-meal');
+  await forgetTrialViews(resources, 'meals-and-timing');
   assert.deepEqual(await saved('/api/nutrition/food-logs'), [], 'every day’s saved logs go, whatever the date');
   assert.deepEqual(await saved('/api/nutrition/meal-types'), []);
   assert.equal((await saved('/api/muscle-sets')).length, 1, 'another trial’s own view stays');

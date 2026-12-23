@@ -50,9 +50,9 @@ test('it works offline: a day this phone never downloaded is named missing, a do
   assert.equal(proteinReadsFrom(emptyNutrition, dates).mealTypes, null, 'no meal list held: nothing to show yet');
 });
 
-test('the screen and the hook use no network read of their own: a missing day comes through the nutrition store', () => {
+test('the hooks use no network read of their own: a missing day comes through the nutrition store', () => {
   const root = new URL('../src/features/trials/', import.meta.url);
-  const sources = ['screens/ProteinByMealTrialScreen.tsx', 'data/protein-reads.ts', 'data/protein-store-reads.ts'].map((p) => readFileSync(new URL(p, root), 'utf8'));
+  const sources = ['data/protein-reads.ts', 'data/protein-store-reads.ts'].map((p) => readFileSync(new URL(p, root), 'utf8'));
   for (const source of sources) assert.doesNotMatch(source, /useTrialResource|useWorkoutResource|foodLogsSpec|fetch\(|\.get\(/);
 });
 

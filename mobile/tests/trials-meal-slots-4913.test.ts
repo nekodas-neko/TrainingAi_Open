@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 import { hasSlots, slotRows } from '../src/features/trials/data/meal-slots.ts';
 
 // Made-up slots and numbers.
@@ -33,15 +30,7 @@ test('an empty history has no slots to show', () => {
   assert.equal(hasSlots(answer([{ name: 'Lunch', avgKcal: 600, days: 1 }])), true);
 });
 
-test('it is registered, off by default, owns no saved view, reads through its gate and judges nothing', () => {
-  assert.equal(trialById('meal-slots')?.screen, 'more-trial-meal-slots');
-  assert.equal(defaultTrialState()['meal-slots'].on, false);
-  assert.deepEqual(TRIAL_VIEWS['meal-slots'](), []);
-  const screen = src('features/trials/screens/MealSlotsTrialScreen.tsx');
-  assert.match(screen, /useTrialGate\('meal-slots'/);
-  assert.match(screen, /<ReadFailedCard/, 'a failed read shows the shared card, with its Retry');
-  assert.match(screen, /accessibilityLabel=\{row\.spoken\}/);
-  assert.match(src('app/trial-screens.ts'), /more-trial-meal-slots/);
-  const words = src('features/trials/data/meal-slots.ts') + screen;
-  assert.doesNotMatch(words, /\b(high|low|too much|too little|should|recommended|healthy|target|limit)\b/i);
+test('the list of meals words only what was read, and judges nothing', () => {
+  const words = src('features/trials/data/meal-slots.ts') + src('features/trials/components/MealSlotsTab.tsx');
+  assert.doesNotMatch(words, /\b(high|low|too much|too little|should|recommended|healthy|limit)\b/i);
 });

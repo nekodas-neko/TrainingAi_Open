@@ -138,12 +138,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'protein-by-meal',
-    name: 'Protein by meal',
-    sentence: 'Protein in each meal today and this week, and how many meals reached your amount.',
-    screen: 'more-trial-protein',
+    id: 'meals-and-timing',
+    name: 'Meals and timing',
+    sentence: 'What is in each meal, when you first and last eat, and how food sits around training.',
+    screen: 'more-trial-meal-timing',
     group: 'food',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'friends-reactions',
@@ -274,14 +274,6 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'eating-window',
-    name: 'Eating window',
-    sentence: 'Your first and last food of the day over 30 days, with the gap and typical times by day type.',
-    screen: 'more-trial-eating-window',
-    group: 'food',
-    added: '2026-12-15',
-  },
-  {
     id: 'session-timing',
     name: 'Session time',
     sentence: 'How long each program session usually runs against its budget, and where the time goes.',
@@ -310,14 +302,6 @@ export const TRIALS = [
     name: 'Other nutrients by day',
     sentence: 'Fibre, sugar, sodium and saturated fat in what you logged each day, and how many foods had a value.',
     screen: 'more-trial-nutrient-days',
-    group: 'food',
-    added: '2026-12-19',
-  },
-  {
-    id: 'meal-slots',
-    name: 'Calories by meal slot',
-    sentence: 'The average calories in each of your meal slots, over the days you logged that slot.',
-    screen: 'more-trial-meal-slots',
     group: 'food',
     added: '2026-12-19',
   },
@@ -391,14 +375,6 @@ export const TRIALS = [
     sentence: 'Put a note and tags on a day or session, and see how tagged days differ from the rest.',
     screen: 'more-trial-day-notes',
     group: 'body',
-    added: '2026-12-16',
-  },
-  {
-    id: 'meals-around-training',
-    name: 'Meals around training',
-    sentence: 'Typical minutes from your last food to a session and from it to your next food, over 30 days.',
-    screen: 'more-trial-meals-around-training',
-    group: 'food',
     added: '2026-12-16',
   },
   {
@@ -757,6 +733,15 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'last-meal', name: 'Last meal to bedtime', screen: 'more-trial-last-meal' },
       { id: 'late-sessions', name: 'Late sessions and sleep', screen: 'more-trial-late-sessions' },
       { id: 'tagged-mornings', name: 'Mornings after a tag', screen: 'more-trial-tagged-mornings' },
+    ],
+  },
+  {
+    into: 'meals-and-timing',
+    from: [
+      { id: 'eating-window', name: 'Eating window', screen: 'more-trial-eating-window' },
+      { id: 'meal-slots', name: 'Calories by meal slot', screen: 'more-trial-meal-slots' },
+      { id: 'protein-by-meal', name: 'Protein by meal', screen: 'more-trial-protein' },
+      { id: 'meals-around-training', name: 'Meals around training', screen: 'more-trial-meals-around-training' },
     ],
   },
 ];

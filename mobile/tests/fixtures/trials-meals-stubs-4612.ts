@@ -1,0 +1,12 @@
+// The Meals tab's stand-ins: the shared components and held reads of trials-cards-stubs, plus the phone's food logs.
+export * from './trials-cards-stubs.ts';
+
+export const phone = { mealTypes: null as null | { id: string; name: string; sortOrder: number }[], days: [] as { date: string; logs: { mealTypeId: string; proteinG: number }[] | null }[] };
+export const useProteinReads = () => ({ mealTypes: phone.mealTypes, days: phone.days, refresh: () => {}, loading: false });
+export const useProteinThreshold = () => ({ grams: null, loaded: true, failed: false, saveFailed: false, set: () => {}, retry: () => {}, startAgain: null });
+export const SpokenRow = () => null;
+export const SaveFailedNote = () => null;
+export const StartAgain = () => null;
+export const EatingWindowStrip = () => null;
+export const BarChart = () => null;
+export const ReadFailedCard = () => null;
