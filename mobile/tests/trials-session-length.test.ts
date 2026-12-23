@@ -105,14 +105,14 @@ test('the lifting read still parses a server that sends no id or pause, and one 
   assert.equal(parsed.sessions[0].pausedSec, 120);
 });
 
-test('the Trial is in the hub with a sentence, reads through the gate and has nothing saved to forget', () => {
-  const trial = TRIALS.find((entry) => entry.id === 'session-length');
+test('Session time reads through the gate, has nothing saved to forget and sends nothing', () => {
+  const trial = TRIALS.find((entry) => entry.id === 'session-timing');
   assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-session-length');
+  assert.equal(trial.screen, 'more-trial-session-timing');
   assert.ok(trial.sentence.endsWith('.'));
-  assert.deepEqual(TRIAL_VIEWS['session-length'](), []);
-  const source = readFileSync(new URL('../src/features/trials/screens/SessionLengthTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /useTrialGate\('session-length'/);
+  assert.deepEqual(TRIAL_VIEWS['session-timing'](), []);
+  const source = readFileSync(new URL('../src/features/trials/screens/SessionTimingTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(source, /useTrialGate\('session-timing'/);
   assert.match(source, /useTrialResource\(liftingReadSpec, gate\)/);
   assert.doesNotMatch(source, /\.post\(|\.put\(|fetch\(/);
 });

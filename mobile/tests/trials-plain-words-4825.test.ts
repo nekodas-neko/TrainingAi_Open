@@ -10,8 +10,6 @@ const screenFile = (file: string) => readFileSync(new URL(file, screens), 'utf8'
 test('the renamed Trials keep their ids and take the audit’s names', () => {
   const names: Record<string, string> = {
     streaks: 'Streaks beyond lifting',
-    'best-time': 'Training time and strength',
-    'session-length': 'How long each session runs',
     'food-sources': 'Where your protein and fibre come from',
     'recomp-lens': 'Body change lens',
   };
@@ -21,8 +19,8 @@ test('the renamed Trials keep their ids and take the audit’s names', () => {
 test('each renamed Trial’s screen, and its status line, carry the hub name', () => {
   const files: Record<string, string> = {
     streaks: 'StreaksTrialScreen.tsx',
-    'best-time': 'BestTimeTrialScreen.tsx',
-    'session-length': 'SessionLengthTrialScreen.tsx',
+    'lift-factors': 'LiftFactorsTrialScreen.tsx',
+    'session-timing': 'SessionTimingTrialScreen.tsx',
     'food-sources': 'FoodSourcesTrialScreen.tsx',
     'recomp-lens': 'RecompLensTrialScreen.tsx',
     'friends-challenges': 'FriendChallengesTrialScreen.tsx',
@@ -65,7 +63,7 @@ test('Sleep debt, Streak watch and the quiet subtitles say one thing each', () =
   assert.doesNotMatch(trialById('streak-watch')!.sentence, /best streak/);
   assert.doesNotMatch(trialById('friends-week')!.sentence, /longest streaks/);
   assert.match(screenFile('SleepDebtTrialScreen.tsx'), /Pause counting \(illness or travel\)/);
-  for (const file of ['PlateLoaderTrialScreen.tsx', 'WarmUpLadderTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
+  for (const file of ['PlatesAndWarmUpTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
   assert.match(screenFile('YourMonthTrialScreen.tsx'), /subtitle="Trial · this month and last"/);
   assert.match(screenFile('ChecklistTrialScreen.tsx'), /subtitle="Trial · today"/);
   assert.match(screenFile('WeeklyRealityCheckTrialScreen.tsx'), /last 2 weeks/);

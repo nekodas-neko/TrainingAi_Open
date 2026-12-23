@@ -21,16 +21,23 @@ export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
 export const StatusIndicator = () => null;
-export const ChipPicker = () => null;
-export const SegmentedControl = () => null;
+export const ChipPicker = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
+export const SegmentedControl = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const ProgressBar = () => null;
 export const LineChart = () => null;
 export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message));
 export const Sheet = () => null;
+export const Disclosure = ({ title }: Props) => h('button', null, title);
+export const TextField = () => null;
+export const TimeField = () => null;
+/** What a test holds on the phone: saved targets, and the table answered there. */
+export const phone = { stored: null as unknown, sex: 'male' as 'male' | 'female' | null };
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: phone.stored ?? (empty ? empty() : {}), change: () => {} });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
-export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: null });
+export const workout = { catalog: null as unknown };
+export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: workout.catalog });
 export const useWeightUnitsByName = () => () => 'kg' as const;
 export const useTrialGate = () => 'on';
 export const TrialOff = () => h('p', null, 'off');
@@ -40,9 +47,12 @@ export const SaveFailedNote = () => null;
 export const StoredFailedCard = () => h('p', null, 'failed');
 export const StartAgain = () => null;
 export const InlineRetry = ({ message }: Props) => h('p', null, message);
-export const useStrengthSex = () => ({ loaded: true, failed: false, sex: 'male', answer: () => {}, clear: () => {}, retry: () => {}, startAgain: undefined });
+export const useStrengthSex = () => ({ loaded: true, failed: false, sex: phone.sex, answer: () => {}, clear: () => {}, retry: () => {}, startAgain: undefined });
 export const useExperiment = () => ({ experiment: experiment.current, readFailed: false, retry: () => {}, startAgain: undefined, saveFailed: false, start: () => {}, end: () => {} });
-export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }) {
+/** The reads asked for while the gate was open: what a screen actually reads. */
+export const asked = new Set<string>();
+export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }, gate?: string) {
+  if (gate === 'on') asked.add(spec.path);
   const read = reads.get(keyOf(spec)) ?? {};
   return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {}, resources: { connection: { userId: 'user-1' } } };
 }
