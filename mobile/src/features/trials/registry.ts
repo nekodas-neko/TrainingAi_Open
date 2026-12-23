@@ -34,14 +34,6 @@ export type TrialDef = {
 
 export const TRIALS = [
   {
-    id: 'movement-balance',
-    name: 'Movement balance',
-    sentence: 'Your last four weeks of hard sets split into push, pull and legs, and upper and lower body.',
-    screen: 'more-trial-movement',
-    group: 'lifting',
-    added: '2026-12-12',
-  },
-  {
     id: 'friends-pr-wall',
     name: 'Friends’ PR wall',
     sentence: 'Your friends’ latest personal records, which you can narrow down to a single exercise.',
@@ -74,12 +66,12 @@ export const TRIALS = [
     added: '2026-12-12',
   },
   {
-    id: 'strength-levels',
-    name: 'Strength levels',
-    sentence: 'Each main lift ranked from Beginner to Elite for your body weight, with the next step.',
-    screen: 'more-trial-strength',
+    id: 'main-lifts',
+    name: 'Main lifts',
+    sentence: 'Each main lift’s best, level, target and records at each rep count, with the big-three total.',
+    screen: 'more-trial-main-lifts',
     group: 'lifting',
-    added: '2026-12-13',
+    added: '2026-12-22',
   },
   {
     id: 'your-month',
@@ -130,12 +122,12 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'plate-loader',
-    name: 'Plate loader',
-    sentence: 'Plates per side for a target weight, and a percent-of-one-rep-max table, in kg or lb.',
-    screen: 'more-trial-plates',
+    id: 'plates-and-warm-up',
+    name: 'Plates and warm-up',
+    sentence: 'Plates per side, warm-up sets and a percent-of-one-rep-max table for a working weight, in kg or lb.',
+    screen: 'more-trial-plates-and-warm-up',
     group: 'lifting',
-    added: '2026-12-13',
+    added: '2026-12-22',
   },
   {
     id: 'sleep-regularity',
@@ -194,22 +186,6 @@ export const TRIALS = [
     added: '2026-12-14',
   },
   {
-    id: 'rep-range-records',
-    name: 'Rep-range records',
-    sentence: 'Your heaviest weight at 1 to 12 reps on one main lift, with dates and what is recent.',
-    screen: 'more-trial-rep-records',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
-    id: 'record-age',
-    name: 'Time since each record',
-    sentence: 'Your main lifts ordered by days since their best estimated one-rep max.',
-    screen: 'more-trial-record-age',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
     id: 'sleep-debt',
     name: 'Sleep debt',
     sentence: 'Set a sleep target for a running debt over the last 7 and 14 nights, pausable for illness or travel.',
@@ -234,28 +210,20 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'deload-lookback',
-    name: 'Deload look-back',
-    sentence: 'Past deload weeks, with strength, resting heart rate and HRV in the 2 weeks either side.',
-    screen: 'more-trial-deload-lookback',
+    id: 'deload',
+    name: 'Deload',
+    sentence: 'Your next deload at your pace, the next 8 weeks, and 2 weeks either side of past ones.',
+    screen: 'more-trial-deload',
     group: 'lifting',
-    added: '2026-12-15',
+    added: '2026-12-22',
   },
   {
-    id: 'readiness-lifts',
-    name: 'Readiness and lifts',
-    sentence: 'Lifting days grouped by that morning’s readiness, with lift strength and set heart rate in each.',
-    screen: 'more-trial-readiness-lifts',
+    id: 'lift-factors',
+    name: 'What moves my lifts',
+    sentence: 'How your lifts ran by that morning’s readiness, by start time and by weekday.',
+    screen: 'more-trial-lift-factors',
     group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
-    id: 'best-time',
-    name: 'Training time and strength',
-    sentence: 'Sessions grouped by start time and by weekday, with lift strength and set heart rate in each.',
-    screen: 'more-trial-best-time',
-    group: 'lifting',
-    added: '2026-12-15',
+    added: '2026-12-22',
   },
   {
     id: 'last-meal',
@@ -298,14 +266,6 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'volume-records',
-    name: 'Volume records',
-    sentence: 'For each main lift, your best set, best session by volume and most reps, with dates.',
-    screen: 'more-trial-volume-records',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
     id: 'data-coverage',
     name: 'Data coverage',
     sentence: 'How many of the last 30 days have the data the other Trials need, and which fall short.',
@@ -322,12 +282,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'session-time',
-    name: 'Where the session time goes',
-    sentence: 'Where your last 20 lifting sessions go: under load, resting, and moving between lifts.',
-    screen: 'more-trial-session-time',
+    id: 'session-timing',
+    name: 'Session time',
+    sentence: 'How long each program session usually runs against its budget, and where the time goes.',
+    screen: 'more-trial-session-timing',
     group: 'lifting',
-    added: '2026-12-15',
+    added: '2026-12-22',
   },
   {
     id: 'run-pacing',
@@ -335,22 +295,6 @@ export const TRIALS = [
     sentence: 'First-half against second-half pace across your last 20 runs, with elevation gain.',
     screen: 'more-trial-run-pacing',
     group: 'running',
-    added: '2026-12-15',
-  },
-  {
-    id: 'reps-lost',
-    name: 'Reps lost across sets',
-    sentence: 'How many reps you lose from the first to the last set at your top weight, for one main lift.',
-    screen: 'more-trial-reps-lost',
-    group: 'lifting',
-    added: '2026-12-15',
-  },
-  {
-    id: 'big-three-dots',
-    name: 'Big-three total and DOTS',
-    sentence: 'Squat, bench and deadlift maxes added up, with your body weight and DOTS score over a year.',
-    screen: 'more-trial-big-three-dots',
-    group: 'lifting',
     added: '2026-12-15',
   },
   {
@@ -399,22 +343,6 @@ export const TRIALS = [
     sentence: 'Kilometres, runs and longest run for each of your last 12 weeks, with the change on the week before.',
     screen: 'more-trial-run-mileage',
     group: 'running',
-    added: '2026-12-16',
-  },
-  {
-    id: 'lift-targets',
-    name: 'Lift targets',
-    sentence: 'Set a one-rep max target for a main lift, or match a friend’s best, and see the gap.',
-    screen: 'more-trial-lift-targets',
-    group: 'lifting',
-    added: '2026-12-16',
-  },
-  {
-    id: 'warm-up-ladder',
-    name: 'Warm-up ladder',
-    sentence: 'Warm-up sets for a working weight, rounded to your bar and plates, in a ladder you can change.',
-    screen: 'more-trial-warm-up-ladder',
-    group: 'lifting',
     added: '2026-12-16',
   },
   {
@@ -482,14 +410,6 @@ export const TRIALS = [
     added: '2026-12-16',
   },
   {
-    id: 'session-length',
-    name: 'How long each session runs',
-    sentence: 'How long each program session has taken, beside its time budget, and when a start time ends.',
-    screen: 'more-trial-session-length',
-    group: 'lifting',
-    added: '2026-12-16',
-  },
-  {
     id: 'checklist',
     name: 'Pre-session checklist',
     sentence: 'A short list you write, ticked for today, under the session’s usual length, last food and sleep.',
@@ -511,14 +431,6 @@ export const TRIALS = [
     sentence: 'Counts tomorrow’s wake time back over your own usual sleep hours and time to fall asleep.',
     screen: 'more-trial-bedtime',
     group: 'sleep',
-    added: '2026-12-16',
-  },
-  {
-    id: 'deload-preview',
-    name: 'Deload preview',
-    sentence: 'Your automatic program’s next 8 weeks of phases at your real pace, and when its deload starts.',
-    screen: 'more-trial-deload-preview',
-    group: 'lifting',
     added: '2026-12-16',
   },
   {
@@ -551,14 +463,6 @@ export const TRIALS = [
     sentence: 'The foods you logged 1 to 4 hours before your last workouts of the next session, most often first.',
     screen: 'more-trial-pre-session-foods',
     group: 'food',
-    added: '2026-12-17',
-  },
-  {
-    id: 'program-sheet',
-    name: 'Program sheet',
-    sentence: 'Pick one of your programs for a plain-text sheet to share: sessions, exercises and weekdays.',
-    screen: 'more-trial-program-sheet',
-    group: 'lifting',
     added: '2026-12-17',
   },
   {
@@ -821,7 +725,79 @@ export const TRIALS = [
 
 export type TrialId = (typeof TRIALS)[number]['id'];
 
+/**
+ * Old Trials folded into a joined one. What the hub kept about each old one carries over to `into`
+ * (`carriedRecord` in data/trial-state.ts), and its old screen opens the joined screen. A group that joins
+ * Trials adds one entry here; an old id or screen is never reused.
+ */
+export type TrialJoin = {
+  into: string;
+  from: readonly { id: string; name: string; screen: string }[];
+};
+export const TRIAL_JOINS: readonly TrialJoin[] = [
+  {
+    into: 'main-lifts',
+    from: [
+      { id: 'strength-levels', name: 'Strength levels', screen: 'more-trial-strength' },
+      { id: 'rep-range-records', name: 'Rep-range records', screen: 'more-trial-rep-records' },
+      { id: 'record-age', name: 'Time since each record', screen: 'more-trial-record-age' },
+      { id: 'volume-records', name: 'Volume records', screen: 'more-trial-volume-records' },
+      { id: 'reps-lost', name: 'Reps lost across sets', screen: 'more-trial-reps-lost' },
+      { id: 'big-three-dots', name: 'Big-three total and DOTS', screen: 'more-trial-big-three-dots' },
+      { id: 'lift-targets', name: 'Lift targets', screen: 'more-trial-lift-targets' },
+    ],
+  },
+  {
+    into: 'plates-and-warm-up',
+    from: [
+      { id: 'plate-loader', name: 'Plate loader', screen: 'more-trial-plates' },
+      { id: 'warm-up-ladder', name: 'Warm-up ladder', screen: 'more-trial-warm-up-ladder' },
+    ],
+  },
+  {
+    into: 'session-timing',
+    from: [
+      { id: 'session-time', name: 'Where the session time goes', screen: 'more-trial-session-time' },
+      { id: 'session-length', name: 'How long each session runs', screen: 'more-trial-session-length' },
+    ],
+  },
+  {
+    into: 'deload',
+    from: [
+      { id: 'deload-preview', name: 'Deload preview', screen: 'more-trial-deload-preview' },
+      { id: 'deload-lookback', name: 'Deload look-back', screen: 'more-trial-deload-lookback' },
+    ],
+  },
+  {
+    into: 'lift-factors',
+    from: [
+      { id: 'readiness-lifts', name: 'Readiness and lifts', screen: 'more-trial-readiness-lifts' },
+      { id: 'best-time', name: 'Training time and strength', screen: 'more-trial-best-time' },
+    ],
+  },
+];
+
 export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
+
+/**
+ * Trials that left the hub for a place the app already had. What was typed about one stays on the phone and the
+ * hub still shows it. A group that moves a Trial out adds one entry here.
+ */
+export const MOVED_TRIALS = [
+  { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement Balance card', place: 'health-training' },
+  { id: 'program-sheet', name: 'Program sheet', group: 'lifting', went: 'Programs, as Share program sheet on each program', place: 'programs' },
+] as const;
+export type MovedTrial = (typeof MOVED_TRIALS)[number];
+
+/** Old screens of moved Trials that open a screen. Movement balance is a card on a tab, so it has none. */
+const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
+
+/** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */
+export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' {
+  if (Object.hasOwn(MOVED_SCREENS, screen)) return MOVED_SCREENS[screen];
+  const join = TRIAL_JOINS.find((entry) => entry.from.some((old) => old.screen === screen));
+  return (join && TRIALS.find((trial) => trial.id === join.into)?.screen) || screen;
+}
 
 export function trialById(id: string): (typeof TRIALS)[number] | null {
   return TRIALS.find((trial) => trial.id === id) ?? null;
@@ -829,7 +805,7 @@ export function trialById(id: string): (typeof TRIALS)[number] | null {
 
 /** The trial whose own screen this is, or null for any other screen (the hub is not a trial). */
 export function trialByScreen(screen: string): (typeof TRIALS)[number] | null {
-  return TRIALS.find((trial) => trial.screen === screen) ?? null;
+  return TRIALS.find((trial) => trial.screen === joinedScreen(screen)) ?? null;
 }
 
 /** The one line under the hub's list. */

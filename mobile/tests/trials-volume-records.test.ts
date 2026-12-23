@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 import { exerciseHistorySpec } from '../src/features/workouts/data/models.ts';
 import {
   countLine,
@@ -122,16 +119,6 @@ test('pounds are whole, and kilograms use the app’s own volume wording', () =>
   assert.equal(volumeText(1000, 'lb'), '2,205 lb');
 });
 
-test('the trial is in the hub, off until switched on, and forgets nothing because it keeps nothing of its own', async () => {
-  const trial = trialById('volume-records')!;
-  assert.equal(trial.screen, 'more-trial-volume-records');
-  assert.equal(defaultTrialState()['volume-records'].on, false);
-  const forgotten: unknown[] = [];
-  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'volume-records', []);
-  assert.deepEqual(forgotten, []);
-  assert.match(src('app/trial-screens.ts'), /'more-trial-volume-records': \(\) =>/);
-});
-
 test('the history route’s answer carries the stored volume the trial reads', () => {
   const entries = exerciseHistorySpec('Squat').schema.parse({
     exerciseType: 'weighted',
@@ -141,11 +128,11 @@ test('the history route’s answer carries the stored volume the trial reads', (
   assert.equal(volumeRecords(entries, TODAY).bestSession?.volumeKg, 500);
 });
 
-test('the screen reads through the gate, labels each row for TalkBack and gives no advice', () => {
-  const source = src('features/trials/screens/VolumeRecordsTrialScreen.tsx');
+test('the joined screen reads through the gate, labels each row for TalkBack and gives no advice', () => {
+  const source = src('features/trials/components/LiftHistory.tsx');
   assert.match(source, /useTrialResource\(/);
-  assert.match(source, /accessibilityLabel=\{row\.spoken\}/);
-  assert.match(source, /<TrialOff \/>/);
+  assert.match(source, /spoken=\{row\.spoken\}/);
+  assert.match(src('features/trials/screens/MainLiftsTrialScreen.tsx'), /<TrialOff \/>/);
   assert.match(source, /Couldn’t load/);
   assert.doesNotMatch(source, /you should|try to|recommend|aim for/i);
   assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(/);

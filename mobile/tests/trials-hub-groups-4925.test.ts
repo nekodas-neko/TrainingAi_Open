@@ -115,7 +115,7 @@ test('search finds names and sentences, under their group, whatever is open', as
   assert.equal(rows().length, 1);
   await search("friends' pr wall");
   assert.equal(rows().length, 1, 'a typed apostrophe finds the curly one');
-  await search('days since their best estimated');
+  await search('records at each rep count');
   assert.deepEqual(groups().map((row) => row.replace(/\d.*/, '')), ['Lifting and plans']);
   await search('nothing is called this');
   assert.equal(groups().length, 0);

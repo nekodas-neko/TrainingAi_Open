@@ -81,7 +81,7 @@ test('early-deload sessions do not move the position: it is whatever the program
 });
 
 test('the screen reads the position from the program-week read and shows a failed read when it is missing', () => {
-  const screen = readFileSync(new URL('../src/features/trials/screens/DeloadPreviewTrialScreen.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/features/trials/screens/DeloadTrialScreen.tsx', import.meta.url), 'utf8');
   assert.match(screen, /programWeekSpec/);
   assert.match(screen, /week\.data !== null/);
   const source = readFileSync(new URL('../src/features/trials/data/deload-preview.ts', import.meta.url), 'utf8');
@@ -144,10 +144,10 @@ test('phase positions come from the program’s own helpers and nothing is writt
   assert.match(source, /isDeloadActive\(/);
   assert.match(source, /earlyDeloadWeekDays\(/);
   assert.doesNotMatch(source, /durationCycles \*|durationCycles \//, 'no phase length is worked out here');
-  const screen = readFileSync(new URL('../src/features/trials/screens/DeloadPreviewTrialScreen.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/features/trials/screens/DeloadTrialScreen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(screen + source, /\.write\(|POST|PUT|PATCH|DELETE/, 'it writes nothing');
-  assert.ok(TRIALS.some((trial) => trial.id === 'deload-preview'));
-  assert.deepEqual(TRIAL_VIEWS['deload-preview'](), []);
+  assert.ok(TRIALS.some((trial) => trial.id === 'deload'));
+  assert.deepEqual(TRIAL_VIEWS['deload']().map((view) => view.path), ['/api/body-metadata']);
 });
 
 // #4832 items 1 and 2.

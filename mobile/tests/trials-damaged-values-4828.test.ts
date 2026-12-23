@@ -292,3 +292,19 @@ test('useTrials: a partly valid switches value keeps its copy before the first s
   assert.deepEqual(copiesOf(TRIALS_KEY), [raw]);
   assert.equal(JSON.parse(phone.get(TRIALS_KEY)!)['sleep-debt'].on, false);
 });
+
+// #4612: a build that joined more Trials can leave whole records this one does not know, after a rollback.
+test('a whole record under an id this build does not know is kept as stored and spends no copy slot', async () => {
+  const { updateTrial } = await import('../src/features/trials/data/trial-state.ts');
+  const { TRIAL_IDS } = await import('../src/features/trials/registry.ts');
+  const damaged = JSON.stringify({ [TRIAL_IDS[0]]: 'typed text in a damaged place' });
+  phone.set(TRIALS_KEY, damaged);
+  await updateTrial(scoped as never, TRIAL_IDS[1], { on: true });
+  assert.deepEqual(copiesOf(TRIALS_KEY), [damaged]);
+
+  const later = { on: true, lastOpened: '2026-12-02', verdict: 'keep', note: 'from a later build' };
+  phone.set(TRIALS_KEY, JSON.stringify({ ...JSON.parse(phone.get(TRIALS_KEY)!), 'later-joined': later }));
+  for (const note of ['h', 'he', 'hel', 'hell', 'hello']) await updateTrial(scoped as never, TRIAL_IDS[1], { note });
+  assert.deepEqual(copiesOf(TRIALS_KEY), [damaged], 'the genuine damaged copy is still there, alone');
+  assert.deepEqual(JSON.parse(phone.get(TRIALS_KEY)!)['later-joined'], later);
+});

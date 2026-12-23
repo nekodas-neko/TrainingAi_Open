@@ -1,4 +1,4 @@
-import { TRIALS, TRIAL_GROUPS, TRIAL_IDS, type TrialGroupId } from '../registry.ts';
+import { MOVED_TRIALS, TRIALS, TRIAL_GROUPS, TRIAL_IDS, TRIAL_JOINS, type MovedTrial, type TrialGroupId } from '../registry.ts';
 import type { TrialState } from './trial-state.ts';
 
 /** What the hub lists and counts (#4925). Pure, so the header, the group rows and More cannot disagree. */
@@ -30,14 +30,23 @@ const fold = (text: string) => text.replace(/’/g, "'").toLowerCase();
 
 type Trial = (typeof TRIALS)[number];
 
+/** What a search looks in: the name and sentence, and the names of the Trials a joined one replaced. */
+const searched = (trial: Trial) => [
+  trial.name,
+  trial.sentence,
+  ...TRIAL_JOINS.filter((join) => join.into === trial.id).flatMap((join) => join.from.map((old) => old.name)),
+];
+
 export type HubItem =
   | { kind: 'group'; key: string; group: TrialGroupId; name: string; total: number; on: number; fresh: number; open: boolean; toggles: boolean }
-  | { kind: 'trial'; key: string; trial: Trial };
+  | { kind: 'trial'; key: string; trial: Trial }
+  /** A search hit on a Trial that moved out: it says where it went. */
+  | { kind: 'moved'; key: string; moved: MovedTrial };
 
 /**
  * The rows of the hub, in order. With no search and no filter: each group's row, and the Trials of the open
  * ones. While searching or filtering to On: the matching Trials under their group's row, whatever is open,
- * and a group with no match is left out.
+ * and a group with no match is left out. A search also finds a Trial that moved out, under the group it was in.
  */
 export function hubItems({
   state,
@@ -57,11 +66,13 @@ export function hubItems({
   return TRIAL_GROUPS.flatMap(({ id, name }): HubItem[] => {
     const trials = TRIALS.filter((trial) => trial.group === id);
     const shown = filtering
-      ? trials.filter((trial) => (!onOnly || state[trial.id].on) && (fold(trial.name).includes(needle) || fold(trial.sentence).includes(needle)))
+      ? trials.filter((trial) => (!onOnly || state[trial.id].on) && searched(trial).some((text) => fold(text).includes(needle)))
       : open.includes(id)
         ? trials
         : [];
-    if (filtering && shown.length === 0) return [];
+    // A moved Trial has no switch, so it is never among the ones on.
+    const moved = needle && !onOnly ? MOVED_TRIALS.filter((entry) => entry.group === id && fold(entry.name).includes(needle)) : [];
+    if (filtering && shown.length === 0 && moved.length === 0) return [];
     const header: HubItem = {
       kind: 'group',
       key: `group:${id}`,
@@ -73,6 +84,10 @@ export function hubItems({
       open: filtering || open.includes(id),
       toggles: !filtering,
     };
-    return [header, ...shown.map((trial): HubItem => ({ kind: 'trial', key: trial.id, trial }))];
+    return [
+      header,
+      ...shown.map((trial): HubItem => ({ kind: 'trial', key: trial.id, trial })),
+      ...moved.map((entry): HubItem => ({ kind: 'moved', key: `moved:${entry.id}`, moved: entry })),
+    ];
   });
 }

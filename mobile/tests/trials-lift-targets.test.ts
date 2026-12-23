@@ -19,7 +19,6 @@ import {
 import { forgetTrialViews, TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { liftBests } from '../src/features/trials/data/record-age.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { SAVES_NOTHING_NOTE } from '../src/features/trials/data/trial-switch.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const TODAY = '2026-12-16';
@@ -108,8 +107,8 @@ test('targets are kept per account, and switching the Trial off keeps them while
   assert.deepEqual(await readTargets(two), {}, 'another account sees none');
   // The switch-off path: the Trial's views go; the typed targets stay.
   const forgotten: unknown[] = [];
-  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'lift-targets');
-  assert.deepEqual(TRIAL_VIEWS['lift-targets'](), []);
+  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'main-lifts');
+  assert.deepEqual(TRIAL_VIEWS['main-lifts']().map((v) => v.path), ['/api/body-metadata']);
   assert.deepEqual(await readTargets(one), { squat: { kind: 'weight', kg: 150 } }, 'still there after the Trial is switched off');
   const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
   assert.deepEqual([...hook.matchAll(/\.remove\(([A-Z_]+)\)/g)].map((m) => m[1]), [], 'the switch removes nothing the person typed (#4824)');
@@ -117,16 +116,15 @@ test('targets are kept per account, and switching the Trial off keeps them while
 });
 
 test('the screen says where targets live, the hub says they stay, and nothing is sent', () => {
-  const screen = readFileSync(new URL('../src/features/trials/screens/LiftTargetsTrialScreen.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/features/trials/components/LiftTarget.tsx', import.meta.url), 'utf8');
   const data = readFileSync(new URL('../src/features/trials/data/lift-targets.ts', import.meta.url), 'utf8');
   assert.match(data, /kept on this phone only[\s\S]*lost if the app is reinstalled/);
   assert.match(screen, /TARGETS_LOCAL_NOTE/);
   assert.doesNotMatch(screen + data, /\.(post|put|patch)\(|fetch\(/, 'a target is never sent');
   assert.match(screen, /useTrialResource\(friendLiftsSpec\(friendId\), gate, \{ dropOnLeave: true \}\)/, 'the friend read goes through the Trial gate');
   assert.match(screen, /friends\.some\(\(friend\) => friend\.id === target\.friendId\)/, 'and is made only for a friend who is still accepted');
-  assert.equal(switchOffNoteFor('lift-targets'), 'Turning this off keeps the targets you set on this phone.');
-  assert.equal(switchOffNoteFor('record-age'), SAVES_NOTHING_NOTE);
-  assert.match(screen, /accessible accessibilityLabel=\{`\$\{line\.label\}/);
+  assert.equal(switchOffNoteFor('main-lifts'), 'Turning this off keeps your targets and your answer about which table to use on this phone.');
+  assert.match(screen, /accessible accessibilityLabel=\{`Your target\. \$\{line\.label\}/);
 });
 
 test('a target typed in pounds equal to the best reads Reached, not "0 lb to go" (#4794)', () => {
@@ -146,7 +144,7 @@ test('while a friend’s number is being read the card says so, and a failed rea
   assert.equal(progressLine(row, 'kg', TODAY, true).text, 'Squat: reading the friend’s number');
   assert.equal(targetCaption(row, 'kg', true), 'Matching Sam’s squat: reading their number');
   assert.match(progressLine(row, 'kg', TODAY).text, /could not be read/);
-  const screen = readFileSync(new URL('../src/features/trials/screens/LiftTargetsTrialScreen.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../src/features/trials/components/LiftTarget.tsx', import.meta.url), 'utf8');
   // A failed read (any error, not only a 404) passes no lifts, so no stale number reaches the card.
   assert.match(screen, /const failed = theirs\.notFound \|\| theirs\.error !== null;/);
   assert.match(screen, /const lifts = failed \? null : \(theirs\.data\?\.lifts \?\? null\);/);
