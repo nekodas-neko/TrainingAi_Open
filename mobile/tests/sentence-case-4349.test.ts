@@ -19,7 +19,7 @@ const NAMES = [
   'My foods', 'Pending weigh-ins', 'Back to More', 'Back to Health', 'Back to Cardio', 'Back to Workout',
   'Open Friends', 'Open Nutrition', 'Open Programs', 'Open in Programs', 'Open Trials', 'Open Training others',
   'View Nutrition', 'Refresh Health', 'Refresh Home', 'Search Trials', 'Show weather on Home',
-  'under More, Trials', 'as Share program sheet', 'Health › Body', 'in Profile', 'in More', 'under Goals', 'under More', 'on Friends', 'from Trials',
+  'under More, Trials', 'as Share program sheet', 'Health › Body', 'see Energy', 'in Profile', 'in More', 'under Goals', 'under More', 'on Friends', 'from Trials',
   'these Trials', 'No Trial', 'No Trials', 'Trial switches', 'the Protein sort', 'Training tab', 'Movement balance card',
   'Opens Friends', 'Open Level and XP', 'to Level', 'Keep, Drop', 'tap Retry', 'and Leave',
 ];
