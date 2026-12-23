@@ -114,7 +114,7 @@ test('the counted days are forgotten only when no Trial that reads them is still
 
 test('the screens that cut a window do it from the shared read', () => {
   const screen = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}TrialScreen.tsx`, import.meta.url), 'utf8');
-  for (const name of ['DayComparisons', 'DataCoverage', 'WeighInRhythm']) assert.match(screen(name), /liftsWithin\(/, name);
+  for (const name of ['DayComparisons', 'DataHealth', 'WeighInRhythm']) assert.match(screen(name), /liftsWithin\(/, name);
   assert.match(readFileSync(new URL('../src/features/trials/components/MealDayTab.tsx', import.meta.url), 'utf8'), /liftsWithin\(/);
   assert.match(screen('WeeklyRealityCheck'), /countedWithin\(/);
 });
