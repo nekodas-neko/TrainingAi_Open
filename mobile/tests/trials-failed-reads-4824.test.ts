@@ -55,9 +55,9 @@ test('big-three: a failed lift-history read is told, not "log a weigh-in"', () =
 });
 
 test('streaks: every streak unavailable shows its reasons, with a Retry button', () => {
-  const text = src('screens/StreaksTrialScreen.tsx');
-  assert.match(text, /result\.chips\.length > 0 \|\| result\.missing\.length > 0/);
-  assert.match(text, /failed\.length > 0 \? <InlineRetry/);
+  const text = src('screens/TargetsAndStreaksTrialScreen.tsx');
+  assert.match(text, /result\.missing\.map/);
+  assert.match(text, /failed\.length > 0 \? \(\s*<InlineRetry/);
   assert.equal(unreadReason('sleep', 'Sleep', ['sleep']), 'Sleep: couldn’t read your sleep.');
 });
 

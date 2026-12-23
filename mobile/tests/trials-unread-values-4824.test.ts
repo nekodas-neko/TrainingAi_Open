@@ -124,7 +124,7 @@ test('every stored-value hook reads through loadStored and refuses a change unti
 });
 
 test('each screen with typed values shows the failed card with Retry when its read failed', () => {
-  for (const screen of ['MainLifts', 'Checklist', 'WeeklyTargets', 'PlatesAndWarmUp', 'PacePlanner', 'DayNotes']) {
+  for (const screen of ['MainLifts', 'Checklist', 'TargetsAndStreaks', 'PlatesAndWarmUp', 'PacePlanner', 'DayNotes']) {
     const text = src(`screens/${screen}TrialScreen.tsx`);
     assert.match(text, /stored\.failed \? \(\s*<StoredFailedCard onRetry=\{stored\.retry\} onStartAgain=\{stored\.startAgain\} \/>/, screen);
   }

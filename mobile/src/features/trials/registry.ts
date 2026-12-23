@@ -162,12 +162,12 @@ export const TRIALS = [
     added: '2026-12-14',
   },
   {
-    id: 'streaks',
-    name: 'Streaks beyond lifting',
-    sentence: 'Streaks for your protein target, 7 hours of sleep and your steps goal, with missed days allowed.',
-    screen: 'more-trial-streaks',
+    id: 'targets-and-streaks',
+    name: 'Weekly targets and streaks',
+    sentence: 'This week against the targets you set, and streaks for protein, 7 hours of sleep and steps.',
+    screen: 'more-trial-targets-streaks',
     group: 'body',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'race-times',
@@ -342,14 +342,6 @@ export const TRIALS = [
     name: 'Before your records',
     sentence: 'Each record from the last 90 days with the sleep, HRV and protein before it, and days of rest.',
     screen: 'more-trial-before-records',
-    group: 'body',
-    added: '2026-12-16',
-  },
-  {
-    id: 'weekly-targets',
-    name: 'Weekly targets',
-    sentence: 'Set weekly targets for lifting sessions, run kilometres and food-logging days.',
-    screen: 'more-trial-weekly-targets',
     group: 'body',
     added: '2026-12-16',
   },
@@ -652,6 +644,8 @@ export type TrialId = (typeof TRIALS)[number]['id'];
  */
 export type TrialJoin = {
   into: string;
+  /** The old Trial a reminder belonged to: if it was off and the joined one comes up on, the reminder stays quiet. */
+  quietFrom?: string;
   from: readonly { id: string; name: string; screen: string }[];
 };
 export const TRIAL_JOINS: readonly TrialJoin[] = [
@@ -739,6 +733,14 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'weekday-weekend', name: 'Weekday versus weekend', screen: 'more-trial-weekday-weekend' },
       { id: 'training-days', name: 'Training days versus rest days', screen: 'more-trial-training-days' },
+    ],
+  },
+  {
+    into: 'targets-and-streaks',
+    quietFrom: 'weekly-targets',
+    from: [
+      { id: 'weekly-targets', name: 'Weekly targets', screen: 'more-trial-weekly-targets' },
+      { id: 'streaks', name: 'Streaks beyond lifting', screen: 'more-trial-streaks' },
     ],
   },
 ];

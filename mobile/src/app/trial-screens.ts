@@ -52,8 +52,8 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/ChecklistTrialScreen') as typeof import('../features/trials/screens/ChecklistTrialScreen')).ChecklistTrialScreen,
   'more-trial-day-notes': () =>
     (require('../features/trials/screens/DayNotesTrialScreen') as typeof import('../features/trials/screens/DayNotesTrialScreen')).DayNotesTrialScreen,
-  'more-trial-weekly-targets': () =>
-    (require('../features/trials/screens/WeeklyTargetsTrialScreen') as typeof import('../features/trials/screens/WeeklyTargetsTrialScreen')).WeeklyTargetsTrialScreen,
+  'more-trial-targets-streaks': () =>
+    (require('../features/trials/screens/TargetsAndStreaksTrialScreen') as typeof import('../features/trials/screens/TargetsAndStreaksTrialScreen')).TargetsAndStreaksTrialScreen,
   'more-trial-best-efforts': () =>
     (require('../features/trials/screens/BestEffortsTrialScreen') as typeof import('../features/trials/screens/BestEffortsTrialScreen')).BestEffortsTrialScreen,
   'more-trial-recomp-lens': () =>
@@ -164,8 +164,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/CollectionCompareTrialScreen') as typeof import('../features/trials/screens/CollectionCompareTrialScreen')).CollectionCompareTrialScreen,
   'more-trial-lifts': () =>
     (require('../features/trials/screens/LiftCompareTrialScreen') as typeof import('../features/trials/screens/LiftCompareTrialScreen')).LiftCompareTrialScreen,
-  'more-trial-streaks': () =>
-    (require('../features/trials/screens/StreaksTrialScreen') as typeof import('../features/trials/screens/StreaksTrialScreen')).StreaksTrialScreen,
   'more-trial-race-times': () =>
     (require('../features/trials/screens/RaceTimesTrialScreen') as typeof import('../features/trials/screens/RaceTimesTrialScreen')).RaceTimesTrialScreen,
   'more-trial-weekly-reality-check': () =>

@@ -9,7 +9,6 @@ const screenFile = (file: string) => readFileSync(new URL(file, screens), 'utf8'
 
 test('the renamed Trials keep their ids and take the audit’s names', () => {
   const names: Record<string, string> = {
-    streaks: 'Streaks beyond lifting',
     'recomp-lens': 'Body change lens',
   };
   for (const [id, name] of Object.entries(names)) assert.equal(trialById(id)?.name, name, id);
@@ -17,7 +16,6 @@ test('the renamed Trials keep their ids and take the audit’s names', () => {
 
 test('each renamed Trial’s screen, and its status line, carry the hub name', () => {
   const files: Record<string, string> = {
-    streaks: 'StreaksTrialScreen.tsx',
     'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
     'recomp-lens': 'RecompLensTrialScreen.tsx',

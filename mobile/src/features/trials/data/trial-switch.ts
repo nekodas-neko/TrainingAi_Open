@@ -12,7 +12,6 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'rep-check': 'Turning this off keeps the numbers you kept until their 14 days are up.',
   'plates-and-warm-up': 'Turning this off keeps your warm-up ladder on this phone.',
   'main-lifts': 'Turning this off keeps your targets and your answer about which table to use on this phone.',
-  'weekly-targets': 'Turning this off keeps the targets you set on this phone and takes the reminder away.',
   'day-notes': 'Turning this off keeps your notes and tags on this phone. Only “Delete my notes” removes them.',
   checklist: 'Turning this off keeps your list and today’s ticks on this phone.',
   'pace-planner': 'Turning this off keeps your last distance on this phone.',
@@ -27,6 +26,7 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'sleep-debt': 'Turning this off keeps your sleep need and pauses on this phone. Only “Delete my sleep need” removes them.',
   'bed-and-wake': 'Turning this off keeps your wake time on this phone.',
   'meals-and-timing': 'Turning this off keeps your protein amount on this phone.',
+  'targets-and-streaks': 'Turning this off keeps the targets you set on this phone and takes the reminder away.',
 };
 
 /** For a Trial that saves nothing of its own: there is nothing to clear, so the note does not say it clears. */

@@ -46,6 +46,10 @@ export const useWeightUnitsByName = () => () => 'kg' as const;
 export const gate = { current: 'on' as 'on' | 'failed', retries: 0 };
 export const useTrialGate = () => gate.current;
 export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => void (gate.retries += 1) });
+/** The switches' state as the screen reads it, and every change it made. */
+export const switches = { state: null as Record<string, unknown> | null, changes: [] as [string, Record<string, unknown>][] };
+export const useTrials = () => ({ state: switches.state, change: (id: string, patch: Record<string, unknown>) => void switches.changes.push([id, patch]) });
+export const WeeklyReminderCard = ({ quiet }: Props) => h('p', null, quiet ? 'reminder card, paused' : 'reminder card');
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
 export const ExperimentConfirm = () => null;

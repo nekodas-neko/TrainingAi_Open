@@ -84,7 +84,7 @@ test('weekly reminder: a failed read shows as failed, a change writes nothing, a
 test('weekly check: a failed reminder read leaves the notification alone (undefined), and a good read decides it', async () => {
   // The Trial is on and its switches read fine; only the reminder's own key fails.
   const state = defaultTrialState();
-  state['weekly-targets'] = { ...state['weekly-targets'], on: true };
+  state['targets-and-streaks'] = { ...state['targets-and-streaks'], on: true };
   phone.set(TRIALS_KEY, JSON.stringify(state));
   phone.set(WEEKLY_REMINDER_KEY, STORED_REMINDER);
   control.down = true;
@@ -103,6 +103,18 @@ test('weekly check: a failed reminder read leaves the notification alone (undefi
   announceWeeklyReminder(accountKey, null);
   await settle();
   await again.unmount();
+});
+
+test('weekly check: a reminder the join left quiet is not planned, although the joined Trial is on (#4612)', async () => {
+  const state = defaultTrialState();
+  state['targets-and-streaks'] = { ...state['targets-and-streaks'], on: true, quiet: true };
+  phone.set(TRIALS_KEY, JSON.stringify(state));
+  phone.set(WEEKLY_REMINDER_KEY, STORED_REMINDER);
+  const h = mount(useWeeklyCheck);
+  await h.render();
+  await settle();
+  assert.equal(h.box.current, null);
+  await h.unmount();
 });
 
 test('sleep need: deleting while the read failed removes nothing; once read, it removes only the need', async () => {

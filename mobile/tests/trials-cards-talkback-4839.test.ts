@@ -15,7 +15,7 @@ import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 // figure the card shows, in place of a source-text pattern that only proved the call was written.
 const stubs = here('./trials-cards-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
-const SCREENS = ['MainLifts', 'TapeMeasurements', 'Streaks', 'SelfExperiment', 'BehaviourInsights', 'YourMonth'] as const;
+const SCREENS = ['MainLifts', 'TapeMeasurements', 'TargetsAndStreaks', 'SelfExperiment', 'BehaviourInsights', 'YourMonth'] as const;
 const COMMON = [
   '../../../shared/ui',
   '../../../shared/theme/ThemeProvider',
@@ -33,6 +33,7 @@ const COMMON = [
   '../components/InlineRetry',
   '../components/StartAgain',
   '../data/useTrialStored',
+  '../components/WeeklyReminderCard',
 ];
 // The parts of the Main lifts screen, which draw from the same UI kit.
 const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow'].map((name) => ({
@@ -40,7 +41,11 @@ const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRo
   to: stubs,
   specifiers: [...COMMON, './StartAgain'],
 }));
-const dom = await loadDom([...SCREENS.map((name) => ({ from: src(`screens/${name}TrialScreen.tsx`), to: stubs, specifiers: COMMON })), ...PARTS]);
+const dom = await loadDom([
+  ...SCREENS.map((name) => ({ from: src(`screens/${name}TrialScreen.tsx`), to: stubs, specifiers: COMMON })),
+  ...PARTS,
+  { from: src('components/JoinedPage.tsx'), to: stubs, specifiers: ['./TrialOff'] },
+]);
 const screens = Object.fromEntries(
   await Promise.all(SCREENS.map(async (name) => [name, (await import(`../src/features/trials/screens/${name}TrialScreen.tsx`))[`${name}TrialScreen`]])),
 ) as Record<(typeof SCREENS)[number], unknown>;
@@ -128,7 +133,7 @@ test('Streaks: each streak card is one stop, and the cards for a missing goal ar
   put(goalsSpec, { stepsGoal: null, stepsGoalType: 'daily' });
   put(weeklySpec, []);
   put(activityHistorySpec, { activityLogs: [] });
-  await mount(screens.Streaks);
+  await mount(screens.TargetsAndStreaks);
   assertOneStopEach('Streaks', 3);
   assert.match(doc().body.textContent ?? '', /No steps goal is set/, 'the missing-goal card is there');
 });

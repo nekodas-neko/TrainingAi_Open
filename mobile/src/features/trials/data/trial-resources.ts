@@ -49,8 +49,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'collection-compare': () => [],
   'lift-compare': () => [],
   'plates-and-warm-up': () => [],
-  // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
-  streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
   // Ninety days of activity logs, under a key of its own: the app's 30-day copy is Health's and stays.
   'race-times': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The counted days (the one 56-day read, one saved copy per local day) and the year of body rows are shared with the trials that read them.
@@ -109,8 +107,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-milestones': () => [],
   // The received list is Training others' saved view under the same key: it goes with the last of the two. The programs list is the app's own.
   'program-follow': () => [{ path: assignedToMeSpec.path }],
-  // The lifting sessions are held in memory only; the 56 counted days and the 90 days of runs are shared with the Trials that read them, so each goes with the last of them. The typed targets are the person's and stay.
-  'weekly-targets': () => [countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The year of body rows, the counted days and the runs are shared with other Trials, so each goes with the last of them; the stored
+  // macro targets are this Trial's alone. The lifting sessions are held in memory only. The typed targets are the person's and stay.
+  'targets-and-streaks': () => [...yearRows(), { path: nutritionTargetsSpec.path }, countedDaysView(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The lifting sessions are held in memory only; the 56 nights are shared with the night Trials, so they go with the last of them. The notes and tags are the person's and stay.
   'day-notes': () => [sleep56View()],
   // The lifting sessions are held in memory only; the nights are the app's own and the food days are the phone's nutrition store. The typed list and ticks are the person's and stay.

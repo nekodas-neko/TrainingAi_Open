@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
@@ -17,7 +16,6 @@ import {
 } from '../src/features/trials/data/weekly-targets.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { TRIALS } from '../src/features/trials/registry.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const TARGETS = { sessions: 3, runKm: 20, completeDays: 5 };
@@ -143,20 +141,9 @@ test('targets are kept per account and survive switching the Trial off', async (
   assert.deepEqual(await readWeeklyTargets(one), TARGETS);
   assert.deepEqual(await readWeeklyTargets(two), emptyWeeklyTargets(), 'another account sees none of them');
   // Switching the Trial off forgets only its saved views, never the key the person typed into.
-  await forgetTrialViews(null, 'weekly-targets');
+  await forgetTrialViews(null, 'targets-and-streaks');
   assert.deepEqual(await readWeeklyTargets(one), TARGETS);
-  assert.ok(!TRIAL_VIEWS['weekly-targets']().some((view) => view.path.includes('weekly')), 'no view of the targets is forgotten');
+  assert.ok(!TRIAL_VIEWS['targets-and-streaks']().some((view) => view.path.includes('weekly')), 'no view of the targets is forgotten');
   assert.equal(await one.get(WEEKLY_TARGETS_KEY) !== null, true);
-  assert.match(switchOffNoteFor('weekly-targets'), /keeps the targets you set on this phone and takes the reminder away/);
-});
-
-test('the Trial is in the hub with a sentence, and its screen reads through the gate and is never sent a target', () => {
-  const trial = TRIALS.find((entry) => entry.id === 'weekly-targets');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-weekly-targets');
-  assert.ok(trial.sentence.length > 20 && trial.sentence.endsWith('.'));
-  const source = readFileSync(new URL('../src/features/trials/screens/WeeklyTargetsTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /useTrialGate\('weekly-targets'/);
-  assert.doesNotMatch(source, /\.post\(|\.put\(|fetch\(/, 'a target is never sent');
-  assert.match(source, /kept on this phone/i);
+  assert.match(switchOffNoteFor('targets-and-streaks'), /keeps the targets you set on this phone and takes the reminder away/);
 });

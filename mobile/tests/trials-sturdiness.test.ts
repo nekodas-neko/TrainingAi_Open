@@ -252,11 +252,11 @@ test('the streaks and race-time trials forget only their own saved views when tu
   assert.equal(left.length, 1, 'only the trial’s 90-day copy goes');
   assert.ok(left[0].includes('"30"'), 'Health’s 30-day copy stays');
   // Turned off while another trial still reads the year of rows: the targets go, the rows stay.
-  await forgetTrialViews(resources, 'streaks', ['streaks', 'tape-measurements']);
+  await forgetTrialViews(resources, 'targets-and-streaks', ['targets-and-streaks', 'tape-measurements']);
   assert.deepEqual(await saved('/api/nutrition/targets'), [], 'the stored targets are the trial’s own');
   assert.equal((await saved('/api/body-metadata')).length, 1, 'the shared year of rows stays for the trial still on');
   assert.equal((await saved('/api/user/goals')).length, 1, 'the goals are the app’s own and stay');
-  await forgetTrialViews(resources, 'streaks', []);
+  await forgetTrialViews(resources, 'targets-and-streaks', []);
   assert.deepEqual(await saved('/api/body-metadata'), [], 'the rows go with the last trial that reads them');
 });
 
