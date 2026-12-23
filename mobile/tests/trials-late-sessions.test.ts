@@ -187,5 +187,6 @@ test('the late-session and tag tabs’ words describe and never advise', () => {
   const read = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
   // The joined screen, its own row words, and the words each of the two tabs takes from its data file.
   for (const path of ['screens/AffectsMyNightTrialScreen.tsx', 'data/affects-night.ts', 'data/late-sessions.ts', 'data/tagged-mornings.ts'])
-    assert.doesNotMatch(read(path), /you should|try to|recommend|aim for|cutoff|better|worse/i, path);
+    // Comments are not words on the screen.
+    assert.doesNotMatch(read(path).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ''), /you should|try to|recommend|aim for|cutoff|better|worse/i, path);
 });
