@@ -4,7 +4,7 @@ import * as s from '@/lib/data/postgres/schema'
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
 import { INJURY_AREA_WHITESPACE, INJURY_NOTE_MAX, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, mergeInjuryNote, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
-import type { CoachPatch, PatchChange } from '../patch'
+import { REPLACES_NOTE, type CoachPatch, type PatchChange } from '../patch'
 import { driftAgainst } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 
@@ -332,7 +332,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
           const note = correcting ? notes! : mergeInjuryNote(existing.notes, notes)
           if (note) {
             const replaces = correcting && !!existing.notes && existing.notes !== note
-            consequences.push({ kind: 'info', text: `${replaces ? 'This replaces the note. ' : ''}Note will read: ${promptSafeLine(note)}` })
+            consequences.push({ kind: 'info', text: `${replaces ? REPLACES_NOTE : ''}Note will read: ${promptSafeLine(note)}` })
             if (noteChange) shown = [{ changeId: noteChange.id, from: existing.notes, to: note }]
           }
         }

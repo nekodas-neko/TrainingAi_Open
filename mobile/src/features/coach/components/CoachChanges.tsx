@@ -30,6 +30,7 @@ import {
   LIFT_PREFERENCE_DURATION,
   liftPreferenceValueLabel,
   withResolvedChanges,
+  isInjuryGoneDrift,
   type CoachPatch,
   type PatchChange,
 } from '../data/patch';
@@ -86,7 +87,10 @@ export function Consequences({ data }: { data: z.infer<typeof previewSchema> | n
       ))}
       {!!data?.drift.length && (
         <AppText variant="caption" tone="danger">
-          This suggestion is out of date — {driftLabel(data.drift[0].field)} is now {data.drift[0].actual}.
+          This suggestion is out of date —{' '}
+          {isInjuryGoneDrift(data.drift[0])
+            ? 'the injury is no longer active.'
+            : `${driftLabel(data.drift[0].field)} is now ${data.drift[0].actual}.`}{' '}
           Ask Coach for a fresh one.
         </AppText>
       )}

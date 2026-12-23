@@ -5,7 +5,7 @@ import { AlertTriangleIcon, CheckIcon, ClockIcon, Loader2Icon } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@trainingai/shared/utils";
-import { FIELD_LABEL, FIELD_UNIT, withResolvedChanges, type PatchChange, type ResolvedChange } from "@/lib/coach/patch";
+import { FIELD_LABEL, FIELD_UNIT, REPLACES_NOTE, isInjuryGoneDrift, withResolvedChanges, type PatchChange, type ResolvedChange } from "@/lib/coach/patch";
 import { GOAL_LOCAL_STORAGE_KEYS } from "@/lib/coach/domains/goals";
 import { clearCalorieGoalSeeds } from "@/lib/home/home-prefs";
 import { invalidateCoachChange } from "@/lib/cache-groups";
@@ -96,6 +96,8 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
 
   const acceptedIds = args.patch.changes.filter(c => accepted[c.id]).map(c => c.id);
   const isStale = drift.length > 0;
+  // #5029: with the Note row off, nothing replaces the note.
+  const noteOff = args.patch.changes.some(c => c.field === "notes" && !accepted[c.id]);
   const inert = disabled || !onApplied;
 
   async function handleApply() {
@@ -183,7 +185,9 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
             return (
               <div key={i} className="flex items-start gap-2.5 px-3.5 py-1.5">
                 <Icon className="h-3.5 w-3.5 flex-none mt-0.5" style={{ color: CONSEQUENCE_COLOR[c.kind] }} />
-                <span className="text-[12px] text-muted-foreground leading-snug">{c.text}</span>
+                <span className="text-[12px] text-muted-foreground leading-snug">
+                  {noteOff ? c.text.replace(REPLACES_NOTE, "") : c.text}
+                </span>
               </div>
             );
           })}
@@ -193,8 +197,10 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
       {isStale && (
         <div className="mx-3.5 mb-2 rounded-lg px-3 py-2 bg-[color-mix(in_oklch,var(--accent-amber)_12%,transparent)]">
           <p className="text-[12px]" style={{ color: "var(--accent-amber)" }}>
-            This suggestion is out of date — {FIELD_LABEL[drift[0].field as PatchChange["field"]]?.toLowerCase() ?? drift[0].field} is now {drift[0].actual}, not {drift[0].expected}. Ask
-            again for a fresh one.
+            This suggestion is out of date — {isInjuryGoneDrift(drift[0])
+              ? "the injury is no longer active."
+              : `${FIELD_LABEL[drift[0].field as PatchChange["field"]]?.toLowerCase() ?? drift[0].field} is now ${drift[0].actual}, not ${drift[0].expected}.`}{" "}
+            Ask again for a fresh one.
           </p>
         </div>
       )}

@@ -319,6 +319,10 @@ export type CoachPatch = z.infer<typeof CoachPatchSchema>;
 export const FIELD_LABEL: Record<PatchChange['field'], string> = {
   exerciseName: 'Exercise',
   styleId: 'Progression style',
+/** #5029: how the card for a note correction starts its note line; shown only while the note is accepted. */
+export const REPLACES_NOTE = 'This replaces the note. ';
+/** #5029: the drift of a card written for an injury that is no longer active: there is no stored area to name. */
+export const isInjuryGoneDrift = (d: { field: string; actual: string }) => d.field === 'muscleName' && d.actual === '—';
   position: 'Order',
   removed: 'Remove from session',
   newExerciseMuscles: 'New exercise trains',
