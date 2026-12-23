@@ -41,7 +41,7 @@ export const INJURY_NOTE_MAX = 1000
 
 /** How two notes are compared: case, spacing, outer punctuation and a leading "Also" ignored. */
 const noteKey = (text: string) =>
-  text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/^also\b[ ,:]*/, '').replace(/[ .!?;,]+$/, '')
+  text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/^(?:also\b[ ,:]*)+/, '').replace(/[ .!?;,]+$/, '')
 const noteSentences = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/).map(noteKey).filter(Boolean)
 
 /**
@@ -52,13 +52,16 @@ const noteSentences = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/).map(not
  */
 export function mergeInjuryNote(stored: string | null | undefined, added: string | null | undefined): string | null {
   const kept = stored?.trim() ?? ''
-  const detail = added?.trim() ?? ''
+  const full = added?.trim() ?? ''
+  if (!full) return stored ?? null
+  if (!kept) return full
+  // "Also left" is joined as "Also left.", not "Also also left.", and a repeat of it adds nothing.
+  const detail = full.replace(/^(?:also\b[ ,:]*)+/i, '')
   if (!detail) return stored ?? null
-  if (!kept) return detail
   const have = noteSentences(kept)
   if (noteKey(detail) === noteKey(kept) || noteSentences(detail).every(d => have.includes(d))) return stored ?? null
   const bare = kept.replace(/[ .!?;,]+$/, '').toLowerCase()
-  if (detail.toLowerCase().startsWith(bare) && !/^[\p{L}\p{N}]/u.test(detail.slice(bare.length))) return detail
+  if (full.toLowerCase().startsWith(bare) && !/^[\p{L}\p{N}]/u.test(full.slice(bare.length))) return full
   // "Left" reads "Also left."; "I felt it" and "AC joint" keep their capitals.
   const lowered = /^(?!I\b)\p{Lu}(\p{Ll}|\s|$)/u.test(detail) ? detail[0].toLowerCase() + detail.slice(1) : detail
   return `${kept}${/[.!?]$/.test(kept) ? '' : '.'} Also ${lowered}${/[.!?]$/.test(lowered) ? '' : '.'}`
