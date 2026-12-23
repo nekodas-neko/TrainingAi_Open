@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import {
@@ -11,10 +11,6 @@ import {
   type LateNight,
   type SessionSpan,
 } from '../src/features/trials/data/late-sessions.ts';
-import { liftingReadSpec } from '../src/features/trials/data/shared-reads.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
 const TODAY = '2026-12-14';
 const TZ = 'Australia/Brisbane'; // UTC+10, no daylight saving
@@ -187,15 +183,10 @@ test('a figure recorded on too few of a group’s nights is withheld on its own'
   assert.equal(lines[1], 'Sleep: 7 h 30 min (6 nights)');
 });
 
-test('the Trial is in the hub, off, reads the shared lifting read, and forgets only the shared nights view', () => {
-  const trial = trialById('late-sessions')!;
-  assert.ok(trial);
-  assert.equal(defaultTrialState()['late-sessions'].on, false);
-  assert.ok(TRIALS.some((t) => t.id === 'late-sessions'));
-  assert.deepEqual(TRIAL_VIEWS['late-sessions']().map((v) => v.path), ['/api/sleep-sessions']);
-  assert.deepEqual(liftingReadSpec.query, { days: '180' });
-  const screen = readFileSync(new URL('../src/features/trials/screens/LateSessionsTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /useTrialResource\(liftingReadSpec, gate\)/);
-  assert.doesNotMatch(screen, /you should|try to|recommend|aim for|cutoff|better|worse/i);
-  assert.match(screen, /<GroupCard\b/);
+test('the late-session and tag tabs’ words describe and never advise', () => {
+  const read = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
+  // The joined screen, its own row words, and the words each of the two tabs takes from its data file.
+  for (const path of ['screens/AffectsMyNightTrialScreen.tsx', 'data/affects-night.ts', 'data/late-sessions.ts', 'data/tagged-mornings.ts'])
+    // Comments are not words on the screen.
+    assert.doesNotMatch(read(path).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ''), /you should|try to|recommend|aim for|cutoff|better|worse/i, path);
 });

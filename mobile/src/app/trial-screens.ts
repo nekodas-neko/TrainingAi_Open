@@ -38,18 +38,14 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/SupplementAdherenceTrialScreen') as typeof import('../features/trials/screens/SupplementAdherenceTrialScreen')).SupplementAdherenceTrialScreen,
   'more-trial-lift-factors': () =>
     (require('../features/trials/screens/LiftFactorsTrialScreen') as typeof import('../features/trials/screens/LiftFactorsTrialScreen')).LiftFactorsTrialScreen,
-  'more-trial-last-meal': () =>
-    (require('../features/trials/screens/LastMealTrialScreen') as typeof import('../features/trials/screens/LastMealTrialScreen')).LastMealTrialScreen,
-  'more-trial-late-sessions': () =>
-    (require('../features/trials/screens/LateSessionsTrialScreen') as typeof import('../features/trials/screens/LateSessionsTrialScreen')).LateSessionsTrialScreen,
+  'more-trial-affects-night': () =>
+    (require('../features/trials/screens/AffectsMyNightTrialScreen') as typeof import('../features/trials/screens/AffectsMyNightTrialScreen')).AffectsMyNightTrialScreen,
   'more-trial-before-records': () =>
     (require('../features/trials/screens/BeforeRecordsTrialScreen') as typeof import('../features/trials/screens/BeforeRecordsTrialScreen')).BeforeRecordsTrialScreen,
-  'more-trial-food-gap': () =>
-    (require('../features/trials/screens/FoodGapTrialScreen') as typeof import('../features/trials/screens/FoodGapTrialScreen')).FoodGapTrialScreen,
+  'more-trial-eat-next': () =>
+    (require('../features/trials/screens/EatNextTrialScreen') as typeof import('../features/trials/screens/EatNextTrialScreen')).EatNextTrialScreen,
   'more-trial-deload': () =>
     (require('../features/trials/screens/DeloadTrialScreen') as typeof import('../features/trials/screens/DeloadTrialScreen')).DeloadTrialScreen,
-  'more-trial-bedtime': () =>
-    (require('../features/trials/screens/BedtimePlanTrialScreen') as typeof import('../features/trials/screens/BedtimePlanTrialScreen')).BedtimePlanTrialScreen,
   'more-trial-pace-planner': () =>
     (require('../features/trials/screens/PacePlannerTrialScreen') as typeof import('../features/trials/screens/PacePlannerTrialScreen')).PacePlannerTrialScreen,
   'more-trial-checklist': () =>
@@ -58,20 +54,14 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/DayNotesTrialScreen') as typeof import('../features/trials/screens/DayNotesTrialScreen')).DayNotesTrialScreen,
   'more-trial-weekly-targets': () =>
     (require('../features/trials/screens/WeeklyTargetsTrialScreen') as typeof import('../features/trials/screens/WeeklyTargetsTrialScreen')).WeeklyTargetsTrialScreen,
-  'more-trial-meals-around-training': () =>
-    (require('../features/trials/screens/MealsAroundTrainingTrialScreen') as typeof import('../features/trials/screens/MealsAroundTrainingTrialScreen')).MealsAroundTrainingTrialScreen,
   'more-trial-best-efforts': () =>
     (require('../features/trials/screens/BestEffortsTrialScreen') as typeof import('../features/trials/screens/BestEffortsTrialScreen')).BestEffortsTrialScreen,
   'more-trial-recomp-lens': () =>
     (require('../features/trials/screens/RecompLensTrialScreen') as typeof import('../features/trials/screens/RecompLensTrialScreen')).RecompLensTrialScreen,
   'more-trial-training-days': () =>
     (require('../features/trials/screens/TrainingDaysTrialScreen') as typeof import('../features/trials/screens/TrainingDaysTrialScreen')).TrainingDaysTrialScreen,
-  'more-trial-food-sources': () =>
-    (require('../features/trials/screens/FoodSourcesTrialScreen') as typeof import('../features/trials/screens/FoodSourcesTrialScreen')).FoodSourcesTrialScreen,
-  'more-trial-nutrient-days': () =>
-    (require('../features/trials/screens/NutrientDaysTrialScreen') as typeof import('../features/trials/screens/NutrientDaysTrialScreen')).NutrientDaysTrialScreen,
-  'more-trial-meal-slots': () =>
-    (require('../features/trials/screens/MealSlotsTrialScreen') as typeof import('../features/trials/screens/MealSlotsTrialScreen')).MealSlotsTrialScreen,
+  'more-trial-nutrient-sources': () =>
+    (require('../features/trials/screens/NutrientSourcesTrialScreen') as typeof import('../features/trials/screens/NutrientSourcesTrialScreen')).NutrientSourcesTrialScreen,
   'more-trial-route-repeats': () =>
     (require('../features/trials/screens/RouteRepeatsTrialScreen') as typeof import('../features/trials/screens/RouteRepeatsTrialScreen')).RouteRepeatsTrialScreen,
   'more-trial-cheer-queue': () =>
@@ -82,8 +72,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/ChallengeSizerTrialScreen') as typeof import('../features/trials/screens/ChallengeSizerTrialScreen')).ChallengeSizerTrialScreen,
   'more-trial-programs-sent': () =>
     (require('../features/trials/screens/ProgramsSentTrialScreen') as typeof import('../features/trials/screens/ProgramsSentTrialScreen')).ProgramsSentTrialScreen,
-  'more-trial-pre-session-foods': () =>
-    (require('../features/trials/screens/PreSessionFoodsTrialScreen') as typeof import('../features/trials/screens/PreSessionFoodsTrialScreen')).PreSessionFoodsTrialScreen,
   'more-trial-whats-new': () =>
     (require('../features/trials/screens/WhatsNewTrialScreen') as typeof import('../features/trials/screens/WhatsNewTrialScreen')).WhatsNewTrialScreen,
   'more-trial-since-you-looked': () =>
@@ -118,14 +106,10 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WaterScaleTrialScreen') as typeof import('../features/trials/screens/WaterScaleTrialScreen')).WaterScaleTrialScreen,
   'more-trial-who-recorded': () =>
     (require('../features/trials/screens/WhoRecordedTrialScreen') as typeof import('../features/trials/screens/WhoRecordedTrialScreen')).WhoRecordedTrialScreen,
-  'more-trial-sleep-strip': () =>
-    (require('../features/trials/screens/SleepStripTrialScreen') as typeof import('../features/trials/screens/SleepStripTrialScreen')).SleepStripTrialScreen,
   'more-trial-feel-score': () =>
     (require('../features/trials/screens/FeelScoreTrialScreen') as typeof import('../features/trials/screens/FeelScoreTrialScreen')).FeelScoreTrialScreen,
   'more-trial-body-chapters': () =>
     (require('../features/trials/screens/BodyChaptersTrialScreen') as typeof import('../features/trials/screens/BodyChaptersTrialScreen')).BodyChaptersTrialScreen,
-  'more-trial-tagged-mornings': () =>
-    (require('../features/trials/screens/TaggedMorningsTrialScreen') as typeof import('../features/trials/screens/TaggedMorningsTrialScreen')).TaggedMorningsTrialScreen,
   'more-trial-night-breaks': () =>
     (require('../features/trials/screens/NightBreaksTrialScreen') as typeof import('../features/trials/screens/NightBreaksTrialScreen')).NightBreaksTrialScreen,
   'more-trial-step-calendar': () =>
@@ -156,18 +140,16 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/WeighInRhythmTrialScreen') as typeof import('../features/trials/screens/WeighInRhythmTrialScreen')).WeighInRhythmTrialScreen,
   'more-trial-data-coverage': () =>
     (require('../features/trials/screens/DataCoverageTrialScreen') as typeof import('../features/trials/screens/DataCoverageTrialScreen')).DataCoverageTrialScreen,
-  'more-trial-eating-window': () =>
-    (require('../features/trials/screens/EatingWindowTrialScreen') as typeof import('../features/trials/screens/EatingWindowTrialScreen')).EatingWindowTrialScreen,
+  'more-trial-meal-timing': () =>
+    (require('../features/trials/screens/MealsAndTimingTrialScreen') as typeof import('../features/trials/screens/MealsAndTimingTrialScreen')).MealsAndTimingTrialScreen,
   'more-trial-session-timing': () =>
     (require('../features/trials/screens/SessionTimingTrialScreen') as typeof import('../features/trials/screens/SessionTimingTrialScreen')).SessionTimingTrialScreen,
   'more-trial-run-pacing': () =>
     (require('../features/trials/screens/RunPacingTrialScreen') as typeof import('../features/trials/screens/RunPacingTrialScreen')).RunPacingTrialScreen,
   'more-trial-together-days': () =>
     (require('../features/trials/screens/TogetherDaysTrialScreen') as typeof import('../features/trials/screens/TogetherDaysTrialScreen')).TogetherDaysTrialScreen,
-  'more-trial-sleep-regularity': () =>
-    (require('../features/trials/screens/SleepRegularityTrialScreen') as typeof import('../features/trials/screens/SleepRegularityTrialScreen')).SleepRegularityTrialScreen,
-  'more-trial-protein': () =>
-    (require('../features/trials/screens/ProteinByMealTrialScreen') as typeof import('../features/trials/screens/ProteinByMealTrialScreen')).ProteinByMealTrialScreen,
+  'more-trial-bed-wake': () =>
+    (require('../features/trials/screens/BedAndWakeTrialScreen') as typeof import('../features/trials/screens/BedAndWakeTrialScreen')).BedAndWakeTrialScreen,
   'more-trial-month': () =>
     (require('../features/trials/screens/YourMonthTrialScreen') as typeof import('../features/trials/screens/YourMonthTrialScreen')).YourMonthTrialScreen,
   'more-trial-pr-wall': () =>

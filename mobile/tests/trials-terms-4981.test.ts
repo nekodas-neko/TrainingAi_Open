@@ -22,11 +22,8 @@ const src = (path: string) => readFileSync(new URL(`../src/features/trials/${pat
 const SHOWN: Record<string, { files?: string[]; note?: [string, string] }> = {
   'behaviour-insights': { files: ['screens/BehaviourInsightsTrialScreen.tsx'] },
   'lift-compare': { files: ['screens/LiftCompareTrialScreen.tsx', 'components/FriendCompareSections.tsx'] },
-  'last-meal': { files: ['screens/LastMealTrialScreen.tsx'] },
-  'late-sessions': { files: ['screens/LateSessionsTrialScreen.tsx'] },
   'before-records': { files: ['screens/BeforeRecordsTrialScreen.tsx'] },
   'friends-tonight-lifts': { note: [TONIGHT_NOTE, 'TONIGHT_NOTE'] },
-  'tagged-mornings': { note: [TAGGED_NOTE, 'TAGGED_NOTE'] },
   'crew-totals': { note: [CREW_NOTE, 'CREW_NOTE'] },
 };
 
@@ -57,9 +54,11 @@ test('the joined screens still explain the terms the Trials they replaced did', 
     ['screens/MainLiftsTrialScreen.tsx', ['E1RM_GLOSS']],
     ['screens/DeloadTrialScreen.tsx', ['E1RM_GLOSS', 'HRV_GLOSS']],
     ['components/SexQuestion.tsx', ['DOTS_GLOSS']],
+    ['screens/AffectsMyNightTrialScreen.tsx', ['HRV_GLOSS']],
   ] as const) {
     for (const constant of constants) assert.ok(src(file).includes(`{${constant}}`), `${file} does not show ${constant}`);
   }
+  assert.ok(TAGGED_NOTE.includes(HRV_GLOSS));
   for (const note of [BIG_THREE_BASIS, TARGETS_NOTE]) assert.ok(note.includes(E1RM_GLOSS));
   assert.ok(BIG_THREE_BASIS.includes(DOTS_GLOSS));
 });

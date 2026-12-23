@@ -1,27 +1,26 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, Skeleton, StateCard } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { GroupCard } from '../components/GroupCard';
-import { TrialOff } from '../components/TrialOff';
+import { GroupCard } from './GroupCard';
 import { TIMING_LINE, WINDOW_DAYS, mealLeftOutLines, mealSessionsSpec, mealsAround, medianCards, sessionLabel, sessionLines, sessionTitle } from '../data/meal-sessions';
-import { countedReadSpec, countedWithin } from '../data/shared-reads';
-import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
+import { countedWithin } from '../data/shared-reads';
+import type { CountedRead } from './meals-tab';
+import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
-import { ReadFailedCard } from '../components/ReadFailedCard';
+import { ReadFailedCard } from './ReadFailedCard';
+
+import type { MealsTab } from './meals-tab';
 
 /**
- * Trial: over the last 30 days of lifting sessions on days the food log was marked complete, the median minutes from
+ * Meals and timing, over the last 30 days of lifting sessions on days the food log was marked complete, the median minutes from
  * the last food to the start, from the end to the next food, and the protein in the 3 hours after, with a list of the sessions.
  */
-export function MealsAroundTrainingTrialScreen({ onBack }: { onBack: () => void }) {
+export function useMealTrainingTab(gate: TrialGate, counted: CountedRead): MealsTab {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('meals-around-training', today);
   const sessions = useTrialResource(mealSessionsSpec, gate);
-  const counted = useTrialResource(countedReadSpec(today), gate);
   // Both reads are needed: sessions without the counted days would count days that were never fully logged.
   const result = sessions.data && counted.data ? mealsAround(sessions.data.sessions, countedWithin(counted.data, today, WINDOW_DAYS), today, timezone) : null;
   const busy = sessions.loading || counted.loading;
@@ -31,22 +30,15 @@ export function MealsAroundTrainingTrialScreen({ onBack }: { onBack: () => void 
     sessions.refresh();
     counted.refresh();
   };
-  return (
-    <PageLayout
-      title="Meals around training"
-      subtitle={`Trial · last ${WINDOW_DAYS} days`}
-      onBack={onBack}
-      actions={
-        gate === 'on' ? (
-          <StatusIndicator label="Meals around training" busy={busy} error={result ? (sessions.error ?? counted.error) : null} onRetry={refresh} />
-        ) : undefined
-      }
-    >
-      <TabPanel refreshing={sessions.refreshing || counted.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : shown === 'loading' ? (
+  return {
+    subtitle: `Trial · last ${WINDOW_DAYS} days`,
+    busy,
+    error: result ? (sessions.error ?? counted.error) : null,
+    refreshing: sessions.refreshing || counted.refreshing,
+    refresh,
+    body: () => (
+      <>
+          {shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
@@ -75,8 +67,7 @@ export function MealsAroundTrainingTrialScreen({ onBack }: { onBack: () => void 
               </AppText>
             </>
           )}
-        </Stack>
-      </TabPanel>
-    </PageLayout>
-  );
+      </>
+    ),
+  };
 }

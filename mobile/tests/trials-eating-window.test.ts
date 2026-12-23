@@ -12,9 +12,6 @@ import {
   medians,
   type EatenDay,
 } from '../src/features/trials/data/eating-window.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
 // Brisbane is UTC+10 all year. Made-up days; today is 2026-12-14, so the window is 2026-11-14 to 2026-12-13.
 const TZ = 'Australia/Brisbane';
@@ -180,30 +177,11 @@ test('the read answers the route’s shape, is held in memory only and asks for 
   assert.equal(eatingWindowSpec.schema.safeParse({ days: [{ date: '2026-12-01' }] }).success, false);
 });
 
-test('it is in the hub, off until switched on, and turning it off forgets only the shared counted days a last trial leaves', async () => {
-  const trial = trialById('eating-window')!;
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-eating-window');
-  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 40);
-  assert.equal(defaultTrialState()['eating-window'].on, false);
-  assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
-  const forgotten: { path: string }[][] = [];
-  const resources = { forgetViews: async (views: { path: string }[]) => void forgotten.push(views) } as never;
-  await forgetTrialViews(resources, 'eating-window', []);
-  assert.deepEqual(forgotten.flat().map((v) => v.path), ['/api/nutrition/counted-days'], 'the meal times and lifting days are in memory, so only the counted days are saved');
-  // Weekday versus weekend still on: it reads that view too, so nothing is forgotten.
-  forgotten.length = 0;
-  await forgetTrialViews(resources, 'eating-window', ['weekday-weekend']);
-  assert.deepEqual(forgotten, []);
-  assert.deepEqual(TRIAL_VIEWS['eating-window']().map((v) => v.path), ['/api/nutrition/counted-days']);
-});
-
 test('the screen reads through the gate, labels each card and the strip for TalkBack, and gives no advice or target', () => {
   const root = new URL('../src/features/trials/', import.meta.url);
-  const screen = readFileSync(new URL('screens/EatingWindowTrialScreen.tsx', root), 'utf8');
+  const screen = readFileSync(new URL('components/MealDayTab.tsx', root), 'utf8');
   const strip = readFileSync(new URL('components/EatingWindowStrip.tsx', root), 'utf8');
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 3);
-  assert.match(screen, /<TrialOff \/>/);
+  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2); // the counted days come from the screen
   assert.match(screen, /Couldn’t load/);
   assert.match(screen, /<GroupCard\b/);
   assert.match(strip, /accessible\s+accessibilityLabel=\{dayLabel\(d\)\}/);

@@ -1,30 +1,29 @@
 import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
-import { AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
+import { AppText, Card, Skeleton } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { EatingWindowStrip } from '../components/EatingWindowStrip';
-import { GroupCard } from '../components/GroupCard';
-import { TrialOff } from '../components/TrialOff';
+import { EatingWindowStrip } from './EatingWindowStrip';
+import { GroupCard } from './GroupCard';
 import { cards, coverageLines, eatingWindow, eatingWindowSpec } from '../data/eating-window';
 import { trainingLiftsSpec } from '../data/training-days';
-import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
+import { trialView, type TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import { liftsWithin } from '../data/shared-reads';
-import { WINDOW_DAYS, weekCountedDaysSpec } from '../data/weekday-weekend';
-import { ReadFailedCard } from '../components/ReadFailedCard';
+import { WINDOW_DAYS } from '../data/weekday-weekend';
+import type { CountedRead } from './meals-tab';
+import { ReadFailedCard } from './ReadFailedCard';
+
+import type { MealsTab } from './meals-tab';
 
 /**
- * Trial: for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
+ * Meals and timing, for the last 30 days marked complete, the time of the first and the last food, the gap between them and their
  * medians, split into lifting days and other days, and a strip of the windows. Read-only; it describes and advises nothing.
  */
-export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
+export function useMealDayTab(gate: TrialGate, counted: CountedRead): MealsTab {
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
-  const gate = useTrialGate('eating-window', today);
   const eaten = useTrialResource(eatingWindowSpec, gate);
-  const counted = useTrialResource(weekCountedDaysSpec(today), gate);
   const lifts = useTrialResource(trainingLiftsSpec, gate);
   const reads = [eaten, counted, lifts];
   // Every figure needs its read: one that failed is a failed screen, never a window from fewer sources.
@@ -37,18 +36,15 @@ export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
   const shown = trialView({ gate, hasData: !!result, loading: busy, empty: false });
   const refresh = () => reads.forEach((r) => r.refresh());
   const error = reads.find((r) => r.error)?.error ?? null;
-  return (
-    <PageLayout
-      title="Eating window"
-      subtitle="Trial · last 30 days"
-      onBack={onBack}
-      actions={gate === 'on' ? <StatusIndicator label="Eating window" busy={busy} error={result ? error : null} onRetry={refresh} /> : undefined}
-    >
-      <TabPanel refreshing={refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
-        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : shown === 'loading' ? (
+  return {
+    subtitle: 'Trial · last 30 days',
+    busy,
+    error: result ? error : null,
+    refreshing: refreshing,
+    refresh,
+    body: () => (
+      <>
+          {shown === 'loading' ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
@@ -73,8 +69,7 @@ export function EatingWindowTrialScreen({ onBack }: { onBack: () => void }) {
               </AppText>
             </>
           )}
-        </Stack>
-      </TabPanel>
-    </PageLayout>
-  );
+      </>
+    ),
+  };
 }

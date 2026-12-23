@@ -15,7 +15,7 @@ export const Stack = group('div', 'stack');
 export const Grid = group('div', 'grid');
 export const AppText = ({ children }: Props) => h('p', null, children);
 export const Badge = ({ label }: Props) => h('p', null, label);
-export const MetricTile = ({ label, value }: Props) => h('div', { 'data-kind': 'tile' }, h('p', null, label), h('p', null, value));
+export const MetricTile = ({ label, value, caption }: Props) => h('div', { 'data-kind': 'tile', 'data-caption': caption }, h('p', null, label), h('p', null, value));
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
@@ -23,23 +23,29 @@ export const PageLayout = ({ children, title }: Props) => h('main', { 'data-titl
 export const StatusIndicator = () => null;
 export const ChipPicker = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const SegmentedControl = ({ options, onChange }: Props) => h('div', null, (options ?? []).map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
+export const ListRow = ({ title, subtitle, trailing, accessibilityLabel, expanded, onPress }: Props) =>
+  h('button', { 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: () => onPress?.() }, title, subtitle ? h('p', null, subtitle) : null, trailing);
 export const ProgressBar = () => null;
 export const LineChart = () => null;
-export const StateCard = ({ title, message }: Props) => h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message));
+export const StateCard = ({ title, message, action, onAction }: Props) =>
+  h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
 export const TextField = () => null;
 export const TimeField = () => null;
 /** What a test holds on the phone: saved targets, and the table answered there. */
-export const phone = { stored: null as unknown, sex: 'male' as 'male' | 'female' | null };
-export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: true, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: phone.stored ?? (empty ? empty() : {}), change: () => {} });
+export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null };
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: () => {} });
 export const ConfirmationCard = () => null;
 
-export const useTheme = () => ({ theme: { spacing: { sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
+export const useTheme = () => ({ theme: { spacing: { xs: 4, sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000', brand: '#0f0' }, radii: { small: 4 } } });
 export const workout = { catalog: null as unknown };
 export const useWorkoutContext = () => ({ timezone: 'UTC', catalog: workout.catalog });
 export const useWeightUnitsByName = () => () => 'kg' as const;
-export const useTrialGate = () => 'on';
+/** The Trial switch as a test sets it; `retries` counts the switches' own retry. */
+export const gate = { current: 'on' as 'on' | 'failed', retries: 0 };
+export const useTrialGate = () => gate.current;
+export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => void (gate.retries += 1) });
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
 export const ExperimentConfirm = () => null;

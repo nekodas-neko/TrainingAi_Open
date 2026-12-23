@@ -25,7 +25,7 @@ export async function loadDom(redirects: Redirect[]): Promise<Dom> {
       if (specifier === 'react-native') return { url: `file://${rnw}`, shortCircuit: true };
       // The Trials' shared failed-read card and inline retry draw the same UI kit a Trial screen does, so a test that stubs
       // the kit for a screen stubs it for them too.
-      if (specifier === '../../../shared/ui' && /\/features\/trials\/components\/(ReadFailedCard|InlineRetry)\.tsx$/.test(context.parentURL ?? '')) {
+      if (specifier === '../../../shared/ui' && /\/features\/trials\/components\/(ReadFailedCard|InlineRetry|FigureRow)\.tsx$/.test(context.parentURL ?? '')) {
         const screen = redirects.find((r) => r.specifiers.includes(specifier) && r.from.includes('/features/trials/'));
         if (screen) return { url: screen.to, shortCircuit: true };
       }

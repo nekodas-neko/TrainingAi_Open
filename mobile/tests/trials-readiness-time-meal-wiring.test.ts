@@ -5,8 +5,8 @@ import { TRIALS, trialById } from '../src/features/trials/registry.ts';
 import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
-const IDS = ['lift-factors', 'last-meal'] as const;
-const NAMES = ['LiftFactorsTrialScreen', 'LastMealTrialScreen'];
+const IDS = ['lift-factors', 'affects-my-night'] as const;
+const NAMES = ['LiftFactorsTrialScreen', 'AffectsMyNightTrialScreen'];
 const src = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}.tsx`, import.meta.url), 'utf8');
 
 test('both trials are in the hub, off until switched on, each with its own screen and a sentence that says what it shows', () => {
@@ -19,13 +19,13 @@ test('both trials are in the hub, off until switched on, each with its own scree
   }
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length, 'no two trials open the same screen');
   assert.match(trialById('lift-factors')!.sentence, /readiness.*start time.*weekday/);
-  assert.match(trialById('last-meal')!.sentence, /gap from last food to sleep/);
+  assert.match(trialById('affects-my-night')!.sentence, /late meal, a late session or a tagged day/);
 });
 
 test('turning one off forgets what is its own: nothing is saved, so nothing is left and no view of the app’s is touched', async () => {
-  for (const id of IDS) assert.deepEqual(TRIAL_VIEWS[id](), [], id);
+  assert.deepEqual(TRIAL_VIEWS['lift-factors'](), []);
   const forgotten: unknown[] = [];
-  for (const id of IDS) await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, id, []);
+  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'lift-factors', []);
   assert.deepEqual(forgotten, [], 'no saved copy to remove, and none of the app’s views listed');
 });
 
@@ -36,7 +36,7 @@ test('each screen reads through the gate, labels its cards for TalkBack, says it
     assert.match(source, /<TrialOff \/>/);
     assert.match(source, /Couldn’t load/);
     assert.match(source, /<GroupCard\b/);
-    assert.match(source, /accessibilityLabel=|label={b.label}/);
+    assert.match(source, /accessibilityLabel=|label=\{/);
     assert.doesNotMatch(source, /you should|try to|recommend|aim for|best for you|worst|better|worse/i);
     assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(/);
     assert.doesNotMatch(source, /colors\.(danger|warning|success)|tones\.(danger|warning)|variant="(danger|warning)"/);
@@ -47,7 +47,7 @@ test('each screen reads through the gate, labels its cards for TalkBack, says it
 });
 
 test('session RPE is not read by any of the three', () => {
-  for (const file of ['readiness-lifts', 'best-time', 'last-meal']) {
+  for (const file of ['readiness-lifts', 'best-time', 'last-meal', 'affects-night']) {
     assert.doesNotMatch(readFileSync(new URL(`../src/features/trials/data/${file}.ts`, import.meta.url), 'utf8'), /sessionRpe|session_rpe|rpe/i, file);
   }
 });
