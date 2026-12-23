@@ -11,7 +11,9 @@ import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { prescribedBar, plannedLoad } from '@trainingai/shared/workout/load-rounding'
 import { programMoveMark } from '../program-phase'
-import { roundCutDown } from '../cut-load'
+import { restateCutNote, roundCutDown } from '../cut-load'
+import { normalizeStoredPrescription } from '../reconcile-prescription'
+import { restatePlanRow } from '../lift-preference-restate'
 
 const BASIS = 76
 const mocks = vi.hoisted(() => ({ signals: null as unknown, answer: null as unknown, calls: 0 }))
@@ -140,33 +142,113 @@ const ok = (r: Awaited<ReturnType<typeof generatePrescriptionForSession>>) => {
 const rowOf = (p: AiPrescription, id: string) => p.exercises.find(e => e.sessionExerciseId === id)!
 
 const NOTE = '−5% load — RPE ran high while your 1RM slipped'
-const bar = (pct: number) => prescribedBar(BASIS, pct, ['barbell'])!
+const bar = (pct: number, equipment = ['barbell']) => prescribedBar(BASIS, pct, equipment)!
+const roles = new Map([['p', 'primary'], ['s', 'secondary'], ['a', 'accessory']])
+const read = (p: AiPrescription) => normalizeStoredPrescription(p, 'accumulation', roles)
+const loads = (p: AiPrescription) => p.exercises.map(e => [e.sessionExerciseId, e.pct])
+
+const CUT = { rpeDelta: 2, rm1Trend: 'down' as const }
+const lifts = (primary: Partial<Ex> = CUT, secondary: Partial<Ex> = {}) => signals({}, [
+  exercise('p', 'primary', 'quadriceps', primary),
+  exercise('s', 'secondary', 'back', secondary), exercise('a', 'accessory', 'biceps'),
+])
+const answer = (p: number, s: number, a: number) => {
+  const out = stayAnswer()
+  ;[p, s, a].forEach((pct, i) => { out.exercises[i].pct = pct })
+  return out
+}
+async function generate() {
+  const h = program('ai_dynamic')
+  ok(await h.run())
+  return h.db.get('push')!.prescription!
+}
+const preference = (over: object) => ({
+  liftPreference: { preference: { repRange: null, restSec: null, oneShot: null, ...over }, basisKg: BASIS },
+}) as Partial<Ex>
 
 describe('#4289 — a cut load is never rounded back up', () => {
   it('a generated plan lands a step below the uncut bar, and the note says that percentage', async () => {
-    // 72% of 76 kg is a 55 kg bar; 5% off is 68.4%, which the barbell step used to round back to 55.
-    mocks.signals = signals({}, [
-      exercise('p', 'primary', 'quadriceps', { rpeDelta: 2, rm1Trend: 'down' }),
-      exercise('s', 'secondary', 'back'), exercise('a', 'accessory', 'biceps'),
-    ])
+    // Without the cut: 72% of 76 kg, a 55 kg bar. 5% off is 68.5%, a 52.5 kg bar before this rule
+    // and the 50 kg step after it.
+    mocks.signals = lifts()
     mocks.answer = stayAnswer()
-    const h = program('ai_dynamic')
-    ok(await h.run())
-    const row = rowOf(h.db.get('push')!.prescription!, 'p')
+    const row = rowOf(await generate(), 'p')
     expect(bar(72)).toBe(55)
+    expect(bar(68.5)).toBe(52.5)
     expect(bar(row.pct)).toBe(50)
     expect(row.autoregNote).toBe('−9.1% load — RPE ran high while your 1RM slipped')
   })
 
-  it('the step is the equipment\'s, in kg and in the pounds the phone rounds from it', () => {
+  it('a cut that did not show at all now shows one step down', () => {
+    // 41 kg basis: 72% and 68.5% were both a 30 kg bar.
+    expect(prescribedBar(41, 72, ['barbell'])).toBe(30)
+    expect(prescribedBar(41, 68.5, ['barbell'])).toBe(30)
+    expect(prescribedBar(41, roundCutDown(68.5, 41, ['barbell']), ['barbell'])).toBe(27.5)
+    expect(restateCutNote(NOTE, 30, 27.5)).toBe('−8.3% load — RPE ran high while your 1RM slipped')
+  })
+
+  it('the plan reads at generation as it does on every later read: the lifts that were not cut follow the rounded primary', async () => {
+    for (const [p, s, a] of [[75, 75, 60], [80, 79, 60], [72, 72, 45]]) {
+      mocks.signals = lifts()
+      mocks.answer = answer(p, s, a)
+      const stored = await generate()
+      expect(loads(read(structuredClone(stored)))).toEqual(loads(stored))
+      // The main lift stays the heaviest, at the load it is shown with.
+      for (const id of ['s', 'a']) expect(rowOf(stored, id).pct).toBeLessThanOrEqual(rowOf(stored, 'p').pct)
+    }
+  })
+
+  it('a main lift the check-in holds is not lowered a second time', async () => {
+    mocks.signals = lifts({ ...CUT, ...preference({ checkinHold: { weekStart: '2026-11-23', barKg: 50 } }) })
+    mocks.answer = answer(72, 70, 60)
+    const row = rowOf(await generate(), 'p')
+    expect(bar(row.pct)).toBe(50)
+  })
+
+  it('a one-shot lighter step is one step under the rounded cut', async () => {
+    const oneShot = { loadStep: 'lighter', setsDelta: null, setAt: new Date('2026-11-24T00:00:00Z') }
+    mocks.signals = lifts({ ...CUT, ...preference({ oneShot }) })
+    mocks.answer = stayAnswer()
+    const row = rowOf(await generate(), 'p')
+    expect(bar(row.pct)).toBe(47.5) // 50 kg after the cut, one step lighter
+    // The note is the cut's own share: against the same step without the cut (52.5 kg).
+    expect(row.autoregNote).toBe('−9.5% load — RPE ran high while your 1RM slipped')
+  })
+
+  it('a restate starts from the rounded load the generator made', async () => {
+    mocks.signals = lifts({ ...CUT, ...preference({ repRange: { min: 8, max: 10 } }) })
+    mocks.answer = stayAnswer()
+    const row = rowOf(await generate(), 'p')
+    const without = restatePlanRow(row, null, {
+      trainingGoal: 'strength', phase: 'accumulation', role: 'primary', bodyweight: false,
+      basisKg: BASIS, equipment: ['barbell'], budgetHeldRest: false,
+    })
+    expect(bar(without.pct)).toBe(50)
+  })
+
+  it('goes down at most one plate step from what the cut showed, and once only', () => {
+    for (const equipment of [['barbell'], ['dumbbell'], ['machine']]) {
+      const step = equipment[0] === 'barbell' ? 2.5 : 1.25
+      for (let basis = 12; basis <= 240; basis += 0.5) {
+        for (let pct = 45; pct <= 92; pct += 0.5) {
+          const rounded = roundCutDown(pct, basis, equipment)
+          const shown = prescribedBar(basis, pct, equipment)!
+          const after = prescribedBar(basis, rounded, equipment)!
+          expect(after).toBeLessThanOrEqual(shown)
+          expect(shown - after).toBeLessThanOrEqual(step + 1e-9)
+          expect(roundCutDown(rounded, basis, equipment)).toBe(rounded)
+        }
+      }
+    }
+  })
+
+  it('a 5% cut always shows, in kg and in the pounds the phone rounds from it', () => {
     for (const equipment of [['barbell'], ['dumbbell']]) {
       for (let basis = 12; basis <= 200; basis += 3.5) {
         const before = prescribedBar(basis, 72, equipment)!
-        const { pct } = roundCutDown({ pct: 68.5, uncutPct: 72, note: NOTE, basisKg: basis, equipment })
-        const after = prescribedBar(basis, pct, equipment)!
+        const after = prescribedBar(basis, roundCutDown(68.5, basis, equipment), equipment)!
         if (before <= 5) continue
         expect(after).toBeLessThan(before)
-        expect(after).toBeLessThanOrEqual(Math.max(5, basis * 0.685) + 1e-9)
         expect(plannedLoad(after, 'lb').value).toBeLessThan(plannedLoad(before, 'lb').value)
       }
     }
@@ -174,11 +256,11 @@ describe('#4289 — a cut load is never rounded back up', () => {
 
   it('says nothing when there is no cut to show', () => {
     // At the smallest bar, and where a later rule put the load back.
-    expect(roundCutDown({ pct: 68.5, uncutPct: 72, note: NOTE, basisKg: 6, equipment: ['dumbbell'] }).note).toBeUndefined()
-    expect(roundCutDown({ pct: 72, uncutPct: 72, note: NOTE, basisKg: 100, equipment: ['barbell'] })).toEqual({ pct: 72 })
+    expect(restateCutNote(NOTE, 5, 5)).toBeUndefined()
+    expect(restateCutNote(NOTE, 50, 52.5)).toBeUndefined()
   })
 
-  it('with no strength basis, leaves the row as it is', () => {
-    expect(roundCutDown({ pct: 68.5, uncutPct: 72, note: NOTE, basisKg: null, equipment: [] })).toEqual({ pct: 68.5, note: NOTE })
+  it('with no strength basis, leaves the load as it is', () => {
+    expect(roundCutDown(68.5, null, [])).toBe(68.5)
   })
 })

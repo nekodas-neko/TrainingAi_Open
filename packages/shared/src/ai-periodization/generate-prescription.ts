@@ -27,7 +27,7 @@ import { fitToBudget } from '@trainingai/shared/ai-periodization/time-budget'
 import { applyBudgetStage, reasoningWithBudgetNote } from '@trainingai/shared/ai-periodization/budget-stage'
 import { prescriptionFigures, rowUnderFull, hasFullSessionRevert } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { capLoadToAnchor, sessionAnchorRole } from '@trainingai/shared/ai-periodization/role-plausibility'
-import { isLoadCutNote, roundCutDown } from '@trainingai/shared/ai-periodization/cut-load'
+import { isLoadCutNote, restateCutNote, roundCutDown } from '@trainingai/shared/ai-periodization/cut-load'
 import { resolveMeasuredRestSec } from '@trainingai/shared/workout/time-profile'
 import { budgetForPreset, requestedBudgetMin, fitBudgetMin, type DurationPreset } from '@trainingai/shared/workout/duration-model'
 import { applyAutoregulation, clampPrescribedPct } from '@trainingai/shared/ai-periodization/autoregulation'
@@ -57,7 +57,8 @@ import {
   liftPreferencesStamp, liftsWithMovedHold, liftsWithMovedPreference, restateForMovedPreferences,
 } from '@trainingai/shared/ai-periodization/lift-preference-moved'
 import { holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
-import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
+import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, checkinHoldBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
+import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import {
   applyLiftPreferenceToPlanRow, applyPlanSetsDelta, mergeApplied, secondaryTargetRpe,
 } from '@trainingai/shared/ai-periodization/lift-preference-plan'
@@ -1196,9 +1197,35 @@ async function runPrescriptionGeneration(
       [autoregSignal(signalById.get(id)!, false)],
       signals.trainingGoal,
       loadPhase,
-    ).exercises[0]
-  // #4289: each row's load had autoregulation not cut it, to hold a cut's note against.
+    )
+  // #4289: the bases of the lifts autoregulation cut, read first: a cut is rounded on the row
+  // autoregulation gives, so the preference, the role cap and the hold below all work from that load.
+  const cutNames = parsed.exercises.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id])).map(ex => ex.name)
+  // A failed read costs the rounding, not the plan.
+  const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId)
+    .then(records => liftWorkingBases(repo, userId, cutNames, records))
+    .catch(err => {
+      console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)
+      return new Map<string, number | null>()
+    })
+  const cutBasis = (id: string): number | null => {
+    const sig = signalById.get(id)
+    return sig && sig.exerciseType !== 'bodyweight' ? cutBases.get(sig.name) ?? null : null
+  }
+  // Each row's load had autoregulation not cut it, to hold a cut's note against.
   const uncutPctById = new Map<string, number>()
+  // The role's rule, then the cut's plate step where the cut reached the load.
+  const settleAndRound = (id: string, role: string, a: { reps: number; pct: number }, rawPct: number, cut: boolean) => {
+    const settled = settleRole(role, a)
+    const uncut = settleRole(role, { reps: a.reps, pct: rawPct }).pct
+    const pct = cut && settled.pct < uncut ? roundCutDown(settled.pct, cutBasis(id), signalById.get(id)?.equipment) : settled.pct
+    return { row: { reps: settled.reps, pct }, uncut }
+  }
+  // #4128: what the generator makes for the lift with no rep range, its cut rounded the same way.
+  const generatedRow = (id: string, role: string, sets: number, pct: number) => {
+    const { exercises: [a], notes } = noRangeAutoreg(id, sets, pct)
+    return settleAndRound(id, role, a, pct, isLoadCutNote(notes[id])).row
+  }
   for (const ex of parsed.exercises) {
     const a = autoregById.get(ex.session_exercise_id)
     if (!a) continue
@@ -1206,8 +1233,9 @@ async function runPrescriptionGeneration(
     const rawSets = ex.sets, rawPct = ex.pct
     ex.reps = a.reps
     ex.sets = a.sets
-    const settledRow = settleRole(role, a)
-    uncutPctById.set(ex.session_exercise_id, settleRole(role, { reps: a.reps, pct: rawPct }).pct)
+    const { row: settledRow, uncut } = settleAndRound(ex.session_exercise_id, role, a, rawPct,
+      isLoadCutNote(autoreg.notes[ex.session_exercise_id]))
+    uncutPctById.set(ex.session_exercise_id, uncut)
     ex.reps = settledRow.reps
     ex.pct = settledRow.pct
     // #3896: the lift's preference, over the role's own rule. With a rep range the reps are the
@@ -1216,17 +1244,22 @@ async function runPrescriptionGeneration(
     const lp = preferenceFor(ex.session_exercise_id)
     if (lp) {
       const sig = signalById.get(ex.session_exercise_id)!
+      const prefCtx = {
+        trainingGoal: signals.trainingGoal, phase: loadPhase, role,
+        bodyweight: sig.exerciseType === 'bodyweight', basisKg: lp.basisKg, equipment: sig.equipment,
+      }
+      const planRow = { sets: ex.sets, reps: lp.preference.repRange ? a.reps : ex.reps, pct: ex.pct, restSec: ex.rest_sec }
+      // The same preference on the uncut load, so a one-shot step is not counted into the cut's note.
+      uncutPctById.set(ex.session_exercise_id,
+        applyLiftPreferenceToPlanRow({ ...planRow, pct: uncut }, lp.preference, prefCtx).row.pct)
       const { row, applied } = applyLiftPreferenceToPlanRow(
-        { sets: ex.sets, reps: lp.preference.repRange ? a.reps : ex.reps, pct: ex.pct, restSec: ex.rest_sec },
+        planRow,
         lp.preference,
-        {
-          trainingGoal: signals.trainingGoal, phase: loadPhase, role,
-          bodyweight: sig.exerciseType === 'bodyweight', basisKg: lp.basisKg, equipment: sig.equipment,
-        },
+        prefCtx,
         // #4128: the row the generator makes for this lift with no rep range: the model's own reps through the same
         // autoregulation (without the band) and the same role rule. Not the row in hand, whose reps the range moved.
         aiPlan && modelRepsById.has(ex.session_exercise_id)
-          ? { generated: settleRole(role, noRangeAutoreg(ex.session_exercise_id, rawSets, rawPct)) }
+          ? { generated: generatedRow(ex.session_exercise_id, role, rawSets, rawPct) }
           : {},
       )
       ex.reps = row.reps
@@ -1299,37 +1332,26 @@ async function runPrescriptionGeneration(
   )
   for (const ex of parsed.exercises) ex.pct = checkinHeld.pct.get(ex.session_exercise_id) ?? ex.pct
 
-  // #4289: a back-off is rounded down to a real plate step, after every rule above has had its say on
-  // the load, and its note restated to what is then shown.
-  const cutRows = parsed.exercises.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id]))
-  if (cutRows.length > 0) {
-    // A failed read costs the rounding, not the plan.
-    const bases = await repo.listPersonalRecords(userId)
-      .then(records => liftWorkingBases(repo, userId, cutRows.map(ex => ex.name), records))
-      .catch(err => {
-        console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)
-        return new Map<string, number | null>()
-      })
-    const anchor = sessionAnchorRole(signals.exercises.map(e => e.role))
-    const anchorPct = Math.max(0, ...parsed.exercises
-      .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
-      .map(ex => soreFromPct.get(ex.session_exercise_id) ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
-    for (const ex of cutRows) {
-      const sig = signalById.get(ex.session_exercise_id)
-      const uncut = uncutPctById.get(ex.session_exercise_id) ?? ex.pct
-      const rounded = roundCutDown({
-        pct: ex.pct,
-        // With a rep range the load is the role's effort at those reps, which no back-off reaches.
-        uncutPct: preferenceFor(ex.session_exercise_id)?.preference.repRange ? ex.pct
-          : roleById.get(ex.session_exercise_id) === anchor || anchorPct === 0 ? uncut : Math.min(uncut, anchorPct),
-        note: autoreg.notes[ex.session_exercise_id],
-        basisKg: sig?.exerciseType === 'bodyweight' ? null : bases.get(ex.name),
-        equipment: sig?.equipment,
-      })
-      ex.pct = rounded.pct
-      if (rounded.note) autoreg.notes[ex.session_exercise_id] = rounded.note
-      else delete autoreg.notes[ex.session_exercise_id]
-    }
+  // #4289: a cut's note says what is shown now that every rule above has had its say on the load: the
+  // percentage from the bar the row would have had without the cut, or nothing when that is this bar.
+  const anchor = sessionAnchorRole(signals.exercises.map(e => e.role))
+  const anchorPct = Math.max(0, ...parsed.exercises
+    .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
+    .map(ex => soreFromPct.get(ex.session_exercise_id) ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct))
+  for (const ex of parsed.exercises) {
+    const note = autoreg.notes[ex.session_exercise_id]
+    const basis = cutBasis(ex.session_exercise_id)
+    if (!isLoadCutNote(note) || !basis) continue
+    const equipment = signalById.get(ex.session_exercise_id)?.equipment
+    const own = uncutPctById.get(ex.session_exercise_id) ?? ex.pct
+    const uncut = roleById.get(ex.session_exercise_id) === anchor || anchorPct === 0 ? own : Math.min(own, anchorPct)
+    // A held row's ceiling binds the uncut load too.
+    const lp = checkinHeld.pct.has(ex.session_exercise_id) ? preferenceFor(ex.session_exercise_id) : undefined
+    const holdBar = lp ? checkinHoldBar(lp.preference, { bodyweight: false }) : null
+    const before = Math.min(prescribedBar(basis, uncut, equipment)!, holdBar ?? Infinity)
+    const restated = restateCutNote(note, before, prescribedBar(basis, ex.pct, equipment)!)
+    if (restated) autoreg.notes[ex.session_exercise_id] = restated
+    else delete autoreg.notes[ex.session_exercise_id]
   }
 
   // The deterministic tail — role plausibility, the budget passes and everything derived from
