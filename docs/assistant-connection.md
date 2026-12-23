@@ -18,26 +18,30 @@ password.
 - Every key of your account also ends when your password is changed, when a Google or Apple sign-in
   takes over a password account, or when the account is switched off.
 
-**To make a key,** open the app and go to **More → Data & Sync → Connect an AI assistant**. That
-screen is the next part of #5019 and ships in the same release as this connection.
+**To make a key,** open the native Android app (TrainingAi Preview) and go to **More → Data & Sync →
+Connect an AI assistant**. The web app has no such screen. The next screen shows the key once, and
+the address to give your assistant, each with a copy button.
 
 ## Claude Desktop
 
 Claude Desktop sends a fixed key through a small bridge program,
-[`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs Node.js. The bridge is made by
-someone else and sees your key. In Claude Desktop open **Settings → Developer → Edit config** and add:
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote), which needs [Node.js](https://nodejs.org) 20.18.1 or newer on that computer. The bridge is made by
+someone else and sees your key. In Claude Desktop open **Settings → Developer → Edit config** and add
+this. If the file already has an `mcpServers` list, add only the `trainingai` entry to it.
 
 ```json
 {
   "mcpServers": {
     "trainingai": {
       "command": "npx",
-      "args": ["-y", "mcp-remote@0.19.0", "https://YOUR-APP-ADDRESS/api/mcp", "--header", "Authorization:${TRAININGAI_AUTH}"],
+      "args": ["-y", "mcp-remote@0.19.0", "PASTE-THE-COPIED-ADDRESS-HERE", "--header", "Authorization:${TRAININGAI_AUTH}"],
       "env": { "TRAININGAI_AUTH": "Bearer tai_ro_YOUR_KEY" }
     }
   }
 }
 ```
+
+**Copy address** in the app gives the whole address, ending in `/api/mcp`: paste it as it is.
 
 The number after `mcp-remote@` holds you to one version, so a later release of the bridge never
 reads your key without you choosing it. 0.19.0 had no known security advisory in `npm audit` when
@@ -45,19 +49,23 @@ this page was written (December 2026). The smaller packages the bridge itself us
 version. To update: see the newest version on the npm page linked above, check that no security
 advisory is listed for it, then change the number and restart Claude Desktop.
 
-Restart Claude Desktop, then ask it something such as:
+Quit Claude Desktop completely (closing its window is not enough) and open it again. `trainingai` is
+listed under **Settings → Developer** as running. Then ask it something such as:
 
 - "How has my squat moved this year?"
 - "How many sets a week have my legs had over the last three months?"
 - "Has my sleep or my resting heart rate changed since the spring?"
 - "What have I been eating on average each week, against my targets?"
 
+This works for Claude Desktop on a computer. Claude in a browser and the Claude phone app sign in to a
+connection a different way, which this app does not offer.
+
 ## Over plain HTTP
 
 Each request is complete on its own; there is no session to open first.
 
 ```bash
-curl https://YOUR-APP-ADDRESS/api/mcp \
+curl PASTE-THE-COPIED-ADDRESS-HERE \
   -H 'Authorization: Bearer tai_ro_YOUR_KEY' \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
