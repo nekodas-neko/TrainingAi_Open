@@ -94,7 +94,11 @@ export function ContributorCard({
     return null;
   }
   const weakest = weights ? null : weakestFactor(factors);
-  const anyLearning = !!weights && factors.some((f) => f.learning);
+  // A row without a score is learning (waiting fixes it) or has no data today (recording does). An
+  // older answer that gives no gap reads as learning, as it always has.
+  const emptyWord = (f: ContributorFactor) =>
+    f.gap === undefined || f.gap === 'awaiting_baseline' ? 'learning' : 'no data';
+  const emptyWords = new Set(weights ? factors.filter((f) => f.learning).map(emptyWord) : []);
   // The word "learning" needs a wider column than a score; every row takes it so the tracks line up.
   const valueWidth = factors.some((f) => f.learning) ? Math.round(52 * textScale) : 32;
   const bandColors: Record<string, string> = {
@@ -134,7 +138,7 @@ export function ContributorCard({
           <Pressable
             key={f.key}
             accessibilityRole="button"
-            accessibilityLabel={`Explain ${f.label}${f.learning ? ', learning' : ''}`}
+            accessibilityLabel={`Explain ${f.label}${f.learning ? `, ${emptyWord(f)}` : ''}`}
             onPress={() => jump(nodes.current.get(f.key) ?? null)}
             style={{
               minHeight: theme.sizes.touchTarget,
@@ -178,7 +182,7 @@ export function ContributorCard({
                   f.learning ? null : { color: bandColors[scoreBand(f.score!).label] },
                 ]}
               >
-                {f.learning ? 'learning' : f.score}
+                {f.learning ? emptyWord(f) : f.score}
               </AppText>
             </Stack>
           </Pressable>
@@ -192,9 +196,13 @@ export function ContributorCard({
             ]}
           />
         )}
-        {anyLearning && (
+        {emptyWords.size > 0 && (
           <AppText variant="micro" tone="muted">
-            Learning rows have no score yet. Tap one to see what it needs.
+            {emptyWords.size > 1
+              ? 'Rows without a number have no score yet. Tap one to see what it needs.'
+              : emptyWords.has('learning')
+                ? 'Learning rows have no score yet. Tap one to see what it needs.'
+                : 'A row with no data has nothing recorded today. Tap it to see what it needs.'}
           </AppText>
         )}
       </Card>
