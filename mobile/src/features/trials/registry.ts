@@ -290,20 +290,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'food-sources',
-    name: 'Where your protein and fibre come from',
-    sentence: 'The ten foods that gave the most protein, and then fibre, over 30 days, with their shares.',
-    screen: 'more-trial-food-sources',
+    id: 'nutrient-sources',
+    name: 'Where nutrients come from',
+    sentence: 'Your protein, fibre, sugar, sodium and fat by day, and the top protein and fibre foods.',
+    screen: 'more-trial-nutrient-sources',
     group: 'food',
-    added: '2026-12-15',
-  },
-  {
-    id: 'nutrient-days',
-    name: 'Other nutrients by day',
-    sentence: 'Fibre, sugar, sodium and saturated fat in what you logged each day, and how many foods had a value.',
-    screen: 'more-trial-nutrient-days',
-    group: 'food',
-    added: '2026-12-19',
+    added: '2026-12-23',
   },
   {
     id: 'route-repeats',
@@ -742,6 +734,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'meal-slots', name: 'Calories by meal slot', screen: 'more-trial-meal-slots' },
       { id: 'protein-by-meal', name: 'Protein by meal', screen: 'more-trial-protein' },
       { id: 'meals-around-training', name: 'Meals around training', screen: 'more-trial-meals-around-training' },
+    ],
+  },
+  {
+    into: 'nutrient-sources',
+    from: [
+      { id: 'food-sources', name: 'Where your protein and fibre come from', screen: 'more-trial-food-sources' },
+      { id: 'nutrient-days', name: 'Other nutrients by day', screen: 'more-trial-nutrient-days' },
     ],
   },
 ];

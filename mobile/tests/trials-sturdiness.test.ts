@@ -148,8 +148,10 @@ test('every trial screen passes its own gate, and every trial is remounted for a
     const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
     // A joined screen reads a tab only while it is open (#4612): `only` is the gate, or 'loading' for a hidden tab.
+    // Either spelling: `only(tab)`, or a condition that chooses between the gate and 'loading'.
     const tabbed = /const only = \(wanted: Tab\) => \(tab === wanted \? gate : 'loading'\);/.test(source);
-    for (const args of calls.map((c) => (tabbed ? c.replace(/only\('\w+'\)$/, 'gate') : c))) assert.match(args, /,\s*gate\s*(,\s*(\{\s*dropOnLeave: true\s*\}|CREW_FRIEND_LIFTS_OPTIONS)\s*)?$/, `${name} passes its gate, not a fixed value: ${args}`);
+    const gated = (c: string) => (tabbed ? c.replace(/only\('\w+'\)$/, 'gate') : c).replace(/,\s*[^,]+\? (?:gate : 'loading'|'loading' : gate)$/, ', gate');
+    for (const args of calls.map(gated)) assert.match(args, /,\s*gate\s*(,\s*(\{\s*dropOnLeave: true\s*\}|CREW_FRIEND_LIFTS_OPTIONS)\s*)?$/, `${name} passes its gate, not a fixed value: ${args}`);
     // A failed history read (null) is a failure, never an empty history.
     assert.doesNotMatch(source, /measuredOverview \?\? \[\]/, `${name} does not read a failed history as no days`);
   }
