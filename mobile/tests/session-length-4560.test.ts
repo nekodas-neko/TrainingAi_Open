@@ -39,6 +39,9 @@ test('finished and planned sessions are written the same way everywhere', () => 
   assert.match(activityRowText({ date: '2026-01-05', durationMin: 65 }).subtitle, /· 1h 05m$/);
   assert.equal(activityLine({ title: 'Treadmill walk', durationMin: 65 }), 'Treadmill walk · 1h 05m');
   assert.equal(sessionWhy({ durationMin: 65, effortMin: 0 }), '1h 05m, all below moderate effort');
+  // The line above it on the card gives the same session's length, so both write it one way.
+  assert.equal(sessionWhy({ durationMin: 65, effortMin: 30 }), '30 min of 1h 05m at moderate effort or above');
+  assert.equal(sessionWhy({ durationMin: 45, effortMin: 30 }), '30 of 45 min at moderate effort or above');
   assert.equal(
     sessionFacts({ durationMinutes: 65, exercises: [] }, '2026-01-05')[0]!.text,
     '~1h 05m',

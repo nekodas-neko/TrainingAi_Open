@@ -60,7 +60,7 @@ test('a session that counted nothing says so in its own minutes', () => {
 test('a session that counted some says how much of itself', () => {
   assert.equal(
     sessionWhy({ durationMin: 80, effortMin: 12 }),
-    '12 of 80 min at moderate effort or above',
+    '12 min of 1h 20m at moderate effort or above',
   );
   assert.equal(sessionWhy({ durationMin: 30, effortMin: 30 }), '30 min at moderate effort or above');
 });

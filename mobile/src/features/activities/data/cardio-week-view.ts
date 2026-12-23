@@ -40,7 +40,9 @@ export function sessionWhy(activity: Pick<HeartHealthActivity, 'durationMin' | '
     return total ? `${formatSessionLength(total)}, all below moderate effort` : 'All below moderate effort';
   }
   if (total != null && effortMin < total) {
-    return `${Math.round(effortMin)} of ${total} min at moderate effort or above`;
+    // Both in minutes under an hour. From an hour up the session's length reads as it does on the line above.
+    const minutes = total < 60 ? String(Math.round(effortMin)) : formatSessionLength(effortMin);
+    return `${minutes} of ${formatSessionLength(total)} at moderate effort or above`;
   }
   return `${min(effortMin)} at moderate effort or above`;
 }

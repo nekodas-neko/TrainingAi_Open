@@ -1,11 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import { spokenDurations } from '@trainingai/shared/format/units';
 import { AppText, Card, LineChart } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-
-// The delta writes short minutes as "24m", which a screen reader would take for metres.
-const spoken = (text: string) => spokenDurations(text.replace(/(\d+)m\b/g, '$1 min'));
+import { spokenTileText } from '../data/week-view';
 
 /**
  * One Recovery tile of Week in review: label, value, delta, and a sparkline with a dot on every
@@ -65,7 +62,7 @@ export function WeekMetricTile({
       <AppText
         variant="weekTileValue"
         style={{ fontVariant: ['tabular-nums'] }}
-        accessibilityLabel={spoken(unit && valueText !== '—' ? `${valueText} ${unit}` : valueText)}
+        accessibilityLabel={spokenTileText(unit && valueText !== '—' ? `${valueText} ${unit}` : valueText)}
       >
         {valueText}
         {valueText !== '—' && !!unit && (
@@ -78,7 +75,7 @@ export function WeekMetricTile({
       </AppText>
       <AppText
         variant="weekTileDelta"
-        accessibilityLabel={spoken(delta)}
+        accessibilityLabel={spokenTileText(delta)}
         tone={deltaColor ? undefined : 'muted'}
         style={[{ fontVariant: ['tabular-nums'] }, deltaColor ? { color: deltaColor } : null]}
       >

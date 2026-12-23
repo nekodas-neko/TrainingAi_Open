@@ -4,6 +4,7 @@
 // used to ask of the model, now as properties of the function, checked over every combination of
 // fact patterns rather than a few picked examples.
 import { describe, it, expect } from 'vitest'
+import { formatSessionLength } from '../../format/units'
 import type { RecapFacts } from '@trainingai/shared/workout/session-recap'
 import {
   recapText, recapStandout,
@@ -203,12 +204,10 @@ describe('properties that hold for every recap', () => {
       const allowed = new Set(
         Object.values(f).filter((v): v is number => typeof v === 'number').map(v => Math.abs(v)),
       )
-      // A length from an hour up is written as hours and minutes, which are still the same fact.
-      if (f.durationMin != null) {
-        allowed.add(Math.floor(f.durationMin / 60))
-        allowed.add(f.durationMin % 60)
-      }
-      for (const n of numbersIn(recapText(f))) {
+      // A length from an hour up is written as hours and minutes. Only that exact text is taken out, so
+      // its parts are not allowed anywhere else.
+      const text = f.durationMin == null ? recapText(f) : recapText(f).replaceAll(formatSessionLength(f.durationMin), '')
+      for (const n of numbersIn(text)) {
         expect(allowed.has(n), `${n} in "${recapText(f)}" for ${JSON.stringify(f)}`).toBe(true)
       }
     }

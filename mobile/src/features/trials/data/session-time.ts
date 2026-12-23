@@ -4,7 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import { median } from '@trainingai/shared/stats';
 import { withheldText } from './group-text';
-import { formatSessionLength } from '@trainingai/shared/format/units';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 /**
  * Where the session time goes (#4767): for the latest 20 completed lifting sessions, the total minutes, the minutes
@@ -87,9 +87,9 @@ export function sessionTimeView(data: SessionTime): SessionTimeView {
   const summary = enough
     ? `The median session ran ${formatSessionLength(total.median!)}: ${formatSessionLength(load.median!)} under load, ${formatSessionLength(rest.median!)} resting between sets, ${formatSessionLength(between.median!)} between exercises and ${formatSessionLength(other.median!)} for everything else.`
     : null;
-  const label = enough
+  const label = spokenDurations(enough
     ? `Median of your last ${count}. ${figures.map((f) => `${f.label}: ${f.text}`).join('. ')}.`
-    : `Median of your last ${count}: ${withheldText(n, 'sessions')}.`;
+    : `Median of your last ${count}: ${withheldText(n, 'sessions')}.`);
   const leftOut =
     data.runaway > 0 ? `${plural(data.runaway, 'session', 'sessions')} left out: a set or a rest timer ran on.` : null;
   return { sessions: n, enough, figures, summary, label, leftOut };

@@ -44,7 +44,7 @@ test('the medians of a full history, each with its count, and one summary line',
   assert.equal(view.summary, 'The median session ran 1h 00m: 6 min under load, 24 min resting between sets, 9 min between exercises and 19 min for everything else.');
   assert.equal(
     view.label,
-    'Median of your last 5 sessions. Total time: 1h 00m (5 sessions). Under load: 6 min (5 sessions). Resting between sets: 24 min (5 sessions). Between exercises: 9 min (5 sessions). Everything else: 19 min (5 sessions).',
+    'Median of your last 5 sessions. Total time: 1 hour (5 sessions). Under load: 6 minutes (5 sessions). Resting between sets: 24 minutes (5 sessions). Between exercises: 9 minutes (5 sessions). Everything else: 19 minutes (5 sessions).',
   );
 });
 

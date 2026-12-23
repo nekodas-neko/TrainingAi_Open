@@ -1,6 +1,6 @@
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatHoursMinutes, spokenDurations } from '@trainingai/shared/format/units';
 import { weekDelta } from '@trainingai/shared/health/week-delta';
 import { estimatedOneRmLine } from '../../workouts/logging/preferences';
 import { rankedContributors } from '@trainingai/shared/health/contributor-ranking';
@@ -58,15 +58,23 @@ export function weekTileFigures(
       delta: weekDelta(shown, minutes(priorWeek), { format: formatHoursMinutes }),
     };
   }
+  // Rounded before the difference for the same reason: 42.4 on 43.6 shows 42 and 44, so it is down 2.
+  const whole = (value: number | null) => (value === null ? null : Math.round(value));
   const unit = key === 'hrv' ? 'ms' : key === 'stressHighMinutes' ? 'min' : '';
   return {
     valueText: fixedValue(week, 0),
     unit,
-    delta: weekDelta(week, priorWeek, {
+    delta: weekDelta(whole(week), whole(priorWeek), {
       unit: unit === 'min' ? ' min' : unit,
       higherIsBetter: key !== 'stressHighMinutes',
     }),
   };
+}
+
+// How a screen reader says a tile's figure or change. Hours and minutes go first, so the short
+// minutes left over ("↑ 24m") are not taken for metres.
+export function spokenTileText(text: string) {
+  return spokenDurations(text).replace(/(\d+)m\b/g, (_, m) => spokenDurations(`${m} min`));
 }
 
 // The week's weighted sets per muscle for the body map and bars. The recap carries no program

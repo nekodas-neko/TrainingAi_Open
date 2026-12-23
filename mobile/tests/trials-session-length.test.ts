@@ -38,7 +38,7 @@ test('a full history: the median and range of the last 8 of this program session
   assert.equal(row.took, 'Last 8 sessions took 54 min to 1h 11m (median 1h 02m).');
   assert.equal(row.budget, 'Time budget: 1h 00m.');
   assert.equal(row.finish, 'Start 7:00 pm: usual finish about 8:02 pm.');
-  assert.equal(row.label, 'Upper B Last 8 sessions took 54 min to 1h 11m (median 1h 02m). Time budget: 1h 00m. Start 7:00 pm: usual finish about 8:02 pm.', 'TalkBack hears the name, figures, budget and finish together');
+  assert.equal(row.label, 'Upper B Last 8 sessions took 54 minutes to 1 hour 11 minutes (median 1 hour 2 minutes). Time budget: 1 hour. Start 7:00 pm: usual finish about 8:02 pm.', 'TalkBack hears the name, figures, budget and finish together');
   const text = JSON.stringify(row).toLowerCase();
   assert.doesNotMatch(text, /over|under budget|should|try to|late|slow/, 'no verdict on the budget and no advice');
 });

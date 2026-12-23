@@ -1,3 +1,4 @@
+import { spokenDurations } from '@trainingai/shared/format/units';
 import { useReducedMotion } from './useReducedMotion';
 import { layoutMotion } from './layoutMotion';
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
@@ -45,7 +46,7 @@ export function Disclosure({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={accessibilityLabel}
-              accessibilityHint={subtitle}
+              accessibilityHint={subtitle && spokenDurations(subtitle)}
               accessibilityState={{ expanded }}
               onPress={toggle}
               style={({ pressed }) => ({

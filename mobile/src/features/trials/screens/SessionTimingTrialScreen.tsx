@@ -99,7 +99,7 @@ export function SessionTimingTrialScreen({ onBack }: { onBack: () => void }) {
                   <Grid columns={3} gap="sm">
                     <MetricTile compact label="Usual" value={length.medianMin === null ? null : formatSessionLength(length.medianMin)} caption="median" />
                     <MetricTile compact label="Budget" value={length.budgetMin === null ? null : formatSessionLength(length.budgetMin)} caption="your program" />
-                    <MetricTile compact label="Over" value={over === null ? null : over === 0 ? '0 min' : formatSessionLength(over)} caption={over === 0 ? 'within budget' : 'usual less budget'} />
+                    <MetricTile compact label="Over" value={over === null ? null : formatSessionLength(over)} caption={over === 0 ? 'within budget' : 'usual less budget'} />
                   </Grid>
                   <Card>
                     <Stack gap="xs" accessible accessibilityLabel={row.label}>

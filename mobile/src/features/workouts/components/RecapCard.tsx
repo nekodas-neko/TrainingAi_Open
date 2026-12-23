@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { spokenDurations } from '@trainingai/shared/format/units';
 import { AppButton, AppText, Card, Notice, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
@@ -34,7 +35,7 @@ export function RecapCard({
         <AppText variant="eyebrow" tone="muted">
           Session recap
         </AppText>
-        <AppText>{recap}</AppText>
+        <AppText accessibilityLabel={spokenDurations(recap)}>{recap}</AppText>
         {pending && (
           <AppText variant="micro" tone="muted">
             From this phone's copy. The workout hasn't uploaded yet.

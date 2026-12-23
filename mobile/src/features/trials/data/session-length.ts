@@ -4,7 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { median } from '@trainingai/shared/stats';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration';
 import type { LiftingSession } from './shared-reads';
-import { formatSessionLength, formatSessionLengthRange } from '@trainingai/shared/format/units';
+import { formatSessionLength, formatSessionLengthRange, spokenDurations } from '@trainingai/shared/format/units';
 
 /**
  * How long the next planned session runs (#4816): for each program session, the median and the range of the active time
@@ -120,7 +120,7 @@ export function lengthRow(
     budget,
     finish,
     note,
-    label: [session.name, took, budget, finish, note].filter(Boolean).join(' '),
+    label: [session.name, spokenDurations([took, budget, finish, note].filter(Boolean).join(' '))].join(' '),
   };
 }
 
