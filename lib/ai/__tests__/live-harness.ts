@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { devAiBudgetActive, devAiCallLimit } from '@/lib/ai/dev-call-budget'
+import { INJURY_AREAS } from '@trainingai/shared/injury-area'
 import { countFileProblem } from './live-wire'
 
 /** The issue whose owner's yes allows the run. `LIVE_AI_APPROVED_BY_ISSUE` must name it. */
@@ -123,16 +124,24 @@ export interface Tally {
   streamError: boolean
   /** Words the reply had, as a count of text pieces: never the words. */
   textPieces: number
+  /** The reply asked something: a question mark in its words. */
+  asked: boolean
+  /** A chart was called, and words came before it in the same step. */
+  sentenceBeforeChart: boolean
+  /** What the injury card proposed, as yes/no only; null when none was proposed. */
+  injury: { listedArea: boolean; sideInNote: boolean } | null
 }
 
 const bump = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1 }
 
 /** Reads a UI message stream (server-sent events) to its end and counts it. Keeps no text. */
 export async function tallyStream(res: Response): Promise<Tally> {
-  const tally: Tally = { http: res.status, accepted: res.ok, parts: {}, tools: {}, chart: 'not-called', steps: 0, streamError: false, textPieces: 0 }
+  const tally: Tally = { http: res.status, accepted: res.ok, parts: {}, tools: {}, chart: 'not-called', steps: 0, streamError: false, textPieces: 0, asked: false, sentenceBeforeChart: false, injury: null }
   if (!res.body) return tally
   const names = new Map<string, string>()
   const chartResults: Array<'ok' | 'refused'> = []
+  let wordsInStep = false
+  let chartCalled = false
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -141,15 +150,21 @@ export async function tallyStream(res: Response): Promise<Tally> {
     if (!line) return
     const data = line.slice(5).trim()
     if (!data || data === '[DONE]') return
-    let part: { type?: string; toolName?: string; toolCallId?: string }
+    let part: { type?: string; toolName?: string; toolCallId?: string; delta?: string; input?: unknown }
     try { part = JSON.parse(data) } catch { bump(tally.parts, 'unreadable'); return }
     const type = typeof part.type === 'string' ? part.type : 'unknown'
     bump(tally.parts, type)
-    if (type === 'start-step') tally.steps++
+    if (type === 'start-step') { tally.steps++; wordsInStep = false }
     if (type === 'error') tally.streamError = true
-    if (type === 'text-delta') tally.textPieces++
+    if (type === 'text-delta') {
+      tally.textPieces++
+      if (part.delta?.trim()) wordsInStep = true
+      if (part.delta?.includes('?')) tally.asked = true
+    }
     if (type === 'tool-input-available' && part.toolName) {
       bump(tally.tools, part.toolName)
+      if (part.toolName === 'renderChart' && !chartCalled) { chartCalled = true; tally.sentenceBeforeChart = wordsInStep }
+      if (part.toolName === 'proposeChange') tally.injury = injuryProposal(part.input) ?? tally.injury
       if (part.toolCallId) names.set(part.toolCallId, part.toolName)
     }
     if ((type === 'tool-output-available' || type === 'tool-output-error') && part.toolCallId && names.get(part.toolCallId) === 'renderChart') {
@@ -172,6 +187,17 @@ export async function tallyStream(res: Response): Promise<Tally> {
   return tally
 }
 
+/** Reads a proposed change for the two things the injury case asks about. Keeps no value. */
+function injuryProposal(input: unknown): Tally['injury'] {
+  const patch = (input as { patch?: { domain?: string; changes?: Array<{ field?: string; to?: unknown }> } } | null)?.patch
+  if (patch?.domain !== 'injury') return null
+  const to = (field: string) => String(patch.changes?.find(c => c.field === field)?.to ?? '').trim().toLowerCase()
+  return {
+    listedArea: (INJURY_AREAS as readonly string[]).includes(to('muscleName')),
+    sideInNote: /\bleft\b/.test(to('notes')),
+  }
+}
+
 export function chartOutcome(results: Array<'ok' | 'refused'>, hadWords: boolean): ChartOutcome {
   if (results.length === 0) return 'not-called'
   const shownAt = results.indexOf('ok')
@@ -187,7 +213,7 @@ export async function tallyJson(res: Response): Promise<Tally & { keys: number }
     const body: unknown = await res.json()
     if (body && typeof body === 'object') keys = Object.keys(body).length
   } catch { /* not JSON: zero keys */ }
-  return { http: res.status, accepted: res.ok, parts: {}, tools: {}, chart: 'not-called', steps: 0, streamError: false, textPieces: 0, keys }
+  return { http: res.status, accepted: res.ok, parts: {}, tools: {}, chart: 'not-called', steps: 0, streamError: false, textPieces: 0, asked: false, sentenceBeforeChart: false, injury: null, keys }
 }
 
 export interface LogRow { section: string; ok: boolean; inputTokens: number | null; outputTokens: number | null; latencyMs: number | null }
@@ -215,6 +241,8 @@ export interface LiveCase {
   worstRequests: number
   /** A tool the case expects the model to call, when it expects one. Counted, never asserted: this is a measurement. */
   expectTool?: string
+  /** Further yes/no answers this case prints, as `name=true|false`. */
+  report?: (tally: Tally) => Record<string, boolean>
   /** Whether the answer is a UI stream. */
   stream: boolean
   run(ctx: CaseContext): Promise<Response>
@@ -362,6 +390,7 @@ export class LiveRun {
       `google=${statuses.map(x => (x === 0 ? 'no-answer' : String(x))).join('/') || 'none'}`,
       `tools=${tools}`,
       ...(c.expectTool ? [`expected-tool=${(tally.tools[c.expectTool] ?? 0) > 0}`] : []),
+      ...Object.entries(c.report?.(tally) ?? {}).map(([name, yes]) => `${name}=${yes}`),
       ...(c.stream ? [`chart=${tally.chart}`, `steps=${tally.steps}`] : []),
       `log-rows=${rows.length}`,
       `log-ok=${rows.filter(r => r.ok).length}`,
