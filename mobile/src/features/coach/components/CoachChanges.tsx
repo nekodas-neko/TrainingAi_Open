@@ -14,6 +14,7 @@ import {
   cancelResult,
   cardFrozen,
   cardOutcome,
+  measureKey,
   offersNoApply,
   recordedAtOnce,
   showRetryPreview,
@@ -91,10 +92,12 @@ export function Consequences({ data }: { data: z.infer<typeof previewSchema> | n
 }
 export function ChangeCard({
   args,
+  appliedBefore = 0,
   onResult,
   onOpen,
 }: {
   args: Extract<Widget, { kind: 'number_dial' | 'change_preview' }>;
+  appliedBefore?: number;
   onResult?: (result: WidgetResult) => void;
   /** Tells the conversation what to record if a message is typed while this card's outcome is open. */
   onOpen?: (result: WidgetResult | null) => void;
@@ -128,8 +131,9 @@ export function ChangeCard({
     .filter((c) => accepted.includes(c.id))
     .map((c) => c.id)
     .join(',');
-  // A preview for another set of rows is not shown and cannot be applied from.
-  const preview = previewRaw?.key === acceptedKey ? previewRaw.data : null;
+  const measuring = measureKey(acceptedKey, appliedBefore);
+  // A preview for another set of rows, or from before a change beside it, is not shown or applied from.
+  const preview = previewRaw?.key === measuring ? previewRaw.data : null;
   // The preview runs for an interactive card only; a new callback identity must not repeat it.
   const interactive = !!onResult;
   useEffect(() => {
@@ -140,7 +144,7 @@ export function ChangeCard({
       .preview(acceptedPatch(args.patch, kept))
       .then((data) => {
         if (current) {
-          setPreview({ key: acceptedKey, data });
+          setPreview({ key: measuring, data });
           // A verdict stays until the next tap; a preview must not wipe it.
           if (!frozen.current) setError(null);
         }
@@ -154,7 +158,7 @@ export function ChangeCard({
     return () => {
       current = false;
     };
-  }, [coach, args.patch, interactive, retry, acceptedKey]);
+  }, [coach, args.patch, interactive, retry, acceptedKey, measuring]);
   const change = args.patch.changes[0],
     step =
       change.field === 'stepsGoal'

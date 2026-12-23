@@ -44,7 +44,7 @@ describe.skipIf(!canRun)('the confirm card counts what the filter would remove (
     const preview = await injuryHandler('2026-12-01').preview(db, U, {
       domain: 'injury', targetId: null, changes: [{ id: 'c1', field: 'muscleName', from: null, to: area }],
     })
-    return preview.consequences.find(c => c.kind === 'warn')?.text ?? null
+    return preview.consequences.find(c => c.text.includes('in your program train'))?.text ?? null
   }
 
   it('does not add a second injury when a proposal would move a logged one to another area', async () => {

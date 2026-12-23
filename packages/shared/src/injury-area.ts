@@ -36,6 +36,34 @@ export function normalizeInjuryArea(area: string): string {
   return area.replace(WHITESPACE_RUN, ' ').replace(/^ | $/g, '')
 }
 
+/** The longest note an injury holds: the bound the injury routes validate. */
+export const INJURY_NOTE_MAX = 1000
+
+/** How two notes are compared: case, spacing, outer punctuation and a leading "Also" ignored. */
+const noteKey = (text: string) =>
+  text.toLowerCase().replace(/\s+/g, ' ').trim().replace(/^also\b[ ,:]*/, '').replace(/[ .!?;,]+$/, '')
+const noteSentences = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/).map(noteKey).filter(Boolean)
+
+/**
+ * The note an injury holds after a new detail is added to it (#4452): the stored note is kept and the
+ * detail follows as "Also …". A detail the note already says, sentence for sentence, adds nothing, and a
+ * detail that is the stored note written out with more after it is taken as it stands. Nothing is cut
+ * here: the caller checks the result against {@link INJURY_NOTE_MAX} and says when it does not fit.
+ */
+export function mergeInjuryNote(stored: string | null | undefined, added: string | null | undefined): string | null {
+  const kept = stored?.trim() ?? ''
+  const detail = added?.trim() ?? ''
+  if (!detail) return stored ?? null
+  if (!kept) return detail
+  const have = noteSentences(kept)
+  if (noteKey(detail) === noteKey(kept) || noteSentences(detail).every(d => have.includes(d))) return stored ?? null
+  const bare = kept.replace(/[ .!?;,]+$/, '').toLowerCase()
+  if (detail.toLowerCase().startsWith(bare) && !/^[\p{L}\p{N}]/u.test(detail.slice(bare.length))) return detail
+  // "Left" reads "Also left."; "I felt it" and "AC joint" keep their capitals.
+  const lowered = /^(?!I\b)\p{Lu}(\p{Ll}|\s|$)/u.test(detail) ? detail[0].toLowerCase() + detail.slice(1) : detail
+  return `${kept}${/[.!?]$/.test(kept) ? '' : '.'} Also ${lowered}${/[.!?]$/.test(lowered) ? '' : '.'}`
+}
+
 /** The key two spellings of one area share: the normal form, lower case. */
 export function injuryAreaKey(area: string): string {
   return normalizeInjuryArea(area).toLowerCase()

@@ -78,3 +78,13 @@ export const undoneLine = (summary: string) => `Undone — ${summary.trim().repl
  * reason and one OK; Apply is not on the card, so it cannot write a record of a change that did nothing.
  */
 export const offersNoApply = (preview: { refusal?: string } | null) => !!preview?.refusal;
+
+/** How many cards of one reply have been applied. */
+export const appliedIn = (parts: readonly { output?: unknown }[]) =>
+  parts.filter((p) => (p.output as { status?: unknown } | undefined)?.status === 'applied').length;
+/**
+ * What a card's measurement is for: the rows left switched on, and the changes applied beside it. A second
+ * card waiting in the same reply is measured again once the first is applied, so it cannot keep saying
+ * what was true before (#4452: "new injury" for an area that now has one).
+ */
+export const measureKey = (rows: string, appliedBefore: number) => `${appliedBefore}:${rows}`;

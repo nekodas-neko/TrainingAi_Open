@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  appliedIn,
   applyUnavailable,
   cancelResult,
   cardFrozen,
   cardOutcome,
+  measureKey,
   recordedAtOnce,
   showRetryPreview,
   tapApply,
@@ -98,4 +100,13 @@ test('a "could not tell" card is recorded without pointing at a button that is g
   assert.equal(r.status, 'stale');
   assert.doesNotMatch(r.detail, /Check again/);
   assert.match(r.detail, /ask Coach for a fresh suggestion/i);
+});
+
+// #4452: two cards waiting in one reply. The second is measured again once the first is applied.
+test('a card is measured again when a change beside it is applied, and not otherwise', () => {
+  const parts = [{ output: { status: 'applied' } }, { output: undefined }, { output: { status: 'cancelled' } }];
+  assert.equal(appliedIn(parts), 1);
+  assert.equal(appliedIn(parts.slice(1)), 0);
+  assert.notEqual(measureKey('c1,c2', 0), measureKey('c1,c2', 1));
+  assert.equal(measureKey('c1,c2', 1), measureKey('c1,c2', 1));
 });
