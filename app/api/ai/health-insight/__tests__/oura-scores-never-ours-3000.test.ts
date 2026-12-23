@@ -89,6 +89,27 @@ describe("the health insight never presents Oura's scores as ours (#3000)", () =
     })
   })
 
+  // #5028: the same on a scored day. The score stands, and the placeholders are neither ranked nor listed.
+  describe('a scored day with a placeholder contributor (#5028)', () => {
+    const measured = (score: number) => ({ score, gap: null, provisional: false, input: score })
+
+    it('neither names nor lists a contributor that was not measured', async () => {
+      derived = [{
+        day: DAY, readinessScore: 78, readinessSource: 'generic-derived',
+        readinessContributors: {
+          restingHeartRate: { score: 50, gap: 'no_input', provisional: true, input: null },
+          hrvBalance: { score: 50, gap: 'awaiting_baseline', provisional: true, input: null },
+          previousNight: measured(80), temperature: measured(90),
+        },
+      }]
+      const text = await call('readiness')
+      expect(text).toContain('78/100')
+      expect(text).toMatch(/weakest contributor is [^.]* at 80\/100/)
+      expect(text).not.toContain('50/100')
+      expect(text).not.toMatch(/Contributors:[^·]*(Resting heart rate|HRV)/)
+    })
+  })
+
   // #3176 (the switch-day rule, #2998): the ring's temperature stands only before the switch day.
   describe('temperature across the switch day (#3176)', () => {
     const oura = (date: string) => [{ date, temperatureDeviation: 0.4 }]

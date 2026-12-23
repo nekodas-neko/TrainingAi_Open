@@ -181,7 +181,8 @@ export const sleepAndRecoveryTool = defineTool({
     'section "nights" (default): each night\'s sleep, HRV, resting heart rate, breathing, blood oxygen, scores and body battery,',
     'by day or as weekly or monthly means. A night\'s date is the day of waking. Sleep stages and scores are estimates from a wearable.',
     '"check_ins": the mood log and the morning and evening check-ins, with their notes. The evening scales open',
-    'pre-filled from the day\'s data, and one saved untouched cannot be told from an answer. Newest first.',
+    'pre-filled from the day\'s data; one left as it opened is missing, though days saved before that rule',
+    'may still hold filled-in values. Newest first.',
   ].join(' '),
   input: z.object({
     section: z.enum(['nights', 'check_ins']).optional(),
@@ -196,6 +197,9 @@ export const sleepAndRecoveryTool = defineTool({
       return { data: { from, to, days: items, page }, rows: items.length, reasons: {
         mood: 'not logged', morning: 'no morning check-in', evening: 'no evening check-in',
         recovery_1_best_5_worst: 'not answered', sleep_quality_1_best_5_worst: 'not answered', compared_with_usual: 'not answered',
+        physical_tiredness_1_fresh_5_drained: 'not answered', mental_drain_1_clear_5_fried: 'not answered',
+        movement_1_very_active_5_barely: 'not answered', hydration_1_well_5_barely: 'not answered',
+        late_heavy_meal_1_none_5_big: 'not answered',
       } }
     }
     const group = args.group ?? 'day'
