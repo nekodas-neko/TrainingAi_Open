@@ -1,9 +1,10 @@
 import { useReducedMotion } from './useReducedMotion';
 import { layoutMotion } from './layoutMotion';
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
-import { AppButton } from './AppButton';
 import { Stack } from './Stack';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from './Pressable';
+import { DisclosureIcon } from './DisclosureIcon';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
 import { Icon } from './Icon';
@@ -75,13 +76,29 @@ export function Disclosure({
             </IconButton>
           </>
         ) : (
-          <AppButton
-            title={title}
-            variant="ghost"
+          // A row with an arrow, so a heading that opens does not look like a link or a button and
+          // shows whether it is open (#4576).
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel}
             accessibilityState={{ expanded }}
-            style={{ flex: 1 }}
             onPress={toggle}
-          />
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 0,
+              minHeight: theme.sizes.button,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: theme.spacing.md,
+              paddingVertical: theme.spacing.md,
+              opacity: pressed ? PRESSED_OPACITY : 1,
+            })}
+          >
+            <AppText variant="button" tone="brand" style={{ flex: 1, minWidth: 0 }}>
+              {title}
+            </AppText>
+            <DisclosureIcon expanded={expanded} tone="brand" />
+          </Pressable>
         )}
       </Stack>
       {expanded && children}

@@ -9,10 +9,13 @@ export function DisclosureIcon({
   expanded,
   size,
   collapsed = 'down',
+  tone = 'muted',
 }: {
   expanded: boolean;
   size?: number;
   collapsed?: 'down' | 'right';
+  /** `brand` beside a heading in the brand colour. */
+  tone?: 'muted' | 'brand';
 }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
@@ -39,7 +42,7 @@ export function DisclosureIcon({
         ],
       }}
     >
-      <Icon name={collapsed === 'right' ? 'forward' : 'expand'} size={size ?? theme.sizes.iconSmall} tone="muted" />
+      <Icon name={collapsed === 'right' ? 'forward' : 'expand'} size={size ?? theme.sizes.iconSmall} tone={tone} />
     </Animated.View>
   );
 }
