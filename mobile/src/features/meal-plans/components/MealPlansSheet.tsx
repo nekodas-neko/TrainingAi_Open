@@ -59,6 +59,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { mergeDraft } from '../../workouts/data/draft-rules.ts';
 import { logPlanMeal, savePlanMeal } from './PlanMeals';
 import { PlanStructure } from './PlanStructure';
 import { aiFailureText } from '../../account/api/client';
@@ -136,19 +137,33 @@ export function MealPlansSheet({
   } | null>(null);
   const [instruction, setInstruction] = useState('');
   const draftKey = 'meal-plan-setup:' + (initialPlan?.id ?? 'new');
+  // Read after the sheet opens, the person's restrictions are part of what the form starts from.
+  const restrictions = dietary.data
+    ? {
+        restrictionsLoaded: true,
+        restrictions: dietary.data.mine.map((x) => ({
+          restrictionId: x.restrictionId,
+          severity: x.severity,
+        })),
+      }
+    : {};
   const form = useWorkoutDraft(
     draftKey,
     configSchema,
-    initialPlan
-      ? {
-          ...initial,
-          stores: initialPlan.stores,
-          excludedFoods: initialPlan.excludedFoods,
-          mealCount: String(initialPlan.mealsPerDay),
-          trainingTime: initialPlan.trainingTime ?? '',
-          splitDays: initialPlan.variants.some((v) => v.dayType !== 'all'),
-        }
-      : initial,
+    {
+      ...initial,
+      ...(initialPlan
+        ? {
+            stores: initialPlan.stores,
+            excludedFoods: initialPlan.excludedFoods,
+            mealCount: String(initialPlan.mealsPerDay),
+            trainingTime: initialPlan.trainingTime ?? '',
+            splitDays: initialPlan.variants.some((v) => v.dayType !== 'all'),
+          }
+        : {}),
+      ...restrictions,
+    },
+    { rebase: mergeDraft },
   );
   const [draftDay, setDraftDay] = useState<'all' | 'training' | 'rest'>('all');
   const [draftInstruction, setDraftInstruction] = useState('');

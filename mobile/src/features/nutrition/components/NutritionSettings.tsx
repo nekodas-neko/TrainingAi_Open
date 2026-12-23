@@ -28,6 +28,7 @@ import {
 import { ApiError } from '../../account/api/client';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { useNutrition, useNutritionSelector } from '../data/NutritionProvider';
 import { mealTypeBody } from '../data/models';
 import { MEAL_TYPE_ICON_CHOICES, mealTypeIconName } from './meal-type-icon-names';
@@ -62,7 +63,12 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
   const [reassign, setReassign] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const draft = useWorkoutDraft(`meal-type-editor:${edit ?? 'new'}`, formSchema, seed);
+  const draft = useWorkoutDraft(
+    `meal-type-editor:${edit ?? 'new'}`,
+    formSchema,
+    seed,
+    edit && edit !== 'new' ? savedForm((d) => [d.name, d.emoji]) : undefined,
+  );
   const f = draft.value;
   async function action(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -330,6 +336,7 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
         n.view.targets[key] == null ? '' : String(n.view.targets[key]),
       ]),
     ),
+    savedForm(),
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

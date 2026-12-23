@@ -13,6 +13,7 @@ import {
 import { WorkoutLayout } from '../workouts/components/WorkoutLayout';
 import { stylesSpec, type SavedStyle } from '../workouts/data/models';
 import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
+import { savedForm } from '../workouts/data/draft-rules.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 
@@ -29,7 +30,7 @@ export function StyleEditor({ style, onClose }: { style?: SavedStyle; onClose: (
       restSec: set.restSec,
       useFor1rm: set.useFor1rm,
     })) ?? [{ setNumber: 1, pct: 70, reps: 8, restSec: 90, useFor1rm: true }],
-  });
+  }, style ? savedForm((d) => [d.name]) : undefined);
   const action = useWorkoutAction();
   const workouts = useWorkoutContext();
   const value = draft.value;

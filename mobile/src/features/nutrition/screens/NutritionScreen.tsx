@@ -81,13 +81,13 @@ const groupKey = (logs: readonly FoodLog[]) => logs[0].mealGroupId ?? logs[0].id
 function NutritionScreenImpl({
   openCoach,
   openAccount,
-  reviewRequest = 0,
+  reviewRequest,
   dateRequest,
   estimateRequest,
 }: {
   openCoach?: () => void;
   openAccount: () => void;
-  reviewRequest?: number;
+  reviewRequest?: { count: number; date?: string };
   dateRequest?: { date: string; count: number };
   /** A reminder's action on an estimated meal (#2123); shown on its own day. */
   estimateRequest?: (EstimateRequest & { date: string }) | null;
@@ -156,10 +156,14 @@ function NutritionScreenImpl({
       setModal(null);
     }
   }, [estimateRequest]);
+  // The review's own day: the screen's date moves on at midnight, an open review does not (#5089).
+  const [reviewDate, setReviewDate] = useState(date);
   useEffect(() => {
-    if (reviewRequest > handledReview.current) {
-      handledReview.current = reviewRequest;
-      setDate(n0.today);
+    if (reviewRequest && reviewRequest.count > handledReview.current) {
+      handledReview.current = reviewRequest.count;
+      const day = reviewRequest.date ?? n0.today;
+      setDate(day);
+      setReviewDate(day);
       setModal('review');
     }
   }, [reviewRequest, n0.today]);
@@ -556,7 +560,10 @@ function NutritionScreenImpl({
                 iconSize={theme.sizes.iconCompact}
                 iconColor={theme.colors.muted}
                 variant="surface"
-                onPress={() => setModal('review')}
+                onPress={() => {
+                  setReviewDate(date);
+                  setModal('review');
+                }}
               />
             </ReadyContent>
           ) : (
@@ -605,7 +612,7 @@ function NutritionScreenImpl({
           onClose={() => setModal(null)}
         />
       )}
-      {modal === 'review' && <EndOfDaySheet date={date} onClose={() => setModal(null)} />}
+      {modal === 'review' && <EndOfDaySheet date={reviewDate} onClose={() => setModal(null)} />}
       {modal === 'water' && (
         <MetricLogSheet field="waterMl" initial={null} onClose={() => setModal(null)} />
       )}

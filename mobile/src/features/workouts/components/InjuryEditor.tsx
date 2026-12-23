@@ -22,6 +22,7 @@ import { useWorkoutAction } from '../data/useWorkoutAction';
 import { refuseSecondActiveInjury, secondActiveInjuryMessage } from '../data/injury-area-guard';
 import { injuryRefusal, type InjuryRefusal } from '../data/injury-refusal';
 import { useWorkoutDraft } from '../data/useWorkoutDraft';
+import { savedForm } from '../data/draft-rules.ts';
 import { useWorkoutContext } from '../WorkoutProvider';
 
 export type InjuryRecord = z.infer<typeof injurySpec.schema>[number];
@@ -53,7 +54,7 @@ export function InjuryEditor({
     severity: injury?.severity ?? 'mild',
     notes: injury?.notes ?? null,
     startedDate: injury?.startedDate ?? todayInTz(workouts.timezone),
-  });
+  }, injury ? savedForm((d) => [d.notes]) : undefined);
   // A save the one-active-injury rule refuses (#4453). Kept apart from a failed save: this sheet shows
   // those as a status icon with the text behind a tap, and a refusal the person has to act on must be
   // readable where they are looking, above the button.

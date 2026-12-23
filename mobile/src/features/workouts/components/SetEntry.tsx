@@ -18,6 +18,7 @@ import { isAmrap, isUnloadedSet, weightStep } from '../logging/targets';
 import { displayLoad, loadLabel, storedLoad } from '../logging/preferences';
 import { setLoggedAnnouncement, setNotLoggedAnnouncement } from '../logging/set-announcements';
 import { VoiceLogButton } from './VoiceLogButton';
+import type { SettledPress } from './use-settled-press';
 import { applyHeardSet } from '../voice/voice';
 import { useVoiceEngine } from '../voice/useVoiceEngine';
 
@@ -199,11 +200,14 @@ export function SetActions({
   exercise,
   set,
   index,
+  settled,
 }: {
   workout: WorkoutRecord;
   exercise: WorkoutExercise;
   set: WorkoutSet;
   index: number;
+  /** The footer's guard against a second tap on a button that has just changed. */
+  settled: SettledPress;
 }) {
   const busy = useJournalSelector(selectBusy);
   const controller = useJournalSelector(selectController);
@@ -212,7 +216,7 @@ export function SetActions({
     <AppButton
       title={running ? `Log set ${index + 1}` : `Start set ${index + 1}`}
       disabled={busy || (!!workout.runningSet && !running)}
-      onPress={() => {
+      onPress={settled(() => {
         void (
           running
             ? controller?.recordSet(workout.id, exercise.id, set.id)
@@ -229,7 +233,7 @@ export function SetActions({
             AccessibilityInfo.announceForAccessibility(setNotLoggedAnnouncement(index + 1));
           }
         });
-      }}
+      })}
     />
   );
 }
