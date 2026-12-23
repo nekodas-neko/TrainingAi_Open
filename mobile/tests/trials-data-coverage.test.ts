@@ -111,7 +111,7 @@ test('the floor line says one day in the singular, and the spoken label carries 
 test('the lines name the per-group or per-week rule where a Trial withholds that way (#4766)', () => {
   const rows = coverage(TODAY, full());
   const lines = (key: string) => row(rows, key).lines;
-  assert.ok(lines('weighIn')[0].startsWith('Weekly reality check needs at least 4 weigh-ins in each week it shows: has 30 days'));
+  assert.ok(lines('weighIn')[0].startsWith('Weight and shape, weekly reality check needs at least 4 weigh-ins in each week it shows: has 30 days'));
   assert.ok(lines('sleep').includes('Day comparisons, weekends needs at least 4 days in each group (8 or more in all): has 30 days.'));
   assert.ok(lines('sleep').includes('Bed and wake times needs 5 days: has 30 days.'), 'a Trial with one overall floor keeps the plain wording');
   assert.ok(lines('checkin')[0].startsWith('What affects my mornings, habits needs at least 5 days on each side of your usual (10 or more in all)'));

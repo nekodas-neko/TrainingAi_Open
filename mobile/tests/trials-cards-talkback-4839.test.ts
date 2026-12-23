@@ -15,7 +15,7 @@ import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 // figure the card shows, in place of a source-text pattern that only proved the call was written.
 const stubs = here('./trials-cards-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
-const SCREENS = ['MainLifts', 'TapeMeasurements', 'TargetsAndStreaks', 'Mornings', 'YourMonth'] as const;
+const SCREENS = ['MainLifts', 'WeightAndShape', 'TargetsAndStreaks', 'Mornings', 'YourMonth'] as const;
 const COMMON = [
   '../../../shared/ui',
   '../../../shared/theme/ThemeProvider',
@@ -36,10 +36,10 @@ const COMMON = [
   '../components/WeeklyReminderCard',
 ];
 // The parts of the Main lifts screen, which draw from the same UI kit.
-const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow', 'MorningHabits', 'MorningTest', 'MorningTags', 'GroupCard'].map((name) => ({
+const PARTS = ['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow', 'MorningHabits', 'MorningTest', 'MorningTags', 'GroupCard', 'WeightTape', 'WeightTrend', 'WeightScale'].map((name) => ({
   from: src(`components/${name}.tsx`),
   to: stubs,
-  specifiers: [...COMMON, './StartAgain', './ComparisonLines', './ExperimentConfirm', './SaveFailedNote', './StoredFailedCard'],
+  specifiers: [...COMMON, './StartAgain', './ComparisonLines', './ExperimentConfirm', './SaveFailedNote', './StoredFailedCard', '../../workouts/data/WorkoutDataProvider'],
 }));
 const dom = await loadDom([
   ...SCREENS.map((name) => ({ from: src(`screens/${name}TrialScreen.tsx`), to: stubs, specifiers: COMMON })),
@@ -71,6 +71,8 @@ function cards() {
   for (const card of [...doc().querySelectorAll('[data-kind=card]')]) {
     const stops = card.matches('[data-accessible]') ? [card] : [...card.querySelectorAll('[data-accessible]')];
     if (paragraphs(card).length === 0) continue;
+    // The add-a-measurement form is controls, each its own stop.
+    if (paragraphs(card)[0] === 'Add a measurement') continue;
     if (stops.length === 0) {
       out.push({ label: '', texts: paragraphs(card), nested: 0 });
       continue;
@@ -121,7 +123,8 @@ test('Main lifts: the target is one stop, and the level is one stop with its fig
 
 test('Tape: each measurement’s figure and count are one stop', async () => {
   put(yearRowsSpec(today), { measuredOverview: [{ date: day(30), waistCm: 90, armCm: 38 }, { date: day(2), waistCm: 88.4, armCm: 38.6 }] });
-  await mount(screens.TapeMeasurements);
+  await mount(screens.WeightAndShape);
+  await dom.click('Tape');
   assertOneStopEach('Tape', 2);
   // #4839 item 1: the card's children are spaced as every card's are (md), not tightened.
   for (const stop of doc().querySelectorAll('[data-kind=card] [data-accessible]')) assert.equal(stop.getAttribute('data-gap'), 'md');

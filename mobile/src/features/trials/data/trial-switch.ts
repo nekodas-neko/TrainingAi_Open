@@ -17,7 +17,6 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'friends-reactions': 'Turning this off clears the cheers it saved on this phone and keeps the time you last looked.',
   'friends-milestones': 'Turning this off keeps the totals it last saw on this phone.',
   'since-you-looked': 'Turning this off keeps the server’s time you last looked on this phone and forgets which friends’ events you saw.',
-  'body-chapters': 'Turning this off keeps your chapter names and dates on this phone.',
   'shoe-mileage': 'Turning this off keeps your shoe names and start dates on this phone.',
   'trainee-notes': 'Turning this off keeps your notes on this phone. Only “Delete my notes” removes them.',
   'what-i-sent': 'Turning this off keeps the programs it kept on this phone. Only “Delete what I kept” removes them.',
@@ -26,6 +25,7 @@ const KEEPS_WHAT_YOU_TYPED: Partial<Record<TrialId, string>> = {
   'meals-and-timing': 'Turning this off keeps your protein amount on this phone.',
   'targets-and-streaks': 'Turning this off keeps the targets you set on this phone and takes the reminder away.',
   mornings: 'Turning this off keeps your running experiment, notes and tags on this phone. Only “Delete my notes” removes the notes.',
+  'weight-and-shape': 'Turning this off keeps your chapter names and dates on this phone.',
 };
 
 /** For a Trial that saves nothing of its own: there is nothing to clear, so the note does not say it clears. */

@@ -42,12 +42,12 @@ export const TRIALS = [
     added: '2026-12-12',
   },
   {
-    id: 'tape-measurements',
-    name: 'Tape measurements',
-    sentence: 'A chart for each tape measurement you have saved, from waist to neck.',
-    screen: 'more-trial-tape',
+    id: 'weight-and-shape',
+    name: 'Weight and shape',
+    sentence: 'Weight, waist and lean change, tape measurements, and what moves a morning on the scale.',
+    screen: 'more-trial-weight-shape',
     group: 'body',
-    added: '2026-12-12',
+    added: '2026-12-23',
   },
   {
     id: 'mornings',
@@ -170,14 +170,6 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'weekly-reality-check',
-    name: 'Weekly reality check',
-    sentence: 'Last week beside the week before: weight trend, average intake and complete logging days.',
-    screen: 'more-trial-weekly-reality-check',
-    group: 'body',
-    added: '2026-12-14',
-  },
-  {
     id: 'sleep-debt',
     name: 'Sleep debt',
     sentence: 'Set a sleep target for a running debt over the last 7 and 14 nights, pausable for illness or travel.',
@@ -234,14 +226,6 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'recomp-lens',
-    name: 'Body change lens',
-    sentence: 'Weight, waist and, on a scale, lean mass and muscle over 8 and 12 weeks, side by side.',
-    screen: 'more-trial-recomp-lens',
-    group: 'body',
-    added: '2026-12-15',
-  },
-  {
     id: 'together-days',
     name: 'Together days',
     sentence: 'On a friend’s profile: the days in the last 8 weeks you both trained, and how many.',
@@ -287,14 +271,6 @@ export const TRIALS = [
     sentence: 'Runs you repeat over the same route, grouped, with each run’s pace and average heart rate.',
     screen: 'more-trial-route-repeats',
     group: 'running',
-    added: '2026-12-15',
-  },
-  {
-    id: 'weigh-in-rhythm',
-    name: 'Weigh-in rhythm',
-    sentence: 'Each weigh-in against your week, by weekday and after lifting days, plus the day-to-day swing.',
-    screen: 'more-trial-weigh-in-rhythm',
-    group: 'body',
     added: '2026-12-15',
   },
   {
@@ -514,27 +490,11 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'water-scale',
-    name: 'Water and the scale',
-    sentence: 'The next morning’s weigh-in change after days with lots of water, beside days with little.',
-    screen: 'more-trial-water-scale',
-    group: 'food',
-    added: '2026-12-17',
-  },
-  {
     id: 'feel-against-score',
     name: 'Feel against score',
     sentence: 'The mornings you tapped how recovered you felt, beside the readiness the app stored that day.',
     screen: 'more-trial-feel-score',
     group: 'sleep',
-    added: '2026-12-18',
-  },
-  {
-    id: 'body-chapters',
-    name: 'Body chapters',
-    sentence: 'Name the start of a stretch, like a new block, and see your first and last weigh-in in each.',
-    screen: 'more-trial-body-chapters',
-    group: 'body',
     added: '2026-12-18',
   },
   {
@@ -725,6 +685,17 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'behaviour-insights', name: 'Behaviour insights', screen: 'more-trial-behaviour' },
       { id: 'self-experiments', name: 'Self-experiments', screen: 'more-trial-experiment' },
       { id: 'day-notes', name: 'Notes and tags on days', screen: 'more-trial-day-notes' },
+    ],
+  },
+  {
+    into: 'weight-and-shape',
+    from: [
+      { id: 'tape-measurements', name: 'Tape measurements', screen: 'more-trial-tape' },
+      { id: 'recomp-lens', name: 'Body change lens', screen: 'more-trial-recomp-lens' },
+      { id: 'weigh-in-rhythm', name: 'Weigh-in rhythm', screen: 'more-trial-weigh-in-rhythm' },
+      { id: 'body-chapters', name: 'Body chapters', screen: 'more-trial-body-chapters' },
+      { id: 'weekly-reality-check', name: 'Weekly reality check', screen: 'more-trial-weekly-reality-check' },
+      { id: 'water-scale', name: 'Water and the scale', screen: 'more-trial-water-scale' },
     ],
   },
 ];

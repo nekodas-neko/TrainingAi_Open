@@ -17,7 +17,6 @@ import {
   comparisonLines,
   dayNumbers,
 } from '../src/features/trials/data/behaviour-trial.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 
 const TODAY = '2026-12-12';
 const day = (offset: number) => shiftDateStr(TODAY, offset);
@@ -121,17 +120,6 @@ test('comparison text is the same wording in both trials', () => {
     comparisonLines({ enough: false, withCount: 1, withoutCount: 0 }, 'bpm', { with: 'During', without: 'Before' }).headline,
     'Not enough days yet: 0 of at least 5 on each side',
   );
-});
-
-test('turning off a trial that reads the year of body rows removes that saved view', () => {
-  for (const id of ['mornings', 'tape-measurements'] as const) {
-    const views = TRIAL_VIEWS[id]();
-    assert.equal(views[0].path, '/api/body-metadata', id);
-    assert.equal(views[0].query?.overview, '1');
-  }
-  // Mornings also forgets the 90 days of check-ins, supplements and scores; tape does not read it.
-  assert.deepEqual(TRIAL_VIEWS.mornings()[1], { path: '/api/behaviour-days', query: { days: '90' } });
-  assert.equal(TRIAL_VIEWS['tape-measurements']().length, 1);
 });
 
 // #4616: the days read lays check-ins, supplements and scores beside the body rows.

@@ -1,32 +1,9 @@
 import assert from 'node:assert/strict';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { afterEach, beforeEach, after, mock, test } from 'node:test';
-import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset } from './fixtures/trials-wear-steps-stubs.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
+import test from 'node:test';
 import { WATER_MIN_DAYS, changeText, groupText, leftOutLine, waterEmpty, waterView } from '../src/features/trials/data/water-scale.ts';
 
 // #4871 item 1: Water and the scale. Made-up days and weights; the clock is held at local midday of the fixture day (#4855).
-const stubs = here('./trials-wear-steps-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
-const dom = await loadDom([
-  {
-    from: src('screens/WaterScaleTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
-  },
-  { from: src('components/SpokenRow.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
-]);
-const { WaterScaleTrialScreen } = await import('../src/features/trials/screens/WaterScaleTrialScreen.tsx');
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const stops = () => [...doc().querySelectorAll('[data-accessible]')].map((el) => el.getAttribute('aria-label') ?? '');
-const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(WaterScaleTrialScreen, { onBack: () => {} })));
-  await dom.act(async () => dom.wait(10));
-};
-const BODY = '/api/body-metadata';
 const TODAY = '2026-12-17';
 const day = (back: number) => shiftDateStr(TODAY, -back);
 
@@ -40,15 +17,6 @@ function days(start: number, count: number, ml: number, base: number, step: numb
   }
   return rows;
 }
-
-beforeEach(() => {
-  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 2, 0, 0) });
-  reset();
-});
-afterEach(() => mock.timers.reset());
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
 
 test('a day with no next-morning weigh-in is left out and counted, not read as no change', () => {
   const rows = [...days(20, 8, 2800, 80, 0.3), { date: day(3), waterMl: 3000, weightKg: 80 }];
@@ -106,43 +74,4 @@ test('only the 90 days before today count, and dates with slashes are read', () 
   assert.equal(view.waterDays, 1, 'today and the day before the window are not in it');
   assert.equal(view.groups[0].n, 1);
   assert.equal(waterEmpty(waterView([], TODAY)), true);
-});
-
-test('rendered: a full history shows both lines, one stop each, and no cause or target', async () => {
-  const rows = [...days(60, 11, 2800, 80, 0.3), ...days(30, 9, 1000, 80, -0.1)];
-  control.reads[BODY] = { data: { measuredOverview: rows } };
-  await render();
-  const all = stops();
-  assert.ok(all.includes('Days with 2.5 l or more of water: the next morning’s weigh-in was a median of 0.3 kg above the day before (11 days)'), all.join(' | '));
-  assert.ok(all.includes('Days under 1.5 l of water: the next morning’s weigh-in was a median of 0.1 kg below the day before (9 days)'));
-  assert.doesNotMatch(text(), /because|caused|water weight|should|aim|target of|goal of|drink more|good|bad/i);
-  assert.match(text(), /sets no water target/);
-});
-
-test('rendered: a short history says not enough for each group, an empty one says so, a failed read has Retry, and off shows nothing', async () => {
-  control.reads[BODY] = { data: { measuredOverview: days(20, 7, 2800, 80, 0.3) } };
-  await render();
-  assert.ok(stops().includes('Days with 2.5 l or more of water: not enough days yet: 7 of at least 8'), stops().join(' | '));
-  assert.ok(stops().includes('Days under 1.5 l of water: not enough days yet: 0 of at least 8'));
-  control.reads[BODY] = { data: { measuredOverview: [] } };
-  await render();
-  assert.match(text(), /No days to compare yet/);
-  control.reads[BODY] = { data: null, error: 'down', loading: false };
-  await render();
-  assert.match(text(), /Couldn’t load your weigh-ins and water/);
-  assert.match(text(), /Check your connection and try again\./);
-  await dom.click('Retry');
-  assert.equal(control.refreshed, 1);
-  control.gate = 'off';
-  await render();
-  assert.equal(text(), 'off');
-  assert.ok(control.asked.some((a) => a.gate === 'off'), 'the read is asked for through the gate, which keeps it from the network');
-});
-
-test('Water and the scale is in the hub with a sentence in the hub’s style, and forgets only the shared year of rows', () => {
-  const trial = trialById('water-scale')!;
-  assert.equal(trial.name, 'Water and the scale');
-  assert.equal(trial.screen, 'more-trial-water-scale');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
-  assert.deepEqual(TRIAL_VIEWS['water-scale']().map((v) => v.path), ['/api/body-metadata']);
 });

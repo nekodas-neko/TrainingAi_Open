@@ -27,11 +27,13 @@ export const ListRow = ({ title, subtitle, trailing, accessibilityLabel, expande
   h('button', { 'aria-label': accessibilityLabel, 'aria-expanded': expanded, onClick: () => onPress?.() }, title, subtitle ? h('p', null, subtitle) : null, trailing);
 export const ProgressBar = () => null;
 export const LineChart = () => null;
+export const BarChart = () => null;
 export const StateCard = ({ title, message, action, onAction }: Props) =>
   h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
-export const TextField = () => null;
+export const TextField = ({ label, value, onChangeText }: Props) =>
+  h('input', { 'aria-label': label, value, onChange: (e: { target: { value: string } }) => onChangeText?.(e.target.value) });
 export const DateField = () => null;
 export const SwitchRow = () => null;
 export const TimeField = () => null;
@@ -55,6 +57,14 @@ export const WeeklyReminderCard = ({ quiet }: Props) => h('p', null, quiet ? 're
 /** The phone's journal, as the notes tab reads it for its sessions. */
 export const journal = { workouts: [] as unknown[] };
 export const useJournalSelector = (select: (state: { data: typeof journal }) => unknown) => select({ data: journal });
+/** The account's writes: every one a screen sends, and whether it is refused. */
+export const sent = { writes: [] as unknown[][], fail: false };
+export const useWorkoutResources = () => ({
+  write: async (...write: unknown[]) => {
+    if (sent.fail) throw new Error('offline');
+    sent.writes.push(write);
+  },
+});
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
 export const ExperimentConfirm = () => null;

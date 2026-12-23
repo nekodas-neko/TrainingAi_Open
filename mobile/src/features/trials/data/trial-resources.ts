@@ -35,7 +35,9 @@ const sleep56View = (): View => ({ path: '/api/sleep-sessions', queryMatches: (q
 const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: behaviourDaysSpec.query });
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-pr-wall': () => [],
-  'tape-measurements': yearRows,
+  // The year of body rows and the counted days are shared with other Trials, so each goes with the last of them; the
+  // lifting sessions are held in memory only. The chapter names and dates are the person's and stay.
+  'weight-and-shape': () => [...yearRows(), countedDaysView()],
   // Every saved view here is shared with other Trials, so each goes with the last of them; the lifting sessions are held
   // in memory only. The notes, tags and running experiment are the person's and stay.
   mornings: () => [...yearRows(), behaviourDaysView(), sleep56View()],
@@ -51,8 +53,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'plates-and-warm-up': () => [],
   // Ninety days of activity logs, under a key of its own: the app's 30-day copy is Health's and stays.
   'race-times': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The counted days (the one 56-day read, one saved copy per local day) and the year of body rows are shared with the trials that read them.
-  'weekly-reality-check': () => [...yearRows(), countedDaysView()],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
@@ -70,9 +70,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'deload': yearRows,
   'lift-factors': () => [],
   'before-records': () => [countedDaysView(), sleep56View()],
-  // The 90 days of runs are the saved view Race times reads under the same key: it goes with the last of the two.
-  // The year of body rows is shared with the Tape trial and the other trials that read it.
-  'recomp-lens': yearRows,
   // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
   'together-days': () => [],
   // Every saved view here is shared with other Trials, so each goes with the last of them; the sources and wear hours
@@ -83,8 +80,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'run-pacing': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
   'route-repeats': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The year of body rows is shared; the lifting sessions are held in memory only.
-  'weigh-in-rhythm': yearRows,
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
   'run-mileage': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The same 90 days of runs; the saved view goes with the last of the run Trials.
@@ -152,13 +147,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'step-calendar': yearRows,
   // The sleep nights are the app's own view (Health and the other sleep Trials read them); there is nothing of this trial's own to forget.
   'night-breaks': () => [],
-  // The year of body rows is shared with the body Trials; it goes with the last of them.
-  'water-scale': yearRows,
   // The 56 nights are shared with Weekday versus weekend and the other night Trials, so they go with the last of them.
   // The 90 days of check-in answers and scores are shared with the Behaviour trials, so they go with the last of them.
   'feel-against-score': () => [behaviourDaysView()],
-  // The year of body rows is shared with the body Trials; the chapter names and dates are the person's and stay.
-  'body-chapters': yearRows,
   // Reads a video the person picks and never keeps it: the track is held in memory for the visit and dropped with
   // it. Only the numbers the person chooses to keep are stored, for 14 days.
   'rep-check': () => [],

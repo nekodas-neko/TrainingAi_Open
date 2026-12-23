@@ -64,7 +64,7 @@ const DEFS: readonly Def[] = [
     label: 'A weigh-in',
     basis: 'days with a weight',
     needs: [
-      { trial: 'Weekly reality check', floor: MIN_WEIGH_INS, rule: `at least ${MIN_WEIGH_INS} weigh-ins in each week it shows` },
+      { trial: 'Weight and shape, weekly reality check', floor: MIN_WEIGH_INS, rule: `at least ${MIN_WEIGH_INS} weigh-ins in each week it shows` },
     ],
   },
   {

@@ -97,7 +97,7 @@ test('opening several Trials makes one request per endpoint', async (t) => {
 });
 
 test('the counted days are forgotten only when no Trial that reads them is still on', async () => {
-  const readers = ['day-comparisons', 'data-health', 'meals-and-timing', 'weekly-reality-check'] as const;
+  const readers = ['day-comparisons', 'data-health', 'meals-and-timing', 'weight-and-shape'] as const;
   const forgot = async (id: (typeof readers)[number], stillOn: readonly (typeof readers)[number][]) => {
     const seen: { path: string }[] = [];
     await forgetTrialViews({ forgetViews: async (views: { path: string }[]) => void seen.push(...views) } as never, id, stillOn);
@@ -107,14 +107,15 @@ test('the counted days are forgotten only when no Trial that reads them is still
     assert.equal(await forgot(id, readers.filter((o) => o !== id).slice(0, 1)), false, `${id} off, another reader on: kept`);
     assert.equal(await forgot(id, []), true, `${id} off, no other reader on: forgotten`);
   }
-  assert.equal(await forgot('weekly-reality-check', ['meals-and-timing']), false, 'the weekly check shares it with Meals and timing');
-  const views = TRIAL_VIEWS['weekly-reality-check']().find((v) => v.path === '/api/nutrition/counted-days')!;
+  assert.equal(await forgot('weight-and-shape', ['meals-and-timing']), false, 'the weekly check shares it with Meals and timing');
+  const views = TRIAL_VIEWS['weight-and-shape']().find((v) => v.path === '/api/nutrition/counted-days')!;
   assert.equal(views.queryMatches!({ days: '56' }) && views.queryMatches!({ days: '14' }), true, 'it also clears an older 14-day copy');
 });
 
 test('the screens that cut a window do it from the shared read', () => {
   const screen = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}TrialScreen.tsx`, import.meta.url), 'utf8');
-  for (const name of ['DayComparisons', 'DataHealth', 'WeighInRhythm']) assert.match(screen(name), /liftsWithin\(/, name);
+  for (const name of ['DayComparisons', 'DataHealth']) assert.match(screen(name), /liftsWithin\(/, name);
+  assert.match(readFileSync(new URL('../src/features/trials/components/WeightScale.tsx', import.meta.url), 'utf8'), /liftsWithin\(/);
   assert.match(readFileSync(new URL('../src/features/trials/components/MealDayTab.tsx', import.meta.url), 'utf8'), /liftsWithin\(/);
-  assert.match(screen('WeeklyRealityCheck'), /countedWithin\(/);
+  assert.match(readFileSync(new URL('../src/features/trials/components/WeightScale.tsx', import.meta.url), 'utf8'), /countedWithin\(/);
 });
