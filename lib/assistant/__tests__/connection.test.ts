@@ -118,6 +118,13 @@ describe.skipIf(!canRun)('the assistant connection (#5019)', () => {
     expect(lines.join('\n')).not.toContain('do-not-log-me')
   })
 
+  it('answers a tool call with no initialize before it, as the plain HTTP example sends', async () => {
+    const { key } = await makeKey(USER)
+    const res = await post(bearer(key), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'workouts', arguments: { limit: 5 } } })
+    expect(res.status).toBe(200)
+    expect((await res.json()).result.isError).toBeUndefined()
+  })
+
   it('refuses an argument a tool does not take', async () => {
     const { key } = await makeKey(USER)
     const res = await call(key, 'profile', { userId: USER })
