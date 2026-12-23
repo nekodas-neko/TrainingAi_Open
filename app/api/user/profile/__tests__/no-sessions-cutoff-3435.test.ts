@@ -13,6 +13,7 @@ vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u1' } }) }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     getUserCredentials: async () => ({ ...user, passwordHash: 'h' }),
+    giveMissingFriendCode: async () => undefined,
     getUserProviders: async () => [],
     updateUserProfile: async () => ({ ...user }),
   }),

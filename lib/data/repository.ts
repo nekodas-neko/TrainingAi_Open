@@ -751,6 +751,7 @@ export interface WorkoutRepository {
   getTimingBaselineDate(userId: string): Promise<string | null>
   setTimingBaselineDate(userId: string, date: string | null): Promise<void>
   createEmailUser(email: string, passwordHash: string, name?: string, isActive?: boolean): Promise<User>
+  giveMissingFriendCode(userId: string): Promise<string | undefined>
 
   // ── Invites ────────────────────────────────────────────────────────────────
   listInvites(): Promise<string[]>

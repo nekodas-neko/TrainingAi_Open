@@ -698,6 +698,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return this.ensureUserDefaults(this.rowToUser(r))
   }
 
+  /**
+   * #5022. The code for an account that has none, or the one it already has. A failure is logged and
+   * answered with nothing: the account or the link is already written, and the next profile read tries
+   * again.
+   */
+  async giveMissingFriendCode(userId: string): Promise<string | undefined> {
+    try {
+      return await assignFriendCode(this.db, userId, { onlyIfMissing: true }) ?? undefined
+    } catch (err) {
+      logError('[friend code] could not give one', err)
+      return undefined
+    }
+  }
+
   async regenerateFriendCode(userId: string): Promise<string | null> {
     return assignFriendCode(this.db, userId)
   }
@@ -1170,7 +1184,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * activated, as a new Google account for an invited address is. It never deactivates.
    */
   async linkOAuthAccount(userId: string, oauthSub: string, opts: { activate?: boolean } = {}): Promise<boolean> {
-    return this.db.transaction(async x => {
+    const linked = await this.db.transaction(async x => {
       // Families before the user row: see `lockEveryNativeFamily`.
       await nativeRefreshTokens.lockEveryNativeFamily(x, userId)
       const [before] = await x.select({ passwordHash: s.users.passwordHash }).from(s.users)
@@ -1200,7 +1214,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (linked.length !== 1) throw new Error('Google identity was not linked')
       return true
     })
+    if (linked) await this.giveMissingFriendCode(userId)
+    return linked
   }
+
 
   // An invite is not proof that the registrant owns that inbox (RV-192). This defaulted to
   // `isInvited(email)`, so anyone who knew an invited address got an ACTIVE account for it, and the
@@ -1211,7 +1228,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const [r] = await this.db.insert(s.users)
       .values({ email: normalizeEmail(email), passwordHash, name: name ?? null, isActive: isActive ?? false })
       .returning()
-    return this.rowToUser(r)
+    const user = this.rowToUser(r)
+    user.friendCode = await this.giveMissingFriendCode(r.id)
+    return user
   }
 
   // ── Invites ───────────────────────────────────────────────────────────────
