@@ -1,0 +1,150 @@
+import { z } from 'zod'
+import { isPartialNight, withoutPartialDuration } from '@trainingai/shared/health/partial-night'
+import { mergeByDate, type SleepRow } from '@/lib/sleep/merge-sessions'
+import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
+import { meanRecords } from '../group'
+
+const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null)
+const instant = (s: string | null | undefined) => (s ? new Date(s) : null)
+
+/** One night per wake date, assembled exactly as the sleep screen and the Sleep Score assemble it. */
+async function nights(ctx: ToolContext, from: string, to: string) {
+  const rows = await ctx.repo.listSleepSessions(ctx.userId, from, to)
+  return mergeByDate(rows.map(r => ({
+    ...r,
+    ouraId: r.ouraId ?? null,
+    durationHours: r.durationHours ?? null,
+    restlessPeriods: r.computedAwakenings ?? r.restlessPeriods ?? null,
+    sleepStart: iso(r.sleepStart),
+    sleepEnd: iso(r.sleepEnd),
+    manualSleepStart: iso(r.manualSleepStart),
+    partialNightAt: iso(r.partialNightAt),
+    onsetAt: iso(r.onsetAt),
+    finalWakeAt: iso(r.finalWakeAt),
+  }) as unknown as SleepRow), ctx.tz)
+}
+
+const NIGHT_MEANS = [
+  'sleep_hours', 'deep_hours', 'rem_hours', 'light_hours', 'awake_hours', 'efficiency_pct',
+  'hrv_ms', 'resting_heart_rate_bpm', 'lowest_heart_rate_bpm', 'breaths_per_minute', 'blood_oxygen_pct',
+  'estimated_sleep_score', 'estimated_readiness_score',
+] as const
+
+async function nightRecords(ctx: ToolContext, from: string, to: string, dropPartialDurations: boolean) {
+  const [merged, body, scores] = await Promise.all([
+    nights(ctx, from, to),
+    ctx.repo.listBodyMetrics(ctx.userId, from, to),
+    ctx.repo.getOuraDailyDerived(ctx.userId, from, to),
+  ])
+  const bodyBy = new Map(body.map(b => [b.date, b]))
+  const scoreBy = new Map(scores.map(s => [s.day, s]))
+  const nightBy = new Map(merged.map(n => [n.date, n]))
+  const dates = new Set<string>(nightBy.keys())
+  for (const b of body) if (b.hrvMs != null || b.restingHeartRate != null || b.spo2Pct != null) dates.add(b.date)
+  for (const s of scores) if (s.sleepScore != null || s.readinessScore != null) dates.add(s.day)
+
+  return [...dates].filter(d => d >= from && d <= to).sort((a, b) => b.localeCompare(a)).map(date => {
+    const night = nightBy.get(date)
+    // A night marked partial keeps its physiology and loses its hours from any average.
+    const n = night && dropPartialDurations ? withoutPartialDuration(night) : night
+    const b = bodyBy.get(date)
+    const s = scoreBy.get(date)
+    return {
+      date,
+      bed_at: instant(n?.sleepStart),
+      got_up_at: instant(n?.sleepEnd),
+      fell_asleep_at: instant(n?.onsetAt),
+      sleep_hours: n?.durationHours ?? null,
+      deep_hours: n?.deepSleepHours ?? null,
+      rem_hours: n?.remSleepHours ?? null,
+      light_hours: n?.lightSleepHours ?? null,
+      awake_hours: n?.awakHours ?? null,
+      efficiency_pct: n?.efficiency ?? null,
+      partial_night: night ? isPartialNight(night) : null,
+      typed_in_by_hand: night ? night.manualEntry === true : null,
+      // The night's HRV the app's HRV card shows.
+      hrv_ms: b?.hrvMs ?? null,
+      resting_heart_rate_bpm: b?.restingHeartRate ?? null,
+      lowest_heart_rate_bpm: n?.lowestHeartRate ?? null,
+      breaths_per_minute: n?.respiratoryRate ?? null,
+      blood_oxygen_pct: b?.spo2Pct ?? null,
+      estimated_sleep_score: s?.sleepScore ?? null,
+      estimated_readiness_score: s?.readinessScore ?? null,
+    }
+  })
+}
+
+/** What was answered in the mood log and the morning and evening check-ins, one record per day. */
+async function checkIns(ctx: ToolContext, from: string, to: string) {
+  const [moods, morning, evening] = await Promise.all([
+    ctx.repo.listMoodLogs(ctx.userId, from, to),
+    ctx.repo.listDayCheckins(ctx.userId, from, to, 'morning'),
+    ctx.repo.listDayCheckins(ctx.userId, from, to, 'evening'),
+  ])
+  const dates = [...new Set([...moods.map(m => m.logDate), ...morning.map(c => c.logDate), ...evening.map(c => c.logDate)])]
+    .sort((a, b) => b.localeCompare(a))
+  return dates.map(date => {
+    const mood = moods.find(m => m.logDate === date)
+    const am = morning.find(c => c.logDate === date)
+    const pm = evening.find(c => c.logDate === date)
+    return {
+      date,
+      mood: mood
+        ? { energy: mood.energyLevel, sleep_quality: mood.sleepQuality, body: mood.bodyState, sore_muscles: mood.soreMuscles }
+        : null,
+      morning: am
+        ? {
+          recovery_1_best_5_worst: am.perceivedRecovery,
+          sleep_quality_1_best_5_worst: am.sleepQualityFeel,
+          compared_with_usual: am.vsNormal,
+          context: am.illnessContext,
+          sore_muscles: am.soreMuscles,
+          note: am.journal,
+        }
+        : null,
+      evening: pm
+        ? {
+          physical_tiredness_1_fresh_5_drained: pm.physicalTiredness,
+          mental_drain_1_clear_5_fried: pm.mentalDrain,
+          movement_1_very_active_5_barely: pm.barelyMoved,
+          hydration_1_well_5_barely: pm.hydration,
+          late_heavy_meal_1_none_5_big: pm.lateHeavyMeal,
+          context: pm.illnessContext,
+          sore_muscles: pm.soreMuscles,
+          note: pm.journal,
+        }
+        : null,
+    }
+  })
+}
+
+export const sleepAndRecoveryTool = defineTool({
+  name: 'sleep_and_recovery',
+  area: 'sleep_recovery',
+  description: [
+    'section "nights" (default): each night\'s sleep, HRV, resting heart rate, breathing, blood oxygen and scores,',
+    'by day or as weekly or monthly means. Sleep stages and scores are estimates from a wearable.',
+    '"check_ins": the mood log and the morning and evening check-ins, with their notes. Newest first.',
+  ].join(' '),
+  input: z.object({
+    section: z.enum(['nights', 'check_ins']).optional(),
+    group: z.enum(['day', 'week', 'month']).optional().describe('For nights. Use week or month for long ranges.'),
+    ...rangeInput,
+    ...pageInput,
+  }).strict(),
+  async run(ctx, args): Promise<ToolResult> {
+    if (args.section === 'check_ins') {
+      const { from, to } = resolveRange(ctx, args, { defaultDays: 90, maxDays: MAX_SUMMARY_DAYS })
+      const { items, page } = paginate(await checkIns(ctx, from, to), args, 100, 30)
+      return { data: { from, to, days: items, page }, rows: items.length, reasons: { mood: 'not logged', morning: 'no morning check-in', evening: 'no evening check-in' } }
+    }
+    const group = args.group ?? 'day'
+    const { from, to } = resolveRange(ctx, args, group === 'day'
+      ? { defaultDays: 30, maxDays: MAX_DETAIL_DAYS }
+      : { defaultDays: MAX_SUMMARY_DAYS, maxDays: MAX_SUMMARY_DAYS })
+    const days = await nightRecords(ctx, from, to, group !== 'day')
+    const records = group === 'day' ? days : meanRecords(days, group, NIGHT_MEANS)
+    const { items, page } = paginate(records, args, 200, 100)
+    return { data: { from, to, group, records: items, page }, rows: items.length }
+  },
+})
