@@ -1540,6 +1540,8 @@ async function muscleAttributionRows(db: Db, opts: {
    * the session's, and is right only when the unit being measured is a programme session.
    */
   dateColumn: 'logged_at' | 'started_at'
+  /** Only workouts with a finish time (#5019). */
+  finishedOnly?: boolean
   /** Scope to one programme's sessions. Omit to count across programme changes. */
   programId?: string
   measure: 'sets' | 'tonnage'
@@ -1553,6 +1555,7 @@ async function muscleAttributionRows(db: Db, opts: {
   const programFilter = opts.programId
     ? sql`AND ws.session_id IN (SELECT id FROM program_sessions WHERE program_id = ${opts.programId})`
     : sql``
+  const finishedFilter = opts.finishedOnly ? sql`AND ws.completed_at IS NOT NULL` : sql``
   const anchor = opts.weekAnchor
   const weekCol = anchor
     ? sql`, to_char(${anchor}::date + ((${localDay}::date - ${anchor}::date) / 7) * 7, 'YYYY-MM-DD') AS week_start`
@@ -1581,6 +1584,7 @@ async function muscleAttributionRows(db: Db, opts: {
       AND ${localDay} >= ${opts.from}
       AND ${localDay} < ${shiftDateStr(opts.to, 1)}
       ${programFilter}
+      ${finishedFilter}
       AND EXISTS (SELECT 1 FROM exercise_library WHERE name = el.exercise_name)
       AND sl.deleted_at IS NULL AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
     ${groupBy}
@@ -1599,6 +1603,7 @@ async function muscleAttributionRows(db: Db, opts: {
       AND ${localDay} >= ${opts.from}
       AND ${localDay} < ${shiftDateStr(opts.to, 1)}
       ${programFilter}
+      ${finishedFilter}
       AND NOT EXISTS (SELECT 1 FROM exercise_library WHERE name = el.exercise_name)
       AND sl.deleted_at IS NULL AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
     ${groupBy}
@@ -1625,6 +1630,7 @@ async function weightedSetsByMuscle(db: Db, opts: {
   tz: string
   dateColumn: 'logged_at' | 'started_at'
   programId?: string
+  finishedOnly?: boolean
 }): Promise<Record<string, number>> {
   const result: Record<string, number> = {}
   for (const row of await muscleAttributionRows(db, { ...opts, measure: 'sets' })) {
@@ -1661,9 +1667,9 @@ export async function getWeeklySetsByMuscleGroup(db: Db, userId: string, program
  * `to` is INCLUSIVE — the caller names two calendar days and means both of them.
  */
 export async function getSetsByMuscleInWindow(
-  db: Db, userId: string, from: string, to: string, tz: string,
+  db: Db, userId: string, from: string, to: string, tz: string, opts: { finishedOnly?: boolean } = {},
 ): Promise<Record<string, number>> {
-  return weightedSetsByMuscle(db, { userId, from, to, tz, dateColumn: 'logged_at' })
+  return weightedSetsByMuscle(db, { userId, from, to, tz, dateColumn: 'logged_at', finishedOnly: opts.finishedOnly })
 }
 
 /**

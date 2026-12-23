@@ -46,7 +46,7 @@ export const trainingSummaryTool = defineTool({
       const next = nextPeriod(start, group)
       // The app's own two reads, so a week here is the week its screens show.
       const totals = await ctx.repo.getYearReviewTotals(ctx.userId, dateStrMidnightInTz(start, ctx.tz), dateStrMidnightInTz(next, ctx.tz))
-      const muscles = await ctx.repo.getSetsByMuscleInWindow(ctx.userId, start, shiftDateStr(next, -1), ctx.tz)
+      const muscles = await ctx.repo.getSetsByMuscleInWindow(ctx.userId, start, shiftDateStr(next, -1), ctx.tz, { finishedOnly: true })
       const restDays = await ctx.repo.listRestDays(ctx.userId, start, shiftDateStr(next, -1))
       periods.push({
         period_start: start,

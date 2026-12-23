@@ -24,7 +24,9 @@ function summary(w: WorkoutSession, ctx: ToolContext) {
   const minutes = plausibleSessionActiveMin(w.startedAt, w.completedAt, w.pausedSec)
   return {
     id: w.id,
-    date: toAestDay(w.startedAt, tz),
+    // Two different days for a workout that crosses midnight; the app counts it as trained on the second.
+    started_date: toAestDay(w.startedAt, tz),
+    finished_date: w.completedAt ? toAestDay(w.completedAt, tz) : null,
     started_at: w.startedAt,
     name: w.sessionName,
     duration_minutes: minutes === null ? null : Math.round(minutes),
@@ -40,7 +42,8 @@ export const workoutsTool = defineTool({
   name: 'workouts',
   area: 'training',
   description: [
-    'Logged strength workouts, newest first, with the exercises in each. Give id (from a listed workout)',
+    'Finished strength workouts, newest first, with the exercises in each. from and to are start days; the app',
+    'counts a workout as trained on finished_date. Give id (from a listed workout)',
     'to get one in full, with every set. A bodyweight exercise\'s weight_kg is the load added to body weight.',
   ].join(' '),
   input: z.object({ id: z.string().uuid().optional(), ...rangeInput, ...pageInput }).strict(),
@@ -75,10 +78,10 @@ export const workoutsTool = defineTool({
 
     const { from, to } = resolveRange(ctx, args, { defaultDays: MAX_SUMMARY_DAYS, maxDays: MAX_SUMMARY_DAYS })
     const end = dateStrMidnightInTz(shiftDateStr(to, 1), ctx.tz)
-    // Volumes only, to page across years without loading every set. A workout with no exercise is
-    // a start that was abandoned.
+    // Volumes only, to page across years without loading every set. Finished workouts only, the
+    // same ones `training_summary` counts.
     const all = (await ctx.repo.getSessionVolumesFrom(ctx.userId, dateStrMidnightInTz(from, ctx.tz)))
-      .filter(s => s.startedAt < end && s.exerciseCount > 0)
+      .filter(s => s.startedAt < end && s.completedAt)
       .reverse()
     const { items, page } = paginate(all, args, 40, 15)
     const wanted = new Set(items.map(s => s.id))

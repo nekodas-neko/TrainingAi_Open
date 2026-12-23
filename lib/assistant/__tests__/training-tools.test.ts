@@ -54,12 +54,12 @@ describe.skipIf(!canRun)('training tools', () => {
 
   it('lists every workout back to the first, newest first, a page at a time', async () => {
     const first = await call(key, 'workouts', { limit: 2 })
-    expect(first.data.workouts.map((w: { date: string }) => w.date)).toEqual([d(1), d(30)])
+    expect(first.data.workouts.map((w: { started_date: string }) => w.started_date)).toEqual([d(1), d(30)])
     expect(first.data.workouts[0]).toMatchObject({
       duration_minutes: 40, volume_kg: 800, exercises: [{ exercise: 'Madeup Squat', sets: 2 }],
     })
     const next = await call(key, 'workouts', { limit: 2, offset: first.data.page.next_offset })
-    expect(next.data.workouts.map((w: { date: string }) => w.date)).toEqual([d(500)])
+    expect(next.data.workouts.map((w: { started_date: string }) => w.started_date)).toEqual([d(500)])
     expect(first.text).not.toContain('Someone else')
   })
 
