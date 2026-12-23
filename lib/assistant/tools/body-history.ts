@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import type { BodyMetrics } from '@trainingai/shared/types/body'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext } from '../tool'
-import { meanRecords } from '../group'
+import { byPeriod, meanRecords } from '../group'
 
 /** The body columns of one day; the same table holds food, steps and heart figures, which belong to other areas. */
 const DAY_FIELDS = {
@@ -50,7 +50,7 @@ export const bodyHistoryTool = defineTool({
   area: 'body',
   description: [
     'Body measurements over time. section "measurements" (default): weight, scale body composition (estimates) and tape,',
-    'by day or as weekly or monthly means. "dexa": DEXA scans, which are measured. "blood": blood panels.',
+    'by day or as weekly or monthly means (body fat corrected to a DEXA scan and not corrected are averaged apart). "dexa": DEXA scans, which are measured. "blood": blood panels.',
     '"metabolic": measured resting metabolic rate. Newest first.',
   ].join(' '),
   input: z.object({
@@ -67,10 +67,25 @@ export const bodyHistoryTool = defineTool({
         ? { defaultDays: 90, maxDays: MAX_DETAIL_DAYS }
         : { defaultDays: MAX_SUMMARY_DAYS, maxDays: MAX_SUMMARY_DAYS })
       const days = await measurements(ctx, from, to)
-      const records = group === 'day' ? days : meanRecords(days, group, [
-        ...Object.keys(DAY_FIELDS) as (keyof typeof days[number] & string)[],
-        'estimated_body_fat_pct',
-      ])
+      // A corrected reading and one that is not are two different instruments' figures, so a period
+      // gives each its own mean. One never stands in for the other.
+      const split = days.map(d => ({
+        ...d,
+        estimated_body_fat_pct_corrected_to_dexa: d.body_fat_corrected_to_dexa ? d.estimated_body_fat_pct : null,
+        estimated_body_fat_pct_uncorrected: d.body_fat_corrected_to_dexa ? null : d.estimated_body_fat_pct,
+      }))
+      const inPeriod = new Map(group === 'day' ? [] : byPeriod(split, x => x.date, group))
+      const records = group === 'day' ? days : meanRecords(split, group, [
+        ...Object.keys(DAY_FIELDS) as (keyof typeof split[number] & string)[],
+        'estimated_body_fat_pct_corrected_to_dexa', 'estimated_body_fat_pct_uncorrected',
+      ]).map(r => {
+        const of = inPeriod.get(r.period_start as string)!
+        return {
+          ...r,
+          body_fat_days_corrected_to_dexa: of.filter(x => x.estimated_body_fat_pct_corrected_to_dexa !== null).length,
+          body_fat_days_uncorrected: of.filter(x => x.estimated_body_fat_pct_uncorrected !== null).length,
+        }
+      })
       const { items, page } = paginate(records, args, 200, 100)
       return { data: { from, to, group, records: items, page }, rows: items.length }
     }
