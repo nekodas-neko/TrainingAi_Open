@@ -121,7 +121,7 @@ test('a refused save keeps the edit over the server’s program, and the next sa
   const name = () => document.getElementById('name')!.textContent;
   const save = () =>
     dom.act(async () => {
-      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save Program')!.click();
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save program')!.click();
       await dom.wait(30);
     });
   await dom.act(async () => (globalThis as any).__type('Renamed here'));
