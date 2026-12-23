@@ -13,3 +13,13 @@ export const AppButton = ({ title, onPress, disabled }: { title: string; onPress
 export const ConfirmationCard = ({ confirmLabel, onConfirm }: { confirmLabel: string; onConfirm: () => void }) =>
   h('button', { onClick: () => onConfirm() }, confirmLabel);
 export const useTheme = () => ({ theme: { spacing: { md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' }, friends: { purple: '#80f' } } });
+import { sent } from './trials-cards-stubs.ts';
+const account = {
+  write: async (...write: unknown[]) => {
+    if (sent.hold) await sent.hold;
+    sent.writes.push(write);
+  },
+  load: async () => undefined,
+  invalidate: () => {},
+};
+export const useWorkoutResources = () => account;

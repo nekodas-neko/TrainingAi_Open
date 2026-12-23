@@ -4,7 +4,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { feedSpec, friendsSpec } from '../../social/data/models';
 import { cheerAllQuestion, itemSpoken } from '../data/cheer-queue';
 import { reactionsSpec } from '../data/friend-reactions';
-import { useCheerQueue } from '../data/useCheerQueue';
+import { useCheerQueue, type CheerBatch } from '../data/useCheerQueue';
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from './InlineRetry';
 import { ReadFailedCard } from './ReadFailedCard';
@@ -20,6 +20,7 @@ export function CheerTab({
   refreshToken,
   onCount,
   onRefreshing,
+  sending,
 }: {
   today: string;
   timezone: string | null | undefined;
@@ -27,12 +28,13 @@ export function CheerTab({
   /** How many are waiting, once that is known. */
   onCount: (count: number) => void;
   onRefreshing: (refreshing: boolean) => void;
+  sending: CheerBatch;
 }) {
   const { theme } = useTheme();
   const feed = useTrialResource(feedSpec, 'on');
   const list = useTrialResource(reactionsSpec, 'on');
   const friends = useTrialResource(friendsSpec, 'on');
-  const queue = useCheerQueue('on', today, timezone, { feed, list, friends });
+  const queue = useCheerQueue('on', today, timezone, { feed, list, friends }, sending);
   const refresh = () => {
     feed.refresh();
     list.refresh();

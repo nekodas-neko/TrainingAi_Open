@@ -58,3 +58,19 @@ test('pull to refresh shows its progress while the open tab reads again', async 
     assert.equal(panel.refreshing, true, String(tab));
   }
 });
+
+test('“Cheer all” keeps going while you look at another tab, and says how far it got', async () => {
+  let release = () => {};
+  sent.hold = new Promise<void>((resolve) => (release = resolve));
+  await mount();
+  await dom.click('Cheer all 2');
+  await dom.click('Send cheers');
+  await dom.click('Records');
+  await dom.act(async () => {
+    release();
+    await dom.wait(20);
+  });
+  await dom.click('To cheer (2)');
+  assert.equal(sent.writes.length, 2);
+  assert.match(text(), /Sent 2 cheers\./);
+});

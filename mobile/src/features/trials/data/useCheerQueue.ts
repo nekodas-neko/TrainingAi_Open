@@ -10,6 +10,45 @@ import { CheerAll, cheerAllSummary, cheerQueue, type QueueItem } from './cheer-q
 import { FriendReactionActions, reactionRefusalText } from './friend-reactions';
 
 /**
+ * "Cheer all", one cheer at a time. The screen holds it, not the tab that starts it, so it keeps going while you look at
+ * another tab and says how far it got when you come back. Leaving the screen or switching the Trial off stops it.
+ */
+export function useCheerBatch(gate: TrialGate) {
+  const resources = useWorkoutResources();
+  const actions = useMemo(() => (resources ? new FriendReactionActions(resources) : null), [resources]);
+  const [batch, setBatch] = useState<{ running: boolean; summary: string | null }>({ running: false, summary: null });
+  const all = useRef<CheerAll | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    const run = actions ? new CheerAll((kind, id) => actions.add(kind, id)) : null;
+    all.current = run;
+    mounted.current = true;
+    // Leaving the screen stops a running batch before its next cheer, and nothing is set after (#4798).
+    return () => {
+      mounted.current = false;
+      run?.cancel();
+    };
+  }, [actions]);
+  // Off, nothing about it stays on screen, and a running batch stops.
+  useEffect(() => {
+    if (gate !== 'on') {
+      all.current?.cancel();
+      setBatch({ running: false, summary: null });
+    }
+  }, [gate]);
+  const send = useCallback(async (items: readonly QueueItem[]) => {
+    const run = all.current;
+    if (!run || run.busy) return;
+    setBatch({ running: true, summary: null });
+    const result = await run.run(items);
+    if (!mounted.current) return;
+    setBatch({ running: false, summary: result && !result.stopped ? cheerAllSummary(result) : null });
+  }, []);
+  return useMemo(() => ({ batch, send }), [batch, send]);
+}
+export type CheerBatch = ReturnType<typeof useCheerBatch>;
+
+/**
  * The Cheer queue's list and its one write path. The screen reads the feed, your given cheers and the
  * friends list through the trial's gate (`useTrialResource`) and hands them here; the write is
  * `FriendReactionActions.add`, the same call the Friends activity uses. Off, it reads nothing, shows
@@ -22,7 +61,7 @@ export type CheerQueueReads = {
   friends: Read<z.infer<typeof friendsSpec.schema>>;
 };
 
-export function useCheerQueue(gate: TrialGate, today: string, timezone: string | null | undefined, reads: CheerQueueReads) {
+export function useCheerQueue(gate: TrialGate, today: string, timezone: string | null | undefined, reads: CheerQueueReads, sending: CheerBatch) {
   const { feed, list, friends } = reads;
   const resources = useWorkoutResources();
   const selfId = useAccountContext().dataReader?.userId ?? null;
@@ -48,26 +87,9 @@ export function useCheerQueue(gate: TrialGate, today: string, timezone: string |
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [problem, setProblem] = useState<{ eventId: string; text: string } | null>(null);
-  const [batch, setBatch] = useState<{ running: boolean; summary: string | null }>({ running: false, summary: null });
-  const all = useRef<CheerAll | null>(null);
-  const mounted = useRef(true);
+  const { batch } = sending;
   useEffect(() => {
-    const run = actions ? new CheerAll((kind, id) => actions.add(kind, id)) : null;
-    all.current = run;
-    mounted.current = true;
-    // Leaving the screen stops a running batch before its next cheer, and nothing is set after (#4798).
-    return () => {
-      mounted.current = false;
-      run?.cancel();
-    };
-  }, [actions]);
-  // Off, nothing about it stays on screen, and a running batch stops.
-  useEffect(() => {
-    if (gate !== 'on') {
-      all.current?.cancel();
-      setProblem(null);
-      setBatch({ running: false, summary: null });
-    }
+    if (gate !== 'on') setProblem(null);
   }, [gate]);
   const cheer = useCallback(
     async (item: QueueItem) => {
@@ -85,14 +107,10 @@ export function useCheerQueue(gate: TrialGate, today: string, timezone: string |
     [actions, batch.running],
   );
   const cheerAll = useCallback(async () => {
-    const run = all.current;
-    if (!run || !items || run.busy) return;
+    if (!items) return;
     setProblem(null);
-    setBatch({ running: true, summary: null });
-    const result = await run.run(items);
-    if (!mounted.current) return;
-    setBatch({ running: false, summary: result && !result.stopped ? cheerAllSummary(result) : null });
-  }, [items]);
+    await sending.send(items);
+  }, [items, sending]);
   const refresh = useCallback(() => {
     feed.refresh();
     list.refresh();

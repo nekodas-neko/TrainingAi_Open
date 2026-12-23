@@ -8,6 +8,7 @@ import { ReadFailedCard } from '../components/ReadFailedCard';
 import { RecordsTab } from '../components/RecordsTab';
 import { TrialOff } from '../components/TrialOff';
 import { YourCheersTab } from '../components/YourCheersTab';
+import { useCheerBatch } from '../data/useCheerQueue';
 import { useTrialGateWithRetry } from '../data/useTrials';
 
 type Tab = 'cheer' | 'records' | 'yours';
@@ -21,6 +22,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
   const { gate, retry } = useTrialGateWithRetry('cheers', today);
+  const sending = useCheerBatch(gate);
   const [tab, setTab] = useState<Tab>(asked === 'records' || asked === 'yours' ? asked : 'cheer');
   const [refreshToken, setRefreshToken] = useState(0);
   // Known once the first tab has read; never a number that was not counted.
@@ -50,7 +52,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
               <SegmentedControl label="Cheers" value={tab} options={tabs} onChange={setTab} />
               <Stack key={tab} gap="lg">
                 {tab === 'cheer' ? (
-                  <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onCount={setWaiting} onRefreshing={setRefreshing} />
+                  <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onCount={setWaiting} onRefreshing={setRefreshing} sending={sending} />
                 ) : tab === 'records' ? (
                   <RecordsTab openProfile={openProfile} refreshToken={refreshToken} onRefreshing={setRefreshing} />
                 ) : (
