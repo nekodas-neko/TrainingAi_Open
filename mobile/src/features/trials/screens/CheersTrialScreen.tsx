@@ -26,6 +26,8 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
   // Known once the first tab has read; never a number that was not counted.
   const [waiting, setWaiting] = useState<number | null>(null);
   const openedAt = useRef<string | null | undefined>(undefined);
+  // The open tab holds the reads, so it says when they are being asked again.
+  const [refreshing, setRefreshing] = useState(false);
   const tabs: { label: string; value: Tab }[] = [
     { label: waiting ? `To cheer (${waiting})` : 'To cheer', value: 'cheer' },
     { label: 'Records', value: 'records' },
@@ -33,7 +35,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
   ];
   return (
     <PageLayout title="Cheers" subtitle="Trial · friends" onBack={onBack}>
-      <TabPanel refreshing={false} onRefresh={gate === 'on' ? () => setRefreshToken((n) => n + 1) : undefined}>
+      <TabPanel refreshing={refreshing} onRefresh={gate === 'on' ? () => setRefreshToken((n) => n + 1) : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {gate === 'off' ? (
             <TrialOff />
@@ -48,11 +50,11 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
               <SegmentedControl label="Cheers" value={tab} options={tabs} onChange={setTab} />
               <Stack key={tab} gap="lg">
                 {tab === 'cheer' ? (
-                  <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onCount={setWaiting} />
+                  <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onCount={setWaiting} onRefreshing={setRefreshing} />
                 ) : tab === 'records' ? (
-                  <RecordsTab openProfile={openProfile} refreshToken={refreshToken} />
+                  <RecordsTab openProfile={openProfile} refreshToken={refreshToken} onRefreshing={setRefreshing} />
                 ) : (
-                  <YourCheersTab openedAt={openedAt} refreshToken={refreshToken} />
+                  <YourCheersTab openedAt={openedAt} refreshToken={refreshToken} onRefreshing={setRefreshing} />
                 )}
               </Stack>
             </>

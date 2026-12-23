@@ -6,16 +6,25 @@ import { useReactionsSeen } from '../data/useFriendReactions';
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from './InlineRetry';
 import { ReadFailedCard } from './ReadFailedCard';
-import { useRefreshOn } from './useRefreshOn';
+import { useRefreshOn, useReportRefreshing } from './useRefreshOn';
 
 /**
  * Who cheered your records and finished workouts. Opening this tab with the list in view marks what is there as
  * seen, which clears the count on Friends. `openedAt` is where "new" counts from, fixed for the visit by the screen.
  */
-export function YourCheersTab({ openedAt, refreshToken }: { openedAt: { current: string | null | undefined }; refreshToken: number }) {
+export function YourCheersTab({
+  openedAt,
+  refreshToken,
+  onRefreshing,
+}: {
+  openedAt: { current: string | null | undefined };
+  refreshToken: number;
+  onRefreshing: (refreshing: boolean) => void;
+}) {
   const { theme } = useTheme();
   const list = useTrialResource(reactionsSpec, 'on');
   useRefreshOn(refreshToken, list.refresh);
+  useReportRefreshing(list.refreshing, onRefreshing);
   const { seenAt, markSeen } = useReactionsSeen();
   // What was new when the screen first showed this stays marked for as long as it is open.
   if (openedAt.current === undefined && seenAt !== undefined) openedAt.current = seenAt;

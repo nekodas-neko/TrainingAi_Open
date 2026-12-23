@@ -8,7 +8,7 @@ import { useCheerQueue } from '../data/useCheerQueue';
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from './InlineRetry';
 import { ReadFailedCard } from './ReadFailedCard';
-import { useRefreshOn } from './useRefreshOn';
+import { useRefreshOn, useReportRefreshing } from './useRefreshOn';
 
 /**
  * The friends' records and finished workouts of the last 7 days that you have not cheered. A cheer is the same
@@ -19,12 +19,14 @@ export function CheerTab({
   timezone,
   refreshToken,
   onCount,
+  onRefreshing,
 }: {
   today: string;
   timezone: string | null | undefined;
   refreshToken: number;
   /** How many are waiting, once that is known. */
   onCount: (count: number) => void;
+  onRefreshing: (refreshing: boolean) => void;
 }) {
   const { theme } = useTheme();
   const feed = useTrialResource(feedSpec, 'on');
@@ -37,6 +39,7 @@ export function CheerTab({
     friends.refresh();
   };
   useRefreshOn(refreshToken, refresh);
+  useReportRefreshing(feed.refreshing || list.refreshing || friends.refreshing, onRefreshing);
   const [asking, setAsking] = useState(false);
   const items = queue.items ?? [];
   const count = queue.items?.length ?? null;

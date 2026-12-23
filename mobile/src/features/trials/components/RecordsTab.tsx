@@ -6,13 +6,22 @@ import { OPENS_PROFILE_HINT, filterWall, prWallRows, wallEmpty, wallExercises, w
 import { useTrialResource } from '../data/useTrialResource';
 import { InlineRetry } from './InlineRetry';
 import { ReadFailedCard } from './ReadFailedCard';
-import { useRefreshOn } from './useRefreshOn';
+import { useRefreshOn, useReportRefreshing } from './useRefreshOn';
 
 /** Friends' recent personal records, narrowed to one exercise. Reads `/api/friends/feed`, as Community does. */
-export function RecordsTab({ openProfile, refreshToken }: { openProfile: (id: string) => void; refreshToken: number }) {
+export function RecordsTab({
+  openProfile,
+  refreshToken,
+  onRefreshing,
+}: {
+  openProfile: (id: string) => void;
+  refreshToken: number;
+  onRefreshing: (refreshing: boolean) => void;
+}) {
   const { theme } = useTheme();
   const feed = useTrialResource(feedSpec, 'on');
   useRefreshOn(refreshToken, feed.refresh);
+  useReportRefreshing(feed.refreshing, onRefreshing);
   const [exercise, setExercise] = useState<string | null>(null);
   if (!feed.data) {
     return feed.error ? (
