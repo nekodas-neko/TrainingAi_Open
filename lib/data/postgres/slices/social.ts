@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { eq, and, or, desc, sql, type SQL } from 'drizzle-orm'
+import { eq, and, or, desc, exists, sql, type SQL } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
@@ -11,6 +12,10 @@ import type { UserPreferences } from '@trainingai/shared/user/preferences'
 import { listSavedMeals } from './nutrition'
 
 type Db = ReturnType<typeof getDb>
+
+/** The other account in a request is still switched on: one that is off cannot be accepted. */
+export const accountIsOn = (db: Pick<Db, 'select'>, id: AnyPgColumn) =>
+  exists(db.select({ one: sql`1` }).from(s.users).where(and(eq(s.users.id, id), eq(s.users.isActive, true))))
 
 // ── Row Mappers ────────────────────────────────────────────────────────────────
 
@@ -203,7 +208,8 @@ export async function sendFriendRequest(db: Db, requesterId: string, emailOrCode
 export async function acceptFriendRequest(db: Db, friendshipId: string, userId: string): Promise<Friendship> {
   const [f] = await db.update(s.friendships)
     .set({ status: 'accepted', updatedAt: new Date() })
-    .where(and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending')))
+    .where(and(eq(s.friendships.id, friendshipId), eq(s.friendships.addresseeId, userId), eq(s.friendships.status, 'pending'),
+      accountIsOn(db, s.friendships.requesterId)))
     .returning()
   if (!f) throw new NotFoundError('Request')
   const [other] = await db.select().from(s.users).where(eq(s.users.id, f.requesterId)).limit(1)

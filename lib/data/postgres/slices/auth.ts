@@ -3,7 +3,7 @@ import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
 import { authIdentities, appleAuthAttempts, users } from '../schema'
 import { IdentityConflict } from '@/lib/auth/identity'
-import { revokeEveryNativeSignIn } from './native-refresh-tokens'
+import { lockEveryNativeFamily, revokeEveryNativeSignIn } from './native-refresh-tokens'
 import { revokeEveryAssistantKey } from './assistant-keys'
 import type { AuthProvider } from '@/lib/auth/identity'
 
@@ -39,6 +39,42 @@ export async function endSignInsBefore(tx: Tx | Db, userId: string): Promise<Dat
     .returning({ at: users.signInsValidFrom })
   if (rows.length !== 1 || !rows[0].at) throw new Error('sign-in cut-off was not recorded')
   return new Date(rows[0].at)
+}
+
+/**
+ * #4990: switch an account on or off and, in the same transaction, end every sign-in it has, native
+ * and web, and every assistant key. Switching off ends them for good. Switching on ends them too, for what switching off
+ * could not: an account switched off before this, a sign-in that was still completing while it was
+ * switched off, and a switch-off whose ending failed (`SignInsNotEndedError`).
+ *
+ * An account already in the asked state is left as it is. Families are locked before the user row
+ * (`lockEveryNativeFamily`), so a refresh in flight commits first and is ended, or waits and reads
+ * the cut-off. `no key update`, because `for update` would block the foreign-key check of that
+ * refresh's insert and deadlock with it. False when there is no such account.
+ */
+export async function setAccountActive(db: Db, userId: string, active: boolean): Promise<boolean> {
+  return db.transaction(async x => {
+    await lockEveryNativeFamily(x, userId)
+    const [user] = await x.select({ isActive: users.isActive }).from(users)
+      .where(eq(users.id, userId)).for('no key update')
+    if (!user) return false
+    if (user.isActive === active) return true
+    const rows = await x.update(users).set({ isActive: active }).where(eq(users.id, userId)).returning({ id: users.id })
+    if (rows.length !== 1) throw new Error('account was not switched')
+    await revokeEveryNativeSignIn(x, userId, 'account_deactivated')
+    await endSignInsBefore(x, userId)
+    // #5019: its assistant keys end for good as well, in the same two cases.
+    await revokeEveryAssistantKey(x, userId)
+    return true
+  })
+}
+
+/** #4990: the account was switched off, but its sign-ins could not be ended. */
+export class SignInsNotEndedError extends Error {
+  constructor(cause: unknown) {
+    super('account switched off without ending its sign-ins', { cause })
+    this.name = 'SignInsNotEndedError'
+  }
 }
 
 /**

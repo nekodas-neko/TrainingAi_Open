@@ -6,6 +6,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 const MAX_BODY_BYTES = 4 * 1024
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
+import { SignInsNotEndedError } from '@/lib/data/postgres/slices/auth'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -30,6 +31,9 @@ function refuseSelf(targetUserId: string, sessionUserId: string, verb: 'delete' 
     ? NextResponse.json({ error: `Cannot ${verb} yourself` }, { status: 400 })
     : null
 }
+
+const SIGN_INS_NOT_ENDED =
+  'The account is switched off, but its sign-ins could not be ended. They are ended when it is switched back on.'
 
 const patchSchema = z.object({
   userId: z.string(),
@@ -138,7 +142,16 @@ export async function PATCH(req: NextRequest) {
 
   // RV-48: an id that matched no user answered `200 {"ok":true}`, the same response a real
   // activation gives. The row count decides every action.
-  const changed = action === 'activate' ? await repo.activateUser(userId) : await repo.deactivateUser(userId)
+  let changed: boolean
+  try {
+    changed = action === 'activate' ? await repo.activateUser(userId) : await repo.deactivateUser(userId)
+  } catch (err) {
+    if (!(err instanceof SignInsNotEndedError)) throw err
+    logError('[admin/users] sign-ins not ended', err.cause)
+    reportServerError(err.cause, { userId: session.user.id, url: req.nextUrl?.pathname ?? '/api/admin/users' })
+    // 424 and no other answer of this route's, so the admin screens can tell this one apart.
+    return NextResponse.json({ error: SIGN_INS_NOT_ENDED }, { status: 424 })
+  }
   if (!changed) return NextResponse.json({ error: 'User not found' }, { status: 404 })
   return NextResponse.json({ ok: true })
 }

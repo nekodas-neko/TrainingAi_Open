@@ -100,6 +100,8 @@ export default function AdminContent({ currentUserId }: { currentUserId: string 
       })
       if (!res.ok) {
         const data = await res.json().catch(() => null) as { error?: unknown } | null
+        // #4990: 424 means the account is off, but its sign-ins were not ended. The row says off.
+        if (res.status === 424) setUsers(prev => prev.map(u => u.id === userId ? { ...u, isActive: false } : u))
         throw new Error(typeof data?.error === 'string' ? data.error : 'Action failed')
       }
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, isActive: action === 'activate' } : u))

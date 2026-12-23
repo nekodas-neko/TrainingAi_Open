@@ -15,7 +15,9 @@
  * request the provider answered with an HTTP error, or that never connected, is given back: neither
  * is billed.
  *
- * **A day is the account's local day** (`todayInTz` with the account's own timezone).
+ * **A day is the account's local day** (`todayInTz` with the account's own timezone). The account
+ * sets that zone, so a second count runs on the UTC date, capped at {@link AI_UTC_DAY_CALL_LIMIT}
+ * (#5034). Both are taken in one statement, the local day's row first.
  *
  * **When the count cannot be read it fails open, within a bound**: this process counts on its own,
  * from the last count the database gave it, and still refuses at the limit. A short database problem
@@ -31,6 +33,12 @@ import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { AI_DAILY_LIMIT_MESSAGE } from '@/lib/ai-paused-notice'
 
 export const AI_DAILY_CALL_LIMIT = 400
+/**
+ * One UTC day covers the end of one local day and the start of the next, so someone who never changes
+ * zone can honestly make two local days' worth inside it. Twice the daily limit, so they never meet
+ * this one first.
+ */
+export const AI_UTC_DAY_CALL_LIMIT = 2 * AI_DAILY_CALL_LIMIT
 export const AI_DAILY_ALERT_AT = 200
 export const AI_DAILY_ALERT_PREFIX = 'ai_daily_calls_high'
 
@@ -68,6 +76,7 @@ export function isUnbilledAiFailure(err: unknown): boolean {
 /** One counted request, to give back if it turns out not to be billed. */
 export interface AiCallReservation {
   readonly key: string
+  readonly utcKey: string
 }
 
 interface Tally {
@@ -149,66 +158,103 @@ async function localDay(userId: string): Promise<string> {
 
 const keyFor = (userId: string, date: string) => `ai-day:${userId}:${date}`
 
-function tallyFor(userId: string, date: string): Tally {
-  const key = keyFor(userId, date)
+const utcKeyFor = (userId: string, date: string) => `ai-utc:${userId}:${date}`
+
+function tallyFor(key: string, date: string): Tally {
   let tally = tallies.get(key)
   if (!tally) {
-    // One entry per account: a new day drops the old one.
-    for (const [k, t] of tallies) if (k.startsWith(`ai-day:${userId}:`) && t.date !== date) tallies.delete(k)
+    // One entry per account and count: a new day drops the old one.
+    const account = key.slice(0, key.lastIndexOf(':') + 1)
+    for (const [k, t] of tallies) if (k.startsWith(account) && t.date !== date) tallies.delete(k)
     tally = { date, count: 0, unsaved: 0 }
     tallies.set(key, tally)
   }
   return tally
 }
 
+/**
+ * Both counts in one statement, so the local day's row is always locked before the UTC one. The UTC
+ * row is read before the local day is taken, so a refusal counts nothing; only two requests arriving
+ * together at the UTC ceiling can leave the local count one high.
+ */
+const TAKE_BOTH = `
+  WITH full_utc AS (
+    SELECT EXISTS (SELECT 1 FROM rate_limits WHERE key = $4 AND count + $6::int >= $5::int) AS is_full
+  ), day AS (
+    INSERT INTO rate_limits (key, count, window_start)
+    SELECT $1, 1 + $3::int, now() FROM full_utc WHERE NOT is_full
+    ON CONFLICT (key) DO UPDATE SET count = rate_limits.count + 1 + $3::int
+    WHERE rate_limits.count + $3::int < $2::int
+    RETURNING count
+  ), utc AS (
+    INSERT INTO rate_limits (key, count, window_start)
+    SELECT $4, 1 + $6::int, now() FROM day
+    ON CONFLICT (key) DO UPDATE SET count = rate_limits.count + 1 + $6::int
+    WHERE rate_limits.count + $6::int < $5::int
+    RETURNING count
+  )
+  SELECT (SELECT count FROM day) AS day, (SELECT count FROM utc) AS utc, is_full FROM full_utc`
+
 /** Counts one request that is about to be sent. Throws {@link AiDailyLimitError} at the limit. */
 export async function reserveAiCall(userId: string): Promise<AiCallReservation> {
   const date = await localDay(userId)
-  const key = keyFor(userId, date)
-  const tally = tallyFor(userId, date)
+  const utcDate = todayInTz('UTC')
+  const reservation = { key: keyFor(userId, date), utcKey: utcKeyFor(userId, utcDate) }
+  const tally = tallyFor(reservation.key, date)
+  const utc = tallyFor(reservation.utcKey, utcDate)
+  const full = () => tally.count >= AI_DAILY_CALL_LIMIT || utc.count >= AI_UTC_DAY_CALL_LIMIT
   if (!ACCOUNT_ID.test(userId)) {
-    if (tally.count >= AI_DAILY_CALL_LIMIT) throw new AiDailyLimitError()
+    if (full()) throw new AiDailyLimitError()
     tally.count++
-    return { key }
+    utc.count++
+    return reservation
   }
   const carried = tally.unsaved
+  const utcCarried = utc.unsaved
   tally.unsaved = 0
-  let rows: Record<string, unknown>[]
+  utc.unsaved = 0
+  let row: Record<string, unknown>
   try {
-    rows = await query(
-      `INSERT INTO rate_limits (key, count, window_start) VALUES ($1, 1 + $3::int, now())
-       ON CONFLICT (key) DO UPDATE SET count = rate_limits.count + 1 + $3::int
-       WHERE rate_limits.count + $3::int < $2::int
-       RETURNING count`,
-      [key, AI_DAILY_CALL_LIMIT, carried],
-    )
+    ;[row] = await query(TAKE_BOTH, [
+      reservation.key, AI_DAILY_CALL_LIMIT, carried,
+      reservation.utcKey, AI_UTC_DAY_CALL_LIMIT, utcCarried,
+    ])
   } catch (err) {
-    if (tally.count >= AI_DAILY_CALL_LIMIT) {
-      ifNotStored(err, () => { tally.unsaved += carried })
+    if (full()) {
+      ifNotStored(err, () => { tally.unsaved += carried; utc.unsaved += utcCarried })
       throw new AiDailyLimitError()
     }
     tally.count++
-    ifNotStored(err, () => { tally.unsaved += 1 + carried })
-    return { key }
+    utc.count++
+    ifNotStored(err, () => { tally.unsaved += 1 + carried; utc.unsaved += 1 + utcCarried })
+    return reservation
   }
-  if (rows.length === 0) {
-    tally.count = AI_DAILY_CALL_LIMIT
+  if (row.day == null || row.utc == null) {
+    if (row.is_full || row.day != null) utc.count = AI_UTC_DAY_CALL_LIMIT
+    else tally.count = AI_DAILY_CALL_LIMIT
     throw new AiDailyLimitError()
   }
-  tally.count = Number(rows[0].count)
+  tally.count = Number(row.day)
+  utc.count = Number(row.utc)
   if (tally.count >= AI_DAILY_ALERT_AT) await alertOnce(userId, date, tally.count)
-  return { key }
+  return reservation
 }
 
-/** Gives a reserved request back: it was not billed. Never throws. */
-export async function releaseAiCall({ key }: AiCallReservation): Promise<void> {
-  const tally = tallies.get(key)
-  if (tally && tally.count > 0) tally.count--
+/**
+ * Gives a reserved request back to both counts: it was not billed. Never throws. One statement a
+ * row: a single UPDATE of the pair locks them in the order they are stored, which can be the reverse
+ * of `TAKE_BOTH`'s, and the two then deadlock.
+ */
+export async function releaseAiCall({ key, utcKey }: AiCallReservation): Promise<void> {
+  const held = [key, utcKey].map(k => [k, tallies.get(k)] as const)
+  for (const [, tally] of held) if (tally && tally.count > 0) tally.count--
   if (!ACCOUNT_ID.test(key.split(':')[1])) return
-  try {
-    await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key = $1', [key])
-  } catch (err) {
-    if (tally) ifNotStored(err, () => { tally.unsaved-- })
+  for (const [k, tally] of held) {
+    try {
+      await query('UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE key = $1', [k])
+    } catch (err) {
+      ifNotStored(err, () => { if (tally) tally.unsaved-- })
+    }
   }
 }
 

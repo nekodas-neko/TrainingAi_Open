@@ -19,8 +19,9 @@ export const MAX_THREADS_PER_ACCOUNT = 500
 /**
  * The most a new conversation may weigh, as JSON (#4991). The largest real message recorded is
  * 52,571 bytes and the mean 9,463 (`app/api/coach/route.ts`): 60 messages, a full turn, all at the
- * largest is 3.2 MB, and this is about 80 of the largest. It is checked only when a thread is
- * created; a thread that has grown answers to `MAX_THREAD_BYTES` instead.
+ * largest is 3.2 MB, and this is about 80 of the largest. It is checked when a thread is created,
+ * and on a full save into one that held no more than this (#5034); a thread already past it has
+ * grown by deltas and answers to `MAX_THREAD_BYTES` instead.
  */
 export const MAX_NEW_THREAD_BYTES = 4 * 1024 * 1024
 
@@ -32,6 +33,13 @@ export const MAX_NEW_THREAD_BYTES = 4 * 1024 * 1024
  * thread and is held by its request limit, so only a delta is checked.
  */
 export const MAX_THREAD_BYTES = 16 * 1024 * 1024
+
+/**
+ * The most all of one account's conversations may weigh together (#5034); the oldest go first. At
+ * the mean real message (9,463 bytes) it is about 14,000 messages, against the 20 production held;
+ * even at 120 messages all of the largest size it keeps twenty such threads.
+ */
+export const MAX_ACCOUNT_THREAD_BYTES = 128 * 1024 * 1024
 
 export class ThreadFullError extends Error {
   constructor() { super('a coach thread is at its size ceiling') }
@@ -149,8 +157,13 @@ export async function saveThreadState(
       }
     }
 
+    // By what the row held before (#5034), so a small thread cannot take in one full save what a
+    // new one is refused. A new thread held nothing.
+    if (jsonBytes(clean) > MAX_NEW_THREAD_BYTES && jsonBytes(existing) <= MAX_NEW_THREAD_BYTES) {
+      throw new NewThreadTooLargeError()
+    }
+
     if (!id) {
-      if (Buffer.byteLength(JSON.stringify(clean)) > MAX_NEW_THREAD_BYTES) throw new NewThreadTooLargeError()
       const [created] = await tx
         .insert(s.coachThreads)
         .values({ userId, title })
@@ -262,11 +275,13 @@ export async function saveThreadDelta(db: Db, userId: string, delta: CoachDelta)
   return saved
 }
 
+const jsonBytes = (messages: StoredMessage[]) => Buffer.byteLength(JSON.stringify(messages))
+
 const cleanMessage = (m: StoredMessage): StoredMessage => ({ role: m.role, parts: stripNulChars(m.parts) as unknown[] })
 
 /**
  * Runs on every save. Without a cron layer this is the only moment retention can be enforced: by age,
- * then by count, never the thread just saved.
+ * then by count, then by the account's byte total, never the thread just saved.
  */
 async function pruneOldThreads(db: Db, userId: string, savedId: string): Promise<void> {
   const cutoff = new Date(Date.now() - THREAD_RETENTION_DAYS * 86_400_000)
@@ -283,6 +298,20 @@ async function pruneOldThreads(db: Db, userId: string, savedId: string): Promise
     .offset(MAX_THREADS_PER_ACCOUNT - 2)
     .limit(1)
   await db.delete(s.coachThreads).where(and(others, sql`${s.coachThreads.updatedAt} < (${oldestKept})`))
+
+  // The byte total, by the same kind of cut-off: the newest thread that no longer fits beside the
+  // saved one and the threads newer than it. It and everything older go.
+  const bytesOf = (threadId: unknown) => sql`coalesce((
+    select sum(octet_length(m.parts::text)) from ${s.coachMessages} m
+    where m.thread_id = ${threadId} and m.user_id = ${userId}), 0)`
+  const newestOver = sql`
+    select x.updated_at from (
+      select t.updated_at, sum(${bytesOf(sql`t.id`)}) over (order by t.updated_at desc, t.id) as running
+      from ${s.coachThreads} t where t.user_id = ${userId} and t.id <> ${savedId}
+    ) x
+    where x.running + ${bytesOf(savedId)} > ${MAX_ACCOUNT_THREAD_BYTES}
+    order by x.updated_at desc limit 1`
+  await db.delete(s.coachThreads).where(and(others, sql`${s.coachThreads.updatedAt} <= (${newestOver})`))
 }
 
 export async function listThreads(db: Db, userId: string, limit = 20): Promise<ThreadSummary[]> {

@@ -52,7 +52,7 @@ describe.skipIf(!canRun)('repository ownership scoping (Q-155)', () => {
 
     for (const [id, tag] of [[USER_A, 'a'], [USER_B, 'b'], [USER_C, 'c']] as const) {
       await pool.query(
-        `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
+        `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1, $2, 'x', 'Australia/Brisbane', true)
          ON CONFLICT (id) DO NOTHING`,
         [id, `ownership-scoping-${tag}@example.com`],
       )

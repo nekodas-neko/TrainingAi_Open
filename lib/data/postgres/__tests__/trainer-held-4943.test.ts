@@ -25,7 +25,7 @@ describe.skipIf(!canRun)('held trainer relationships (#4943)', () => {
   let pool: import('pg').Pool
   const wipe = () => pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [ALL])
   const seedUser = (id: string) => pool.query(
-    `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,
+    `INSERT INTO users (id, email, password_hash, timezone, is_active) VALUES ($1, $2, 'x', 'Australia/Brisbane', true) ON CONFLICT (id) DO NOTHING`,
     [id, `held-4943-${id.slice(-4)}@example.com`])
   async function relate(trainer: string, trainee: string, status: string) {
     const { rows } = await pool.query(
