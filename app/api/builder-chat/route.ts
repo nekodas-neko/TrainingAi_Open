@@ -26,15 +26,35 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
 
 // Fully bounded by its own schema, unlike the coach routes: 20 history messages x 2,000 chars plus a
-// 1,000-char message is under 50 KB. 256 KB is generous past that.
+// 1,000-char message is under 50 KB. 256 KB is generous past that, and past it the request is refused.
 const MAX_BODY_BYTES = 256 * 1024
+
+// The longest chat message. The answer is held to it and the history is cut to it (#5073): the clients send
+// each answer back as history, so a longer one must never stop the next message.
+const CHAT_MESSAGE_MAX = 2000
+/** How many exercise names a change line lists before "and N more". */
+const NAMES_LISTED = 5
+
+const nameList = (names: string[]) =>
+  names.length > NAMES_LISTED + 1
+    ? `${names.slice(0, NAMES_LISTED).join(', ')} and ${names.length - NAMES_LISTED} more`
+    : names.join(', ')
+
+/** `text` in at most `max` characters, ending at its last whole sentence, or at a word when there is none. */
+function cutAtSentence(text: string, max: number): string {
+  if (text.length <= max) return text
+  const head = text.slice(0, max)
+  const sentences = [...text.slice(0, max + 1).matchAll(/[.!?](?=\s)/g)]
+  const last = sentences.at(-1)
+  return last ? head.slice(0, last.index + 1) : `${head.slice(0, max - 1).replace(/\s+\S*$/, '')}…`
+}
 
 const ChatMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
   // F6: cap history content (the live `message` is already capped at 1000, ai-chat
   // caps history at 2000/turn) — an uncapped string is serialized straight into the
   // prompt, so a buggy/replayed client could ship a megabyte prompt.
-  content: z.string().max(2000),
+  content: z.string().transform(text => text.slice(0, CHAT_MESSAGE_MAX)),
 }).strict()
 
 const RequestSchema = z.object({
@@ -240,15 +260,23 @@ When responding, mention if a change improves or worsens weekly volume balance. 
 
     // #5064: the answer is what the person reads before the draft changes under them, so an exercise that
     // came or went without being named there is named here.
-    const { added, removed } = unmentionedExerciseChanges(program.sessions, sessions, {
-      resolver, answer: raw.response, dropped,
-    })
-    const response = [
-      raw.response,
-      dropped.length > 0 ? `(Removed ${dropped.length} exercise${dropped.length > 1 ? 's' : ''} not in the exercise library.)` : null,
-      added.length > 0 ? `Also added: ${added.join(', ')}.` : null,
-      removed.length > 0 ? `Also removed: ${removed.join(', ')}.` : null,
-    ].filter(Boolean).join('\n\n')
+    const notesFor = (answer: string) => {
+      const { added, removed } = unmentionedExerciseChanges(program.sessions, sessions, { resolver, answer, dropped })
+      return [
+        dropped.length > 0 ? `(Removed ${dropped.length} exercise${dropped.length > 1 ? 's' : ''} not in the exercise library.)` : null,
+        added.length > 0 ? `Also added: ${nameList(added)}.` : null,
+        removed.length > 0 ? `Also removed: ${nameList(removed)}.` : null,
+      ].filter(Boolean).join('\n\n')
+    }
+    // The model's text gives way to the lines the app adds. A name it loses in the cut is then unsaid, so
+    // the lines are worked out again from what is left.
+    let said = raw.response
+    let notes = notesFor(said)
+    while (said && [said, notes].filter(Boolean).join('\n\n').length > CHAT_MESSAGE_MAX) {
+      said = cutAtSentence(raw.response, Math.max(0, Math.min(said.length - 1, CHAT_MESSAGE_MAX - notes.length - 2)))
+      notes = notesFor(said)
+    }
+    const response = [said, notes].filter(Boolean).join('\n\n').slice(0, CHAT_MESSAGE_MAX)
 
     return NextResponse.json({
       response,
