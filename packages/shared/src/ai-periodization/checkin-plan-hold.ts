@@ -142,14 +142,17 @@ export function holdStoredPrescription(
   const capped: NonNullable<CheckinHoldRecord['capped']> = {}
   for (const [id, c] of Object.entries(marker?.capped ?? {})) {
     const i = exercises.findIndex(e => e.sessionExerciseId === id)
-    if (i < 0 || exercises[i].deloaded || recorded[c.by]?.heldPct !== c.heldPct) continue
+    if (i < 0) continue
+    // A row a deload cut keeps its record, as a held one does above.
+    if (exercises[i].deloaded) { capped[id] = c; continue }
+    if (recorded[c.by]?.heldPct !== c.heldPct) continue
     // The load it has of its own as it now stands: its own hold may have gone while the cap stays.
     capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct } : c
     if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
   }
   const changed = exercises.some((e, i) => e.pct !== stored.exercises[i].pct)
   // Only carried records (deloaded rows) left: they keep the week they were made in.
-  const record = Object.keys(recorded).length > 0
+  const record = Object.keys(recorded).length > 0 || Object.keys(capped).length > 0
     ? { weekStart: lowered ? weekStart : marker!.weekStart, rows: recorded, ...(Object.keys(capped).length > 0 && { capped }) }
     : undefined
   if (!changed && sameHoldRecord(record, marker)) return stored

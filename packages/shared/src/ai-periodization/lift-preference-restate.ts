@@ -135,7 +135,8 @@ export function restatePlan(ctx: RestateInputs, plan: { programSessionId: string
   const cappedRows: NonNullable<NonNullable<AiPrescription['checkinHold']>['capped']> = { ...hold?.capped }
   const exercises = plan.prescription.exercises.map(ex => {
     const role = slotIds.get(ex.sessionExerciseId)
-    if (!role) return ex
+    // A deloaded row is not restated, and keeps its record for a revert and the week's end.
+    if (!role || ex.deloaded) return ex
     const { row: out, held, capped } = rewriteHeldRow(ex, hold, row => restatePlanRow(row, pref, {
       trainingGoal: ctx.trainingGoal, phase: plan.prescription.phase, role,
       bodyweight: ctx.bodyweight, basisKg: ctx.basisKg, equipment: ctx.equipment,
@@ -156,7 +157,9 @@ export function restatePlan(ctx: RestateInputs, plan: { programSessionId: string
   if (next && !sameHoldRecord(next, hold)) changed = true
   if (!changed) return plan.prescription
   const { checkinHold: _hold, ...rest } = plan.prescription
-  return { ...rest, exercises, ...(next && Object.keys(heldRows).length > 0 && { checkinHold: next }) }
+  // #5051: capped rows outlive the held ones: they still have a load of their own to get back.
+  const kept = next && (Object.keys(heldRows).length > 0 || Object.keys(cappedRows).length > 0)
+  return { ...rest, exercises, ...(kept && { checkinHold: next }) }
 }
 
 /**

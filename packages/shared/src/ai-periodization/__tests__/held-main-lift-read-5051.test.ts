@@ -13,6 +13,7 @@ import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { programMoveMark } from '../program-phase'
 import { normalizeStoredPrescription } from '../reconcile-prescription'
 import { holdStoredPrescription, rewriteHeldRow } from '../checkin-plan-hold'
+import { restatePlan } from '../lift-preference-restate'
 
 const BASIS = 76
 let primaryBasis = BASIS
@@ -209,6 +210,33 @@ describe('#5051 — a held main lift reads the same at generation and later', ()
     const second = holdStoredPrescription(stored, '2026-11-23', ex => (ex.sessionExerciseId === 'p' ? ctx : undefined))
     expect(loads(second)).toEqual([['p', 57.5], ['s', 57.5]])
     expect(loads(holdStoredPrescription(second, '2026-11-30', () => undefined))).toEqual([['p', 72], ['s', 70]])
+  })
+
+  it('keeps the followers\u2019 record when a restate leaves no held row', () => {
+    const stored = {
+      phase: 'accumulation',
+      exercises: [{ sessionExerciseId: 'p', sets: 3, reps: 6, pct: 57.5, restSec: 150 }, { sessionExerciseId: 's', sets: 3, reps: 8, pct: 57.5, restSec: 150 }],
+      checkinHold: { weekStart: '2026-11-23', rows: { p: { pct: 72, heldPct: 57.5 } }, capped: { s: { pct: 70, heldPct: 57.5, by: 'p' } } },
+    } as unknown as AiPrescription
+    // A much higher rep range takes the main lift under its held load, so it needs no hold.
+    const restated = restatePlan(
+      { slots: [{ programSessionId: 'push', sessionExerciseId: 'p', role: 'primary' }], trainingGoal: 'strength', bodyweight: false, basisKg: BASIS, equipment: ['barbell'] },
+      { programSessionId: 'push', phase: 'accumulation', prescription: stored },
+      { repRange: { min: 20, max: 23 }, restSec: null, oneShot: null },
+    )
+    expect(rowOf(restated, 'p').pct).toBeLessThan(57.5)
+    expect(restated.checkinHold).toEqual({ weekStart: '2026-11-23', rows: {}, capped: stored.checkinHold!.capped })
+    const later = holdStoredPrescription(restated, '2026-11-30', () => undefined)
+    expect(rowOf(later, 's').pct).toBe(70)
+    expect(later.checkinHold).toBeUndefined()
+  })
+
+  it('keeps a capped row\u2019s record while a deload has it cut', () => {
+    const stored = {
+      exercises: [{ sessionExerciseId: 'p', pct: 57.5 }, { sessionExerciseId: 's', pct: 40, deloaded: true }],
+      checkinHold: { weekStart: '2026-11-23', rows: { p: { pct: 72, heldPct: 57.5 } }, capped: { s: { pct: 70, heldPct: 57.5, by: 'p' } } },
+    } as unknown as AiPrescription
+    expect(holdStoredPrescription(stored, '2026-11-30', () => undefined).checkinHold?.capped).toEqual(stored.checkinHold!.capped)
   })
 
   it('a no-model rewrite of a capped row runs on its own load, under the same ceiling', () => {
