@@ -1086,7 +1086,8 @@ export interface WorkoutRepository {
   // logged exercises (abandoned starts) via an EXISTS check, matching getDayLog's
   // existing consumer-side filter.
   getDaySessionSummaries(userId: string, date: string, timezone?: string): Promise<{ sessionId?: string; sessionName: string; startedAt: Date; completedAt?: Date }[]>
-  getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]>
+  /** `to` is exclusive. */
+  getWorkoutSessionsFrom(userId: string, from: Date, to?: Date): Promise<WorkoutSession[]>
   /** #4796. The caller's own finished workouts since `from`, each with its program's id (owner checked on both tables; deleted rows left out; ids and times only). Newest first, at most 500. */
   listFinishedSessionsByProgram(userId: string, from: Date): Promise<{ programId: string; programSessionId: string; completedAt: Date }[]>
   /** #4835. Library exercise ids (null for a custom or unlinked exercise) of one of the caller's own programs, by session and exercise position; null when it is not theirs. */
@@ -1697,6 +1698,7 @@ export interface WorkoutRepository {
   getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string): Promise<Record<string, number>>
   /** Weighted sets per muscle over an arbitrary span, across every programme (LB-111). `to` is inclusive. */
   getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string): Promise<Record<string, number>>
+  getFinishedSetsByMusclePeriod(userId: string, from: string, to: string, tz: string, group: 'week' | 'month'): Promise<{ muscle: string; periodStart: string; sets: number }[]>
   /** Tonnage per canonical muscle per 7-day week anchored on `from`, by local `logged_at` date (#2420). `to` is inclusive. */
   getMuscleTonnageByWeek(userId: string, from: string, to: string, tz: string): Promise<{ muscle: string; weekStart: string; tonnageKg: number }[]>
   listSessionPeriodizationForProgram(userId: string, programId: string): Promise<SessionPeriodization[]>
