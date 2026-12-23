@@ -1414,10 +1414,10 @@ function seriesRefusal(f: SeriesFailure): string {
     case 'series-name':
       return `The series "${f.series}" holds ${f.other === f.series ? 'another field' : 'values of another field than ' + f.other}. Name each series for the field its values are from.`
     case 'labels':
-      return `The labels do not match the rows these values come from. Label each value with its row's own date, in the same order as the values: ${ACCEPTED_DATE_FORMS}. Or with the row's own name where rows have names.`
+      return `The labels do not match the rows these values come from. Label each value with its row's own date, in the same order as the values: ${ACCEPTED_DATE_FORMS}. Or with the row's own name where rows have names. ${SAY_WHAT_IS_MISSING}`
     default:
       return 'These values are not one field of one tool result, in the order the tool returned them. Chart one field (for example every `weightKg`) across consecutive rows, ' +
-        'skipping none that has a value, or a few single figures; never mix fields or work anything out. Or answer in words.'
+        `skipping none that has a value, or a few single figures; never mix fields or work anything out. Or answer in words. ${SAY_WHAT_IS_MISSING}`
   }
 }
 
