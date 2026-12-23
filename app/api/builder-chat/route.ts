@@ -23,9 +23,10 @@ import { activeInjuredMuscles, formatInjuryContext } from '@trainingai/shared/wo
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { BUILDER_CHAT_HISTORY_MAX } from '@trainingai/shared/workout/builder-chat'
 import { logError } from '@/lib/observability/log-error'
 
-// Fully bounded by its own schema, unlike the coach routes: 20 history messages x 2,000 chars plus a
+// Fully bounded by its own schema, unlike the coach routes: BUILDER_CHAT_HISTORY_MAX (20) history messages x 2,000 chars plus a
 // 1,000-char message is under 50 KB. 256 KB is generous past that, and past it the request is refused.
 const MAX_BODY_BYTES = 256 * 1024
 
@@ -63,7 +64,7 @@ const ChatMessageSchema = z.object({
 const RequestSchema = z.object({
   message: z.string().min(1).max(1000),
   program: GeneratedProgramSchema,
-  chatHistory: z.array(ChatMessageSchema).max(20),
+  chatHistory: z.array(ChatMessageSchema).max(BUILDER_CHAT_HISTORY_MAX),
   equipment: z.array(z.string()),
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']).optional(),
   timePerSessionMinutes: z.number().int().min(20).max(180).nullable().optional(),

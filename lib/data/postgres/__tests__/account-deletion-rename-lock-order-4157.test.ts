@@ -17,7 +17,7 @@
  * made once, with a lock_timeout and retries. Everything is removed in `afterAll`.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { ddlUnderLock } from './test-ddl-lock'
+import { ddlUnderLock, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { randomUUID, randomInt } from 'node:crypto'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -76,7 +76,7 @@ describe.skipIf(!canRun)('account deletion against an exercise rename (#4157)', 
     for (const u of [OWNER, U]) {
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [u, `q4157-${u}@example.com`, TZ])
     }
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
   afterAll(async () => {
     await closeGate()
     if (!pool) return
@@ -85,7 +85,7 @@ describe.skipIf(!canRun)('account deletion against an exercise rename (#4157)', 
     await pool.query(`DELETE FROM programs WHERE user_id = $1`, [U]).catch(() => undefined)
     await pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[OWNER, U]]).catch(() => undefined)
     if (libId) await pool.query(`DELETE FROM exercise_library WHERE id = $1`, [libId]).catch(() => undefined)
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   it('does not end in a deadlock: the rename waits for the deletion, then finds nothing to rename', async () => {
     const oldName = `Q4157 Old ${TAG}`
