@@ -18,7 +18,7 @@ import {
   isNothingToAnswer,
   isRejectedForGood,
 } from '../../account/api/client.ts';
-import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { lostValue, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
   addNotice,
   countRefusal,
@@ -821,7 +821,7 @@ export class HealthStore {
             }
             const result = (await this.connection.post('/api/sync/push', {
               mutations: [mutation],
-            })) as { processed?: number; errors?: unknown[] };
+            })) as { processed?: number; errors?: unknown[]; warnings?: unknown };
             if (generation !== this.generation) {
               return;
             }
@@ -856,13 +856,21 @@ export class HealthStore {
               // log is an amount to add, not a value, so none of those are replaced.
               const older = replacedBy(change, state.operations);
               const named = state.operations.find((op) => older.includes(op.id));
+              let setAside = named
+                ? addNotice(state.setAside, replacedNotice(entryName(named)))
+                : state.setAside;
+              // The rest of the entry was stored; sending it again would not store the value (#5012).
+              if (lostValue(change.id, result)) {
+                setAside = addNotice(
+                  setAside,
+                  `Part of one ${entryName(change)} was not saved: the server does not accept that value.`,
+                );
+              }
               return {
                 operations: state.operations
                   .filter((op) => !older.includes(op.id))
                   .map((op) => (op.id === change.id ? { ...op, acknowledged: true } : op)),
-                ...(named
-                  ? { setAside: addNotice(state.setAside, replacedNotice(entryName(named))) }
-                  : {}),
+                ...(setAside === state.setAside ? {} : { setAside }),
               };
             });
           }

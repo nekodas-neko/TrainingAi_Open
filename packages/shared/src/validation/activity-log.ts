@@ -130,3 +130,47 @@ export function addMinutes(time: string, minutes: number): string {
 export function deriveEndTime(startTime: string | undefined, durationMin: number | undefined, providedEndTime: string | undefined): string | undefined {
   return providedEndTime ?? (startTime && durationMin != null ? addMinutes(startTime, durationMin) : undefined)
 }
+
+/** Deep equality for one activity value; an object's key order and its undefined keys don't count. */
+export function sameActivityField(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((value, index) => sameActivityField(value, b[index]))
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+    const entries = (o: object) => Object.entries(o)
+      .filter(([, value]) => value !== undefined)
+      .sort(([x], [y]) => x.localeCompare(y))
+    const left = entries(a)
+    const right = entries(b)
+    return left.length === right.length && left.every(
+      ([key, value], index) => key === right[index][0] && sameActivityField(value, right[index][1]))
+  }
+  return false
+}
+
+/**
+ * Whether a stored activity row holds a value the sender sent. The row's date may come back with
+ * slashes, and its start and end times come back with seconds ("12:07:00", a Postgres `time`)
+ * where the sender sends "12:07".
+ */
+export function sameActivityValue(field: string, row: unknown, value: unknown): boolean {
+  if (field === 'date') return String(row).replace(/\//g, '-') === String(value).replace(/\//g, '-')
+  if (field === 'startTime' || field === 'endTime') {
+    return typeof row === 'string' && row.slice(0, 5) === value
+  }
+  return sameActivityField(row, value)
+}
+
+/**
+ * #5012. Whether the stored activity is the one being sent: every value the sender gave is what is
+ * stored. It tells a retry from a different activity that starts in the same minute.
+ */
+export function sameActivity(sent: object, stored: object): boolean {
+  const row = stored as Record<string, unknown>
+  return Object.entries(sent).every(
+    ([field, value]) => field === 'id' || value == null || sameActivityValue(field, row[field], value))
+}
+
+export const activityClashMessage = (date: string, startTime: string) =>
+  `Another activity is already logged on ${date} at ${startTime}`

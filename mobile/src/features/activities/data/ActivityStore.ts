@@ -1,3 +1,4 @@
+import { sameActivityField, sameActivityValue } from '@trainingai/shared/validation/activity-log';
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
 import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
 import {
@@ -382,51 +383,6 @@ export function sessionPayload(
       : {}),
     ...(session.notes.trim() ? { notes: session.notes.trim() } : {}),
   });
-}
-export function sameActivityField(a: unknown, b: unknown): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return (
-      a.length === b.length && a.every((value, index) => sameActivityField(value, b[index]))
-    );
-  }
-  if (
-    a &&
-    b &&
-    typeof a === 'object' &&
-    typeof b === 'object' &&
-    !Array.isArray(a) &&
-    !Array.isArray(b)
-  ) {
-    const left = Object.entries(a)
-      .filter(([, value]) => value !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b));
-    const right = Object.entries(b)
-      .filter(([, value]) => value !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b));
-    return (
-      left.length === right.length &&
-      left.every(
-        ([key, value], index) =>
-          key === right[index][0] && sameActivityField(value, right[index][1]),
-      )
-    );
-  }
-  return false;
-}
-// Whether a server activity row holds a value this phone saved. The row's date may come back with
-// slashes, and its start and end times come back with seconds ("12:07:00", a Postgres `time`)
-// where the phone sends "12:07"; compared exactly, no activity upload was ever confirmed.
-export function sameActivityValue(field: string, row: unknown, value: unknown) {
-  if (field === 'date') {
-    return String(row).replace(/\//g, '-') === value;
-  }
-  if (field === 'startTime' || field === 'endTime') {
-    return typeof row === 'string' && row.slice(0, 5) === value;
-  }
-  return sameActivityField(row, value);
 }
 export function confirmedActivity(payload: ActivityPayload, rows: Record<string, unknown>[]) {
   return (
@@ -1458,7 +1414,11 @@ export class ActivityStore {
                   pending: false,
                   rejected: undefined,
                 }
-              : item,
+              : // Saved again while this one was on its way: the newer copy belongs to the same activity, so
+                // it takes the server's id too. Under the old one it would clash with itself (#5012).
+                activityRow && item.payload.id === row.payload.id
+                ? { ...item, payload: { ...item.payload, id: String(confirmed.id) } }
+                : item,
           ),
           session:
             activityRow && data.session?.id === activityRow.payload.id

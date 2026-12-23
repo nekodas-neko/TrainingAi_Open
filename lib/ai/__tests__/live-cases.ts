@@ -10,7 +10,7 @@ import { deflateSync } from 'node:zlib'
 import { COACH_LOOP_STEPS } from '@/lib/coach/step-limit'
 import { AI_SECTIONS } from '@/lib/ai/instrument'
 import type { LiveCase } from './live-harness'
-import { SEED, SEED_LIFT } from './live-seed'
+import { SEED } from './live-seed'
 
 export const COACH_WORST = COACH_LOOP_STEPS * (1 + AI_SECTIONS.coach.retries)
 /** The route's own single retry (`lib/ai/retry.ts`) doubles the SDK's (1 + retries) attempts. */
@@ -75,10 +75,14 @@ export function buildCases(): LiveCase[] {
     { n: 1, id: 'scan-text', feature: 'scan', worstRequests: OBJECT_WORST, stream: false,
       run: ctx => ctx.post('scan', { text: 'two slices of buttered toast and a boiled egg' }) },
     { n: 2, id: 'coach-plain', feature: 'coach', worstRequests: COACH_WORST, stream: true,
-      run: ctx => ctx.post('coach', coachBody('Hi, what can you help with?')) },
+      // No side and nothing to log yet: it should ask, and propose nothing.
+      report: t => ({ asked: t.asked || (t.tools.renderChoiceList ?? 0) + (t.tools.askForNumber ?? 0) > 0, proposed: (t.tools.proposeChange ?? 0) > 0 }),
+      run: ctx => ctx.post('coach', coachBody('My knee hurts.')) },
     { n: 3, id: 'coach-food', feature: 'coach', worstRequests: COACH_WORST, stream: true, expectTool: 'getNutritionDay',
       run: ctx => ctx.post('coach', coachBody('How many calories and how much protein have I logged today?')) },
     { n: 4, id: 'coach-chart', feature: 'coach', worstRequests: COACH_WORST, stream: true, expectTool: 'renderChart',
+      // The requests the turn took are the line's `attempts`.
+      report: t => ({ 'sentence-before-chart': t.sentenceBeforeChart }),
       run: ctx => ctx.post('coach', coachBody('Chart my weekly chest and back volume for the last 6 weeks.')) },
     { n: 5, id: 'coach-too-heavy', feature: 'coach', worstRequests: COACH_WORST, stream: true,
       run: ctx => ctx.post('coach', coachBody('This lift feels too heavy.', {
@@ -86,8 +90,9 @@ export function buildCases(): LiveCase[] {
         context: { origin: 'exercise', sessionExerciseId: SEED.sessionExerciseId },
         patchDomains: ['lift_preference'],
       })) },
-    { n: 6, id: 'coach-injury', feature: 'coach', worstRequests: COACH_WORST, stream: true,
-      run: ctx => ctx.post('coach', coachBody(`My shoulder is sore after a heavy ${SEED_LIFT.toLowerCase()} day. What should I do this week?`)) },
+    { n: 6, id: 'coach-injury', feature: 'coach', worstRequests: COACH_WORST, stream: true, expectTool: 'proposeChange',
+      report: t => ({ 'injury-proposal': !!t.injury, 'listed-area': !!t.injury?.listedArea, 'side-in-note': !!t.injury?.sideInNote }),
+      run: ctx => ctx.post('coach', coachBody('My left shoulder hurts since yesterday, please log it.')) },
     { n: 7, id: 'scan-photo', feature: 'scan', worstRequests: OBJECT_WORST, stream: false,
       run: ctx => ctx.post('scan', { image: plateImage(), mimeType: 'image/png' }) },
     { n: 8, id: 'meal-plan-day', feature: 'meal-plan', worstRequests: MEAL_PLAN_WORST, stream: false,

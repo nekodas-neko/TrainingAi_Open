@@ -471,11 +471,9 @@ class ScaleBleService : Service(), ScaleGattClient.Listener {
     }
 
     /**
-     * SPECULATIVE — posts a drained historical reading. Reuses the ingest route's existing
-     * `measuredAt` field (see resolveMeasuredAt, packages/shared/src/validation/ingest-clock.ts)
-     * rather than needing any server-side change: that field already exists precisely for a
-     * client-supplied timestamp, and already clamps to a 7-day window rather than trusting it
-     * blindly. Does NOT call stopSelf() — see onStoredReading's doc comment. A failure here is
+     * SPECULATIVE — posts a drained historical reading with the scale's own time in `measuredAt`.
+     * The route keeps that time, and answers 400 for one outside its range (#5012).
+     * Does NOT call stopSelf() — see onStoredReading's doc comment. A failure here is
      * silent (log only) rather than surfaced to the user; this is a best-effort backfill on top
      * of an already-working live-weigh-in path, not something worth a user-facing error state.
      */

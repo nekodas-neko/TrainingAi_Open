@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, isValidationRejection } from '../../account/api/client.ts';
+import { MAX_MUTATION_ATTEMPTS } from '@trainingai/shared/sync/push-retry';
 import { loadSavedQueue, type SafeLoadOptions } from '../../../core/sync/safe-queue-load.ts';
 import {
   countRefusal,
@@ -20,6 +21,16 @@ import {
 const key = 'scale-outbox.v1';
 export const MAX_SAVED_READINGS = 50;
 
+// Why the server left a weigh-in out for its time: older than it keeps, or dated ahead of it.
+const refusal = z.enum(['old', 'ahead']);
+export type ScaleRefusal = z.infer<typeof refusal>;
+const refusalCodes: Record<string, ScaleRefusal> = { measured_at_old: 'old', measured_at_ahead: 'ahead' };
+// The time is the scale's own for a stored reading and the phone's for a live one, so either clock
+// may be the wrong one. A reading keeps that time, so correcting the clock does not correct it.
+const refusedWords: Record<ScaleRefusal, string> = {
+  old: "Dated too long ago to file: the scale's or the phone's clock may be wrong. Discard removes it.",
+  ahead: "Dated ahead: the scale's or the phone's clock was wrong. Once that time has passed, Retry files it at that wrong time. Discard removes it.",
+};
 const reading = z.object({
   rawHex: z.string(),
   weightKg: z.number(),
@@ -28,6 +39,8 @@ const reading = z.object({
   measuredAt: z.string(),
   // The server's refusals of this reading (400, 413), counted until it is set aside (#4719).
   rejected: rejectionSchema.optional(),
+  // Refused for its time (#5012), to word it in Sync health once it is set aside.
+  refused: refusal.optional(),
 });
 export type ScaleReading = z.infer<typeof reading>;
 const saved = z.object({
@@ -53,12 +66,14 @@ export type ScaleVerdict = z.infer<typeof verdictSchema>;
 export type ScaleOutcome =
   | { kind: 'verdict'; reading: ScaleReading; verdict: ScaleVerdict }
   /** The server refused it (a 400 or 413: counted, set aside after repeated refusals), or filed it with an answer we cannot read. */
-  | { kind: 'rejected'; reading: ScaleReading };
+  | { kind: 'rejected'; reading: ScaleReading }
+  /** Not stored: its time is outside what the server takes. It is on the phone, in Sync health. */
+  | { kind: 'refused'; reading: ScaleReading };
 
 /** What names one saved reading in Sync health: the moment the scale captured it, plus its frame. */
 const idOf = (r: ScaleReading) => `${r.measuredAt}|${r.rawHex}`;
-/** The reading as the route takes it: the refusal count stays on the phone. */
-const bodyOf = ({ rejected: _rejected, ...rest }: ScaleReading) => rest;
+/** The reading as the route takes it: what the server said about it stays on the phone. */
+const bodyOf = ({ rejected: _rejected, refused: _refused, ...rest }: ScaleReading) => rest;
 
 export class ScaleOutbox {
   private readings: ScaleReading[] = [];
@@ -203,6 +218,21 @@ export class ScaleOutbox {
           ? { kind: 'verdict', reading: next, verdict: verdict.data }
           : { kind: 'rejected', reading: next };
       } catch (error) {
+        const refused = error instanceof ApiError && error.status === 400 ? refusalCodes[error.code ?? ''] : undefined;
+        if (refused) {
+          // A time that is too old stays too old. One a little ahead (a phone clock running fast) has passed
+          // by a later try, so that one is counted and tried again before it is set aside.
+          const error = `push rejected: ${refused}`;
+          const rejected =
+            refused === 'ahead'
+              ? countRefusal(next.rejected, error, this.now())
+              : { error, at: this.now(), attempts: MAX_MUTATION_ATTEMPTS };
+          this.readings = this.readings.map((x) => (x === next ? { ...next, refused, rejected } : x));
+          await this.save().catch(() => {});
+          if (deadLettered({ rejected })) this.onOutcome({ kind: 'refused', reading: next });
+          else stopped = true;
+          continue;
+        }
         // A 400 or 413 is about this reading. It is counted and kept; after repeated refusals it is
         // set aside for Sync health's Retry or Discard instead of being lost (#4719).
         const status =
@@ -214,7 +244,7 @@ export class ScaleOutbox {
           break;
         }
         const rejected = countRefusal(next.rejected, `push rejected: HTTP ${status}`, this.now());
-        this.readings = this.readings.map((x) => (x === next ? { ...next, rejected } : x));
+        this.readings = this.readings.map((x) => (x === next ? { ...next, refused: undefined, rejected } : x));
         await this.save().catch(() => {});
         this.onOutcome({ kind: 'rejected', reading: next });
         stopped = true;
@@ -239,7 +269,12 @@ export class ScaleOutbox {
   failed(): FailedItem[] {
     return this.readings
       .filter((x) => deadLettered(x))
-      .map((x) => failedItem('scale', idOf(x), 'scale_reading', '', x.rejected!));
+      .map((x) => {
+        const item = failedItem('scale', idOf(x), 'scale_reading', '', x.rejected!);
+        // Left out for its time: say why. One too old had a single answer, so no count of attempts.
+        if (!x.refused) return item;
+        return { ...item, error: refusedWords[x.refused], attempts: x.refused === 'old' ? 0 : item.attempts };
+      });
   }
   retryState(id: string): RetryState {
     const found = this.readings.find((x) => idOf(x) === id);
@@ -252,7 +287,7 @@ export class ScaleOutbox {
   async retryRejected(id: string) {
     await this.load();
     this.readings = this.readings.map((x) =>
-      idOf(x) === id && deadLettered(x) ? { ...x, rejected: undefined } : x,
+      idOf(x) === id && deadLettered(x) ? { ...x, rejected: undefined, refused: undefined } : x,
     );
     await this.save();
     await this.sync();
