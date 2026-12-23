@@ -54,16 +54,26 @@ describe.skipIf(!canRun)('loadThreadState reads one consistent copy (#4450)', ()
     const countAt = new Map<string, number>([[first.revision, 1]])
     let stop = false
     const saver = (async () => {
-      for (let n = 2; n <= 40 && !stop; n++) {
+      for (let n = 2; n <= 200 && !stop; n++) {
         const saved = await saveThreadState(db, ME, first.id, talk(n))
         countAt.set(saved.revision, n)
       }
     })()
+    // #5059: on a busy machine every read could fall between two saves. So before each run of 20 reads the
+    // reader waits for one more save to land, and the reads still race the saves that follow it.
+    const oneMoreSave = async () => {
+      const had = countAt.size
+      const until = Date.now() + 5_000
+      while (countAt.size === had) {
+        if (Date.now() > until) throw new Error('no save landed within 5 seconds')
+        await new Promise(r => setTimeout(r, 1))
+      }
+    }
     const seen: { revision: string; count: number }[] = []
     while (seen.length < 120) {
+      if (seen.length % 20 === 0) await oneMoreSave()
       const got = await loadThreadState(db, ME, first.id)
       seen.push({ revision: got!.revision, count: got!.messages.length })
-      if (seen.length % 20 === 0) await new Promise(r => setTimeout(r, 1))
     }
     stop = true
     await saver

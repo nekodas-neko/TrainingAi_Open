@@ -21,7 +21,7 @@ export function lastNormalSession(
  *
  * In a deload the slot's plan stands, so a lighter day is not turned back into a full one.
  *
- * `done` is the sets of this slot already logged and set aside by an earlier swap: `source` holds only
+ * `done` is the sets of this entry already logged and set aside by an earlier swap: `source` holds only
  * what was left, and each set reads the history set at its own place in the slot.
  */
 export function swappedSet(
@@ -47,10 +47,20 @@ export function swappedSet(
   }
   let reps =
     unloaded && !deload ? (history?.reps[done + index] ?? history?.reps.at(-1)) : undefined;
-  // A "plus one" last set adds its rep on screen. A history whose last set is one above the set
-  // before it has that rep already, so it is taken off the planned figure.
-  const [before, last] = history?.reps.slice(-2) ?? [];
-  if (extra && source.lastSetMode === 'plus1' && reps === last && last === before + 1) reps = before;
+  // A "plus one" last set adds its rep on screen. A history of level sets with a last one a rep above
+  // them has that rep already, so it is taken off the planned figure. A single rise (10, 11) says
+  // nothing about a planned extra rep, so it keeps its own number (#5057).
+  const before = history?.reps.slice(0, -1) ?? [];
+  if (
+    extra &&
+    source.lastSetMode === 'plus1' &&
+    before.length > 1 &&
+    before.every((x) => x === before[0]) &&
+    reps === history?.reps.at(-1) &&
+    reps === before[0] + 1
+  ) {
+    reps = before[0];
+  }
   const planned =
     slot && unloaded && !deload
       ? {

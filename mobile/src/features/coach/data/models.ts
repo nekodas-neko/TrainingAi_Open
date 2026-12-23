@@ -101,6 +101,8 @@ export const previewSchema = z.object({
   // #3896: a relative rep request (`more_reps`) as the range the server worked out. Apply carries it
   // instead of the word, so what is stored is what the card showed.
   resolved: z.array(z.object({ changeId: z.string(), to: z.string() })).optional(),
+  // #5029: what a change row reads where the stored values make it differ from the proposal's own.
+  shown: z.array(z.object({ changeId: z.string(), from: z.string().nullable(), to: z.string() })).optional(),
   drift: z.array(
     z.object({
       changeId: z.string(),

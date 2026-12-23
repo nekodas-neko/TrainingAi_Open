@@ -17,7 +17,7 @@ import { loggingFixture, programId } from './logging-fixture.ts';
 
 async function setup(
   t: { after(fn: () => void): void },
-  { deload = false, rest = 164 } = {},
+  { deload = false, rest = 164, repRecord = null as number | null } = {},
 ) {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
@@ -29,6 +29,7 @@ async function setup(
   };
   exercise.progressionStyle = exercise.progressionStyle.map((x) => ({ ...x, restSec: rest }));
   exercise.deloaded = deload;
+  Object.assign(exercise, { prevRepMaxReps: repRecord });
   const scope = storage.account(f.connection.origin, f.connection.userId);
   const controller = new WorkoutJournalStore(scope, f.connection, f.uuid, () => Date.now());
   await controller.initialize();
@@ -186,4 +187,49 @@ test('a last set that already carries its extra rep does not get a second one', 
   assert.deepEqual(shown([15, 15, 16]), [15, '16']);
   // Level sets carried no extra rep, so it is added as before.
   assert.deepEqual(shown([15, 15, 15]), [15, '16']);
+});
+
+test('a re-log swapped again does not count the sets the first swap set aside (#5057)', async (t) => {
+  const f = await setup(t);
+  const history = { reps: [20, 18], weightKg: [0, 0] };
+  await logOneSet(f);
+  await swap(f, 'Donkey Kick', 'bodyweight', history);
+  await logOneSet(f);
+  const slot = f.current().id;
+  await f.controller.redoExercise(f.id, slot);
+  const again = () =>
+    f.controller.getSnapshot().data.workouts[0].exercises.find((x) => x.relogOf === slot && !x.retired)!;
+  await f.controller.swapExercise(
+    f.id,
+    again().id,
+    { ...again(), name: 'Glute Bridge', lastWeights: [], lastReps: [], lastDate: null },
+    history,
+  );
+  assert.deepEqual(again().sets.map((x) => x.planned!.reps), [20]);
+});
+
+test('a history that rose by one on its own keeps its own number (#5057)', () => {
+  const sets = [1, 2].map((number) => ({
+    id: `set-${number}`,
+    planned: { number, reps: 12, percent: 60, restSeconds: 90 },
+    reps: '12',
+    rpe: null,
+    rpeSource: null,
+  })) as unknown as WorkoutSet[];
+  const source = { name: 'Curl', lastSetMode: 'plus1', sets } as unknown as WorkoutExercise;
+  const plan = swappedSet(
+    { intensityMode: 'normal', phase: null } as unknown as WorkoutRecord,
+    source,
+    sets[1],
+    { name: 'Donkey Kick', exerciseType: 'bodyweight' },
+    { reps: [10, 11], weightKg: [0, 0] },
+  );
+  assert.deepEqual([plan.planned!.reps, plan.reps], [11, '12']);
+});
+
+test('a swapped-in lift does not keep the replaced lift\u2019s rep record (#5039)', async (t) => {
+  const f = await setup(t, { repRecord: 14 });
+  assert.equal(f.current().prevRepMaxReps, 14);
+  await swap(f, 'Donkey Kick', 'bodyweight', null);
+  assert.equal(f.current().prevRepMaxReps, null);
 });

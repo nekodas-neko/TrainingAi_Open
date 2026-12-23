@@ -8,7 +8,7 @@ import { mealRowText, reachedAmount, type MealSlot, type SlotRow as ProteinRow }
  * was logged, with how many days that is. A slot not logged on a day is not a 0 in the average. The server sends the
  * averages; this file only words them.
  */
-export type SlotRow = { key: string; name: string; text: string; spoken: string };
+export type SlotRow = { key: string; slotId?: string; name: string; text: string; spoken: string };
 
 /** One slot as it shows and as TalkBack reads it, in the person's own slot order. */
 export function slotRows(slots: readonly Slot[]): SlotRow[] {
@@ -16,6 +16,7 @@ export function slotRows(slots: readonly Slot[]): SlotRow[] {
     const days = plural(slot.days, 'day', 'days');
     return {
       key: `${index}:${slot.name}`,
+      ...(slot.slotId !== undefined && { slotId: slot.slotId }),
       name: slot.name,
       text: `${formatKcal(slot.avgKcal)} · ${days}`,
       spoken: `${slot.name}: ${formatKcal(slot.avgKcal)} on average, over ${days} it was logged`,
@@ -34,17 +35,24 @@ export type MealRow = { key: string; name: string; kcal: string | null; lines: s
 
 /**
  * One list of the person's meals for the joined screen: their slots in their order, then any other the calories name.
- * Slots are told apart by id, so two with one name stay two rows. The calories carry only a name: rows of a repeated
- * name pair with its slots in order, and when there are fewer of them, the slots with protein take theirs first.
+ * Slots are told apart by id, so two with one name stay two rows, and calories that carry an id go to that slot only
+ * (#5056). Calories from an older server carry only a name: rows of a repeated name pair with its slots in order, and
+ * when there are fewer of them, the slots with protein take theirs first.
  * A figure that is not there is left out of the row, never written as zero. A slot with neither is left out.
  */
 export function mealList(slots: readonly MealSlot[], protein: readonly ProteinRow[], calories: readonly SlotRow[], threshold: number | null): MealRow[] {
   const ordered = [...slots].sort((a, b) => a.sortOrder - b.sortOrder);
   const unpaired = [...calories];
   const paired = new Map<string, SlotRow>();
+  for (const row of calories) {
+    if (row.slotId !== undefined && ordered.some((slot) => slot.id === row.slotId)) {
+      paired.set(row.slotId, row);
+      unpaired.splice(unpaired.indexOf(row), 1);
+    }
+  }
   for (const name of new Set(ordered.map((slot) => slot.name))) {
     const named = ordered.filter((slot) => slot.name === name);
-    const eaten = calories.filter((row) => row.name === name).slice(0, named.length);
+    const eaten = calories.filter((row) => row.slotId === undefined && row.name === name).slice(0, named.length);
     const takers = [...named].sort((a, b) => Number(protein.some((p) => p.id === b.id)) - Number(protein.some((p) => p.id === a.id))).slice(0, eaten.length);
     named.filter((slot) => takers.includes(slot)).forEach((slot, i) => {
       paired.set(slot.id, eaten[i]);
@@ -63,6 +71,6 @@ export function mealList(slots: readonly MealSlot[], protein: readonly ProteinRo
     const spoken = week
       ? `Protein ${week.grams} g over ${week.days} ${week.days === 1 ? 'day' : 'days'} this week${reachedAmount(week.grams, threshold) ? ', reached your amount' : ''}. `
       : '';
-    return [{ key, name, kcal, lines, label: `${name}. ${spoken}${eaten ? eaten.spoken.slice(name.length + 2) : ''}`.trim() }];
+    return [{ key, name, kcal, lines, label: `${name}. ${spoken}${eaten ? eaten.spoken.slice(eaten.name.length + 2) : ''}`.trim() }];
   });
 }
