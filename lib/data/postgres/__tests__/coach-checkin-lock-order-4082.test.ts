@@ -12,7 +12,7 @@
  * Coach apply is queued behind it. Runs only against a real Postgres (DATABASE_URL). Made-up names only.
  */
 import { randomUUID, randomInt } from 'node:crypto'
-import { ddlUnderLock, stampGate, dropStaleGates, holdDdlLockSharedPerTest } from './test-ddl-lock'
+import { ddlUnderLock, stampGate, dropStaleGates, holdDdlLockSharedPerTest, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -117,7 +117,7 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
     await stampGate(pool, GATE_FN)
     await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`)
     await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   // Runs on failure too: the fixtures go by id, the shared catalogue rows by the ids made here.
   afterAll(async () => {
@@ -126,7 +126,7 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
     await pool.query(`DROP FUNCTION IF EXISTS ${GATE_FN}()`).catch(() => undefined)
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[]) OR name = ANY($2)`, [libIds, [SQ, BP]])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   beforeEach(async () => {
     reportServerError.mockClear()

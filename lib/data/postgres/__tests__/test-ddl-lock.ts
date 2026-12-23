@@ -49,6 +49,13 @@ async function takeAdvisory(c: PoolClient, fn: 'pg_advisory_lock' | 'pg_advisory
   }
 }
 
+/**
+ * #5001: the timeout of any hook that runs DDL through `ddlUnderLock`. The helper waits its turn: up to
+ * `ADVISORY_WAIT_MS` for the advisory lock, then 2 s per try for the table, retried while other files write
+ * to it. A hook left at the default 10 s gives up before the helper's own bounds are reached.
+ */
+export const DDL_HOOK_TIMEOUT_MS = 60_000
+
 /** Run DDL under the exclusive test-DDL lock, each attempt bounded by a 2 s lock_timeout and retried. */
 export async function ddlUnderLock(pool: Pool, text: string): Promise<void> {
   for (let i = 0; ; i++) {

@@ -18,7 +18,7 @@
  * The library rows the cases make are removed by id in `afterAll`.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
-import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
+import { ddlUnderLock, ddlLockForTimedSteps, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { randomUUID, randomInt } from 'node:crypto'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -154,7 +154,7 @@ describe.skipIf(!canRun)('rename, swap and program save lock in one order (#4096
     for (const u of [OWNER, U1, U2]) {
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [u, `q4096-${u}@example.com`, TZ])
     }
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
   afterAll(async () => {
     await closeGate()
     if (!pool) return
@@ -165,7 +165,7 @@ describe.skipIf(!canRun)('rename, swap and program save lock in one order (#4096
     await pool.query(`DELETE FROM programs WHERE user_id = ANY($1::uuid[])`, [[U1, U2]])
     await pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[OWNER, U1, U2]])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[])`, [libIds])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
   beforeEach(async () => {
     await closeGate()
     await setGate({})

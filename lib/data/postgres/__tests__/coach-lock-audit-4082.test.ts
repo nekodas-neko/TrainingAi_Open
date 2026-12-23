@@ -16,7 +16,7 @@
  * Postgres (DATABASE_URL). Made-up names only; fixtures removed by id in `afterAll`.
  */
 import { randomUUID, randomInt } from 'node:crypto'
-import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
+import { ddlUnderLock, ddlLockForTimedSteps, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -151,7 +151,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
       END $f$`)
     await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
     await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   afterAll(async () => {
     if (lockWait) lockWait.ms = wasWait
@@ -161,7 +161,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
     await pool.query(`DELETE FROM error_events WHERE url = 'periodization/program-write' AND user_id = $1`, [U])
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[]) OR name = ANY($2)`, [libIds, [SQ, BP, RENAMED]])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   beforeEach(async () => {
     reportServerError.mockClear()
