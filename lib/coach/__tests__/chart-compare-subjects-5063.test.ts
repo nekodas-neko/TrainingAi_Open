@@ -1,0 +1,78 @@
+// #5063: one chart may compare two muscles, or two lifts, when each series is one subject's rows of the
+// same field of one read, under the same dates. Every value is still checked against the row with that
+// subject and that date. No model call is made. Made-up numbers.
+import { describe, it, expect } from 'vitest'
+import type { ModelMessage, ToolResultPart } from 'ai'
+import { checkChart } from '../chart-check'
+
+const turn = (tool: string, value: unknown): ModelMessage[] => [
+  { role: 'user', content: 'chart it' },
+  { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c', toolName: tool, output: { type: 'json', value } as ToolResultPart['output'] }] },
+]
+const chart = (labels: string[], series: Array<[string, number[]]>, title = 'Weekly Chest & Back Volume') =>
+  ({ kind: 'chart' as const, chartType: 'line' as const, labels, title, datasets: series.map(([label, data]) => ({ label, data })) })
+
+const DATES = ['2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21']
+const BACK = [1200, 1260, 1320, 1380, 1440, 1500, null]
+const CHEST = [1440, 1500, 1560, 1620, 1680, 1740, null]
+const rowsOf = (back: Array<number | null>, chest: Array<number | null>) => DATES.flatMap((date, i) =>
+  ([['back', back[i]], ['chest', chest[i]]] as const).map(([muscleName, v]) => (
+    { date, muscleName, partial: i === 6, daysWithData: v == null ? 0 : 1, totalVolumeKg: v })))
+const read = (rows = rowsOf(BACK, CHEST)) => turn('getTrendSeries', { metric: 'training_volume', unit: 'kg', bucket: 'week', rows })
+
+const six = DATES.slice(0, 6)
+const chest = CHEST.slice(0, 6) as number[]
+const back = BACK.slice(0, 6) as number[]
+const both = (c = chest, b = back) => chart(six, [['Chest Volume (kg)', c], ['Back Volume (kg)', b]])
+
+describe('two muscles from one read, on the same dates', () => {
+  it('is shown, and the source line names both', () => {
+    const v = checkChart(both(), read())
+    expect(v).toMatchObject({ ok: true, output: { status: 'shown', unit: 'kg' } })
+    expect(v.ok && v.output.source).toMatch(/chest and back/)
+  })
+
+  it('refuses swapped series', () => {
+    expect(checkChart(both(back, chest), read()).ok).toBe(false)
+  })
+
+  it('refuses one value borrowed from the other muscle', () => {
+    expect(checkChart(both([...chest.slice(0, 5), back[5]]), read()).ok).toBe(false)
+  })
+
+  it('refuses a series whose name does not say its muscle', () => {
+    expect(checkChart(chart(six, [['Volume', chest], ['Back Volume (kg)', back]]), read()).ok).toBe(false)
+  })
+
+  it('refuses a week moved to another date', () => {
+    const labels = [...six.slice(0, 5), '2026-12-21']
+    expect(checkChart(chart(labels, [['Chest', chest], ['Back', back]]), read()).ok).toBe(false)
+  })
+
+  it('leaves a week one muscle has no value for out of both', () => {
+    const gap = rowsOf(BACK, CHEST.map((v, i) => (i === 2 ? null : v)))
+    const without = <T,>(a: T[]) => a.filter((_, i) => i !== 2)
+    expect(checkChart(chart(without(six), [['Chest', without(chest)], ['Back', without(back)]]), read(gap)).ok).toBe(true)
+  })
+
+  it('refuses when one muscle has no row at all for a week inside the chart', () => {
+    const gap = rowsOf(BACK, CHEST).filter(r => !(r.muscleName === 'chest' && r.date === DATES[2]))
+    const without = <T,>(a: T[]) => a.filter((_, i) => i !== 2)
+    expect(checkChart(chart(without(six), [['Chest', without(chest)], ['Back', without(back)]]), read(gap)).ok).toBe(false)
+  })
+})
+
+describe('two lifts from one read', () => {
+  const dates = ['2026-12-01', '2026-12-08', '2026-12-15']
+  const matches = dates.flatMap((date, i) => [
+    { date, exercise: 'Barbell Bench Press', weightKg: 60 + i },
+    { date, exercise: 'Barbell Incline Bench Press', weightKg: 40 + i },
+  ])
+  const value = { exerciseName: 'bench press', matches }
+  const c = (a: number[], b: number[]) => chart(dates, [['Bench press', a], ['Incline bench press', b]], 'Bench press and incline bench press')
+
+  it('is shown, and swapped series are refused', () => {
+    expect(checkChart(c([60, 61, 62], [40, 41, 42]), turn('getWorkoutsByExercise', value))).toMatchObject({ ok: true })
+    expect(checkChart(c([40, 41, 42], [60, 61, 62]), turn('getWorkoutsByExercise', value)).ok).toBe(false)
+  })
+})
