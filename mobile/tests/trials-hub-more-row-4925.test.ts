@@ -10,7 +10,7 @@ const more = readFileSync(new URL('../src/features/settings/screens/MoreScreen.t
 
 test('More’s line and the hub header count the same', () => {
   const state = defaultTrialState();
-  state['race-times'] = { ...state['race-times'], on: true };
+  state['runs'] = { ...state['runs'], on: true };
   assert.equal(moreTrialsLine(state), `1 on · ${TRIALS.length} to try`);
   assert.equal(hubSubtitle(state), `1 on of ${TRIALS.length} to try`);
   assert.equal(moreTrialsLine(null), `${TRIALS.length} to try`, 'nothing claimed before the switches are read');
@@ -26,8 +26,8 @@ test('More draws it under Trials in the accent colour, in place of the old line'
 
 test('More re-draws for a switch, not for a note', () => {
   const state = defaultTrialState();
-  const noted = { ...state, 'race-times': { ...state['race-times'], note: 'Made up.' } };
-  const on = { ...state, 'race-times': { ...state['race-times'], on: true } };
+  const noted = { ...state, 'runs': { ...state['runs'], note: 'Made up.' } };
+  const on = { ...state, 'runs': { ...state['runs'], on: true } };
   assert.equal(sameOnCount(state, noted), true);
   assert.equal(sameOnCount(state, on), false);
 });

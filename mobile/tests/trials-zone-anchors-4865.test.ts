@@ -7,22 +7,22 @@ import { anchorRows } from '../src/features/trials/data/zone-anchors.ts';
 // #4865 item 1: Zone anchors, explained. Fixtures use made-up numbers.
 const stubs = here('./trials-heart-cardio-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
+const UI_AND_DATA = ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', './TrialOff', '../data/useTrialResource', '../../workouts/data/WorkoutDataProvider'];
 const dom = await loadDom([
-  {
-    from: src('screens/ZoneAnchorsTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'],
-  },
+  { from: src('screens/ZonesTrialScreen.tsx'), to: stubs, specifiers: UI_AND_DATA },
+  { from: src('components/useZonesByDayTab.tsx'), to: stubs, specifiers: UI_AND_DATA },
+  { from: src('components/useZoneSourcesTab.tsx'), to: stubs, specifiers: UI_AND_DATA },
 ]);
-const { ZoneAnchorsTrialScreen } = await import('../src/features/trials/screens/ZoneAnchorsTrialScreen.tsx');
+const { ZonesTrialScreen } = await import('../src/features/trials/screens/ZonesTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const settle = () => dom.act(async () => dom.wait(10));
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(ZoneAnchorsTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(ZonesTrialScreen, { onBack: () => {} })));
+  if (control.gate === 'on') await dom.click('Where they come from');
   await settle();
 };
-const labels = () => [...doc().querySelectorAll('section[aria-label]')].map((s) => s.getAttribute('aria-label')!);
+const labels = () => [...doc().querySelectorAll('[data-accessible]')].map((s) => s.getAttribute('aria-label')!);
 
 const profile = (over: Record<string, unknown> = {}, observed: Record<string, unknown> = {}) => ({
   maxHr: 188,
@@ -60,8 +60,8 @@ test('a reliable recorded max: each anchor says its source, the reliable mark an
   assert.equal(labels().length, 5, 'one TalkBack stop per anchor');
   assert.ok(labels().every((l) => /^[A-Z][^.]*\. /.test(l)), 'each stop starts with its own name');
   assert.match(labels()[0], /^Max heart rate\. 188 bpm, your recorded max\.$/);
-  assert.deepEqual(control.asked.map((a) => a.path), ['/api/hr-profile']);
-  assert.ok(control.asked.every((a) => a.gate === 'on'));
+  const open = () => new Set(control.asked.filter((a) => a.gate === 'on').map((a) => a.path));
+  assert.ok(open().has('/api/hr-profile'));
 });
 
 test('a reliable recorded max that is not the one the zones use says which one the zones use, from the server’s source', async () => {
@@ -117,7 +117,7 @@ test('nothing set aside reads as none, and the page offers no way to change an a
   control.reads['/api/hr-profile'] = { data: profile({}, { outOfBandRejected: 0 }) };
   await render();
   assert.match(text(), /None set aside in the last 90 days\./);
-  assert.equal(doc().querySelectorAll('button, input').length, 0, 'read-only: no control on the page');
+  assert.equal(doc().querySelectorAll('button:not([data-tab]), input').length, 0, 'read-only: no control but the tabs');
 });
 
 test('switched off shows nothing of the Trial and the read carries the off gate', async () => {
@@ -125,7 +125,7 @@ test('switched off shows nothing of the Trial and the read carries the off gate'
   control.reads['/api/hr-profile'] = { data: profile() };
   await render();
   assert.equal(text(), 'off');
-  assert.ok(control.asked.length > 0 && control.asked.every((a) => a.gate === 'off'));
+  assert.ok(control.asked.length > 0 && control.asked.every((a) => a.gate !== 'on'));
 });
 
 test('a failed read shows the shared message with a Retry that asks again, never empty anchors', async () => {

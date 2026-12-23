@@ -6,8 +6,8 @@ import { HUB_KEY, isNewTrial, markedSeen, parseHub, withBaseline } from '../src/
 import { updateTrial } from '../src/features/trials/data/trial-state.ts';
 
 // #4925: the NEW tag marks Trials added after this release, until each is first opened.
-const added = trialById('race-times')!;
-const also = trialById('best-efforts')!;
+const added = trialById('runs')!;
+const also = trialById('pace-planner')!;
 /** A phone whose first load happened before these two Trials existed. */
 async function phoneWithoutThem() {
   const storage = await newPhone();

@@ -21,7 +21,7 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
     'recomp-lens': 'RecompLensTrialScreen.tsx',
-    'race-times': 'RaceTimesTrialScreen.tsx',
+    runs: 'RunsTrialScreen.tsx',
     'program-follow': 'ProgramFollowTrialScreen.tsx',
     'programs-sent': 'ProgramsSentTrialScreen.tsx',
     'before-you-send': 'BeforeYouSendTrialScreen.tsx',
@@ -29,9 +29,8 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'who-sees-what': 'WhoSeesWhatTrialScreen.tsx',
     'day-notes': 'DayNotesTrialScreen.tsx',
     'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
-    'zone-anchors': 'ZoneAnchorsTrialScreen.tsx',
-    'zones-by-day': 'ZonesByDayTrialScreen.tsx',
-    'other-cardio': 'OtherCardioTrialScreen.tsx',
+    zones: 'ZonesTrialScreen.tsx',
+    cardio: 'CardioTrialScreen.tsx',
   };
   for (const [id, file] of Object.entries(files)) {
     const name = trialById(id)!.name;

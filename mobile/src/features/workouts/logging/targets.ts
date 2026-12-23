@@ -17,6 +17,7 @@ import {
   weightStepFor,
 } from '@trainingai/shared/workout/load-rounding';
 import { kgToLbs } from '@trainingai/shared/workout/units';
+import { MAX_BAR_ROUNDING_KG } from '@trainingai/shared/1rm';
 import type { ExercisePreview, SetPreview } from '../catalog';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout';
 import { loadLabel, oneRmTextIn } from './preferences';
@@ -58,6 +59,40 @@ export function plannedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
  *  lower 2.5 lb so a real cut always shows; a kilogram lift is unchanged. Returns the kg. */
 export function droppedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
   return droppedLoad(kg, unit).kg;
+}
+
+/**
+ * #4231: a set's planned weight as it is uploaded and scored: the kg of the weight the phone showed
+ * for a lift logged in `unit`. The upload and the phone's own summary both read it, so they give one
+ * estimate. The set keeps its raw plan.
+ */
+export function uploadedPlannedWeight(set: Pick<WorkoutSet, 'plannedWeight'>, unit: 'kg' | 'lb') {
+  return set.plannedWeight === null ? null : plannedKg(set.plannedWeight, unit);
+}
+
+/**
+ * The planned weights a lift's recorded sets are scored against, decided set by set. A set keeps its
+ * raw plan in two cases, both so that its estimate cannot come out above the raw plan's:
+ * - it was done at exactly that kg weight (the unit was switched to pounds after the sets were filled
+ *   in, or an earlier build stored it), so a higher plan would read it as a shortfall;
+ * - the pound weight is more than `MAX_BAR_ROUNDING_KG` over the set's percentage of the basis, which
+ *   the server reads as not coming from that basis, scoring the percentage alone.
+ */
+export function uploadedPlannedWeights(
+  exercise: Pick<WorkoutExercise, 'estimated1rm' | 'weightUnit'>,
+  recorded: readonly WorkoutSet[],
+) {
+  const basis = exercise.estimated1rm;
+  return recorded.map((set) => {
+    const shown = uploadedPlannedWeight(set, exercise.weightUnit);
+    const liftedRaw = Number(set.weight.trim().replace(',', '.')) === set.plannedWeight;
+    const overshoots =
+      basis !== null &&
+      shown !== null &&
+      set.planned !== null &&
+      shown - (basis * set.planned.percent) / 100 > MAX_BAR_ROUNDING_KG + 1e-6;
+    return liftedRaw || overshoots ? set.plannedWeight : shown;
+  });
 }
 
 /** The weight a set opens on for a lift logged in `unit` (#4072). */

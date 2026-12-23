@@ -4,21 +4,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatPace, pacesFromVdot, predictRaceTime, vdotFromRace } from '@trainingai/shared/health/vdot';
-import { NO_RUN_MESSAGE, RACE_DAYS, bestRunAndSkipped, raceRunsSpec, raceTimes } from '../src/features/trials/data/race-trial.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
+import { NO_RUN_MESSAGE, RACE_DAYS, bestRunAndSkipped, raceTimes } from '../src/features/trials/data/race-trial.ts';
 
 // The clock is held on a made-up local day; every fixture is a whole local date.
 const TODAY = '2026-12-12';
 const day = (offset: number) => shiftDateStr(TODAY, offset);
 const run = (offset: number, km: number, minutes: number, type = 'run') => ({ date: day(offset), activityType: type, distanceKm: km, durationMin: minutes });
-
-test('the trial is in the list, reads 90 days under its own key, and forgets it when turned off', () => {
-  assert.equal(trialById('race-times')?.screen, 'more-trial-race-times');
-  assert.deepEqual(raceRunsSpec.query, { days: '90' });
-  assert.equal(raceRunsSpec.path, '/api/activity-logs');
-  assert.deepEqual(TRIAL_VIEWS['race-times'](), [{ path: '/api/activity-logs', query: { days: '90' } }]);
-});
 
 test('it uses the app’s own formulas and adds none', () => {
   const source = readFileSync(join(import.meta.dirname, '../src/features/trials/data/race-trial.ts'), 'utf8');

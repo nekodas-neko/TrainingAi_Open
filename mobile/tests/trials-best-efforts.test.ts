@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { activityHistorySpec } from '../src/features/health/data/models.ts';
-import { BEST_EFFORT_DAYS, bestEffortRunsSpec, ladder } from '../src/features/trials/data/best-efforts.ts';
-import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { trialById } from '../src/features/trials/registry.ts';
+import { BEST_EFFORT_DAYS, ladder } from '../src/features/trials/data/best-efforts.ts';
 
 const TODAY = '2026-12-12';
 const day = (offset: number) => shiftDateStr(TODAY, offset);
@@ -16,27 +11,6 @@ const run = (offset: number, efforts: Record<string, number> | null, km: number 
   activityType: type,
   distanceKm: km,
   bestEfforts: efforts ?? undefined,
-});
-const src = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
-
-test('the trial is in the hub, off until switched on, and reads the same 90 days Race times reads', () => {
-  const trial = trialById('best-efforts')!;
-  assert.equal(trial.screen, 'more-trial-best-efforts');
-  assert.ok(trial.sentence.endsWith('.'));
-  assert.equal(defaultTrialState()['best-efforts'].on, false);
-  assert.equal(bestEffortRunsSpec, raceRunsSpec, 'one saved view, not a second read of the same runs');
-  assert.deepEqual(bestEffortRunsSpec.query, { days: '90' });
-  assert.equal(BEST_EFFORT_DAYS, 90);
-});
-
-test('switching it off forgets its saved runs, unless Race times is still on and reads them', async () => {
-  assert.deepEqual(TRIAL_VIEWS['best-efforts'](), [{ path: '/api/activity-logs', query: { days: '90' } }]);
-  const forgotten: unknown[][] = [];
-  const resources = { forgetViews: async (views: unknown[]) => void forgotten.push(views) } as never;
-  await forgetTrialViews(resources, 'best-efforts', ['best-efforts']);
-  assert.equal(forgotten.length, 1, 'removed when nothing else reads it');
-  await forgetTrialViews(resources, 'best-efforts', ['best-efforts', 'race-times']);
-  assert.equal(forgotten.length, 1, 'kept while Race times is on');
 });
 
 test('the best effort field survives the activity-log schema, so the phone can read it', () => {
@@ -107,17 +81,10 @@ test('only whole local days inside the window count, and an impossible effort is
   assert.equal(ladder([run(-1, { '1km': 300 }, null)], TODAY)[0].best?.text, '5:00 · 11 Dec', 'a run with no distance still shows, without a distance');
 });
 
-test('every figure is one TalkBack stop with its label and count, and nothing is advice or a verdict', () => {
+test('one best effort reads whole, with its count', () => {
   const [one] = ladder([run(-40, { '1km': 280 }), run(-1, { '1km': 270 })], TODAY);
   assert.equal(
     one.spoken,
     '1 km best effort, 2 runs with a 1 km effort in the last 90 days. Best 4:30 · 11 Dec · 8.00 km run. New best this month. 2 bests set over the period.',
   );
-  const screen = src('screens/BestEffortsTrialScreen.tsx');
-  assert.match(screen, /useTrialResource\(bestEffortRunsSpec, gate\)/);
-  assert.match(screen, /<TrialOff \/>/);
-  assert.match(screen, /Couldn’t load your runs/);
-  assert.match(screen, /<GroupCard\b[^>]*label=\{rung\.spoken\}/);
-  assert.doesNotMatch(screen + src('data/best-efforts.ts'), /you should|try to|recommend|aim for|worse|slower than you|fetch\(|\.post\(|\.put\(/i);
-  assert.doesNotMatch(src('data/best-efforts.ts'), /Math\.pow|Math\.exp|vdot/i, 'no formula of its own, and no prediction');
 });

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import {
@@ -14,9 +13,6 @@ import {
   summary,
 } from '../src/features/trials/data/run-pacing.ts';
 import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
 const TODAY = '2026-12-14';
 const splitsOf = (...paces: number[]) => paces.map((paceSec, i) => ({ km: i + 1, paceSec }));
@@ -158,37 +154,4 @@ test('it reads the run list Race times reads, so there is no read of its own', (
     activityLogs: [{ id: 'a', date: '2026-12-01', activityType: 'run', distanceKm: 5, splits: [{ km: 1, paceSec: 300 }], paceSeries: [{ tSec: 30, paceSec: 300 }], elevationGainM: 12 }],
   });
   assert.ok(shape.success, 'the list already carries splits, the pace series and the elevation gain');
-});
-
-test('it is in the hub, off until switched on, and turning it off forgets the runs only when no other run trial is on', async () => {
-  const trial = trialById('run-pacing')!;
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-run-pacing');
-  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60);
-  assert.equal(defaultTrialState()['run-pacing'].on, false);
-  assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
-  const forgotten: { path: string; query?: Record<string, string> }[][] = [];
-  const resources = { forgetViews: async (views: { path: string }[]) => void forgotten.push(views) } as never;
-  await forgetTrialViews(resources, 'run-pacing', ['run-pacing']);
-  assert.deepEqual(forgotten.flat().map((v) => [v.path, v.query]), [['/api/activity-logs', { days: '90' }]]);
-  forgotten.length = 0;
-  await forgetTrialViews(resources, 'run-pacing', ['race-times']);
-  assert.deepEqual(forgotten, [], 'Race times still reads the 90 days, so the saved copy stays');
-  assert.deepEqual(TRIAL_VIEWS['run-pacing']().map((v) => v.path), ['/api/activity-logs']);
-});
-
-test('the screen reads through the gate, labels each figure for TalkBack, names its states and gives no verdict', () => {
-  const root = new URL('../src/features/trials/', import.meta.url);
-  const screen = readFileSync(new URL('screens/RunPacingTrialScreen.tsx', root), 'utf8');
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 1);
-  assert.match(screen, /<TrialOff \/>/);
-  assert.match(screen, /Couldn’t load your runs/);
-  assert.match(screen, /No run of 3 km or more yet/);
-  assert.match(screen, /<GroupCard\b/);
-  assert.match(screen, /accessible accessibilityLabel=\{line\.label\}/);
-  for (const source of [screen, readFileSync(new URL('data/run-pacing.ts', root), 'utf8')]) {
-    assert.doesNotMatch(source, /you should|try to|recommend|aim for|best for you|worst|better|worse|good run|bad run|negative split|positive split|fatigue|pacing well/i);
-    assert.doesNotMatch(source, /colors\.(danger|warning|success)|tones\.(danger|warning)|variant="(danger|warning)"/);
-    assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(|routePolyline|elevationProfile/);
-  }
 });

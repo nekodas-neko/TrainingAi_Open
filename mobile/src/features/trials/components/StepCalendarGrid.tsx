@@ -1,4 +1,5 @@
 import { AppText, Stack } from '../../../shared/ui';
+import { Pressable } from '../../../shared/ui/Pressable';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
 import { compactSteps, dayLabel, dayText, type CalendarDay, type CalendarMonth } from '../data/step-calendar';
@@ -11,8 +12,9 @@ const SHADE = [0.1, 0.22, 0.36, 0.5, 0.66];
 /**
  * One month as seven columns, Monday first (#4867). Each day is one TalkBack stop that reads its date and what it holds,
  * "Sat, 14 Nov: 12,300 steps, Highest band". The weekday heads are hidden from TalkBack: every cell already says its date.
+ * A day that is over can be tapped; the screen then says where its steps came from.
  */
-export function StepCalendarGrid({ month }: { month: CalendarMonth }) {
+export function StepCalendarGrid({ month, selected, onPick }: { month: CalendarMonth; selected: string | null; onPick: (date: string) => void }) {
   const { theme } = useTheme();
   const cells: (CalendarDay | null)[] = [...Array.from({ length: month.lead }, () => null), ...month.days];
   while (cells.length % 7 !== 0) cells.push(null);
@@ -32,17 +34,20 @@ export function StepCalendarGrid({ month }: { month: CalendarMonth }) {
             day === null ? (
               <Stack key={c} style={{ flex: 1 }} />
             ) : (
-              <Stack
+              <Pressable
                 key={day.date}
-                accessible
+                disabled={day.state === 'open'}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selected === day.date, disabled: day.state === 'open' }}
                 accessibilityLabel={spokenRow(dayLabel(day), dayText(day))}
-                align="center"
+                onPress={() => onPick(day.date)}
                 style={{
                   flex: 1,
+                  alignItems: 'center',
                   paddingVertical: theme.spacing.xs,
                   borderRadius: theme.radii.small,
                   borderWidth: theme.sizes.calendarCellBorder,
-                  borderColor: scaleAlpha(theme.colors.border, day.state === 'open' ? 0 : 1),
+                  borderColor: selected === day.date ? theme.colors.brand : scaleAlpha(theme.colors.border, day.state === 'open' ? 0 : 1),
                   backgroundColor: day.band === null ? 'transparent' : scaleAlpha(theme.colors.brand, SHADE[day.band - 1]),
                 }}
               >
@@ -55,7 +60,7 @@ export function StepCalendarGrid({ month }: { month: CalendarMonth }) {
                 <AppText variant="caption" tone="muted">
                   {day.band === null ? ' ' : String(day.band)}
                 </AppText>
-              </Stack>
+              </Pressable>
             ),
           )}
         </Stack>

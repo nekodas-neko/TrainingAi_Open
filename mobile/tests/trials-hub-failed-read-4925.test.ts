@@ -7,7 +7,7 @@ import { clearAccountCaches } from '../src/core/account-caches.ts';
 
 // #4925: a hub read that fails must not cost the record of what has been seen.
 const { world } = await import('./fixtures/trials-hub-stubs-4925.ts');
-const added = trialById('race-times')!;
+const added = trialById('runs')!;
 
 /** Makes the next `failures` reads of the hub's memory reject. */
 function failHubReads(failures: number) {

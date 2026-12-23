@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   clearWorkoutStatus,
   createWorkoutStatusReporter,
+  knownLoad,
   workoutStatusFor,
 } from '../src/features/workouts/status/workout-status.ts';
 import {
@@ -71,6 +72,15 @@ function recorded(count: number, extra: Partial<WorkoutRecord> = {}) {
   );
   return base;
 }
+
+// #5024: the workout screen shows a pounds lift's plan on a 2.5 lb step, so this does too.
+test('a blank weight field shows the plan as the lift’s unit reads it', () => {
+  const lift = workout().exercises[0];
+  const blank = set(1, { weight: '', plannedWeight: 7.5 });
+  assert.equal(knownLoad({ ...lift, weightUnit: 'lb' }, blank), '17.5 lb × 8');
+  assert.equal(knownLoad(lift, blank), '7.5 kg × 8');
+  assert.equal(knownLoad({ ...lift, weightUnit: 'lb' }, set(1, { weight: '', plannedWeight: null })), '8 reps');
+});
 
 test('no status without an open workout', () => {
   assert.equal(workoutStatusFor(null), null);

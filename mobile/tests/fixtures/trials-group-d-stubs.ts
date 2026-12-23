@@ -5,7 +5,9 @@ import { createElement as h, type ReactNode } from 'react';
 type Props = Record<string, any>;
 type Read = { data: unknown; loading?: boolean; error?: string | null };
 export const control: {
-  gate: 'on' | 'off' | 'loading';
+  gate: 'on' | 'off' | 'loading' | 'failed';
+  /** How often a screen asked for the Trial switches again. */
+  switchRetries: number;
   catalog: unknown;
   reads: Record<string, Read>;
   asked: { path: string; query?: Record<string, string>; gate: string }[];
@@ -14,13 +16,14 @@ export const control: {
   copied: string[];
   userId: string;
   localIds: Record<string, string>;
-} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, shared: [], copied: [], userId: 'acct-a', localIds: {} };
+} = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, switchRetries: 0, shared: [], copied: [], userId: 'acct-a', localIds: {} };
 export const reset = () => {
   control.gate = 'on';
   control.catalog = null;
   control.reads = {};
   control.asked = [];
   control.refreshed = 0;
+  control.switchRetries = 0;
   control.shared = [];
   control.copied = [];
   control.userId = 'acct-a';
@@ -29,7 +32,8 @@ export const reset = () => {
 
 export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole }, children);
 export const Card = ({ children, accessibilityLabel }: Props) => h('section', { 'aria-label': accessibilityLabel }, children);
-export const Stack = ({ children }: Props) => h('div', null, children);
+export const Stack = ({ children, accessible, accessibilityLabel }: Props) => h('div', accessible ? { 'aria-label': accessibilityLabel, 'data-accessible': 'true' } : null, children);
+export const SegmentedControl = ({ options, onChange }: Props) => h('div', null, ...options.map((o: Props) => h('button', { key: o.value, 'data-tab': true, onClick: () => onChange(o.value) }, o.label)));
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
 export const TabPanel = ({ children }: Props) => h('div', null, children);
 export const AppButton = ({ title, onPress, disabled }: Props) => h('button', { disabled, onClick: () => onPress?.() }, title);
@@ -50,6 +54,7 @@ export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) 
 export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: control.catalog });
 export const useTrialGate = () => control.gate;
+export const useTrialGateWithRetry = () => ({ gate: control.gate, retry: () => void (control.switchRetries += 1) });
 export const useTrialResource = (spec: { path: string; query?: Record<string, string> }, gate: string) => {
   control.asked.push({ path: spec.path, query: spec.query, gate });
   // A read with a query is found under `path?key=value` first (#4835), else under its path alone.

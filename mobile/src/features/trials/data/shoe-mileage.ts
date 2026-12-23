@@ -116,6 +116,14 @@ export function shoeCards(logs: readonly Log[], shoes: readonly Shoe[], today: s
   });
 }
 
+/** The shoes while there is no run list to add up: each still shows and can be removed, and no distance is claimed. */
+export function unmeasuredShoeCards(shoes: readonly Shoe[], why: string): ShoeCard[] {
+  return sorted(shoes).map((shoe) => {
+    const count = `Since ${formatDateDisplay(shoe.date, 'short')}`;
+    return { name: shoe.name, title: shoe.name, count, lines: [why], spoken: `${shoe.name}. ${count}. ${why}` };
+  });
+}
+
 export const SHOES_NOTE =
   'The distance is the runs with a distance saved, from the start day to today. The run list reaches back 90 days. It shows the sum and nothing more: no reminder, no limit, and nothing in your training changes.';
 export const SHOES_LOCAL_NOTE = 'Your shoe names and start dates stay on this phone. They are not in anything you share.';

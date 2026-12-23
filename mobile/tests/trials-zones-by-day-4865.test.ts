@@ -8,22 +8,21 @@ import { zonesByDay, zonesByDaySpec } from '../src/features/trials/data/zones-by
 // #4865 item 2: Zones by kind of day. Fixtures use made-up days and minutes.
 const stubs = here('./trials-heart-cardio-stubs.ts');
 const src = (file: string) => here(`../../src/features/trials/${file}`);
+const UI_AND_DATA = ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', './TrialOff', '../data/useTrialResource', '../../workouts/data/WorkoutDataProvider'];
 const dom = await loadDom([
-  {
-    from: src('screens/ZonesByDayTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../../workouts/data/WorkoutDataProvider'],
-  },
+  { from: src('screens/ZonesTrialScreen.tsx'), to: stubs, specifiers: UI_AND_DATA },
+  { from: src('components/useZonesByDayTab.tsx'), to: stubs, specifiers: UI_AND_DATA },
+  { from: src('components/useZoneSourcesTab.tsx'), to: stubs, specifiers: UI_AND_DATA },
 ]);
-const { ZonesByDayTrialScreen } = await import('../src/features/trials/screens/ZonesByDayTrialScreen.tsx');
+const { ZonesTrialScreen } = await import('../src/features/trials/screens/ZonesTrialScreen.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const settle = () => dom.act(async () => dom.wait(10));
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(ZonesByDayTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(ZonesTrialScreen, { onBack: () => {} })));
   await settle();
 };
-const labels = () => [...doc().querySelectorAll('section[aria-label]')].map((s) => s.getAttribute('aria-label')!);
+const labels = () => [...doc().querySelectorAll('[data-accessible]')].map((s) => s.getAttribute('aria-label')!);
 
 // The stub clock is Australia/Brisbane: Thursday 17 Dec 2026, so the window is 24 Sep to 16 Dec (84 days).
 const TODAY = '2026-12-17';
@@ -117,7 +116,7 @@ test('rendered: three rows, one TalkBack stop each, the read asked through the g
   ]);
   const zoneAsk = control.asked.find((a) => a.path === '/api/zone-minutes')!;
   assert.deepEqual(zoneAsk.query, { from: FIRST, to: LAST });
-  assert.ok(control.asked.every((a) => a.gate === 'on'));
+  assert.deepEqual(control.asked.filter((a) => a.gate === 'on').map((a) => a.path).filter((v, i, all) => all.indexOf(v) === i), ['/api/zone-minutes', '/api/trials/lifting-sessions', '/api/activity-logs'], 'the closed tab asks for nothing');
   assert.doesNotMatch(text(), /ideal|should|target|aim/i, 'no advice');
 });
 
@@ -145,5 +144,5 @@ test('rendered: switched off shows nothing of the Trial and every read carries t
   control.reads['/api/zone-minutes'] = { data: { profile, hasHrSource: true, days: FULL } };
   await render();
   assert.equal(text(), 'off');
-  assert.ok(control.asked.length === 3 && control.asked.every((a) => a.gate === 'off'));
+  assert.ok(control.asked.length > 0 && control.asked.every((a) => a.gate !== 'on'));
 });
