@@ -33,7 +33,7 @@ export function FriendWeekCard({ userId, children }: { userId: string; children:
           {FIGURES.map(([metric, label]) => {
             const value = entry ? rankLabel(rankValue(entry, 'weekly', metric), 'weekly', metric) : ' ';
             return (
-              <Stack key={metric} style={{ flex: 1 }} gap="xxs" accessible accessibilityLabel={`${label} this week: ${value}`}>
+              <Stack key={metric} style={{ flex: 1 }} gap="xxs" accessible accessibilityLabel={metric === 'streak' ? `Current streak: ${value}` : `${label} this week: ${value}`}>
                 <AppText variant="heading" numberOfLines={1} adjustsFontSizeToFit>
                   {value}
                 </AppText>

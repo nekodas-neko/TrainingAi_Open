@@ -11,7 +11,7 @@ const dom = await loadDom([
 ]);
 const { FriendWeekCard } = await import('../src/features/social/components/FriendWeekCard.tsx');
 const row = (userId: string, isSelf: boolean, weeklySessions: number) => ({
-  userId, displayName: 'Sam Test', avatar: null, equippedTitle: null, isSelf, weeklySessions, weeklyVolumeKg: 18200, weeklyStreak: 6,
+  userId, displayName: 'Sam Test', avatar: null, equippedTitle: null, isSelf, weeklySessions, weeklyVolumeKg: 18200, weeklyStreak: 14, currentStreak: 6,
   allTimeSessions: 212, allTimeVolumeKg: 1400000, allTimeStreak: 19,
 });
 const doc = () => (globalThis as unknown as { document: Document }).document;
@@ -30,7 +30,8 @@ test('the three figures are the friend’s own leaderboard figures for this week
   const entry = leaderboardSpec.schema.parse({ entries: [row('sam', false, 4)] }).entries[0];
   for (const [metric, label] of [['sessions', 'Sessions'], ['volume', 'Volume'], ['streak', 'Streak']] as [Metric, string][]) {
     const shown = rankLabel(rankValue(entry, 'weekly', metric), 'weekly', metric);
-    assert.ok(doc().querySelector(`[aria-label="${label} this week: ${shown}"]`), `${label} reads ${shown}`);
+    const spoken = metric === 'streak' ? `Current streak: ${shown}` : `${label} this week: ${shown}`;
+    assert.ok(doc().querySelector(`[aria-label="${spoken}"]`), `${label} reads ${shown}`);
   }
   assert.match(text(), /This week.*All time.*lifetime$/);
 });
