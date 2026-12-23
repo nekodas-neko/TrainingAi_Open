@@ -125,3 +125,11 @@ test('the two answers on their own', () => {
   assert.equal(anySourceConnected({ ring: null, healthApp: false, strap: false, scale: false }), null);
   assert.equal(everHadReading({ nights: null, overview: null, feedLastDataAt: undefined }), null);
 });
+
+test('a year the server could not read is unknown, not never', () => {
+  const overview = { today: null, recent: [], measuredLatest: null };
+  assert.equal(everHadReading({ nights: [], overview, feedLastDataAt: null }), null);
+  const read = { ...overview, measuredLatest: { window: [], older: {} } };
+  assert.equal(everHadReading({ nights: [], overview: read, feedLastDataAt: null }), false);
+  assert.equal(everHadReading({ nights: [{}], overview, feedLastDataAt: null }), true);
+});

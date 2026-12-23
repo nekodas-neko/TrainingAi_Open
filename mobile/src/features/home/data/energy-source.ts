@@ -27,7 +27,8 @@ const heart = (day: Day | null | undefined) => day?.restingHeartRate != null || 
 
 /**
  * Whether a heart or sleep reading has ever arrived, as far as the app can see: the sleep nights,
- * a year of heart figures, and when the ring's feed last spoke.
+ * a year of heart figures, and when the ring's feed last spoke. A year the server could not read
+ * (`measuredLatest: null`) leaves the answer unknown.
  */
 export function everHadReading(history: {
   nights: readonly Night[] | null;
@@ -48,5 +49,5 @@ export function everHadReading(history: {
       return true;
     }
   }
-  return nights && overview ? false : null;
+  return nights && overview && overview.measuredLatest !== null ? false : null;
 }
