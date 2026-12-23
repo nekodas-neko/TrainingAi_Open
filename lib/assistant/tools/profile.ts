@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ageFromDob } from '@trainingai/shared/date-utils'
 import { defineTool } from '../tool'
+import { calorieGoalKcal } from '../calorie-goal'
 
 export const profileTool = defineTool({
   name: 'profile',
@@ -30,7 +31,7 @@ export const profileTool = defineTool({
     if (areas.has('sleep_recovery')) data.goal_sleep_hours = goals.sleepGoalHours
     if (areas.has('food')) {
       Object.assign(data, {
-        goal_calories_kcal: goals.calorieGoal,
+        goal_calories_kcal: calorieGoalKcal(await ctx.repo.getNutritionTargets(ctx.userId), goals),
         goal_calories_kind: goals.calorieGoalType,
         goal_water_ml: goals.waterGoalMl,
         goal_water_per: goals.waterGoalType,

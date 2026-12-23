@@ -3,6 +3,7 @@ import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { countedNutritionByDay, type CountedNutritionDay } from '@/lib/health/counted-nutrition'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
 import { meanRecords } from '../group'
+import { calorieGoalKcal } from '../calorie-goal'
 
 const FIELDS = ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'water_ml'] as const
 
@@ -106,14 +107,15 @@ export const nutritionTotalsTool = defineTool({
     const daily = await days(ctx, from, to)
     const records = group === 'day' ? daily : meanRecords(daily, group, FIELDS)
     const { items, page } = paginate(records, args, 200, 100)
-    const targets = await ctx.repo.getNutritionTargets(ctx.userId)
+    const [targets, goals] = await Promise.all([ctx.repo.getNutritionTargets(ctx.userId), ctx.repo.getUserGoals(ctx.userId)])
+    const calories = calorieGoalKcal(targets, goals)
     return {
       data: {
         from, to, group, records: items, page,
-        current_targets: targets
+        current_targets: targets || calories !== null
           ? {
-            calories_kcal: targets.calories ?? null, protein_g: targets.proteinG ?? null,
-            carbs_g: targets.carbsG ?? null, fat_g: targets.fatG ?? null, fiber_g: targets.fiberG ?? null,
+            calories_kcal: calories, protein_g: targets?.proteinG ?? null,
+            carbs_g: targets?.carbsG ?? null, fat_g: targets?.fatG ?? null, fiber_g: targets?.fiberG ?? null,
           }
           : null,
       },
