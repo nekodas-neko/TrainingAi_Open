@@ -55,7 +55,7 @@ test('each screen\'s sentence is true of it: no folded-in treadmill steps on two
   assert.doesNotMatch(ZERO_STEPS_RULE_WITH_TREADMILL, /no row/);
   assert.doesNotMatch(ZERO_STEPS_RULE, /no row/);
   const src = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}.tsx`, import.meta.url), 'utf8');
-  assert.match(src('WeekdayWeekendTrialScreen'), /\{ZERO_STEPS_RULE\}/);
-  assert.match(src('TrainingDaysTrialScreen'), /\$\{ZERO_STEPS_RULE\}/);
+  // Both tabs of Day comparisons say it.
+  assert.equal([...src('DayComparisonsTrialScreen').matchAll(/\$\{ZERO_STEPS_RULE\}/g)].length, 2);
   assert.match(src('StepsTrialScreen'), /\{ZERO_STEPS_RULE_WITH_TREADMILL\}/);
 });

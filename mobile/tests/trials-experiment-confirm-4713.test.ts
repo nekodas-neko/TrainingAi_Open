@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import * as React from 'react';
 import { createElement, type ReactElement } from 'react';
 import { experimentConfirm } from '../src/features/trials/data/experiment.ts';
+import { trialById } from '../src/features/trials/registry.ts';
 
 // #4713: End, Clear and Restart ask first, in the sheet Training others uses.
 (globalThis as { React?: unknown }).React = React;
@@ -40,6 +41,11 @@ test('each of End, Clear and Restart draws a danger card with its own confirm la
     return card.props.confirmLabel;
   });
   assert.deepEqual(labels, ['End this experiment', 'Clear result', 'Restart from today']);
+});
+
+test('the sheet carries the joined screen’s name', () => {
+  const [sheet] = draw('end').filter((e) => e.ui === 'Sheet');
+  assert.equal(sheet.props.title, trialById('mornings')!.name);
 });
 
 test('the copy says what is lost', () => {

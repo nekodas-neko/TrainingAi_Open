@@ -31,11 +31,14 @@ export const StateCard = ({ title, message, action, onAction }: Props) =>
   h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 export const Sheet = () => null;
 export const Disclosure = ({ title }: Props) => h('button', null, title);
-export const TextField = () => null;
+export const TextField = ({ label, value, onChangeText }: Props) =>
+  h('input', { 'aria-label': label, value, onChange: (e: { target: { value: string } }) => onChangeText?.(e.target.value) });
+export const DateField = () => null;
+export const SwitchRow = () => null;
 export const TimeField = () => null;
 /** What a test holds on the phone: saved targets, and the table answered there. */
 export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null };
-export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: () => {} });
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: (_next?: unknown, onSaved?: () => void) => void onSaved?.() });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { xs: 4, sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000', brand: '#0f0' }, radii: { small: 4 } } });
@@ -45,9 +48,26 @@ export const useWeightUnitsByName = () => () => 'kg' as const;
 /** The Trial switch as a test sets it; `retries` counts the switches' own retry. */
 export const gate = { current: 'on' as 'on' | 'off' | 'failed', retries: 0 };
 /** How often a screen asked a read again. */
-export const rereads = { count: 0 };
+export const rereads = { count: 0, paths: [] as string[] };
 export const useTrialGate = () => gate.current;
 export const useTrialGateWithRetry = () => ({ gate: gate.current, retry: () => void (gate.retries += 1) });
+/** The switches' state as the screen reads it, and every change it made. */
+export const switches = { state: null as Record<string, unknown> | null, changes: [] as [string, Record<string, unknown>][] };
+export const useTrials = () => ({ state: switches.state, change: (id: string, patch: Record<string, unknown>) => void switches.changes.push([id, patch]) });
+export const WeeklyReminderCard = ({ quiet, onResume }: Props) =>
+  quiet ? h('div', null, h('p', null, 'reminder card, paused'), h('button', { onClick: () => onResume?.() }, 'Resume reminder')) : h('p', null, 'reminder card');
+/** The phone's journal, as the notes tab reads it for its sessions. */
+export const journal = { workouts: [] as unknown[] };
+export const useJournalSelector = (select: (state: { data: typeof journal }) => unknown) => select({ data: journal });
+/** The account's writes: every one a screen sends, and whether it is refused. */
+export const sent = { writes: [] as unknown[][], fail: false, hold: null as Promise<void> | null };
+export const useWorkoutResources = () => ({
+  write: async (...write: unknown[]) => {
+    if (sent.hold) await sent.hold;
+    if (sent.fail) throw new Error('offline');
+    sent.writes.push(write);
+  },
+});
 export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = ({ lines }: Props) => h('div', null, (lines ?? []).map((line: Props, i: number) => h('p', { key: i }, `${line.label} ${line.text}`)));
 export const ExperimentConfirm = () => null;
@@ -62,7 +82,10 @@ export const asked = new Set<string>();
 export function useTrialResource(spec: { path: string; query?: Record<string, unknown> }, gate?: string) {
   if (gate === 'on') asked.add(spec.path);
   const read = reads.get(keyOf(spec)) ?? {};
-  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => void (rereads.count += 1), resources: { connection: { userId: 'user-1' } } };
+  return { data: read.data ?? null, error: read.error ?? null, loading: read.loading ?? false, notFound: false, refreshing: false, refresh: () => {
+    rereads.count += 1;
+    rereads.paths.push(spec.path);
+  }, resources: { connection: { userId: 'user-1' } } };
 }
 export const BarChart = ({ label, bars }: Props) =>
   h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.spokenValue ?? bar.value}`)));

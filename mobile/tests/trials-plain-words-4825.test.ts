@@ -9,18 +9,14 @@ const screenFile = (file: string) => readFileSync(new URL(file, screens), 'utf8'
 
 test('the renamed Trials keep their ids and take the audit’s names', () => {
   const names: Record<string, string> = {
-    streaks: 'Streaks beyond lifting',
-    'recomp-lens': 'Body change lens',
   };
   for (const [id, name] of Object.entries(names)) assert.equal(trialById(id)?.name, name, id);
 });
 
 test('each renamed Trial’s screen, and its status line, carry the hub name', () => {
   const files: Record<string, string> = {
-    streaks: 'StreaksTrialScreen.tsx',
     'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
-    'recomp-lens': 'RecompLensTrialScreen.tsx',
     'friends-challenges': 'FriendChallengesTrialScreen.tsx',
     'friends-reactions': 'FriendReactionsTrialScreen.tsx',
     'friends-milestones': 'FriendsMilestonesTrialScreen.tsx',
@@ -30,7 +26,6 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'before-you-send': 'BeforeYouSendTrialScreen.tsx',
     'trainee-pipeline': 'TraineePipelineTrialScreen.tsx',
     'who-sees-what': 'WhoSeesWhatTrialScreen.tsx',
-    'day-notes': 'DayNotesTrialScreen.tsx',
     'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
     'friends-meals-protein': 'FriendsMealsProteinTrialScreen.tsx',
     zones: 'ZonesTrialScreen.tsx',
@@ -63,5 +58,5 @@ test('Sleep debt, Streak watch and the quiet subtitles say one thing each', () =
   for (const file of ['PlatesAndWarmUpTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
   assert.match(screenFile('YourMonthTrialScreen.tsx'), /subtitle="Trial · this month and last"/);
   assert.match(screenFile('ChecklistTrialScreen.tsx'), /subtitle="Trial · today"/);
-  assert.match(screenFile('WeeklyRealityCheckTrialScreen.tsx'), /last 2 weeks/);
+  assert.match(screenFile('../components/WeightScale.tsx'), /The two weeks/);
 });

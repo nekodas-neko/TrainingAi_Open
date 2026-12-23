@@ -17,11 +17,13 @@ export const Sheet = ({ visible, title, children }: Props) => (visible ? h('div'
 export const ConfirmationCard = ({ message, confirmLabel, cancelLabel, onConfirm, onCancel }: Props) =>
   h('div', { 'data-ui': 'Confirm' }, h('p', null, message), h('button', { onClick: () => onConfirm() }, confirmLabel), h('button', { onClick: () => onCancel() }, cancelLabel));
 export const ChipPicker = () => null;
+export const MetricTile = ({ label, value }: Props) => h('p', null, `${label} ${value}`);
+export const BarChart = () => null;
 export const TimeField = () => null;
 export const StateCard = ({ title, message, action, onAction }: Props): ReactNode =>
   h('section', { 'data-ui': 'StateCard' }, h('p', null, title), h('p', null, message), action ? h('button', { onClick: () => onAction?.() }, action) : null);
 
-export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
+export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000', brand: '#0f0' } } });
 export const useWorkoutContext = () => ({ timezone: 'UTC' });
 export const useTrialGate = () => 'on';
 export const useTrialGateWithRetry = () => ({ gate: 'on', retry: () => {} });
@@ -31,4 +33,3 @@ export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = () => null;
 export const ExperimentConfirm = () => null;
 export const SaveFailedNote = () => null;
-export const BarChart = () => null;

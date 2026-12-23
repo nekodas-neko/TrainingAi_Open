@@ -19,8 +19,21 @@ import { useTrialStored } from '../data/useTrialStored';
 import { SaveFailedNote } from './SaveFailedNote';
 import { StoredFailedCard } from './StoredFailedCard';
 
+const QUIET_LINE = 'Paused, because Weekly targets was off. Change the reminder to turn it on.';
+
 /** The optional reminder: a day and a time, set or cleared here; the alert plan follows the saved choice. */
-export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate: TrialGate }) {
+export function WeeklyReminderCard({
+  timezone,
+  gate,
+  quiet,
+  onResume,
+}: {
+  timezone: string;
+  gate: TrialGate;
+  /** The join left the saved reminder unplanned: Weekly targets was off. */
+  quiet?: boolean;
+  onResume?: () => void;
+}) {
   const stored = useTrialStored<ReminderState>(WEEKLY_REMINDER_KEY, readReminderState, saveReminderState, emptyReminderState);
   const connection = useAccountContext().dataReader;
   const { enableAlerts } = usePlatformIntegrations();
@@ -31,14 +44,18 @@ export function WeeklyReminderCard({ timezone, gate }: { timezone: string; gate:
   const current = stored.value.reminder;
   const apply = (reminder: ReminderState['reminder']) => {
     // The alert plan follows the saved choice, so it is told only once the save has worked.
-    stored.change({ reminder }, () => announceWeeklyReminder(accountKey, reminder));
+    stored.change({ reminder }, () => {
+      announceWeeklyReminder(accountKey, reminder);
+      onResume?.();
+    });
   };
   if (stored.failed) return <StoredFailedCard onRetry={stored.retry} onStartAgain={stored.startAgain} />;
   return (
     <Card>
-      <Stack gap="xs" accessible accessibilityLabel={current ? `Reminder: ${reminderLine(current)}, check the week` : 'No reminder set'}>
+      <Stack gap="xs" accessible accessibilityLabel={current ? `Reminder: ${reminderLine(current)}, check the week${quiet ? `. ${QUIET_LINE}` : ''}` : 'No reminder set'}>
         <AppText variant="heading">Reminder</AppText>
         <AppText style={{ fontVariant: ['tabular-nums'] }}>{current ? `${reminderLine(current)}: check the week` : 'No reminder set'}</AppText>
+        {current && quiet ? <AppText variant="caption" tone="muted">{QUIET_LINE}</AppText> : null}
       </Stack>
       <ChipPicker
         label="Reminder day"

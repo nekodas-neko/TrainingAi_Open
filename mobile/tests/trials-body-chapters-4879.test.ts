@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, after, mock, test } from 'node:test';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { bodyRead } from './fixtures/trials-chapters-stubs.ts';
+import { bodyRead, useTrialResource } from './fixtures/trials-chapters-stubs.ts';
 import { control, phone } from './fixtures/trials-stored-stubs.ts';
 import {
-  CHAPTERS_KEY,
+  CHAPTERS_KEY, emptyChapters,
   CHAPTERS_MAX,
   chapterCards,
   chapterError,
@@ -15,9 +15,6 @@ import {
   withChapter,
   withoutChapter,
 } from '../src/features/trials/data/body-chapters.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 // #4879 idea 8: Body chapters. Made-up readings; the clock is held at local midday of the fixture day (#4855).
@@ -103,21 +100,31 @@ const STORE = ['../../../core/storage/StorageProvider', '../../account/AccountPr
 const dom = await loadDom([
   { from: src('data/useTrialStored.ts'), to: stubs, specifiers: STORE },
   {
-    from: src('screens/BodyChaptersTrialScreen.tsx'),
+    from: src('components/WeightTrend.tsx'),
     to: stubs,
-    specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/GroupCard', '../components/SaveFailedNote'],
+    specifiers: [UI, '../../../shared/theme/ThemeProvider', './GroupCard', './SaveFailedNote'],
   },
   { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
 ]);
-const { BodyChaptersTrialScreen } = await import('../src/features/trials/screens/BodyChaptersTrialScreen.tsx');
+const { WeightTrend } = await import('../src/features/trials/components/WeightTrend.tsx');
+const { useTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
+const { useState } = await import('react');
+/** The chapters section as the joined screen holds it: the real stored-value hook, and a body read the test sets. */
+function Section() {
+  const read = useTrialResource();
+  const stored = useTrialStored(CHAPTERS_KEY, readChapters, saveChapters, emptyChapters);
+  const [draft, setDraft] = useState({ name: '', date: '2026-12-17' });
+  const rows = (read.data as { measuredOverview?: never[] } | null)?.measuredOverview ?? null;
+  return dom.h(WeightTrend, { today: '2026-12-17', body: read, rows, stored, draft, onDraft: setDraft }) as never;
+}
 const { clearHeldTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
-const labels = () => [...doc().querySelectorAll('[data-ui="GroupCard"]')].map((el) => el.getAttribute('aria-label') ?? '');
+const labels = () => [...doc().querySelectorAll('[data-ui="GroupCard"]')].map((el) => el.getAttribute('aria-label') ?? '').filter((label) => !/^Last \d+ weeks/.test(label));
 const settle = () => dom.act(async () => dom.wait(20));
 const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(BodyChaptersTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(Section)));
   await settle();
 };
 const clickLabel = async (label: string) => {
@@ -202,12 +209,4 @@ test('rendered: an unread value shows the failed card with Retry, a failed body 
   assert.match(text(), /Couldn’t load your readings/);
   await dom.click('Retry');
   assert.equal(bodyRead.refreshed, 1);
-});
-
-test('Body chapters is in the hub in the hub’s style, forgets the shared year of rows, and keeps what was typed when off', () => {
-  const trial = trialById('body-chapters')!;
-  assert.equal(trial.screen, 'more-trial-body-chapters');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'), String(trial.sentence.length));
-  assert.equal(TRIAL_VIEWS['body-chapters']().length, 1);
-  assert.match(switchOffNoteFor('body-chapters'), /keeps your chapter names and dates/);
 });
