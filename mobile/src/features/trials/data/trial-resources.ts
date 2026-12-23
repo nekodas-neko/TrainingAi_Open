@@ -152,10 +152,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'other-cardio': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The health trends are the app's own view (Home and the Health cards read them); there is nothing of this trial's own to forget.
   'wear-gaps': () => [],
-  // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
-  'steps-sources': yearRows,
-  // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
-  'step-calendar': yearRows,
+  // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health’s own view, which stays.
+  'steps': yearRows,
   // The sleep nights are the app's own view (Health and the other sleep Trials read them); there is nothing of this trial's own to forget.
   'night-breaks': () => [],
   // The year of body rows is shared with the body Trials; it goes with the last of them.

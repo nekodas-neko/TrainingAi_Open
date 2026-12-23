@@ -51,6 +51,14 @@ export function stepsWindow(today: string) {
   return { from: shiftDateStr(today, -STEPS_DAYS), to: shiftDateStr(today, -1) };
 }
 
+/** One day's steps and where they came from, from its device figure and its activity logs. */
+export const stepDay = (date: string, device: number | null, logs: readonly StepLog[]): StepDay => ({
+  date,
+  device,
+  logged: activityStepsForDayCount(logs),
+  total: dayStepCount(device, logs),
+});
+
 /** Each of the 28 days, newest first, from the body rows and the activity logs the phone already holds. */
 export function stepsView(rows: readonly StepRow[], logs: readonly StepLog[], today: string): StepsView {
   const { from, to } = stepsWindow(today);
@@ -61,9 +69,7 @@ export function stepsView(rows: readonly StepRow[], logs: readonly StepLog[], to
   const days: StepDay[] = [];
   for (let back = 1; back <= STEPS_DAYS; back += 1) {
     const date = shiftDateStr(today, -back);
-    const dayLogs = logsByDate.get(date) ?? [];
-    const deviceSteps = device.get(date) ?? null;
-    days.push({ date, device: deviceSteps, logged: activityStepsForDayCount(dayLogs), total: dayStepCount(deviceSteps, dayLogs) });
+    days.push(stepDay(date, device.get(date) ?? null, logsByDate.get(date) ?? []));
   }
   return {
     from,

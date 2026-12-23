@@ -482,20 +482,12 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'steps-sources',
-    name: 'Where your steps came from',
-    sentence: 'Each day’s steps split into what the device counted and what logged treadmill sessions add.',
-    screen: 'more-trial-steps-sources',
+    id: 'steps',
+    name: 'Steps',
+    sentence: 'A month of daily steps in bands of your own range; tap a day to see where they came from.',
+    screen: 'more-trial-steps',
     group: 'running',
-    added: '2026-12-17',
-  },
-  {
-    id: 'step-calendar',
-    name: 'Step calendar',
-    sentence: 'A month grid of daily steps, each day shaded in five bands of your own range and named.',
-    screen: 'more-trial-step-calendar',
-    group: 'running',
-    added: '2026-12-17',
+    added: '2026-12-23',
   },
   {
     id: 'night-breaks',
@@ -703,6 +695,13 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'zones-by-day', name: 'Zones by kind of day', screen: 'more-trial-zones-by-day' },
       { id: 'zone-anchors', name: 'Zone anchors, explained', screen: 'more-trial-zone-anchors' },
       { id: 'resting-hr-readings', name: 'Resting heart rate, three readings', screen: 'more-trial-resting-hr-readings' },
+    ],
+  },
+  {
+    into: 'steps',
+    from: [
+      { id: 'step-calendar', name: 'Step calendar', screen: 'more-trial-step-calendar' },
+      { id: 'steps-sources', name: 'Where your steps came from', screen: 'more-trial-steps-sources' },
     ],
   },
 ];
