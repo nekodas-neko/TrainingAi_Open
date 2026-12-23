@@ -8,10 +8,10 @@ export function MovedNotes({ notes }: { notes: ReturnType<typeof movedNotes> }) 
     <Disclosure compact title="Notes from Trials that moved">
       <Stack gap="lg">
         {notes.map(({ id, name, went, record }) => {
-          const now = `Now in ${went}.`;
+          const now = `Now in ${went}`;
           const answer = record.verdict ? `Your answer: ${record.verdict === 'keep' ? 'Keep' : 'Drop'}` : null;
           return (
-            <Stack key={id} gap="xs" accessible accessibilityLabel={[name, now, answer, record.note].filter(Boolean).join(' ')}>
+            <Stack key={id} gap="xs" accessible accessibilityLabel={[name, now, answer, record.note].filter(Boolean).join('. ')}>
               <AppText variant="label">{name}</AppText>
               <AppText variant="caption" tone="muted">{now}</AppText>
               {answer ? <AppText>{answer}</AppText> : null}

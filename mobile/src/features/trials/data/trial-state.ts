@@ -137,11 +137,15 @@ const serialised = (raw: string | null, state: TrialState) => JSON.stringify({ .
 /** Ids that left the hub. Their records are expected in a stored value and are written back as they are. */
 const RETIRED_IDS = new Set<string>([...TRIAL_JOINS.flatMap((join) => join.from.map((old) => old.id)), ...MOVED_TRIALS.map((trial) => trial.id)]);
 
-/** The stored entries as this app reads them. A key it has never had is left out, so it gets a copy. */
+/** A complete record, whatever its id: one from a later build, after a rollback. It is written back as it is. */
+const isWholeRecord = (stored: unknown) =>
+  !!stored && typeof stored === 'object' && ['on', 'lastOpened', 'verdict', 'note'].every((field) => Object.hasOwn(stored, field));
+
+/** The stored entries as this app reads them. Anything else under a key it has never had is left out, so it gets a copy. */
 function comparable(raw: string | null, state: TrialState) {
   const read = Object.entries(jsonObject(raw) ?? {}).flatMap(([id, stored]) => {
     if (Object.hasOwn(state, id)) return [[id, state[id as TrialId]]];
-    return RETIRED_IDS.has(id) ? [[id, stored]] : [];
+    return RETIRED_IDS.has(id) || isWholeRecord(stored) ? [[id, stored]] : [];
   });
   return JSON.stringify(Object.fromEntries(read));
 }
