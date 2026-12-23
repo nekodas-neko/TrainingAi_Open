@@ -102,6 +102,24 @@ async function nightRecords(ctx: ToolContext, from: string, to: string, dropPart
   })
 }
 
+/**
+ * Per period, how many of its days have a reading but no readiness for the mean, by reason. One pass
+ * over the days: looking them up again for each period held the server for seconds on a long range.
+ */
+export function daysWithoutScore(
+  days: readonly { date: string; estimated_readiness_score_missing_because?: string }[], group: 'week' | 'month',
+): Map<string, Record<string, number>> {
+  const out = new Map<string, Record<string, number>>()
+  for (const { date, estimated_readiness_score_missing_because: why } of days) {
+    if (!why) continue
+    const start = periodStart(date, group)
+    const counts = out.get(start) ?? {}
+    counts[why] = (counts[why] ?? 0) + 1
+    out.set(start, counts)
+  }
+  return out
+}
+
 /** The better / same / worse answer, under the question it replied to, and only when it was tapped. */
 function comparison(c: DayCheckin): Record<string, string | null> {
   const answer = c.vsNormalTouched === true ? c.vsNormal : null
@@ -185,13 +203,10 @@ export const sleepAndRecoveryTool = defineTool({
       ? { defaultDays: 30, maxDays: MAX_DETAIL_DAYS }
       : { defaultDays: MAX_SUMMARY_DAYS, maxDays: MAX_SUMMARY_DAYS })
     const days = await nightRecords(ctx, from, to, group !== 'day')
+    const without = group === 'day' ? null : daysWithoutScore(days, group)
     const records = group === 'day' ? days : meanRecords(days, group, NIGHT_MEANS).map(r => {
-      // A mean says which days of its period have a reading but no readiness to add to it.
-      const without = days.filter(x => periodStart(x.date, group) === r.period_start && 'estimated_readiness_score_missing_because' in x)
-      const reasons = [...new Set(without.map(x => x.estimated_readiness_score_missing_because))]
-      return without.length
-        ? { ...r, readiness_days_without_score: Object.fromEntries(reasons.map(why => [why, without.filter(x => x.estimated_readiness_score_missing_because === why).length])) }
-        : r
+      const counts = without?.get(r.period_start as string)
+      return counts ? { ...r, readiness_days_without_score: counts } : r
     })
     const { items, page } = paginate(records, args, 200, 100)
     return {
