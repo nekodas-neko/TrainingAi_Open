@@ -71,7 +71,8 @@ export function uploadedPlannedWeight(set: Pick<WorkoutSet, 'plannedWeight'>, un
 }
 
 /**
- * The planned weights a lift's recorded sets are scored against, decided set by set. A set keeps its
+ * The planned weights a lift's recorded sets are scored against, decided set by set, each in the unit
+ * it was shown in (`shownUnit`, else the lift's). A set keeps its
  * raw plan in two cases, both so that its estimate cannot come out above the raw plan's:
  * - it was done at exactly that kg weight (the unit was switched to pounds after the sets were filled
  *   in, or an earlier build stored it), so a higher plan would read it as a shortfall;
@@ -84,7 +85,7 @@ export function uploadedPlannedWeights(
 ) {
   const basis = exercise.estimated1rm;
   return recorded.map((set) => {
-    const shown = uploadedPlannedWeight(set, exercise.weightUnit);
+    const shown = uploadedPlannedWeight(set, set.shownUnit ?? exercise.weightUnit);
     const liftedRaw = Number(set.weight.trim().replace(',', '.')) === set.plannedWeight;
     const overshoots =
       basis !== null &&
@@ -109,16 +110,21 @@ const sameLoad = (a: string, b: string) => Math.abs(Number(a) - Number(b)) < 1e-
 /**
  * The exercise logged in `unit` (#4072): its sets that have not started and still hold the weight
  * they were filled in with are filled in again from the plan in that unit. Once a set is recorded
- * the unit only changes how loads read, never what a set is waiting on.
+ * the unit only changes how loads read, never what a set is waiting on: each set then remembers the
+ * unit its weight was filled in, so its plan is still uploaded as it was shown (#5031).
  */
 export function withWeightUnit(exercise: WorkoutExercise, unit: 'kg' | 'lb'): WorkoutExercise {
   if (exercise.sets.some((set) => set.completedAt !== null)) {
-    return { ...exercise, weightUnit: unit };
+    return {
+      ...exercise,
+      weightUnit: unit,
+      sets: exercise.sets.map((set) => ({ ...set, shownUnit: set.shownUnit ?? exercise.weightUnit })),
+    };
   }
   return {
     ...exercise,
     weightUnit: unit,
-    sets: exercise.sets.map((set) => {
+    sets: exercise.sets.map(({ shownUnit: _refilled, ...set }) => {
       if (set.filledWeight == null || !sameLoad(set.weight, set.filledWeight)) {
         return set;
       }

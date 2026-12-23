@@ -76,6 +76,8 @@ const MARKED_PATHS = ['/api/day-log', '/api/exercise-history', '/api/workout-dat
 // Under the saved views' prefix, so it goes out in the same batch as the epoch.
 const MARKS_KEY = 'workout-resource-invalidated.v1';
 const APPLIED_KEY = 'workout-history-applied.v1';
+/** A confirmed history change and when it was confirmed; one kept by an earlier build has no time. */
+export type AppliedHistory = HistoryOperation & { confirmedAt?: number };
 const APPLIED_KEPT = 200;
 type Marks = Record<string, { epoch: number; at: number }>;
 
@@ -759,13 +761,21 @@ export class WorkoutResources {
     return (await read)[path] ?? { epoch: 0, at: 0 };
   }
   /** The history edits and deletes the server has confirmed, for what this phone still holds unedited. */
-  async appliedHistory(): Promise<HistoryOperation[]> {
+  async appliedHistory(): Promise<AppliedHistory[]> {
     const raw = await this.storage.get(APPLIED_KEY);
-    return raw ? (JSON.parse(raw) as HistoryOperation[]) : [];
+    return raw ? (JSON.parse(raw) as AppliedHistory[]) : [];
   }
-  async rememberHistory(change: HistoryOperation) {
+  /**
+   * A superseded change is not kept, and neither are earlier ones for the same log: the server holds a
+   * copy newer than all of them (#5035).
+   */
+  async rememberHistory(change: HistoryOperation, superseded = false) {
     if (change.domain === 'activity_logs') return;
-    const kept = [...(await this.appliedHistory()), change].slice(-APPLIED_KEPT);
+    const applied = await this.appliedHistory();
+    const log = change.payload.exerciseLogId;
+    const kept = superseded
+      ? applied.filter((operation) => log === undefined || operation.payload.exerciseLogId !== log)
+      : [...applied, { ...change, confirmedAt: this.now() }].slice(-APPLIED_KEPT);
     await this.storage.set(APPLIED_KEY, JSON.stringify(kept));
   }
   // Each step is its own try, so one failing leaves the rest to run and the new copy untouched.

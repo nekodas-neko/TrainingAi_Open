@@ -176,6 +176,8 @@ export function AdminExercisesPanel({ exercises }: { exercises: readonly AdminEx
   const shown = filterExercises(exercises, search);
   // The picker, programs and logging all read the library.
   const invalidate = [adminExercisesSpec.path, adminMediaSpec.path, librarySpec.path];
+  // A rename also renames the lift's logs, so the views that name them are read again (#5035).
+  const renamed = [...invalidate, '/api/exercise-history', '/api/personal-records', '/api/day-log'];
 
   async function save(draft: ExerciseDraft, id?: string) {
     if (!resources || busy) return;
@@ -183,7 +185,7 @@ export function AdminExercisesPanel({ exercises }: { exercises: readonly AdminEx
     setNotice(null);
     try {
       const body = exerciseBody(draft);
-      if (id) await resources.write('PATCH', '/api/admin/exercises', { id, ...body }, invalidate);
+      if (id) await resources.write('PATCH', '/api/admin/exercises', { id, ...body }, renamed);
       else await resources.write('POST', '/api/admin/exercises', body, invalidate);
       setAdding(false);
       setEditing(null);

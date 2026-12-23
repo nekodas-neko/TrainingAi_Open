@@ -12,6 +12,8 @@ export type WeighResult =
   /** The server did not file it, for its time (#5012). */
   | { kind: 'refused' }
   | { kind: 'saved' }
+  /** Sent and waiting: the server says its date is ahead, so it is tried again later (#5062). */
+  | { kind: 'ahead' }
   /** Weighed, but the phone could not read its saved queue, so the reading is in memory only (#4719). */
   | { kind: 'unsaved' };
 
@@ -63,6 +65,11 @@ export function resultText(result: WeighResult): { title: string; description?: 
       return {
         title: 'Weigh-in saved on this phone',
         description: 'It will be filed when the connection is back',
+      };
+    case 'ahead':
+      return {
+        title: 'Weigh-in saved on this phone',
+        description: 'Its time is in the future, so a clock is wrong. It will be tried again shortly.',
       };
     case 'unsaved':
       return {

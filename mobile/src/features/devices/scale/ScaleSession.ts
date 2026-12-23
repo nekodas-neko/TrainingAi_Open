@@ -501,6 +501,7 @@ export class ScaleSession {
         this.publish(this.counts(outbox));
         // Still queued after a send means the connection failed, not the scale.
         if (outbox.unsaved() > 0) this.publish({ result: { kind: 'unsaved' } });
+        else if (outbox.waitingAhead(reading)) this.publish({ result: { kind: 'ahead' } });
         else if (outbox.pending() > 0) this.publish({ result: { kind: 'saved' } });
       })
       .catch(() => {});

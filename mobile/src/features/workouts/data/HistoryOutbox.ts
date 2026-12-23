@@ -102,7 +102,8 @@ export class HistoryOutbox {
     private now: () => number = Date.now,
     // Runs once the server confirms a change and before it leaves the queue, while the change
     // still overlays every view of its day.
-    private confirmed: (change: HistoryOperation) => Promise<void> = async () => {},
+    // `superseded`: the server kept a newer copy, so the change must not be laid over one (#5035).
+    private confirmed: (change: HistoryOperation, superseded: boolean) => Promise<void> = async () => {},
   ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -314,14 +315,14 @@ export class HistoryOutbox {
       }
       this.invalidate(change);
     }
-    await this.confirmed(change);
+    const superseded = verdict.kind === 'accepted' && verdict.superseded === true;
+    await this.confirmed(change, superseded);
     if (generation !== this.generation) {
       return;
     }
     // Set-aside changes to the same exercise log, earlier in the queue, are made obsolete by this
     // accepted one: Retry would put an older value over it, and the screen would show it now.
     let replaced = 0;
-    const superseded = verdict.kind === 'accepted' && verdict.superseded === true;
     await this.write(
       (operations) => {
         const at = operations.findIndex((operation) => operation.id === change.id);

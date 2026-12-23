@@ -816,3 +816,24 @@ test('switching account clears the last weigh-in result so the new banner does n
   session.setOutbox(outbox('u2'));
   assert.equal(session.getSnapshot().result, null, 'u2 does not inherit u1’s result');
 });
+
+test('a weigh-in waiting because it is dated ahead is not said to be waiting for the connection (#5062)', async () => {
+  const { session, ble } = await pairedSession({ noOutbox: true });
+  session.setOutbox(
+    new ScaleOutbox(
+      memoryStorage(),
+      connection(async () => {
+        throw new ApiError(400, 'measured_at_ahead', undefined, undefined, true);
+      }, 'u1'),
+      (outcome) => session.applyOutcome(outcome),
+    ),
+  );
+  session.hold('settings', true);
+  ble.see();
+  await settle();
+  ble.notify(FINAL);
+  for (let i = 0; i < 6; i++) await settle();
+  const { result } = session.getSnapshot();
+  assert.deepEqual(result, { kind: 'ahead' });
+  assert.match(resultText(result!).description!, /time is in the future/);
+});

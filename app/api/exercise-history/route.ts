@@ -20,6 +20,8 @@ export interface ExerciseHistoryEntry {
   sets: number;
   weightKg: number[];
   reps: number[];
+  // What each set was planned for, where that was stored (#5066).
+  plannedReps?: (number | null)[];
   estimated1rm: number | null;
   volume: number | null;
   isDeload: boolean;
@@ -61,6 +63,7 @@ async function getHandler(req: NextRequest) {
     sets: row.sets.length,
     weightKg: row.sets.map(s => s.weightKg),
     reps: row.sets.map(s => s.reps),
+    plannedReps: row.sets.map(s => s.plannedReps ?? null),
     estimated1rm: row.estimated1rm ?? null,
     volume: row.volume ?? null,
     isDeload: isDeloadRow(row),
