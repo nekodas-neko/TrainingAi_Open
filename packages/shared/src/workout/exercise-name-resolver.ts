@@ -18,7 +18,7 @@ export interface ExerciseNameResolver<T extends NamedExercise> {
  * `DIRECT_URL_OVERRIDES` keys are stored in its output — so the separator is split here instead,
  * symmetrically on both the library name and the query.
  */
-function normalise(name: string): string {
+export function normaliseExerciseWords(name: string): string {
   return normalizeExerciseName(name.replace(/[-/]+/g, ' '))
     .split(' ')
     .map(depluralise)
@@ -71,7 +71,7 @@ export function buildExerciseNameResolver<T extends NamedExercise>(
   const normalised = new Map<string, T | null>()
   const byWordSet = new Map<string, T | null>()
   for (const entry of library) {
-    const norm = normalise(entry.name)
+    const norm = normaliseExerciseWords(entry.name)
     for (const [index, key] of [[normalised, norm], [byWordSet, wordSetKey(norm)]] as const) {
       const existing = index.get(key)
       if (existing === undefined) index.set(key, entry)
@@ -83,7 +83,7 @@ export function buildExerciseNameResolver<T extends NamedExercise>(
     resolve(name: string): T | null {
       const direct = exact.get(name)
       if (direct) return direct
-      const norm = normalise(name)
+      const norm = normaliseExerciseWords(name)
       // `has` rather than `??` on purpose: a key present with a null value is AMBIGUOUS, and must
       // stop the search rather than fall through to a wider tier that could answer it.
       if (normalised.has(norm)) return normalised.get(norm) ?? null
