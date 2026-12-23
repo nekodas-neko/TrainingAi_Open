@@ -8,7 +8,7 @@ import {
   todayInTz, todayMidnightUtc, toAestDay, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz, ageFromDob, localClockTimeToDate,
 } from '@trainingai/shared/date-utils'
 import { computeVolumeAcwr, computeMonotonyStrain, acwrBaselineDaysRemaining } from '@trainingai/shared/ai-periodization/acwr'
-import { newestFullCooperWithPeak } from '@trainingai/shared/health/hr-zones'
+import { hrMaxFromAge, zoneMaxFromTests } from '@trainingai/shared/health/hr-zones'
 import { resolveFitnessSnapshot } from '@trainingai/shared/running/fitness-snapshot'
 import { isLowerBodyMuscle } from '@trainingai/shared/running/lower-body'
 import { isPushSession, inferEnvironment } from '@trainingai/shared/running/push-sessions'
@@ -227,26 +227,28 @@ export async function resolveSnapshot(
   // OLDEST reading in 90 days (`.reverse().find()` over date-DESC rows). No reading gives null, and
   // `resolveFitnessSnapshot` then assumes the default of 60, as before.
   const restingHr = meanRestingHr(metrics, nightAlgorithmVersion(sleepSessions))
+  const age = ageFromDob(user?.dateOfBirth, todayMidnightUtc(tz))
   // The cardio-baseline results feed VO₂max / max-HR / threshold-HR when present. No tests is no
   // baseline (age-based zones). A read that FAILED is not the same thing (#4546): the zones then come
   // from the age formula, and a caller that stores them would keep those zones all day.
   let baseline = null
   try {
-    // #4304: no 90-day window, newest first. maxHr is the newest FULL Cooper test's raw peak (the same
-    // pick `zoneMaxFromTests` makes); vo2max is the newest test of any type with an estimate. The two are
+    // #4304: no 90-day window, newest first. maxHr is `zoneMaxFromTests`, the max the zones use (#4307),
+    // null with no full Cooper test; vo2max is the newest test of any type with an estimate. The two are
     // picked independently, so a later 6MWT's estimate never drags the peak with it.
     const tests = await repo.listFitnessTests(userId, '2000-01-01', todayIso)
-    const cooper = newestFullCooperWithPeak(tests)
+    const zone = zoneMaxFromTests(hrMaxFromAge(age), tests)
+    const testedMax = zone.cooperPeak != null ? zone.maxHr : null
     const vo2 = tests
       .filter(t => t.vo2maxEst != null && Number.isFinite(t.vo2maxEst) && t.vo2maxEst > 0)
       .reduce<(typeof tests)[number] | null>((b, t) => (b == null || t.date >= b.date ? t : b), null)
-    if (cooper || vo2) baseline = { vo2max: vo2?.vo2maxEst ?? null, maxHr: cooper?.maxHr ?? null, thresholdHr: null, weeklyBaseMinutes: null }
+    if (testedMax != null || vo2) baseline = { vo2max: vo2?.vo2maxEst ?? null, maxHr: testedMax, thresholdHr: null, weeklyBaseMinutes: null }
   } catch (err) {
     if (!onDegraded) throw err
     onDegraded(READ.fitnessTests, err)
     baseline = null
   }
-  return resolveFitnessSnapshot({ age: ageFromDob(user?.dateOfBirth, todayMidnightUtc(tz)), restingHr, baseline })
+  return resolveFitnessSnapshot({ age, restingHr, baseline })
 }
 
 export interface PushContext {

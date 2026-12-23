@@ -84,6 +84,7 @@ function fixtureRepo(upsert = vi.fn(async (_u: string, _r: BodyBatteryDailyRow) 
     getOuraDaytimeSignals: async () => ({ temp: [], met: [] }),
     getBodyBatteryHistory: async (_u: string, from: string, to: string) => (stored.date >= from && stored.date <= to ? [{ ...stored }] : []),
     getDaytimeHrvModel: async () => null,
+    listFitnessTests: async () => [],
     getWorkoutSessionsFrom: async () => [{
       id: 'w1', userId: 'u', sessionName: 'Session', startedAt: at(17), completedAt: at(18),
       exercises: [{ volume: 4800 }], isEarlyDeload: false, wasOverride: false,

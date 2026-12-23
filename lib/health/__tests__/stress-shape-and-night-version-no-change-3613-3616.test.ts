@@ -160,6 +160,7 @@ function bodyBatteryRepo(opts: { switchDay: string | null; ouraDaily: Record<str
     getOuraDaytimeSignals: async () => ({ temp: [{ tsMs: T0.getTime() + 3_600_000, valueC: 33.4 }], met: [] }),
     getBodyBatteryHistory: async () => [],
     getDaytimeHrvModel: async () => ({ fitted: true }),
+    listFitnessTests: async () => [],
     // The exercise drain's three reads (#4548): answered empty, as a healthy account with none.
     getWorkoutSessionsFrom: async () => [], getUserGoals: async () => null, listActivityLogs: async () => [],
   }

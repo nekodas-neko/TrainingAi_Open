@@ -264,6 +264,8 @@ export function HealthDetailScreen({
                 />
               )}
             {detail === 'readiness' ? (
+              // #4260: no score, no breakdown (as the web): its values would be neutral ones.
+              score !== null &&
               state.data?.readinessCompositeContributors && (
                 <ContributorCard
                   title="What goes into this score"

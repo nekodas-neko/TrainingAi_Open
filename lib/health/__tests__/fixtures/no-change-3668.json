@@ -12552,8 +12552,8 @@
    ]
   },
   "v5 switch=null": {
-   "all": "e6d180f84eb7b491c1897797e66d6730e43162072c4e50e71530c438852522b7",
-   "readinessDisplayScore": 68,
+   "all": "4e45c752d7ae425925caf25605b99adcc9cef00e053cd5970b9ee844ba7c6a0b",
+   "readinessDisplayScore": null,
    "readinessCompositeContributors": {
     "restingHeartRate": {
      "score": 75,
@@ -12615,7 +12615,7 @@
     },
     {
      "day": "2026-10-24",
-     "readinessScore": 68,
+     "readinessScore": null,
      "readinessContributors": {
       "restingHeartRate": {
        "score": 75,

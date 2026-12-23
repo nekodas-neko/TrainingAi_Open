@@ -70,6 +70,25 @@ describe("the health insight never presents Oura's scores as ours (#3000)", () =
     expect(text).not.toContain('pre-re-key')
   })
 
+  // #4260: a withheld day's contributors are mostly placeholders, which are not readings.
+  describe('a day whose score was withheld (#4260)', () => {
+    const neutral = (score: number) => ({ score, gap: 'no_input', provisional: true, input: null })
+    const day = (more: Record<string, unknown>) => [{
+      day: DAY, readinessScore: null,
+      readinessContributors: { restingHeartRate: neutral(75), temperature: neutral(50), ...more },
+    }]
+
+    it('names the weakest of the measured contributors, not a neutral value', async () => {
+      derived = day({ previousNight: { score: 80, gap: null, provisional: false, input: 80 } })
+      expect(await call('readiness')).toMatch(/weakest contributor is [^.]* at 80\/100/)
+    })
+
+    it('names no weakest when nothing was measured', async () => {
+      derived = day({})
+      expect(await call('readiness')).not.toContain('weakest')
+    })
+  })
+
   // #3176 (the switch-day rule, #2998): the ring's temperature stands only before the switch day.
   describe('temperature across the switch day (#3176)', () => {
     const oura = (date: string) => [{ date, temperatureDeviation: 0.4 }]
