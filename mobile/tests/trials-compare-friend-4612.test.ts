@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, keyOf, phone, reads } from './fixtures/trials-cards-stubs.ts';
+import { asked, keyOf, panel, phone, reads, rereads, sync } from './fixtures/trials-cards-stubs.ts';
 import { initialNavigation, push } from '../src/app/navigation/stack.ts';
 import { achievementsSpec } from '../src/features/rewards/data/models.ts';
 import { trophyPinsSpec } from '../src/features/rewards/data/trophy.ts';
@@ -12,6 +12,7 @@ import { librarySpec, recordsSpec, streakDataSpec } from '../src/features/workou
 import { friendLiftsSpec } from '../src/features/trials/data/friend-compare.ts';
 import { togetherFeedSpec } from '../src/features/trials/data/together-days.ts';
 import { tonightSessionSpec } from '../src/features/trials/data/tonight-lifts.ts';
+import { programExerciseIdsSpec } from '../src/features/trials/data/program-exercise-ids.ts';
 import { joinedScreen, trialById, trialByScreen, TRIAL_JOINS, TRIALS } from '../src/features/trials/registry.ts';
 
 // #4612 group 6: five friend Trials are one screen, Compare with a friend. It shows each old figure for one friend,
@@ -62,6 +63,8 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   phone.stored = null;
+  rereads.paths = [];
+  sync.localIds = {};
 });
 after(async () => {
   await dom.act(async () => dom.root.render(null));
@@ -181,6 +184,42 @@ test('a friend’s record of another exercise with the same name is not read int
   put(friendLiftsSpec(SAM), { lifts: [lift(U(999), 'Bench Press', 100)] });
   await mount();
   assert.match(stops().find((label) => label?.startsWith('Bench Press'))!, /Sam Test: no record/);
+});
+
+// #4835 / #4846: the next session’s exercises are matched by the program’s own ids, the names only as the fallback.
+const PROG = U(555), PLANNED = U(950);
+function planned(programId = PROG) {
+  full();
+  // The plan’s “Back Squat” is another exercise from the library’s “Back Squat”.
+  put(tonightSessionSpec, { isRestDay: false, session: { name: 'Legs', programId, position: 0, exercises: [{ exerciseName: 'Back Squat', position: 0 }] } });
+  put(recordsSpec, { records: [lift(SQUAT, 'Back Squat', 142), lift(PLANNED, 'Back Squat', 120)] });
+}
+const ids = () => put(programExerciseIdsSpec(PROG), { sessions: [{ position: 0, exercises: [{ position: 0, exerciseId: PLANNED }] }] });
+const squat = () => stops().find((label) => label?.startsWith('Back Squat'))!;
+
+test('a planned exercise is matched by the id the program read gives, not the library entry sharing its name', async () => {
+  planned();
+  ids();
+  await mount();
+  assert.match(squat(), /You: 120 kg/);
+  assert.doesNotMatch(text(), /142/);
+});
+
+test('when the ids cannot be read the names are used, and pull to refresh reads the ids again', async () => {
+  planned();
+  fail(programExerciseIdsSpec(PROG));
+  await mount();
+  assert.match(squat(), /You: 142 kg/);
+  await dom.act(async () => panel.onRefresh!());
+  assert.ok(rereads.paths.includes(programExerciseIdsSpec(PROG).path), rereads.paths.join(' '));
+});
+
+test('a program made on the phone is asked about by its server id', async () => {
+  planned('local-program-1');
+  sync.localIds = { 'local-program-1': PROG };
+  ids();
+  await mount();
+  assert.match(squat(), /You: 120 kg/);
 });
 
 // The togetherness feed is under a key of its own and saved nowhere; the friend's lifts and profile likewise.

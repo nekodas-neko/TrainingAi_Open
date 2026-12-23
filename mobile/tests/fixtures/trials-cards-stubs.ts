@@ -17,7 +17,13 @@ export const AppText = ({ children }: Props) => h('p', null, children);
 export const Badge = ({ label }: Props) => h('p', null, label);
 export const MetricTile = ({ label, value, caption }: Props) => h('div', { 'data-kind': 'tile', 'data-caption': caption }, h('p', null, label), h('p', null, value));
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
-export const TabPanel = ({ children }: Props) => h('div', null, children);
+/** What the last drawn tab page was given for pull to refresh. */
+export const panel = { onRefresh: null as null | (() => void), refreshing: false };
+export const TabPanel = ({ children, onRefresh, refreshing }: Props) => {
+  panel.onRefresh = onRefresh ?? null;
+  panel.refreshing = !!refreshing;
+  return h('div', null, children);
+};
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
 export const StatusIndicator = () => null;
@@ -93,7 +99,9 @@ export function useTrialResource(spec: { path: string; query?: Record<string, un
 }
 export const Avatar = () => null;
 export const Icon = () => null;
-export const useTrainingSync = () => ({ store: null });
+/** Program ids made on the phone, and the server id each has since been given. */
+export const sync = { localIds: {} as Record<string, string> };
+export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) => sync.localIds[id] ?? id } });
 export const SinceSection = () => null;
 export const useTrialLinks = () => null;
 export const TouchSurface = ({ children, onPress, accessibilityLabel }: Props) => h('button', { 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);

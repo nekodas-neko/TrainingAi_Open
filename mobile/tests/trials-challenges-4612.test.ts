@@ -127,3 +127,14 @@ test('switches that can’t be read show only the failed card, and its Retry ask
   await dom.click('Retry');
   assert.equal(shared.switchRetries, 1);
 });
+
+test('a team week down to two says each can work out the other’s total, and with three it does not', async () => {
+  const running = summary(1, { memberCount: 2 });
+  control.reads['/api/friends/challenges'] = list(running);
+  control.boards[running.id] = board(running);
+  await render();
+  assert.match(text(), /With two of you, each can work out the other’s total\./);
+  control.boards[running.id] = board(running, { memberCount: 3 });
+  await render();
+  assert.doesNotMatch(text(), /With two of you/);
+});
