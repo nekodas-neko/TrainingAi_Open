@@ -8,7 +8,7 @@ import { savableStepEstimate, treadmillSteps } from '../data/guidance';
 import { GuidedActivityScreen } from './GuidedActivityScreen';
 import { useEffect, useMemo, useState } from 'react';
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
-import { formatDistanceKm } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 import { ElapsedClock } from '../components/ElapsedClock';
 import { summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
@@ -311,8 +311,13 @@ function ManualActivityScreen({
           {session.target && (
             <Card>
               <AppText variant="heading">{session.target.label}</AppText>
-              <AppText variant="caption">
-                {session.target.minutes == null ? '' : `${session.target.minutes} min · `}
+              <AppText
+                variant="caption"
+                accessibilityLabel={spokenDurations(
+                  `${session.target.minutes == null ? '' : `${formatSessionLength(session.target.minutes)} · `}${session.target.hrLow}–${session.target.hrHigh} bpm target`,
+                )}
+              >
+                {session.target.minutes == null ? '' : `${formatSessionLength(session.target.minutes)} · `}
                 {session.target.hrLow}–{session.target.hrHigh} bpm target
               </AppText>
               {strapHint && (

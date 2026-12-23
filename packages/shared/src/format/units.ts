@@ -87,6 +87,42 @@ export function formatHoursMinutes(totalMinutes: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
+/**
+ * How long a session lasted or is planned to: `45 min` under an hour, `1h 05m` from an hour up.
+ *
+ * The one form for a session's length (#4560). Totals of sleep or time in a zone stay on
+ * `formatHoursMinutes`, and a running clock or a rest time is not a session length.
+ */
+export function formatSessionLength(totalMinutes: number): string {
+  const m = Math.round(totalMinutes)
+  if (m === 0 && totalMinutes > 0) return '<1 min'
+  return m < 60 ? formatMinutes(m) : formatHoursMinutes(m)
+}
+
+/** A planned session's span: `40–55 min`, or `55 min–1h 10m` once it reaches an hour. */
+export function formatSessionLengthRange(lowMinutes: number, highMinutes: number): string {
+  const low = Math.round(lowMinutes)
+  const high = Math.round(highMinutes)
+  if (low === high) return formatSessionLength(low)
+  return `${high < 60 ? low : formatSessionLength(low)}–${formatSessionLength(high)}`
+}
+
+const counted = (n: number, unit: string) => `${n} ${n === 1 ? unit : `${unit}s`}`
+
+/**
+ * The same text as a screen reader should say it: `1h 05m` as "1 hour 5 minutes", `45 min` as
+ * "45 minutes". Takes a whole line, so a label built around a duration needs no second wording.
+ */
+export function spokenDurations(text: string): string {
+  return text
+    .replace(/<1 min\b/g, 'under a minute')
+    .replace(/(\d+)h (\d{2})m\b/g, (_, h, m) =>
+      Number(m) === 0 ? counted(Number(h), 'hour') : `${counted(Number(h), 'hour')} ${counted(Number(m), 'minute')}`)
+    .replace(/(\d+) min\b/g, (_, m) => counted(Number(m), 'minute'))
+    .replace(/(\d+)–(?=\d+ (?:hour|minute))/g, '$1 to ')
+    .replace(/(minutes?|hours?)–(?=\d)/g, '$1 to ')
+}
+
 /** A heart rate, `48 bpm`: whole beats, a space before the unit. `—` when there is none. */
 export function formatBpm(bpm: number | null | undefined): string {
   return typeof bpm === 'number' && Number.isFinite(bpm) ? `${Math.round(bpm) + 0} bpm` : '—'

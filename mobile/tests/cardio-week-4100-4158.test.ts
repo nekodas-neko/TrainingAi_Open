@@ -53,7 +53,7 @@ test('a Monday is a list of one', () => {
 test('a session that counted nothing says so in its own minutes', () => {
   assert.equal(
     sessionWhy({ durationMin: 80, effortMin: 0 }),
-    '80 min, all below moderate effort',
+    '1h 20m, all below moderate effort',
   );
 });
 
@@ -71,7 +71,7 @@ test('no heart rate reads as that, not as below effort', () => {
 
 test('a day with one session shows that session; with several, the day total', () => {
   const walk = { id: 'a', title: 'Walk', activityType: 'walk', durationMin: 80, effortMin: 0 };
-  assert.equal(dayWhy({ activities: [walk], countedMin: 0 }), '80 min, all below moderate effort');
+  assert.equal(dayWhy({ activities: [walk], countedMin: 0 }), '1h 20m, all below moderate effort');
   assert.equal(
     dayWhy({ activities: [walk, { ...walk, id: 'b', effortMin: 10 }], countedMin: 10 }),
     '10 min at moderate effort or above across 2 activities',

@@ -26,6 +26,7 @@ import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
 import { lastComparableLoads, planStartModel } from '../data/plan-start';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
+import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
 
 export function SessionScreen({
   sessionId,
@@ -193,8 +194,12 @@ export function SessionScreen({
               Today&apos;s exercises
             </AppText>
             {session.durationMinutes !== null && (
-              <AppText variant="caption" tone="muted">
-                ~{Math.round(session.durationMinutes)} min
+              <AppText
+                variant="caption"
+                tone="muted"
+                accessibilityLabel={spokenDurations(`about ${formatSessionLength(session.durationMinutes)}`)}
+              >
+                ~{formatSessionLength(session.durationMinutes)}
               </AppText>
             )}
           </Stack>

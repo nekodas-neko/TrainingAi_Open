@@ -850,7 +850,7 @@ test('wake-up rows carry both scores and activities carry their time range', () 
     day: 'today',
     durationMin: 38,
   });
-  assert.deepEqual(cardTexts(walk), ['38m']);
+  assert.deepEqual(cardTexts(walk), ['38 min']);
 });
 
 test('the avatar badge counts signups only, the More-tab dot signups plus feedback', () => {

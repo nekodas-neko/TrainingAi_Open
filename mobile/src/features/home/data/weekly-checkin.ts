@@ -8,6 +8,7 @@ import {
 } from '@trainingai/shared/weekly-checkin/responses';
 import { shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { MIN_PRESET_BUDGET_MIN } from '@trainingai/shared/workout/duration-model';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 // #3890 step 3, #4037: the weekly check-in's Home card and sheet read and write the engine's five routes
 // (app/api/weekly-checkin/**). The response shapes are defined once, in
@@ -344,7 +345,7 @@ export function resultRows(view: CheckinView, notes: SaveNotes | null): ResultRo
   if (view.shorterSessionMin != null) {
     rows.push({
       key: 'shorter_session',
-      title: `Session length: ${view.shorterSessionMin} min`,
+      title: `Session length: ${formatSessionLength(view.shorterSessionMin)}`,
       status: 'Applied as you typed it',
       undo: { kind: 'shorter_session' },
     });

@@ -26,6 +26,7 @@ import {
   type Review,
 } from './review-model';
 import { failureNotice } from '../../core/reporting/index.ts';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 export function WorkoutReviewSheet({
   sessionId,
@@ -186,10 +187,11 @@ export function WorkoutReviewSheet({
           <Card tone={data.proposal.fitsBudget ? 'activity' : 'checkin'}>
             <AppText variant="heading">
               {data.totalBudgetMin === 0 ? (
-                `≈${data.proposal.projectedDurationMin} min · No time limit`
+                `≈${formatSessionLength(data.proposal.projectedDurationMin)} · No time limit`
               ) : (
                 <>
-                  ≈{warmup + data.proposal.projectedDurationMin} of {data.totalBudgetMin} min —{' '}
+                  ≈{formatSessionLength(warmup + data.proposal.projectedDurationMin)} of{' '}
+                  {formatSessionLength(data.totalBudgetMin)} —{' '}
                   {data.proposal.fitsBudget ? 'fits' : 'still over'}
                 </>
               )}
@@ -199,8 +201,8 @@ export function WorkoutReviewSheet({
                 'Estimated working time; no duration cap.'
               ) : (
                 <>
-                  ~{warmup} min warmup + {data.proposal.projectedDurationMin} min working (≤
-                  {data.proposal.budgetMin} min target)
+                  ~{warmup} min warmup + {formatSessionLength(data.proposal.projectedDurationMin)} working (≤
+                  {formatSessionLength(data.proposal.budgetMin)} target)
                 </>
               )}
             </AppText>

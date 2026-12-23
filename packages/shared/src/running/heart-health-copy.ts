@@ -9,6 +9,7 @@
  * complete through its minutes at moderate effort or above (owner, 2026-10-05; floor moved from
  * zone 2 to moderate effort, 40% of heart-rate reserve, on 2026-10-09, issue 2746).
  */
+import { formatSessionLength } from '../format/units'
 import type { HeartHealthActivity, HeartHealthDayOutcome } from './heart-health'
 
 export const CARD_TITLE = 'Heart-health activity'
@@ -39,7 +40,7 @@ export function progressFigure(countedMin: number, targetMin: number | null): st
 
 /** "Treadmill walk · 34 min" — what was actually done, never the prescription's name. */
 export function activityLine(a: Pick<HeartHealthActivity, 'title' | 'durationMin'>): string {
-  const mins = a.durationMin != null && a.durationMin > 0 ? ` · ${Math.round(a.durationMin)} min` : ''
+  const mins = a.durationMin != null && a.durationMin > 0 ? ` · ${formatSessionLength(a.durationMin)}` : ''
   return `${a.title}${mins}`
 }
 

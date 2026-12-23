@@ -10,6 +10,7 @@
 // numbers from the facts, metric units, no superlatives, nothing diagnostic, at most three
 // sentences, and the same text for the same facts.
 
+import { formatSessionLength } from '../format/units'
 import type { RecapFacts } from './session-recap'
 
 /** A session this far from the usual length for its type, either way, is the thing to mention. */
@@ -54,7 +55,7 @@ const effortClause = (f: RecapFacts) =>
  * zero is a session with no loaded sets, so it is left out rather than written as "moved 0 kg".
  */
 function figures(f: RecapFacts, skipDuration: boolean): string | null {
-  const dur = !skipDuration && f.durationMin != null ? `trained for ${f.durationMin} min` : null
+  const dur = !skipDuration && f.durationMin != null ? `trained for ${formatSessionLength(f.durationMin)}` : null
   const vol = f.totalVolumeKg > 0 ? `moved ${n0(f.totalVolumeKg)} kg in total` : null
   const body = dur && vol ? `You ${dur} and ${vol}` : dur || vol ? `You ${dur ?? vol}` : null
   if (!body) return f.sessionRpe != null ? `You rated the session at RPE ${f.sessionRpe}.` : null
@@ -66,7 +67,7 @@ function standoutSentence(f: RecapFacts, standout: RecapStandout): string | null
     case 'records':
       return `You set ${f.prCount} new personal ${f.prCount === 1 ? 'record' : 'records'} this session.`
     case 'duration':
-      return `This session ran ${f.durationMin} min, ${longerOrShorter(f)}.`
+      return `This session ran ${formatSessionLength(f.durationMin!)}, ${longerOrShorter(f)}.`
     case 'effort':
       return `Your effort climbed across sets, by ${effortClause(f)}.`
     case 'rest':

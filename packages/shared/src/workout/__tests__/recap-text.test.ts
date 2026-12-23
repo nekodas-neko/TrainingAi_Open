@@ -36,7 +36,7 @@ describe('what stood out — fixed order, first match wins', () => {
   it('a session well over the usual leads when there are no records', () => {
     const f = facts({ durationMin: 65, durationVsMedianPct: 30, rpeDrift: 3, restAdherencePct: 200 })
     expect(recapStandout(f)).toBe('duration')
-    expect(recapText(f)).toMatch(/^This session ran 65 min, 30% longer than your usual for it\./)
+    expect(recapText(f)).toMatch(/^This session ran 1h 05m, 30% longer than your usual for it\./)
   })
 
   it('a session well under the usual leads the same way', () => {
@@ -203,6 +203,11 @@ describe('properties that hold for every recap', () => {
       const allowed = new Set(
         Object.values(f).filter((v): v is number => typeof v === 'number').map(v => Math.abs(v)),
       )
+      // A length from an hour up is written as hours and minutes, which are still the same fact.
+      if (f.durationMin != null) {
+        allowed.add(Math.floor(f.durationMin / 60))
+        allowed.add(f.durationMin % 60)
+      }
       for (const n of numbersIn(recapText(f))) {
         expect(allowed.has(n), `${n} in "${recapText(f)}" for ${JSON.stringify(f)}`).toBe(true)
       }

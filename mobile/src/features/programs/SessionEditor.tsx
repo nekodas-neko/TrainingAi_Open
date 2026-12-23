@@ -25,6 +25,7 @@ import { selectExercise, normalizeSupersets, progressionSetLabel, type ProgramDr
 import { exerciseBlocks, reorderExerciseBlocks, reorderSupersetMembers } from './reorder-model';
 import { defaultStyleIdForSlot } from '@trainingai/shared/workout/default-style';
 import { RepRangeRow } from './RepRangeRow';
+import { formatSessionLength } from '@trainingai/shared/format/units';
 
 export function SessionEditor({
   draft,
@@ -203,7 +204,7 @@ export function SessionEditor({
       <Disclosure
         compact
         title={session.name || `Session ${index + 1}`}
-        subtitle={`${session.exercises.length} ${session.exercises.length === 1 ? 'exercise' : 'exercises'} · ${timeLimitLabel(budget)}`}
+        subtitle={`${session.exercises.length} ${session.exercises.length === 1 ? 'exercise' : 'exercises'} · ${budget > 0 ? formatSessionLength(budget) : timeLimitLabel(budget)}`}
         leading={handle}
       >
         <Stack
