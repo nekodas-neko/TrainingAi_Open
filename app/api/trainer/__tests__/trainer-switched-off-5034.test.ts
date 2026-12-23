@@ -54,11 +54,21 @@ describe.skipIf(!canRun)('trainer reads of a switched-off account (#5034)', () =
     expect(ended.otherUser).toMatchObject(BLANK)
   })
 
-  it('blanks the sender of a request that is accepted after they were switched off', async () => {
+  it('blanks the sender of a request who has been switched off, and does not let it be accepted', async () => {
     await pool.query(`UPDATE trainer_relationships SET status = 'pending' WHERE id = $1`, [relationshipId])
     await switchOff(COACH)
     expect((await repo.listTrainerRelationships(PUPIL)).asTrainee[0].otherUser).toMatchObject(BLANK)
-    expect((await repo.acceptTrainer(relationshipId, PUPIL)).otherUser).toMatchObject(BLANK)
+    await expect(repo.acceptTrainer(relationshipId, PUPIL)).rejects.toMatchObject({ name: 'NotFoundError' })
+    expect((await repo.listTrainerRelationships(PUPIL)).asTrainee[0].status).toBe('pending')
+  })
+
+  it('does not let a friend request from a switched-off account be accepted', async () => {
+    const id = (await pool.query(
+      `INSERT INTO friendships (requester_id, addressee_id, status) VALUES ($1, $2, 'pending') RETURNING id`, [COACH, PUPIL])).rows[0].id
+    await switchOff(COACH)
+    await expect(repo.acceptFriendRequest(id, PUPIL)).rejects.toMatchObject({ name: 'NotFoundError' })
+    await pool.query('UPDATE users SET is_active = true WHERE id = $1', [COACH])
+    expect((await repo.acceptFriendRequest(id, PUPIL)).status).toBe('accepted')
   })
 
   it('does not name a switched-off trainer beside a program they gave', async () => {

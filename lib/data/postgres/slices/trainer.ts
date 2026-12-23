@@ -14,7 +14,7 @@ import type {
 import type { AssignProgramBody, HeldRelationship } from '@trainingai/shared/validation/trainer'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { progressionStyleIdsOwned, saveProgram } from './programs'
-import { pairLockKey, requestCoolOffEnds } from './social'
+import { accountIsOn, pairLockKey, requestCoolOffEnds } from './social'
 
 type Db = ReturnType<typeof getDb>
 
@@ -129,7 +129,8 @@ export async function requestTrainee(db: Db, trainerId: string, emailOrCode: str
 }
 
 /** Only the TRAINEE can accept: the update is scoped `trainee_id = userId`, so the trainer
- *  accepting their own request matches 0 rows and is a 404. */
+ *  accepting their own request matches 0 rows and is a 404. So does a request whose trainer has been
+ *  switched off since (#5034). */
 export async function acceptTrainer(db: Db, relationshipId: string, userId: string): Promise<TrainerRelationship> {
   const [r] = await db.update(s.trainerRelationships)
     .set({ status: 'accepted', updatedAt: new Date() })
@@ -137,6 +138,7 @@ export async function acceptTrainer(db: Db, relationshipId: string, userId: stri
       eq(s.trainerRelationships.id, relationshipId),
       eq(s.trainerRelationships.traineeId, userId),
       eq(s.trainerRelationships.status, 'pending'),
+      accountIsOn(db, s.trainerRelationships.trainerId),
     ))
     .returning()
   if (!r) throw new NotFoundError('Request')
