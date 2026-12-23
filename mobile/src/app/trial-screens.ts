@@ -11,9 +11,6 @@ import type { TrialScreen } from '../features/trials/registry.ts';
 export type TrialScreenProps = {
   onBack: () => void;
   openProfile: (id: string) => void;
-  openFriends: () => void;
-  openNutrition: () => void;
-  openTraining: () => void;
   openPrograms: () => void;
   /** The friend a screen was opened on, when it was opened from their profile. */
   friendId: string | null;
@@ -82,8 +79,6 @@ export const TRIAL_SCREEN_LOADERS: Record<TrialScreen, Loader> = {
     (require('../features/trials/screens/NightBreaksTrialScreen') as typeof import('../features/trials/screens/NightBreaksTrialScreen')).NightBreaksTrialScreen,
   'more-trial-steps': () =>
     (require('../features/trials/screens/StepsTrialScreen') as typeof import('../features/trials/screens/StepsTrialScreen')).StepsTrialScreen,
-  'more-trial-who-sees-what': () =>
-    (require('../features/trials/screens/WhoSeesWhatTrialScreen') as typeof import('../features/trials/screens/WhoSeesWhatTrialScreen')).WhoSeesWhatTrialScreen,
   'more-trial-program-follow': () =>
     (require('../features/trials/screens/ProgramFollowTrialScreen') as typeof import('../features/trials/screens/ProgramFollowTrialScreen')).ProgramFollowTrialScreen,
   'more-trial-zones': () =>

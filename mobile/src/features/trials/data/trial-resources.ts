@@ -105,8 +105,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'send-to-several': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The relationships list and the received list are Training others' saved views under the same keys. Each trainee's sent summaries are held in memory only; what was sent is typed-like text kept under its own key and stays.
   'what-i-sent': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
-  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The friends list is the app's own, and the meal-sharing setting is never saved on the phone (its spec keeps no copy).
-  'who-sees-what': () => [relationshipsSpec].map(({ path }) => ({ path })),
   // The zone minutes and lifting sessions are held in memory only; the runs, the year of body rows and the 56 nights are shared with the Trials that read them.
   'zones': () => [...yearRows(), sleep56View(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90-day run list Runs reads; it holds every activity type.

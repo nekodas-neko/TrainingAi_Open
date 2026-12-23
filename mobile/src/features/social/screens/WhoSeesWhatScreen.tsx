@@ -1,13 +1,12 @@
-import { todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton, AppText, Card, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { friendsSpec } from '../../social/data/models';
 import { isSharing, mealSharingSpec } from '../../nutrition/data/meal-sharing';
-import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { relationshipsSpec } from '../data/trainer-models';
-import { trialView } from '../data/trial-state';
-import { useTrialGate } from '../data/useTrials';
-import { useTrialResource } from '../data/useTrialResource';
+import { InlineRetry } from '../../trials/components/InlineRetry';
+import { ReadFailedCard } from '../../trials/components/ReadFailedCard';
+import { stillReading } from '../../trials/data/read-finished';
+import { relationshipsSpec } from '../../trials/data/trainer-models';
+import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { friendsSpec } from '../data/models';
 import {
   WHO_SEES_NOTE,
   acceptedFriends,
@@ -21,9 +20,6 @@ import {
   type ManageScreen,
   type Statement,
 } from '../data/who-sees-what';
-import { InlineRetry } from '../components/InlineRetry';
-import { TrialOff } from '../components/TrialOff';
-import { ReadFailedCard } from '../components/ReadFailedCard';
 
 /** One statement: one TalkBack stop for the sentence, and the button to the screen where it is managed. */
 function StatementRow({ statement, last, open }: { statement: Statement; last: boolean; open: Record<ManageScreen, () => void> }) {
@@ -70,11 +66,12 @@ function MissingRow({ loading, message, what, onRetry, last }: { loading: boolea
 }
 
 /**
- * Trial: counts of who sees which figures of yours (friends, saved meals, your trainers, the people you train), each with
- * a button to the screen where it is managed. It only reads, and what each kind of person sees comes from the one shared
- * description of what the routes return. Counts only: no name and no id is shown.
+ * Who sees what, opened from the bottom of Friends (#4612): counts of who sees which figures of yours (friends, saved
+ * meals, your trainers, the people you train), each with a button to the screen where it is managed. It only reads, and
+ * what each kind of person sees comes from the one shared description of what the routes return. Counts only: no name
+ * and no id is shown.
  */
-export function WhoSeesWhatTrialScreen({
+export function WhoSeesWhatScreen({
   onBack,
   openFriends,
   openNutrition,
@@ -89,38 +86,29 @@ export function WhoSeesWhatTrialScreen({
   openTraining: () => void;
 }) {
   const { theme } = useTheme();
-  const { timezone } = useWorkoutContext();
-  const gate = useTrialGate('who-sees-what', todayInTz(timezone));
-  const friends = useTrialResource(friendsSpec, gate);
-  const relationships = useTrialResource(relationshipsSpec, gate);
-  const sharing = useTrialResource(mealSharingSpec, gate);
+  const friends = useWorkoutResource(friendsSpec);
+  const relationships = useWorkoutResource(relationshipsSpec);
+  const sharing = useWorkoutResource(mealSharingSpec);
   const userId = relationships.resources?.connection.userId ?? null;
   const open: Record<ManageScreen, () => void> = { friends: openFriends, nutrition: openNutrition, training: openTraining };
-  const refresh = () => {
-    friends.refresh();
-    relationships.refresh();
-    sharing.refresh();
-  };
   const reads = [friends, relationships, sharing];
-  const shown = trialView({
-    gate,
-    hasData: reads.some((read) => !!read.data),
-    loading: reads.some((read) => read.loading),
-    empty: false,
-  });
+  const refresh = () => reads.forEach((read) => read.refresh());
+  // A count that has not been read is missing, never zero: the whole page fails only when nothing answered.
+  const nothing = reads.every((read) => !read.data);
   const friendCount = friends.data ? acceptedFriends(friends.data.friendships) : null;
   const counts = relationships.data && userId ? trainerCounts(relationships.data, userId) : null;
+  const trainerLoading = stillReading(relationships);
   const rows: { key: string; statement: Statement | null; missing: { loading: boolean; message: string; what: string; retry: () => void } }[] = [
     {
       key: 'friends',
       statement: friendCount === null ? null : friendsStatement(friendCount),
-      missing: { loading: friends.loading, message: 'Couldn’t load your friends, so the count is not known.', what: 'your friends', retry: friends.refresh },
+      missing: { loading: stillReading(friends), message: 'Couldn’t load your friends, so the count is not known.', what: 'your friends', retry: friends.refresh },
     },
     {
       key: 'meals',
       statement: friendCount === null || !sharing.data ? null : mealsStatement(friendCount, isSharing(sharing.data)),
       missing: {
-        loading: friends.loading || sharing.loading,
+        loading: friendCount === null ? stillReading(friends) : stillReading(sharing),
         message: friendCount === null ? 'Couldn’t load your friends, so who can see your saved meals is not known.' : 'Couldn’t load your meal-sharing setting.',
         what: friendCount === null ? 'your friends' : 'your meal-sharing setting',
         retry: friendCount === null ? friends.refresh : sharing.refresh,
@@ -129,44 +117,36 @@ export function WhoSeesWhatTrialScreen({
     {
       key: 'trainers',
       statement: counts ? trainersStatement(counts.trainers) : null,
-      missing: { loading: relationships.loading || (!userId && !relationships.error), message: 'Couldn’t load your trainers.', what: 'your trainers', retry: relationships.refresh },
+      missing: { loading: trainerLoading, message: 'Couldn’t load your trainers.', what: 'your trainers', retry: relationships.refresh },
     },
     {
       key: 'trainees',
       statement: counts ? traineesStatement(counts.trainees) : null,
-      missing: { loading: relationships.loading || (!userId && !relationships.error), message: 'Couldn’t load the people you train.', what: 'the people you train', retry: relationships.refresh },
+      missing: { loading: trainerLoading, message: 'Couldn’t load the people you train.', what: 'the people you train', retry: relationships.refresh },
     },
   ];
   return (
     <PageLayout
       title="Who sees what"
-      subtitle="Trial · friends and trainers"
+      subtitle="Friends and trainers"
       onBack={onBack}
       actions={
-        gate === 'on' ? (
-          <StatusIndicator
-            label="Who sees what"
-            busy={reads.some((read) => read.loading)}
-            error={reads.every((read) => !!read.data) ? (reads.find((read) => read.error)?.error ?? null) : null}
-            onRetry={refresh}
-          />
-        ) : undefined
+        <StatusIndicator
+          label="Who sees what"
+          busy={reads.some((read) => read.loading)}
+          error={reads.find((read) => read.data && read.error)?.error ?? null}
+          onRetry={refresh}
+        />
       }
     >
-      <TabPanel refreshing={reads.some((read) => read.refreshing)} onRefresh={gate === 'on' ? refresh : undefined}>
+      <TabPanel refreshing={reads.some((read) => read.refreshing)} onRefresh={refresh}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {shown === 'off' ? (
-            <TrialOff />
-          ) : shown === 'loading' ? (
+          {nothing && reads.some(stillReading) ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
-          ) : shown === 'failed' ? (
-            <ReadFailedCard
-              title="Couldn’t load who sees what"
-              loading={reads.some((read) => read.refreshing)}
-              onRetry={refresh}
-            />
+          ) : nothing ? (
+            <ReadFailedCard title="Couldn’t load who sees what" loading={reads.some((read) => read.refreshing)} onRetry={refresh} />
           ) : (
             <>
               <Card padded={false}>

@@ -22,7 +22,6 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'programs-sent': 'ProgramsSentTrialScreen.tsx',
     'before-you-send': 'BeforeYouSendTrialScreen.tsx',
     'trainee-pipeline': 'TraineePipelineTrialScreen.tsx',
-    'who-sees-what': 'WhoSeesWhatTrialScreen.tsx',
     'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
     zones: 'ZonesTrialScreen.tsx',
     cardio: 'CardioTrialScreen.tsx',

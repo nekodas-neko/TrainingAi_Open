@@ -298,14 +298,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'who-sees-what',
-    name: 'Who sees what',
-    sentence: 'Counts of who sees your figures: friends, your saved meals, your trainers and the people you train.',
-    screen: 'more-trial-who-sees-what',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
     id: 'zones',
     name: 'Zones',
     sentence: 'Zone minutes by kind of day, and the max and resting heart rate your zones are built on.',
@@ -606,11 +598,15 @@ export const MOVED_TRIALS = [
   { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement Balance card', place: 'health-training' },
   { id: 'program-sheet', name: 'Program sheet', group: 'lifting', went: 'Programs, as Share program sheet on each program', place: 'programs' },
   { id: 'friends-meals-protein', name: 'Friends’ meals by protein', group: 'friends', went: 'a friend’s shared meals, as the Protein sort', place: 'friends' },
+  { id: 'who-sees-what', name: 'Who sees what', group: 'trainers', went: 'Friends, as the Who sees what row at the bottom', place: 'friends' },
 ] as const;
 export type MovedTrial = (typeof MOVED_TRIALS)[number];
 
 /** Old screens of moved Trials that open a screen. Movement balance is a card on a tab, so it has none. */
-const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
+const MOVED_SCREENS: Record<string, 'programs' | 'who-sees-what'> = {
+  'more-trial-program-sheet': 'programs',
+  'more-trial-who-sees-what': 'who-sees-what',
+};
 
 /** The tab of the joined screen an old screen name stands for, or null for the first tab or any other name. */
 export function joinedTab(screen: string): string | null {
@@ -618,7 +614,7 @@ export function joinedTab(screen: string): string | null {
 }
 
 /** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */
-export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' {
+export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' | 'who-sees-what' {
   if (Object.hasOwn(MOVED_SCREENS, screen)) return MOVED_SCREENS[screen];
   const join = TRIAL_JOINS.find((entry) => entry.from.some((old) => old.screen === screen));
   return (join && TRIALS.find((trial) => trial.id === join.into)?.screen) || screen;
