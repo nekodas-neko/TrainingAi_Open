@@ -5,6 +5,7 @@ import { ActivityDistanceField } from './ActivityDistanceField';
 import { saveRefusal } from '../data/save-refusal';
 import type { HealthActivity } from '../../health/components/ActivityDetails';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { profileSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -28,7 +29,7 @@ export function ActivityEditor({ log, onClose }: { log: HealthActivity; onClose:
     duration: log.durationMin?.toString() ?? '',
     distance: log.distanceKm?.toString() ?? '',
     notes: log.notes ?? '',
-  });
+  }, savedForm((d) => [d.title, d.notes]));
   return (
     <Sheet visible title="Edit activity" onClose={onClose}>
       <StatusIndicator

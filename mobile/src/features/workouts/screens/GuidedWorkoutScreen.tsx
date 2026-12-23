@@ -34,6 +34,7 @@ import { workoutFlow } from '../logging/flow';
 import { workoutBack } from '../logging/back';
 import { recordedSets, type WorkoutRecord } from '../logging/workout';
 import { SetEntry, SetActions } from '../components/SetEntry';
+import { useSettledPress } from '../components/use-settled-press';
 import { PausedBanner, RestCard, canPauseWorkout } from '../components/WorkoutClocks';
 import { PipHeartRate } from '../components/PipHeartRate';
 import { LiveHrCard } from '../components/LiveHrCard';
@@ -231,15 +232,19 @@ export function GuidedWorkoutScreen({
     }
   }
   const paused = workout.pausedAt !== null;
+  // The footer's buttons take each other's place, so all of them wait a moment after a change.
+  const settled = useSettledPress(
+    [paused, flow.stage, exercise.id, set?.id, !!workout.runningSet, last].join('|'),
+  );
   const action = paused ? (
     <AppButton
       title="Resume"
       icon="play"
       variant="warning"
       busy={busy}
-      onPress={() => {
+      onPress={settled(() => {
         void controller.resume(workout.id);
-      }}
+      })}
     />
   ) : flow.stage === 'summary' ? (
       <AppButton
@@ -251,9 +256,9 @@ export function GuidedWorkoutScreen({
               : 'Next Exercise'
         }
         busy={busy}
-        onPress={() => {
+        onPress={settled(() => {
           void next();
-        }}
+        })}
       />
     ) : (
       <Stack direction="row" gap="md">
@@ -263,7 +268,7 @@ export function GuidedWorkoutScreen({
           variant="surface"
           accessibilityLabel={`Skip ${exercise.name}`}
           disabled={busy}
-          onPress={() => setPanel('skip')}
+          onPress={settled(() => setPanel('skip'))}
         />
         <View style={{ flex: 1 }}>
           {set ? (
@@ -272,6 +277,7 @@ export function GuidedWorkoutScreen({
               exercise={exercise}
               set={set}
               index={exercise.sets.indexOf(set)}
+              settled={settled}
             />
           ) : null}
         </View>
@@ -326,9 +332,9 @@ export function GuidedWorkoutScreen({
               title="Begin Exercises"
               icon="workout"
               busy={busy}
-              onPress={() => {
+              onPress={settled(() => {
                 void controller.beginExercises(workout.id);
-              }}
+              })}
             />
           ) : (
             action

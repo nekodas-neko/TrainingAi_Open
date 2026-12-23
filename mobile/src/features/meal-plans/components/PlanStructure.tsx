@@ -13,6 +13,7 @@ import {
 } from '../../../shared/ui';
 import type { MealPlan } from '../../nutrition/data/models';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { savedForm } from '../../workouts/data/draft-rules.ts';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
@@ -38,7 +39,7 @@ export function PlanStructure({
     trainingTime: plan.trainingTime ?? '',
     retarget: false,
     order: plan.variants[0].meals.map((m) => m.position),
-  });
+  }, savedForm());
   const f = draft.value;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

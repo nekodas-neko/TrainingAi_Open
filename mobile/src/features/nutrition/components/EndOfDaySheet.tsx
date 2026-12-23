@@ -36,6 +36,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { mergeDraft } from '../../workouts/data/draft-rules.ts';
 import { useNutrition } from '../data/NutritionProvider';
 import { STEP_TITLES, visibleReviewSteps } from '@trainingai/shared/nutrition/review-steps';
 import { DayReviewTrends, MealBackfill } from './DayReviewDetails';
@@ -77,58 +78,47 @@ const initial = {
   journal: '',
   edited: false,
 };
+// Over a saved day that has since loaded or changed, a tapped scale stays the person's, on the value
+// already shown too, and every other one takes the saved day's (#5044, #5088). An earlier build's
+// draft has no `answered` list: which scales it tapped cannot be known, so all five stand.
+function keepTapped(
+  seed: z.infer<typeof draftSchema>,
+  mine: z.infer<typeof draftSchema>,
+  saved: z.infer<typeof draftSchema>,
+): z.infer<typeof draftSchema> {
+  const merged = mergeDraft(seed, mine, saved);
+  if (!mine.answered) return { ...merged, scales: mine.scales, answered: undefined };
+  const tapped = mine.answered.filter(
+    (key) => !seed.answered?.includes(key) || mine.scales[key] !== seed.scales[key],
+  );
+  const scales = { ...saved.scales };
+  for (const key of tapped) scales[key] = mine.scales[key];
+  return { ...merged, scales, answered: [...new Set([...(saved.answered ?? []), ...tapped])] };
+}
 export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => void }) {
   const n = useNutrition(date);
   const { theme } = useTheme();
   const health = useHealthData();
   const resources = useWorkoutResources();
   const battery = useWorkoutResource(batterySpec(date), date === n.today);
-  const draft = useWorkoutDraft(`evening-checkin:${date}`, draftSchema, initial);
-  const [index, setIndex] = useState(0);
-  const [logger, setLogger] = useState<string | null>(null);
-  const [digest, setDigest] = useState<string | null>(null);
-  const [digestAnswered, setDigestAnswered] = useState(false);
-  const [digestError, setDigestError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const setDraftValue = draft.setValue;
-  const steps = visibleReviewSteps({
-    mealTypes: n.view.mealTypes,
-    loggedMealTypeIds: Object.entries(n.view.mealStatuses)
-      .filter(([, status]) => status !== 'not_recorded')
-      .map(([id]) => id),
-  });
-  const position = Math.min(index, steps.length - 1);
-  const step = steps[position];
-  useEffect(() => {
-    void n.store?.refresh('checkin', date);
-  }, [n.store, date]);
-  useEffect(() => {
-    if (!draft.ready) {
-      return;
-    }
-    // An earlier build's draft has no `answered` list. Unedited, it holds nothing of the person's: it
-    // becomes an empty draft at once, before the saved day arrives, so a tap in between is one answer
-    // and not five. Edited, which scales were tapped cannot be known: it is left alone and saves all
-    // five as answers, as the build that kept it would have.
-    if (draft.value.answered === undefined) {
-      if (!draft.value.edited) {
-        setDraftValue({ ...draft.value, answered: [], seeded: false });
-      }
-      return;
-    }
-    if (draft.value.seeded) {
-      return;
-    }
-    if (!n.loaded.includes('checkin:' + date) && !n.errors['checkin:' + date]) {
-      return;
-    }
-    if (date === n.today && battery.loading && !battery.data && !battery.error) {
-      return;
-    }
-    if (health.connected && !health.body && !health.bodyError && !health.error) {
-      return;
-    }
+  // What the form starts from: the saved review, or the estimate from the day so far.
+  const readyToSeed =
+    (n.loaded.includes('checkin:' + date) || !!n.errors['checkin:' + date]) &&
+    !(date === n.today && battery.loading && !battery.data && !battery.error) &&
+    !(health.connected && !health.body && !health.bodyError && !health.error);
+  const draft = useWorkoutDraft(
+    `evening-checkin:${date}`,
+    draftSchema,
+    readyToSeed ? seededReview() : initial,
+    {
+      untouched: (value) => !value.edited,
+      rebase: keepTapped,
+      // The #5094 build stored a tap made before the saved day loaded as it stood, journal and sore
+      // muscles still blank. An older build's draft has no `answered` list and is left as it is.
+      unseededSeed: (old) => (!old.seeded && old.answered ? initial : undefined),
+    },
+  );
+  function seededReview(): z.infer<typeof draftSchema> {
     const journal = z
       .object({
         journal: z.string().nullable().optional(),
@@ -145,41 +135,33 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
         waterMl: body?.waterMl,
       }),
     );
-    // Anything tapped or typed while the saved day was still loading stays on top of it.
-    const typed = draft.value.edited ? draft.value : null;
-    for (const key of typed?.answered ?? []) {
-      reopened.scales[key] = typed!.scales[key];
-      if (!reopened.answered.includes(key)) reopened.answered.push(key);
-    }
-    setDraftValue({
+    return {
       seeded: true,
       scales: reopened.scales,
       answered: reopened.answered,
-      journal: typed?.journal || (journal.success ? (journal.data.journal ?? '') : ''),
-      soreMuscles: typed?.soreMuscles.length
-        ? typed.soreMuscles
-        : journal.success
-          ? (journal.data.soreMuscles ?? [])
-          : [],
-      edited: !!typed,
-    });
-  }, [
-    draft.ready,
-    draft.value,
-    setDraftValue,
-    date,
-    n.today,
-    n.view.checkin,
-    n.loaded,
-    n.errors,
-    battery.data,
-    battery.loading,
-    battery.error,
-    health.connected,
-    health.body,
-    health.bodyError,
-    health.error,
-  ]);
+      journal: journal.success ? (journal.data.journal ?? '') : '',
+      soreMuscles: journal.success ? (journal.data.soreMuscles ?? []) : [],
+      edited: false,
+    };
+  }
+  const [index, setIndex] = useState(0);
+  const [logger, setLogger] = useState<string | null>(null);
+  const [digest, setDigest] = useState<string | null>(null);
+  const [digestAnswered, setDigestAnswered] = useState(false);
+  const [digestError, setDigestError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const steps = visibleReviewSteps({
+    mealTypes: n.view.mealTypes,
+    loggedMealTypeIds: Object.entries(n.view.mealStatuses)
+      .filter(([, status]) => status !== 'not_recorded')
+      .map(([id]) => id),
+  });
+  const position = Math.min(index, steps.length - 1);
+  const step = steps[position];
+  useEffect(() => {
+    void n.store?.refresh('checkin', date);
+  }, [n.store, date]);
   // The digest is one request (no model call since #3286). `n.today` is a dependency so the effect notices midnight, but a
   // re-render with the same day must not call the route again: this holds the date last requested.
   const digestRequestedFor = useRef<string | null>(null);

@@ -218,8 +218,9 @@ export function FoodLogger({
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
-        flushTyped();
-        if (!abandoned.current && resources) {
+        // Only typing the draft has not seen: the draft hook saves the rest, and a sheet that
+        // was only looked at stores nothing (#5088).
+        if (flushTyped() && !abandoned.current && resources) {
           void resources.saveDraft(loggerKeyRef.current, latestDraft.current.value).catch(reportError);
         }
       }

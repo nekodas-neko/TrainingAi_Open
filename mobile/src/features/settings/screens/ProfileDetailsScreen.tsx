@@ -114,7 +114,7 @@ function ProfileDetailsForm({
       FIELD_KEYS.map((key) => [key, profileFieldValue(user, key)]),
     ),
     dirty: [],
-  });
+  }, { untouched: (value) => value.dirty.length === 0 });
   const [saving, setSaving] = useState(0),
     [error, setError] = useState<string | null>(null),
     [saved, setSaved] = useState(false);
