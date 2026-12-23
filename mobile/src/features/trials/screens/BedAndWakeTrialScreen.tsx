@@ -152,6 +152,7 @@ export function BedAndWakeTrialScreen({ onBack }: { onBack: () => void }) {
               <AppText tone="muted">{fewLine(strip)}</AppText>
             ) : (
               <>
+                {allWeeks ? <AppText variant="caption" tone="muted">{`${strip.bars.length} nights, newest first. Tap a night to hear it.`}</AppText> : null}
                 {drawn.bars.length === 0 ? <AppText tone="muted">{`No night to draw in the last ${SHORT_STRIP_NIGHTS}.`}</AppText> : null}
                 <Stack gap="sm">
                   {drawn.bars.map((bar) =>

@@ -166,3 +166,11 @@ test('a wake time still being read is not asked for', async () => {
   assert.ok(labels().some((label) => label.includes('Reading your saved wake time')), labels().join(' | '));
   assert.ok(!labels().some((label) => label.includes('Type a wake time')));
 });
+
+test('the 4-week view says how many nights it draws and that each can be heard', async () => {
+  reads.set(keyOf(sleepSpec(TODAY)), { data: nights(20) });
+  await render();
+  assert.doesNotMatch(text(), /newest first/);
+  await dom.click('Show all 4 weeks');
+  assert.match(text(), /20 nights, newest first\. Tap a night to hear it\./);
+});
