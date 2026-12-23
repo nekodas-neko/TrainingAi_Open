@@ -187,8 +187,8 @@ arrives labelled `needs: owner-review`; an agent removes that label only after t
    **Grooming, daily (owner, 2026-10-08; weekly once the backlog is under control).** The
    Orchestrator reads the open backlog and acts on what it finds: it closes what is already done,
    superseded, a duplicate or stale (with the evidence: a merged PR or `file:line`), folds a
-   long-range programme's entries under one tracker, parks a someday idea with **`later`** (kept,
-   never queued; remove the label to queue it), unblocks an issue whose blocker has closed, and
+   long-range programme's entries under one tracker, moves a someday idea to the list on #5110 (closed
+   with **`later`**; reopen it to queue it), unblocks an issue whose blocker has closed, and
    batches what is ready. Read-only helpers may propose; only the Orchestrator applies, and a bug or
    an owner-signed decision is never parked.
 4. The **Implementer** takes the oldest open batch (`node scripts/queue.js --next-batch`) and builds
