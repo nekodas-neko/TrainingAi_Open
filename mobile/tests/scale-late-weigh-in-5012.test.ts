@@ -102,3 +102,45 @@ test('a weigh-in that stays dated ahead is set aside after repeated refusals, wi
   assert.equal(item.attempts, 5);
   assert.match(item.error, /^Dated ahead: the scale's or the phone's clock was wrong\./);
 });
+
+test('Retry on one still dated ahead sets it aside again at once, with why and Discard (#5062)', async () => {
+  const { world, open } = refusing('measured_at_ahead');
+  const outbox = open();
+  await outbox.append(reading(60, 'a'));
+  for (let i = 0; i < 5; i++) {
+    await outbox.sync();
+    world.clock += 2 * 60 * 60_000;
+  }
+  const [item] = outbox.failed();
+
+  await outbox.retryRejected(item.id);
+  const [again] = outbox.failed();
+  assert.match(again.error, /^Dated ahead:/);
+  assert.equal(outbox.retryState(item.id), 'failing');
+  assert.equal(outbox.pending(), 0);
+  await outbox.discardRejected(again.id);
+  assert.deepEqual(outbox.failed(), []);
+});
+
+test('a Retry with no connection leaves it waiting, and one after its time files it (#5062)', async () => {
+  const { world, open } = refusing('measured_at_old');
+  const outbox = open();
+  await outbox.append(reading(60, 'a'));
+  await outbox.sync();
+  world.refuse = false;
+  const [item] = outbox.failed();
+  await outbox.retryRejected(item.id);
+  assert.equal(outbox.retryState(item.id), 'synced');
+
+  const ahead = refusing('measured_at_ahead');
+  const second = ahead.open();
+  await second.append(reading(60, 'a'));
+  for (let i = 0; i < 5; i++) {
+    await second.sync();
+    ahead.world.clock += 2 * 60 * 60_000;
+  }
+  ahead.world.refuse = false;
+  await second.retryRejected(second.failed()[0].id);
+  assert.equal(ahead.world.sent.length, 1);
+  assert.deepEqual(second.failed(), []);
+});

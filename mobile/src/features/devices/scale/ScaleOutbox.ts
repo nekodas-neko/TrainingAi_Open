@@ -265,6 +265,11 @@ export class ScaleOutbox {
     return (this.options.now ?? Date.now)();
   }
 
+  /** True while this reading waits for its next try because its date is ahead of the server's time (#5062). */
+  waitingAhead(reading: ScaleReading) {
+    return this.readings.some((x) => idOf(x) === idOf(reading) && x.refused === 'ahead' && !deadLettered(x));
+  }
+
   /** Readings the server refused again and again, for Sync health. */
   failed(): FailedItem[] {
     return this.readings
@@ -278,7 +283,10 @@ export class ScaleOutbox {
   }
   retryState(id: string): RetryState {
     const found = this.readings.find((x) => idOf(x) === id);
-    return !found ? 'synced' : found.rejected ? 'failing' : 'waiting';
+    if (!found) return 'synced';
+    // A date-ahead reading keeps its count over a Retry (#5062): it is failing only once set aside again.
+    if (found.refused === 'ahead') return deadLettered(found) ? 'failing' : 'waiting';
+    return found.rejected ? 'failing' : 'waiting';
   }
   // Retry never has a newer reading to yield to (#4736): the route files every reading as its own
   // archive row, and the day's weight is the lowest reading whatever order they arrive in
@@ -287,7 +295,13 @@ export class ScaleOutbox {
   async retryRejected(id: string) {
     await this.load();
     this.readings = this.readings.map((x) =>
-      idOf(x) === id && deadLettered(x) ? { ...x, rejected: undefined, refused: undefined } : x,
+      idOf(x) !== id || !deadLettered(x)
+        ? x
+        : x.refused === 'ahead'
+          ? // One more refusal of its date sets it aside again at once, so it never drops out of Sync
+            // health, with its reason and Discard, while its date is still ahead (#5062).
+            { ...x, rejected: { ...x.rejected!, attempts: MAX_MUTATION_ATTEMPTS - 1, retryAt: undefined } }
+          : { ...x, rejected: undefined, refused: undefined },
     );
     await this.save();
     await this.sync();
