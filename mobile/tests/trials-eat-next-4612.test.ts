@@ -59,7 +59,7 @@ beforeEach(() => {
   reads.clear();
   asked.clear();
   workout.catalog = session();
-  nutrition.eatenG = 112;
+  Object.assign(nutrition, { eatenG: 112, targetG: 150, held: true, loading: [], errors: {} });
 });
 afterEach(() => mock.timers.reset());
 after(async () => {
@@ -102,4 +102,31 @@ test('one failing read leaves the rest, and no session or no workout says so in 
   put(preSessionFoodsSpec(SESSION), { ...before, workouts: 0, withFood: 0, nothing: 0, foods: [] });
   await render();
   assert.match(text(), /Once you finish a workout of Test session/);
+});
+
+test('neither an unread food log nor a missing target is said while its read is still out', async () => {
+  fill();
+  nutrition.held = false;
+  await render();
+  assert.match(text(), /Reading today’s food log…/);
+  assert.doesNotMatch(text(), /could not be read/);
+  nutrition.errors = { [`logs:${TODAY}`]: 'down' };
+  await render();
+  assert.match(text(), /Today’s food log could not be read\./);
+
+  nutrition.errors = {};
+  nutrition.held = true;
+  nutrition.targetG = null;
+  reads.delete(keyOf(energySpec(TODAY)));
+  await render();
+  assert.match(text(), /Reading your protein target…/);
+  assert.doesNotMatch(text(), /No protein target is set/);
+  put(energySpec(TODAY), { date: TODAY });
+  nutrition.loading = ['targets'];
+  await render();
+  assert.match(text(), /Reading your protein target…/);
+  nutrition.loading = [];
+  nutrition.errors = { targets: 'down' };
+  await render();
+  assert.match(text(), /No protein target is set/);
 });

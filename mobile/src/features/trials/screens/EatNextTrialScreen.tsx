@@ -11,6 +11,7 @@ import { ReadFailedCard } from '../components/ReadFailedCard';
 import { TrialOff } from '../components/TrialOff';
 import { FOOD_GAP_NOTE, gapLine, gapRows, proteinGap, usualFoodsSpec } from '../data/food-gap';
 import { PRE_SESSION_EMPTY, PRE_SESSION_NOTE, foodLine, preSessionFoodsSpec, preSessionNotes } from '../data/pre-session-foods';
+import { stillReading, storeStillReading } from '../data/read-finished';
 import { refreshAll } from '../data/refresh-all';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -47,7 +48,15 @@ export function EatNextTrialScreen({ onBack }: { onBack: () => void }) {
     if (store) void store.refreshAll(today, true);
   };
   const waiting = <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />;
-  const protein = !nutrition.ready ? 'Reading today’s food log…' : gapLine(gap);
+  // "Could not be read" and "no target" wait for their reads to finish: today's log, the stored target, the scaled one (#4612).
+  const logReading = storeStillReading(nutrition, `logs:${today}`, gap.kind !== 'unread');
+  const targetReading = gap.kind === 'no-target' && (storeStillReading(nutrition, 'targets', nutrition.loaded.includes('targets')) || stillReading(energy));
+  const protein =
+    !nutrition.ready || (gap.kind === 'unread' && (logReading || stillReading(energy)))
+      ? 'Reading today’s food log…'
+      : targetReading
+        ? 'Reading your protein target…'
+        : gapLine(gap);
   // Every read failed: one card says so, in place of a failed line in each.
   const nothingRead = gate === 'failed' || (!!next && reads.every((read) => !read.data && !!read.error));
 
