@@ -35,6 +35,7 @@ import { ManageFriendsSheet } from './ManageFriendsSheet';
 import { feedIconName, leaderIconName } from '../data/feed-icons';
 import { myCheer } from '../../trials/data/friend-reactions';
 import { useFriendReactionControls } from '../../trials/data/useFriendReactions';
+import { SignInCard } from '../../account/components/SignIn';
 function relative(iso: string) {
   return timeAgo(iso) ?? 'Date unavailable';
 }
@@ -108,11 +109,15 @@ export function FriendsPanel({
         />
       </Stack>
       {!friends.connected ? (
-        <StateCard
-          title="Connect your account"
-          message="Sign in to add friends and share your progress."
-          action="Sign in"
-          onAction={openAccount}
+        <SignInCard
+          otherwise={
+            <StateCard
+              title="Connect your account"
+              message="Sign in to add friends and share your progress."
+              action="Sign in"
+              onAction={openAccount}
+            />
+          }
         />
       ) : (
         <>

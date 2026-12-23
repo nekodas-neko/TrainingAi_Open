@@ -19,6 +19,8 @@ import { energyHeroSize, type EnergyHeroSize } from '../data/energy-hero';
 import { chipFigure, homePillars } from '../data/score-chips';
 import { EnergyGauge } from './EnergyGauge';
 import { HomeScores } from './HomeScores';
+import { NoEnergySource } from './NoEnergySource';
+import { useNoEnergySource } from '../data/useNoEnergySource';
 
 // Home's hero (#2989): Energy, drawn live from Body Battery, replacing the Readiness chip and the
 // Body Battery card. Sizes follow the approved mockups at 384 px: Full (D1 / R1), Compact (D3 /
@@ -32,7 +34,15 @@ const GAUGE = {
 // A lift for the white number over the dark wallpaper; the dark number in light mode needs none.
 const NUMBER_SHADOW = { textShadowRadius: 12, textShadowOffset: { width: 0, height: 1 } };
 
-function HomeEnergyImpl({ onOpen }: { onOpen: (detail: HealthDetail) => void }) {
+function HomeEnergyImpl({
+  onOpen,
+  openDevices,
+  openData,
+}: {
+  onOpen: (detail: HealthDetail) => void;
+  openDevices: () => void;
+  openData: () => void;
+}) {
   const { theme } = useTheme();
   const { today } = useHealthClock();
   const healthSleep = useHealthSleep();
@@ -47,6 +57,8 @@ function HomeEnergyImpl({ onOpen }: { onOpen: (detail: HealthDetail) => void }) 
   const onWallpaper = backgroundScene(weather.settings, 'home', null, null) !== null;
   const hero = energyHero(state.data, { waitingForRing: true });
   const geometry = GAUGE[size];
+  // Never while the figure itself is unread or failed: the card must not flash at a ring wearer.
+  const unconnected = useNoEnergySource() && !hero.hasData && !!state.data && !state.error;
   // Behind the band and sub-text in Full: the wallpaper's glass over the dial; over the tide's water
   // the page colour at 90%, which keeps the muted text above 4.5:1 on every accent in light.
   const glass = theme.colors.glass;
@@ -239,6 +251,14 @@ function HomeEnergyImpl({ onOpen }: { onOpen: (detail: HealthDetail) => void }) 
         </Stack>
       </Pressable>
     );
+  if (unconnected) {
+    return (
+      <View style={{ gap: theme.spacing.sm }}>
+        <NoEnergySource openDevices={openDevices} openData={openData} />
+        <HomeScores onOpen={onOpen} />
+      </View>
+    );
+  }
   const framed = size !== 'full';
   return (
     <View style={{ gap: theme.spacing.sm }}>

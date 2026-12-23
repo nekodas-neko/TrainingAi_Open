@@ -3,6 +3,7 @@ import { createElement as h, type ReactNode } from 'react';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 const box = ({ children }: Props) => h('div', null, children);
+export { SignInCard } from './sign-in-card-stub-4363.ts';
 export const state: {
   data: unknown;
   connected: boolean;

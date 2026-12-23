@@ -37,6 +37,7 @@ import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
 import { cardioWeekSpec, runTypeStatsSpec, runningBestsSpec, runningPlanSpec } from '../data/models';
 import { cardioPlanMode } from '../data/cardio-plan-view';
+import { SignInCard } from '../../account/components/SignIn';
 const label: Record<RunType, string> = {
   recovery: 'Recovery run',
   easy: 'Easy run',
@@ -164,11 +165,15 @@ export function RunningScreen({
     >
       <StableContent minHeight={320} loading={!data && state.loading}>
         {!state.connected ? (
-          <StateCard
-            title="Connect your account"
-            message="Sign in to set up a running plan."
-            action="Sign in"
-            onAction={openAccount}
+          <SignInCard
+            otherwise={
+              <StateCard
+                title="Connect your account"
+                message="Sign in to set up a running plan."
+                action="Sign in"
+                onAction={openAccount}
+              />
+            }
           />
         ) : !data ? (
           <StateCard

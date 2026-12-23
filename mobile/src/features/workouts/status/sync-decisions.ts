@@ -26,22 +26,6 @@ export function accountScopeDecision(
   return { clear: switched, scope: { userId, cleared: false } };
 }
 
-/**
- * Whether to ask for the notification permission for this workout. Only where the module exists,
- * only for a workout begun in this session (one already open at launch was reconciled without
- * asking), once per workout, and not again once Android will no longer show the prompt.
- */
-export function shouldAskPermission(input: {
-  moduleAvailable: boolean;
-  startedHere: boolean;
-  alreadyAsked: boolean;
-  canAskAgain: boolean;
-}) {
-  return (
-    input.moduleAvailable && input.startedHere && !input.alreadyAsked && input.canAskAgain
-  );
-}
-
 /** A tap lands on its workout while that workout is still the active one, else on the Workout tab. */
 export function routeOpen(activeId: string | null, requestedId: string): 'workout' | 'tab' {
   return activeId !== null && activeId === requestedId ? 'workout' : 'tab';

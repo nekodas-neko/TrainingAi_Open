@@ -7,6 +7,7 @@ import { radii, sizes, spacing } from '../../src/shared/theme/tokens.ts';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 type Screen = Record<string, any>;
+export { SignInCard } from './sign-in-card-stub-4363.ts';
 export const screen = () => (globalThis as unknown as { __screen: Screen }).__screen;
 
 const plain = (props: Props) =>

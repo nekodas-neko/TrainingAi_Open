@@ -19,6 +19,11 @@ const dom = await loadDom([
       './ChangePasswordSheet',
     ],
   },
+  {
+    from: here('../../src/features/account/components/SignIn.tsx'),
+    to: stubs,
+    specifiers: ['../../../shared/ui', '../AccountProvider'],
+  },
 ]);
 const { AccountPanel } = await import(panelFile);
 const { account } = await import('./fixtures/account-panel-stubs-4573.ts');

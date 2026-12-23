@@ -11,7 +11,6 @@ import {
   accountScopeDecision,
   statusDelay,
   routeOpen,
-  shouldAskPermission,
   startingScope,
   type AccountScope,
 } from '../src/features/workouts/status/sync-decisions.ts';
@@ -309,14 +308,6 @@ test('switching to a different account clears the first one at once', () => {
   assert.deepEqual(scopes([['loading', null], ['signedIn', 'a']]), [false, false]);
 });
 
-test('the permission is asked only where the module exists, for a new workout, once, and while askable', () => {
-  const base = { moduleAvailable: true, startedHere: true, alreadyAsked: false, canAskAgain: true };
-  assert.equal(shouldAskPermission(base), true);
-  assert.equal(shouldAskPermission({ ...base, moduleAvailable: false }), false);
-  assert.equal(shouldAskPermission({ ...base, startedHere: false }), false);
-  assert.equal(shouldAskPermission({ ...base, alreadyAsked: true }), false);
-  assert.equal(shouldAskPermission({ ...base, canAskAgain: false }), false);
-});
 
 test('a tap opens its workout only while it is the active one', () => {
   assert.equal(routeOpen(ids.workout, ids.workout), 'workout');

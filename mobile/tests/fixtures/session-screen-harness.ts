@@ -27,6 +27,7 @@ const stubbed = new Set([
   '../components/ExerciseHistory',
   '../data/useSessionPreparation',
   '../data/WorkoutDataProvider',
+  '../../account/components/SignIn',
 ]);
 registerHooks({
   resolve(specifier, context, next) {
