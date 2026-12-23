@@ -1115,7 +1115,8 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
           .toEqual({ packed: 1, refused: 0, framesMoved: 1, remaining: 0 })
         const { rows: hotLeft } = await pool.query(
           `SELECT id::text FROM oura_raw_samples WHERE user_id = $1 AND event_name = 'pack-2570' ORDER BY id`, [USER_A])
-        expect(hotLeft.map(r => r.id)).toEqual([aNewest, aWarm].sort((x, y) => Number(x) - Number(y)))
+        // The query orders by the output column `id`, which is the text one, so sort as text (#5025).
+        expect(hotLeft.map(r => r.id)).toEqual([aNewest, aWarm].sort())
         expect(hotLeft.map(r => r.id)).not.toContain(aSealed)
         expect(await snapshotB()).toBe(before)
       } finally {

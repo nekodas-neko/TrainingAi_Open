@@ -1,6 +1,9 @@
 // Rep detection as signal processing (plan section 5.2): peaks and troughs of the smoothed driving
 // signal, found with a hysteresis band, then kept only if they are big enough and slow enough to be
-// a rep. A rep is trough, peak, trough: a rise and a return.
+// a rep. A rep is a movement and its return: trough, peak, trough for a lift that starts at the
+// bottom (a press from the shoulders, a deadlift), or peak, trough, peak for one that starts at the
+// top (a squat, a bench press). Which one is decided once per clip from the signal (`chooseReading`),
+// never from a lift's name.
 //
 // The rule that matters most: this never invents a rep. A rise that never returns is reported as an
 // incomplete tail; a rep that crosses a stretch nobody could read is reported as unreadable and
@@ -23,6 +26,14 @@ export const END_RETURN_FRACTION = 0.85
  *  of the minimum range. */
 export const START_REST_MS = 150
 export const START_REST_FRACTION = 0.25
+/** A rep's two ends are at the same height when they differ by no more than this share of its range. */
+export const MATCHED_ENDS_FRACTION = 0.35
+/** The hands rest clearly longer at one end than the other only when the pause there is this many
+ *  times as long, and longer by at least this much. */
+export const CLEAR_REST_RATIO = 2
+export const CLEAR_REST_MS = 300
+/** A pause at the bottom this much longer than the pause at the top says reps rest at the bottom. */
+export const REST_MARGIN_MS = 150
 
 export interface TurningPoint {
   kind: 'peak' | 'trough'
@@ -32,21 +43,35 @@ export interface TurningPoint {
   value: number
 }
 
+/** Where a clip's reps start and end. */
+export type RepStart = 'bottom' | 'top'
+
 export interface DetectedRep {
-  startTrough: TurningPoint
+  startsAt: RepStart
+  /** The turning point the rep starts at: a trough or a peak, as `startsAt` says. */
+  from: TurningPoint
+  /** The bottom the hands rise from. */
+  bottom: TurningPoint
+  /** The top that rise reaches. */
   peak: TurningPoint
-  endTrough: TurningPoint
-  /** Rise from the higher of the two troughs to the peak, in pixels: the shorter leg, so a rep
-   *  is only credited with the range it travelled both ways. */
+  /** The turning point the rep ends at, the same kind as `from`. */
+  to: TurningPoint
+  /** Travel from the bottom to the top (between the two outer turns, the shorter leg), in pixels,
+   *  so a rep is only credited with the range it travelled both ways. */
   rangePx: number
   /** False when a stretch nobody could read lies inside the rep. */
   readable: boolean
-  /** When the hands leave the bottom: the start of the movement. */
+  /** When the hands leave where the rep starts: the start of the movement. */
   startMs: number
-  /** When the hands are back at the bottom: the end of the movement. */
+  /** When the hands are back there: the end of the movement. */
   endMs: number
-  /** When the hands first reached the bottom before this rep, or null when the clip began there
-   *  and so nothing says how long they had been waiting. */
+  /** When the hands leave the bottom on the way up, when that way up is over, and how far they
+   *  travelled between the two: what speed is measured from. */
+  riseStartMs: number
+  riseEndMs: number
+  risePx: number
+  /** When the hands reached the bottom they rise from, or null when the clip began there and so
+   *  nothing says how long they had been waiting. */
   bottomStartMs: number | null
 }
 
@@ -90,9 +115,11 @@ function startsAtRest(samples: readonly SignalSample[], threshold: number): bool
 function turningPoints(
   samples: readonly SignalSample[],
   threshold: number,
-): { turning: TurningPoint[]; dir: 1 | -1 | 0; ext: number } {
+): { turning: TurningPoint[]; dir: 1 | -1 | 0; ext: number; openingPeak: TurningPoint | null } {
   const turning: TurningPoint[] = []
-  if (samples.length === 0) return { turning, dir: 0, ext: 0 }
+  /** A first peak found with no rise into it: the clip itself may have opened on the way down. */
+  let openingPeak: TurningPoint | null = null
+  if (samples.length === 0) return { turning, dir: 0, ext: 0, openingPeak }
   const tp = (kind: TurningPoint['kind'], i: number): TurningPoint => ({
     kind,
     sampleIndex: i,
@@ -116,7 +143,8 @@ function turningPoints(
         dir = 1
         ext = i
       } else if (samples[hi].value - v >= threshold) {
-        turning.push(tp('peak', hi))
+        openingPeak = tp('peak', hi)
+        turning.push(openingPeak)
         dir = -1
         ext = i
       }
@@ -136,7 +164,7 @@ function turningPoints(
       }
     }
   }
-  return { turning, dir, ext }
+  return { turning, dir, ext, openingPeak }
 }
 
 function overlapsUnread(fromMs: number, toMs: number, unread: readonly UnreadStretch[]): boolean {
@@ -144,34 +172,54 @@ function overlapsUnread(fromMs: number, toMs: number, unread: readonly UnreadStr
 }
 
 export function detectReps(signal: DrivingSignal, options: DetectionOptions): Detection {
-  const { samples, unread } = signal
-  if (!(options.minRangePx > 0)) return { bandPx: 0, reps: [], turning: [], skipped: [], incompleteTail: null }
+  const { samples } = signal
+  const none: Detection = { bandPx: 0, reps: [], turning: [], skipped: [], incompleteTail: null }
+  if (!(options.minRangePx > 0)) return none
   const threshold = Math.max(options.minRangePx, NOISE_BAND_FACTOR * signal.noisePx)
   const minRepMs = options.minRepMs ?? MIN_REP_MS
-  if (!(threshold > 0)) return { bandPx: 0, reps: [], turning: [], skipped: [], incompleteTail: null }
-  const { turning: found, dir, ext } = turningPoints(samples, threshold)
-  const turning = found.slice()
+  if (!(threshold > 0)) return none
+  const found = turningPoints(samples, threshold)
+  const read = (startsAt: RepStart) => readReps(signal, found, threshold, minRepMs, startsAt)
+  return chooseReading(signal, found.turning, read('bottom'), read('top'))
+}
+
+/** The reps of the clip read as starting at the bottom or at the top. */
+function readReps(
+  signal: DrivingSignal,
+  found: ReturnType<typeof turningPoints>,
+  threshold: number,
+  minRepMs: number,
+  startsAt: RepStart,
+): Detection {
+  const { samples, unread } = signal
+  const { dir, ext, openingPeak } = found
+  const outer: TurningPoint['kind'] = startsAt === 'bottom' ? 'trough' : 'peak'
+  const inner: TurningPoint['kind'] = startsAt === 'bottom' ? 'peak' : 'trough'
+  /** 1 when a rep's ends are below its middle, -1 when above. */
+  const sign = startsAt === 'bottom' ? 1 : -1
+  const turning = found.turning.slice()
   let incompleteTail: Detection['incompleteTail'] = null
-  /** The trough made up from the clip's last samples, when the last rep is closed by the clip's end. */
+  /** The end of the last rep made up from the clip's last samples. */
   let closedByClipEnd: TurningPoint | null = null
 
-  // End of the clip. A rise with no return is a partial rep. A descent that has come most of the
-  // way back closes the last rep; one cut short does not.
+  // End of the clip. A movement out with no return is a partial rep. A return that has come most of
+  // the way back closes the last rep; one cut short does not.
   const last = turning[turning.length - 1]
   if (last && samples.length > 0) {
     const endMs = samples[samples.length - 1].tMs
-    if (last.kind === 'trough' && dir === 1) {
+    if (last.kind === outer && dir === sign) {
+      // Left the end of a rep and never turned back.
       incompleteTail = { fromMs: last.tMs, toMs: endMs, kind: 'no_return' }
-    } else if (last.kind === 'peak' && dir === -1) {
+    } else if (last.kind === inner && dir === -sign) {
       const prev = turning[turning.length - 2]
-      const rise = prev ? last.value - prev.value : 0
+      const out = prev ? sign * (last.value - prev.value) : 0
       const closing: TurningPoint = {
-        kind: 'trough',
+        kind: outer,
         sampleIndex: ext,
         tMs: samples[ext].tMs,
         value: samples[ext].value,
       }
-      if (prev && prev.kind === 'trough' && last.value - closing.value >= END_RETURN_FRACTION * rise) {
+      if (prev && prev.kind === outer && sign * (last.value - closing.value) >= END_RETURN_FRACTION * out) {
         turning.push(closing)
         closedByClipEnd = closing
       } else {
@@ -180,7 +228,7 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
     }
   }
 
-  // Candidate reps: a trough, a peak and the next trough.
+  // Candidate reps: an end, the middle and the next end.
   interface Candidate {
     a: TurningPoint
     b: TurningPoint
@@ -189,32 +237,41 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
   const candidates: Candidate[] = []
   for (let k = 0; k + 2 < turning.length; k++) {
     const [a, b, c] = [turning[k], turning[k + 1], turning[k + 2]]
-    if (a.kind !== 'trough' || b.kind !== 'peak' || c.kind !== 'trough') continue
+    if (a.kind !== outer || b.kind !== inner || c.kind !== outer) continue
     candidates.push({ a, b, c })
-    k += 1 // the end trough starts the next rep, and is looked at again on the next pass
+    k += 1 // the end turn starts the next rep, and is looked at again on the next pass
   }
 
-  const ranges = candidates.map(({ a, b, c }) => b.value - Math.max(a.value, c.value))
+  const rangeOf = ({ a, b, c }: Candidate) => Math.min(sign * (b.value - a.value), sign * (b.value - c.value))
+  const ranges = candidates.map(rangeOf)
   const typical = median(ranges)
   const smallest = ranges.length > 0 ? Math.min(...ranges) : 0
   const bandPx = typical == null ? 0 : Math.min(BAND_FRACTION * typical, 0.25 * smallest)
 
-  // A last rep closed only by the clip's end must really have come back to the bottom (within the
-  // band of where it started). Short of that the hands were still coming down: the rep has no end,
-  // so it is reported as partial and left out, never counted with a cut range.
+  // A last rep closed only by the clip's end must really have come back (within the band of where it
+  // started). Short of that the hands were still moving: the rep has no end, so it is reported as
+  // partial and left out, never counted with a cut range.
   if (closedByClipEnd) {
     const cut = candidates[candidates.length - 1]
-    if (cut && cut.c === closedByClipEnd && closedByClipEnd.value - cut.a.value > bandPx) {
+    if (cut && cut.c === closedByClipEnd && sign * (cut.c.value - cut.a.value) > bandPx) {
       candidates.pop()
       incompleteTail = { fromMs: cut.a.tMs, toMs: samples[samples.length - 1].tMs, kind: 'partial_return' }
     }
   }
+  // The same at the other end: a first top with no rise into it is real only if the clip opened on a
+  // rest and the hands were as high there as where they came back to.
+  const first = candidates[0]
+  if (first && first.a === openingPeak) {
+    const midway = first.a.sampleIndex === 0 && !startsAtRest(samples, threshold)
+    if (midway || first.c.value - first.a.value > bandPx) candidates.shift()
+  }
 
   const reps: DetectedRep[] = []
   const skipped: SkippedCycle[] = []
-  for (const { a, b, c } of candidates) {
-    const startMs = leaveBottom(samples, a, b, bandPx)
-    const endMs = reachBottom(samples, b, c, bandPx)
+  for (const candidate of candidates) {
+    const { a, b, c } = candidate
+    const startMs = leaveLevel(samples, a, b, bandPx)
+    const endMs = reachLevel(samples, b, c, bandPx)
     const readable = !overlapsUnread(a.tMs, c.tMs, unread)
     // A rep over an unread stretch is reported as unreadable, never dropped as too fast: the jump
     // across the gap says nothing about its pace.
@@ -222,19 +279,96 @@ export function detectReps(signal: DrivingSignal, options: DetectionOptions): De
       skipped.push({ fromMs: a.tMs, toMs: c.tMs, reason: 'too_fast' })
       continue
     }
-    reps.push({
-      startTrough: a,
-      peak: b,
-      endTrough: c,
-      rangePx: b.value - Math.max(a.value, c.value),
-      readable,
-      startMs,
-      endMs,
-      bottomStartMs: arriveAtBottom(samples, a, bandPx),
-    })
+    const shared = { startsAt, from: a, to: c, rangePx: rangeOf(candidate), readable, startMs, endMs }
+    reps.push(
+      startsAt === 'bottom'
+        ? {
+            ...shared,
+            bottom: a,
+            peak: b,
+            riseStartMs: startMs,
+            riseEndMs: b.tMs,
+            risePx: b.value - (a.value + bandPx),
+            bottomStartMs: arriveAtBottom(samples, a, bandPx),
+          }
+        : {
+            ...shared,
+            bottom: b,
+            peak: c,
+            riseStartMs: leaveLevel(samples, b, c, bandPx),
+            // Not the peak's own time: that is wherever the noise put it in the rest at the top.
+            riseEndMs: endMs,
+            risePx: c.value - bandPx - (b.value + bandPx),
+            bottomStartMs: reachLevel(samples, a, b, bandPx),
+          },
+    )
   }
 
   return { bandPx, reps, turning, skipped, incompleteTail }
+}
+
+/** Reps whose two ends are at about the same height, as a lift's are. */
+function matchedReps(detection: Detection): number {
+  return detection.reps.filter(r => Math.abs(r.to.value - r.from.value) <= MATCHED_ENDS_FRACTION * r.rangePx).length
+}
+
+/** The typical pause at the tops and at the bottoms between the clip's ends, or null with none. */
+function pauses(samples: readonly SignalSample[], turning: readonly TurningPoint[]) {
+  const swing = median(turning.slice(1).map((t, i) => Math.abs(t.value - turning[i].value))) ?? 0
+  const band = BAND_FRACTION * swing
+  const still = (at: TurningPoint, i: number) =>
+    samples[i] != null &&
+    samples[i].segment === samples[at.sampleIndex].segment &&
+    Math.abs(samples[i].value - at.value) <= band
+  const pauseMs = (at: TurningPoint) => {
+    let from = at.sampleIndex
+    let to = at.sampleIndex
+    while (still(at, from - 1)) from -= 1
+    while (still(at, to + 1)) to += 1
+    return samples[to].tMs - samples[from].tMs
+  }
+  const between = turning.slice(1, -1)
+  return {
+    top: median(between.filter(t => t.kind === 'peak').map(pauseMs)),
+    bottom: median(between.filter(t => t.kind === 'trough').map(pauseMs)),
+  }
+}
+
+/**
+ * Whether the clip's reps run from the bottom or from the top.
+ *
+ * Hands that hang by the sides even at the top of a rep are a pull from the floor, which starts at
+ * the bottom: reaching down to the bar and standing up after would otherwise read as one more rep.
+ *
+ * Otherwise wrist height cannot say which a single movement and return is, so two things are asked.
+ * First, which reading gives more reps that end at the height they began: a set read from the wrong
+ * end loses one, and reaching up to the bar or letting go of it does not end where it began. Second,
+ * where the hands pause between reps: a lifter waits where a rep starts. Reading from the top needs
+ * more matched reps and no longer pause at the bottom, or as many and a clearly longer pause at the
+ * top. Anything weaker keeps the bottom reading.
+ */
+function chooseReading(
+  { samples, hangingBelowPx }: DrivingSignal,
+  turning: readonly TurningPoint[],
+  fromBottom: Detection,
+  fromTop: Detection,
+): Detection {
+  const up = matchedReps(fromBottom)
+  const down = matchedReps(fromTop)
+  if (down === 0 || down < up) return fromBottom
+  const topHeight = median(fromTop.reps.map(r => r.peak.value))
+  if (hangingBelowPx != null && topHeight != null && topHeight < hangingBelowPx) return fromBottom
+  // Arms straight down at the bottoms between reps: a curl, a row or a pull from the floor, which start
+  // there. Picking the weight up and setting it down would otherwise add one more matched rep read from the
+  // top. The first turn may be the pick-up itself, so it does not count. No squat or bench press hangs there.
+  const atBottoms = median(turning.slice(1).flatMap(t => (t.kind === 'trough' ? samples[t.sampleIndex].aboveHangPx ?? [] : [])))
+  if (atBottoms != null && atBottoms < 0) return fromBottom
+  const { top, bottom } = pauses(samples, turning)
+  const both = top != null && bottom != null
+  if (down > up) return both && bottom - top > REST_MARGIN_MS ? fromBottom : fromTop
+  const restsAtTop = both && top >= CLEAR_REST_RATIO * bottom && top - bottom >= CLEAR_REST_MS
+  // A tie may move where the reps are cut, never take one away.
+  return restsAtTop && fromTop.reps.length >= fromBottom.reps.length ? fromTop : fromBottom
 }
 
 /** Time the signal crosses `level` between two samples, by a straight line. */
@@ -245,32 +379,34 @@ function crossingMs(from: SignalSample, to: SignalSample, level: number): number
   return from.tMs + (to.tMs - from.tMs) * Math.min(1, Math.max(0, u))
 }
 
-/** First time after the start trough that the signal is above the bottom band. */
-function leaveBottom(
+/** First time after the turn at `from` that the signal has left its band, heading for `to`. */
+function leaveLevel(
   samples: readonly SignalSample[],
-  trough: TurningPoint,
-  peak: TurningPoint,
+  from: TurningPoint,
+  to: TurningPoint,
   band: number,
 ): number {
-  const level = trough.value + band
-  for (let i = trough.sampleIndex + 1; i <= peak.sampleIndex; i++) {
-    if (samples[i].value > level) return crossingMs(samples[i - 1], samples[i], level)
+  const sign = to.value > from.value ? 1 : -1
+  const level = from.value + sign * band
+  for (let i = from.sampleIndex + 1; i <= to.sampleIndex; i++) {
+    if (sign * (samples[i].value - level) > 0) return crossingMs(samples[i - 1], samples[i], level)
   }
-  return peak.tMs
+  return to.tMs
 }
 
-/** First time after the peak that the signal is back inside the bottom band of the end trough. */
-function reachBottom(
+/** First time after the turn at `from` that the signal is inside the band of the turn at `to`. */
+function reachLevel(
   samples: readonly SignalSample[],
-  peak: TurningPoint,
-  trough: TurningPoint,
+  from: TurningPoint,
+  to: TurningPoint,
   band: number,
 ): number {
-  const level = trough.value + band
-  for (let i = trough.sampleIndex; i > peak.sampleIndex; i--) {
-    if (samples[i].value > level) return crossingMs(samples[i + 1], samples[i], level)
+  const sign = from.value > to.value ? 1 : -1
+  const level = to.value + sign * band
+  for (let i = to.sampleIndex; i > from.sampleIndex; i--) {
+    if (sign * (samples[i].value - level) > 0) return crossingMs(samples[i + 1], samples[i], level)
   }
-  return trough.tMs
+  return to.tMs
 }
 
 /** When the signal last came down into the bottom band before this trough, or null when it was

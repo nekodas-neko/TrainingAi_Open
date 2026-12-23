@@ -9,6 +9,8 @@ export type WeighResult =
   | { kind: 'pending'; weightKg: number }
   | { kind: 'declined'; weightKg: number }
   | { kind: 'failed' }
+  /** The server did not file it, for its time (#5012). */
+  | { kind: 'refused' }
   | { kind: 'saved' }
   /** Weighed, but the phone could not read its saved queue, so the reading is in memory only (#4719). */
   | { kind: 'unsaved' };
@@ -55,6 +57,8 @@ export function resultText(result: WeighResult): { title: string; description?: 
         title: `${formatKg(result.weightKg)} — not filed`,
         description: 'It is far from your usual weight, so it was kept out of your trend',
       };
+    case 'refused':
+      return { title: 'Weigh-in not filed', description: 'Its date is wrong. See Sync health under More.' };
     case 'saved':
       return {
         title: 'Weigh-in saved on this phone',

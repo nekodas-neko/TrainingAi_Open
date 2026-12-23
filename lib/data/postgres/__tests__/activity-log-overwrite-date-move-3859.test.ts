@@ -91,13 +91,23 @@ describe.skipIf(!canRun)('outbox edit that moves a timed activity log to another
     expect(await rows()).toEqual([{ id, date: MOVED, startTime: '08:00', title: 'Walk', deleted: false }])
   })
 
-  it('a new id still inserts, and still merges onto a same-minute row through the natural key', async () => {
+  it('a new id inserts, and never overwrites a live in-app row at the same minute (#5012)', async () => {
     const first = randomUUID()
     expect((await push(DAY, payload(first))).errors).toEqual([])
-    expect(await rows()).toEqual([{ id: first, date: DAY, startTime: '08:00', title: 'Walk', deleted: false }])
-    // A different new id at the same minute keeps the DV-19 / #3044 merge behaviour.
-    expect((await push(DAY, payload(randomUUID(), 'Merged'))).errors).toEqual([])
-    expect(await rows()).toEqual([{ id: first, date: DAY, startTime: '08:00', title: 'Merged', deleted: false }])
+    const stored = [{ id: first, date: DAY, startTime: '08:00', title: 'Walk', deleted: false }]
+    expect(await rows()).toEqual(stored)
+
+    // The same activity under another id is a retry: accepted, nothing written twice.
+    const again = await push(DAY, payload(randomUUID()))
+    expect(again.errors).toEqual([])
+    expect(again.processed).toBe(1)
+
+    // A different one is refused, so the sender keeps it.
+    const other = await push(DAY, payload(randomUUID(), 'Another'))
+    expect(other.processed).toBe(0)
+    expect(other.errors[0].error).toContain(`Another activity is already logged on ${DAY} at 08:00`)
+    expect(other.errors[0].retryable).toBeUndefined()
+    expect(await rows()).toEqual(stored)
   })
 
   it('refuses a move onto the minute of a different existing row, and changes neither', async () => {

@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
@@ -94,7 +94,7 @@ import { ouraMovementSeries, ouraRecordingIncomplete, ouraAlgorithmVersion } fro
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
 import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
-import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/activity-log'
+import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
@@ -699,6 +699,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return this.ensureUserDefaults(this.rowToUser(r))
   }
 
+  /**
+   * #5022. The code for an account that has none, or the one it already has. A failure is logged and
+   * answered with nothing: the account or the link is already written, and the next profile read tries
+   * again.
+   */
+  async giveMissingFriendCode(userId: string): Promise<string | undefined> {
+    try {
+      return await assignFriendCode(this.db, userId, { onlyIfMissing: true }) ?? undefined
+    } catch (err) {
+      logError('[friend code] could not give one', err)
+      return undefined
+    }
+  }
+
   async regenerateFriendCode(userId: string): Promise<string | null> {
     return assignFriendCode(this.db, userId)
   }
@@ -1177,7 +1191,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * activated, as a new Google account for an invited address is. It never deactivates.
    */
   async linkOAuthAccount(userId: string, oauthSub: string, opts: { activate?: boolean } = {}): Promise<boolean> {
-    return this.db.transaction(async x => {
+    const linked = await this.db.transaction(async x => {
       // Families before the user row: see `lockEveryNativeFamily`.
       await nativeRefreshTokens.lockEveryNativeFamily(x, userId)
       const [before] = await x.select({ passwordHash: s.users.passwordHash }).from(s.users)
@@ -1208,7 +1222,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (linked.length !== 1) throw new Error('Google identity was not linked')
       return true
     })
+    if (linked) await this.giveMissingFriendCode(userId)
+    return linked
   }
+
 
   // An invite is not proof that the registrant owns that inbox (RV-192). This defaulted to
   // `isInvited(email)`, so anyone who knew an invited address got an ACTIVE account for it, and the
@@ -1219,7 +1236,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const [r] = await this.db.insert(s.users)
       .values({ email: normalizeEmail(email), passwordHash, name: name ?? null, isActive: isActive ?? false })
       .returning()
-    return this.rowToUser(r)
+    const user = this.rowToUser(r)
+    user.friendCode = await this.giveMissingFriendCode(r.id)
+    return user
   }
 
   // ── Invites ───────────────────────────────────────────────────────────────
@@ -3233,7 +3252,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rounded > 0 ? rounded : null
   }
 
-  async saveActivityLog(userId: string, log: Omit<ActivityLog, 'id' | 'userId' | 'createdAt'> & { id?: string }, opts?: { overwrite?: boolean; tz?: string }): Promise<ActivityLog> {
+  async saveActivityLog(userId: string, log: Omit<ActivityLog, 'id' | 'userId' | 'createdAt'> & { id?: string }, opts?: { overwrite?: boolean; tz?: string; pastTombstone?: boolean }): Promise<ActivityLog> {
     const { id, ...data } = log
     const caloriesBurned = data.caloriesBurned ?? await this.deriveActivityKcal(userId, data.activityType, data.durationMin ?? null)
     // Q-307: pace was read from the column and never derived, so it was absent on 32 of 39 logs
@@ -3316,8 +3335,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         //
         // Moving onto the minute of a DIFFERENT LIVE row of the user's is refused, not merged. Both
         // rows have their own id, which devices and prescribed runs point at, so a merge would
-        // have to delete one of them; the natural-key merge further down is for a new id, where
-        // nothing is lost.
+        // have to delete one of them.
         //
         // #4311: a clash with a TOMBSTONE is not refused. The unique index covers tombstones, but
         // the person cannot see one, so the refusal named an activity that was not there and Preview
@@ -3336,7 +3354,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
                 eq(s.activityLogs.startTime, data.startTime),
                 ne(s.activityLogs.id, id!),
               )).limit(1)
-            if (clash && !clash.deletedAt) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
+            if (clash && !clash.deletedAt) throw new Error(activityClashMessage(data.date, data.startTime))
             if (clash) {
               // Only while it is still a tombstone: a create revived it between the read and here,
               // so it is live now and the edit is refused like any live clash (the push retries).
@@ -3348,7 +3366,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
                   isNotNull(s.activityLogs.deletedAt),
                 ))
                 .returning({ id: s.activityLogs.id })
-              if (cleared.length !== 1) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
+              if (cleared.length !== 1) throw new Error(activityClashMessage(data.date, data.startTime))
             }
           }
           return x.update(s.activityLogs)
@@ -3364,6 +3382,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         ? await this.db.insert(s.activityLogs).values(values).onConflictDoUpdate({
             target: [s.activityLogs.userId, s.activityLogs.date, s.activityLogs.startTime],
             targetWhere: isNotNull(s.activityLogs.startTime),
+            // #5012. A new id never overwrites a live activity logged in the app. It still takes over
+            // a deleted row (DV-19) and a Health Connect import (#3044), and an edit of the same id
+            // goes through.
+            setWhere: sql`${s.activityLogs.deletedAt} IS NOT NULL OR ${s.activityLogs.externalSource} IS NOT NULL OR ${s.activityLogs.id} = excluded.id`,
             // DV-19. The natural-identity index covers tombstones, so a new activity saved at the
             // minute of a deleted one lands on the deleted row, and without this it stays deleted
             // and never reaches any device. Only a DIFFERENT id revives it: a stale edit to the
@@ -3386,12 +3408,30 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             set,
             setWhere: eq(s.activityLogs.userId, userId),
           }).returning()
+      if (!r && data.startTime) {
+        const existing = await this.activityLogAt(userId, data.date, data.startTime)
+        if (existing && sameActivity(log, existing)) return existing
+        throw new Error(activityClashMessage(data.date, data.startTime))
+      }
       await this.dropZoneMinutesForActivityDates(userId, [r?.date ?? data.date], opts?.tz)
       return this.rowToActivityLog(r)
     }
 
     // Default (web create, Health Connect ingest): first-write-wins — an external
     // re-ingest must not clobber a row the user may have edited.
+    // #5012, the in-app create only: the minute index covers tombstones, so a new activity at a
+    // deleted one's minute was answered with the deleted row. Its start time is cleared, as an edit
+    // does (#4311). An import must not pass this, or a deleted session comes back.
+    if (opts?.pastTombstone && data.startTime) {
+      await this.db.update(s.activityLogs)
+        .set({ startTime: null, updatedAt: new Date() })
+        .where(and(
+          eq(s.activityLogs.userId, userId),
+          eq(s.activityLogs.date, data.date),
+          eq(s.activityLogs.startTime, data.startTime),
+          isNotNull(s.activityLogs.deletedAt),
+        ))
+    }
     const [r] = await this.db.insert(s.activityLogs)
       .values(values)
       .onConflictDoNothing()
@@ -3412,6 +3452,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       return this.rowToActivityLog(existing)
     }
     return this.rowToActivityLog(r)
+  }
+
+  private async activityLogAt(userId: string, date: string, startTime: string): Promise<ActivityLog | null> {
+    const [row] = await this.db.select().from(s.activityLogs)
+      .where(and(eq(s.activityLogs.userId, userId), eq(s.activityLogs.date, date), eq(s.activityLogs.startTime, startTime)))
+      .limit(1)
+    return row ? this.rowToActivityLog(row) : null
   }
 
   private rowToActivityLog(r: typeof s.activityLogs.$inferSelect): ActivityLog {
@@ -6708,7 +6755,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             console.warn('[pushMutations] body_metrics: discarded out-of-range value(s)', { date: mut.date, dropped })
             warnings.push({
               id: mut.id, domain: mut.domain, date: mut.date,
-              warning: `Out-of-range value(s) discarded: ${dropped.join(', ')}`,
+              warning: `${VALUE_DISCARDED_WARNING_PREFIX}${dropped.join(', ')}`,
             })
           }
           processed++

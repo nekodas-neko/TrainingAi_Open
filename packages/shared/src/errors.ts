@@ -159,3 +159,6 @@ export class LostReadError extends Error {
 export function isLostReadError(err: unknown): err is LostReadError {
   return err instanceof LostReadError || (typeof err === 'object' && err !== null && (err as { __lostRead?: unknown }).__lostRead === LOST_READ_MARKER)
 }
+
+/** How `pushMutations` opens the warning for a body-metric field it stored the row without (#5012). */
+export const VALUE_DISCARDED_WARNING_PREFIX = 'Out-of-range value(s) discarded: '
