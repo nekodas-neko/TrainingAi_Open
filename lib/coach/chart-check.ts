@@ -794,6 +794,33 @@ type NameUniverse = {
 }
 
 const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|ez[- ]bar|trap[- ]bar)\s+/
+const EQUIPMENT_WORD = /(?<![a-z0-9])(barbell|bb|dumbbell|db|cable|machine|smith|kettlebell|kb|(?:ez|trap)(?=[- ]bar))s?(?![a-z0-9])/g
+const EQUIPMENT_SHORT: Record<string, string> = { bb: 'barbell', db: 'dumbbell', kb: 'kettlebell' }
+const equipmentWords = (text: string) => [...text.matchAll(EQUIPMENT_WORD)].map(m => EQUIPMENT_SHORT[m[1]] ?? m[1])
+
+/**
+ * #5063. An equipment word a title or a series name says that the lift it names does not have ("Dumbbell
+ * bench press" over the barbell's rows), or null. A name with no equipment word says nothing wrong.
+ */
+function wrongEquipment(text: string, series: boolean, named: Mention[], lifts: string[]): string | null {
+  if (lifts.length === 0) return null
+  const has = (of: string[]) => new Set(of.flatMap(equipmentWords))
+  const meant = (m: Mention) => {
+    const own = lifts.filter(l => l.replace(EQUIPMENT, '') === m.canon.replace(EQUIPMENT, ''))
+    return own.length > 0 ? own : lifts
+  }
+  // A series is one lift's; a title may name several, so there each name is held to the word before it.
+  const anywhere = has(series && named.length > 0 ? named.flatMap(meant) : lifts)
+  const stray = equipmentWords(text).find(w => !anywhere.has(w))
+  if (stray) return stray
+  for (const m of named) {
+    const before = text.slice(0, m.start).trimEnd().split(/[\s-]+/).pop() ?? ''
+    const [word] = equipmentWords(before)
+    if (word && !has(meant(m)).has(word)) return word
+  }
+  return null
+}
+
 /** Words that are a field's name and also ordinary words: a title holding one is not naming that field. */
 const GENERIC_FIELD_WORDS = new Set(['score', 'net', 'left', 'position', 'factor', 'min', 'max', 'n', 'count', 'deficit', 'budget', 'duration', 'efficiency'])
 const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
@@ -1093,6 +1120,10 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // Barbell Bench Press, but not "press" when Overhead Press was read too.
     const ownWords = [...new Set(charted.subjects.flatMap(sub => sub.split(' ')).filter(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w)))]
     const whole = mentions.filter(n => chartedSubjects.has(n.canon))
+    const equipment = wrongEquipment(t, series, whole, charted.subjects.filter(sub => lifts.has(sub)))
+    if (equipment) {
+      return `The ${where} "${text}" says ${equipment}, but these values are ${list(charted.subjects)}. Name each lift with its own equipment, or with none.`
+    }
     // Whole mentions never overlap (each phrase is used up as it is read), so sorted by start the one that
     // could hold a word is the last one starting at or before it: a binary search, not a scan of every one.
     const wholeSorted = [...whole].sort((x, y) => x.start - y.start)

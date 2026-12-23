@@ -75,4 +75,26 @@ describe('two lifts from one read', () => {
     expect(checkChart(c([60, 61, 62], [40, 41, 42]), turn('getWorkoutsByExercise', value))).toMatchObject({ ok: true })
     expect(checkChart(c([40, 41, 42], [60, 61, 62]), turn('getWorkoutsByExercise', value)).ok).toBe(false)
   })
+
+  const ask = (first: string, title: string) =>
+    checkChart(chart(dates, [[first, [60, 61, 62]], ['Incline bench press', [40, 41, 42]]], title), turn('getWorkoutsByExercise', value))
+
+  it('refuses equipment the lift does not have, in a series name or the title', () => {
+    expect(ask('Dumbbell bench press', 'Bench press and incline bench press').ok).toBe(false)
+    expect(ask('DB bench press', 'Bench press and incline bench press').ok).toBe(false)
+    expect(ask('Bench press', 'Dumbbell bench press and incline bench press').ok).toBe(false)
+    expect(ask('Bench press', 'Bench press and incline bench press (dumbbell)').ok).toBe(false)
+  })
+
+  it('takes its own equipment word, or none', () => {
+    expect(ask('Barbell bench press', 'Barbell bench press and incline bench press').ok).toBe(true)
+    expect(ask('BB bench press', 'Bench press and incline bench press').ok).toBe(true)
+  })
+
+  it('refuses the same on a chart of one lift', () => {
+    const one = { exerciseName: 'bench press', matches: matches.filter(m => m.exercise === 'Barbell Bench Press') }
+    const only = (title: string) => checkChart(chart(dates, [['Weight', [60, 61, 62]]], title), turn('getWorkoutsByExercise', one))
+    expect(only('Dumbbell bench press').ok).toBe(false)
+    expect(only('Barbell bench press')).toMatchObject({ ok: true })
+  })
 })
