@@ -131,10 +131,10 @@ test('the service starts with the activity, names it, and stops when it ends or 
   f.done();
 });
 
-test('a guided walk is named as one', () => {
+test('an interval walk is named as one', () => {
   assert.equal(
     backgroundNotification({ type: { label: 'Walk' }, guidance: { kind: 'walk' } }).body,
-    'Tracking your guided walk',
+    'Tracking your interval walk',
   );
 });
 

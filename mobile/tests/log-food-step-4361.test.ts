@@ -16,7 +16,7 @@ test('today reads "Today" and a past day reads as a date, never ISO digits', () 
 test('the meal step is titled for what it does', () => {
   assert.equal(logFoodTitle('assign'), 'Choose a meal');
   assert.equal(logFoodTitle('review'), 'Review');
-  assert.equal(logFoodTitle('capture'), 'Log Food');
+  assert.equal(logFoodTitle('capture'), 'Log food');
 });
 
 test('the screen uses them', () => {

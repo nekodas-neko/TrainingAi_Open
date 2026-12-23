@@ -48,7 +48,7 @@ export function ExerciseHrTrendCard({ name }: { name: string }) {
       <Stack direction="row" gap="xs" align="center">
         <Icon name="cardio" tone="muted" size={12} />
         <AppText variant="eyebrow" tone="muted">
-          Heart &amp; Recovery
+          Heart &amp; recovery
         </AppText>
       </Stack>
       <View style={{ flexDirection: 'row', gap: theme.spacing.sm }}>

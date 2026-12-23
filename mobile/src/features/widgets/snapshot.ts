@@ -203,12 +203,12 @@ function next(model: RecommendationModel): WidgetNext | null {
         restDay: false,
       };
     case 'rest':
-      return { eyebrow: 'Rest Day', name: 'Rest Day', meta: model.reason, sessionId: null, startable: false, restDay: true };
+      return { eyebrow: 'Rest day', name: 'Rest day', meta: model.reason, sessionId: null, startable: false, restDay: true };
     case 'checkin':
       return {
-        eyebrow: 'Exercise Readiness',
+        eyebrow: 'Exercise readiness',
         name: 'How are you feeling?',
-        meta: 'Log Readiness · ~15 sec',
+        meta: 'Log readiness · ~15 sec',
         sessionId: null,
         startable: false,
         restDay: false,

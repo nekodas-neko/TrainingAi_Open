@@ -66,7 +66,7 @@ export function WorkoutSessionHub({
       }
       footer={
         <AppButton
-          title={allDone ? 'Complete Workout' : 'Continue Workout'}
+          title={allDone ? 'Complete workout' : 'Continue workout'}
           busy={journal.busy}
           onPress={() => {
             if (allDone) {
@@ -123,7 +123,7 @@ export function WorkoutSessionHub({
                   .find((exercise) => exercise.id === selected.id)
                   ?.sets.every((set) => set.completedAt !== null)
                   ? 'View set summary'
-                  : 'Start Exercise'
+                  : 'Start exercise'
               }
               disabled={
                 !!workout.runningSet && workout.runningSet.exerciseId !== selected.id

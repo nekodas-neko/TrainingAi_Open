@@ -21,7 +21,7 @@ test('the path it names is the one the app has', () => {
   assert.equal(friendsTab(0, 0).label, 'Friends');
   assert.match(source('src/features/social/components/FriendsPanel.tsx'), /title=\{`Manage\$\{pending/);
   const sheet = source('src/features/social/components/ManageFriendsSheet.tsx');
-  assert.match(sheet, /title="Manage Friends"/);
+  assert.match(sheet, /title="Manage friends"/);
   assert.match(sheet, />\s*Add friend\s*</);
 });
 

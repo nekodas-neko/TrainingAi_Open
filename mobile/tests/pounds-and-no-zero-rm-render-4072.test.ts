@@ -92,9 +92,9 @@ test('"Up Next" names the next lift’s load in that lift’s own unit', () => {
   const current = done({ ...workout.exercises[0], estimated1rm: null }, '60');
   const next = { ...workout.exercises[0], weightUnit: 'lb' as const };
   next.sets = next.sets.map((set) => ({ ...set, weight: dumbbell }));
-  assert.match(words(createElement(ExerciseSummary, { workout, exercise: current, next })), /Up Next .* 22\.5 lb/);
+  assert.match(words(createElement(ExerciseSummary, { workout, exercise: current, next })), /Up next .* 22\.5 lb/);
   const kgNext = { ...next, weightUnit: 'kg' as const, sets: next.sets.map((s) => ({ ...s, weight: '60' })) };
-  assert.match(words(createElement(ExerciseSummary, { workout, exercise: current, next: kgNext })), /Up Next .* 60 kg/);
+  assert.match(words(createElement(ExerciseSummary, { workout, exercise: current, next: kgNext })), /Up next .* 60 kg/);
 });
 
 test('the session list and the exercise preview read a lift’s load by the unit its toggle chose', () => {

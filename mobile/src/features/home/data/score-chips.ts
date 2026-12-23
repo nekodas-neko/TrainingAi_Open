@@ -23,7 +23,7 @@ export type ScoreKey = 'readiness' | 'heart' | 'sleep' | 'activity';
 export type ScoreChipModel = {
   key: ScoreKey;
   label: string;
-  /** The band styles' small-capital name ("Move" for Activity); scoreChipLabel picks which shows. */
+  /** The band styles' small-capital name ("Rest HR" for Resting HR); scoreChipLabel picks which shows. */
   shortLabel: string;
   value: number | null;
   /** Shown instead of the rounded value. */
@@ -55,7 +55,7 @@ export function homeScoreChips(
     },
     {
       key: 'heart',
-      label: resting ? 'Resting HR' : 'Heart Rate',
+      label: resting ? 'Resting HR' : 'Heart rate',
       shortLabel: resting ? 'Rest HR' : 'HR',
       value: restingHeartRate(data) ?? data?.hrCurrent ?? null,
       unit: 'bpm',
@@ -74,7 +74,7 @@ export function homeScoreChips(
     {
       key: 'activity',
       label: 'Activity',
-      shortLabel: 'Move',
+      shortLabel: 'Activity',
       value: data?.activityScore ?? null,
       qualified: false,
     },

@@ -285,7 +285,7 @@ export function RecipesSheet({
       <Sheet
         visible
         fullHeight
-        title={editor ? (editor === 'new' ? 'Build a meal' : 'Edit meal') : 'My Foods'}
+        title={editor ? (editor === 'new' ? 'Build a meal' : 'Edit meal') : 'My foods'}
         onClose={onClose}
         onBack={editor ? () => setEditor(null) : undefined}
         actions={

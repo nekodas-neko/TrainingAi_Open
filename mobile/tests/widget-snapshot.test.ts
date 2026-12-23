@@ -58,7 +58,7 @@ test("Home's score chips: labels, values and fallbacks", () => {
   assert.deepEqual(chips.map((c) => [c.label, c.value]), [['Readiness', 78.4], ['Resting HR', 52], ['Sleep', 84], ['Activity', 61]]);
   const sparse = homeScoreChips({ hrCurrent: 61, limited: true }, [{ date: '2026-10-22', durationHours: 7.2 }], today);
   assert.equal(sparse[0]!.qualified, true);
-  assert.equal(sparse[1]!.label, 'Heart Rate');
+  assert.equal(sparse[1]!.label, 'Heart rate');
   // #3667: no score is a dash, never the night's hours, as in the current app.
   assert.deepEqual([sparse[2]!.label, sparse[2]!.value, sparse[2]!.display], ['Sleep', null, undefined]);
   assert.equal(sparse[3]!.value, null);
@@ -75,13 +75,13 @@ test("Home's recommendation states, in the card's order of precedence", () => {
   const model = homeRecommendationModel(recInput());
   assert.equal(model.kind, 'session');
   if (model.kind !== 'session') return;
-  assert.equal(model.eyebrow, 'Recommended Today');
+  assert.equal(model.eyebrow, 'Recommended today');
   assert.equal(model.name, 'Upper body');
   assert.equal(model.action, 'start');
   assert.deepEqual(model.facts.map((fact) => fact.text).slice(-2), ['1 exercise', 'Last: —']);
 
   const done = homeRecommendationModel(recInput({ trained: ['Upper body'], restChoice: true }));
-  assert.equal(done.kind === 'session' && [done.eyebrow, done.action].join(), 'Trained Today,completed');
+  assert.equal(done.kind === 'session' && [done.eyebrow, done.action].join(), 'Trained today,completed');
   const active = homeRecommendationModel(recInput({ active: { id: 'w1', sessionName: 'Upper body (edited)' } }));
   assert.equal(active.kind === 'session' && [active.eyebrow, active.name, active.action, active.activeId].join(), 'Workout in progress,Upper body (edited),resume,w1');
 });
@@ -143,7 +143,7 @@ test('the snapshot is version 1 and carries every value already formatted', () =
   const model = homeRecommendationModel(recInput());
   assert.ok(model.kind === 'session');
   assert.deepEqual(snapshot.next, {
-    eyebrow: 'Recommended Today', name: 'Upper body', meta: model.facts.map((fact) => fact.text).join(' · '), sessionId: 'session-one', startable: true, restDay: false,
+    eyebrow: 'Recommended today', name: 'Upper body', meta: model.facts.map((fact) => fact.text).join(' · '), sessionId: 'session-one', startable: true, restDay: false,
   });
   assert.deepEqual(snapshot.nutrition?.kcal, { value: '1,240', label: 'kcal left' });
   assert.deepEqual(snapshot.nutrition?.macros.map((m) => m.left), ['62 g left', '118 g left', '24 g left']);
@@ -183,7 +183,7 @@ test('missing data stays missing in the snapshot rather than turning into zero',
 
 test('rest day and check-in cards reach the snapshot without a session to open', () => {
   assert.deepEqual(widgetSnapshot(input({ recommendation: homeRecommendationModel(recInput({ restChoice: true })) })).next, {
-    eyebrow: 'Rest Day', name: 'Rest Day', meta: 'Next up: Upper body', sessionId: null, startable: false, restDay: true,
+    eyebrow: 'Rest day', name: 'Rest day', meta: 'Next up: Upper body', sessionId: null, startable: false, restDay: true,
   });
   assert.equal(widgetSnapshot(input({ recommendation: homeRecommendationModel(recInput({ mood: null })) })).next?.sessionId, null);
   assert.equal(widgetSnapshot(input({ recommendation: { kind: 'loading' } })).next, null);
@@ -201,7 +201,7 @@ test('only a change of numbers is a new snapshot, and an empty one is never writ
 
 test('the band-style short labels come from the same chip model', () => {
   const chips = homeScoreChips({ restingHr: 50 }, [], today);
-  assert.deepEqual(chips.map((c) => c.shortLabel), ['Ready', 'Rest HR', 'Sleep', 'Move']);
+  assert.deepEqual(chips.map((c) => c.shortLabel), ['Ready', 'Rest HR', 'Sleep', 'Activity']);
   assert.equal(homeScoreChips({}, [], today)[1]!.shortLabel, 'HR');
 });
 

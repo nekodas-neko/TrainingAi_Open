@@ -166,7 +166,7 @@ function HomeMetricTilesImpl({
             unit={water?.unit ?? value.unit}
             icon={value.icon}
             accent={tileColor}
-            openLabel={value.nutrition ? 'View Nutrition' : 'View Body measurements'}
+            openLabel={value.nutrition ? 'View Nutrition' : 'View body measurements'}
             onOpen={value.nutrition ? openNutrition : openBody}
             onLog={value.field ? () => log(value.field!) : undefined}
           />,
@@ -396,7 +396,7 @@ function HomeWidgetBody({
       >
         <Card accent={accent}>
           <Stack direction="row" justify="space-between">
-            {title('Energy Balance')}
+            {title('Energy balance')}
             <AppText variant="micro" tone="muted">
               {resolvedIntake.zoneLabel}
             </AppText>
@@ -447,7 +447,7 @@ function HomeWidgetBody({
         <Card accent={accent}>
           <Stack direction="row" align="center">
             <Stack style={{ flex: 1 }} gap="xs">
-              {title('Body Weight')}
+              {title('Body weight')}
               <AppText variant="hero">{Number.isFinite(healthBody?.latestWeightKg) ? formatKg(healthBody!.latestWeightKg!) : '—'}</AppText>
               <AppText variant="micro" tone="muted">
                 Last {days} days
@@ -669,7 +669,7 @@ function HomeWidgetBody({
         <Card accent={accent}>
           <Stack direction="row" align="center" justify="space-between">
             <Stack gap="xs" style={{ flex: 1 }}>
-              {title('Exercise Readiness')}
+              {title('Exercise readiness')}
               {home.mood ? (
                 <Stack direction="row" align="center">
                   <Icon
@@ -764,7 +764,7 @@ function HomeWidgetBody({
         accessibilityLabel="View muscle status"
       >
         <Card accent={accent}>
-          {title('Muscle Status')}
+          {title('Muscle status')}
           {fatigued.length ? (
             fatigued.map((row) => (
               <Stack key={row.muscle} gap="xxs">
@@ -796,7 +796,7 @@ function HomeWidgetBody({
         accessibilityLabel="View heart rate chart"
       >
         <Card accent={accent}>
-          {title('Heart Rate · Today')}
+          {title('Heart rate · Today')}
           <HrDayCard embedded showEstimated color={accent} />
         </Card>
       </TouchSurface>

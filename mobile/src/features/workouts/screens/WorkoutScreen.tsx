@@ -139,7 +139,7 @@ function WorkoutScreenImpl({
       )}
       <View style={[inset, { paddingBottom: theme.sizes.workoutLift + theme.spacing.sm }]}>
         <HubCard
-          title="Cardio Hub"
+          title="Cardio hub"
           subtitle="Run · Walk · Log anything"
           icon="cardio"
           tone="recovery"

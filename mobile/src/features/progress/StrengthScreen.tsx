@@ -71,7 +71,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                   variant="cardTitle"
                   tone="muted"
                 >
-                  Strength Trend
+                  Strength trend
                 </AppText>
                 <Stack direction="row" align="center" gap="none">
                   <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
@@ -186,7 +186,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
             <Card>
               <Stack direction="row" align="center" justify="space-between">
                 <AppText variant="cardTitle" tone="muted">
-                  Strength Trend
+                  Strength trend
                 </AppText>
                 <ResourceStatus
                   inline

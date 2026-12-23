@@ -68,8 +68,7 @@ test('More words its rows and actions as the current app does (#2902)', () => {
   assert.equal(moreCopy.goals.subtitle, 'Activity level, targets & AI recommendations');
   assert.equal(moreCopy.year.action, 'View →');
   assert.deepEqual(moreCopy.actions, {
-    report: 'Report an Issue',
-    edit: 'Edit Profile',
-    signOut: 'Sign Out',
+    report: 'Report an issue',
+    signOut: 'Sign out',
   });
 });

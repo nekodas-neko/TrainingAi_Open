@@ -137,7 +137,7 @@ export function InjuryControls({
       </Card>
       <Sheet
         visible={open}
-        title="Swap Exercise"
+        title="Swap exercise"
         onClose={() => setOpen(false)}
         onDismiss={() => {
           if (pendingSkip.current) {

@@ -34,14 +34,14 @@ export function dayScoreRows(
     | undefined,
   /** False while the day is loading or its load failed: every tile is a bare dash, never a statement. */
   settled = true,
-): { label: 'Readiness' | 'HR' | 'Sleep' | 'Move'; text: string; muted: boolean }[] {
+): { label: 'Readiness' | 'HR' | 'Sleep' | 'Activity'; text: string; muted: boolean }[] {
   if (!settled) {
-    return (['Readiness', 'HR', 'Sleep', 'Move'] as const).map((label) => ({ label, text: '—', muted: true }));
+    return (['Readiness', 'HR', 'Sleep', 'Activity'] as const).map((label) => ({ label, text: '—', muted: true }));
   }
   return [
     { label: 'Readiness' as const, ...dayScoreTile(data?.scores?.readiness, 'No score') },
     { label: 'HR' as const, ...dayScoreTile(data?.bodyMeta?.restingHeartRate, 'No reading') },
     { label: 'Sleep' as const, ...dayScoreTile(data?.scores?.sleep, 'No score') },
-    { label: 'Move' as const, ...dayScoreTile(data?.scores?.activity, 'No score') },
+    { label: 'Activity' as const, ...dayScoreTile(data?.scores?.activity, 'No score') },
   ];
 }

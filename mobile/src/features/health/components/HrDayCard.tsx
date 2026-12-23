@@ -33,7 +33,7 @@ const DAY_AXIS_LABELS = ['12am', '6am', '12pm', '6pm', '12am'];
 function HrDayCardImpl({
   embedded = false,
   color,
-  title = 'Heart Rate · Today',
+  title = 'Heart rate · Today',
   showEstimated = false,
 }: {
   embedded?: boolean;

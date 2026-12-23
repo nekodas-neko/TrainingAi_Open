@@ -114,6 +114,7 @@ export function SessionSelectionCard({
         openWorkout={openWorkout}
         inline
         completed={completed}
+        actionLabel="Open session"
         onPrepare={() => openSession(session.id)}
       />
     </Card>

@@ -53,7 +53,7 @@ export function homeRecommendationModel(input: RecommendationInput): Recommendat
     kind: 'session',
     session,
     state: active ? 'active' : done ? 'done' : 'recommended',
-    eyebrow: active ? 'Workout in progress' : done ? 'Trained Today' : 'Recommended Today',
+    eyebrow: active ? 'Workout in progress' : done ? 'Trained today' : 'Recommended today',
     name: active?.sessionName ?? session.name,
     facts: sessionFacts(session, today),
     action: active ? 'resume' : done ? 'completed' : rec?.deloadOrRestRecommended ? 'deload' : 'start',

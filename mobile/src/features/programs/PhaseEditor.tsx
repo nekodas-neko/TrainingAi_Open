@@ -66,7 +66,7 @@ export function PhaseEditor({ phase, onClose }: { phase?: SavedPhaseSet; onClose
   }
   if (!draft.ready) {
     return (
-      <WorkoutLayout title="Phase Set" onBack={onClose}>
+      <WorkoutLayout title="Phase set" onBack={onClose}>
         <AppText tone="muted">{draft.error ?? 'Loading saved draft…'}</AppText>
       </WorkoutLayout>
     );
@@ -74,7 +74,7 @@ export function PhaseEditor({ phase, onClose }: { phase?: SavedPhaseSet; onClose
   return (
     <WorkoutLayout
       contentDisabled={action.busy}
-      title={phase ? 'Edit Phase Set' : 'New Phase Set'}
+      title={phase ? 'Edit phase set' : 'New phase set'}
       onBack={action.busy ? undefined : onClose}
       footer={
         <AppButton
@@ -164,7 +164,7 @@ export function PhaseEditor({ phase, onClose }: { phase?: SavedPhaseSet; onClose
         </Card>
       ))}
       <AppButton
-        title="Add Phase"
+        title="Add phase"
         variant="secondary"
         onPress={() =>
           draft.setValue({

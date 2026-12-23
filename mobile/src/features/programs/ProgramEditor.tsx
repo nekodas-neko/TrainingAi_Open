@@ -109,11 +109,11 @@ export function ProgramEditor({
     <WorkoutLayout
       reorderable
       contentDisabled={action.busy}
-      title={program ? 'Edit Program' : 'New Program'}
+      title={program ? 'Edit program' : 'New program'}
       onBack={action.busy ? undefined : onClose}
       footer={
         <AppButton
-          title="Save Program"
+          title="Save program"
           busy={action.busy}
           disabled={!draft.ready}
           onPress={() => {
@@ -135,7 +135,7 @@ export function ProgramEditor({
             onChangeText={(name) => draft.setValue({ ...value, name })}
           />
           <AppText variant="eyebrow" tone="muted">
-            Training Schedule
+            Training schedule
           </AppText>
           <Picker
             label="Schedule"
@@ -232,17 +232,17 @@ export function ProgramEditor({
           ) : (
             <>
               <AppText variant="eyebrow" tone="muted">
-                Training Approach
+                Training approach
               </AppText>
               {program ? (
-                <Badge label={value.phaseMode === 'automatic' ? 'Phase Based' : 'Linear'} />
+                <Badge label={value.phaseMode === 'automatic' ? 'Phase based' : 'Linear'} />
               ) : (
                 <Picker
                   label="Approach"
                   value={value.phaseMode ?? 'manual'}
                   options={[
                     { value: 'manual', label: 'Linear' },
-                    { value: 'automatic', label: 'Phase Based' },
+                    { value: 'automatic', label: 'Phase based' },
                   ]}
                   onChange={(phaseMode) =>
                     draft.setValue({ ...value, phaseMode: phaseMode as 'manual' | 'automatic' })
@@ -251,7 +251,7 @@ export function ProgramEditor({
               )}
               {value.phaseMode === 'automatic' && (
                 <Picker
-                  label="Phase Set"
+                  label="Phase set"
                   value={value.phaseSetId ?? ''}
                   options={[
                     { value: '', label: 'Choose phase set' },
@@ -299,7 +299,7 @@ export function ProgramEditor({
             savedLifts={savedLifts}
           />
           <AppButton
-            title="Add Session"
+            title="Add session"
             variant="secondary"
             onPress={() =>
               draft.setValue({

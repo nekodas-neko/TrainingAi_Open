@@ -551,7 +551,7 @@ export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
  * hub still shows it. A group that moves a Trial out adds one entry here.
  */
 export const MOVED_TRIALS = [
-  { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement Balance card', place: 'health-training' },
+  { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement balance card', place: 'health-training' },
   { id: 'program-sheet', name: 'Program sheet', group: 'lifting', went: 'Programs, as Share program sheet on each program', place: 'programs' },
   { id: 'friends-meals-protein', name: 'Friends’ meals by protein', group: 'friends', went: 'a friend’s shared meals, as the Protein sort', place: 'friends' },
   { id: 'who-sees-what', name: 'Who sees what', group: 'trainers', went: 'Friends, as the Who sees what row at the bottom', place: 'friends' },

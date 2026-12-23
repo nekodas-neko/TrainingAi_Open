@@ -18,7 +18,7 @@ test('the detail runs HR chart, Time in Zone, Route, Splits, as the current app 
     assert.notEqual(index, -1, `${needle} is rendered`);
     return index;
   };
-  const order = ['title="Heart Rate & Pace"', 'Time in Zone', '<RouteMap', '>\n            Splits'].map(at);
+  const order = ['title="Heart rate & pace"', 'Time in zone', '<RouteMap', '>\n            Splits'].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });
 

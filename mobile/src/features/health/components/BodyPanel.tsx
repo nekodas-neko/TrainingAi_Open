@@ -199,7 +199,7 @@ function BodyPanelImpl({
           decimals={1}
           tone="activity"
           onOpen={() => setMetric('steps')}
-          openLabel="View Steps history"
+          openLabel="View steps history"
           caption="Today"
         />
       </Grid>

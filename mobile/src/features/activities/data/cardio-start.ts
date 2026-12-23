@@ -11,13 +11,13 @@ export const START_ROOT_ROWS: readonly {
   title: string;
   caption: string;
 }[] = [
-  { key: 'walk-run', title: 'Walk or run', caption: 'Run, walk, guided walk or treadmill' },
+  { key: 'walk-run', title: 'Walk or run', caption: 'Run, walk, interval walk or treadmill' },
   { key: 'else', title: 'Something else', caption: 'Cycle, swim, anything you log' },
 ];
 export const WALK_RUN_ROWS: readonly { key: WalkRunKind; title: string; caption: string }[] = [
   { key: 'run', title: 'Run', caption: 'Start a free run' },
   { key: 'walk', title: 'Walk', caption: 'Start a free walk' },
-  { key: 'guided', title: 'Guided walk', caption: 'Fast and easy intervals' },
+  { key: 'guided', title: 'Interval walk', caption: 'Fast and easy intervals' },
   { key: 'treadmill', title: 'Treadmill', caption: 'Record it live, or log it after' },
 ];
 export const TREADMILL_KINDS: readonly { value: TreadmillKind; label: string }[] = [

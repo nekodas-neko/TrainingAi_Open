@@ -343,7 +343,7 @@ function NutritionScreenImpl({
           <NutritionStatus date={date} />
           <IconButton
             icon="settings"
-            label="Nutrition Settings"
+            label="Nutrition settings"
             onPress={() => setModal('settings')}
           />
         </>
@@ -400,7 +400,7 @@ function NutritionScreenImpl({
                   <Grid columns={2}>
                     <ActionTile
                       layout="row"
-                      title="Log Food"
+                      title="Log food"
                       icon="plus"
                       disabled={!chosen}
                       onPress={() => {
@@ -418,7 +418,7 @@ function NutritionScreenImpl({
                   </Grid>
                   <ActionTile
                     layout="row"
-                    title="My Foods"
+                    title="My foods"
                     icon="foods"
                     onPress={() => {
                       setLibrary(true);
@@ -560,7 +560,7 @@ function NutritionScreenImpl({
                 {date === n.today && <SupplementsSection date={date} />}
               </Card>
               <AppButton
-                title="End of Day"
+                title="End of day"
                 icon="moon"
                 iconSize={theme.sizes.iconCompact}
                 iconColor={theme.colors.muted}

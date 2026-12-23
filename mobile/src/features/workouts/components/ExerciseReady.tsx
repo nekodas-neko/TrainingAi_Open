@@ -81,7 +81,7 @@ export function ExerciseReady({
       {workout.isBaseline ? (
         <Card tone="brand">
           <AppText variant="eyebrow" tone="brand" style={{ textAlign: 'center' }}>
-            AMRAP Test
+            AMRAP test
           </AppText>
           <AppText variant="caption" tone="muted">
             {bodyweight

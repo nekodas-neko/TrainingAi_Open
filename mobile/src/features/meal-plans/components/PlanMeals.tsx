@@ -363,7 +363,7 @@ export function ActiveMealPlan({
                     <AppButton
                       title={
                         saved && n.view.meals.some((x) => x.id === saved)
-                          ? 'In My Foods'
+                          ? 'In My foods'
                           : 'Save'
                       }
                       variant="ghost"
@@ -384,7 +384,7 @@ export function ActiveMealPlan({
             })}
           {expanded && (
             <AppButton
-              title="Save all to My Foods"
+              title="Save all to My foods"
               variant="secondary"
               busy={busy}
               onPress={() =>

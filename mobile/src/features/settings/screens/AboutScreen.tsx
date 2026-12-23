@@ -129,7 +129,7 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
             <AppText variant="heading">Account</AppText>
             <AppButton
               title="Sign out"
-              variant="secondary"
+              variant="surface"
               disabled={!account.state.hasSession}
               onPress={() => setModal('signout')}
             />

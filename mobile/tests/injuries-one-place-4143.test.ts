@@ -26,6 +26,6 @@ test('Program has no second editor, and the row opens Health › Body', () => {
 test('the action is called "Add injury" on the button and on the sheet', () => {
   const card = read('features/health/components/MuscleStatusCard.tsx');
   assert.match(card, /title="Add injury"/);
-  assert.match(card, /'Add injury' : 'Edit Injury'/);
+  assert.match(card, /'Add injury' : 'Edit injury'/);
   assert.doesNotMatch(card, /\+ Add injury|Record Injury/);
 });

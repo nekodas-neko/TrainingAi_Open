@@ -55,7 +55,7 @@ export function PlanCard({
       onResult({
         status: 'chose',
         id: 'save_all',
-        label: `Saved ${saved} ${saved === 1 ? 'meal' : 'meals'} to My Foods`,
+        label: `Saved ${saved} ${saved === 1 ? 'meal' : 'meals'} to My foods`,
       });
     } catch (failure) {
       setError(failureNotice(
@@ -94,7 +94,7 @@ export function PlanCard({
             />
           ))}
           <AppText variant="caption" tone="muted">
-            Saving copies each meal into My Foods, where you can log or edit it.
+            Saving copies each meal into My foods, where you can log or edit it.
           </AppText>
           {error && <AppText tone="danger">{error}</AppText>}
           {onResult && (
@@ -109,7 +109,7 @@ export function PlanCard({
                 }
               />
               <AppButton
-                title="Save all to My Foods"
+                title="Save all to My foods"
                 busy={busy}
                 disabled={!unsaved.length || !n.ready}
                 style={{ flex: 1.5 }}

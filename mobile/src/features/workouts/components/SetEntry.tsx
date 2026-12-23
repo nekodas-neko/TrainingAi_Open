@@ -214,7 +214,7 @@ export function SetActions({
   const running = workout.runningSet?.setId === set.id;
   return (
     <AppButton
-      title={running ? `Log Set ${index + 1}` : `Start Set ${index + 1}`}
+      title={running ? `Log set ${index + 1}` : `Start set ${index + 1}`}
       disabled={busy || (!!workout.runningSet && !running)}
       onPress={settled(() => {
         void (

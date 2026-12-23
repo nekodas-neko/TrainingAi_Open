@@ -252,8 +252,8 @@ export function GuidedWorkoutScreen({
           workout.soloExerciseId
             ? 'Back to session'
             : last
-              ? 'Complete Workout'
-              : 'Next Exercise'
+              ? 'Complete workout'
+              : 'Next exercise'
         }
         busy={busy}
         onPress={settled(() => {
@@ -329,7 +329,7 @@ export function GuidedWorkoutScreen({
         footer={
           flow.stage === 'warmup' ? (
             <AppButton
-              title="Begin Exercises"
+              title="Begin exercises"
               icon="workout"
               busy={busy}
               onPress={settled(() => {

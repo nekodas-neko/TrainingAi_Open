@@ -303,7 +303,7 @@ function MoreScreenImpl({
                 <ListRow
                   density="snug"
                   divider={false}
-                  title="Data & Sync"
+                  title="Data & sync"
                   leading={<Icon name="cloudDownload" tone="muted" size={theme.sizes.iconCompact} />}
                   onPress={openData}
                 />
@@ -318,7 +318,7 @@ function MoreScreenImpl({
                   <View>
                     <FeatureRow
                       density="snug"
-                      title="Admin Console"
+                      title="Admin console"
                       subtitle={adminPendingSubtitle(adminPending.signups, adminPending.feedback)}
                       onPress={openAdmin}
                       leading={<Icon name="shieldPlain" tone="muted" size={theme.sizes.iconCompact} />}
@@ -344,18 +344,11 @@ function MoreScreenImpl({
                   variant="ghost"
                   onPress={() => setModal('feedback')}
                 />
-                <AppButton
-                  title={moreCopy.actions.edit}
-                  icon="settings"
-                  variant="surface"
-                  style={{ alignSelf: 'flex-start' }}
-                  onPress={openProfile}
-                />
                 {account.state.hasSession && (
                   <AppButton
                     title={moreCopy.actions.signOut}
                     icon="signOut"
-                    variant="danger"
+                    variant="surface"
                     onPress={() => setModal('signout')}
                   />
                 )}

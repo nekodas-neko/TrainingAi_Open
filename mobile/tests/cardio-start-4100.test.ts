@@ -20,10 +20,10 @@ test('the first step offers Walk or run and Something else, nothing else', () =>
   );
 });
 
-test('Walk or run offers Run, Walk, Guided walk and Treadmill in that order', () => {
+test('Walk or run offers Run, Walk, Interval walk and Treadmill in that order', () => {
   assert.deepEqual(
     WALK_RUN_ROWS.map((row) => row.title),
-    ['Run', 'Walk', 'Guided walk', 'Treadmill'],
+    ['Run', 'Walk', 'Interval walk', 'Treadmill'],
   );
 });
 

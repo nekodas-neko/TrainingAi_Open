@@ -5,7 +5,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { personalRecordShareText } from '../logging/summary';
 
 /**
- * #3671. The done screen's "Personal Records" card, as the current app draws it above its XP and
+ * #3671. The done screen's "Personal records" card, as the current app draws it above its XP and
  * stats: a trophy heading in amber that shares the workout, then each exercise that set one, which
  * shares that record. Nothing is drawn when the session set none.
  */
@@ -46,7 +46,7 @@ export function PersonalRecords({
           <Stack direction="row" align="center" gap="xs">
             <Icon name="trophy" size={theme.sizes.iconSmall * 0.7} color={palette.foreground} />
             <AppText variant="caption" style={{ color: palette.foreground, fontWeight: '700' }}>
-              Personal Records
+              Personal records
             </AppText>
           </Stack>
           <Icon name="share" size={theme.sizes.iconSmall * 0.7} color={palette.foreground} />

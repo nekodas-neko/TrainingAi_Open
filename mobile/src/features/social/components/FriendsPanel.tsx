@@ -130,8 +130,8 @@ export function FriendsPanel({
                 value={period}
                 onChange={(value) => setPeriod(value as Period)}
                 options={[
-                  { value: 'weekly', label: 'This Week' },
-                  { value: 'alltime', label: 'All Time' },
+                  { value: 'weekly', label: 'This week' },
+                  { value: 'alltime', label: 'All time' },
                 ]}
               />
               <SegmentedControl

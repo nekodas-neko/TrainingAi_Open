@@ -112,11 +112,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
   });
   return (
     <PageLayout
-      title="Data & Sync"
+      title="Data & sync"
       onBack={onBack}
       actions={
         <StatusIndicator
-          label="Data & Sync"
+          label="Data & sync"
           busy={busy || actions.busy || health.busy || history.status === 'running'}
           error={
             exportError ?? importError ?? actions.error ?? healthError ?? history.error

@@ -6,7 +6,8 @@ const box = ({ children }: Props) => h('div', null, children);
 export const Card = box;
 export const Stack = box;
 export const AppText = box;
-export const Disclosure = ({ children }: Props) => h('div', null, children);
-export const IconButton = () => null;
-export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
+export const Disclosure = ({ children, trailing }: Props) => h('div', null, h('header', null, trailing), children);
+export const IconButton = ({ icon, label }: Props) => h('i', { 'data-icon': icon }, label);
+export const AppButton = ({ title, onPress, accessibilityLabel }: Props) =>
+  h('button', { onClick: () => onPress?.(), 'aria-label': accessibilityLabel }, title);
 export const useTheme = () => ({ theme: { spacing: { sm: 8 } } });
