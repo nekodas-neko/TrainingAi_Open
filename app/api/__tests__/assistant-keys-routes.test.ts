@@ -38,7 +38,9 @@ describe.skipIf(!canRun)('assistant key routes (#5019)', () => {
   })
 
   beforeEach(async () => {
-    const { _resetRateLimitL1 } = await import('@/lib/rate-limit')
+    const { _resetRateLimitL1, _awaitRateLimitFlushes } = await import('@/lib/rate-limit')
+    // A count still being written by the previous test would land after the delete.
+    await _awaitRateLimitFlushes()
     _resetRateLimitL1()
     await raw(`DELETE FROM rate_limits WHERE key LIKE 'assistant-key-%'`)
     await raw(`DELETE FROM assistant_keys WHERE user_id = ANY($1::uuid[])`, [[USER_A, USER_B]])

@@ -44,6 +44,7 @@ describe.skipIf(!canRun)('when an assistant key ends', () => {
   })
 
   beforeEach(async () => {
+    await raw(`DELETE FROM rate_limits WHERE key = $1`, [`pw-change:${USER}`])
     await raw(`DELETE FROM users WHERE email = $1`, [EMAIL])
     await makeAccount(USER)
     await raw(`UPDATE users SET email = $2, password_hash = $3 WHERE id = $1`, [USER, EMAIL, await hashPassword('old-password-5019')])
