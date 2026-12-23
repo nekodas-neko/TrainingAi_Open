@@ -18,7 +18,7 @@ const clean = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
  * One friend's lifts beside yours (#4612): the next session's exercises first, in plan order and matched on the
- * exercise's library id as `tonightRows` matches them, then every other exercise you both log, A to Z. A day is
+ * exercise's library id as `tonightRows` matches them (on the name when the friend's lift has no id), then every other exercise you both log, A to Z. A day is
  * shown only beside the figure it belongs to.
  */
 export function compareLifts(
@@ -29,9 +29,13 @@ export function compareLifts(
 ): CompareLift[] {
   const pairs = liftPairs(mine, theirs, timezone);
   const byKey = new Map(pairs.map((pair) => [pair.key, pair]));
+  // A friend's lift with no library id (one they added themselves) can only be matched on its name.
+  const byName = new Map(liftPairs(mine, theirs.filter((record) => !record.exerciseId), timezone).map((pair) => [pair.key, pair]));
   const first: CompareLift[] = marked.map((row) => {
     const pair = byKey.get(clean(row.exercise));
-    const theirKg = row.friends[0]?.kg ?? null;
+    const byId = row.friends[0]?.kg ?? null;
+    const named = byId === null ? byName.get(clean(row.exercise)) : undefined;
+    const theirKg = byId ?? named?.theirKg ?? null;
     return {
       key: `next-${clean(row.exercise)}`,
       exercise: row.exercise,
@@ -40,7 +44,7 @@ export function compareLifts(
       mineKg: row.mineKg,
       mineDay: pair && pair.mineKg === row.mineKg ? pair.mineDay : '',
       theirKg,
-      theirDay: pair && pair.theirKg === theirKg ? pair.theirDay : '',
+      theirDay: named?.theirDay ?? (pair && pair.theirKg === theirKg ? pair.theirDay : ''),
     };
   });
   const taken = new Set(marked.map((row) => clean(row.exercise)));

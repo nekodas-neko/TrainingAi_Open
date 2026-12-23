@@ -167,6 +167,22 @@ test('a bodyweight lift on the next session reads as a rep max for both, and a l
   assert.match(row, /You: no record\. Sam Test: \d+ RM\.$/);
 });
 
+test('a lift the friend added themselves, with no library id, is read by its name and never as no record', async () => {
+  full();
+  put(friendLiftsSpec(SAM), { lifts: [{ ...lift(BENCH, 'Bench Press', 100), exerciseId: null }] });
+  await mount();
+  const row = stops().find((label) => label?.startsWith('Bench Press'))!;
+  assert.match(row, /On your next session\. You: 92\.5 kg · .+\. Sam Test: 100 kg · /);
+});
+
+// The same name under another library id is another exercise, so its figure is not borrowed.
+test('a friend’s record of another exercise with the same name is not read into the next session’s row', async () => {
+  full();
+  put(friendLiftsSpec(SAM), { lifts: [lift(U(999), 'Bench Press', 100)] });
+  await mount();
+  assert.match(stops().find((label) => label?.startsWith('Bench Press'))!, /Sam Test: no record/);
+});
+
 // The togetherness feed is under a key of its own and saved nowhere; the friend's lifts and profile likewise.
 test('nothing of the friend is saved on the phone', () => {
   assert.equal(togetherFeedSpec.cache(), false);
