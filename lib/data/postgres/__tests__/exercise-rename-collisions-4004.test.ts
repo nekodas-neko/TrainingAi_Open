@@ -3,7 +3,7 @@
 // DATABASE_URL). The one delete a rename makes is the leftover old-name record row (option A,
 // owner-approved on #4004); the tests below pin how narrow it is.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { ddlUnderLock } from './test-ddl-lock'
+import { ddlUnderLock, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { randomUUID } from 'crypto'
 
 const canRun = !!process.env.DATABASE_URL
@@ -40,7 +40,7 @@ describe.skipIf(!canRun)('rename survives collisions, per person (#4004)', () =>
         `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x','Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,
         [id, `rename-4004-${id}@example.com`])
     }
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   afterAll(async () => {
     if (!canRun) return
@@ -50,7 +50,7 @@ describe.skipIf(!canRun)('rename survives collisions, per person (#4004)', () =>
     }
     await pool.query(`DELETE FROM exercise_library WHERE name LIKE $1`, [`Rn4004 ${tag}%`])
     await pool.query(`DELETE FROM users WHERE id IN ($1,$2,$3,$4)`, [A, B, C, CREATOR])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   it('a record under both names no longer aborts the rename; the better figure ends up under the new name', async () => {
     const oldName = name('old'); const newName = name('new')

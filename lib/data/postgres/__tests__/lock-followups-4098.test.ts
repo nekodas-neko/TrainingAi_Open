@@ -15,7 +15,7 @@
  * triggers) is made once, with a lock_timeout and retries, never per test.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
-import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
+import { ddlUnderLock, ddlLockForTimedSteps, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { randomUUID, randomInt } from 'node:crypto'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -56,13 +56,13 @@ describe.skipIf(!canRun)('lock follow-ups (#4098)', () => {
     lock = await import('@/lib/coach/lock-wait')
     wasWait = lock.lockWait.ms
     repo = await (await import('@/lib/data')).getRepositoryAsync()
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
   afterAll(async () => {
     if (lock) lock.lockWait.ms = wasWait
     if (!pool) return
     await pool.query(`DELETE FROM error_events WHERE user_id = $1`, [U])
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
   beforeEach(async () => {
     lock.lockWait.ms = wasWait
     await pool.query(`DELETE FROM error_events WHERE user_id = $1`, [U])
@@ -193,11 +193,11 @@ describe.skipIf(!canRun)('lock follow-ups (#4098)', () => {
         await ddl(`DROP FUNCTION IF EXISTS ${gateSlotFn}()`).catch(() => undefined)
         await ddl(`DROP FUNCTION IF EXISTS ${gateProgramFn}()`).catch(() => undefined)
       }
-    })
+    }, DDL_HOOK_TIMEOUT_MS)
     afterAll(async () => {
       await dropGates()
       await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[]) OR name = ANY($2)`, [libIds, [LIFT, ALT, RENAMED]])
-    })
+    }, DDL_HOOK_TIMEOUT_MS)
     beforeEach(async () => {
       await pool.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[LIFT, ALT, RENAMED]])
       libIds.length = 0

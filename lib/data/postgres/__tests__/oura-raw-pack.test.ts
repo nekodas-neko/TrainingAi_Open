@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
-import { ddlUnderLock } from './test-ddl-lock'
+import { ddlUnderLock, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { bodyToHex, hexToBody, packFrames, unpackFrames } from '@/lib/oura-ble/frame-pack'
 import { DS_BUCKET_SPAN, readRawFrames } from '@/lib/data/postgres/slices/oura-raw-frames'
 import {
@@ -53,7 +53,7 @@ describe.skipIf(!canRun)('the raw-frame packer', () => {
        VALUES ($1, $2, 'x', 'Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,
       [TEST_USER_ID, `packer-${TEST_USER_ID}@example.com`],
     )
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
   beforeEach(async () => {
     await pool.query(`DELETE FROM oura_raw_packed WHERE user_id=$1`, [TEST_USER_ID])
     await pool.query(`DELETE FROM oura_raw_samples WHERE user_id=$1`, [TEST_USER_ID])
@@ -62,7 +62,7 @@ describe.skipIf(!canRun)('the raw-frame packer', () => {
     await pool.query(`DELETE FROM oura_raw_packed WHERE user_id=$1`, [TEST_USER_ID])
     await pool.query(`DELETE FROM oura_raw_samples WHERE user_id=$1`, [TEST_USER_ID])
     await pool.query(`DELETE FROM users WHERE id=$1`, [TEST_USER_ID])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   it('packs a sealed bucket and the frames read back identically', async () => {
     await insertHot(coldFrames)

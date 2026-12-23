@@ -20,15 +20,11 @@ Instead, a local Postgres 16 instance is set up automatically:
   mood data.
 - It writes `DATABASE_URL=postgresql://postgres:postgres@localhost:5433/trainingai_dev`
   to `.env.local`, which `next dev` picks up automatically.
-- **The session-start hook exports a different, Unix-socket form** —
-  `postgresql://postgres:postgres@/trainingai_dev?host=/tmp&port=5433`. Both reach the same
-  database and either is fine for ordinary work, **but a test that re-points the URL at another
-  Postgres role cannot do it over a socket**: rewriting the credentials leaves the connection as the
-  superuser. `claude-ro-readonly-role.test.ts` is the one that does this, and under the socket URL
-  it used to fail 20 of 21 tests at once — reading exactly like a broken read-only guarantee when it
-  was a broken harness (cost a session on 2026-08-04; it now skips loudly instead). **If a DB test
-  behaves differently under `pnpm test` than you expect, check which URL form is in your shell
-  first.** Re-run role-sensitive suites with the TCP form above.
+  The session-start hook runs the same script, so it prints the same address (#5080). If the
+  cluster answers on its Unix socket only, the script writes the socket form instead,
+  `postgresql://postgres:postgres@/trainingai_dev?host=/tmp&port=5433`. **With that form some tests
+  fail with `Invalid URL` and the role-based ones skip** (rewriting the credentials of a socket URL
+  leaves the connection as the superuser), so use the TCP form for any run you intend to trust.
 - Re-running `pnpm db:local` is safe — it's fully idempotent and won't re-seed if
   the `users` table is non-empty.
 - **So a database left alone for days holds history that ends days ago** — the seed dates everything
@@ -243,24 +239,17 @@ DB-backed file hits its `describe.skipIf(!canRun)` and **skips silently**. A bar
 passed / 1,247 skipped tests)** and exits 0 — against **862 passed / 5 skipped files (8,098 passed /
 86 skipped)** for the same tree with `DATABASE_URL` set, where four real failures surfaced. The
 skipped count is the only tell, and it is easy to read past. **Always run the suite as
-`DATABASE_URL=postgresql://postgres:postgres@/trainingai_dev?host=/tmp&port=5433 pnpm test`** (or
+`DATABASE_URL=postgresql://postgres:postgres@localhost:5433/trainingai_dev pnpm test`** (or
 `env DATABASE_URL=… pnpm ci:local`) before calling a change tested; CI sets the variable, so a green
 here that CI then fails is this gap, not flake.
 
-**Second blind spot, same shape, found the same day: the socket URL disables the TCP-only tests.**
-The value provisioned into `.env.local` and printed by the session-start hook is the **Unix-socket**
-form, `postgresql://postgres:postgres@/trainingai_dev?host=/tmp&port=5433`. Three `claude_ro` files
-and `lib/export/__tests__/db-snapshot-integration.test.ts` gate on `isTcpUrl(DATABASE_URL)` — they
-provision a real read-only role, which needs a password login over TCP — so with the socket form
-they **skip**, and the CI run executes 27 tests the local run never reaches. That is exactly how
-LB-66 shipped a red `Tests` job past a green local suite: migration 271 added two columns and
-`db-snapshot-integration.test.ts`'s drift check is what enforces regenerating the `claude_ro`
-views, and it had skipped locally. **The same server also listens on `localhost:5433`, so use the
-TCP form for any run you intend to trust:**
-
-```
-DATABASE_URL=postgresql://postgres:postgres@localhost:5433/trainingai_dev pnpm test
-```
+**Second blind spot, same shape, found the same day: a socket URL disables the TCP-only tests.**
+The setup script used to print the Unix-socket form. Three `claude_ro` files and
+`lib/export/__tests__/db-snapshot-integration.test.ts` gate on `isTcpUrl(DATABASE_URL)` — they
+provision a real read-only role, which needs a password login over TCP — so with that form they
+**skip**, and CI runs 27 tests the local run never reaches. That is how LB-66 shipped a red `Tests`
+job past a green local suite. If your shell or `.env.local` still holds the socket form, re-run
+`pnpm db:local` or set the TCP form above.
 
 **Corollary worth its own line: any migration that adds a column to a table with a `claude_ro` view
 needs `lib/data/postgres/claude-ro-views.sql` regenerated in the SAME PR** (`CLAUDE_RO_OWNER_USER_ID=<uuid>

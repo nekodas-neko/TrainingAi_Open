@@ -42,7 +42,13 @@ if ! su postgres -c "/usr/lib/postgresql/16/bin/psql -p $PGPORT -h /tmp -lqt" | 
   su postgres -c "/usr/lib/postgresql/16/bin/psql -p $PGPORT -h /tmp -c \"ALTER USER postgres PASSWORD 'postgres';\"" >/dev/null
 fi
 
-LOCAL_DATABASE_URL="postgresql://postgres:postgres@/$DBNAME?host=/tmp&port=$PGPORT"
+# #5080: the TCP form where the server answers on it, because tests that read the address with `new URL`
+# reject the socket form's empty host. A cluster configured for the socket only keeps that form.
+if su postgres -c "/usr/lib/postgresql/16/bin/pg_isready -p $PGPORT -h localhost" >/dev/null 2>&1; then
+  LOCAL_DATABASE_URL="postgresql://postgres:postgres@localhost:$PGPORT/$DBNAME"
+else
+  LOCAL_DATABASE_URL="postgresql://postgres:postgres@/$DBNAME?host=/tmp&port=$PGPORT"
+fi
 
 echo "[local-db] Applying migrations..."
 DATABASE_URL="$LOCAL_DATABASE_URL" node "$REPO_ROOT/scripts/local-db/migrate.js"

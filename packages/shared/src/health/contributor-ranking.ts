@@ -16,11 +16,13 @@ import { labelFor } from './contributor-labels'
  * and every readiness insight was built on `checkin [object Object]/100`. Found 2026-09-26 by
  * running the route rather than by reading it (RV-201).
  */
-type ContributorValue = number | { score?: number | null } | null | undefined
+type ContributorValue = number | { score?: number | null; gap?: unknown } | null | undefined
 
 function scoreOf(v: ContributorValue): number | null {
   if (v == null) return null
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  // #5028: a `gap` (`no_input`, `awaiting_baseline`) means the score is a neutral placeholder.
+  if (v.gap != null) return null
   const score = (v as { score?: unknown }).score
   return typeof score === 'number' && Number.isFinite(score) ? score : null
 }

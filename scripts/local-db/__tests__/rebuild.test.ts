@@ -18,7 +18,8 @@ describe('rebuild.js vetTarget', () => {
     expect(vetTarget('postgresql://p:p@[::1]:5433/trainingai_dev').dbName).toBe('trainingai_dev')
     const socket = vetTarget('postgresql://p:p@/trainingai_dev?host=/tmp&port=5433')
     expect(socket.dbName).toBe('trainingai_dev')
-    // `setup.sh` writes this form. `new URL()` rejects it outright, which the first draft missed.
+    // `setup.sh` wrote this form until #5080, so an older `.env.local` can still hold it. `new URL()`
+    // rejects it outright, which the first draft missed.
     expect(socket.adminUrl).toBe('postgresql://p:p@/postgres?host=/tmp&port=5433')
   })
 

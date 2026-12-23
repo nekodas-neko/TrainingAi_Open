@@ -10,7 +10,7 @@
  * Runs only against a real Postgres (DATABASE_URL). Made-up names and numbers only.
  */
 import { sql } from 'drizzle-orm'
-import { ddlUnderLock, holdDdlLockSharedPerTest } from './test-ddl-lock'
+import { ddlUnderLock, holdDdlLockSharedPerTest, DDL_HOOK_TIMEOUT_MS } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
 // The error report goes to the error_events table; here it is counted (a stuck lock must be reported, once).
@@ -67,7 +67,7 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
     ids.lift = await ex(LIFT, 0, libId)
     ids.slotA = await ex('Q4076 Slot A', 1, null)
     ids.slotB = await ex('Q4076 Slot B', 2, null)
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   beforeEach(async () => {
     reportServerError.mockClear()
@@ -82,7 +82,7 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
     if (!canRun || !pool) return
     await pool.query(`DELETE FROM users WHERE id = $1`, [USER])
     await pool.query(`DELETE FROM exercise_library WHERE id = $1 OR name = $2`, [libId ?? null, NEW_LIFT])
-  })
+  }, DDL_HOOK_TIMEOUT_MS)
 
   /**
    * Another writer of this lift is in flight and not committed. It follows the lock protocol, and its row
@@ -323,7 +323,7 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
           END IF;
           RETURN NEW;
         END $f$`)
-    })
+    }, DDL_HOOK_TIMEOUT_MS)
     beforeEach(async () => {
       await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS q4080_history_timeout ON coach_changes`)
       await ddlUnderLock(pool, `CREATE TRIGGER q4080_history_timeout BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION q4080_history_timeout()`)
@@ -333,7 +333,7 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
       await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS q4080_history_timeout ON coach_changes`)
       await pool.query(`DROP FUNCTION IF EXISTS q4080_history_timeout()`)
       await pool.query(`DELETE FROM nutrition_targets WHERE user_id = $1`, [USER])
-    })
+    }, DDL_HOOK_TIMEOUT_MS)
 
     it('transactional (lift preference): refused as busy, the preference write rolled back, reported once', async () => {
       const out = await applyLift(rest('x', 60))
