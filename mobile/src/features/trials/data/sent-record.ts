@@ -157,5 +157,5 @@ export const SENT_RECORD_NOTE =
   'This is what you sent, not what they have now: they can change their copy and you cannot read it. To send the new version, send it again under a new name.';
 export const SENT_LOCAL_NOTE =
   'The programs you sent are kept on this phone only, up to 3 per person, and nobody else sees them. They are lost if the app is reinstalled. Turning this Trial off keeps them; “Delete what I kept” removes them.';
-export const NOTHING_KEPT_NOTE = 'Nothing sent since this Trial was switched on. Each program you send from now on is kept here.';
+export const NOTHING_KEPT_NOTE = 'No copy of anything you sent them is kept yet. Each program you send from now on is kept here.';
 export const DELETE_RECORD_CONFIRM = 'Delete every program kept here? This cannot be undone. Nothing in anyone’s account changes.';

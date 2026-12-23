@@ -295,14 +295,14 @@ test('another account on the same phone sees none of it', async () => {
 });
 
 test('the trial is in the hub, off by default, and its saved views leave when it is turned off', async () => {
-  const entry = trialById('training-others');
+  const entry = trialById('people-training');
   assert.ok(entry, 'registered');
   assert.equal(entry.name, 'Training others');
   assert.equal(entry.screen, 'more-trial-trainer');
-  assert.equal(TRIALS.filter((t) => t.id === 'training-others').length, 1);
-  assert.equal(trialGate(defaultTrialState(), 'training-others'), 'off');
-  assert.equal(trialMayRead(trialGate(defaultTrialState(), 'training-others')), false, 'off asks for nothing');
-  assert.deepEqual(TRIAL_VIEWS['training-others']().map((v) => v.path).sort(), [assignedToMeSpec.path, relationshipsSpec.path].sort());
+  assert.equal(TRIALS.filter((t) => t.id === 'people-training').length, 1);
+  assert.equal(trialGate(defaultTrialState(), 'people-training'), 'off');
+  assert.equal(trialMayRead(trialGate(defaultTrialState(), 'people-training')), false, 'off asks for nothing');
+  assert.deepEqual(TRIAL_VIEWS['people-training']().map((v) => v.path).sort(), [assignedToMeSpec.path, relationshipsSpec.path].sort());
 
   const f = fixture(me, { asTrainer: [row(1, me, other, 'accepted', 'Sam')], asTrainee: [] });
   const keyed = f.storage as typeof f.storage & { keys?: (prefix: string) => Promise<string[]> };
@@ -312,7 +312,7 @@ test('the trial is in the hub, off by default, and its saved views leave when it
   await resources.load(assignedToMeSpec);
   const saved = () => [...f.values.keys()].filter((key) => key.includes('/api/trainer/'));
   assert.equal(saved().length, 2, 'both views are saved on the phone while the trial is on');
-  await forgetTrialViews(resources, 'training-others');
+  await forgetTrialViews(resources, 'people-training');
   assert.deepEqual(saved(), [], 'turned off, no saved copy of another person is left');
 });
 

@@ -10,7 +10,7 @@ import { useTrialGateQuiet } from './useTrials';
 import type { TrainerRelationshipRow } from './trainer-models';
 
 /**
- * Keeps the body of a send that was answered with a success, while "What I sent" is switched on (#4876). It is
+ * Keeps the body of a send that was answered with a success, while "Training others" is switched on (#4876). It is
  * called after the answer and never before, so a refused or unanswered send is never recorded. A stored value
  * that cannot be read, or is damaged, is left exactly as it is: nothing is written over it. Writes are queued
  * one after another with the pruning of gone relationships, so ten sends in a row keep all ten.
@@ -18,7 +18,7 @@ import type { TrainerRelationshipRow } from './trainer-models';
 export function useSentRecorder() {
   const storage = useLocalStorage();
   const connection = useAccountContext().dataReader;
-  const on = useTrialGateQuiet('what-i-sent') === 'on';
+  const on = useTrialGateQuiet('people-training') === 'on';
   const accountKey = connection ? trialsAccountKey(connection.origin, connection.userId) : null;
   const scoped = useMemo(() => (connection ? storage.account(connection.origin, connection.userId) : null), [storage, connection]);
   return useCallback(

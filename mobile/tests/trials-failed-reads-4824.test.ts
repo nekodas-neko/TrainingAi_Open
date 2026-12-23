@@ -33,13 +33,6 @@ test('protein by meal: the status icon, the pull-to-refresh and the three retrie
   assert.doesNotMatch(text, /title="Retry"/);
 });
 
-test('training others: a failed programs read is not "no programs yet"', () => {
-  const build = src('components/TrainerBuild.tsx');
-  assert.match(build, /\{!loading && !failed && mine\.length === 0 &&/);
-  assert.match(build, /failed && mine\.length === 0[\s\S]*InlineRetry/);
-  assert.match(src('screens/TrainingOthersTrialScreen.tsx'), /failed=\{!!programs\.error && !programs\.data\}/);
-});
-
 test('main lifts: a failed profile read is not the question of which table', () => {
   const text = src('components/SexQuestion.tsx');
   const failedAt = text.indexOf('phone.failed || (!!profile.error && !profile.data)');

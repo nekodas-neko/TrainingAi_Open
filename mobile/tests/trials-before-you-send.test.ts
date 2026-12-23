@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { after, beforeEach, test } from 'node:test';
+import test from 'node:test';
 import { ASSIGN_LIMITS } from '@trainingai/shared/validation/trainer';
-import { NOTHING_DROPPED_LINE, NO_PROGRAMS_LINE, SWITCHED_OFF_LINE, sendCheck } from '../src/features/trials/data/before-you-send.ts';
-import { here, loadDom } from './fixtures/dom-harness.ts';
-import { asked, gate, pull, reads, refreshed, userId } from './fixtures/trials-group-a-stubs.ts';
+import { NOTHING_DROPPED_LINE, SWITCHED_OFF_LINE, sendCheck } from '../src/features/trials/data/before-you-send.ts';
 
 // #4840 Before you send: what the assign route will change or drop, from one of your own programs. Made-up programs throughout.
 type Program = Parameters<typeof sendCheck>[0];
@@ -114,103 +112,4 @@ test('too many exercises in a session and a program with no sessions are listed,
   for (const check of [sendCheck(FULL), sendCheck(crowded), sendCheck(program())]) {
     for (const line of check.lines) assert.doesNotMatch(line, /\b(should|try|consider|fix|add|remove|we suggest)\b/i, line);
   }
-});
-
-// ── the screen, rendered ──────────────────────────────────────────────────────────────────────────────────────
-const stubs = here('./trials-group-a-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
-const dom = await loadDom([
-  {
-    from: src('screens/BeforeYouSendTrialScreen.tsx'),
-    to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../../workouts/data/models'],
-  },
-]);
-const { BeforeYouSendTrialScreen } = await import('../src/features/trials/screens/BeforeYouSendTrialScreen.tsx');
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const stops = () => [...doc().querySelectorAll('[data-stop]')].map((node) => node.getAttribute('aria-label'));
-const mount = () => dom.act(async () => dom.root.render(dom.h(BeforeYouSendTrialScreen, { onBack: () => {} })));
-const PROGRAMS = '/api/workout-templates';
-const RECEIVED = '/api/trainer/assigned-to-me';
-const saved = (id: string, name: string, built: Program) => ({ ...built, id, userId: 'user-1', name });
-const give = (programs: unknown[], assignments: unknown[] = []) => {
-  reads.set(PROGRAMS, { data: { programs } });
-  reads.set(RECEIVED, { data: { assignments } });
-};
-
-beforeEach(() => {
-  reads.clear();
-  asked.length = 0;
-  refreshed.length = 0;
-  pull.current = null;
-  gate.current = 'on';
-  userId.current = 'user-1';
-});
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
-
-test('rendered, full history: the programs are listed, and the one picked shows what changes, as one TalkBack stop', async () => {
-  give([saved('p1', 'Strength block', FULL), saved('p2', 'Short block', SHORT)]);
-  await mount();
-  assert.match(text(), /Strength block/);
-  assert.match(text(), /Short block/);
-  assert.doesNotMatch(text(), /dropped on send/, 'nothing is checked until one is picked');
-  await dom.click('Check this program');
-  assert.match(text(), /2 exercises have muscle labels the app does not know \(‘Full Body’, ‘Cardio’\), dropped on send\./);
-  assert.match(text(), /1 session has no exercises\./);
-  assert.match(text(), /The program arrives switched off\./);
-  const spoken = stops().find((label) => label?.startsWith('Strength block'));
-  assert.ok(spoken, 'the result is one stop that starts with the program’s name');
-  assert.match(spoken!, /3 sessions\. .*2 exercises have no role\./);
-  await dom.click('Choose another program');
-  assert.match(text(), /Short block/);
-});
-
-test('rendered, short history: a program within every limit says nothing is dropped', async () => {
-  give([saved('p2', 'Short block', SHORT)]);
-  await mount();
-  await dom.click('Check this program');
-  assert.match(text(), /Nothing is dropped on send\./);
-  assert.match(text(), /1 session/);
-});
-
-test('rendered, empty: no programs says so in one plain line', async () => {
-  give([]);
-  await mount();
-  assert.ok(text().includes(NO_PROGRAMS_LINE));
-  assert.doesNotMatch(text(), /Couldn’t load/);
-});
-
-test('rendered: a program a trainer sent you is not offered as yours to check', async () => {
-  give([saved('p1', 'Mine', SHORT), saved('p9', 'From my trainer', FULL)], [{ assignmentId: 'a', programId: 'p9' }]);
-  await mount();
-  assert.match(text(), /Mine/);
-  assert.doesNotMatch(text(), /From my trainer/);
-});
-
-test('rendered: a failed read shows the shared failed-read card, and Retry reads both lists again', async () => {
-  reads.set(PROGRAMS, { error: 'down' });
-  reads.set(RECEIVED, { data: { assignments: [] } });
-  await mount();
-  assert.match(text(), /Couldn’t load your programs/);
-  await dom.click('Retry');
-  assert.deepEqual([...refreshed].sort(), [PROGRAMS, RECEIVED].sort());
-});
-
-test('rendered: off, it shows the off card and asks for nothing', async () => {
-  gate.current = 'off';
-  give([saved('p1', 'Strength block', FULL)]);
-  await mount();
-  assert.equal(asked.length, 0, 'no request while off');
-  assert.doesNotMatch(text(), /Strength block/);
-});
-
-test('rendered: pull-to-refresh re-reads both lists, and nothing but reads is asked', async () => {
-  give([saved('p1', 'Strength block', FULL)]);
-  await mount();
-  await dom.act(async () => pull.current?.());
-  assert.deepEqual([...refreshed].sort(), [PROGRAMS, RECEIVED].sort());
-  assert.deepEqual([...new Set(asked)].sort(), [PROGRAMS, RECEIVED].sort());
 });

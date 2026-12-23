@@ -9,8 +9,12 @@ export * from './trials-stored-stubs.ts';
 export type Read = { data?: unknown; error?: string | null; loading?: boolean };
 export const reads = new Map<string, Read>();
 export const refreshed: string[] = [];
+export const loaded: string[] = [];
 export const userId = { current: 'user-1' };
-export const gateNow = { current: 'on' as 'on' | 'off' };
+export const gateNow = { current: 'on' as 'on' | 'off' | 'failed' };
+export const page = { pull: null as null | (() => void), back: null as null | (() => void), switchRetries: 0 };
+/** Every read asked for, with the gate it was asked under. */
+export const asked: { path: string; gate: string }[] = [];
 export const gateQuiet = { current: 'on' as 'on' | 'off' };
 /** What a write to the server answers: a test sets it per call. Each call is logged in `writes`. */
 export const writes: { path: string; body: unknown }[] = [];
@@ -21,9 +25,17 @@ export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role
 export const Card = ({ children }: Props) => h('section', null, children);
 export const Stack = ({ children, accessible, accessibilityLabel }: Props) => h('div', accessible ? { 'aria-label': accessibilityLabel, 'data-stop': 'true' } : null, children);
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
-export const TabPanel = ({ children }: Props) => h('div', null, children);
+export const TabPanel = ({ children, onRefresh }: Props) => {
+  page.pull = onRefresh ?? null;
+  return h('div', null, children);
+};
+export const Pressable = ({ children, onPress, accessibilityLabel, accessibilityState }: Props) =>
+  h('button', { 'aria-label': accessibilityLabel, 'aria-expanded': accessibilityState?.expanded, onClick: () => onPress?.() }, children);
 export const AppButton = ({ title, onPress, disabled, accessibilityLabel }: Props) => h('button', { disabled, 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, title);
-export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
+export const PageLayout = ({ children, title, onBack }: Props) => {
+  page.back = onBack ?? null;
+  return h('main', { 'data-title': title }, children);
+};
 export const StatusIndicator = () => null;
 export const Avatar = () => null;
 export const Sheet = ({ visible, children }: Props) => (visible ? h('div', null, children) : null);
@@ -42,6 +54,9 @@ export const useTheme = () => ({ theme: { spacing: { md: 12, lg: 16, xs: 4 }, si
 export const useWorkoutContext = () => ({ timezone: 'Australia/Sydney' });
 export const useTrialGate = () => gateNow.current;
 export const useTrialGateQuiet = () => gateQuiet.current;
+export const useTrialGateWithRetry = () => ({ gate: gateNow.current, retry: () => void (page.switchRetries += 1) });
+export const useUndo = () => ({ perform: async (action: { apply: () => Promise<unknown> }) => void (await action.apply()) });
+export const useTrainingSync = () => ({ store: null });
 export const useSentRecorder = () => (row: { traineeId: string | null }, _body: unknown, programId: string) => void recorded.push({ traineeId: row.traineeId, programId });
 
 // One object for every read, so a screen that builds a TrainerActions from it keeps it between renders.
@@ -56,9 +71,13 @@ const sharedResources = {
     return answer.current(path, body);
   },
   invalidate: () => undefined,
-  load: () => Promise.resolve(undefined),
+  load: (spec: { path: string }) => {
+    loaded.push(spec.path);
+    return Promise.resolve(undefined);
+  },
 };
-export function useTrialResource(spec: { path: string }) {
+export function useTrialResource(spec: { path: string }, gate = 'on') {
+  asked.push({ path: spec.path, gate });
   const read = reads.get(spec.path) ?? {};
   return {
     data: read.data ?? null,
@@ -110,3 +129,4 @@ const listedResources = {
 /** A test that needs the real reader (live against cached answers) puts it here. */
 export const hostResources: { current: unknown } = { current: null };
 export const useWorkoutResources = () => hostResources.current ?? listedResources;
+export const IconButton = ({ label, onPress, disabled }: Props) => h('button', { 'aria-label': label, disabled, onClick: () => onPress?.() });

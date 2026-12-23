@@ -1,35 +1,45 @@
-import { useState } from 'react';
 import { AppButton, AppText, Avatar, Card, ConfirmationCard, IconButton, Notice, Sheet, Stack, TextField } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
+import type { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { withRefusalText, type TrainerActions } from '../data/trainer-actions';
 import type { TrainerRelationshipRow } from '../data/trainer-models';
-import { REQUEST_BUTTON, REQUEST_FIELD_HINT, noPeople, personName, revokeConfirm, revokeKind, type PeopleGroups } from '../data/trainer-view';
+import { REQUEST_BUTTON, REQUEST_FIELD_HINT, personName, revokeConfirm, revokeKind, type PeopleGroups } from '../data/trainer-view';
 import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer';
 
-/** People: ask someone to be your trainee, answer requests to you, and end any of it, from either side. */
+/**
+ * Ask someone to be your trainee, answer requests to you, and see who trains you. It only draws: what is typed, what
+ * is being ended and the write in flight are the screen's, so opening another part of the screen keeps them.
+ */
 export function TrainerPeople({
   groups,
   userId,
   actions,
-  onBuild,
+  action,
+  typed,
+  onTyped,
+  ending,
+  onEnding,
+  askedLines,
 }: {
   groups: PeopleGroups;
   userId: string;
   actions: TrainerActions | null;
-  onBuild: (row: TrainerRelationshipRow) => void;
+  action: ReturnType<typeof useWorkoutAction>;
+  typed: string;
+  onTyped: (typed: string) => void;
+  ending: TrainerRelationshipRow | null;
+  onEnding: (row: TrainerRelationshipRow | null) => void;
+  /** By request: "Sam asked to train you 3 days ago." */
+  askedLines: ReadonlyMap<string, string>;
 }) {
   const { theme } = useTheme();
-  const action = useWorkoutAction();
-  const [typed, setTyped] = useState('');
-  const [ending, setEnding] = useState<TrainerRelationshipRow | null>(null);
   const send = () => {
     if (!actions || !typed.trim()) return;
     let answer: string | null = null;
     void action
       .run(async () => {
         answer = await withRefusalText('request', () => actions.request(typed));
-        setTyped('');
+        onTyped('');
       }, () => answer ?? FRIEND_REQUEST_ANSWER);
   };
   const accept = (row: TrainerRelationshipRow) =>
@@ -44,7 +54,7 @@ export function TrainerPeople({
         'Done.',
       )
       .then((ok) => {
-        if (ok) setEnding(null);
+        if (ok) onEnding(null);
       });
   };
   const person = (row: TrainerRelationshipRow, trailing: React.ReactNode, caption?: string) => (
@@ -62,7 +72,7 @@ export function TrainerPeople({
     </Stack>
   );
   const endButton = (row: TrainerRelationshipRow, label: string) => (
-    <IconButton icon="close" label={label} disabled={action.busy} onPress={() => setEnding(row)} />
+    <IconButton icon="close" label={label} disabled={action.busy} onPress={() => onEnding(row)} />
   );
   const confirm = ending ? revokeConfirm(revokeKind(ending, userId), personName(ending.otherUser)) : null;
   return (
@@ -75,7 +85,7 @@ export function TrainerPeople({
         <TextField
           label="Email or friend code"
           value={typed}
-          onChangeText={setTyped}
+          onChangeText={onTyped}
           maxLength={320}
           hint={REQUEST_FIELD_HINT}
           keyboardType="email-address"
@@ -91,9 +101,6 @@ export function TrainerPeople({
           </AppText>
         )}
       </Card>
-      {noPeople(groups) && (
-        <AppText tone="muted">No one yet. Requests you send, and requests to you, show here.</AppText>
-      )}
       {groups.incoming.length > 0 && (
         <Card>
           <AppText variant="eyebrow" tone="muted">
@@ -104,45 +111,11 @@ export function TrainerPeople({
               row,
               <Stack direction="row" gap="sm">
                 <IconButton icon="check" label={`Accept ${personName(row.otherUser)}`} disabled={action.busy} onPress={() => accept(row)} />
-                <IconButton icon="close" label={`Decline ${personName(row.otherUser)}`} disabled={action.busy} onPress={() => setEnding(row)} />
+                <IconButton icon="close" label={`Decline ${personName(row.otherUser)}`} disabled={action.busy} onPress={() => onEnding(row)} />
               </Stack>,
-              'Waiting for your answer',
+              askedLines.get(row.id) ?? 'Waiting for your answer',
             ),
           )}
-        </Card>
-      )}
-      {groups.sent.length > 0 && (
-        <Card>
-          <AppText variant="eyebrow" tone="muted">
-            Your requests
-          </AppText>
-          {groups.sent.map((row) => {
-            // Until they accept, the server tells the asker nothing about the person beyond what was typed.
-            const shown = row.otherUser.displayName ?? 'Someone you asked';
-            return person(
-              { ...row, otherUser: { ...row.otherUser, displayName: shown } },
-              endButton(row, `Cancel request to ${shown}`),
-              'Waiting for them to accept',
-            );
-          })}
-        </Card>
-      )}
-      {groups.trainees.length > 0 && (
-        <Card>
-          <AppText variant="eyebrow" tone="muted">
-            People you train
-          </AppText>
-          {groups.trainees.map((row) => (
-            <Stack key={row.id} gap="sm">
-              {person(row, endButton(row, `Stop training ${personName(row.otherUser)}`))}
-              <AppButton
-                title={`Build a program for ${personName(row.otherUser)}`}
-                variant="surface"
-                disabled={action.busy}
-                onPress={() => onBuild(row)}
-              />
-            </Stack>
-          ))}
         </Card>
       )}
       {groups.trainers.length > 0 && (
@@ -155,7 +128,7 @@ export function TrainerPeople({
           )}
         </Card>
       )}
-      <Sheet visible={ending !== null} title="Training others" onClose={() => setEnding(null)}>
+      <Sheet visible={ending !== null} title="Training others" onClose={() => onEnding(null)}>
         {action.error && <Notice title="Training others" message={action.error} />}
         {confirm && (
           <ConfirmationCard
@@ -166,7 +139,7 @@ export function TrainerPeople({
             danger
             busy={action.busy}
             onConfirm={end}
-            onCancel={() => setEnding(null)}
+            onCancel={() => onEnding(null)}
           />
         )}
       </Sheet>

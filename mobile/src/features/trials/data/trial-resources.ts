@@ -51,7 +51,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 90 days of runs are one saved view, shared with the other Trials that read runs: it goes with the last of them.
   'runs': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
-  'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
+  'people-training': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
   // phone's place in the list is a time the server gave, not a read, and stays.
   // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
@@ -84,25 +84,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   checklist: () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them. The last distance is the person's and stays.
   'pace-planner': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // Reads the friends leaderboard, the app's own view; each finished week's read is held in memory only. Nothing is typed or kept.
-  // The relationships list is Training others' saved view under the same key: it goes with the last of the two. Each trainee's sent programs are held in memory only.
-  'programs-sent': () => [relationshipsSpec].map(({ path }) => ({ path })),
-  // The received list is Training others', What's new's and Program follow-through's saved view under the same key, so it goes with the last of them. Your sessions are held in memory only and the programs list is the app's own.
-  // Each friend's meals are held in memory only (the friend meal screen's own reader) and the friends list is the app's own: there is no saved copy to forget.
-  // The reactions list, the new-reaction counts (one saved copy per cursor) and the challenge list: both go with the last Trial that reads them. The feed is Community's own; the cursor and the seen feed events are kept on the phone, as a typed value is.
-  // The challenge list and every saved scoreboard share one path, so one view takes them all; it goes with the last Trial that reads it.
-  // The same challenge views as the catch-up line; they go with the last Trial that reads them.
-  // The next session, each friend's lifts and the library list are held in memory only or are the app's own; the friends list is the app's own. Nothing of a friend's is saved, so there is no saved copy to forget.
-  // The program list is the app's own; the received list is Training others' and Program follow-through's saved view under the same key, so it goes with the last of them. Nothing is typed or kept.
-  'before-you-send': () => [{ path: assignedToMeSpec.path }],
-  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. Each trainee's sent programs are held in memory only.
-  'trainee-pipeline': () => [relationshipsSpec].map(({ path }) => ({ path })),
-  // The relationships list is Training others' saved view under the same key: it goes with the last of the Trials that read it. The notes themselves are typed text and stay, like the other typed values.
-  'trainee-notes': () => [relationshipsSpec].map(({ path }) => ({ path })),
-  // The relationships list and the received list are Training others' saved views under the same keys; each goes with the last of the Trials that read it. The programs read for the list to pick from is the app's own, and nothing is saved by the send itself.
-  'send-to-several': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
-  // The relationships list and the received list are Training others' saved views under the same keys. Each trainee's sent summaries are held in memory only; what was sent is typed-like text kept under its own key and stays.
-  'what-i-sent': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The zone minutes and lifting sessions are held in memory only; the runs, the year of body rows and the 56 nights are shared with the Trials that read them.
   'zones': () => [...yearRows(), sleep56View(), { path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90-day run list Runs reads; it holds every activity type.

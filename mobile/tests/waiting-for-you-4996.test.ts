@@ -140,7 +140,7 @@ test('accepting a trainer shows what agreeing means first, then sends the accept
   assert.match(text(), /will be able to send you programs.*switch it on.*end it at any time/);
   assert.match(text(), /sees your name and picture/);
   assert.match(text(), /set schemes are added to yours/);
-  assert.ok(text().includes(`More, Trials, ${trialName('training-others')}`), 'where to end it');
+  assert.ok(text().includes(`More, Trials, ${trialName('people-training')}`), 'where to end it');
   await press('Accept');
   assert.deepEqual(server.sent, [`PATCH /api/trainer/relationships/${trainer.id} accept`]);
   assert.doesNotMatch(text(), /Waiting for you/);

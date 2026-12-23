@@ -116,7 +116,7 @@ test('the hub lists it once in place of the three, the old names open it, and a 
     return forgotten.length;
   };
   assert.equal(await forgot([]), 1);
-  assert.equal(await forgot(['training-others']), 0);
+  assert.equal(await forgot(['people-training']), 0);
 });
 
 test('one block says what is new, how it fits and offers the switch, with the old screens’ own figures', async () => {

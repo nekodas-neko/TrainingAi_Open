@@ -98,12 +98,12 @@ export const TRIALS = [
     added: '2026-12-13',
   },
   {
-    id: 'training-others',
+    id: 'people-training',
     name: 'Training others',
-    sentence: 'Invite a trainee, build them a program from one of yours, or open what a trainer sent you.',
+    sentence: 'Everyone you train in one list: their programs, your notes, sending one, and your trainers.',
     screen: 'more-trial-trainer',
     group: 'trainers',
-    added: '2026-12-12',
+    added: '2026-12-23',
   },
   {
     id: 'plates-and-warm-up',
@@ -258,30 +258,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'programs-sent',
-    name: 'Programs I have sent',
-    sentence: 'Trainers: each trainee’s programs you sent, when, whether each is on and days since the last.',
-    screen: 'more-trial-programs-sent',
-    group: 'trainers',
-    added: '2026-12-16',
-  },
-  {
-    id: 'before-you-send',
-    name: 'Before you send',
-    sentence: 'Trainers: pick one of your programs and see what sending it to a trainee will change or drop.',
-    screen: 'more-trial-before-you-send',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'trainee-pipeline',
-    name: 'Trainee pipeline',
-    sentence: 'How far each trainee has got, from asked to program on, and any request waiting on you.',
-    screen: 'more-trial-trainee-pipeline',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
     id: 'zones',
     name: 'Zones',
     sentence: 'Zone minutes by kind of day, and the max and resting heart rate your zones are built on.',
@@ -322,30 +298,6 @@ export const TRIALS = [
     added: '2026-12-18',
   },
   {
-    id: 'trainee-notes',
-    name: 'Notes on my trainees',
-    sentence: 'Trainers: your own note on each person you train, with a day to come back to it if you like.',
-    screen: 'more-trial-trainee-notes',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'send-to-several',
-    name: 'Send one program to several',
-    sentence: 'Trainers: tick the people you train and send one of your programs to each, one at a time.',
-    screen: 'more-trial-send-to-several',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'what-i-sent',
-    name: 'What I sent, and what changed',
-    sentence: 'For each person you train, the programs you sent and what you changed in your version since.',
-    screen: 'more-trial-what-i-sent',
-    group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
     id: 'rep-check',
     name: 'Rep check',
     sentence: 'Pick a video of one set and see its reps counted, each set beside your best rep in the clip.',
@@ -375,6 +327,18 @@ export type TrialJoin = {
   from: readonly { id: string; name: string; screen: string; tab?: string }[];
 };
 export const TRIAL_JOINS: readonly TrialJoin[] = [
+  {
+    into: 'people-training',
+    from: [
+      { id: 'training-others', name: 'Training others', screen: 'more-trial-trainer' },
+      { id: 'trainee-pipeline', name: 'Trainee pipeline', screen: 'more-trial-trainee-pipeline' },
+      { id: 'programs-sent', name: 'Programs I have sent', screen: 'more-trial-programs-sent' },
+      { id: 'before-you-send', name: 'Before you send', screen: 'more-trial-before-you-send' },
+      { id: 'send-to-several', name: 'Send one program to several', screen: 'more-trial-send-to-several' },
+      { id: 'trainee-notes', name: 'Notes on my trainees', screen: 'more-trial-trainee-notes' },
+      { id: 'what-i-sent', name: 'What I sent, and what changed', screen: 'more-trial-what-i-sent' },
+    ],
+  },
   {
     into: 'program-received',
     from: [
