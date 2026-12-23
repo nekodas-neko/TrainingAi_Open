@@ -1,4 +1,5 @@
 import { AppButton, AppText, Card } from '../../../shared/ui';
+import { DOTS_GLOSS } from '../data/terms';
 import type { useStrengthSex } from '../data/useStrengthSex';
 import { ReadFailedCard } from './ReadFailedCard';
 import { StartAgain } from './StartAgain';
@@ -35,7 +36,7 @@ export function SexQuestion({
     <Card>
       <AppText variant="heading">Which table should compare you?</AppText>
       <AppText tone="muted">
-        Your account does not record this, and the published standards and DOTS constants differ for men and women. Your answer stays on this phone.
+        {DOTS_GLOSS} Your account does not record this, and the published standards and DOTS constants differ for men and women. Your answer stays on this phone.
       </AppText>
       <AppButton title="Men’s standards" variant="surface" onPress={() => phone.answer('male')} />
       <AppButton title="Women’s standards" variant="surface" onPress={() => phone.answer('female')} />
