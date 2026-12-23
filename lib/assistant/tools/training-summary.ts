@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_SUMMARY_DAYS } from '../tool'
 import { periodStart, round } from '../group'
+import { plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { volumeReason, volumeWithheld } from '../body-weight'
 
 function nextPeriod(start: string, group: 'week' | 'month'): string {
@@ -29,35 +30,35 @@ export const trainingSummaryTool = defineTool({
       .sort((a, b) => b.localeCompare(a))
     const { items, page } = paginate(starts, args, 26, 12)
 
-    // Which periods hold a volume this key may not be told.
-    const withheld = new Set<string>()
-    if (!ctx.areas.has('body') && items.length) {
-      const logged = await ctx.repo.getWorkoutSessionsFrom(ctx.userId,
-        dateStrMidnightInTz(items[items.length - 1], ctx.tz), dateStrMidnightInTz(nextPeriod(items[0], group), ctx.tz))
-      for (const w of logged) {
-        if (w.completedAt && w.exercises.some(e => volumeWithheld(ctx, e.exerciseName, e.exerciseType))) {
-          withheld.add(periodStart(toAestDay(w.startedAt, ctx.tz), group))
-        }
-      }
-    }
+    if (!items.length) return { data: { from, to, group, periods: [], page }, rows: 0 }
+    // One read of each kind for the whole page, then sorted into its periods.
+    const first = items[items.length - 1]
+    const lastDay = shiftDateStr(nextPeriod(items[0], group), -1)
+    const [logged, muscles, restDays] = await Promise.all([
+      ctx.repo.getWorkoutSessionsFrom(ctx.userId, dateStrMidnightInTz(first, ctx.tz), dateStrMidnightInTz(shiftDateStr(lastDay, 1), ctx.tz)),
+      ctx.repo.getFinishedSetsByMusclePeriod(ctx.userId, first, lastDay, ctx.tz, group),
+      ctx.repo.listRestDays(ctx.userId, first, lastDay),
+    ])
+    const inPeriod = (date: string, start: string) => periodStart(date, group) === start
 
-    const periods = []
-    for (const start of items) {
-      const next = nextPeriod(start, group)
-      // The app's own two reads, so a week here is the week its screens show.
-      const totals = await ctx.repo.getYearReviewTotals(ctx.userId, dateStrMidnightInTz(start, ctx.tz), dateStrMidnightInTz(next, ctx.tz))
-      const muscles = await ctx.repo.getSetsByMuscleInWindow(ctx.userId, start, shiftDateStr(next, -1), ctx.tz, { finishedOnly: true })
-      const restDays = await ctx.repo.listRestDays(ctx.userId, start, shiftDateStr(next, -1))
-      periods.push({
+    const periods = items.map(start => {
+      // The same rule as the app's year review: finished workouts, plausible minutes, stored volume.
+      const workouts = logged.filter(w => w.completedAt && inPeriod(toAestDay(w.startedAt, ctx.tz), start))
+      const exercises = workouts.flatMap(w => w.exercises)
+      const withheld = exercises.some(e => volumeWithheld(ctx, e.exerciseName, e.exerciseType))
+      return {
         period_start: start,
-        sessions: totals.sessionCount,
-        sets: totals.totalSets,
-        rest_days_marked: restDays.length,
-        volume_kg: withheld.has(start) ? null : round(totals.totalVolumeKg),
-        training_minutes: Math.round(totals.totalMinutes),
-        weighted_sets_by_muscle: Object.fromEntries(Object.entries(muscles).map(([m, n]) => [m, round(n)])),
-      })
-    }
+        sessions: workouts.length,
+        sets: exercises.reduce((n, e) => n + e.sets.length, 0),
+        rest_days_marked: restDays.filter(d => inPeriod(d, start)).length,
+        volume_kg: withheld ? null : round(exercises.reduce((n, e) => n + (e.volume ?? 0), 0)),
+        training_minutes: Math.round(workouts.reduce(
+          (n, w) => n + (plausibleSessionActiveMin(w.startedAt, w.completedAt, w.pausedSec) ?? 0), 0)),
+        weighted_sets_by_muscle: Object.fromEntries(
+          muscles.filter(m => m.periodStart === start).reduce(
+            (by, m) => by.set(m.muscle, round((by.get(m.muscle) ?? 0) + m.sets)), new Map<string, number>())),
+      }
+    })
     return { data: { from, to, group, periods, page }, rows: periods.length, reasons: volumeReason(ctx) }
   },
 })

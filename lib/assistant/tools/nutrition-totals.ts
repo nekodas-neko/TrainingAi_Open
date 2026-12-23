@@ -1,24 +1,14 @@
 import { z } from 'zod'
-import { shiftDateStr } from '@trainingai/shared/date-utils'
-import { countedNutritionByDay, type CountedNutritionDay } from '@/lib/health/counted-nutrition'
+import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
 import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, ToolInputError, type ToolContext, type ToolResult } from '../tool'
 import { meanRecords } from '../group'
 import { calorieGoalKcal } from '../calorie-goal'
 
 const FIELDS = ['calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'water_ml'] as const
 
-/** The app's counted day, read a month at a time so a long range never asks for everything at once. */
-async function counted(ctx: ToolContext, from: string, to: string) {
-  const out = new Map<string, CountedNutritionDay>()
-  for (let start = from; start <= to; start = shiftDateStr(start, 31)) {
-    const end = shiftDateStr(start, 30)
-    for (const [date, day] of await countedNutritionByDay(ctx.repo, ctx.userId, start, end < to ? end : to)) out.set(date, day)
-  }
-  return out
-}
-
 async function days(ctx: ToolContext, from: string, to: string) {
-  const food = await counted(ctx, from, to)
+  // The app's counted day, asked for the whole range: it reads ranges itself.
+  const food = await countedNutritionByDay(ctx.repo, ctx.userId, from, to)
   const body = await ctx.repo.listBodyMetrics(ctx.userId, from, to)
   const water = new Map(body.flatMap(b => (b.waterMl == null ? [] : [[b.date, b.waterMl] as const])))
   return [...new Set([...food.keys(), ...water.keys()])].sort((a, b) => b.localeCompare(a)).map(date => {

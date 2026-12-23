@@ -9430,7 +9430,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }) { return period.getSetTimingRows(this.db, userId, exerciseNames, opts) }
   async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays) }
   async getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string) { return period.getWeeklySetsByMuscleGroup(this.db, userId, programId, weekStart, weekEnd, tz) }
-  async getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string, opts?: { finishedOnly?: boolean }) { return period.getSetsByMuscleInWindow(this.db, userId, from, to, tz, opts) }
+  async getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string) { return period.getSetsByMuscleInWindow(this.db, userId, from, to, tz) }
+  async getFinishedSetsByMusclePeriod(userId: string, from: string, to: string, tz: string, group: 'week' | 'month') { return period.getFinishedSetsByMusclePeriod(this.db, userId, from, to, tz, group) }
   async getMuscleTonnageByWeek(userId: string, from: string, to: string, tz: string) { return period.getMuscleTonnageByWeek(this.db, userId, from, to, tz) }
 
   // ── Oura Ring (delegated to slices/oura.ts) ───────────────────────────────
