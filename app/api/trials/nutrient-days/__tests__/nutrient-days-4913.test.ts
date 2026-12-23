@@ -101,8 +101,7 @@ describe('GET /api/trials/nutrient-days', () => {
     })
     expect(body.days[5].fibre).toEqual({ total: null, logsWithValue: 0 })
     expect(body.days[0]).toEqual({ date: '2026-11-13', logs: 0, fibre: { total: null, logsWithValue: 0 }, sugar: { total: null, logsWithValue: 0 }, sodium: { total: null, logsWithValue: 0 }, satFat: { total: null, logsWithValue: 0 } })
-    expect(body.slots).toEqual([{ name: 'Breakfast', avgKcal: 450, days: 2 }, { name: 'Dinner', avgKcal: 700, days: 1 }])
-    expect(JSON.stringify(body)).not.toMatch(/slotId|s1|s2/)
+    expect(body.slots).toEqual([{ slotId: 's1', name: 'Breakfast', avgKcal: 450, days: 2 }, { slotId: 's2', name: 'Dinner', avgKcal: 700, days: 1 }])
   })
 
   it('never shows one account another’s foods, whatever the URL says', async () => {
@@ -116,7 +115,7 @@ describe('GET /api/trials/nutrient-days', () => {
     const asB = await (await GET(req())).json()
     expect(seen.args![0]).toBe('acct-b')
     expect(JSON.stringify(asB)).not.toContain('Mine')
-    expect(asB.slots).toEqual([{ name: 'Secret slot', avgKcal: 9999, days: 1 }])
+    expect(asB.slots).toEqual([{ slotId: 'b1', name: 'Secret slot', avgKcal: 9999, days: 1 }])
   })
 
   it('answers an empty history as empty days and no slots', async () => {

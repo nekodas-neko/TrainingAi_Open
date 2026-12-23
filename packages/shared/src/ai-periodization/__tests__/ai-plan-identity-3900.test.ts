@@ -25,6 +25,9 @@
 //      packages/shared/src/ai-periodization/__tests__/fixtures/
 //   git worktree remove --force /tmp/main-3900
 //
+// Re-recorded for #5051, which changed the stored plans with a held main lift on purpose: the lifts it
+// caps are stored capped (`checkinHold.capped`). Only the `extras` signal set (the held lift) differs.
+//
 // This file imports only modules that exist on `main`, so it runs unchanged there. A test may not
 // write tracked source (LB-194): the record step writes the gitignored `__check_fixture__/` only.
 //

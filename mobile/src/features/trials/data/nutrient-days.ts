@@ -23,7 +23,7 @@ export const nutrientDaysSpec = {
     days: z.array(
       z.object({ date: z.string(), logs: z.number().int().nonnegative(), fibre: value, sugar: value, sodium: value, satFat: value }),
     ),
-    slots: z.array(z.object({ name: z.string(), avgKcal: z.number().finite(), days: z.number().int().positive() })),
+    slots: z.array(z.object({ slotId: z.string().optional(), name: z.string(), avgKcal: z.number().finite(), days: z.number().int().positive() })),
   }),
 };
 export type NutrientDaysAnswer = z.infer<typeof nutrientDaysSpec.schema>;

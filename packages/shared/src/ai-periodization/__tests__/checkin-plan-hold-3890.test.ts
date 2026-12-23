@@ -118,7 +118,7 @@ describe('generation: the model plan, autoregulation and the rules fallback', ()
   })
   afterEach(() => { vi.useRealTimers() })
 
-  it('model plan: the held primary is capped at its last bar; sets, reps and every other row unchanged', async () => {
+  it('model plan: the held primary is capped at its last bar, and the lifts it caps follow it; sets and reps unchanged', async () => {
     const sc = SCENARIOS[0]
     const plain = await generate(sc.signals, sc.model)
     const held = await generate(withHold(sc, 'p', 70), sc.model)
@@ -126,8 +126,14 @@ describe('generation: the model plan, autoregulation and the rules fallback', ()
     expect(prescribedBar(100, rowOf(held.stored, 'p').pct, ['barbell'])).toBeLessThanOrEqual(70)
     expect(rowOf(held.stored, 'p').sets).toBe(rowOf(plain.stored, 'p').sets)
     expect(rowOf(held.stored, 'p').reps).toBe(rowOf(plain.stored, 'p').reps)
-    expect(others(held.stored, 'p')).toBe(others(plain.stored, 'p'))
-    expect(held.stored!.checkinHold).toEqual({ weekStart: WEEK, rows: { p: { pct: rowOf(plain.stored, 'p').pct, heldPct: rowOf(held.stored, 'p').pct } } })
+    // #5051: the main lift is the heaviest, so a lift that was above the held load is stored at it.
+    const heldPct = rowOf(held.stored, 'p').pct
+    const followed = plain.stored!.exercises.filter(e => e.sessionExerciseId !== 'p')
+    expect(others(held.stored, 'p')).toBe(JSON.stringify(followed.map(e => ({ ...e, pct: Math.min(e.pct, heldPct) }))))
+    expect(held.stored!.checkinHold).toEqual({
+      weekStart: WEEK, rows: { p: { pct: rowOf(plain.stored, 'p').pct, heldPct } },
+      capped: Object.fromEntries(followed.filter(e => e.pct > heldPct).map(e => [e.sessionExerciseId, { pct: e.pct, heldPct, by: 'p' }])),
+    })
     expect(plain.stored!.checkinHold).toBeUndefined()
     // The model is told, on the held lift's line only.
     expect(held.prompt).toContain('held_this_week: no heavier than 70 kg')
@@ -152,7 +158,11 @@ describe('generation: the model plan, autoregulation and the rules fallback', ()
     expect(plain.stored!.source).toBe('rules')
     expect(prescribedBar(100, rowOf(held.stored, 'p').pct, ['barbell'])).toBeLessThanOrEqual(60)
     expect(rowOf(held.stored, 'p').sets).toBe(rowOf(plain.stored, 'p').sets)
-    expect(others(held.stored, 'p')).toBe(others(plain.stored, 'p'))
+    // #5051: a lift above the held main lift is stored capped to it, as a read shows it, and keeps its own load.
+    const top = rowOf(held.stored, 'p').pct
+    expect(held.stored!.exercises.filter(e => e.sessionExerciseId !== 'p'))
+      .toEqual(plain.stored!.exercises.filter(e => e.sessionExerciseId !== 'p').map(e => ({ ...e, pct: Math.min(e.pct, top) })))
+    expect(held.stored!.checkinHold?.capped?.a).toEqual({ pct: rowOf(plain.stored, 'a').pct, heldPct: top, by: 'p' })
     expect(held.stored!.checkinHold?.rows.p).toBeDefined()
   })
 

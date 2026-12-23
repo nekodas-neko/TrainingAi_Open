@@ -22,7 +22,8 @@ export interface SlotDayRow { date: string; slotId: string; name: string; sortOr
 
 export interface NutrientValue { total: number | null; logsWithValue: number }
 export interface NutrientDay { date: string; logs: number; fibre: NutrientValue; sugar: NutrientValue; sodium: NutrientValue; satFat: NutrientValue }
-export interface SlotAverage { name: string; avgKcal: number; days: number }
+/** `slotId` is what tells two slots of one name apart (#5056); an older server's answer has none. */
+export interface SlotAverage { slotId: string; name: string; avgKcal: number; days: number }
 export interface NutrientDaysResult { days: NutrientDay[]; slots: SlotAverage[] }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -55,7 +56,7 @@ export function slotAverages(rows: readonly SlotDayRow[]): SlotAverage[] {
     s.days.add(r.date)
     bySlot.set(r.slotId, s)
   }
-  return [...bySlot.values()]
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-    .map(s => ({ name: s.name, avgKcal: Math.round(s.sum / s.days.size), days: s.days.size }))
+  return [...bySlot.entries()]
+    .sort(([, a], [, b]) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+    .map(([slotId, s]) => ({ slotId, name: s.name, avgKcal: Math.round(s.sum / s.days.size), days: s.days.size }))
 }

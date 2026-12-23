@@ -28,6 +28,9 @@ export interface PreviewResult {
   /** #3896 F1: each relative request the preview worked out (`more_reps` → `"12-15"`). Apply carries
    *  these instead of the word, so what is stored is what the card showed. */
   resolved?: { changeId: string; to: string }[]
+  /** #5029: what a change row reads where the stored values make it differ from the patch's own
+   *  `from` and `to` (an injury note). Display only: Apply does not carry it. */
+  shown?: { changeId: string; from: string | null; to: string }[]
 }
 
 export type ApplyOutcome =

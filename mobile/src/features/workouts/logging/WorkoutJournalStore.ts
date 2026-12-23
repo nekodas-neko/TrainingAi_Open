@@ -1212,7 +1212,12 @@ export class WorkoutJournalStore {
       | 'lastDate'
       | 'lastWeights'
     > &
-      Partial<Pick<SessionPreview['exercises'][number], 'allTimePr1rm' | 'prevFromBaseline'>>,
+      Partial<
+        Pick<
+          SessionPreview['exercises'][number],
+          'allTimePr1rm' | 'prevFromBaseline' | 'prevRepMaxReps'
+        >
+      >,
     // #4059: the incoming lift's last normal session, when the phone holds it.
     history: NormalSession | null = null,
   ) => {
@@ -1241,6 +1246,7 @@ export class WorkoutJournalStore {
               id: archiveId,
               relogOf: source.relogOf ?? source.id,
               retired: true,
+              swappedFrom: source.id,
               sets: recorded,
               // Left before its last set: no answer (#3745).
               effortVsPlan: null,
@@ -1248,10 +1254,9 @@ export class WorkoutJournalStore {
               effortShown: false,
             }
           : null;
-        // #4059: sets of this slot an earlier swap already set aside.
-        const slot = source.relogOf ?? source.id;
+        // #4059: sets of this entry an earlier swap already set aside.
         const done = workout.exercises
-          .filter((x) => x.retired && x.relogOf === slot)
+          .filter((x) => x.retired && x.swappedFrom === source.id)
           .reduce((n, x) => n + x.sets.length, 0);
         const basis = { ...source, ...alternative, target80: null, latestWeight: null };
         const replacement = {
@@ -1265,6 +1270,8 @@ export class WorkoutJournalStore {
           lastDate: alternative.lastDate ?? null,
           // #3671: the swapped-out exercise's record is not this one's.
           allTimePr1rm: alternative.allTimePr1rm ?? null,
+          // #5039: nor is its rep record.
+          prevRepMaxReps: alternative.prevRepMaxReps ?? null,
           effortVsPlan: null,
           effortSource: null,
           effortShown: false,

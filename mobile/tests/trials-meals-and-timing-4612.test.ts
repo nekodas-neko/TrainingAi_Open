@@ -57,6 +57,20 @@ test('the four old Trials are one, their screen names open it, and search finds 
   }
 });
 
+test('calories go to the slot with their id, never to another of the same name (#5056)', () => {
+  const meals = [meal('new', 'Snack', 1), meal('l', 'Midday', 2)];
+  const eaten = slotRows([
+    { slotId: 'old', name: 'Snack', avgKcal: 150, days: 3 },
+    { slotId: 'l', name: 'Lunch', avgKcal: 600, days: 8 },
+  ]);
+  const rows = mealList(meals, [], eaten, null);
+  // The renamed slot is one row under its name now; the old slot's calories are not the new slot's.
+  assert.deepEqual(rows.map((row) => [row.name, row.kcal]), [['Midday', eaten[1].text.split(' · ')[0]], ['Snack', eaten[0].text.split(' · ')[0]]]);
+  assert.deepEqual(rows.map((row) => row.key), ['l', `calories:${eaten[0].key}`]);
+  assert.equal(rows[0].label, `Midday. ${eaten[1].spoken.slice('Lunch. '.length)}`);
+  assert.equal(nutrientDaysSpec.schema.shape.slots.element.parse({ slotId: 'l', name: 'Lunch', avgKcal: 1, days: 1 }).slotId, 'l');
+});
+
 const dom = await loadDom([
   { from: src('screens/MealsAndTimingTrialScreen.tsx'), to: stubs, specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/useTrials', '../components/TrialOff', '../data/useTrialResource'] },
   { from: src('components/MealSlotsTab.tsx'), to: here('./trials-meals-stubs-4612.ts'), specifiers: [...SHARED, '../../workouts/WorkoutProvider', '../data/protein-reads', '../data/useProteinThreshold', '../data/useTrialResource', './InlineRetry', './SpokenRow', './SaveFailedNote', './StartAgain'] },
