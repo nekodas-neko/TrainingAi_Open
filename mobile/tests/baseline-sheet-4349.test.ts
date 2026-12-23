@@ -38,6 +38,7 @@ beforeEach(() => {
   sim.session = null;
   sim.tests = [];
   sim.readError = null;
+  sim.holdClose = false;
   opened = 0;
 });
 
@@ -95,6 +96,15 @@ test('after a failed read with nothing saved, the sheet does not claim the test 
   await dom.click('Cooper 12-Minute Run');
   assert.doesNotMatch(sheet()!.textContent!, /Not tested yet/);
   assert.match(sheet()!.textContent!, /Couldn’t load your last result\./);
+});
+
+test('a second tap on Start test while the sheet closes starts nothing', async () => {
+  sim.holdClose = true;
+  await show();
+  await dom.click('Cooper 12-Minute Run');
+  await dom.click('Start test');
+  await dom.click('Start test');
+  assert.equal(sim.starts.length, 1);
 });
 
 test('a running session reopens without a sheet', async () => {

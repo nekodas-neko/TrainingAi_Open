@@ -21,7 +21,7 @@ export const AppButton = ({ title, onPress }: Props) =>
 export const KeyValueGrid = ({ rows }: { rows: { label: string; value: string }[] }) =>
   h('dl', null, rows.map((row) => h('div', { key: row.label }, `${row.label}: ${row.value}`)));
 export const Sheet = ({ visible, title, children, footer, onClose }: Props) =>
-  visible
+  visible || (sim.holdClose && title)
     ? h(
         'aside',
         { 'data-title': title as string },
@@ -37,6 +37,8 @@ export const sim = {
   tests: [] as unknown[],
   /** Set when the read failed and nothing is saved: no data, an error. */
   readError: null as string | null,
+  /** Keeps a closing sheet on screen, as the real one is for the length of its animation. */
+  holdClose: false,
 };
 export const useWorkoutResource = () => ({
   data: sim.readError ? null : { fitnessTests: sim.tests },

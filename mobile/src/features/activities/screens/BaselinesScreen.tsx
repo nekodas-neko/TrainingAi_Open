@@ -56,30 +56,41 @@ export function BaselinesScreen({
       later.current?.cancel();
     };
   }, []);
-  const start = (protocol: FitnessTestProtocol) =>
-    action.run(async () => {
-      await activity.store!.start(
-        {
-          id: protocol.activityType ?? 'other',
-          label: protocol.name,
-          icon: 'Activity',
-          isDistanceBased: protocol.captureDistance,
-        },
-        {
-          kind: 'test',
-          protocol: protocol.id,
-          activityId: randomUUID(),
-          countdownUntil: Date.now() + 3000,
-          restingHr: '',
-          peakHr: '',
-          recoveryHr: '',
-          saved: false,
-        },
-      );
+  // Set from the press until a sheet is next opened, so a tap while this one closes starts nothing.
+  const starting = useRef(false);
+  const start = (protocol: FitnessTestProtocol) => {
+    if (starting.current) return;
+    starting.current = true;
+    void action.run(async () => {
+      try {
+        await activity.store!.start(
+          {
+            id: protocol.activityType ?? 'other',
+            label: protocol.name,
+            icon: 'Activity',
+            isDistanceBased: protocol.captureDistance,
+          },
+          {
+            kind: 'test',
+            protocol: protocol.id,
+            activityId: randomUUID(),
+            countdownUntil: Date.now() + 3000,
+            restingHr: '',
+            peakHr: '',
+            recoveryHr: '',
+            saved: false,
+          },
+        );
+      } catch (error) {
+        // Refused: the sheet stays, and Start test may be tried again.
+        starting.current = false;
+        throw error;
+      }
       later.current?.cancel();
       later.current = openAfterClose(openActivity, undefined, undefined, undefined, () => shown.current);
       setOpen(false);
     });
+  };
   const lastChosen = chosen && records.find((row) => row.testType === chosen.id);
   return (
     <PageLayout
@@ -120,6 +131,7 @@ export function BaselinesScreen({
                     openActivity();
                     return;
                   }
+                  starting.current = false;
                   setChosen(protocol);
                   setOpen(true);
                 }}
@@ -156,7 +168,7 @@ export function BaselinesScreen({
             title="Start test"
             busy={action.busy}
             disabled={!activity.ready}
-            onPress={() => chosen && void start(chosen)}
+            onPress={() => chosen && start(chosen)}
           />
         }
       >
