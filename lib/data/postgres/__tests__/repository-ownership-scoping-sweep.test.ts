@@ -335,6 +335,8 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['listActiveNativeRefreshTokens', r => r.listActiveNativeRefreshTokens(USER_A)],
     ['listNativeDevices', r => r.listNativeDevices(USER_A)],
     ['findNativeRefreshTokenById', r => r.findNativeRefreshTokenById(USER_A, bId('native_refresh_tokens'))],
+    // #5019.
+    ['listAssistantKeys', r => r.listAssistantKeys(USER_A)],
     // PRs and estimates
     ['getExerciseEstimates', r => r.getExerciseEstimates(USER_A)],
     ['listRecentPersonalRecords', r => r.listRecentPersonalRecords(USER_A, FROM_TS, TO_TS)],
@@ -502,6 +504,10 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     }), v => { expect(v).toBeNull() }],
     ['revokeNativeRefreshToken', r => r.revokeNativeRefreshToken(USER_A, bId('native_refresh_tokens'), 'user')],
     ['revokeNativeRefreshTokenFamily', r => r.revokeNativeRefreshTokenFamily(USER_A, bVal('native_refresh_tokens', 'family_id'), 'user')],
+    // #5019. `createAssistantKey` only ever writes the caller's own id, and the hash lookup is
+    // unscoped by design.
+    ['revokeAssistantKey', r => r.revokeAssistantKey(USER_A, bId('assistant_keys')), v => { expect(v).toBe(false) }],
+    ['touchAssistantKeyLastUsed', r => r.touchAssistantKeyLastUsed(USER_A, bId('assistant_keys')), v => { expect(v).toBe(false) }],
     // #2377. No predicate for the sweep to neutralise: the conflict key (user_id, date,
     // model_version) is the guard. Aimed at B's own day and version; checked by hand to fail when the
     // upsert writes any user_id but the caller's.
@@ -1160,6 +1166,8 @@ const B_OVERRIDES: Record<string, Row> = {
   // created_at (now()). Live for a month, so the reader above has something to leak. A random hash:
   // other files seed this table in the same database, and the hash is UNIQUE.
   native_refresh_tokens: { token_hash: randomBytes(32).toString('hex'), expires_at: new Date(Date.now() + 30 * 86_400_000), device_label: 'B PHONE 2076' },
+  // #5019. A name the leak check can see.
+  assistant_keys: { name: 'B KEY 5019' },
   apple_health_samples: {
     start_at: new Date('2026-09-15T00:00:00Z'), end_at: new Date('2026-09-15T00:01:00Z'),
     source_bundle_id: 'com.example', quantity_value: 1, quantity_unit: 'count',
