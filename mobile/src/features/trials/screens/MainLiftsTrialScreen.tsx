@@ -106,13 +106,13 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
     ) : null;
   // Why the Level tile has no level, said in one line under the tiles.
   const noLevel =
-    !records.data || level || !sex || (!body.data && !body.error)
+    !records.data || level || (!body.data && !body.error)
       ? null
       : !body.data
         ? 'Your body weight could not be read, so there is no level.'
         : bodyweightKg === null || bodyweightKg <= 0
           ? 'No body weight yet. Log a weigh-in and your level shows here.'
-          : best
+          : best && sex
             ? `No ${label.toLowerCase()} best in the last 12 months, so there is no level.`
             : null;
   return (
@@ -153,7 +153,7 @@ export function MainLiftsTrialScreen({ onBack }: { onBack: () => void }) {
                   {!best ? (
                     <AppText tone="muted">{`No ${label.toLowerCase()} logged yet. Its figures show here once it is.`}</AppText>
                   ) : null}
-                  {!sex && bodyweightKg !== null ? <SexQuestion phone={phone} profile={profile} /> : null}
+                  {!sex ? <SexQuestion phone={phone} profile={profile} /> : null}
                 </>
               ) : records.error ? (
                 <ReadFailedCard title="Couldn’t load your lifts" loading={records.refreshing} onRetry={refresh} />

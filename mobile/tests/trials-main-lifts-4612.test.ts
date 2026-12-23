@@ -124,3 +124,30 @@ for (const [state, read] of [['still loading', { loading: true }], ['failed', { 
     });
   }
 }
+
+const squat = () => put(recordsSpec, { records: [{ exerciseName: 'Back Squat', estimated1rm: 140, achievedAt: `${day(2)}T12:00:00.000Z` }] });
+
+for (const [state, read, reason] of [
+  ['failed', { error: 'offline' }, /Your body weight could not be read, so there is no level\./],
+  ['empty', { data: { latestWeightKg: null } }, /No body weight yet\./],
+] as const) {
+  test(`no table known and the body weight ${state}: the table is still asked, and Level says why it is bare`, async () => {
+    squat();
+    put(profileSpec, { user: {} });
+    reads.set(keyOf(bodyOverviewSpec(today)), read);
+    phone.sex = null;
+    await mount();
+    assert.match(text(), /Which table should compare you\?/);
+    assert.match(text(), reason);
+  });
+}
+
+test('with a weight and no table, the question is the only reason given', async () => {
+  squat();
+  put(profileSpec, { user: {} });
+  put(bodyOverviewSpec(today), { latestWeightKg: 80 });
+  phone.sex = null;
+  await mount();
+  assert.match(text(), /Which table should compare you\?/);
+  assert.doesNotMatch(text(), /in the last 12 months, so there is no level/);
+});
