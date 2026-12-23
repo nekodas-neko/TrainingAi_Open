@@ -145,7 +145,7 @@ test('turning it off forgets its saved reads, but keeps one a trial still on rea
     ['/api/activity-logs', '/api/body-metadata', '/api/nutrition/counted-days', '/api/sleep-sessions'],
   );
   forgotten.length = 0;
-  await forgetTrialViews(resources, 'training-days', ['weekday-weekend', 'race-times']);
+  await forgetTrialViews(resources, 'training-days', ['weekday-weekend', 'runs']);
   assert.deepEqual(forgotten.map((v) => v.path), [], 'every saved read is still another trial’s');
 });
 

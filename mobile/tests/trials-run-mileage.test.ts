@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { mileageSummary, weekRow, weeklyMileage, MILEAGE_WEEKS } from '../src/features/trials/data/run-mileage.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { TRIALS } from '../src/features/trials/registry.ts';
 
 // 2026-12-16 is a Wednesday; its week starts Monday 14 Dec.
 const TODAY = '2026-12-16';
@@ -15,12 +12,12 @@ test('a full history: weeks run Monday to Sunday, newest first, with the differe
     TODAY,
   );
   assert.equal(weeks.length, MILEAGE_WEEKS);
-  assert.deepEqual(weeks[0], { weekStart: '2026-12-14', km: 21.4, runs: 3, longestKm: 10.2, changeKm: weeks[0].km - weeks[1].km });
+  assert.deepEqual(weeks[0], { weekStart: '2026-12-14', km: 21.4, runs: 3, allRuns: 3, longestKm: 10.2, changeKm: weeks[0].km - weeks[1].km });
   assert.equal(weeks[1].weekStart, '2026-12-07');
   assert.equal(weeks[1].km, 26, 'Sunday 13 Dec belongs to the week of 7 Dec');
   assert.equal(weeks[1].runs, 3);
   assert.equal(weeks[MILEAGE_WEEKS - 1].changeKm, null, 'the oldest week has none in view to compare with');
-  assert.equal(mileageSummary(weeks), 'This week 21.4 km in 3 runs, longest 10.2 km; last week 26.0 km.');
+  assert.equal(mileageSummary(weeks), 'Distance 21.4 km, longest 10.2 km; last week 26.0 km.');
 });
 
 test('a short history leaves the other weeks at zero, and an empty one is all zeros', () => {
@@ -28,7 +25,7 @@ test('a short history leaves the other weeks at zero, and an empty one is all ze
   assert.equal(short.filter((w) => w.runs > 0).length, 1);
   assert.equal(short[0].runs, 0);
   assert.equal(weekRow(short[0], true).figures, 'No runs');
-  assert.equal(mileageSummary(short), 'This week no runs yet; last week no runs.');
+  assert.equal(mileageSummary(short), 'Last week no runs.');
   const none = weeklyMileage([], TODAY);
   assert.ok(none.every((w) => w.km === 0 && w.runs === 0));
 });
@@ -63,17 +60,7 @@ test('the difference is plain words, with nothing about percent or advice', () =
   assert.equal(weekRow(less[0], true).change, '4.50 km less than the week before');
 });
 
-test('each row reads whole for TalkBack, and the screen groups the figures', () => {
+test('each row reads whole for TalkBack', () => {
   const weeks = weeklyMileage([run('2026-12-14', 10.2)], TODAY);
   assert.match(weekRow(weeks[0], true).label, /^This week, from 14 Dec: 10\.2 km in 1 run, longest 10\.2 km, 10\.2 km more than the week before$/);
-  const screen = readFileSync(new URL('../src/features/trials/screens/RunMileageTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /accessible accessibilityLabel=\{row\.label\}/);
-  assert.doesNotMatch(screen, /%|color=|tone="(error|success|warning)"/);
-});
-
-test('the Trial reads the Race times run list, and turning it off forgets only that saved view', () => {
-  const screen = readFileSync(new URL('../src/features/trials/screens/RunMileageTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /useTrialResource\(mileageRunsSpec, gate\)/);
-  assert.deepEqual(TRIAL_VIEWS['run-mileage'](), TRIAL_VIEWS['race-times']());
-  assert.ok(TRIALS.some((t) => t.id === 'run-mileage'));
 });

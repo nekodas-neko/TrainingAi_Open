@@ -1,4 +1,4 @@
-import { normalizeDateParamIso, shiftDateStr, weekStartForDay, formatDateDisplay } from '@trainingai/shared/date-utils';
+import { normalizeDateParamIso, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
@@ -67,14 +67,7 @@ export const timeText = (week: WeekTimeClimb) =>
 export const climbText = (week: WeekTimeClimb) =>
   week.climbM === null ? 'Climb not recorded' : `${formatCount(week.climbM)} m climbed${ofRuns(week.climbRuns, week.runs)}`;
 
-/** One week as a row: its title, the figures lines, and the whole thing read for TalkBack as one stop. */
-export function timeClimbRow(week: WeekTimeClimb, isThisWeek: boolean) {
-  const title = `${isThisWeek ? 'This week, from ' : 'Week of '}${formatDateDisplay(week.weekStart, 'short')}`;
-  const lines = week.runs === 0 ? ['No runs'] : [plural(week.runs, 'run', 'runs'), timeText(week), climbText(week)];
-  return { key: week.weekStart, title, lines, label: `${title}: ${lines.join(', ')}` };
-}
-
-/** The line over the list: this week so far. */
+/** This week so far, first in the line over the bars. */
 export function timeClimbSummary(weeks: readonly WeekTimeClimb[]): string {
   const now = weeks[0];
   if (!now) return '';

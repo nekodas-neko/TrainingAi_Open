@@ -5,7 +5,7 @@ import { dayStepCount } from '@trainingai/shared/health/activity-steps';
 import { median, quantile } from '@trainingai/shared/stats';
 import { notEnough } from './not-enough';
 import { recordedSteps } from './weekday-weekend';
-import { stepLogsSpec, stepRowsSpec, type StepLog, type StepRow } from './steps-sources';
+import { dayText as sourcesText, stepDay, stepLogsSpec, stepRowsSpec, type StepLog, type StepRow } from './steps-sources';
 
 /**
  * Step calendar (#4867): a month grid of daily step totals, each day shaded into one of five bands of the person's own
@@ -160,3 +160,17 @@ export function summaryLine(month: CalendarMonth): string {
 
 export const bandsNote = (calendar: StepCalendar) =>
   `${notEnough('days', calendar.basisDays, BAND_MIN_DAYS)}, so the days are shown without bands.`;
+
+/**
+ * Where one finished day's steps came from, for the day tapped on the grid. A day older than the activity logs the app
+ * reads has only the device's figure, and says that rather than claiming no treadmill steps.
+ */
+export function daySources(rows: readonly StepRow[], logs: readonly StepLog[], date: string, today: string): string {
+  const row = rows.filter((r) => dateOf(r.date) === date).at(-1);
+  const read = date >= shiftDateStr(today, -(LOG_DAYS - 1));
+  const day = stepDay(date, recordedSteps(row?.steps), read ? logs.filter((log) => dateOf(log.date) === date) : []);
+  if (read) return sourcesText(day);
+  return day.total === null
+    ? 'No steps recorded by the device. Treadmill sessions are not read this far back.'
+    : `${steps(day.total)} from the device. Treadmill sessions are not read this far back.`;
+}

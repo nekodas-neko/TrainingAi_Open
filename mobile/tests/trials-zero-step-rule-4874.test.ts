@@ -57,6 +57,5 @@ test('each screen\'s sentence is true of it: no folded-in treadmill steps on two
   const src = (name: string) => readFileSync(new URL(`../src/features/trials/screens/${name}.tsx`, import.meta.url), 'utf8');
   assert.match(src('WeekdayWeekendTrialScreen'), /\{ZERO_STEPS_RULE\}/);
   assert.match(src('TrainingDaysTrialScreen'), /\$\{ZERO_STEPS_RULE\}/);
-  assert.match(src('StepCalendarTrialScreen'), /\{ZERO_STEPS_RULE_WITH_TREADMILL\}/);
-  assert.match(src('StepsSourcesTrialScreen'), /\{ZERO_STEPS_RULE_WITH_TREADMILL\}/);
+  assert.match(src('StepsTrialScreen'), /\{ZERO_STEPS_RULE_WITH_TREADMILL\}/);
 });

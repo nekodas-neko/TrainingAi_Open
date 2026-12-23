@@ -5,7 +5,7 @@ import { trialById } from '../src/features/trials/registry.ts';
 
 // #4925: opening a card removes the row TalkBack was on, so focus moves to the card.
 const stubs = await import('./fixtures/trials-hub-stubs-4925.ts');
-const trial = trialById('race-times')!;
+const trial = trialById('runs')!;
 
 test('an opened card takes TalkBack focus once, and its Show less says it is expanded', async () => {
   await newPhone();

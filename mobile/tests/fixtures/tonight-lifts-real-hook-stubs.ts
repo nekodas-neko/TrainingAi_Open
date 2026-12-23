@@ -16,6 +16,8 @@ export const TrialOff = () => h('p', null, 'off');
 export const useTheme = () => ({ theme: { spacing: { lg: 16, md: 12 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000' } } });
 export const useWorkoutContext = () => ({ timezone: 'UTC', invalidate: () => {} });
 export const useTrialGate = () => ctl.gate;
+export const useTrialGateWithRetry = () => ({ gate: ctl.gate, retry: () => {} });
+export const SegmentedControl = ({ options, onChange }: Props) => h('div', null, options.map((o: Props) => h('button', { key: o.value, onClick: () => onChange(o.value) }, o.label)));
 export const useWeightUnitsByName = () => () => 'kg' as const;
 export const useAccountContext = () => ({ dataReader: null });
 export const useLocalStorage = () => ({});
