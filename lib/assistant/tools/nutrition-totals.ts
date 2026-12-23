@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { countedNutritionByDay, type CountedNutritionDay } from '@/lib/health/counted-nutrition'
-import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, type ToolContext, type ToolResult } from '../tool'
+import { defineTool, rangeInput, pageInput, resolveRange, paginate, MAX_DETAIL_DAYS, MAX_SUMMARY_DAYS, ToolInputError, type ToolContext, type ToolResult } from '../tool'
 import { meanRecords } from '../group'
 import { calorieGoalKcal } from '../calorie-goal'
 
@@ -52,6 +52,9 @@ export const nutritionTotalsTool = defineTool({
   }).strict(),
   async run(ctx, args): Promise<ToolResult> {
     if (args.section === 'foods') {
+      if (args.from !== undefined || args.to !== undefined) {
+        throw new ToolInputError('foods answers one day. Give date (YYYY-MM-DD), not from or to; for a range ask for totals.')
+      }
       const asked = args.date ?? ctx.today
       const day = resolveRange(ctx, { from: asked, to: asked }, { defaultDays: 1, maxDays: 1 }).from
       const [logs, mealTypes] = await Promise.all([

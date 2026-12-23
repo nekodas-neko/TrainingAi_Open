@@ -105,6 +105,9 @@ describe.skipIf(!canRun)('sleep, cardio and food tools', () => {
     expect(data.foods).toEqual([expect.objectContaining({ meal: 'Lunch', food: 'Made up bowl', servings: 1.5 })])
     expect(text).not.toContain('image')
     expect((await call(key, 'nutrition_totals', { section: 'foods' })).data.foods).toEqual([])
+    const ranged = await call(key, 'nutrition_totals', { section: 'foods', from: d(5) })
+    expect(ranged).toMatchObject({ isError: true })
+    expect(ranged.text).toContain('Give date')
   })
 
   it('lists only the tools of the areas a key has', async () => {
