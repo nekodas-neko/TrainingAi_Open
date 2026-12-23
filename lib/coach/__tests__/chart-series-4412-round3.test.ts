@@ -116,7 +116,6 @@ describe('2: the evening figures are not the morning check-in', () => {
 describe('3: a title or series name that names something else than what is charted', () => {
   const lifts = ['Barbell Bench Press', 'Overhead Press']
   const matches = days('2026-10-05', 10).flatMap((date, i) => lifts.map((exercise, k) => ({ date, exercise, estimated1rm: 80 + i * 1.5 - k * 25, volumeKg: 1400 + i * 40 - k * 300, unit: 'kg' })))
-  const workouts = result('getWorkoutsByExercise', { exerciseName: 'Press', matches })
   const bench = matches.filter(m => m.exercise === lifts[0])
   const press = matches.filter(m => m.exercise === lifts[1])
   const benchChart = (title?: string, name = 'Estimated 1RM') => chart('line', bench.map(m => m.date), [[name, bench.map(m => m.estimated1rm)]], title)
@@ -243,7 +242,6 @@ describe('4: a day type\'s meals and macros, a food named for a parent word, equ
 
   const lifts = ['Barbell Bench Press', 'Overhead Press']
   const matches = days('2026-10-05', 10).flatMap((date, i) => lifts.map((exercise, k) => ({ date, exercise, estimated1rm: 80 + i * 1.5 - k * 25 })))
-  const workouts = result('getWorkoutsByExercise', { exerciseName: 'Press', matches })
 
   // #5063: two lifts on the same dates share a chart now. On different dates they still do not.
   it('refuses two lifts on different dates with the true reason, not "empty days"', () => {
