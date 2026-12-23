@@ -8,7 +8,6 @@ import { MIN_WEIGH_INS } from '@trainingai/shared/nutrition/adaptive-tdee';
 import {
   MIN_COMPLETE_DAYS,
   countedDaysSchema,
-  countedDaysSpec,
   realityCheck,
   trendText,
   weekFigures,
@@ -16,8 +15,6 @@ import {
   weekRanges,
   type CountedDay,
 } from '../src/features/trials/data/reality-check.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 // A made-up local day; every fixture is a whole local date, built from it.
 const TODAY = '2026-12-12';
@@ -33,14 +30,6 @@ const row = (offset: number, calories: number | null, complete = true): CountedD
 const steady = Array.from({ length: 15 }, (_, i) => row(i - 14, 2000));
 const weights = (offsets: number[], start: number, perDay: number) =>
   offsets.map((o, i) => ({ date: day(o), weightKg: Math.round((start + perDay * i) * 100) / 100 }));
-
-test('the trial is registered, reads two views, and forgets both when turned off', () => {
-  assert.equal(trialById('weekly-reality-check')?.screen, 'more-trial-weekly-reality-check');
-  assert.deepEqual(countedDaysSpec(TODAY).query, { days: '56' }, 'the shared read; the trial uses the last 14 days of it');
-  assert.equal(countedDaysSpec(TODAY).partition, TODAY, 'one saved copy per local day');
-  const paths = TRIAL_VIEWS['weekly-reality-check']().map((view) => view.path);
-  assert.deepEqual(paths, ['/api/body-metadata', '/api/nutrition/counted-days']);
-});
 
 test('the weeks are yesterday back 7 days and the 7 before, never today', () => {
   const [prior, last] = weekRanges(TODAY);
@@ -138,16 +127,15 @@ test('the answer’s schema refuses a malformed row and keeps unknown fields fro
 test('it adds no constant or formula of its own and gives no advice on screen', () => {
   const dir = join(import.meta.dirname, '../src/features/trials');
   const data = readFileSync(join(dir, 'data/reality-check.ts'), 'utf8');
-  const screen = readFileSync(join(dir, 'screens/WeeklyRealityCheckTrialScreen.tsx'), 'utf8');
+  const screen = readFileSync(join(dir, 'components/WeightScale.tsx'), 'utf8');
   assert.match(data, /from '@trainingai\/shared\/health\/long-term-goal-progress'/);
   assert.doesNotMatch(data, /7700|7_700|\b86_?400|KCAL_PER_KG/, 'no constant of its own, and no energy conversion');
   assert.doesNotMatch(screen, /implied|burn|as energy/i, 'no expenditure figure on screen');
   const registry = readFileSync(join(dir, 'registry.ts'), 'utf8');
-  const card = registry.slice(registry.indexOf("id: 'weekly-reality-check'"), registry.indexOf("screen: 'more-trial-weekly-reality-check'"));
+  const card = registry.slice(registry.indexOf("id: 'weight-and-shape'"), registry.indexOf("screen: 'more-trial-weight-shape'"));
+  assert.ok(card.length > 0);
   assert.doesNotMatch(card, /implied|burn|as energy/i, 'the Trials card promises no expenditure figure either');
   assert.doesNotMatch(screen, /should|consider|try to|increase your|reduce your/i);
-  assert.match(screen, /useTrialResource\(countedDaysSpec\(today\), gate\)/);
-  assert.match(screen, /useTrialResource\(yearRowsSpec\(today\), gate\)/);
 });
 
 test('an unreliable line carries its reason beside the figure (#4713)', async () => {

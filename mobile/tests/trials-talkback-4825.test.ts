@@ -62,8 +62,8 @@ test('the rows of the audit’s list use SpokenRow', () => {
   assert.match(readFileSync(new URL('../src/features/trials/components/MealSlotsTab.tsx', import.meta.url), 'utf8'), /<SpokenRow /);
 });
 
-test('Self-experiments names the experiment on its buttons, and the Friends’ PR wall can go back to All', () => {
-  const text = screen('SelfExperiment');
+test('The test tab names the experiment on its buttons, and the Friends’ PR wall can go back to All', () => {
+  const text = readFileSync(new URL('../src/features/trials/components/MorningTest.tsx', import.meta.url), 'utf8');
   assert.match(text, /'Clear experiment'/);
   assert.match(text, /title="Restart experiment from today"/);
   assert.match(screen('FriendPrWall'), /<ChipPicker[\s\S]*?clearable[\s\S]*?\/>/);

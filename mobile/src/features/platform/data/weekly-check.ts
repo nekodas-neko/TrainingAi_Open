@@ -9,7 +9,7 @@ import type { Alert } from './models.ts';
  */
 export type WeeklyCheck = { weekday: number; time: string };
 
-export const WEEKLY_CHECK_TEXT = { title: 'Check your week', body: 'Your weekly targets are waiting. Open Weekly targets to see how the week stands.' } as const;
+export const WEEKLY_CHECK_TEXT = { title: 'Check your week', body: 'Your weekly targets are waiting. Open Weekly targets and streaks to see how the week stands.' } as const;
 
 export function planWeeklyCheck(scope: string, check: WeeklyCheck | null, clock: { today: string; tz: string }): Alert[] {
   if (!check) return [];

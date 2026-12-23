@@ -31,7 +31,6 @@ import {
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
 import { WEEKLY_TARGETS_KEY, saveWeeklyTargets } from '../src/features/trials/data/weekly-targets.ts';
-import { TRIALS } from '../src/features/trials/registry.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const TZ = 'Australia/Brisbane';
@@ -190,8 +189,8 @@ test('notes are kept per account and through switching the Trial off; Delete my 
   await one.set('trials.v1', '{"keep":"me"}');
   assert.deepEqual(await readNotes(one), state);
   assert.deepEqual(await readNotes(two), emptyNotes(), 'another account sees none of them');
-  assert.deepEqual(TRIAL_VIEWS['day-notes']().filter((view) => view.path.includes('notes')), [], 'switching off forgets no view of the notes');
-  assert.match(switchOffNoteFor('day-notes'), /keeps your notes and tags on this phone/);
+  assert.deepEqual(TRIAL_VIEWS.mornings().filter((view) => view.path.includes('notes')), [], 'switching off forgets no view of the notes');
+  assert.match(switchOffNoteFor('mornings'), /notes and tags on this phone\. Only “Delete my notes” removes the notes/);
   assert.deepEqual(await readNotes(one), state, 'still there after the Trial is off');
   // "Delete my notes" saves the empty set, which removes the one key.
   await saveNotes(one, emptyNotes());
@@ -204,26 +203,19 @@ test('notes are kept per account and through switching the Trial off; Delete my 
 test('a note never leaves the phone and no score reads it', () => {
   const src = join(import.meta.dirname, '../src');
   const read = (path: string) => readFileSync(join(src, path), 'utf8');
-  for (const path of ['features/trials/data/day-notes.ts', 'features/trials/screens/DayNotesTrialScreen.tsx']) {
+  for (const path of ['features/trials/data/day-notes.ts', 'features/trials/screens/MorningsTrialScreen.tsx', 'features/trials/components/MorningTags.tsx']) {
     const text = read(path);
     assert.doesNotMatch(text, /\.post\(|\.put\(|\.patch\(|fetch\(|sendBeacon|XMLHttpRequest/, `${path} sends nothing`);
   }
-  const screen = read('features/trials/screens/DayNotesTrialScreen.tsx');
-  // Its only reads are the two lists it compares against, each through the Trial's gate.
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2);
+  const screen = read('features/trials/screens/MorningsTrialScreen.tsx') + read('features/trials/components/MorningTags.tsx');
+  // The joined screen's four reads, each through the Trial's gate and only for the tab that is open.
+  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 4);
   assert.match(screen, /This phone|kept on this phone/i);
   // Nothing outside the Trial's own screen imports the notes.
   const found = execFileSync('git', ['grep', '-l', '-E', "from '[^']*data/day-notes(\\.ts)?'", '--', 'src'], { cwd: join(src, '..'), encoding: 'utf8' });
-  assert.deepEqual(found.split('\n').filter(Boolean), ['src/features/trials/screens/DayNotesTrialScreen.tsx'], 'only the Trial’s own screen imports the notes');
+  assert.deepEqual(found.split('\n').filter(Boolean), ['src/features/trials/components/MorningTags.tsx', 'src/features/trials/screens/MorningsTrialScreen.tsx'], 'only the Trial’s own screen imports the notes');
   assert.match(screen, /ConfirmationCard/, 'Delete my notes asks first');
   assert.match(screen, /setConfirming\(true\)/);
-});
-
-test('the Trial is in the hub with a sentence', () => {
-  const trial = TRIALS.find((entry) => entry.id === 'day-notes');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-day-notes');
-  assert.ok(trial.sentence.endsWith('.'));
 });
 
 test('the 801st day or session is refused on write with a plain message, and a kept one can still change', () => {
@@ -254,7 +246,8 @@ test('the delete confirmation counts days and sessions on their own, so one read
 });
 
 test('"Delete my notes" is reachable while the Trial is off, because the notes stay when it is off', () => {
-  const screen = readFileSync(new URL('../src/features/trials/screens/DayNotesTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /<TrialOff \/>\s*\{stored\.loaded \? deleteNotes : null\}/);
-  assert.match(screen, /\{deleteNotes\}\s*<\/>\s*\)\}/, 'and still at the foot of the on screen');
+  const screen = readFileSync(new URL('../src/features/trials/screens/MorningsTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /offExtra=\{deleteNotes\}/);
+  assert.match(screen, /const kept = stored\.loaded \?/);
+  assert.match(screen, /\{deleteNotes\}\s*<\/>/, 'and still at the foot of the Tags tab');
 });

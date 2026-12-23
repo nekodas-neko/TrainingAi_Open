@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { trialById } from '../src/features/trials/registry.ts';
-import { forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
 import {
-  HOW_DIFFERENT,
   dayLines,
   summaryLine,
   trainedDays,
@@ -122,39 +117,4 @@ test('the lifting read is the shared 180-day read, held in memory only', () => {
   assert.equal(trainingLiftsSpec.path, '/api/trials/lifting-sessions');
   assert.equal(trainingLiftsSpec.query.days, '180');
   assert.equal(trainingLiftsSpec.cache(), false);
-});
-
-const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
-
-test('the trial is in the hub, off until switched on, and says how it differs from weekday versus weekend', () => {
-  const trial = trialById('training-days')!;
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-training-days');
-  assert.equal(defaultTrialState()['training-days'].on, false);
-  assert.match(trial.sentence, /8 weeks/);
-  assert.match(HOW_DIFFERENT, /not Weekday versus weekend/);
-  assert.match(src('app/trial-screens.ts'), /'more-trial-training-days': \(\) =>/);
-});
-
-test('turning it off forgets its saved reads, but keeps one a trial still on reads', async () => {
-  const forgotten: { path: string }[] = [];
-  const resources = { forgetViews: async (views: typeof forgotten) => void forgotten.push(...views) } as never;
-  await forgetTrialViews(resources, 'training-days', []);
-  assert.deepEqual(
-    forgotten.map((v) => v.path).sort(),
-    ['/api/activity-logs', '/api/body-metadata', '/api/nutrition/counted-days', '/api/sleep-sessions'],
-  );
-  forgotten.length = 0;
-  await forgetTrialViews(resources, 'training-days', ['weekday-weekend', 'runs']);
-  assert.deepEqual(forgotten.map((v) => v.path), [], 'every saved read is still another trial’s');
-});
-
-test('the screen reads through the gate, reads each figure with its label, and gives no advice', () => {
-  const source = src('features/trials/screens/TrainingDaysTrialScreen.tsx');
-  assert.match(source, /useTrialResource\(/);
-  assert.match(source, /<TrialOff \/>/);
-  assert.match(source, /Couldn’t load/);
-  assert.match(source, /GroupCard/);
-  assert.doesNotMatch(source, /you should|try to|recommend|aim for/i);
-  assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(/);
 });

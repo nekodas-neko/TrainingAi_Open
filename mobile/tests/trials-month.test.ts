@@ -216,7 +216,7 @@ test('turning the trial off forgets every saved month read, whichever month, and
   assert.ok(matches({ from: '2025-07-01', to: '2025-07-31' }), 'a month read saved long ago');
   assert.ok(matches({ from: '2031-01-01', to: '2031-01-31' }), 'a month read of a future month');
   assert.ok(!matches({}), 'the plain year read stays');
-  assert.ok(!TRIAL_VIEWS['behaviour-insights']().some((v) => v.path === '/api/year-review'));
+  assert.ok(!TRIAL_VIEWS.mornings().some((v) => v.path === '/api/year-review'));
 });
 
 test('forgetting the trial removes saved month reads from 17 months ago and a future month, and keeps the year read', async (t) => {

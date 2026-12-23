@@ -11,6 +11,6 @@ test('a later write that saves clears an earlier failure on the same trial', () 
 });
 
 test("a save on another trial leaves a failure where it is", () => {
-  assert.equal(failedAfterWrite('sleep-debt', 'streaks', true), 'sleep-debt');
-  assert.equal(failedAfterWrite('sleep-debt', 'streaks', false), 'streaks');
+  assert.equal(failedAfterWrite('sleep-debt', 'targets-and-streaks', true), 'sleep-debt');
+  assert.equal(failedAfterWrite('sleep-debt', 'targets-and-streaks', false), 'targets-and-streaks');
 });

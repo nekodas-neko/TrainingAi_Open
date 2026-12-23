@@ -55,8 +55,8 @@ const DEFS: readonly Def[] = [
     label: 'Food logging marked complete',
     basis: 'days food logging was marked complete',
     needs: [
-      { trial: 'Training days versus rest days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
-      { trial: 'Weekday versus weekend', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
+      { trial: 'Day comparisons, training days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
+      { trial: 'Day comparisons, weekends', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
     ],
   },
   {
@@ -64,7 +64,7 @@ const DEFS: readonly Def[] = [
     label: 'A weigh-in',
     basis: 'days with a weight',
     needs: [
-      { trial: 'Weekly reality check', floor: MIN_WEIGH_INS, rule: `at least ${MIN_WEIGH_INS} weigh-ins in each week it shows` },
+      { trial: 'Weight and shape, weekly reality check', floor: MIN_WEIGH_INS, rule: `at least ${MIN_WEIGH_INS} weigh-ins in each week it shows` },
     ],
   },
   {
@@ -72,9 +72,9 @@ const DEFS: readonly Def[] = [
     label: 'A measured sleep night',
     basis: 'mornings with a measured night’s sleep',
     needs: [
-      { trial: 'Training days versus rest days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
-      { trial: 'Weekday versus weekend', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
-      { trial: 'Sleep regularity', floor: REGULARITY_MIN_NIGHTS },
+      { trial: 'Day comparisons, training days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
+      { trial: 'Day comparisons, weekends', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
+      { trial: 'Bed and wake times', floor: REGULARITY_MIN_NIGHTS },
     ],
   },
   {
@@ -82,8 +82,8 @@ const DEFS: readonly Def[] = [
     label: 'An evening check-in',
     basis: 'days with an evening check-in answer',
     needs: [
-      { trial: 'Behaviour insights', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days on each side of your usual (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
-      { trial: 'Self-experiments', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days before and ${MIN_DAYS_EACH_SIDE} during the experiment (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
+      { trial: 'What affects my mornings, habits', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days on each side of your usual (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
+      { trial: 'What affects my mornings, a test', floor: MIN_DAYS_EACH_SIDE * 2, rule: `at least ${MIN_DAYS_EACH_SIDE} days before and ${MIN_DAYS_EACH_SIDE} during the experiment (${MIN_DAYS_EACH_SIDE * 2} or more in all)` },
     ],
   },
   {
@@ -113,6 +113,9 @@ const DEFS: readonly Def[] = [
     ],
   },
 ];
+
+/** Every input in the order it is shown, so a screen can name one whose read has not answered. */
+export const COVERAGE_INPUTS: readonly { key: CoverageKey; label: string }[] = DEFS.map(({ key, label }) => ({ key, label }));
 
 export type CoverageRow = {
   key: CoverageKey;

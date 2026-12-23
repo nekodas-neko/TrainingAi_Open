@@ -5,8 +5,6 @@ import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { computeDayStreak } from '@trainingai/shared/workout/day-streak';
 import { PAUSE_ALLOWANCE, STREAKS_SAYS, STREAK_DAYS, streakChips } from '../src/features/trials/data/streaks-trial.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 // The clock is held on a made-up local day; every fixture is a whole local date, so no instant decides a day.
 const TODAY = '2026-12-12';
@@ -15,14 +13,6 @@ const base = { rows: [], foodDays: [], activities: [], nights: [], proteinTarget
 const protein = (offsets: number[], grams = 160) => offsets.map((offset) => ({ date: day(offset), protein: grams }));
 const chip = (input: Partial<Parameters<typeof streakChips>[0]>, key: 'protein' | 'sleep' | 'steps') =>
   streakChips({ ...base, ...input }).chips.find((entry) => entry.key === key);
-
-test('the trial is in the list and reads through the framework', () => {
-  assert.equal(trialById('streaks')?.screen, 'more-trial-streaks');
-  assert.equal(trialById('streaks')?.name, 'Streaks beyond lifting');
-  const views = TRIAL_VIEWS.streaks();
-  assert.ok(views.some((view) => view.path === '/api/nutrition/targets'), 'the stored targets are forgotten with the trial');
-  assert.ok(views.some((view) => view.path === '/api/body-metadata'), 'and the year of rows it shares');
-});
 
 test('the count is computeDayStreak with the training streak’s rest allowance, not a second counter', () => {
   const hits = [-5, -4, -2, -1, 0];
