@@ -97,7 +97,7 @@ test('opening several Trials makes one request per endpoint', async (t) => {
 });
 
 test('the counted days are forgotten only when no Trial that reads them is still on', async () => {
-  const readers = ['day-comparisons', 'data-coverage', 'meals-and-timing', 'weekly-reality-check'] as const;
+  const readers = ['day-comparisons', 'data-health', 'meals-and-timing', 'weekly-reality-check'] as const;
   const forgot = async (id: (typeof readers)[number], stillOn: readonly (typeof readers)[number][]) => {
     const seen: { path: string }[] = [];
     await forgetTrialViews({ forgetViews: async (views: { path: string }[]) => void seen.push(...views) } as never, id, stillOn);

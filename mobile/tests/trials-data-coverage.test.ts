@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { MIN_GROUP_N } from '@trainingai/shared/health/correlation';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 import { COVERAGE_DAYS, coverage, coverageRange, needLine, type CoverageReads } from '../src/features/trials/data/coverage.ts';
 import { behaviourDaysSpec } from '../src/features/trials/data/behaviour-trial.ts';
 import type { WeekCountedDay } from '../src/features/trials/data/weekday-weekend.ts';
@@ -14,7 +10,6 @@ import type { WeekCountedDay } from '../src/features/trials/data/weekday-weekend
 const TODAY = '2026-12-14';
 const days = Array.from({ length: 40 }, (_, i) => shiftDateStr(TODAY, -(40 - i))); // 40 days ending yesterday
 const inWindow = (date: string) => date.replace(/\//g, '-') >= coverageRange(TODAY).from && date.replace(/\//g, '-') <= coverageRange(TODAY).to;
-const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
 const full = (): CoverageReads => ({
   counted: [
@@ -118,7 +113,7 @@ test('the lines name the per-group or per-week rule where a Trial withholds that
   const lines = (key: string) => row(rows, key).lines;
   assert.ok(lines('weighIn')[0].startsWith('Weekly reality check needs at least 4 weigh-ins in each week it shows: has 30 days'));
   assert.ok(lines('sleep').includes('Day comparisons, weekends needs at least 4 days in each group (8 or more in all): has 30 days.'));
-  assert.ok(lines('sleep').includes('Sleep regularity needs 5 days: has 30 days.'), 'a Trial with one overall floor keeps the plain wording');
+  assert.ok(lines('sleep').includes('Bed and wake times needs 5 days: has 30 days.'), 'a Trial with one overall floor keeps the plain wording');
   assert.ok(lines('checkin')[0].startsWith('Behaviour insights needs at least 5 days on each side of your usual (10 or more in all)'));
   assert.ok(lines('liftHr').every((l) => l.includes('at least 5 days in each group it compares')));
   // The floor a line compares against is the rule's overall least: 8 for two groups of 4, so 7 is under it.
@@ -160,32 +155,4 @@ test('the days read accepts the coverage block, ignores a malformed one, and an 
   assert.equal(schema.parse({ days: [] }).coverage ?? null, null);
   assert.equal(schema.parse({ days: [], coverage: { morningCheckinDays: 'many' } }).coverage, null);
   assert.equal(schema.parse({ days: [], coverage: { from: 'a', to: 'b', morningCheckinDays: -1, ratedSetDays: 0, feltDays: 0 } }).coverage, null);
-});
-
-test('the trial is in the hub, off until switched on, reads nothing new, and forgets only the views no other trial on still reads', async () => {
-  const trial = trialById('data-coverage')!;
-  assert.equal(trial.screen, 'more-trial-data-coverage');
-  assert.equal(defaultTrialState()['data-coverage'].on, false);
-  assert.match(src('app/trial-screens.ts'), /'more-trial-data-coverage': \(\) =>/);
-  const forgotten: { path: string }[] = [];
-  const resources = { forgetViews: async (views: typeof forgotten) => void forgotten.push(...views) } as never;
-  await forgetTrialViews(resources, 'data-coverage', []);
-  assert.deepEqual(forgotten.map((v) => v.path).sort(), ['/api/behaviour-days', '/api/body-metadata', '/api/nutrition/counted-days', '/api/sleep-sessions']);
-  forgotten.length = 0;
-  await forgetTrialViews(resources, 'data-coverage', ['day-comparisons', 'behaviour-insights']);
-  assert.deepEqual(forgotten, []);
-  assert.equal(TRIAL_VIEWS['data-coverage']().length, 4);
-});
-
-test('the screen reads through the gate, draws every bar in one colour, and says what it does not count', () => {
-  const source = src('features/trials/screens/DataCoverageTrialScreen.tsx');
-  assert.match(source, /useTrialResource\(/);
-  assert.match(source, /accessibilityLabel=\{row\.spoken\}/);
-  assert.match(source, /<TrialOff \/>/);
-  assert.match(source, /Couldn’t load/);
-  assert.match(source, /<ProgressBar value=\{row\.share\} \/>/, 'no colour is chosen from the count');
-  assert.doesNotMatch(source, /colors\.(danger|warning|success)|tones\./);
-  assert.doesNotMatch(source, /fetch\(|\.post\(|\.put\(/);
-  assert.match(src('features/trials/data/coverage.ts'), /Not counted here: the morning check-in, rated sets and how a session felt/);
-  assert.match(source, /server: checkins\.data\.coverage/, 'the counts come through the days read the screen already makes');
 });

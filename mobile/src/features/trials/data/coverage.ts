@@ -74,7 +74,7 @@ const DEFS: readonly Def[] = [
     needs: [
       { trial: 'Day comparisons, training days', floor: MIN_GROUP_N * 2, rule: eachOfTwoGroups(MIN_GROUP_N) },
       { trial: 'Day comparisons, weekends', floor: MIN_DAYS * 2, rule: eachOfTwoGroups(MIN_DAYS) },
-      { trial: 'Sleep regularity', floor: REGULARITY_MIN_NIGHTS },
+      { trial: 'Bed and wake times', floor: REGULARITY_MIN_NIGHTS },
     ],
   },
   {
@@ -113,6 +113,9 @@ const DEFS: readonly Def[] = [
     ],
   },
 ];
+
+/** Every input in the order it is shown, so a screen can name one whose read has not answered. */
+export const COVERAGE_INPUTS: readonly { key: CoverageKey; label: string }[] = DEFS.map(({ key, label }) => ({ key, label }));
 
 export type CoverageRow = {
   key: CoverageKey;

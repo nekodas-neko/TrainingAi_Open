@@ -1,50 +1,12 @@
 import assert from 'node:assert/strict';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { afterEach, beforeEach, after, mock, test } from 'node:test';
-import { here, loadDom } from './fixtures/dom-harness.ts';
-import { control, reset, zone } from './fixtures/trials-wear-steps-stubs.ts';
-import { WEAR_LINE_HOURS, dayText, summaryLines, wearView } from '../src/features/trials/data/wear-gaps.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
+import test from 'node:test';
 
-// #4861 item 1: Wear and gaps. Made-up dates and hours; the clock is held at local midday of the fixture day (#4855).
-const stubs = here('./trials-wear-steps-stubs.ts');
-const src = (file: string) => here(`../../src/features/trials/${file}`);
-const dom = await loadDom([
-  {
-    from: src('screens/WearGapsTrialScreen.tsx'),
-    to: stubs,
-    specifiers: [
-      '../../../shared/ui',
-      '../../../shared/theme/ThemeProvider',
-      '../../workouts/WorkoutProvider',
-      '../data/useTrials',
-      '../data/useTrialResource',
-      '../components/TrialOff',
-    ],
-  },
-  { from: src('components/SpokenRow.tsx'), to: stubs, specifiers: ['../../../shared/ui'] },
-]);
-const { WearGapsTrialScreen } = await import('../src/features/trials/screens/WearGapsTrialScreen.tsx');
-const doc = () => (globalThis as unknown as { document: Document }).document;
-const text = () => doc().getElementById('root')!.textContent ?? '';
-const render = async () => {
-  await dom.act(async () => dom.root.render(dom.h(WearGapsTrialScreen, { onBack: () => {} })));
-  await dom.act(async () => dom.wait(10));
-};
-const TRENDS = '/api/health/trends';
+import { WEAR_LINE_HOURS, dayText, summaryLines, wearView } from '../src/features/trials/data/wear-gaps.ts';
+
+// #4861 item 1: Wear and gaps. Made-up dates and hours.  The screen is covered by trials-data-health-4612.
 const TODAY = '2026-12-17';
 const row = (date: string, wornHours: number | null, over: Record<string, unknown> = {}) => ({ date, wornHours, rhrBpm: 55, sleepScore: 80, ...over });
-
-beforeEach(() => {
-  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 17, 2, 0, 0) });
-  reset();
-  zone.current = 'Australia/Brisbane';
-});
-afterEach(() => mock.timers.reset());
-after(async () => {
-  await dom.act(async () => dom.root.render(null));
-});
 
 test('a full history: each of the 13 whole days with its hours, today left out, low wear only from the hours', () => {
   const rows = [row('2026-12-17', 3), row('2026-12-16', 22.5), row('2026-12-15', 9, { rhrBpm: null }), row('2026-12-14', 20)];
@@ -95,41 +57,4 @@ test('13 days across a clock change are 13 distinct local dates, one reading eac
   assert.ok(view.days.every((d) => d.state === 'worn'));
   // A date written with slashes is read as the same day.
   assert.equal(wearView([row('2026/10/04', 21)], today).days.find((d) => d.date === '2026-10-04')!.state, 'worn');
-});
-
-test('rendered: one stop per day with its label, one stop for the summary, no row for today', async () => {
-  control.reads[TRENDS] = { data: { trends: [row('2026-12-16', 22.5), row('2026-12-15', 9, { rhrBpm: null }), row('2026-12-14', 20), row('2026-12-17', 4)] } };
-  await render();
-  const stops = [...doc().querySelectorAll('[data-accessible]')].map((el) => el.getAttribute('aria-label'));
-  assert.ok(stops.includes('Wed, 16 Dec: 22.5 h worn'), stops.join(' | '));
-  assert.ok(stops.includes('Tue, 15 Dec: 9 h worn, low wear'));
-  assert.ok(stops.includes('Thu, 03 Dec: No reading') || stops.some((l) => /No reading$/.test(l ?? '')));
-  assert.ok(!stops.some((l) => /17 Dec/.test(l ?? '')), 'today is not in the list');
-  assert.equal(stops.length, 14, 'the summary and 13 days');
-  assert.match(text(), /1 day under 18 h worn\./);
-  assert.doesNotMatch(text(), /because|caused|should|try /i);
-});
-
-test('rendered: an empty history, a failed read with Retry, and the Trial off', async () => {
-  control.reads[TRENDS] = { data: { trends: [] } };
-  await render();
-  assert.match(text(), /No wear hours in the last 13 days/);
-  control.reads[TRENDS] = { data: null, error: 'down', loading: false };
-  await render();
-  assert.match(text(), /Couldn’t load your wear hours/);
-  assert.match(text(), /Check your connection and try again\./);
-  await dom.click('Retry');
-  assert.equal(control.refreshed, 1);
-  control.gate = 'off';
-  await render();
-  assert.equal(text(), 'off');
-  assert.ok(control.asked.some((a) => a.gate === 'off'), 'the read is asked for through the gate, which keeps it from the network');
-});
-
-test('Wear and gaps is in the hub with a sentence in the hub’s style, and owns no saved view to forget', () => {
-  const trial = trialById('wear-gaps')!;
-  assert.equal(trial.name, 'Wear and gaps');
-  assert.equal(trial.screen, 'more-trial-wear-gaps');
-  assert.ok(trial.sentence.length >= 60 && trial.sentence.length <= 100 && trial.sentence.endsWith('.'));
-  assert.deepEqual(TRIAL_VIEWS['wear-gaps'](), []);
 });

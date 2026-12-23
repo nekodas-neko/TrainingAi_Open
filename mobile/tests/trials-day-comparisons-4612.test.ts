@@ -147,7 +147,7 @@ test('turning it off forgets the four saved reads, and keeps the ones a Trial st
   assert.equal(sleepView.queryMatches!({ to: TODAY, days: '56' }), true);
   assert.equal(sleepView.queryMatches!({ to: TODAY }), false, 'the app’s own 30 nights stay');
   forgotten.length = 0;
-  await forgetTrialViews(resources, 'day-comparisons', ['data-coverage', 'race-times']);
+  await forgetTrialViews(resources, 'day-comparisons', ['data-health', 'race-times']);
   assert.deepEqual(forgotten.map((v) => v.path), []);
 });
 

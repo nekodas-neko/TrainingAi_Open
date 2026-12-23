@@ -75,15 +75,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'recomp-lens': yearRows,
   // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
   'together-days': () => [],
-  // Counts from the reads Weekday versus weekend, the Behaviour trials and Training days read: the 56 counted days and nights, the
-  // year of body rows and the 90 days of check-ins (all shared, so each goes with the last trial that reads it). The lifting
-  // sessions are held in memory only.
-  'data-coverage': () => [
-    ...yearRows(),
-    behaviourDaysView(),
-    countedDaysView(),
-    sleep56View(),
-  ],
+  // Every saved view here is shared with other Trials, so each goes with the last of them; the sources and wear hours
+  // are the app's own views.
+  'data-health': () => [...yearRows(), behaviourDaysView(), countedDaysView(), sleep56View()],
   'session-timing': () => [],
   // The 90 days of runs are the saved view Race times and the other run trials read under the same key: it goes with the last of them.
   'run-pacing': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
@@ -152,8 +146,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'zones-by-day': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // The 90 days of activities are the saved view Race times and the other run Trials read under the same key: it goes with the last of them.
   'other-cardio': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
-  // The health trends are the app's own view (Home and the Health cards read them); there is nothing of this trial's own to forget.
-  'wear-gaps': () => [],
   // The year of body rows is shared with the body Trials; the 30 days of activity logs are Health's own view, which stays.
   'steps-sources': yearRows,
   // The year of body rows and the 56 nights are shared with the Trials that read them, so each goes with the last of them.
@@ -164,8 +156,6 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'night-breaks': () => [],
   // The year of body rows is shared with the body Trials; it goes with the last of them.
   'water-scale': yearRows,
-  // The nights and the 30 days of activity logs are the app's own views (Health and the sleep Trials read them); nothing of this trial's own to forget.
-  'who-recorded': () => [],
   // The 56 nights are shared with Weekday versus weekend and the other night Trials, so they go with the last of them.
   // The 90 days of check-in answers and scores are shared with the Behaviour trials, so they go with the last of them.
   'feel-against-score': () => [behaviourDaysView()],

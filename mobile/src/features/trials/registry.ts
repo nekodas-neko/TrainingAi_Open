@@ -258,12 +258,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'data-coverage',
-    name: 'Data coverage',
-    sentence: 'How many of the last 30 days have the data the other Trials need, and which fall short.',
-    screen: 'more-trial-data-coverage',
+    id: 'data-health',
+    name: 'Data health',
+    sentence: 'Which data arrived in the last 30 days, from which source, and the days the device was off.',
+    screen: 'more-trial-data-health',
     group: 'body',
-    added: '2026-12-15',
+    added: '2026-12-23',
   },
   {
     id: 'session-timing',
@@ -498,14 +498,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'wear-gaps',
-    name: 'Wear and gaps',
-    sentence: 'Hours the device was worn on each of the last 13 whole days, and which days were low wear.',
-    screen: 'more-trial-wear-gaps',
-    group: 'body',
-    added: '2026-12-17',
-  },
-  {
     id: 'steps-sources',
     name: 'Where your steps came from',
     sentence: 'Each day’s steps split into what the device counted and what logged treadmill sessions add.',
@@ -543,14 +535,6 @@ export const TRIALS = [
     sentence: 'The next morning’s weigh-in change after days with lots of water, beside days with little.',
     screen: 'more-trial-water-scale',
     group: 'food',
-    added: '2026-12-17',
-  },
-  {
-    id: 'who-recorded',
-    name: 'Who recorded what',
-    sentence: 'For sleep and workouts, which source recorded each over the last 30 days, with counts.',
-    screen: 'more-trial-who-recorded',
-    group: 'body',
     added: '2026-12-17',
   },
   {
@@ -741,6 +725,14 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'weekly-targets', name: 'Weekly targets', screen: 'more-trial-weekly-targets' },
       { id: 'streaks', name: 'Streaks beyond lifting', screen: 'more-trial-streaks' },
+    ],
+  },
+  {
+    into: 'data-health',
+    from: [
+      { id: 'data-coverage', name: 'Data coverage', screen: 'more-trial-data-coverage' },
+      { id: 'wear-gaps', name: 'Wear and gaps', screen: 'more-trial-wear-gaps' },
+      { id: 'who-recorded', name: 'Who recorded what', screen: 'more-trial-who-recorded' },
     ],
   },
 ];
