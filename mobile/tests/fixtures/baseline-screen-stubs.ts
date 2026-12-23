@@ -35,12 +35,14 @@ export const sim = {
   starts: [] as unknown[][],
   session: null as object | null,
   tests: [] as unknown[],
+  /** Set when the read failed and nothing is saved: no data, an error. */
+  readError: null as string | null,
 };
 export const useWorkoutResource = () => ({
-  data: { fitnessTests: sim.tests },
+  data: sim.readError ? null : { fitnessTests: sim.tests },
   loading: false,
   connected: true,
-  error: null,
+  error: sim.readError,
   refresh() {},
 });
 export const useWorkoutAction = () => ({

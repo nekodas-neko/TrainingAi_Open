@@ -37,6 +37,7 @@ beforeEach(() => {
   sim.starts.length = 0;
   sim.session = null;
   sim.tests = [];
+  sim.readError = null;
   opened = 0;
 });
 
@@ -86,6 +87,14 @@ test('the last result shows in the sheet and on the row with its unit', async ()
   assert.match(sheet()!.textContent!, /Last result · 2 Nov/);
   assert.match(sheet()!.textContent!, /VO₂max: 38(\.0)? mL\/kg\/min/);
   assert.match(sheet()!.textContent!, /Distance: 2,210 m/);
+});
+
+test('after a failed read with nothing saved, the sheet does not claim the test was never taken', async () => {
+  sim.readError = 'Offline';
+  await show();
+  await dom.click('Cooper 12-Minute Run');
+  assert.doesNotMatch(sheet()!.textContent!, /Not tested yet/);
+  assert.match(sheet()!.textContent!, /Couldn’t load your last result\./);
 });
 
 test('a running session reopens without a sheet', async () => {

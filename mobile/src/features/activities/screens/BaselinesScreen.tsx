@@ -175,9 +175,12 @@ export function BaselinesScreen({
                 </AppText>
                 <KeyValueGrid rows={lastResultRows(lastChosen, !!chosen.vo2Equation)} />
               </Stack>
-            ) : (
+            ) : state.data ? (
               <AppText tone="muted">Not tested yet</AppText>
-            )}
+            ) : state.error ? (
+              // No saved copy and the read failed: whether there is a result is not known.
+              <AppText tone="muted">Couldn’t load your last result.</AppText>
+            ) : null}
             {action.error && <AppText tone="danger">{action.error}</AppText>}
           </Stack>
         )}
