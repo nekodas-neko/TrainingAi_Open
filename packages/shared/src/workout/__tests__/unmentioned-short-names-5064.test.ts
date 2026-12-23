@@ -38,6 +38,7 @@ describe('a short form another exercise shares does not (#5064)', () => {
     ['Barbell Back Squat', 'Kept a squat.', ['Front Squat']],
     ['Barbell Back Squat', 'Kept a squat.', ['Bulgarian Split Squat']],
     ['Barbell Bench Press', 'Kept the bench press.', ['Dumbbell Bench Press']],
+    ['Barbell Row', 'Your cable row is unchanged.', []],
   ])('%s: "%s"', (name, answer, kept) => {
     expect(removed(name, answer, kept)).toEqual([name])
   })

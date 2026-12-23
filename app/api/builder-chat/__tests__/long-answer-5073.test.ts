@@ -77,4 +77,18 @@ describe('the builder chat answer fits the history (#5073)', () => {
     expect(h.prompt).toContain('a'.repeat(100))
     expect(h.prompt).not.toContain('BEYOND')
   })
+
+  it('never ends in half an emoji', async () => {
+    for (const lead of ['', 'a']) {
+      const body = await ask(`${lead}${'💪'.repeat(1500)}`, [{ role: 'user', content: `${lead}${'🏋'.repeat(1100)}` }])
+      expect(body.response.length).toBeLessThanOrEqual(2000)
+      expect(body.response.isWellFormed()).toBe(true)
+      expect(h.prompt.isWellFormed()).toBe(true)
+    }
+  })
+
+  it('cuts at a word when the last whole sentence is near the start', async () => {
+    const body = await ask(`Here is the plan. ${'- a set of rows '.repeat(200)}`)
+    expect(body.response.split('\n\n')[0].length).toBeGreaterThan(1000)
+  })
 })

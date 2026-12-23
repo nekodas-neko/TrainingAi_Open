@@ -40,13 +40,16 @@ const nameList = (names: string[]) =>
     ? `${names.slice(0, NAMES_LISTED).join(', ')} and ${names.length - NAMES_LISTED} more`
     : names.join(', ')
 
-/** `text` in at most `max` characters, ending at its last whole sentence, or at a word when there is none. */
+/** The first `max` characters of `text`, never ending in half an emoji. */
+const cutAt = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+
+/** `text` in at most `max` characters, ending at its last whole sentence, or at a word when that would lose
+ *  more than half of it. */
 function cutAtSentence(text: string, max: number): string {
   if (text.length <= max) return text
-  const head = text.slice(0, max)
-  const sentences = [...text.slice(0, max + 1).matchAll(/[.!?](?=\s)/g)]
-  const last = sentences.at(-1)
-  return last ? head.slice(0, last.index + 1) : `${head.slice(0, max - 1).replace(/\s+\S*$/, '')}…`
+  if (max < 2) return ''
+  const end = [...text.slice(0, max + 1).matchAll(/[.!?](?=\s)/g)].at(-1)?.index ?? -1
+  return end + 1 >= max / 2 ? text.slice(0, end + 1) : `${cutAt(text, max - 1).replace(/\s+\S*$/, '')}…`
 }
 
 const ChatMessageSchema = z.object({
@@ -54,7 +57,7 @@ const ChatMessageSchema = z.object({
   // F6: cap history content (the live `message` is already capped at 1000, ai-chat
   // caps history at 2000/turn) — an uncapped string is serialized straight into the
   // prompt, so a buggy/replayed client could ship a megabyte prompt.
-  content: z.string().transform(text => text.slice(0, CHAT_MESSAGE_MAX)),
+  content: z.string().transform(text => cutAt(text, CHAT_MESSAGE_MAX)),
 }).strict()
 
 const RequestSchema = z.object({
@@ -272,11 +275,11 @@ When responding, mention if a change improves or worsens weekly volume balance. 
     // the lines are worked out again from what is left.
     let said = raw.response
     let notes = notesFor(said)
-    while (said && [said, notes].filter(Boolean).join('\n\n').length > CHAT_MESSAGE_MAX) {
+    while (said.length > 1 && [said, notes].filter(Boolean).join('\n\n').length > CHAT_MESSAGE_MAX) {
       said = cutAtSentence(raw.response, Math.max(0, Math.min(said.length - 1, CHAT_MESSAGE_MAX - notes.length - 2)))
       notes = notesFor(said)
     }
-    const response = [said, notes].filter(Boolean).join('\n\n').slice(0, CHAT_MESSAGE_MAX)
+    const response = cutAt([said, notes].filter(Boolean).join('\n\n'), CHAT_MESSAGE_MAX)
 
     return NextResponse.json({
       response,

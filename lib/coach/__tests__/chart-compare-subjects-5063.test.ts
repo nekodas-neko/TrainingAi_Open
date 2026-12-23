@@ -98,3 +98,31 @@ describe('two lifts from one read', () => {
     expect(only('Barbell bench press')).toMatchObject({ ok: true })
   })
 })
+
+describe('equipment a lift\'s own name does not say', () => {
+  const dates = ['2026-12-01', '2026-12-08', '2026-12-15']
+  const of = (...lifts: string[]) => turn('getWorkoutsByExercise', {
+    exerciseName: 'made up', matches: dates.flatMap((date, i) => lifts.map((exercise, n) => ({ date, exercise, weightKg: 60 - n * 15 + i }))),
+  })
+  const values = (n: number) => dates.map((_, i) => 60 - n * 15 + i)
+
+  it.each([
+    ['Leg Press', 'Machine leg press'], ['Leg Press', 'Leg press on the machine'], ['Lat Pulldown', 'Cable lat pulldown'],
+    ['Incline Bench Press', 'Barbell incline bench press'], ['Cable Row', 'Cable machine row'], ['Smith Machine Squat', 'Smith machine squat'],
+  ])('%s may be titled "%s"', (lift, title) => {
+    expect(checkChart(chart(dates, [['Weight', values(0)]], title), of(lift))).toMatchObject({ ok: true })
+  })
+
+  it('may be said in a series beside a lift that does say its own', () => {
+    const c = chart(dates, [['Machine leg press', values(0)], ['Barbell squat', values(1)]], 'Leg press and squat')
+    expect(checkChart(c, of('Leg Press', 'Barbell Squat'))).toMatchObject({ ok: true })
+  })
+
+  it('holds each series to its own lift, not to any lift in the chart', () => {
+    const c = (row: string) => chart(dates, [['Bench press', values(0)], [row, values(1)]], 'Weight by lift')
+    const lifts = of('Barbell Bench Press', 'Dumbbell Row')
+    expect(checkChart(c('Barbell row'), lifts).ok).toBe(false)
+    expect(checkChart(c('Dumbbell row'), lifts)).toMatchObject({ ok: true })
+    expect(checkChart(c('Row'), lifts)).toMatchObject({ ok: true })
+  })
+})

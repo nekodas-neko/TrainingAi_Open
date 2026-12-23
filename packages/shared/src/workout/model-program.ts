@@ -145,11 +145,14 @@ function shortForms(full: string): string[] {
 
 const holds = (text: string, phrase: string) => ` ${text} `.includes(` ${phrase} `)
 
-/** Whether `said` holds `phrase` as whole words that do not belong to a longer lift's name. */
-function mentions(said: string, phrase: string): boolean {
+/** Whether `said` holds `phrase` as whole words that do not belong to a longer lift's name, or, for a lift
+ *  whose name says its `equipment`, to the same lift on another ("cable row" for Barbell Row). */
+function mentions(said: string, phrase: string, equipment: string | null = null): boolean {
   const text = ` ${said} `
   for (let at = text.indexOf(` ${phrase} `); at >= 0; at = text.indexOf(` ${phrase} `, at + 1)) {
-    if (!OTHER_LIFT_WORDS.has(text.slice(0, at).split(' ').pop()!)) return true
+    const before = text.slice(0, at).split(' ').pop()!
+    const other = equipment && equipmentFromNamePrefix(before)
+    if (!OTHER_LIFT_WORDS.has(before) && !(other && other !== equipment)) return true
   }
   return false
 }
@@ -188,7 +191,8 @@ export function unmentionedExerciseChanges<L extends MuscleAssignedExercise>(
     const id = key(name)
     const full = [...new Set([spoken(name), spoken(id)])]
     const short = full.flatMap(shortForms).filter(form => !every.some(e => e.id !== id && holds(e.words, form)))
-    return [...full, ...short].some(form => mentions(said, form))
+    const equipment = equipmentFromNamePrefix(id)
+    return full.some(form => mentions(said, form)) || short.some(form => mentions(said, form, equipment))
   }
   const unsaid = (list: string[]) => [...new Set(list)].filter(n => !names(n))
   return { added: unsaid(extra(is, was)), removed: unsaid(extra(extra(was, is), dropped.map(promptSafeLine))) }

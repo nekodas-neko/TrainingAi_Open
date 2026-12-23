@@ -798,25 +798,30 @@ const EQUIPMENT_WORD = /(?<![a-z0-9])(barbell|bb|dumbbell|db|cable|machine|smith
 const EQUIPMENT_SHORT: Record<string, string> = { bb: 'barbell', db: 'dumbbell', kb: 'kettlebell' }
 const equipmentWords = (text: string) => [...text.matchAll(EQUIPMENT_WORD)].map(m => EQUIPMENT_SHORT[m[1]] ?? m[1])
 
+/** The equipment word of `words` that these lifts' names rule out, or null. A lift whose name says none
+ *  ("Leg Press") rules out nothing, and "machine" is said of a cable or a Smith lift too. */
+function strayWord(words: string[], lifts: string[]): string | null {
+  const stated = lifts.map(equipmentWords)
+  if (lifts.length === 0 || stated.some(own => own.length === 0)) return null
+  const own = new Set(stated.flat())
+  if (own.has('cable') || own.has('smith')) own.add('machine')
+  return words.find(w => !own.has(w)) ?? null
+}
+
 /**
  * #5063. An equipment word a title or a series name says that the lift it names does not have ("Dumbbell
  * bench press" over the barbell's rows), or null. A name with no equipment word says nothing wrong.
+ * `holds` is the one lift a series is known to hold.
  */
-function wrongEquipment(text: string, series: boolean, named: Mention[], lifts: string[]): string | null {
-  if (lifts.length === 0) return null
-  const has = (of: string[]) => new Set(of.flatMap(equipmentWords))
-  const meant = (m: Mention) => {
-    const own = lifts.filter(l => l.replace(EQUIPMENT, '') === m.canon.replace(EQUIPMENT, ''))
-    return own.length > 0 ? own : lifts
-  }
-  // A series is one lift's; a title may name several, so there each name is held to the word before it.
-  const anywhere = has(series && named.length > 0 ? named.flatMap(meant) : lifts)
-  const stray = equipmentWords(text).find(w => !anywhere.has(w))
-  if (stray) return stray
+function wrongEquipment(text: string, named: Mention[], lifts: string[], holds: string | null): string | null {
+  const stray = strayWord(equipmentWords(text), holds ? [holds] : lifts)
+  if (stray || holds) return stray
+  // A title may name several lifts, so each name is also held to the word before it.
   for (const m of named) {
     const before = text.slice(0, m.start).trimEnd().split(/[\s-]+/).pop() ?? ''
-    const [word] = equipmentWords(before)
-    if (word && !has(meant(m)).has(word)) return word
+    const own = lifts.filter(l => l.replace(EQUIPMENT, '') === m.canon.replace(EQUIPMENT, ''))
+    const word = strayWord(equipmentWords(before), own)
+    if (word) return word
   }
   return null
 }
@@ -1103,11 +1108,12 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
   const fillerWords = new Set(chartedWords.flatMap(w => tidy(w).split(' ')))
   const list = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
   const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
-  const texts: Array<{ where: string; text: string; series: boolean }> = [
-    ...(chart.title ? [{ where: 'title', text: chart.title, series: false }] : []),
-    ...chart.datasets.map(d => ({ where: 'series name', text: d.label, series: true })),
+  const texts: Array<{ where: string; text: string; series: boolean; at: number }> = [
+    ...(chart.title ? [{ where: 'title', text: chart.title, series: false, at: -1 }] : []),
+    ...chart.datasets.map((d, at) => ({ where: 'series name', text: d.label, series: true, at })),
   ]
-  for (const { where, text, series } of texts) {
+  const held = chart.datasets.length > 1 ? seriesSubjects(chart, charted.subjects) : charted.subjects.length === 1 ? charted.subjects : null
+  for (const { where, text, series, at } of texts) {
     // A word the chart is allowed to use for the object a figure sits under ("Eaten", "Target") is not a field's name.
     const t = charted.exempt.reduce((acc, w) => (hasWord(acc, w) ? acc.split(w).join(' ') : acc), tidy(text)).trim()
     if (t === '') continue
@@ -1120,7 +1126,8 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // Barbell Bench Press, but not "press" when Overhead Press was read too.
     const ownWords = [...new Set(charted.subjects.flatMap(sub => sub.split(' ')).filter(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w)))]
     const whole = mentions.filter(n => chartedSubjects.has(n.canon))
-    const equipment = wrongEquipment(t, series, whole, charted.subjects.filter(sub => lifts.has(sub)))
+    const own = held?.[at]
+    const equipment = wrongEquipment(t, whole, charted.subjects.filter(sub => lifts.has(sub)), own && lifts.has(own) ? own : null)
     if (equipment) {
       return `The ${where} "${text}" says ${equipment}, but these values are ${list(charted.subjects)}. Name each lift with its own equipment, or with none.`
     }
