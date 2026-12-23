@@ -34,14 +34,28 @@ export type MealRow = { key: string; name: string; kcal: string | null; lines: s
 
 /**
  * One list of the person's meals for the joined screen: their slots in their order, then any other the calories name.
+ * Slots are told apart by id, so two with one name stay two rows. The calories carry only a name: rows of a repeated
+ * name pair with its slots in order, and when there are fewer of them, the slots with protein take theirs first.
  * A figure that is not there is left out of the row, never written as zero. A slot with neither is left out.
  */
 export function mealList(slots: readonly MealSlot[], protein: readonly ProteinRow[], calories: readonly SlotRow[], threshold: number | null): MealRow[] {
-  const ordered = [...slots].sort((a, b) => a.sortOrder - b.sortOrder).map((slot) => slot.name);
-  const names = [...new Set([...ordered, ...calories.map((row) => row.name), ...protein.map((row) => row.name)])];
-  return names.flatMap((name) => {
-    const eaten = calories.find((row) => row.name === name);
-    const week = protein.find((row) => row.name === name);
+  const ordered = [...slots].sort((a, b) => a.sortOrder - b.sortOrder);
+  const unpaired = [...calories];
+  const paired = new Map<string, SlotRow>();
+  for (const name of new Set(ordered.map((slot) => slot.name))) {
+    const named = ordered.filter((slot) => slot.name === name);
+    const eaten = calories.filter((row) => row.name === name).slice(0, named.length);
+    const takers = [...named].sort((a, b) => Number(protein.some((p) => p.id === b.id)) - Number(protein.some((p) => p.id === a.id))).slice(0, eaten.length);
+    named.filter((slot) => takers.includes(slot)).forEach((slot, i) => {
+      paired.set(slot.id, eaten[i]);
+      unpaired.splice(unpaired.indexOf(eaten[i]), 1);
+    });
+  }
+  const meals = [
+    ...ordered.map((slot) => ({ key: slot.id, name: slot.name, eaten: paired.get(slot.id), week: protein.find((row) => row.id === slot.id) })),
+    ...unpaired.map((row) => ({ key: `calories:${row.key}`, name: row.name, eaten: row, week: undefined })),
+  ];
+  return meals.flatMap(({ key, name, eaten, week }) => {
     if (!eaten && !week) return [];
     // `slotRows` words a slot as "kcal · days": the figure sits on the right and the days under the name.
     const [kcal, days] = eaten ? eaten.text.split(' · ') : [null, null];
@@ -49,6 +63,6 @@ export function mealList(slots: readonly MealSlot[], protein: readonly ProteinRo
     const spoken = week
       ? `Protein ${week.grams} g over ${week.days} ${week.days === 1 ? 'day' : 'days'} this week${reachedAmount(week.grams, threshold) ? ', reached your amount' : ''}. `
       : '';
-    return [{ key: name, name, kcal, lines, label: `${name}. ${spoken}${eaten ? eaten.spoken.slice(name.length + 2) : ''}`.trim() }];
+    return [{ key, name, kcal, lines, label: `${name}. ${spoken}${eaten ? eaten.spoken.slice(name.length + 2) : ''}`.trim() }];
   });
 }

@@ -155,3 +155,16 @@ test('a day is still being read until it is held or has failed', () => {
   assert.equal(reads.readingMeals, false);
   assert.equal(proteinReadsFrom({ ...state, loading: ['mealTypes'] }, dates).readingMeals, true);
 });
+
+test('two slots with one name stay two rows, each with its own figures', () => {
+  const twice = [meal('s1', 'Snack', 1), meal('s2', 'Snack', 2)];
+  const days = [{ date: '2026-12-17', logs: [{ mealTypeId: 's1', proteinG: 10 }, { mealTypeId: 's2', proteinG: 40 }] }];
+  const view = proteinView(twice, days, '2026-12-17', null);
+  const eaten = slotRows([{ name: 'Snack', avgKcal: 100, days: 2 }, { name: 'Snack', avgKcal: 700, days: 3 }]);
+  const rows = mealList(twice, view.week, eaten, null);
+  assert.deepEqual(rows.map((row) => [row.kcal, row.lines[0]]), [['100 kcal', 'Protein 10 g · 1 day'], ['700 kcal', 'Protein 40 g · 1 day']]);
+  assert.equal(new Set(rows.map((row) => row.key)).size, 2);
+  // Only the second was logged: the one calories row is its row, not the empty slot's.
+  const second = proteinView(twice, [{ date: '2026-12-17', logs: [{ mealTypeId: 's2', proteinG: 40 }] }], '2026-12-17', null);
+  assert.deepEqual(mealList(twice, second.week, slotRows([{ name: 'Snack', avgKcal: 700, days: 3 }]), null).map((row) => [row.key, row.kcal, row.lines.length]), [['s2', '700 kcal', 2]]);
+});
