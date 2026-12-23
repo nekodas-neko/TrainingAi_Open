@@ -1263,7 +1263,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // ── Programs ──────────────────────────────────────────────────────────────
   async getActiveProgram(userId: string): Promise<Program | null> { return prog.getActiveProgram(this.db, userId) }
   async listPrograms(userId: string): Promise<Program[]> { return prog.listPrograms(this.db, userId) }
-  async saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program> { return prog.saveProgram(this.db, userId, program, opts) }
+  async saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean; editedFrom?: string }): Promise<Program> { return prog.saveProgram(this.db, userId, program, opts) }
   async deleteProgram(userId: string, programId: string): Promise<void> { return prog.deleteProgram(this.db, userId, programId) }
   async restoreProgram(userId: string, programId: string): Promise<Program> { return prog.restoreProgram(this.db, userId, programId) }
   async removeSessionExercise(userId: string, sessionExerciseId: string): Promise<boolean> { return prog.removeSessionExercise(this.db, userId, sessionExerciseId) }

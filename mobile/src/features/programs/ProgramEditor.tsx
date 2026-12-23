@@ -1,6 +1,6 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { randomUUID } from 'expo-crypto';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AppButton,
   AppText,
@@ -14,9 +14,10 @@ import {
 } from '../../shared/ui';
 import { WorkoutLayout } from '../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
-import { librarySpec, phaseSetsSpec, stylesSpec, type SavedProgram } from '../workouts/data/models';
+import { librarySpec, phaseSetsSpec, programSpec, stylesSpec, type SavedProgram } from '../workouts/data/models';
 import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
-import { savedForm } from '../workouts/data/draft-rules.ts';
+import { mergeDraft, savedForm } from '../workouts/data/draft-rules.ts';
+import { PROGRAM_CHANGED_ELSEWHERE } from '../workouts/data/program-merge.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { ProgramDraftSchema, programDraft, programPayload } from './editor-model';
@@ -50,6 +51,18 @@ export function ProgramEditor({
   );
   const action = useWorkoutAction();
   const value = draft.value;
+  // #5099: set only once the refused program has reached the form, so the edits lie over it.
+  const [refused, setRefused] = useState<{
+    current: SavedProgram;
+    edits: ReturnType<typeof programDraft>;
+  } | null>(null);
+  const { setValue } = draft;
+  useEffect(() => {
+    if (refused && program?.updatedAt === refused.current.updatedAt) {
+      setValue(refused.edits);
+      setRefused(null);
+    }
+  }, [refused, program, setValue]);
   // #3896 step 7: the saved program's lifts, which the "Rep range" row can write for.
   const savedLifts = useMemo(
     () =>
@@ -72,10 +85,22 @@ export function ProgramEditor({
       const savedDraft = { ...value, id: value.id || newId };
       const body = programPayload(savedDraft);
       await draft.keep(savedDraft);
-      await resources.changes.saveProgram(
+      // An earlier save still on its way carries edits this draft no longer marks as its own, so it
+      // is left to the queue: Sync health lists it if it is refused.
+      const waiting = program && resources.changes.pendingFor(programSpec.path, program.id).length;
+      const seededFrom = programDraft(program);
+      const targetId = await resources.changes.saveProgram(
         { ...body.program, sessions: body.program.sessions! },
         { creating: !program },
       );
+      if (program && !waiting) {
+        const current = await resources.changes.changedElsewhere(targetId);
+        if (current) {
+          // Their edits over the program as it now is, shown before they save again (#5099).
+          setRefused({ current, edits: mergeDraft(seededFrom, savedDraft, programDraft(current)) });
+          throw new Error(PROGRAM_CHANGED_ELSEWHERE);
+        }
+      }
       await resources.clearDraft(key);
       onClose();
     });

@@ -762,7 +762,7 @@ export interface WorkoutRepository {
   // ── Programs ───────────────────────────────────────────────────────────────
   getActiveProgram(userId: string): Promise<Program | null>
   listPrograms(userId: string): Promise<Program[]>
-  saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program>
+  saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean; editedFrom?: string }): Promise<Program>
   deleteProgram(userId: string, programId: string): Promise<void>
   /** #4145: undo of `deleteProgram`: clears the tombstone. 404 when the program is not this person's or not deleted. */
   restoreProgram(userId: string, programId: string): Promise<Program>

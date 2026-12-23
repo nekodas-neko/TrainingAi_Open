@@ -100,6 +100,19 @@ export class UserFacingError extends Error {
   }
 }
 
+/** #5099: the program was changed after the copy this save was edited from was read. */
+export class ProgramChangedError extends UserFacingError {
+  readonly programChanged = true
+  constructor() {
+    super('This program was changed elsewhere. Nothing was saved.', 409)
+    this.name = 'ProgramChangedError'
+  }
+}
+
+export function isProgramChangedError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { programChanged?: unknown }).programChanged === true
+}
+
 export function isUserFacingError(err: unknown): err is UserFacingError {
   return (
     err instanceof UserFacingError ||

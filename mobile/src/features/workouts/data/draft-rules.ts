@@ -122,6 +122,47 @@ function mergeRows(seed: unknown[], mine: unknown[], saved: unknown[]): unknown[
 }
 
 /**
+ * Whether both sides changed the same thing since `seed`, differently: what `mergeDraft` would
+ * settle by dropping one of them (#5099). A row removed on one side and changed on the other counts.
+ */
+export function draftConflicts(seed: unknown, mine: unknown, saved: unknown): boolean {
+  if (same(mine, seed) || same(saved, seed) || same(mine, saved)) return false;
+  if (isRecord(seed) && isRecord(mine) && isRecord(saved)) {
+    return Object.keys({ ...mine, ...saved }).some((key) =>
+      draftConflicts(seed[key], mine[key], saved[key]),
+    );
+  }
+  if (
+    Array.isArray(seed) &&
+    Array.isArray(mine) &&
+    Array.isArray(saved) &&
+    [...seed, ...saved].every((item) => idOf(item) !== null)
+  ) {
+    return rowsConflict(seed, mine, saved);
+  }
+  return true;
+}
+function rowsConflict(seed: unknown[], mine: unknown[], saved: unknown[]): boolean {
+  const byId = (rows: unknown[]) => new Map(rows.map((row) => [idOf(row), row]));
+  const was = byId(seed);
+  const theirs = byId(mine);
+  const now = byId(saved);
+  // Both moved rows, to different orders.
+  const order = (rows: unknown[]) =>
+    rows.map(idOf).filter((id) => was.has(id) && theirs.has(id) && now.has(id));
+  const [before, a, b] = [order(seed), order(mine), order(saved)];
+  if (!same(a, before) && !same(b, before) && !same(a, b)) return true;
+  return [...was].some(([id, row]) => {
+    const x = theirs.get(id);
+    const y = now.get(id);
+    if (x === undefined && y === undefined) return false;
+    if (x === undefined) return rowText(y) !== rowText(relinked(row, row, seed, saved));
+    if (y === undefined) return rowText(x) !== rowText(relinked(row, row, seed, mine));
+    return draftConflicts(row, x, y);
+  });
+}
+
+/**
  * The rules for a form seeded from saved data. An old draft with no seed cannot be told from the
  * data it was opened on, so it is kept only where it has typed text (`typed`) the saved data lacks.
  */

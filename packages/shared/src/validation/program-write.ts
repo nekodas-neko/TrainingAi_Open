@@ -135,4 +135,7 @@ export const WorkoutTemplateWriteSchema = z.object({
   linkPhaseSetOwnership: z.boolean().optional(),
   recalibrateCycleAnchor: z.boolean().optional(),
   programId: z.string().optional(),
+  // #5099. The `updatedAt` the program was read at. A save of an existing program made from an older
+  // one is refused; a client that sends none is accepted as before.
+  editedFrom: z.iso.datetime().optional(),
 }).strict()

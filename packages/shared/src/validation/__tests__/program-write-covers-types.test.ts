@@ -83,9 +83,9 @@ describe('LA-74 — every field the Program types carry is nameable in the write
     expect(interfaceFields('ScheduleDay')).toEqual(['dayOfWeek', 'sessionId'])
   })
 
-  it('the body wrapper names exactly the four keys the route reads', () => {
+  it('the body wrapper names exactly the keys the route reads', () => {
     expect(Object.keys((WorkoutTemplateWriteSchema as unknown as {
       shape: Record<string, unknown> }).shape).sort())
-      .toEqual(['linkPhaseSetOwnership', 'program', 'programId', 'recalibrateCycleAnchor'])
+      .toEqual(['editedFrom', 'linkPhaseSetOwnership', 'program', 'programId', 'recalibrateCycleAnchor'])
   })
 })
