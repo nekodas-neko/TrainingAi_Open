@@ -19,7 +19,7 @@ import { sqliteFixture } from './storage-fixture.ts';
 const src = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
 
 test('the Trials that keep a typed or chosen value say so, in the same words as the others', () => {
-  for (const id of ['self-experiments', 'meals-and-timing', 'main-lifts', 'sleep-debt'] as const) {
+  for (const id of ['mornings', 'meals-and-timing', 'main-lifts', 'sleep-debt'] as const) {
     assert.match(switchOffNoteFor(id), /^Turning this off keeps /, id);
     assert.doesNotMatch(switchOffNoteFor(id), /clears/, id);
   }

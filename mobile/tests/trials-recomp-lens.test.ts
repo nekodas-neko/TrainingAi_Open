@@ -2,32 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { FLAT_WEIGHT_KG, recomp, recompRowsSpec } from '../src/features/trials/data/recomp-lens.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
-import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
-import { trialById } from '../src/features/trials/registry.ts';
+import { FLAT_WEIGHT_KG, recomp } from '../src/features/trials/data/recomp-lens.ts';
 
 const TODAY = '2026-12-12';
 const day = (offset: number) => shiftDateStr(TODAY, offset);
 const row = (offset: number, fields: Record<string, number | null>) => ({ date: day(offset), ...fields });
 const src = (path: string) => readFileSync(new URL(`../src/features/trials/${path}`, import.meta.url), 'utf8');
 const line = (windowIndex: number, key: string, rows: Parameters<typeof recomp>[0]) => recomp(rows, TODAY)[windowIndex].lines.find((l) => l.key === key);
-
-test('the trial is in the hub, off until switched on, and shares the year of body rows', async () => {
-  assert.equal(trialById('recomp-lens')?.screen, 'more-trial-recomp-lens');
-  assert.equal(defaultTrialState()['recomp-lens'].on, false);
-  assert.equal(recompRowsSpec, yearRowsSpec);
-  const views = TRIAL_VIEWS['recomp-lens']();
-  assert.equal(views.length, 1);
-  assert.equal(views[0].path, '/api/body-metadata');
-  const forgotten: unknown[][] = [];
-  const resources = { forgetViews: async (v: unknown[]) => void forgotten.push(v) } as never;
-  await forgetTrialViews(resources, 'recomp-lens', ['recomp-lens']);
-  assert.equal(forgotten.length, 1, 'forgotten when nothing else reads it');
-  await forgetTrialViews(resources, 'recomp-lens', ['recomp-lens', 'tape-measurements']);
-  assert.equal(forgotten.length, 1, 'kept while Tape measurements still reads it');
-});
 
 test('a full history: both windows, with scale figures, side by side', () => {
   const rows = [
@@ -102,10 +83,8 @@ test('every window is one TalkBack stop with its label and counts; nothing is ad
     eight.spoken,
     'Last 8 weeks, 18 Oct to 12 Dec. Weight: −1.0 kg, 80.0 kg on 22 Nov to 79.0 kg on 11 Dec (2 readings). Waist: −1.0 cm, 88.0 cm on 22 Nov to 87.0 cm on 11 Dec (2 readings).',
   );
-  const screen = src('screens/RecompLensTrialScreen.tsx');
+  const screen = src('components/WeightTrend.tsx');
   const data = src('data/recomp-lens.ts');
-  assert.match(screen, /useTrialResource\(recompRowsSpec\(today\), gate\)/);
-  assert.match(screen, /<TrialOff \/>/);
   assert.match(screen, /Couldn’t load your readings/);
   assert.match(screen, /label=\{window\.spoken\}/);
   assert.doesNotMatch(screen + data, /you should|try to|recommend|aim for|healthy|fetch\(|\.post\(|\.put\(/i);

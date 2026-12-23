@@ -101,7 +101,7 @@ test('it is in the hub, off until switched on, and has nothing saved to forget',
   assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
   assert.deepEqual(TRIAL_VIEWS['session-timing'](), []);
   const forgotten: unknown[] = [];
-  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'session-timing', ['weekday-weekend']);
+  await forgetTrialViews({ forgetViews: async (views: unknown[]) => void forgotten.push(...views) } as never, 'session-timing', ['day-comparisons']);
   assert.deepEqual(forgotten, []);
 });
 

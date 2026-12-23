@@ -23,6 +23,11 @@ export type TrialRecord = {
   earlier?: string;
   /** Joined from Trials that showed nothing outside their own screens: none does until this one is opened. */
   surfacesOff?: true;
+  /**
+   * Set only by a join: the Trial the weekly reminder belonged to was off, so the reminder is not planned although
+   * the joined Trial is on. Switching the Trial, or setting the reminder again, clears it.
+   */
+  quiet?: true;
 };
 /**
  * Where the state holds the records of moved Trials that have a note or a Keep / Drop. A symbol: a spread keeps it,
@@ -49,8 +54,9 @@ const recordSchema = z
   note: z.string().catch('').transform((text) => text.slice(0, NOTE_MAX)),
     earlier: z.string().optional().catch(undefined),
     surfacesOff: z.literal(true).optional().catch(undefined),
+    quiet: z.literal(true).optional().catch(undefined),
   })
-  .transform(({ earlier, surfacesOff, ...record }): TrialRecord => ({ ...record, ...(earlier ? { earlier } : {}), ...(surfacesOff ? { surfacesOff } : {}) }));
+  .transform(({ earlier, surfacesOff, quiet, ...record }): TrialRecord => ({ ...record, ...(earlier ? { earlier } : {}), ...(surfacesOff ? { surfacesOff } : {}), ...(quiet ? { quiet } : {}) }));
 
 const VERDICT_WORD: Record<Verdict, string> = { keep: 'Keep', drop: 'Drop' };
 
@@ -63,7 +69,7 @@ const VERDICT_WORD: Record<Verdict, string> = { keep: 'Keep', drop: 'Drop' };
 export function carriedRecord(saved: Record<string, unknown>, join: TrialJoin): TrialRecord | null {
   const old = join.from.flatMap(({ id, name }) => {
     const parsed = recordSchema.safeParse(saved[id]);
-    return parsed.success ? [{ name, record: parsed.data }] : [];
+    return parsed.success ? [{ id, name, record: parsed.data }] : [];
   });
   if (old.length === 0) return null;
   const verdicts = new Set(old.flatMap(({ record }) => (record.verdict ? [record.verdict] : [])));
@@ -76,13 +82,16 @@ export function carriedRecord(saved: Record<string, unknown>, join: TrialJoin): 
   });
   const notes = lines.join('\n');
   const fits = notes.length <= NOTE_MAX;
+  const on = old.some(({ record }) => record.on);
+  const quiet = on && old.some(({ id, record }) => id === join.quietFrom && !record.on);
   return {
-    on: old.some(({ record }) => record.on),
+    on,
     lastOpened: old.flatMap(({ record }) => record.lastOpened ?? []).sort().at(-1) ?? null,
     verdict: disagree ? null : ([...verdicts][0] ?? null),
     note: fits ? notes : '',
     ...(fits ? {} : { earlier: notes }),
     ...(join.surfaces && !recordSchema.safeParse(saved[join.surfaces]).data?.on ? { surfacesOff: true as const } : {}),
+    ...(quiet ? { quiet: true as const } : {}),
   };
 }
 
@@ -187,8 +196,10 @@ export async function readTrialStateOrNull(storage: ScopedStorage): Promise<Tria
 
 /** The trial's record with one change; the note is cut to `NOTE_MAX`. */
 export function patched(record: TrialRecord, patch: Partial<TrialRecord>): TrialRecord {
-  const next = { ...record, ...patch };
-  return { ...next, note: next.note.slice(0, NOTE_MAX) };
+  const { quiet, ...next } = { ...record, ...patch };
+  // Switching the Trial is a choice of its own, so it ends a join's quiet.
+  const kept = patch.on === undefined && quiet;
+  return { ...next, note: next.note.slice(0, NOTE_MAX), ...(kept ? { quiet } : {}) };
 }
 
 // Writes go one after another, each reading what the last left, so two screens changing different

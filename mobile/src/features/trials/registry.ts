@@ -66,28 +66,20 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'tape-measurements',
-    name: 'Tape measurements',
-    sentence: 'A chart for each tape measurement you have saved, from waist to neck.',
-    screen: 'more-trial-tape',
+    id: 'weight-and-shape',
+    name: 'Weight and shape',
+    sentence: 'Weight, waist and lean change, tape measurements, and what moves a morning on the scale.',
+    screen: 'more-trial-weight-shape',
     group: 'body',
-    added: '2026-12-12',
+    added: '2026-12-23',
   },
   {
-    id: 'behaviour-insights',
-    name: 'Behaviour insights',
-    sentence: 'Whether more steps, water or protein than usual shows in next-morning resting heart rate and HRV.',
-    screen: 'more-trial-behaviour',
+    id: 'mornings',
+    name: 'What affects my mornings',
+    sentence: 'Your habits, a 14-day test and your own tags, set beside the mornings and nights that followed.',
+    screen: 'more-trial-mornings',
     group: 'body',
-    added: '2026-12-12',
-  },
-  {
-    id: 'self-experiments',
-    name: 'Self-experiments',
-    sentence: 'Change one thing for 14 days and set it beside the 14 days before.',
-    screen: 'more-trial-experiment',
-    group: 'body',
-    added: '2026-12-12',
+    added: '2026-12-23',
   },
   {
     id: 'main-lifts',
@@ -138,12 +130,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'streaks',
-    name: 'Streaks beyond lifting',
-    sentence: 'Streaks for your protein target, 7 hours of sleep and your steps goal, with missed days allowed.',
-    screen: 'more-trial-streaks',
+    id: 'targets-and-streaks',
+    name: 'Weekly targets and streaks',
+    sentence: 'This week against the targets you set, and streaks for protein, 7 hours of sleep and steps.',
+    screen: 'more-trial-targets-streaks',
     group: 'body',
-    added: '2026-12-13',
+    added: '2026-12-23',
   },
   {
     id: 'runs',
@@ -154,14 +146,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'weekly-reality-check',
-    name: 'Weekly reality check',
-    sentence: 'Last week beside the week before: weight trend, average intake and complete logging days.',
-    screen: 'more-trial-weekly-reality-check',
-    group: 'body',
-    added: '2026-12-14',
-  },
-  {
     id: 'sleep-debt',
     name: 'Sleep debt',
     sentence: 'Set a sleep target for a running debt over the last 7 and 14 nights, pausable for illness or travel.',
@@ -170,12 +154,12 @@ export const TRIALS = [
     added: '2026-12-15',
   },
   {
-    id: 'weekday-weekend',
-    name: 'Weekday versus weekend',
-    sentence: 'Weekdays against weekends over 8 weeks: calories, protein, steps, sleep and bedtime.',
-    screen: 'more-trial-weekday-weekend',
+    id: 'day-comparisons',
+    name: 'Day comparisons',
+    sentence: 'Weekdays beside weekends, and training days beside rest days, over the last 8 weeks.',
+    screen: 'more-trial-day-comparisons',
     group: 'body',
-    added: '2026-12-15',
+    added: '2026-12-23',
   },
   {
     id: 'supplement-adherence',
@@ -210,28 +194,12 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'recomp-lens',
-    name: 'Body change lens',
-    sentence: 'Weight, waist and, on a scale, lean mass and muscle over 8 and 12 weeks, side by side.',
-    screen: 'more-trial-recomp-lens',
+    id: 'data-health',
+    name: 'Data health',
+    sentence: 'Which data arrived in the last 30 days, from which source, and the days the device was off.',
+    screen: 'more-trial-data-health',
     group: 'body',
-    added: '2026-12-15',
-  },
-  {
-    id: 'training-days',
-    name: 'Training days versus rest days',
-    sentence: 'Lifting and run days against rest days over 8 weeks: food, steps, sleep and recovery.',
-    screen: 'more-trial-training-days',
-    group: 'body',
-    added: '2026-12-15',
-  },
-  {
-    id: 'data-coverage',
-    name: 'Data coverage',
-    sentence: 'How many of the last 30 days have the data the other Trials need, and which fall short.',
-    screen: 'more-trial-data-coverage',
-    group: 'body',
-    added: '2026-12-15',
+    added: '2026-12-23',
   },
   {
     id: 'session-timing',
@@ -250,14 +218,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'weigh-in-rhythm',
-    name: 'Weigh-in rhythm',
-    sentence: 'Each weigh-in against your week, by weekday and after lifting days, plus the day-to-day swing.',
-    screen: 'more-trial-weigh-in-rhythm',
-    group: 'body',
-    added: '2026-12-15',
-  },
-  {
     id: 'program-follow',
     name: 'Program follow-through',
     sentence: 'Each program a trainer sent you, when it arrived and whether it is switched on. Only you see it.',
@@ -270,22 +230,6 @@ export const TRIALS = [
     name: 'Before your records',
     sentence: 'Each record from the last 90 days with the sleep, HRV and protein before it, and days of rest.',
     screen: 'more-trial-before-records',
-    group: 'body',
-    added: '2026-12-16',
-  },
-  {
-    id: 'weekly-targets',
-    name: 'Weekly targets',
-    sentence: 'Set weekly targets for lifting sessions, run kilometres and food-logging days.',
-    screen: 'more-trial-weekly-targets',
-    group: 'body',
-    added: '2026-12-16',
-  },
-  {
-    id: 'day-notes',
-    name: 'Notes and tags on days',
-    sentence: 'Put a note and tags on a day or session, and see how tagged days differ from the rest.',
-    screen: 'more-trial-day-notes',
     group: 'body',
     added: '2026-12-16',
   },
@@ -378,14 +322,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'wear-gaps',
-    name: 'Wear and gaps',
-    sentence: 'Hours the device was worn on each of the last 13 whole days, and which days were low wear.',
-    screen: 'more-trial-wear-gaps',
-    group: 'body',
-    added: '2026-12-17',
-  },
-  {
     id: 'steps',
     name: 'Steps',
     sentence: 'A month of daily steps in bands of your own range; tap a day to see where they came from.',
@@ -402,35 +338,11 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'water-scale',
-    name: 'Water and the scale',
-    sentence: 'The next morning’s weigh-in change after days with lots of water, beside days with little.',
-    screen: 'more-trial-water-scale',
-    group: 'food',
-    added: '2026-12-17',
-  },
-  {
-    id: 'who-recorded',
-    name: 'Who recorded what',
-    sentence: 'For sleep and workouts, which source recorded each over the last 30 days, with counts.',
-    screen: 'more-trial-who-recorded',
-    group: 'body',
-    added: '2026-12-17',
-  },
-  {
     id: 'feel-against-score',
     name: 'Feel against score',
     sentence: 'The mornings you tapped how recovered you felt, beside the readiness the app stored that day.',
     screen: 'more-trial-feel-score',
     group: 'sleep',
-    added: '2026-12-18',
-  },
-  {
-    id: 'body-chapters',
-    name: 'Body chapters',
-    sentence: 'Name the start of a stretch, like a new block, and see your first and last weigh-in in each.',
-    screen: 'more-trial-body-chapters',
-    group: 'body',
     added: '2026-12-18',
   },
   {
@@ -476,6 +388,8 @@ export type TrialId = (typeof TRIALS)[number]['id'];
  */
 export type TrialJoin = {
   into: string;
+  /** The old Trial a reminder belonged to: if it was off and the joined one comes up on, the reminder stays quiet. */
+  quietFrom?: string;
   /**
    * The old Trial that also showed something elsewhere in the app. Unless it was the one on, the joined Trial
    * shows nothing outside its own screen until that screen has been opened (`surfacesOff`).
@@ -562,6 +476,48 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
     from: [
       { id: 'food-gap', name: 'Foods for the gap', screen: 'more-trial-food-gap' },
       { id: 'pre-session-foods', name: 'What I ate before my sessions', screen: 'more-trial-pre-session-foods' },
+    ],
+  },
+  {
+    into: 'day-comparisons',
+    from: [
+      { id: 'weekday-weekend', name: 'Weekday versus weekend', screen: 'more-trial-weekday-weekend' },
+      { id: 'training-days', name: 'Training days versus rest days', screen: 'more-trial-training-days' },
+    ],
+  },
+  {
+    into: 'targets-and-streaks',
+    quietFrom: 'weekly-targets',
+    from: [
+      { id: 'weekly-targets', name: 'Weekly targets', screen: 'more-trial-weekly-targets' },
+      { id: 'streaks', name: 'Streaks beyond lifting', screen: 'more-trial-streaks' },
+    ],
+  },
+  {
+    into: 'data-health',
+    from: [
+      { id: 'data-coverage', name: 'Data coverage', screen: 'more-trial-data-coverage' },
+      { id: 'wear-gaps', name: 'Wear and gaps', screen: 'more-trial-wear-gaps' },
+      { id: 'who-recorded', name: 'Who recorded what', screen: 'more-trial-who-recorded' },
+    ],
+  },
+  {
+    into: 'mornings',
+    from: [
+      { id: 'behaviour-insights', name: 'Behaviour insights', screen: 'more-trial-behaviour' },
+      { id: 'self-experiments', name: 'Self-experiments', screen: 'more-trial-experiment' },
+      { id: 'day-notes', name: 'Notes and tags on days', screen: 'more-trial-day-notes' },
+    ],
+  },
+  {
+    into: 'weight-and-shape',
+    from: [
+      { id: 'tape-measurements', name: 'Tape measurements', screen: 'more-trial-tape' },
+      { id: 'recomp-lens', name: 'Body change lens', screen: 'more-trial-recomp-lens' },
+      { id: 'weigh-in-rhythm', name: 'Weigh-in rhythm', screen: 'more-trial-weigh-in-rhythm' },
+      { id: 'body-chapters', name: 'Body chapters', screen: 'more-trial-body-chapters' },
+      { id: 'weekly-reality-check', name: 'Weekly reality check', screen: 'more-trial-weekly-reality-check' },
+      { id: 'water-scale', name: 'Water and the scale', screen: 'more-trial-water-scale' },
     ],
   },
   {

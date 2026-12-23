@@ -15,18 +15,16 @@ const dom = await loadDom([
   { from: src('data/useTrialStored.ts'), to: stubs, specifiers: STORE },
   { from: src('data/useExperiment.ts'), to: stubs, specifiers: STORE },
   {
-    from: src('screens/SelfExperimentTrialScreen.tsx'),
+    from: src('components/MorningTest.tsx'),
     to: stubs,
     specifiers: [
       UI,
       '../../../shared/theme/ThemeProvider',
       '../../workouts/WorkoutProvider',
       '../data/useTrials',
-      '../data/useTrialResource',
-      '../components/ComparisonLines',
-      '../components/ExperimentConfirm',
-      '../components/SaveFailedNote',
-      '../components/TrialOff',
+      './ComparisonLines',
+      './ExperimentConfirm',
+      './SaveFailedNote',
     ],
   },
   { from: src('components/MilestonesSection.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', './SaveFailedNote'] },
@@ -38,7 +36,7 @@ const dom = await loadDom([
     specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider', './SaveFailedNote'],
   },
 ]);
-const { SelfExperimentTrialScreen } = await import('../src/features/trials/screens/SelfExperimentTrialScreen.tsx');
+const { MorningTest } = await import('../src/features/trials/components/MorningTest.tsx');
 const { MilestonesSection } = await import('../src/features/trials/components/MilestonesSection.tsx');
 const { WeeklyReminderCard } = await import('../src/features/trials/components/WeeklyReminderCard.tsx');
 const { clearHeldTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
@@ -61,10 +59,10 @@ after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
 
-test('Self-experiments: a failed read shows the failed card, not a skeleton, and Retry shows the stored experiment', async () => {
+test('The test tab: a failed read shows the failed card, not a skeleton, and Retry shows the stored experiment', async () => {
   phone.set(EXPERIMENT_KEY, JSON.stringify({ behaviour: 'steps', metric: 'rhr', start: '2026-12-10' }));
   control.down = true;
-  await dom.act(async () => dom.root.render(dom.h(SelfExperimentTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(MorningTest, { today: '2026-12-17', body: { refresh: () => {} }, days: { refresh: () => {} }, choice: { behaviour: 'steps', metric: 'rhr' }, onChoice: () => {} })));
   await settle();
   assert.match(text(), new RegExp(FAILED));
   assert.equal(doc().querySelector('[data-ui=Skeleton]'), null, 'no skeleton forever');
@@ -102,6 +100,18 @@ test('Weekly reminder card: a failed read shows the failed card with Retry; Retr
   await settle();
   assert.match(text(), /Sunday 18:00: check the week/);
   assert.equal(control.sets, 0);
+});
+
+test('Weekly reminder card: saving a paused reminder ends the pause, once the save has worked', async () => {
+  phone.set(WEEKLY_REMINDER_KEY, JSON.stringify({ weekday: 0, time: '18:00' }));
+  let resumed = 0;
+  await dom.act(async () => dom.root.render(dom.h(WeeklyReminderCard, { timezone: 'UTC', gate: 'on', quiet: true, onResume: () => void (resumed += 1) })));
+  await settle();
+  assert.match(text(), /Paused, because Weekly targets was off/);
+  assert.equal(resumed, 0);
+  await dom.click('Change reminder');
+  await settle();
+  assert.equal(resumed, 1);
 });
 
 test('received programs: the missing-program note offers the shared "Retry" wording, not "Check again"', async () => {

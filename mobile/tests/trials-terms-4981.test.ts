@@ -19,8 +19,8 @@ const src = (path: string) => readFileSync(new URL(`../src/features/trials/${pat
 
 /** Where each Trial's words are: the screen source, or a note the screen shows. */
 const SHOWN: Record<string, { files?: string[]; note?: [string, string] }> = {
-  'behaviour-insights': { files: ['screens/BehaviourInsightsTrialScreen.tsx'] },
   'compare-friend': { files: ['components/CompareLiftsTab.tsx'] },
+  mornings: { files: ['components/MorningHabits.tsx'] },
   'before-records': { files: ['screens/BeforeRecordsTrialScreen.tsx'] },
   'crew-totals': { note: [CREW_NOTE, 'CREW_NOTE'] },
 };

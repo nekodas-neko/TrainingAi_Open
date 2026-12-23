@@ -159,6 +159,22 @@ const LINE_NAME: Record<Metric, string> = {
   rhr: 'resting heart rate',
 };
 
+/** The six figures of a group, in the order they are shown. */
+export const DAY_FIGURES: readonly { key: Metric; label: string; render: (mean: number) => string }[] = [
+  { key: 'calories', label: 'Calories', render: (n) => formatKcal(n) },
+  { key: 'protein', label: 'Protein', render: (n) => `${formatCount(n)} g` },
+  { key: 'steps', label: 'Steps', render: (n) => formatCount(n) },
+  { key: 'sleep', label: 'Sleep that night', render: durationText },
+  { key: 'hrv', label: 'Next-morning HRV', render: ms },
+  { key: 'rhr', label: 'Next-morning resting heart rate', render: bpm },
+];
+
+/** One group's figure with its count, or why there is none: the group has too few days, or this figure has. */
+export function dayFigureText(g: GroupResult<Day, Metric>, key: Metric): string {
+  if (!g.enough) return withheldLine(g.days, 'days');
+  return figureText(g.metrics[key], ['day', 'days'], DAY_FIGURES.find((figure) => figure.key === key)!.render);
+}
+
 /** One group read whole, for the screen and for TalkBack: its name, its days, then each figure with its own count. */
 export function dayLines(g: GroupResult<Day, Metric>): { title: string; lines: string[]; label: string } {
   const title = GROUP_LABEL[g.group];
@@ -166,18 +182,10 @@ export function dayLines(g: GroupResult<Day, Metric>): { title: string; lines: s
     const lines = [withheldLine(g.days, 'days')];
     return { title, lines, label: `${title}: ${lines[0]}.` };
   }
-  const days: [string, string] = ['day', 'days'];
-  const lines = [
-    `Calories: ${figureText(g.metrics.calories, days, (n) => formatKcal(n))}`,
-    `Protein: ${figureText(g.metrics.protein, days, (n) => `${formatCount(n)} g`)}`,
-    `Steps: ${figureText(g.metrics.steps, days, (n) => formatCount(n))}`,
-    `Sleep that night: ${figureText(g.metrics.sleep, days, durationText)}`,
-    `Next-morning HRV: ${figureText(g.metrics.hrv, days, ms)}`,
-    `Next-morning resting heart rate: ${figureText(g.metrics.rhr, days, bpm)}`,
-  ];
+  const lines = DAY_FIGURES.map((figure) => `${figure.label}: ${dayFigureText(g, figure.key)}`);
   return { title, lines, label: `${title}, ${plural(g.days, 'day', 'days')}. ${lines.join('. ')}.` };
 }
 
 export const FLOOR_NOTE = `A group needs at least ${MIN_GROUP_N} days before a figure shows. Calories and protein use only days marked complete.`;
 export const HOW_DIFFERENT =
-  'This is not Weekday versus weekend: that splits the calendar, this splits what you did. A training day is one with a lifting session or a logged run; every other day in the 8 weeks is a rest day. Sleep, HRV and resting heart rate are the night after and the next morning. Today is left out. A comparison, not a score. Nothing in the app reads it.';
+  'This is not the Weekend tab: that splits the calendar, this splits what you did. A training day is one with a lifting session or a logged run; every other day in the 8 weeks is a rest day. Sleep, HRV and resting heart rate are the night after and the next morning. Today is left out. A comparison, not a score. Nothing in the app reads it.';

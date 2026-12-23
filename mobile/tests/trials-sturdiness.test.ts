@@ -115,7 +115,7 @@ test('turning a trial off removes its saved copy, whatever day it was taken, and
   await resources.load(feedSpec);
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
   assert.ok((await saved('/api/body-metadata')).length >= 1, 'the trial’s view is saved');
-  await forgetTrialViews(resources, 'tape-measurements');
+  await forgetTrialViews(resources, 'weight-and-shape');
   assert.deepEqual(await saved('/api/body-metadata'), [], 'no saved copy of the trial’s view is left, on any day');
   assert.ok((await saved('/api/muscle-sets')).length === 1, 'Training’s own view stays');
   assert.ok((await saved('/api/friends/feed')).length === 1, 'Community’s own view stays');
@@ -136,13 +136,11 @@ test('a view two trials share stays while either is on, and goes with the last o
   t.after(() => resources.cancel());
   await resources.load(yearRowsSpec('2026-12-11'));
   const saved = async () => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes('"/api/body-metadata"'));
-  // Tape and Behaviour insights on; Tape turned off: Behaviour insights still reads the year of rows.
-  await forgetTrialViews(resources, 'tape-measurements', ['behaviour-insights', 'tape-measurements']);
+  // Weight and shape and Mornings on; the first turned off: Mornings still reads the year of rows.
+  await forgetTrialViews(resources, 'weight-and-shape', ['mornings', 'weight-and-shape']);
   assert.equal((await saved()).length, 1, 'the shared copy stays while another trial reads it');
-  await forgetTrialViews(resources, 'behaviour-insights', ['self-experiments']);
-  assert.equal((await saved()).length, 1, 'and while the third does');
   // The last one off: nothing still on reads it.
-  await forgetTrialViews(resources, 'self-experiments', []);
+  await forgetTrialViews(resources, 'mornings', []);
   assert.deepEqual(await saved(), [], 'it goes with the last trial that reads it');
 });
 
@@ -182,7 +180,7 @@ test('the PR wall leaves out a level-up or badge that carries an exercise name',
 });
 
 test('the tape trial says how far back it reads', () => {
-  const source = read('screens/TapeMeasurementsTrialScreen.tsx');
+  const source = read('screens/WeightAndShapeTrialScreen.tsx');
   assert.match(source, /last 366 days/);
   assert.doesNotMatch(source, /12 months/);
 });
@@ -258,11 +256,11 @@ test('the streaks and race-time trials forget only their own saved views when tu
   assert.equal(left.length, 1, 'only the trial’s 90-day copy goes');
   assert.ok(left[0].includes('"30"'), 'Health’s 30-day copy stays');
   // Turned off while another trial still reads the year of rows: the targets go, the rows stay.
-  await forgetTrialViews(resources, 'streaks', ['streaks', 'tape-measurements']);
+  await forgetTrialViews(resources, 'targets-and-streaks', ['targets-and-streaks', 'weight-and-shape']);
   assert.deepEqual(await saved('/api/nutrition/targets'), [], 'the stored targets are the trial’s own');
   assert.equal((await saved('/api/body-metadata')).length, 1, 'the shared year of rows stays for the trial still on');
   assert.equal((await saved('/api/user/goals')).length, 1, 'the goals are the app’s own and stay');
-  await forgetTrialViews(resources, 'streaks', []);
+  await forgetTrialViews(resources, 'targets-and-streaks', []);
   assert.deepEqual(await saved('/api/body-metadata'), [], 'the rows go with the last trial that reads them');
 });
 

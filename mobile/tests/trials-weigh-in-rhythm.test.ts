@@ -13,9 +13,6 @@ import {
   weekdayLines,
   weighInRhythm,
 } from '../src/features/trials/data/weigh-in-rhythm.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
-import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
-import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 
 // 2026-12-16 is a Wednesday, so this week starts Monday 2026-12-14 and the window is 2026-10-19 to 2026-12-13.
 const TODAY = '2026-12-16';
@@ -124,28 +121,9 @@ test('it reads the year of body rows and the lifting sessions, the second held i
   assert.equal(rhythmLiftsSpec.cache(), false);
 });
 
-test('it is in the hub, off until switched on, and forgets only the year of body rows when no other trial reads them', async () => {
-  const trial = trialById('weigh-in-rhythm')!;
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-weigh-in-rhythm');
-  assert.ok(trial.sentence.endsWith('.') && trial.sentence.length > 60 && trial.sentence.length < 110);
-  assert.equal(defaultTrialState()['weigh-in-rhythm'].on, false);
-  assert.equal(new Set(TRIALS.map((t) => t.screen)).size, TRIALS.length);
-  const forgotten: { path: string }[][] = [];
-  const resources = { forgetViews: async (views: { path: string }[]) => void forgotten.push(views) } as never;
-  await forgetTrialViews(resources, 'weigh-in-rhythm', ['weigh-in-rhythm']);
-  assert.deepEqual(forgotten.flat().map((v) => v.path), ['/api/body-metadata']);
-  forgotten.length = 0;
-  await forgetTrialViews(resources, 'weigh-in-rhythm', ['tape-measurements']);
-  assert.deepEqual(forgotten, [], 'Tape measurements still reads the year of rows, so the saved copy stays');
-  assert.deepEqual(TRIAL_VIEWS['weigh-in-rhythm']().map((v) => v.path), ['/api/body-metadata']);
-});
-
 test('the screen reads through the gate, reads each figure with its count to TalkBack, and gives no advice', () => {
   const root = new URL('../src/features/trials/', import.meta.url);
-  const screen = readFileSync(new URL('screens/WeighInRhythmTrialScreen.tsx', root), 'utf8');
-  assert.equal([...screen.matchAll(/useTrialResource\(/g)].length, 2);
-  assert.match(screen, /<TrialOff \/>/);
+  const screen = readFileSync(new URL('components/WeightScale.tsx', root), 'utf8');
   assert.match(screen, /Couldn’t load your weigh-ins/);
   assert.match(screen, /<GroupCard\b/);
   const data = readFileSync(new URL('data/weigh-in-rhythm.ts', root), 'utf8');

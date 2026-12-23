@@ -6,6 +6,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.554.0",
+    date: "2026-12-23",
+    changes: [
+      "TrainingAi Preview: you can connect your own AI assistant. In More, Data & Sync, Add an assistant makes a key that lets it read your history and never change anything. You choose what it can read (body, training, cardio, sleep and recovery, food, injuries), see when it last read, and can switch a key off at any time. The key is shown once, so copy it before you close the screen. This needs the new Preview build and this server release.",
+      "Friends: your friend code is now eight characters, and any code you shared before no longer works. Friends you already have stay. Accounts made with an email and password now have a code too.",
+      "TrainingAi Preview, Friends: a Waiting for you card shows friend requests, trainer requests and challenge invites in one place, and says what each one gives away before you accept. A friend's profile shows their week. Manage Friends can make you a new code. Streak on This week is now the streak running today, not the best one. This needs the new Preview build.",
+      "TrainingAi Preview, Workout: a search button opens the exercise library, and each lift there shows its last set when the phone has it. This needs the new Preview build.",
+      "TrainingAi Preview, Trials: 58 small Trials become 19 fuller screens, among them Main lifts, Bed and wake times, Meals and timing, Runs, and Weight and shape, where you can now also add a tape measurement. Your notes and settings came with them, and searching for an old name finds the new screen. Movement balance and the program sheet moved into the app itself. This needs the new Preview build.",
+      "TrainingAi Preview: Rep check now counts a squat or a bench press from the top, so the first rep is no longer missed. This needs the new Preview build.",
+      "Both apps, workouts: a cut in weight is rounded down to the next plate, so it always shows, and its note says what you see. A sore muscle no longer lowers the lifts that don't train it. A bodyweight lift you swap in gets its own reps and rest. An abs injury now also leaves out lifts that work your core, such as squats and farmer's walks.",
+      "Both apps, scores: Readiness and Body Battery no longer treat a day with missing data as a normal one, and run targets use the same maximum heart rate as your zones.",
+      "Coach: it says a sentence before a chart, shows what it is reading while it works, and an injury you log now filters your exercises. A chat keeps to a sensible length. Each account has a daily limit on AI requests, far above normal use.",
+      "Both apps: uploads no longer change or drop what you sent without saying so. A late weigh-in stays on its own day, two activities that start in the same minute no longer overwrite each other, and a strap's heart rate that arrives late is kept. The messages need the new Preview build.",
+      "Behind the scenes: switching an account off ends its sign-ins and assistant keys for good, health figures behind achievements stay private from friends, and trained means the same thing everywhere it is counted. Nothing else you see changes.",
+      "Lifts in pounds: a set is now judged against the weight the phone showed you, not the kilogram plan behind it, so doing exactly what the screen says no longer pushes the plan up by itself. An estimated max in pounds can read a little lower, usually 1 to 4% from 50 lb up and more on very light lifts. Nothing already saved changes. This needs the new Preview build.",
+      "Both apps: a few smaller fixes. When a sore or injured area holds a main lift back, the lifts that follow it get their own weight back once the hold ends. A lift you swap in is judged against its own rep record. When you correct an injury note with the Coach, its card shows the old note and the new one. Calories by meal no longer lands on another meal with the same name. Parts of this need the new Preview build.",
+    ],
+  },
+  {
     version: "1.553.0",
     date: "2026-12-22",
     changes: [
