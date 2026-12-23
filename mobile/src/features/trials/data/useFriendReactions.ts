@@ -5,7 +5,7 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { FriendReactionActions, myCheer, reactionRefusalText, reactionsSpec, unseenSpec, type FriendReaction } from './friend-reactions';
 import { trialMayRead, trialsAccountKey, type TrialGate } from './trial-state';
-import { useTrialGateQuiet } from './useTrials';
+import { useTrialSurfaceGate } from './useTrials';
 import { useTrialResource } from './useTrialResource';
 import type { ReactionEventKind } from '@trainingai/shared/validation/friend-reactions';
 
@@ -68,7 +68,7 @@ export function useUnseenReactions(gate: TrialGate): number {
  * event already has your cheer, and the one write at a time. Off, it reads nothing and offers nothing.
  */
 export function useFriendReactionControls() {
-  const gate = useTrialGateQuiet('friends-reactions');
+  const gate = useTrialSurfaceGate('cheers');
   const resources = useWorkoutResources();
   const list = useTrialResource(reactionsSpec, gate);
   const actions = useMemo(() => (resources ? new FriendReactionActions(resources) : null), [resources]);

@@ -78,5 +78,5 @@ test('no "pull down to retry" and no "close and open again" without a Retry butt
   for (const file of files) assert.doesNotMatch(src(file), /Pull down to (retry|try again|refresh)|open it again to retry/, file);
   assert.match(src('screens/SupplementAdherenceTrialScreen.tsx'), /InlineRetry message="Couldn’t load this supplement’s days\."/);
   assert.match(src('components/ChallengeCards.tsx'), /InlineRetry message="Couldn’t load the scoreboard\."/);
-  assert.equal((src('components/FriendCompareSections.tsx').match(/<CompareFailed onRetry=/g) ?? []).length, 3);
+  assert.equal((src('components/FriendCompareSections.tsx').match(/<CompareFailed onRetry=/g) ?? []).length, 2);
 });

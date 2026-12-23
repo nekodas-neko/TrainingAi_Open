@@ -41,7 +41,7 @@ import { WaitingCard } from '../../social/components/WaitingCard';
 import { useWaiting } from '../../social/data/useWaiting';
 import { friendsTab } from '../../social/data/waiting';
 import { useUnseenReactions } from '../../trials/data/useFriendReactions';
-import { useTrialGateQuiet, useTrials } from '../../trials/data/useTrials';
+import { useTrialSurfaceGate, useTrials } from '../../trials/data/useTrials';
 import { usePreloadTrialsHub } from '../../trials/data/useTrialsHub';
 import { moreTrialsLine, sameOnCount } from '../../trials/data/hub-list';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
@@ -98,7 +98,7 @@ function MoreScreenImpl({
   const user = profile.data?.user;
   const adminPending = useAdminPending();
   // The Friends entry counts what is waiting, else new cheers (#4680), which are read only while that Trial is on.
-  const unseen = useUnseenReactions(useTrialGateQuiet('friends-reactions'));
+  const unseen = useUnseenReactions(useTrialSurfaceGate('cheers'));
   const waiting = useWaiting(tab === 'friends');
   const waitingError = tab === 'friends' ? waiting.error : null;
   const friendsEntry = friendsTab(waiting.items.length, unseen);

@@ -21,6 +21,8 @@ export type TrialRecord = {
   note: string;
   /** Notes from the Trials this one joined, when together they are longer than a note may be. Read only. */
   earlier?: string;
+  /** Joined from Trials that showed nothing outside their own screens: none does until this one is opened. */
+  surfacesOff?: true;
   /**
    * Set only by a join: the Trial the weekly reminder belonged to was off, so the reminder is not planned although
    * the joined Trial is on. Switching the Trial, or setting the reminder again, clears it.
@@ -51,9 +53,10 @@ const recordSchema = z
   verdict: z.enum(['keep', 'drop']).nullable().catch(null),
   note: z.string().catch('').transform((text) => text.slice(0, NOTE_MAX)),
     earlier: z.string().optional().catch(undefined),
+    surfacesOff: z.literal(true).optional().catch(undefined),
     quiet: z.literal(true).optional().catch(undefined),
   })
-  .transform(({ earlier, quiet, ...record }): TrialRecord => ({ ...record, ...(earlier ? { earlier } : {}), ...(quiet ? { quiet } : {}) }));
+  .transform(({ earlier, surfacesOff, quiet, ...record }): TrialRecord => ({ ...record, ...(earlier ? { earlier } : {}), ...(surfacesOff ? { surfacesOff } : {}), ...(quiet ? { quiet } : {}) }));
 
 const VERDICT_WORD: Record<Verdict, string> = { keep: 'Keep', drop: 'Drop' };
 
@@ -87,6 +90,7 @@ export function carriedRecord(saved: Record<string, unknown>, join: TrialJoin): 
     verdict: disagree ? null : ([...verdicts][0] ?? null),
     note: fits ? notes : '',
     ...(fits ? {} : { earlier: notes }),
+    ...(join.surfaces && !join.surfaces.some((id) => recordSchema.safeParse(saved[id]).data?.on) ? { surfacesOff: true as const } : {}),
     ...(quiet ? { quiet: true as const } : {}),
   };
 }

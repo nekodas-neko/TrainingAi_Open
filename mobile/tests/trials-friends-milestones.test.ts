@@ -17,8 +17,6 @@ import {
   type BoardEntry,
 } from '../src/features/trials/data/milestones.ts';
 import { switchOffNoteFor } from '../src/features/trials/data/trial-switch.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 
 const entry = (userId: string, name: string, sessions: number, kg: number, isSelf = false): BoardEntry => ({
   userId,
@@ -152,17 +150,10 @@ test('a damaged saved value reads as nothing seen', () => {
 const dir = join(import.meta.dirname, '../src/features/trials');
 const read = (path: string) => readFileSync(join(dir, path), 'utf8');
 
-test('it is a Trial in the hub that reads one view, and its saved totals stay when it is switched off', () => {
-  const trial = trialById('friends-milestones');
-  assert.equal(trial?.screen, 'more-trial-friends-milestones');
-  assert.deepEqual(TRIAL_VIEWS['friends-milestones'](), []);
-  assert.match(switchOffNoteFor('friends-milestones'), /keeps the totals/);
-  const screen = read('screens/FriendsMilestonesTrialScreen.tsx');
-  assert.match(screen, /useTrialResource\(leaderboardSpec, gate\)/);
-  assert.match(screen, /if \(gate !== 'on' \|\| !entries/, 'it remembers nothing while off');
+test('its saved totals keep their key and stay when Friends’ week is switched off, and nothing is sent', () => {
+  assert.match(switchOffNoteFor('friends-weekly'), /keeps the totals/);
   assert.equal(MILESTONES_SEEN_KEY, 'trials.friends-milestones-seen.v1');
-  assert.match(read('../../app/trial-screens.ts'), /'more-trial-friends-milestones': \(\) =>/);
-  for (const file of ['data/milestones.ts', 'screens/FriendsMilestonesTrialScreen.tsx']) {
+  for (const file of ['data/milestones.ts', 'components/MilestonesSection.tsx']) {
     assert.doesNotMatch(read(file), /\.write\(|\.post\(|\bfetch\(/, `${file} sends nothing`);
   }
 });
@@ -187,6 +178,6 @@ test('a whole gap drops its decimal, a part gap keeps it (#4799)', () => {
 });
 
 test('the caption says the list is ranked by how much of the stretch is left (#4799)', () => {
-  const source = readFileSync(new URL('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../src/features/trials/components/MilestonesSection.tsx', import.meta.url), 'utf8');
   assert.match(source, /ranked by how much of the stretch to that number is still left/);
 });

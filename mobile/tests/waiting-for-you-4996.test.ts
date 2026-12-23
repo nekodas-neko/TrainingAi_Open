@@ -165,7 +165,7 @@ test('accepting a team week opens the Trial’s invite, with the note on what th
   await press('Accept');
   assert.deepEqual(server.sent, [`POST /api/friends/challenges/${invite.id}/accept`]);
   assert.doesNotMatch(text(), /Waiting for you/);
-  assert.ok(text().includes(`scoreboard and Leave are under More, Trials, ${trialName('friends-challenges')}`), 'where it went');
+  assert.ok(text().includes(`scoreboard and Leave are under More, Trials, ${trialName('challenges')}`), 'where it went');
 });
 
 test('a declined challenge asks first and goes', async () => {

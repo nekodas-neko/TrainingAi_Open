@@ -34,12 +34,36 @@ export type TrialDef = {
 
 export const TRIALS = [
   {
-    id: 'friends-pr-wall',
-    name: 'Friends’ PR wall',
-    sentence: 'Your friends’ latest personal records, which you can narrow down to a single exercise.',
-    screen: 'more-trial-pr-wall',
+    id: 'cheers',
+    name: 'Cheers',
+    sentence: 'Cheer what your friends did, see their records and who cheered you in Friends.',
+    screen: 'more-trial-cheer-queue',
     group: 'friends',
-    added: '2026-12-12',
+    added: '2026-12-23',
+  },
+  {
+    id: 'friends-weekly',
+    name: 'Friends’ week',
+    sentence: 'What’s new since you looked, each friend’s week and streak, and who’s near a round number.',
+    screen: 'more-trial-friends-week',
+    group: 'friends',
+    added: '2026-12-23',
+  },
+  {
+    id: 'compare-friend',
+    name: 'Compare with a friend',
+    sentence: 'You beside one friend: the days you both trained, your lifts and your achievements.',
+    screen: 'more-trial-compare-friend',
+    group: 'friends',
+    added: '2026-12-23',
+  },
+  {
+    id: 'challenges',
+    name: 'Challenges',
+    sentence: '7-day challenges with friends: what is left, a new one, results to share and crew totals.',
+    screen: 'more-trial-challenges',
+    group: 'friends',
+    added: '2026-12-23',
   },
   {
     id: 'weight-and-shape',
@@ -82,38 +106,6 @@ export const TRIALS = [
     added: '2026-12-12',
   },
   {
-    id: 'friends-week',
-    name: 'Friends’ week',
-    sentence: 'Who trained most this week, who set records, each friend’s streak and where you stand.',
-    screen: 'more-trial-friends-week',
-    group: 'friends',
-    added: '2026-12-13',
-  },
-  {
-    id: 'streak-watch',
-    name: 'Streak watch',
-    sentence: 'Each friend’s streak, and how long ago they last trained, from their activity feed.',
-    screen: 'more-trial-streak-watch',
-    group: 'friends',
-    added: '2026-12-13',
-  },
-  {
-    id: 'collection-compare',
-    name: 'Collection side by side',
-    sentence: 'On a friend’s profile: the achievements and trophies you share and the ones only one of you has.',
-    screen: 'more-trial-collection',
-    group: 'friends',
-    added: '2026-12-13',
-  },
-  {
-    id: 'lift-compare',
-    name: 'Lift compare',
-    sentence: 'On a friend’s profile: your best estimated one-rep maxes side by side on shared lifts.',
-    screen: 'more-trial-lifts',
-    group: 'friends',
-    added: '2026-12-13',
-  },
-  {
     id: 'plates-and-warm-up',
     name: 'Plates and warm-up',
     sentence: 'Plates per side, warm-up sets and a percent-of-one-rep-max table for a working weight, in kg or lb.',
@@ -136,22 +128,6 @@ export const TRIALS = [
     screen: 'more-trial-meal-timing',
     group: 'food',
     added: '2026-12-23',
-  },
-  {
-    id: 'friends-reactions',
-    name: 'Friends’ reactions',
-    sentence: 'Who cheered your records and workouts. You cheer from a friend’s item in Friends.',
-    screen: 'more-trial-reactions',
-    group: 'friends',
-    added: '2026-12-14',
-  },
-  {
-    id: 'friends-challenges',
-    name: 'Friends’ challenges',
-    sentence: 'A 7-day challenge with friends on sessions or lifting volume, with a scoreboard and a rematch.',
-    screen: 'more-trial-challenges',
-    group: 'friends',
-    added: '2026-12-14',
   },
   {
     id: 'targets-and-streaks',
@@ -218,14 +194,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'together-days',
-    name: 'Together days',
-    sentence: 'On a friend’s profile: the days in the last 8 weeks you both trained, and how many.',
-    screen: 'more-trial-together-days',
-    group: 'friends',
-    added: '2026-12-15',
-  },
-  {
     id: 'data-health',
     name: 'Data health',
     sentence: 'Which data arrived in the last 30 days, from which source, and the days the device was off.',
@@ -248,22 +216,6 @@ export const TRIALS = [
     screen: 'more-trial-nutrient-sources',
     group: 'food',
     added: '2026-12-23',
-  },
-  {
-    id: 'cheer-queue',
-    name: 'Cheer queue',
-    sentence: 'Friends’ records and finished workouts from the past week that you haven’t cheered yet.',
-    screen: 'more-trial-cheer-queue',
-    group: 'friends',
-    added: '2026-12-16',
-  },
-  {
-    id: 'friends-milestones',
-    name: 'Friends’ milestones',
-    sentence: 'The next round number of workouts or weight lifted for you and each friend, and how far off.',
-    screen: 'more-trial-friends-milestones',
-    group: 'friends',
-    added: '2026-12-16',
   },
   {
     id: 'program-follow',
@@ -306,14 +258,6 @@ export const TRIALS = [
     added: '2026-12-23',
   },
   {
-    id: 'challenge-sizer',
-    name: 'Challenge sizer',
-    sentence: 'Pick a team week’s target from real figures: your recent weeks beside each friend’s week so far.',
-    screen: 'more-trial-challenge-sizer',
-    group: 'friends',
-    added: '2026-12-16',
-  },
-  {
     id: 'programs-sent',
     name: 'Programs I have sent',
     sentence: 'Trainers: each trainee’s programs you sent, when, whether each is on and days since the last.',
@@ -330,51 +274,11 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'friends-tonight-lifts',
-    name: 'Friends’ numbers for tonight’s lifts',
-    sentence: 'On your next planned session, your estimated one-rep max beside each friend’s on the same lift.',
-    screen: 'more-trial-friends-tonight-lifts',
-    group: 'friends',
-    added: '2026-12-17',
-  },
-  {
-    id: 'since-you-looked',
-    name: 'Since you last looked',
-    sentence: 'One line on what arrived since you last opened it: friends’ records and sessions, cheers, invites.',
-    screen: 'more-trial-since-you-looked',
-    group: 'friends',
-    added: '2026-12-17',
-  },
-  {
-    id: 'team-week-catch-up',
-    name: 'Team week catch-up',
-    sentence: 'On a running team week: what is left to the target, and about how much a day that takes.',
-    screen: 'more-trial-team-week-catch-up',
-    group: 'friends',
-    added: '2026-12-17',
-  },
-  {
-    id: 'team-week-result',
-    name: 'Team week result',
-    sentence: 'After a team week ends, its group result as a short text you can share, reached or not.',
-    screen: 'more-trial-team-week-result',
-    group: 'friends',
-    added: '2026-12-17',
-  },
-  {
     id: 'program-week-fit',
     name: 'Week fit of a program I was sent',
     sentence: 'A program a trainer sent you: its weekdays beside the weekdays you trained in the last 4 weeks.',
     screen: 'more-trial-program-week-fit',
     group: 'trainers',
-    added: '2026-12-17',
-  },
-  {
-    id: 'friends-meals-protein',
-    name: 'Friends’ meals by protein',
-    sentence: 'Meals your friends chose to share, in one list by grams of protein for each 100 kcal.',
-    screen: 'more-trial-friends-meals-protein',
-    group: 'friends',
     added: '2026-12-17',
   },
   {
@@ -466,22 +370,6 @@ export const TRIALS = [
     added: '2026-12-17',
   },
   {
-    id: 'chasing-trophy',
-    name: 'Chasing the same trophy',
-    sentence: 'On a friend’s profile: the achievements neither of you has unlocked yet, with your own progress.',
-    screen: 'more-trial-chasing-trophy',
-    group: 'friends',
-    added: '2026-12-19',
-  },
-  {
-    id: 'crew-totals',
-    name: 'Crew totals',
-    sentence: 'Each weighted lift’s best estimated one-rep maxes added up over you and friends who share lifts.',
-    screen: 'more-trial-crew-totals',
-    group: 'friends',
-    added: '2026-12-19',
-  },
-  {
     id: 'rep-check',
     name: 'Rep check',
     sentence: 'Pick a video of one set and see its reps counted, each set beside your best rep in the clip.',
@@ -502,7 +390,13 @@ export type TrialJoin = {
   into: string;
   /** The old Trial a reminder belonged to: if it was off and the joined one comes up on, the reminder stays quiet. */
   quietFrom?: string;
-  from: readonly { id: string; name: string; screen: string }[];
+  /**
+   * The old Trials that also showed something elsewhere in the app. Unless one of them was on, the joined Trial
+   * shows nothing outside its own screen until that screen has been opened (`surfacesOff`).
+   */
+  surfaces?: readonly string[];
+  /** `tab` is the joined screen's tab that holds what the old screen showed, when it is not the first. */
+  from: readonly { id: string; name: string; screen: string; tab?: string }[];
 };
 export const TRIAL_JOINS: readonly TrialJoin[] = [
   {
@@ -659,6 +553,47 @@ export const TRIAL_JOINS: readonly TrialJoin[] = [
       { id: 'shoe-mileage', name: 'Shoe mileage', screen: 'more-trial-shoe-mileage' },
     ],
   },
+  {
+    into: 'compare-friend',
+    // The four that drew a section on a friend's profile.
+    surfaces: ['lift-compare', 'collection-compare', 'together-days', 'chasing-trophy'],
+    from: [
+      { id: 'lift-compare', name: 'Lift compare', screen: 'more-trial-lifts' },
+      { id: 'friends-tonight-lifts', name: 'Friends’ numbers for tonight’s lifts', screen: 'more-trial-friends-tonight-lifts' },
+      { id: 'collection-compare', name: 'Collection side by side', screen: 'more-trial-collection', tab: 'achievements' },
+      { id: 'together-days', name: 'Together days', screen: 'more-trial-together-days' },
+      { id: 'chasing-trophy', name: 'Chasing the same trophy', screen: 'more-trial-chasing-trophy', tab: 'achievements' },
+    ],
+  },
+  {
+    into: 'friends-weekly',
+    from: [
+      { id: 'friends-week', name: 'Friends’ week', screen: 'more-trial-friends-week' },
+      { id: 'streak-watch', name: 'Streak watch', screen: 'more-trial-streak-watch' },
+      { id: 'friends-milestones', name: 'Friends’ milestones', screen: 'more-trial-friends-milestones' },
+      { id: 'since-you-looked', name: 'Since you last looked', screen: 'more-trial-since-you-looked' },
+    ],
+  },
+  {
+    into: 'cheers',
+    surfaces: ['friends-reactions'],
+    from: [
+      { id: 'cheer-queue', name: 'Cheer queue', screen: 'more-trial-cheer-queue' },
+      { id: 'friends-pr-wall', name: 'Friends’ PR wall', screen: 'more-trial-pr-wall', tab: 'records' },
+      { id: 'friends-reactions', name: 'Friends’ reactions', screen: 'more-trial-reactions', tab: 'yours' },
+    ],
+  },
+  {
+    into: 'challenges',
+    surfaces: ['friends-challenges'],
+    from: [
+      { id: 'friends-challenges', name: 'Friends’ challenges', screen: 'more-trial-challenges' },
+      { id: 'challenge-sizer', name: 'Challenge sizer', screen: 'more-trial-challenge-sizer' },
+      { id: 'team-week-catch-up', name: 'Team week catch-up', screen: 'more-trial-team-week-catch-up' },
+      { id: 'team-week-result', name: 'Team week result', screen: 'more-trial-team-week-result' },
+      { id: 'crew-totals', name: 'Crew totals', screen: 'more-trial-crew-totals' },
+    ],
+  },
 ];
 
 export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
@@ -670,11 +605,17 @@ export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
 export const MOVED_TRIALS = [
   { id: 'movement-balance', name: 'Movement balance', group: 'lifting', went: 'Health, on the Training tab’s Movement Balance card', place: 'health-training' },
   { id: 'program-sheet', name: 'Program sheet', group: 'lifting', went: 'Programs, as Share program sheet on each program', place: 'programs' },
+  { id: 'friends-meals-protein', name: 'Friends’ meals by protein', group: 'friends', went: 'a friend’s shared meals, as the Protein sort', place: 'friends' },
 ] as const;
 export type MovedTrial = (typeof MOVED_TRIALS)[number];
 
 /** Old screens of moved Trials that open a screen. Movement balance is a card on a tab, so it has none. */
 const MOVED_SCREENS: Record<string, 'programs'> = { 'more-trial-program-sheet': 'programs' };
+
+/** The tab of the joined screen an old screen name stands for, or null for the first tab or any other name. */
+export function joinedTab(screen: string): string | null {
+  return TRIAL_JOINS.flatMap((join) => join.from).find((old) => old.screen === screen)?.tab ?? null;
+}
 
 /** The screen to open for a screen name: a Trial that was joined or moved opens where it went. */
 export function joinedScreen<T extends string>(screen: T): T | TrialScreen | 'programs' {

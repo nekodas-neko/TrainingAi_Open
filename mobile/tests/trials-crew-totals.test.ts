@@ -3,8 +3,6 @@ import { readFileSync } from 'node:fs';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { CREW_NOTE, NO_CREW_LINE, NO_SHARED_LIFT_LINE, crewCounts, crewIntro, crewLine, crewRows } from '../src/features/trials/data/crew-totals.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
 import { friendLiftsSpec } from '../src/features/trials/data/friend-compare.ts';
 import { friendsSpec } from '../src/features/social/data/models.ts';
 import { librarySpec, recordsSpec } from '../src/features/workouts/data/models.ts';
@@ -69,18 +67,17 @@ const COMMON = [
   '../../../shared/theme/ThemeProvider',
   '../../workouts/WorkoutProvider',
   '../../workouts/logging/WorkoutJournalProvider',
-  '../data/useTrials',
-  '../data/useTrialResource',
-  '../components/TrialOff',
-  '../components/InlineRetry',
+    '../data/useTrialResource',
+    './InlineRetry',
 ];
-const dom = await loadDom([{ from: here('../../src/features/trials/screens/CrewTotalsTrialScreen.tsx'), to: stubs, specifiers: COMMON }]);
-const { CrewTotalsTrialScreen } = await import('../src/features/trials/screens/CrewTotalsTrialScreen.tsx');
+const dom = await loadDom([{ from: here('../../src/features/trials/components/CrewTotalsSection.tsx'), to: stubs, specifiers: COMMON }]);
+const { CrewTotalsSection } = await import('../src/features/trials/components/CrewTotalsSection.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const stops = () => [...doc().querySelectorAll('[data-stop]')].map((node) => node.getAttribute('aria-label'));
+let refreshToken = 0;
 const mount = async () => {
-  await dom.act(async () => dom.root.render(dom.h(CrewTotalsTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(CrewTotalsSection, { refreshToken })));
   await dom.act(async () => dom.wait(10));
 };
 const friend = (n: number, name: string, status = 'accepted') => ({ id: U(200 + n), status, otherUser: { id: U(n), displayName: name, name: null, avatar: null } });
@@ -148,27 +145,19 @@ test('rendered: a removed friend counts as nothing to show, no shared lift says 
   assert.ok(refreshed.includes(recordsSpec.path) && refreshed.includes(librarySpec.path) && refreshed.includes(friendsSpec.path));
 });
 
-test('rendered: refresh and Retry read each friend’s lifts again, not only the lists', async () => {
+test('rendered: a pull to refresh reads each friend’s lifts again, not only the lists', async () => {
   own([friend(2, 'Sam Test'), friend(3, 'Priya Test')]);
   theirs(2, { data: SAM });
   theirs(3, { data: PRIYA });
   await mount();
   assert.equal(refreshed.length, 0, 'the first visit reads once and asks for no second read');
-  await dom.act(async () => pull.current!());
-  await dom.act(async () => dom.wait(10));
+  refreshToken += 1;
+  await mount();
   for (const path of [recordsSpec.path, librarySpec.path, friendsSpec.path, friendLiftsSpec(U(2)).path, friendLiftsSpec(U(3)).path]) assert.ok(refreshed.includes(path), `${path} is read again`);
-  refreshed.splice(0);
-  await dom.click('Status retry');
-  await dom.act(async () => dom.wait(10));
-  assert.ok(refreshed.includes(friendLiftsSpec(U(2)).path) && refreshed.includes(friendLiftsSpec(U(3)).path), 'the status Retry reads the friends’ lifts too');
 });
 
-test('it is in the hub, saves nothing, and the screen never saves a friend’s figure', () => {
-  const trial = trialById('crew-totals');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-crew-totals');
-  assert.deepEqual(TRIAL_VIEWS['crew-totals'](), []);
-  const screen = readFileSync(new URL('../src/features/trials/screens/CrewTotalsTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /useTrialResource\(friendLiftsSpec\(friend\.id\), gate, CREW_FRIEND_LIFTS_OPTIONS\)/);
+test('it saves nothing, and the section never saves a friend’s figure', () => {
+  const screen = readFileSync(new URL('../src/features/trials/components/CrewTotalsSection.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /useTrialResource\(friendLiftsSpec\(friend\.id\), 'on', CREW_FRIEND_LIFTS_OPTIONS\)/);
   assert.doesNotMatch(screen, /useTrialStored|storage\.|dropUnread/);
 });

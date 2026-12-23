@@ -12,10 +12,11 @@ const UI = '../../../shared/ui';
 const COMMON = [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff'];
 const dom = await loadDom([
   { from: src('screens/ProgramsSentTrialScreen.tsx'), to: stubs, specifiers: COMMON },
-  { from: src('screens/ChallengeSizerTrialScreen.tsx'), to: stubs, specifiers: COMMON },
+  { from: src('components/TargetFigures.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', '../data/useTrialResource'] },
 ]);
 const { ProgramsSentTrialScreen } = await import('../src/features/trials/screens/ProgramsSentTrialScreen.tsx');
-const { ChallengeSizerTrialScreen } = await import('../src/features/trials/screens/ChallengeSizerTrialScreen.tsx');
+const { TargetFigures } = await import('../src/features/trials/components/TargetFigures.tsx');
+const { todayInTz } = await import('@trainingai/shared/date-utils');
 
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
@@ -82,9 +83,8 @@ const week = (n: number) => ({ sessionCount: n, totalVolumeKg: n * 1000 });
 test('Challenge sizer: the note says a workout with no exercise logged counts here but not in a challenge', async () => {
   reads.set('/api/friends/leaderboard', { data: { entries: [{ userId: 'u', displayName: 'Me', isSelf: true, weeklySessions: 2, weeklyVolumeKg: 3000 }] } });
   const { sizerWindows } = await import('../src/features/trials/data/challenge-sizer.ts');
-  const { todayInTz } = await import('@trainingai/shared/date-utils');
   for (const [index, window] of sizerWindows(todayInTz('UTC')).entries()) reads.set(`/api/year-review?${window.from}`, { data: { ...week(index + 1), window } });
-  await mount(ChallengeSizerTrialScreen);
+  await dom.act(async () => dom.root.render(dom.h(TargetFigures, { today: todayInTz('UTC'), refreshToken: 0 })));
   assert.match(text(), /Workout sessions/);
   assert.ok(text().includes(SIZER_NOTE));
   assert.match(text(), /no exercise logged counts here but not in a challenge/);
@@ -92,7 +92,7 @@ test('Challenge sizer: the note says a workout with no exercise logged counts he
 
 test('Challenge sizer: a failed read shows the failed-read card with a Retry that re-reads the figures', async () => {
   reads.set('/api/friends/leaderboard', { error: 'down' });
-  await mount(ChallengeSizerTrialScreen);
+  await dom.act(async () => dom.root.render(dom.h(TargetFigures, { today: todayInTz('UTC'), refreshToken: 0 })));
   assert.match(text(), /Couldn’t load the figures/);
   await press('Retry');
   assert.ok(refreshed.includes('/api/friends/leaderboard'));

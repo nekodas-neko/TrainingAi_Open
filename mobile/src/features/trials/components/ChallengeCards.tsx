@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { Share } from 'react-native';
 import { AppButton, AppText, Badge, Card, ConfirmationCard, ProgressBar, Sheet, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { InlineRetry } from './InlineRetry';
+import { catchUpLine, resultText, weekDates } from '../data/team-week-lines';
 import type { TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
 import {
@@ -224,6 +226,16 @@ export function ChallengeCard({
           <InlineRetry message="Couldn’t load the scoreboard." onRetry={board.refresh} what="the scoreboard" />
         ) : (
           <Skeleton style={{ height: theme.sizes.touchTarget * 2 }} />
+        )}
+        {/* What is left while it runs; once over, the sentence Share sends. */}
+        {week && <AppText>{challenge.finished ? resultText(challenge, week) : catchUpLine(challenge.metric, week)}</AppText>}
+        {week && challenge.finished && (
+          <AppButton
+            title="Share this result"
+            variant="surface"
+            accessibilityLabel={`Share the team week result for ${weekDates(challenge.startsOn, challenge.endsOn)}`}
+            onPress={() => void Share.share({ message: resultText(challenge, week) }).catch(() => undefined)}
+          />
         )}
         {challenge.finished ? (
           // A team week has no rows to rematch from, so it ends without the button.

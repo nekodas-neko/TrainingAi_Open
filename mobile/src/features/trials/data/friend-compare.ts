@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { isEstimatedOneRm } from '@trainingai/shared/1rm';
 import { achievementGroups } from '../../rewards/data/view';
+import { friendProfileSpec } from '../../social/data/models';
 import type { Friendship } from '../../social/data/models';
+
+/** The friend's profile under an entry of its own: the Trial's copy is dropped on leaving, the profile's is not touched. */
+export const compareProfileSpec = (id: string) => ({ ...friendProfileSpec(id), partition: 'compare-friend' });
 
 /**
  * `GET /api/friends/[id]/lifts`: a friend's best estimated one-rep max per exercise and its date, and

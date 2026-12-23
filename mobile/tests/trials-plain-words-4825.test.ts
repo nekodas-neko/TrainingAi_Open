@@ -17,9 +17,6 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
   const files: Record<string, string> = {
     'lift-factors': 'LiftFactorsTrialScreen.tsx',
     'session-timing': 'SessionTimingTrialScreen.tsx',
-    'friends-challenges': 'FriendChallengesTrialScreen.tsx',
-    'friends-reactions': 'FriendReactionsTrialScreen.tsx',
-    'friends-milestones': 'FriendsMilestonesTrialScreen.tsx',
     runs: 'RunsTrialScreen.tsx',
     'program-follow': 'ProgramFollowTrialScreen.tsx',
     'programs-sent': 'ProgramsSentTrialScreen.tsx',
@@ -27,7 +24,6 @@ test('each renamed Trial’s screen, and its status line, carry the hub name', (
     'trainee-pipeline': 'TraineePipelineTrialScreen.tsx',
     'who-sees-what': 'WhoSeesWhatTrialScreen.tsx',
     'program-week-fit': 'ProgramWeekFitTrialScreen.tsx',
-    'friends-meals-protein': 'FriendsMealsProteinTrialScreen.tsx',
     zones: 'ZonesTrialScreen.tsx',
     cardio: 'CardioTrialScreen.tsx',
   };
@@ -44,16 +40,14 @@ test('the cards and screens keep off the terms the audit replaced', () => {
   for (const file of readdirSync(screens)) assert.doesNotMatch(screenFile(file), /est\. 1RM|DOTS points|Pause the ledger/, file);
 });
 
-test('the three friend-profile Trials share one sentence shape, and the pace planner reads in one go', () => {
-  for (const id of ['collection-compare', 'lift-compare', 'together-days']) assert.match(trialById(id)!.sentence, /^On a friend’s profile: /, id);
+test('the pace planner reads in one go', () => {
   assert.match(trialById('pace-planner')!.sentence, /^Type a distance and one of goal time, pace or speed\. It works out the other two/);
 });
 
 test('Sleep debt, Streak watch and the quiet subtitles say one thing each', () => {
   assert.match(trialById('sleep-debt')!.sentence, /running debt/);
   assert.doesNotMatch(trialById('sleep-debt')!.sentence, /gap|ledger/);
-  assert.doesNotMatch(trialById('streak-watch')!.sentence, /best streak/);
-  assert.doesNotMatch(trialById('friends-week')!.sentence, /longest streaks/);
+  assert.doesNotMatch(trialById('friends-weekly')!.sentence, /longest streaks/);
   assert.match(screenFile('SleepDebtTrialScreen.tsx'), /Pause counting \(illness or travel\)/);
   for (const file of ['PlatesAndWarmUpTrialScreen.tsx']) assert.match(screenFile(file), /subtitle="Trial · calculator"/);
   assert.match(screenFile('YourMonthTrialScreen.tsx'), /subtitle="Trial · this month and last"/);

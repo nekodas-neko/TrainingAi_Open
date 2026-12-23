@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppButton, AppText, Avatar, Icon, ListRow, NumericStepper, SegmentedControl, Sheet, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { CHALLENGE_MAX_MEMBERS, type ChallengeMetric, type ChallengeMode } from '@trainingai/shared/validation/friend-challenges';
@@ -28,6 +28,7 @@ export function StartChallengeSheet({
   friends,
   startWith,
   onStarted,
+  writes: held,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -35,9 +36,14 @@ export function StartChallengeSheet({
   /** The friend whose row was tapped. */
   startWith: string | null;
   onStarted?: () => void;
+  /** The screen's own writes, for a sheet it unmounts: a send in flight stays guarded when the sheet is opened again. */
+  writes?: ReturnType<typeof useChallengeWrites>;
 }) {
   const { theme } = useTheme();
-  const writes = useChallengeWrites();
+  const own = useChallengeWrites();
+  const writes = held ?? own;
+  // Which opening this is, so a send that lands late does not close a newer one.
+  const opening = useRef(0);
   const [mode, setMode] = useState<ChallengeMode>('compete');
   const [metric, setMetric] = useState<ChallengeMetric>('sessions');
   const [target, setTarget] = useState(String(TEAM_TARGET_START.sessions));
@@ -50,6 +56,9 @@ export function StartChallengeSheet({
       setTarget(String(TEAM_TARGET_START.sessions));
       writes.clearProblem();
     }
+    return () => {
+      opening.current += 1;
+    };
     // Opening on another friend starts a fresh pick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, startWith]);
@@ -71,9 +80,10 @@ export function StartChallengeSheet({
     setTarget(String(TEAM_TARGET_START[next]));
   };
   const start = async () => {
+    const from = opening.current;
     if (await writes.run('create', 'create', (actions) => actions.create(metric, picked, team ? { target: targetNumber } : undefined))) {
       onStarted?.();
-      onClose();
+      if (opening.current === from) onClose();
     }
   };
   return (

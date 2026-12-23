@@ -70,3 +70,10 @@ export const useTrialLinks = () =>
     ? { friends: () => control.opened.push('friends'), reactions: () => control.opened.push('reactions'), challenges: () => control.opened.push('challenges') }
     : null;
 export const SaveFailedNote = () => null;
+
+export const useTrialGateWithRetry = () => ({ gate: base.gate, retry: () => void (base.switchRetries += 1) });
+/** Friends’ week draws these two itself; its own tests render them for real. */
+export const SinceSection = () => null;
+export const MilestonesSection = () => null;
+export const Avatar = () => null;
+export const TouchSurface = ({ children, onPress, accessibilityLabel }: Props) => h('button', { 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);

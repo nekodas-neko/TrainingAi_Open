@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 import { TRIAL_IDS, trialById } from '../src/features/trials/registry.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
@@ -23,13 +21,13 @@ const entry = (userId: string, displayName: string, weeklySessions: number, allT
 const pr = (userId: string, exerciseName: string, occurredAt: string) => ({ type: 'pr', userId, occurredAt, payload: { exerciseName, weightKg: 100 } });
 const done = (userId: string, occurredAt: string) => ({ type: 'achievement', userId, occurredAt, payload: { achievementName: 'Workout completed' } });
 
-test('the four trials are registered, off by default, and own no saved view', () => {
-  const screens = { 'friends-week': 'more-trial-friends-week', 'streak-watch': 'more-trial-streak-watch', 'collection-compare': 'more-trial-collection', 'lift-compare': 'more-trial-lifts' } as const;
+test('Friends’ week is registered, off by default, and forgets its saved views', () => {
+  const screens = { 'friends-weekly': 'more-trial-friends-week' } as const;
   for (const [id, screen] of Object.entries(screens)) {
     assert.equal(trialById(id)?.screen, screen);
     assert.ok(TRIAL_IDS.includes(id as never));
     assert.equal(defaultTrialState()[id as keyof ReturnType<typeof defaultTrialState>].on, false);
-    assert.deepEqual(TRIAL_VIEWS[id as keyof typeof TRIAL_VIEWS](), [], `${id} saves nothing a trial must forget`);
+    assert.ok(TRIAL_VIEWS[id as keyof typeof TRIAL_VIEWS]().length > 0, `${id} forgets what the since line saved`);
   }
 });
 
@@ -160,15 +158,7 @@ test('friends are the accepted ones, each once, A to Z', () => {
   assert.deepEqual(acceptedFriends(rows as never).map((friend) => friend.name), ['Ari', 'Zed']);
 });
 
-test('the profile sections are drawn only while their trial is on, and read nothing of their own while off', () => {
-  const source = readFileSync(join(import.meta.dirname, '../src/features/trials/components/FriendCompareSections.tsx'), 'utf8');
-  assert.match(source, /useTrialGateQuiet\('collection-compare'\) === 'on' \?/);
-  assert.match(source, /useTrialGateQuiet\('lift-compare'\) === 'on' \?/);
-  assert.match(source, /theirs\.notFound\) return null/, 'a removed friend’s lifts disappear even from a held copy');
-  assert.doesNotMatch(source, /useWorkoutResource\b/, 'reads go through the trial hook');
-});
-
-test('a failed comparison read has a plain sentence, and it names no gesture the profile lacks (#4713)', async () => {
+test('a failed comparison read has a plain sentence, and it names no gesture (#4713)', async () => {
   const { COMPARE_FAILED } = await import('../src/features/trials/data/friend-compare.ts');
   assert.match(COMPARE_FAILED, /^Couldn’t load the comparison\./);
   assert.doesNotMatch(COMPARE_FAILED, /pull/i);

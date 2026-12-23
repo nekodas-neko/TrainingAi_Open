@@ -46,3 +46,4 @@ export class SocialActions {
     return null;
   }
 }
+export const useTrialSurfaceGate = () => useTrialGateQuiet();

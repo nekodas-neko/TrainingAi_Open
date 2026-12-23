@@ -12,7 +12,6 @@ import {
   type QueueEvent,
 } from '../src/features/trials/data/cheer-queue.ts';
 import type { FriendReaction } from '../src/features/trials/data/friend-reactions.ts';
-import { TRIALS, trialById } from '../src/features/trials/registry.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 
 const id = (n: number) => `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -175,25 +174,20 @@ test('a refusal leaves it ready to be run again, and the one that failed is trie
 const dir = join(import.meta.dirname, '../src/features/trials');
 const read = (path: string) => readFileSync(join(dir, path), 'utf8');
 
-test('it is a Trial in the hub, off by default, with its own sentence', () => {
-  const trial = trialById('cheer-queue');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-cheer-queue');
-  assert.ok(TRIALS.filter((t) => t.id === 'cheer-queue').length === 1);
-  assert.deepEqual(TRIAL_VIEWS['cheer-queue'](), [{ path: '/api/friends/reactions' }], 'the list of your cheers is forgotten with it');
-  assert.match(read('../../app/trial-screens.ts'), /'more-trial-cheer-queue': \(\) =>/);
+test('Cheers, which holds the queue, forgets the list of your cheers with it', () => {
+  assert.deepEqual(TRIAL_VIEWS['cheers']()[0], { path: '/api/friends/reactions' });
 });
 
 test('there is no second write path: every cheer goes through FriendReactionActions.add', () => {
-  for (const file of ['data/cheer-queue.ts', 'data/useCheerQueue.ts', 'screens/CheerQueueTrialScreen.tsx']) {
+  for (const file of ['data/cheer-queue.ts', 'data/useCheerQueue.ts', 'components/CheerTab.tsx']) {
     const source = read(file);
     assert.doesNotMatch(source, /\.write\(|\.post\(|\bfetch\(/, `${file} sends nothing itself`);
   }
   assert.match(read('data/useCheerQueue.ts'), /actions\.add\(/);
   assert.match(read('data/useCheerQueue.ts'), /new FriendReactionActions\(/);
-  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /useTrialResource\(feedSpec, gate\)/, 'the feed is read through the gate');
-  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /useTrialResource\(reactionsSpec, gate\)/);
-  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /useTrialGate\('cheer-queue'/);
+  assert.match(read('components/CheerTab.tsx'), /useTrialResource\(feedSpec, 'on'\)/, 'the feed is read through the Trial hook');
+  assert.match(read('components/CheerTab.tsx'), /useTrialResource\(reactionsSpec, 'on'\)/);
+  assert.match(read('screens/CheersTrialScreen.tsx'), /gate !== 'on'[^]*<CheerTab/, 'the tab is drawn only while the Trial is on');
 });
 
 test('cancel stops a running batch before its next cheer (#4798)', async () => {
@@ -253,7 +247,7 @@ test('a refusal after a skipped one still stops the batch and reports both', asy
 });
 
 test('the confirm card closes when the list empties, and the hook has no unused callback (#4799)', () => {
-  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /if \(items\.length === 0\) setAsking\(false\)/);
-  assert.match(read('screens/CheerQueueTrialScreen.tsx'), /cheerAllQuestion\(items\.length\)/, 'the count is the list as it is now');
+  assert.match(read('components/CheerTab.tsx'), /if \(count === 0\) setAsking\(false\)/);
+  assert.match(read('components/CheerTab.tsx'), /cheerAllQuestion\(items\.length\)/, 'the count is the list as it is now');
   assert.doesNotMatch(read('data/cheer-queue.ts'), /onSent/);
 });

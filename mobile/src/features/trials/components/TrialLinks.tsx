@@ -5,8 +5,6 @@ export type TrialLinks = {
   friends: () => void;
   reactions: () => void;
   challenges: () => void;
-  /** A friend's meal screen, by the friend's user id (#4852). The id only navigates; it is never shown. */
-  friendMeals?: (friendId: string) => void;
 };
 const Context = createContext<TrialLinks | null>(null);
 

@@ -305,6 +305,8 @@ function AppShell() {
           openNutrition={() => navigation.openNutrition()}
           openTraining={() => open({ screen: 'more-trial-trainer' })}
           openPrograms={openPrograms}
+          friendId={'friendId' in entry ? entry.friendId : null}
+          tab={'tab' in entry ? (entry.tab ?? null) : null}
         />
       );
     }
@@ -319,6 +321,7 @@ function AppShell() {
             userId={entry.friendId}
             onBack={back}
             openMeals={() => open({ screen: 'friend-meals', friendId: entry.friendId })}
+            openCompare={() => open({ screen: 'more-trial-compare-friend', friendId: entry.friendId })}
           />
         );
       case 'friend-meals':
@@ -399,6 +402,7 @@ function AppShell() {
             openTrial={(screen) => open({ screen })}
             openMoved={(place) => {
               if (place === 'programs') open({ screen: 'programs' });
+              else if (place === 'friends') navigation.openFriends();
               else {
                 selectTab('Health');
                 setHealthPanel('training');
@@ -635,9 +639,8 @@ function AppShell() {
                 <TrialLinksProvider
                   links={{
                     friends: navigation.openFriends,
-                    reactions: () => open({ screen: 'more-trial-reactions' }),
+                    reactions: () => open({ screen: 'more-trial-cheer-queue', tab: 'yours' }),
                     challenges: () => open({ screen: 'more-trial-challenges' }),
-                    friendMeals: (friendId) => open({ screen: 'friend-meals', friendId }),
                   }}
                 >
                   <TrialSwitchGuard screen={entry.screen} onBack={back}>

@@ -33,6 +33,7 @@ const screens = readdirSync(join(trialsDir, 'screens')).filter((name) => name.en
 const TAB_READERS: Record<string, string[]> = {
   'MealsAndTimingTrialScreen.tsx': ['MealSlotsTab', 'MealDayTab', 'MealTrainingTab'],
   'ZonesTrialScreen.tsx': ['useZonesByDayTab', 'useZoneSourcesTab'],
+  'CheersTrialScreen.tsx': ['CheerTab', 'RecordsTab', 'YourCheersTab'],
 };
 
 test('a request is allowed only while the trial reads as on', () => {
@@ -121,7 +122,7 @@ test('turning a trial off removes its saved copy, whatever day it was taken, and
   // Turning off a trial that owns no view removes nothing.
   await forgetTrialViews(resources, 'eat-next');
   assert.ok((await saved('/api/muscle-sets')).length === 1);
-  assert.deepEqual(TRIAL_VIEWS['friends-pr-wall'](), []);
+  assert.deepEqual(TRIAL_VIEWS['cheers']().filter((view) => view.path.includes('feed')), []);
   assert.match(read('data/useTrials.ts'), /void forgetTrialViews\(resources, id, stillOn\)/, 'the hub’s switch calls it with the trials still on');
 });
 
@@ -148,7 +149,7 @@ test('every trial screen passes its own gate, and every trial is remounted for a
     const source = read(`screens/${name}`);
     const texts = TAB_READERS[name]?.map((tab) => read(`components/${tab}.tsx`)) ?? [source];
     const calls = texts.flatMap((text) => [...text.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim()));
-    if (name === 'MealsAndTimingTrialScreen.tsx') continue; // its tabs name their gate their own way, checked above
+    if (name === 'MealsAndTimingTrialScreen.tsx' || name === 'CheersTrialScreen.tsx') continue; // tabs that mount only when open, checked above
     assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
     // A joined screen reads a tab only while it is open (#4612): `only` is the gate, or 'loading' for a hidden tab.
     // Either spelling: `only(tab)`, or a condition that chooses between the gate and 'loading'.
@@ -218,14 +219,14 @@ test('plates and warm-up, bed and wake times and protein trials read through the
 });
 
 test('the friends’ reactions trial is covered by the same gates: its screen, its controls and its saved views (#4680)', () => {
-  assert.ok(screens.includes('FriendReactionsTrialScreen.tsx'), 'its screen is one the checks above cover');
-  const paths = TRIAL_VIEWS['friends-reactions']().map((view) => view.path);
+  assert.ok(screens.includes('CheersTrialScreen.tsx'), 'its screen is one the checks above cover');
+  const paths = TRIAL_VIEWS['cheers']().map((view) => view.path);
   assert.deepEqual(paths, ['/api/friends/reactions', '/api/friends/reactions/unseen'], 'turning it off forgets exactly its own two views');
   // The controls on Friends and the count on its entry read through the trial's gate hook, not a read of their own.
   const hook = read('data/useFriendReactions.ts');
   assert.doesNotMatch(hook, /useWorkoutResource\b|usePassiveResource/, 'no read of its own');
   assert.equal([...hook.matchAll(/useTrialResource\(/g)].length, 2, 'the list and the count, both gated');
-  assert.match(hook, /useTrialGateQuiet\('friends-reactions'\)/, 'the controls follow the same switch and record nothing');
+  assert.match(hook, /useTrialSurfaceGate\('cheers'\)/, 'the controls follow the same switch and record nothing');
   // The phone's place in the list is a time the server gave and is kept per account, never a server read.
   assert.match(hook, /storage\.account\(connection\.origin, connection\.userId\)/);
 });
@@ -264,8 +265,8 @@ test('the streaks and race-time trials forget only their own saved views when tu
 });
 
 test('the friends’ challenges trial is covered by the same gates: its screen and its saved views (#4694)', () => {
-  assert.ok(screens.includes('FriendChallengesTrialScreen.tsx'), 'its screen is one the checks above cover');
-  const views = TRIAL_VIEWS['friends-challenges']();
+  assert.ok(screens.includes('ChallengesTrialScreen.tsx'), 'its screen is one the checks above cover');
+  const views = TRIAL_VIEWS['challenges']();
   assert.equal(views.length, 1, 'one path holds the list and every scoreboard');
   assert.equal(views[0].path, '/api/friends/challenges');
   assert.equal(views[0].queryMatches?.({ id: 'any' }), true, 'whichever scoreboard was saved');

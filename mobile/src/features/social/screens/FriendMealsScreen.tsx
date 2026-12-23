@@ -8,6 +8,7 @@ import {
   AppText,
   Card,
   PageLayout,
+  SegmentedControl,
   StableContent,
   StateCard,
   Stack,
@@ -21,6 +22,8 @@ import { FriendMealRow } from '../components/FriendMealRow';
 import {
   addAllLabel,
   addAllResult,
+  byProtein,
+  proteinDensity,
   friendshipWith,
   haveByName,
   libraryNotice,
@@ -56,6 +59,7 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
   const n = useNutrition();
   const name = friendship ? friendName(friendship) : 'Friend';
   const [open, setOpen] = useState<string | null>(null);
+  const [sort, setSort] = useState<'newest' | 'protein'>('newest');
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -172,11 +176,23 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
                 </AppText>
               </Stack>
             </Card>
+            {meals.length > 1 && (
+              <SegmentedControl
+                label="Sort meals"
+                value={sort}
+                onChange={setSort}
+                options={[
+                  { label: 'Newest', value: 'newest' },
+                  { label: 'Protein', value: 'protein' },
+                ]}
+              />
+            )}
             <Card padded={false}>
-              {meals.map((entry) => (
+              {(sort === 'protein' ? byProtein(meals) : meals).map((entry) => (
                 <FriendMealRow
                   key={entry.mealId}
                   entry={entry}
+                  detail={sort === 'protein' ? proteinDensity(entry.meal) : null}
                   open={open === entry.mealId}
                   have={haveByName(entry.meal, owned)}
                   busy={busy === entry.mealId}

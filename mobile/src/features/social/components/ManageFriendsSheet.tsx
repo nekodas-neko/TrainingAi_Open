@@ -21,7 +21,7 @@ import { SocialActions } from '../data/SocialActions';
 import { YourCode } from './YourCode';
 import { friendName, pendingRequests, type Friendship } from '../data/models';
 import { acceptedFriends } from '../../trials/data/friend-compare';
-import { useTrialGateQuiet } from '../../trials/data/useTrials';
+import { useTrialSurfaceGate } from '../../trials/data/useTrials';
 import { StartChallengeSheet } from '../../trials/components/StartChallengeSheet';
 import { FRIEND_REQUEST_ANSWER } from '@trainingai/shared/friend-request-answer';
 export function ManageFriendsSheet({
@@ -40,8 +40,8 @@ export function ManageFriendsSheet({
     }),
     action = useWorkoutAction(),
     { theme } = useTheme();
-  // The Friends' challenges trial (#4694): off, the rows are the ones they have always been and nothing is read.
-  const challengesOn = useTrialGateQuiet('friends-challenges') === 'on';
+  // The Challenges trial (#4694): off, the rows are the ones they have always been and nothing is read.
+  const challengesOn = useTrialSurfaceGate('challenges') === 'on';
   const [challengeWith, setChallengeWith] = useState<string | null>(null);
   const [challengeStarted, setChallengeStarted] = useState(false);
   const [removing, setRemoving] = useState<Friendship | null>(null);
@@ -180,7 +180,7 @@ export function ManageFriendsSheet({
         )}
         {challengesOn && challengeStarted && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
-            Challenge started. It’s in More → Trials → Friends’ challenges.
+            Challenge started. It’s in More → Trials → Challenges.
           </AppText>
         )}
         {accepted.map((row) => (

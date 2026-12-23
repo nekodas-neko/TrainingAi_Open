@@ -20,8 +20,8 @@ const dom = await loadDom([
   { from: src('screens/MainLiftsTrialScreen.tsx'), to: stubs, specifiers: [...base, '../../workouts/logging/WorkoutJournalProvider'] },
   ...['LiftTarget', 'LiftHistory', 'SexQuestion', 'BigThree', 'SpokenRow'].map((name) => ({ from: src(`components/${name}.tsx`), to: stubs, specifiers: [UI, THEME, '../data/useTrialResource', '../data/useTrials'] })),
   { from: src('components/MealSlotsTab.tsx'), to: stubs, specifiers: [...base, '../data/protein-reads', '../data/useTrialResource', './SpokenRow', './InlineRetry', './FigureRow'] },
-  { from: src('screens/FriendsMilestonesTrialScreen.tsx'), to: stubs, specifiers: base },
-  { from: src('screens/SinceYouLookedTrialScreen.tsx'), to: stubs, specifiers: base },
+  { from: src('components/MilestonesSection.tsx'), to: stubs, specifiers: [UI, THEME] },
+  { from: src('components/SinceSection.tsx'), to: stubs, specifiers: [...STORE, UI, THEME, '../data/useTrialResource'] },
   { from: src('components/WeeklyReminderCard.tsx'), to: stubs, specifiers: [UI, '../../account/AccountProvider', '../../platform/PlatformProvider'] },
 ]);
 const { control, phone, ctl } = await import('./fixtures/trials-save-note-stubs-4874.ts');
@@ -29,8 +29,9 @@ const { MainLiftsTrialScreen } = await import('../src/features/trials/screens/Ma
 const { useMealSlotsTab } = await import('../src/features/trials/components/MealSlotsTab.tsx');
 // The tab's content alone: the screen around it is covered by trials-meals-and-timing-4612.
 const MealSlotsTab = (_props: { again?: number }) => useMealSlotsTab('on').body() as never;
-const { FriendsMilestonesTrialScreen } = await import('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx');
-const { SinceYouLookedTrialScreen } = await import('../src/features/trials/screens/SinceYouLookedTrialScreen.tsx');
+const { MilestonesSection } = await import('../src/features/trials/components/MilestonesSection.tsx');
+const { SinceSection } = await import('../src/features/trials/components/SinceSection.tsx');
+const feed = { data: { users: {}, events: [] }, loading: false, refreshing: false, saved: false, error: null, refresh: () => {} };
 const { WeeklyReminderCard } = await import('../src/features/trials/components/WeeklyReminderCard.tsx');
 const { clearHeldTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
 const { clearHeldSexAnswers } = await import('../src/features/trials/data/strength-trial.ts');
@@ -102,16 +103,14 @@ test('Weekly reminder card: a failed save shows the note and nothing is announce
   assert.match(text(), NOTE);
 });
 
-test('Friends’ milestones: a failed save of the stamp shows the note on the "No friends yet" card', async () => {
-  ctl.data = { '/api/friends/leaderboard': { entries: [{ userId: 'me', isSelf: true, displayName: 'Me', totalWorkouts: 3, totalWeightKg: 100 }] } };
+test('Friends’ week, milestones: a failed save of the totals seen shows the note', async () => {
   control.failSets = true;
-  await show(h(FriendsMilestonesTrialScreen, { onBack: () => {} }));
+  await show(h(MilestonesSection, { entries: [{ userId: 'me', isSelf: true, displayName: 'Me', allTimeSessions: 3, allTimeVolumeKg: 100 }], today: '2026-12-16', stale: false }));
   await settle();
-  assert.match(text(), /No friends yet/);
   assert.match(text(), NOTE);
 });
 
-test('Since you last looked: a failed save of the stamp shows the note on the screen', async () => {
+test('Friends’ week, since you looked: a failed save of the stamp shows the note on the screen', async () => {
   ctl.data = {
     '/api/friends/feed': { events: [] },
     '/api/friends/reactions/unseen': { count: 0, asOf: '2026-12-16T01:00:00.000Z' },
@@ -120,7 +119,7 @@ test('Since you last looked: a failed save of the stamp shows the note on the sc
     '/api/friends': { friendships: [] },
   };
   control.failSets = true;
-  await show(h(SinceYouLookedTrialScreen, { onBack: () => {} }));
+  await show(h(SinceSection, { switchGate: 'on', today: '2026-12-16', timezone: 'UTC', feed: feed as never, refreshToken: 0 }));
   await settle();
   assert.ok(control.sets > 0, 'the stamp was written');
   assert.match(text(), NOTE);

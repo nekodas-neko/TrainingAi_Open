@@ -3,9 +3,6 @@ import { readFileSync } from 'node:fs';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { CHASED_NONE, CHASED_NOTE, chasedCount, chasedTogether, progressText } from '../src/features/trials/data/chasing-trophy.ts';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { trialById } from '../src/features/trials/registry.ts';
-import { gate } from './fixtures/trials-chasing-stubs.ts';
 import { reads, refreshed } from './fixtures/trials-resource-stubs.ts';
 
 // Chasing the same trophy. Made-up achievements; the clock is held at local midday of the fixture day before every test (#4855, #4901).
@@ -64,24 +61,23 @@ const dom = await loadDom([
   {
     from: here('../../src/features/trials/components/ChasingTrophySection.tsx'),
     to: stubs,
-    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', './InlineRetry', '../data/useTrials', '../data/useTrialResource'],
+    specifiers: ['../../../shared/ui', '../../../shared/theme/ThemeProvider', './InlineRetry', '../data/useTrialResource'],
   },
 ]);
-const { ChasingTrophySection } = await import('../src/features/trials/components/ChasingTrophySection.tsx');
+const { ChasingTrophy } = await import('../src/features/trials/components/ChasingTrophySection.tsx');
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const text = () => doc().getElementById('root')!.textContent ?? '';
 const stops = () => [...doc().querySelectorAll('[data-stop]')].map((node) => node.getAttribute('aria-label'));
 let profileReads = 0;
 const mount = (over: Record<string, unknown> = {}) =>
   dom.act(async () =>
-    dom.root.render(dom.h(ChasingTrophySection, { friendName: 'Sam Test', achievements: THEIRS, judgedWithoutRead: false, onRetry: () => void (profileReads += 1), ...over })),
+    dom.root.render(dom.h(ChasingTrophy, { friendName: 'Sam Test', achievements: THEIRS, judgedWithoutRead: false, refreshToken: 0, onRetry: () => void (profileReads += 1), ...over })),
   );
 
 beforeEach(() => {
   mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 16, 12, 0, 0).getTime() });
   reads.clear();
   refreshed.length = 0;
-  gate.current = 'on';
   profileReads = 0;
 });
 afterEach(async () => {
@@ -95,21 +91,17 @@ after(async () => {
 test('rendered: one TalkBack stop per category, your progress shown, and no figure of your friend’s', async () => {
   reads.set('/api/achievements', { data: { achievements: MINE } });
   await mount();
-  assert.match(text(), /Chasing the same trophy/);
+  assert.match(text(), /Neither of you has yet/);
   assert.match(text(), /3 achievements neither of you has unlocked yet\./);
   assert.deepEqual(stops(), ['Workouts. Ten workouts (4 / 10).', 'Volume. Big volume (800 / 1,000).', 'Streaks. Thirty days (12 / 30).']);
   assert.ok(text().includes(CHASED_NOTE));
   for (const theirs of ['999', '888', '777', 'Sixty days']) assert.ok(!text().includes(theirs), `${theirs} is not shown`);
 });
 
-test('rendered: nothing in common says so; the Trial off draws nothing; a loading read shows a placeholder', async () => {
+test('rendered: nothing in common says so; a loading read shows a placeholder', async () => {
   reads.set('/api/achievements', { data: { achievements: MINE.map((r) => ({ ...r, unlocked: true })) } });
   await mount();
   assert.ok(text().includes(CHASED_NONE));
-  gate.current = 'off';
-  await mount();
-  assert.equal(text(), '');
-  gate.current = 'on';
   reads.clear();
   await mount();
   assert.ok(doc().querySelector('[data-ui="Skeleton"]'));
@@ -142,17 +134,4 @@ test('rendered: trophies judged without a read are not listed as locked; Retry r
   reads.set('/api/achievements', { data: { achievements: MINE, degraded: ['sets'] } });
   await mount();
   assert.match(text(), /could not all be judged just now/, 'your own list marked the same way');
-});
-
-test('it is in the hub, on the friend profile, and reads nothing of the friend beyond the profile that screen drops on leaving', () => {
-  const trial = trialById('chasing-trophy');
-  assert.ok(trial);
-  assert.equal(trial.screen, 'more-trial-chasing-trophy');
-  assert.match(trial.sentence, /^On a friend’s profile: /);
-  assert.deepEqual(TRIAL_VIEWS['chasing-trophy'](), []);
-  const section = readFileSync(new URL('../src/features/trials/components/ChasingTrophySection.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(section, /friendProfileSpec|friendLiftsSpec|togetherFeedSpec/, 'it asks for no friend read of its own');
-  const profile = readFileSync(new URL('../src/features/social/screens/FriendProfileScreen.tsx', import.meta.url), 'utf8');
-  assert.match(profile, /useDropOnLeave\(profileSpec\)/, 'the profile’s figures are dropped on leaving (#4884)');
-  assert.match(profile, /<ChasingTrophySection/);
 });

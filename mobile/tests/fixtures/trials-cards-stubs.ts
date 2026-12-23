@@ -17,7 +17,13 @@ export const AppText = ({ children }: Props) => h('p', null, children);
 export const Badge = ({ label }: Props) => h('p', null, label);
 export const MetricTile = ({ label, value, caption }: Props) => h('div', { 'data-kind': 'tile', 'data-caption': caption }, h('p', null, label), h('p', null, value));
 export const Skeleton = () => h('div', { 'data-ui': 'Skeleton' });
-export const TabPanel = ({ children }: Props) => h('div', null, children);
+/** What the last drawn tab page was given for pull to refresh. */
+export const panel = { onRefresh: null as null | (() => void), refreshing: false };
+export const TabPanel = ({ children, onRefresh, refreshing }: Props) => {
+  panel.onRefresh = onRefresh ?? null;
+  panel.refreshing = !!refreshing;
+  return h('div', null, children);
+};
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: () => onPress?.() }, title);
 export const PageLayout = ({ children, title }: Props) => h('main', { 'data-title': title }, children);
 export const StatusIndicator = () => null;
@@ -37,8 +43,11 @@ export const DateField = () => null;
 export const SwitchRow = () => null;
 export const TimeField = () => null;
 /** What a test holds on the phone: saved targets, and the table answered there. */
-export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null };
-export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: (_next?: unknown, onSaved?: () => void) => void onSaved?.() });
+export const phone = { stored: null as unknown, unread: false, sex: 'male' as 'male' | 'female' | null, changes: [] as unknown[] };
+export const useTrialStored = (_key?: string, _read?: unknown, _save?: unknown, empty?: () => unknown) => ({ loaded: !phone.unread, failed: false, saveFailed: false, retry: () => {}, startAgain: undefined, value: (phone.unread ? null : phone.stored) ?? (empty ? empty() : {}), change: (next?: unknown, onSaved?: () => void) => {
+  phone.changes.push(next);
+  onSaved?.();
+} });
 export const ConfirmationCard = () => null;
 
 export const useTheme = () => ({ theme: { spacing: { xs: 4, sm: 8, md: 12, lg: 16 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000', brand: '#0f0' }, radii: { small: 4 } } });
@@ -62,6 +71,7 @@ export const useJournalSelector = (select: (state: { data: typeof journal }) => 
 /** The account's writes: every one a screen sends, and whether it is refused. */
 export const sent = { writes: [] as unknown[][], fail: false, hold: null as Promise<void> | null };
 export const useWorkoutResources = () => ({
+  dropUnread: () => {},
   write: async (...write: unknown[]) => {
     if (sent.hold) await sent.hold;
     if (sent.fail) throw new Error('offline');
@@ -87,5 +97,20 @@ export function useTrialResource(spec: { path: string; query?: Record<string, un
     rereads.paths.push(spec.path);
   }, resources: { connection: { userId: 'user-1' } } };
 }
+export const Avatar = () => null;
+export const Icon = () => null;
+/** Program ids made on the phone, and the server id each has since been given. */
+export const sync = { localIds: {} as Record<string, string> };
+export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) => sync.localIds[id] ?? id } });
+export const SinceSection = () => null;
+export const useTrialLinks = () => null;
+export const TouchSurface = ({ children, onPress, accessibilityLabel }: Props) => h('button', { 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);
+const connection = { userId: 'user-1', origin: 'https://x.test' };
+export const useAccountContext = () => ({ dataReader: connection });
+const scoped = { get: async () => null, set: async () => {} };
+const storage = { account: () => scoped };
+export const useLocalStorage = () => storage;
+export const useTrialSurfaceGate = () => 'on';
+export const useTrialGateQuiet = () => 'on';
 export const BarChart = ({ label, bars }: Props) =>
   h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.spokenValue ?? bar.value}`)));

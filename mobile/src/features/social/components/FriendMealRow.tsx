@@ -14,6 +14,7 @@ export function FriendMealRow({
   entry,
   open,
   have,
+  detail,
   busy,
   disabled,
   onToggle,
@@ -22,6 +23,8 @@ export function FriendMealRow({
   entry: FriendMeal;
   open: boolean;
   have: boolean;
+  /** Said after the portion figures: what the list is sorted by. */
+  detail?: string | null;
   busy: boolean;
   disabled: boolean;
   onToggle: () => void;
@@ -36,7 +39,7 @@ export function FriendMealRow({
         divider={false}
         density="compact"
         title={meal.name}
-        subtitle={friendMealSubtitle(meal)}
+        subtitle={[friendMealSubtitle(meal), detail].filter(Boolean).join(' · ')}
         expanded={open}
         onPress={onToggle}
         trailing={<Icon name={open ? 'up' : 'down'} tone="muted" />}

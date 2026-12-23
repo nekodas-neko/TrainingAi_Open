@@ -27,11 +27,7 @@ const dom = await loadDom([
       './SaveFailedNote',
     ],
   },
-  {
-    from: src('screens/FriendsMilestonesTrialScreen.tsx'),
-    to: stubs,
-    specifiers: [UI, '../../../shared/theme/ThemeProvider', '../../workouts/WorkoutProvider', '../data/useTrials', '../data/useTrialResource', '../components/TrialOff', '../components/SaveFailedNote'],
-  },
+  { from: src('components/MilestonesSection.tsx'), to: stubs, specifiers: [UI, '../../../shared/theme/ThemeProvider', './SaveFailedNote'] },
   { from: src('components/StoredFailedCard.tsx'), to: stubs, specifiers: [UI] },
   { from: src('components/StartAgain.tsx'), to: stubs, specifiers: [UI] },
   {
@@ -41,7 +37,7 @@ const dom = await loadDom([
   },
 ]);
 const { MorningTest } = await import('../src/features/trials/components/MorningTest.tsx');
-const { FriendsMilestonesTrialScreen } = await import('../src/features/trials/screens/FriendsMilestonesTrialScreen.tsx');
+const { MilestonesSection } = await import('../src/features/trials/components/MilestonesSection.tsx');
 const { WeeklyReminderCard } = await import('../src/features/trials/components/WeeklyReminderCard.tsx');
 const { clearHeldTrialStored } = await import('../src/features/trials/data/useTrialStored.ts');
 const { clearHeldExperiments } = await import('../src/features/trials/data/experiment.ts');
@@ -78,10 +74,10 @@ test('The test tab: a failed read shows the failed card, not a skeleton, and Ret
   assert.doesNotMatch(text(), /Start an experiment/, 'the stored experiment is shown, not the empty start card');
 });
 
-test('Friends’ milestones: a failed read of the totals seen shows the failed card with Retry, and Retry recovers', async () => {
+test('Friends’ week, milestones: a failed read of the totals seen shows the failed card with Retry, and Retry recovers', async () => {
   phone.set(MILESTONES_SEEN_KEY, JSON.stringify({ totals: {}, passed: [] }));
   control.down = true;
-  await dom.act(async () => dom.root.render(dom.h(FriendsMilestonesTrialScreen, { onBack: () => {} })));
+  await dom.act(async () => dom.root.render(dom.h(MilestonesSection, { entries: [], today: '2026-12-16', stale: false })));
   await settle();
   assert.match(text(), new RegExp(FAILED));
   assert.equal(control.sets, 0, 'nothing written over the stored totals');

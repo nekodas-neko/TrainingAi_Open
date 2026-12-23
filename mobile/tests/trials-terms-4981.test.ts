@@ -7,7 +7,6 @@ import { BIG_THREE_BASIS } from '../src/features/trials/data/big-three.ts';
 import { TARGETS_NOTE } from '../src/features/trials/data/lift-targets.ts';
 import { CREW_NOTE } from '../src/features/trials/data/crew-totals.ts';
 import { TAGGED_NOTE } from '../src/features/trials/data/tagged-mornings.ts';
-import { TONIGHT_NOTE } from '../src/features/trials/data/tonight-lifts.ts';
 
 // #4981: a Trial whose name or sentence uses HRV, estimated one-rep max or DOTS says what it means on its
 // own screen. The hub's rows are unchanged.
@@ -20,10 +19,9 @@ const src = (path: string) => readFileSync(new URL(`../src/features/trials/${pat
 
 /** Where each Trial's words are: the screen source, or a note the screen shows. */
 const SHOWN: Record<string, { files?: string[]; note?: [string, string] }> = {
+  'compare-friend': { files: ['components/CompareLiftsTab.tsx'] },
   mornings: { files: ['components/MorningHabits.tsx'] },
-  'lift-compare': { files: ['screens/LiftCompareTrialScreen.tsx', 'components/FriendCompareSections.tsx'] },
   'before-records': { files: ['screens/BeforeRecordsTrialScreen.tsx'] },
-  'friends-tonight-lifts': { note: [TONIGHT_NOTE, 'TONIGHT_NOTE'] },
   'crew-totals': { note: [CREW_NOTE, 'CREW_NOTE'] },
 };
 

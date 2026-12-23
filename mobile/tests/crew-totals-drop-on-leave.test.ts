@@ -74,6 +74,6 @@ test('without the drop-on-leave option the old figure would paint first (the opt
 
 test('the screen reads each friend with the same options constant the revisit test uses', async () => {
   const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL(here('../../src/features/trials/screens/CrewTotalsTrialScreen.tsx')), 'utf8');
-  assert.match(source, /useTrialResource\(friendLiftsSpec\(friend\.id\), gate, CREW_FRIEND_LIFTS_OPTIONS\)/);
+  const source = readFileSync(new URL(here('../../src/features/trials/components/CrewTotalsSection.tsx')), 'utf8');
+  assert.match(source, /useTrialResource\(friendLiftsSpec\(friend\.id\), 'on', CREW_FRIEND_LIFTS_OPTIONS\)/);
 });
