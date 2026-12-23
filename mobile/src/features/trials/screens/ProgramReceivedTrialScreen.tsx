@@ -220,7 +220,16 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
     });
   };
 
-  const follows = followRows(assignments, saved, userId, timezone ?? undefined, today, resolve, finished.data?.sessions);
+  // A change waiting to upload is newer than anything saved; otherwise whichever list the server answered last.
+  const programsRead = programs.resources?.readAt(programSpec) ?? null;
+  const receivedRead = received.resources?.readAt(assignedToMeSpec) ?? null;
+  const phoneNewer =
+    (sync.store?.pendingFor(programSpec.path).length ?? 0) > 0
+      ? true
+      : programsRead === null || receivedRead === null
+        ? undefined
+        : programsRead >= receivedRead;
+  const follows = followRows(assignments, saved, userId, timezone ?? undefined, today, resolve, finished.data?.sessions, phoneNewer);
   const trained = lifts.data ? trainedWeekdays(lifts.data.sessions, today) : null;
   const fits = new Map(fitRows(assignments, saved, userId, trained, resolve).map((row) => [row.key, row]));
   const news = new Map(newsRows(assignments, saved, userId, resolve, exercises.ids, exercises.reading).map((row) => [row.key, row]));
@@ -272,7 +281,8 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
                       <>
                         {row?.facts ? <WhatIsNew row={row} onRetry={exercises.refresh} /> : null}
                         {fit ? <ItsDays fit={fit} sessions={trained?.sessions ?? null} failed={liftsFailed} /> : null}
-                        {!follow.active ? (
+                        {/* The phone's own copy too: a program never reads "Switched on" here with no way to switch it on. */}
+                        {!follow.active || !program.isActive ? (
                           <AppButton title="Switch it on" accessibilityLabel={`Switch on ${assignment.name}`} busy={action.busy} onPress={() => activate(program)} />
                         ) : null}
                       </>

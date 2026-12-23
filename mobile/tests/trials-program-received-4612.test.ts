@@ -292,3 +292,40 @@ test('one pull reads each thing on screen once', async () => {
   await dom.act(async () => control.pull!());
   assert.deepEqual([...control.retried].sort(), [ASSIGNED, `${IDS}?mine`, `${IDS}?p1`, DONE, LIFTS, PROGRAMS].sort());
 });
+
+// ── The review of the joined screen (#5098) ────────────────────────────────────────────────────────────────
+
+const readAt = (assigned: number, programs: number) => (control.readAt = { [ASSIGNED]: assigned, [PROGRAMS]: programs });
+/** The saved received list says the program is on; the phone's own copy says it is off. */
+const disagree = () => {
+  full();
+  read(ASSIGNED, { assignments: [assignment(1, { isActive: true })] });
+};
+
+test('saved list on, phone off, phone newer: it reads switched off, with the switch', async () => {
+  disagree();
+  readAt(1000, 2000);
+  await render();
+  assert.match(text(), /Switched off/);
+  assert.doesNotMatch(text(), /Switched on/);
+  assert.ok(named('Switch on Test Base 1'));
+});
+
+test('a program change still waiting to upload is newer than any saved list', async () => {
+  disagree();
+  readAt(2000, 1000);
+  control.pending = 1;
+  await render();
+  assert.match(text(), /Switched off/);
+  assert.ok(named('Switch on Test Base 1'));
+});
+
+test('saved list on and newer than the phone’s copy: it reads switched on and can still be switched on here', async () => {
+  disagree();
+  readAt(2000, 1000);
+  await render();
+  assert.match(text(), /Switched on/);
+  await press('Switch on Test Base 1');
+  assert.equal(control.saved[0].id, 'p1');
+  assert.equal(control.saved[0].isActive, true);
+});

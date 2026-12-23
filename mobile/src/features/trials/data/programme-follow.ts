@@ -144,7 +144,10 @@ export function firstSessionDay(
   return first;
 }
 
-/** The rows, newest sent first. A programme is on when the server says so or the phone's own copy does. */
+/**
+ * The rows, newest sent first. A programme is on when the server says so or the phone's own copy does. When the caller
+ * knows which of the two is newer (`phoneNewer`), that one alone is believed.
+ */
 export function followRows(
   assignments: readonly ReceivedAssignment[],
   programs: readonly ProgramLike[] | undefined,
@@ -153,13 +156,15 @@ export function followRows(
   today: string,
   resolve?: (id: string) => string,
   sessions?: readonly FinishedSession[],
+  phoneNewer?: boolean,
 ): FollowRow[] {
   const windowStart = shiftDateStr(today, -WINDOW_DAYS);
   return [...assignments]
     .sort((a, b) => Date.parse(b.assignedAt) - Date.parse(a.assignedAt))
     .map((assignment) => {
       const copy = receivedProgram(programs, assignment, userId, resolve);
-      const active = assignment.isActive || copy?.isActive === true;
+      const onPhone = copy?.isActive === true;
+      const active = !copy || phoneNewer === undefined ? assignment.isActive || onPhone : phoneNewer ? onPhone : assignment.isActive;
       const sentDay = assignedDay(assignment.assignedAt, timezone);
       const sent = sentWhen(sentDay, today);
       const title = `From ${receivedFrom(assignment)}, ${assignment.name}`;
