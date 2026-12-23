@@ -473,7 +473,7 @@ test('the supported domains cover the chosen range, with food and check-ins capp
     { resources: { download: async () => true }, nutrition: { download: async () => {} } },
   );
   const sizes = Object.fromEntries(domains.map((domain) => [domain.id, domain.keys.length]));
-  assert.deepEqual(sizes, { days: 365, calendar: 13, food: 90, checkins: 90, summaries: 6 });
+  assert.deepEqual(sizes, { days: 365, calendar: 13, food: 90, checkins: 90, summaries: 7 });
   assert.equal(domains[0].keys[0], anchor);
   assert.equal(domains[0].keys.at(-1), '2025-10-20');
 });

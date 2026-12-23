@@ -225,6 +225,23 @@ export const strengthSpec = {
   }),
   ttl: TTL_MEDIUM * 1000,
 };
+/** The last set of every lift (#5035). Under `/api/exercise-history`, so whatever retires a history retires it. */
+export const lastSetsSpec = {
+  path: '/api/exercise-history/last-sets',
+  schema: z.object({
+    lifts: z.array(
+      z.object({
+        name: text,
+        loggedAt: text,
+        weightKg: finite.nullable(),
+        reps: finite,
+        exerciseLogId: text,
+        workoutSessionId: text,
+      }),
+    ),
+  }),
+  ttl: TTL_LONG * 1000,
+};
 export const recordsSpec = {
   path: '/api/personal-records',
   schema: z.object({

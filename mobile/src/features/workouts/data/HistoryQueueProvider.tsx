@@ -66,10 +66,10 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
               invalidateWorkouts();
             },
             Date.now,
-            async (change) => {
+            async (change, superseded) => {
               const date = change.date.replace(/\//g, '-');
               await Promise.all([
-                resources?.rememberHistory(change),
+                resources?.rememberHistory(change, superseded),
                 resources?.resave(daySpec(date)),
                 resources?.resave(
                   calendarSpec(Number(date.slice(0, 4)), Number(date.slice(5, 7))),

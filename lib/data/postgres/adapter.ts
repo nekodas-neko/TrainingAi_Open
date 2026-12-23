@@ -5478,6 +5478,34 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
   }
 
+  /**
+   * One query for every lift (#5035): the newest log whose final set has reps, per logged name, with that
+   * set. The choice mirrors `lastSetOf` (packages/shared/src/workout/last-set.ts). Indexes used:
+   * `idx_ws_user_started`, `idx_el_ws` and `set_logs (exercise_log_id, set_number)`.
+   */
+  async listLastSets(userId: string) {
+    const result = await this.db.execute<{
+      exercise_name: string; logged_at: Date; weight_kg: number; reps: number; id: string; workout_session_id: string
+    }>(sql`
+      SELECT DISTINCT ON (el.exercise_name)
+        el.exercise_name, el.logged_at, final.weight_kg, final.reps, el.id, el.workout_session_id
+      FROM workout_sessions ws
+      JOIN exercise_logs el ON el.workout_session_id = ws.id AND el.deleted_at IS NULL
+      JOIN LATERAL (
+        SELECT sl.weight_kg, sl.reps FROM set_logs sl
+        WHERE sl.exercise_log_id = el.id AND sl.deleted_at IS NULL
+        ORDER BY sl.set_number DESC
+        LIMIT 1
+      ) final ON final.reps > 0
+      WHERE ws.user_id = ${userId} AND ws.deleted_at IS NULL
+      ORDER BY el.exercise_name, el.logged_at DESC, el.id
+    `)
+    return result.rows.map(r => ({
+      name: r.exercise_name, loggedAt: new Date(r.logged_at), weightKg: Number(r.weight_kg), reps: Number(r.reps),
+      exerciseLogId: r.id, workoutSessionId: r.workout_session_id,
+    }))
+  }
+
   async listPersonalRecordsDated(userId: string): Promise<{ exerciseId: string | null; exerciseName: string; estimated1rm: number; achievedAt: Date; libraryEntryIsCustom: boolean }[]> {
     const rows = await this.db
       .select({
