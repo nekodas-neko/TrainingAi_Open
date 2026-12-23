@@ -144,7 +144,7 @@ describe.skipIf(!canRun)('the daily limit on model calls (#4631)', () => {
     const real = pool.query.bind(pool) as (...a: unknown[]) => Promise<unknown>
     const failNextCount = (err: Error) => {
       const spy = vi.spyOn(pool, 'query').mockImplementation(((sql: string, params: unknown[]) => {
-        if (!sql.startsWith('INSERT INTO rate_limits')) return real(sql, params)
+        if (!sql.includes('INSERT INTO rate_limits')) return real(sql, params)
         spy.mockRestore()
         return Promise.reject(err)
       }) as never)

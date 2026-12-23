@@ -94,7 +94,10 @@ calls a day (121 calls in 30 days; 255 calls in 24 days, both in `docs/overview/
 - A request is counted before it is sent, retries and Coach steps included. One the provider answered
   with an HTTP error, or that never connected, is given back, pictures included
   (`isUnbilledAiFailure` is the one rule).
-- The day is the account's local day. Someone who changes their timezone can start another day's count.
+- The day is the account's local day. The account sets that zone, so a second count runs on the UTC
+  date (#5034), capped at **800**: one UTC day covers parts of two local days, so someone who never
+  changes zone can honestly make 2 × 400 inside it and still meets the 400 first. A request given
+  back is given back to both. The alert stays on the local day.
 - The count is in `rate_limits`. When it cannot be read, each server process counts on its own and still
   stops at 400. Those requests are added later only when the failed write certainly did not happen; a
   slow one is waited for. When it cannot be known (the connection dropped under the statement) they are
