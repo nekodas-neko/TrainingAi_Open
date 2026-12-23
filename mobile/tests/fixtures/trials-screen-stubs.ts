@@ -24,6 +24,7 @@ export const StateCard = ({ title, message, action, onAction }: Props): ReactNod
 export const useTheme = () => ({ theme: { spacing: { lg: 16 }, sizes: { weekVolumeChart: 100 }, colors: { border: '#000' } } });
 export const useWorkoutContext = () => ({ timezone: 'UTC' });
 export const useTrialGate = () => 'on';
+export const useTrialGateWithRetry = () => ({ gate: 'on', retry: () => {} });
 export const useTrialResource = () => ({ data: null, loading: true, error: null, refreshing: false, refresh: () => {} });
 export const usePlatformIntegrations = () => ({ enableAlerts: async () => {} });
 export const TrialOff = () => h('p', null, 'off');
