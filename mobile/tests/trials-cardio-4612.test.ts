@@ -151,3 +151,13 @@ test('a failed or unfinished read keeps the shoes and claims no distance and no 
   assert.ok(labels().includes('Road shoes. Since 15 Nov. The distance is loading.'));
   assert.doesNotMatch(text(), /No other cardio|No runs since/);
 });
+
+test('switched off: nothing is read, and the kept shoes can still be deleted', async () => {
+  put(LOGS);
+  (gate as { current: string }).current = 'off';
+  await render();
+  assert.match(text(), /^off/);
+  assert.match(text(), /Delete my shoes/);
+  assert.equal(bars().length, 0);
+  assert.equal(asked.size, 0);
+});
