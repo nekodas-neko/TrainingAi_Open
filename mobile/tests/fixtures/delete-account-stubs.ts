@@ -10,3 +10,5 @@ export const useNativeDataActions = () => ({});
 export const deviceHealthName = 'Health Connect';
 export const failureNotice = (notice: string, error: unknown) =>
   `${notice} (${(error as { status?: number } | null)?.status ? `HTTP ${(error as { status: number }).status}` : 'unknown error'})`;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

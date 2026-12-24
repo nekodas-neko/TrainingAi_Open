@@ -65,3 +65,5 @@ export const useStrap = () => ({
   session: { endScan: () => {}, forget: () => void (strap.forgets += 1), retry: () => {}, scan: () => {}, pair: () => {}, allowAccess: () => {} },
 });
 export const useStrapHold = () => {};
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

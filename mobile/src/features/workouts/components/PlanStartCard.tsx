@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { supersetBadgeLabel } from '../logging/superset-label';
 import { View } from 'react-native';
 import { plural } from '@trainingai/shared/format/plural';
-import { AppButton, AppText, Badge, Card, Icon, Stack } from '../../../shared/ui';
+import { AppText, Badge, Card, Icon, Stack, ExpanderRow } from '../../../shared/ui';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
@@ -109,13 +109,13 @@ export function PlanStartCard({
         ))}
       </Stack>
       {(hidden > 0 || expanded) && model.rows.length > PLAN_ROWS_SHOWN && (
-        <AppButton
-          variant="ghost"
+        <ExpanderRow
           title={
             expanded
               ? 'Show fewer'
               : `+ ${hidden} more${model.notesBehindMore ? ` · ${plural(model.notesBehindMore, 'note', 'notes')}` : ''}`
           }
+          expanded={expanded}
           onPress={() => setExpanded(!expanded)}
         />
       )}

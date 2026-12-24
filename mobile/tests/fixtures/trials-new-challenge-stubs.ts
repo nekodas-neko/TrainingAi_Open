@@ -30,3 +30,5 @@ export const Badge = ({ label }: { label: string }) => h('span', null, label);
 export const ConfirmationCard = () => null;
 export const ProgressBar = () => null;
 export { SegmentedControl, ChipPicker } from './trials-group-d-stubs.ts';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

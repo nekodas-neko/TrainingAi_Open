@@ -10,3 +10,5 @@ export const AppButton = ({ title, onPress }: P) =>
   h('button', { onClick: onPress as () => void }, title as string);
 export const LoadingIndicator = ({ accessibilityLabel }: P) =>
   h('progress', { 'aria-label': accessibilityLabel as string });
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

@@ -16,6 +16,7 @@ import {
   TextField,
   IconButton,
   SwitchRow,
+  PickerField,
 } from '../../shared/ui';
 import { timeLimitLabel } from '@trainingai/shared/workout/duration-model';
 import { View } from 'react-native';
@@ -94,9 +95,9 @@ export function SessionEditor({
         }
         defaultOpen={!item.exerciseName}
       >
-        <AppButton
-          title={item.exerciseName || 'Choose exercise'}
-          variant="surface"
+        <PickerField
+          label="Exercise"
+          value={item.exerciseName || 'Choose exercise'}
           onPress={() => setChoosing(item.id!)}
         />
         {/* #3896 D7 / 8c A: under the AI plan the "Progression set" picker becomes "Rep range". A
@@ -218,7 +219,7 @@ export function SessionEditor({
               value={session.name}
               onChangeText={(name) => update({ name })}
             />
-            <View style={{ width: theme.sizes.touchTarget * 2 }}>
+            <View style={{ width: theme.sizes.touchTarget * 3 }}>
               <SessionIconPicker
                 value={session.icon ?? DEFAULT_SESSION_ICON}
                 onChange={(icon) => update({ icon })}

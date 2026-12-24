@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { StrengthLift } from '@trainingai/shared/health/strength-standards';
-import { AppButton, AppText, Card, Stack, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Card, Stack, TextField, ExpanderRow } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { friendsSpec } from '../../social/data/models';
 import { acceptedFriends, friendLiftsSpec } from '../data/friend-compare';
@@ -122,10 +122,9 @@ function TargetCard({
           </AppText>
         ) : null}
       </Stack>
-      <AppButton
+      <ExpanderRow
         title={editing ? 'Done' : target ? `Change ${label} target` : `Set a ${label} target`}
-        variant="surface"
-        accessibilityState={{ expanded: editing }}
+        expanded={editing}
         onPress={() => {
           setEditing(!editing);
           setChoosing(false);
@@ -161,9 +160,9 @@ function TargetCard({
           {friendsFailed ? <AppText tone="muted">Your friends could not be read, so there is no one to match.</AppText> : null}
           {friends.length > 0 ? (
             <>
-              <AppButton
+              <ExpanderRow
                 title={choosing ? 'Hide friends' : `Match a friend’s ${label.toLowerCase()}`}
-                variant="surface"
+                expanded={choosing}
                 onPress={() => setChoosing(!choosing)}
               />
               {choosing ? (

@@ -13,6 +13,7 @@ import {
   StatusIndicator,
   TabPanel,
   TextField,
+  ExpanderRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -164,10 +165,9 @@ export function CardioTrialScreen({ onBack }: { onBack: () => void }) {
             ))}
           </Stack>
         </Card>
-        <AppButton
+        <ExpanderRow
           title={everyWeek ? 'Hide the weeks' : `Show all ${CARDIO_WEEKS} weeks`}
-          variant="surface"
-          accessibilityState={{ expanded: everyWeek }}
+          expanded={everyWeek}
           onPress={() => setEveryWeek(!everyWeek)}
         />
         {everyWeek

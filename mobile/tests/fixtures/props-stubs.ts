@@ -40,3 +40,5 @@ export function drawn(markup: string): { ui: string; props: Record<string, unkno
 }
 export const Badge = shown('Badge');
 export const ProgressBar = shown('ProgressBar');
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

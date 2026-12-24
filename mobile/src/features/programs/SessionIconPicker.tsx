@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SESSION_ICON_CHOICES } from '@trainingai/shared/session-icons';
-import { AppButton, IconTileGrid, Sheet, Stack, AppText } from '../../shared/ui';
+import { IconTileGrid, PickerField, Sheet } from '../../shared/ui';
 import { sessionIconOptions } from '../workouts/components/session-icon-names';
 
 export const DEFAULT_SESSION_ICON = '💪';
@@ -16,17 +16,7 @@ export function SessionIconPicker({
   const selected = SESSION_ICON_CHOICES.find((choice) => choice.emoji === value);
   return (
     <>
-      <Stack gap="xs">
-        <AppText variant="caption" tone="muted">
-          Icon
-        </AppText>
-        <AppButton
-          title={selected?.label ?? 'Choose'}
-          accessibilityLabel="Icon"
-          variant="surface"
-          onPress={() => setOpen(true)}
-        />
-      </Stack>
+      <PickerField label="Icon" value={selected?.label ?? 'Choose'} onPress={() => setOpen(true)} />
       <Sheet visible={open} title="Icon" onClose={() => setOpen(false)}>
         <IconTileGrid
           options={sessionIconOptions()}

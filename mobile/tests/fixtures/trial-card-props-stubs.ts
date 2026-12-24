@@ -20,3 +20,5 @@ export const AccessibilityInfo = { announceForAccessibility: (text: string) => v
 export const useTheme = () => ({ theme: { sizes: { button: 48 }, spacing: { md: 12 } } });
 export const drawn = drawnStub;
 export const SaveFailedNote = shown('SaveFailedNote');
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

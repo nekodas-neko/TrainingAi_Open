@@ -2,7 +2,7 @@ import { formatDayAndTime } from '@trainingai/shared/date-utils';
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
-import { AppButton, AppText, Badge, Card, Notice, Stack } from '../../../shared/ui';
+import { AppButton, AppText, Badge, Card, Notice, Stack, DisclosureIcon } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
@@ -70,6 +70,7 @@ export function AdminFeedbackPanel({
                   {formatDayAndTime(item.createdAt, timezone)}
                 </AppText>
               </View>
+              <DisclosureIcon expanded={expanded} />
             </Pressable>
             {expanded && (
               <Stack gap="sm">

@@ -20,3 +20,5 @@ export function useWorkoutResource<T>(spec: ResourceSpec<T>) {
   }, [resources, spec.path]);
   return { ...state, resources };
 }
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

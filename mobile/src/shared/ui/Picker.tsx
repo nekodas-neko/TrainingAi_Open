@@ -1,13 +1,9 @@
 import { useState } from 'react';
-import { AppButton } from './AppButton';
 import { ListRow } from './ListRow';
 import { Sheet } from './Sheet';
 import { TextField } from './TextField';
-import { Stack } from './Stack';
-import { AppText } from './AppText';
-import { pickerOptionRow, pickerSpokenLabel } from './picker-spoken';
-import { fieldMessageLiveRegion } from './live-region';
-import { useTheme } from '../theme/ThemeProvider';
+import { PickerField } from './PickerField';
+import { pickerOptionRow } from './picker-spoken';
 
 export function Picker({
   label,
@@ -16,7 +12,6 @@ export function Picker({
   onChange,
   disabled = false,
   searchable = false,
-  compact = false,
   display,
   error,
 }: {
@@ -26,54 +21,26 @@ export function Picker({
   onChange: (value: string) => void;
   disabled?: boolean;
   searchable?: boolean;
-  compact?: boolean;
-  /** What the row shows instead of the chosen option's label (a value no option holds, say). */
+  /** What the field shows instead of the chosen option's label (a value no option holds, say). */
   display?: string;
-  /** Why the choice was refused, drawn under the row and announced. */
+  /** Why the choice was refused, drawn under the field and announced. */
   error?: string;
 }) {
-  const { theme } = useTheme();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const selected = options.find((option) => option.value === value);
   return (
     <>
-      <Stack gap="xs">
-        {compact && (
-          <AppText variant="caption" tone="muted">
-            {label}
-          </AppText>
-        )}
-        <AppButton
-          title={
-            compact
-              ? (display ?? selected?.label ?? 'Choose')
-              : `${label}: ${display ?? selected?.label ?? 'Choose'}`
-          }
-          style={{
-            ...(compact
-              ? {
-                  minHeight: theme.sizes.touchTarget,
-                  paddingHorizontal: theme.spacing.sm,
-                  paddingVertical: theme.spacing.sm,
-                }
-              : null),
-            ...(error ? { borderColor: theme.colors.danger } : null),
-          }}
-          accessibilityLabel={pickerSpokenLabel(label, display ?? selected?.label)}
-          variant="surface"
-          disabled={disabled}
-          onPress={() => {
-            setSearch('');
-            setOpen(true);
-          }}
-        />
-        {!!error && (
-          <AppText variant="caption" tone="danger" accessibilityLiveRegion={fieldMessageLiveRegion(true)}>
-            {error}
-          </AppText>
-        )}
-      </Stack>
+      <PickerField
+        label={label}
+        value={display ?? selected?.label ?? 'Choose'}
+        error={error}
+        disabled={disabled}
+        onPress={() => {
+          setSearch('');
+          setOpen(true);
+        }}
+      />
       <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
         {searchable && <TextField label="Search" value={search} onChangeText={setSearch} />}
         {options

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatDateDisplay, formatTimeOfDay, normalizeDateParamIso, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
-import { AppButton, AppText, Card, Grid, ListRow, MetricTile, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TimeField } from '../../../shared/ui';
+import { AppText, Card, Grid, ListRow, MetricTile, PageLayout, Skeleton, Stack, StatusIndicator, TabPanel, TimeField, ExpanderRow } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -181,10 +181,9 @@ export function BedAndWakeTrialScreen({ onBack }: { onBack: () => void }) {
               <AppText key={line} variant="caption" tone="muted">{line}</AppText>
             ))}
             <AppText variant="caption" tone="muted">{STRIP_NOTE}</AppText>
-            <AppButton
+            <ExpanderRow
               title={allWeeks ? `Show ${SHORT_STRIP_NIGHTS} nights` : 'Show all 4 weeks'}
-              variant="surface"
-              accessibilityState={{ expanded: allWeeks }}
+              expanded={allWeeks}
               onPress={() => setAllWeeks(!allWeeks)}
             />
           </Card>

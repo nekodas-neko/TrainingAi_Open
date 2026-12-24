@@ -14,6 +14,7 @@ import {
   SwitchRow,
   TextField,
   TimeField,
+  PickerField,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { usePlatformIntegrations } from '../PlatformProvider';
@@ -162,12 +163,16 @@ export function IntegrationSettings() {
             Times follow your profile’s time zone, not the phone’s clock. Notifications follow your
             phone’s sound and Focus settings.
           </AppText>
-          <AppText variant="label">Workout calendar</AppText>
-          <AppButton
-            title={settings!.calendarId ? 'Change calendar' : 'Choose a calendar'}
-            icon="calendar"
-            variant="secondary"
-            busy={busy}
+          <PickerField
+            label="Workout calendar"
+            value={
+              settings!.calendarId
+                ? (choices.find((row) => row.id === settings!.calendarId)?.title ??
+                  settings!.calendarTitle ??
+                  'Calendar selected')
+                : 'Not set'
+            }
+            disabled={busy}
             onPress={() =>
               void run(async () => {
                 setChoices(await calendars(true));
@@ -175,13 +180,6 @@ export function IntegrationSettings() {
               })
             }
           />
-          {settings!.calendarId && (
-            <AppText variant="caption" tone="muted">
-              {choices.find((row) => row.id === settings!.calendarId)?.title ??
-                settings!.calendarTitle ??
-                'Calendar selected'}
-            </AppText>
-          )}
           <SwitchRow
             label="Add completed workouts automatically"
             value={settings!.calendarAuto}

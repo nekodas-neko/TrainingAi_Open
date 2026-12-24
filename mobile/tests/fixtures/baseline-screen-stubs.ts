@@ -67,3 +67,5 @@ export const useActivities = () => ({
   },
 });
 export const randomUUID = () => '40000000-0000-4000-8000-000000000002';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });
