@@ -6,21 +6,24 @@ import { fileURLToPath } from 'node:url';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // #5089: on a weak signal the morning check-in could not be saved until both server reads answered.
-// Save is usable at once and waits a few seconds at most for today's saved answers, so it does not
-// write over them. The real sheet and draft hook run here. Every value is made up.
+// Save is usable at once and queues at the press: it carries only what the person gave, so it cannot
+// write over a saved answer it has not read (#5104). The real sheet and draft hook run here. Every
+// value is made up.
 const sheet = here('../../src/features/health/components/MorningCheckinSheet.tsx');
 const hook = here('../../src/features/workouts/data/useWorkoutDraft.ts');
 const real = (from: string) =>
   from === 'react' ||
   from.startsWith('@trainingai/shared/') ||
-  ['zod', '../../workouts/data/useWorkoutDraft', '../../workouts/data/draft-rules.ts', '../../../core/sync/Connectivity'].includes(from);
+  ['zod', '../../workouts/data/useWorkoutDraft', '../../workouts/data/draft-rules.ts'].includes(from);
 const special: Record<string, string> = {
   useHealthData: `() => globalThis.__health`,
   useWorkoutResource: `(spec) => globalThis.__reads[spec]`,
   checkinSpec: `() => 'saved'`,
   verdictSpec: `() => 'verdict'`,
-  carriedVsNormal: `() => ({})`,
+  morningScaleOptions: `() => [1, 2, 3, 4, 5].map((value) => ({ value }))`,
+  overlayCheckin: `(base, queued) => queued.reduce((row, op) => ({ ...row, ...op.payload }), base ?? null)`,
   Skeleton: `() => React.createElement('i', { className: 'skeleton' })`,
+  Card: `({ children }) => React.createElement('section', null, children)`,
   AppText: `({ children }) => React.createElement('span', null, children)`,
   ChipPicker: `({ label, value, options, onChange }) => React.createElement('div', null, React.createElement('b', null, label), (options || []).map((o) => React.createElement('button', { key: o.value, className: 'chip', onClick: () => onChange(value === o.value ? null : o.value) }, String(o.value))))`,
   Sheet: `({ children, footer }) => React.createElement('main', null, children, footer)`,
@@ -58,7 +61,6 @@ registerHooks({
   },
 });
 const { MorningCheckinSheet } = await import(sheet);
-const { connectivity } = await import(here('../../src/core/sync/Connectivity.ts'));
 const { state } = await import('./fixtures/workout-draft-stubs.ts');
 state.resources = {
   connection: { origin: 'https://made-up.test', userId: 'made-up-user' },
@@ -119,107 +121,94 @@ const save = async () => {
 after(close);
 
 const answered = { sleepQualityFeel: 2, sleepQualityFeelTouched: true, illnessContext: 'alcohol' };
+/** A save nobody answered anything on: the phase and the flag that says the sheet was submitted. */
+const nothingGiven = { phase: 'morning', sleepQualityFeelTouched: false };
 
-test('Save works while the reads are slow, and records no sleep answer that was not shown', async () => {
+test('Save queues at the press while the reads are slow, and carries no answer', async () => {
   setUp();
   await open();
   assert.equal(page().querySelectorAll('.skeleton').length, 1, 'only the sleep card waits');
   assert.match(page().textContent!, /Anything affecting today\?/);
   await save();
-  assert.equal(saves.length, 0, 'it waits for today’s saved answers');
-  await landed();
-  assert.equal(saves.length, 1);
-  assert.equal(saves[0].row.sleepQualityFeelTouched, false);
-  assert.equal(saves[0].row.sleepQualityFeel, 3, 'the neutral stand-in, not the unread verdict');
+  assert.deepEqual(saves[0].row, nothingGiven);
   assert.equal(saves[0].response, undefined);
 });
 
-test('Save pressed before the read keeps the saved answers nobody gave', async () => {
+test('a second press does not queue a second save', async () => {
   setUp();
   await open();
-  await save();
-  await save();
-  await landed(answered);
-  assert.equal(saves.length, 1, 'the second press did nothing');
-  assert.equal(saves[0].row.sleepQualityFeel, 2);
-  assert.equal(saves[0].row.sleepQualityFeelTouched, true);
-  assert.equal(saves[0].row.illnessContext, 'alcohol');
+  await dom.act(async () => {
+    button('Save').click();
+    button('Save').click();
+  });
+  assert.equal(saves.length, 1);
 });
 
-test('an answer given before the read lands wins over the saved one', async () => {
+test('a save pressed before the read says nothing about the saved answers', async () => {
+  for (const data of [null, answered]) {
+    setUp();
+    await open();
+    if (data) await landed(data);
+    await save();
+    assert.deepEqual(saves[0].row, nothingGiven, data ? 'read and left alone' : 'not read');
+  }
+});
+
+test('an answer given before the read lands is the one sent, and alone', async () => {
   setUp();
   await open();
   await tap('sick');
   await save();
+  assert.deepEqual(saves[0].row, { ...nothingGiven, illnessContext: 'sick' });
+});
+
+test('tapping an illness on and off again is no answer when none was saved', async () => {
+  setUp();
+  await open();
+  await tap('sick');
+  await tap('sick');
+  await save();
+  assert.deepEqual(saves[0].row, nothingGiven);
+});
+
+test('taking back a saved answer clears it', async () => {
+  setUp({ '2030-01-02': answered });
+  // This phone's own night, so the sleep card shows.
+  g.__health.sleep = [{ date: '2030-01-02', localOnly: true, durationHours: 7 }];
+  await open();
   await landed(answered);
-  assert.equal(saves[0].row.illnessContext, 'sick');
-  assert.equal(saves[0].row.sleepQualityFeel, 2);
-});
-
-test('tapping an illness on and off again before the read is no answer', async () => {
-  for (const pressedEarly of [false, true]) {
-    setUp();
-    await open();
-    await tap('sick');
-    await tap('sick');
-    if (pressedEarly) await save();
-    await landed(answered);
-    if (!pressedEarly) await save();
-    assert.equal(saves[0].row.illnessContext, 'alcohol', `pressed early: ${pressedEarly}`);
-  }
-});
-
-test('a read that never answers is waited for about four seconds', async () => {
-  setUp();
-  await open();
+  await tap('alcohol');
+  await tap('2');
   await save();
-  await dom.act(async () => dom.wait(3_500));
-  assert.equal(saves.length, 0);
-  await dom.act(async () => dom.wait(800));
-  assert.equal(saves.length, 1);
+  assert.deepEqual(saves[0].row, { ...nothingGiven, sleepQualityFeel: null, illnessContext: null });
 });
 
-test('a failed read, or a phone that is offline, is not waited for', async () => {
-  setUp();
-  g.__reads.saved = read(null, { error: 'Could not load.' });
+test('a tap on the value already shown survives the saved day changing', async () => {
+  setUp({ '2030-01-02': answered });
   await open();
+  await tap('alcohol');
+  await tap('alcohol');
+  g.__health = { ...g.__health, checkins: { '2030-01-02': { ...answered, illnessContext: 'sick' } } };
+  await render();
   await save();
-  assert.equal(saves.length, 1);
-  setUp();
-  connectivity.failed(new TypeError('Network request failed'));
-  try {
-    await open();
-    await save();
-    assert.equal(saves.length, 1);
-  } finally {
-    connectivity.reached();
-  }
+  assert.equal(saves[0].row.illnessContext, 'alcohol');
 });
 
-test('closing the sheet while it waits still saves', async () => {
+test('closing the sheet straight after Save keeps the queued save', async () => {
   setUp();
   await open();
   await tap('sick');
   await save();
   await close();
-  await dom.act(async () => dom.wait(10));
   assert.equal(saves.length, 1);
   assert.equal(saves[0].row.illnessContext, 'sick');
 });
 
-test('an answer already saved for today is carried, not replaced', async () => {
-  setUp({ '2030-01-02': { sleepQualityFeel: 2, sleepQualityFeelTouched: false } });
-  await open();
-  await save();
-  assert.equal(saves[0].row.sleepQualityFeel, 2);
-  assert.equal(saves[0].row.sleepQualityFeelTouched, false);
-});
-
-test('once the reads land, the verdict on screen is what is saved', async () => {
+test('once the reads land, the verdict on screen is answered but not sent as the person’s', async () => {
   setUp();
   await open();
   await landed();
   assert.equal(page().querySelectorAll('.skeleton').length, 0);
   await save();
-  assert.notEqual(saves[0].row.sleepQualityFeel, 3);
+  assert.equal('sleepQualityFeel' in saves[0].row, false);
 });
