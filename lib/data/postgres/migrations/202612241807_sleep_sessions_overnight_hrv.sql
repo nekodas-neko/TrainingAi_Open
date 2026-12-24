@@ -16,10 +16,14 @@
 -- retry it on the next boot) rather than queue reads behind it; `statement_timeout` as a backstop.
 -- Both are SET LOCAL, scoped to this migration's transaction.
 --
--- REVERSE (loses whatever has been written to the column since). The claude_ro view lists columns
--- explicitly, so it has to go first or the column drop is refused (#3263); the next boot rebuilds it:
+-- REVERSE (loses whatever has been written to the column since). Roll the code back first. The
+-- claude_ro view lists columns explicitly, so it goes before the column or the drop is refused
+-- (#3263). Then forget this file and the views file, or neither is ever applied again, and restart:
 --   DROP VIEW IF EXISTS claude_ro.sleep_sessions;
---   ALTER TABLE sleep_sessions DROP COLUMN overnight_hrv_ms;
+--   ALTER TABLE sleep_sessions DROP COLUMN IF EXISTS overnight_hrv_ms;
+--   DELETE FROM schema_migrations
+--    WHERE filename = '202612241807_sleep_sessions_overnight_hrv.sql'
+--       OR filename LIKE 'claude-ro-views.sql@%';
 
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
