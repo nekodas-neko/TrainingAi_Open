@@ -48,6 +48,7 @@ import {
   restEffortQuestion,
   tappedSetEffort,
   unseenEffortQuestions,
+  workoutAsksEffort,
 } from '../logging/effort';
 import { EffortQuestion } from '../components/EffortQuestion';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
@@ -686,7 +687,8 @@ export function GuidedWorkoutScreen({
               index={exercise.sets.indexOf(editSet)}
             />
             {/* #4155: a logged set can be answered or changed until its lift is done. */}
-            {editSet.completedAt !== null &&
+            {workoutAsksEffort(workout) &&
+              editSet.completedAt !== null &&
               exercise.sets.some((x) => x.completedAt === null) && (
                 <EffortQuestion
                   value={tappedSetEffort(exercise, editSet)}

@@ -332,3 +332,20 @@ test('the upload payloads of sets edited, swapped away, added and re-logged are 
   if (!existsSync(golden)) writeFileSync(golden, `${JSON.stringify(built, null, 2)}\n`);
   assert.deepEqual(built, JSON.parse(readFileSync(golden, 'utf8')));
 });
+
+// #4155 review 2: a workout that is not to be asked (#5102's empty one) is turned off in one place.
+test('the rest screen, the summary, the window and the set sheet all ask one function first', () => {
+  const effort = readFileSync(
+    new URL('../src/features/workouts/logging/effort.ts', import.meta.url),
+    'utf8',
+  );
+  const bodyOf = (name: string) => effort.split(`export function ${name}(`)[1].split('\n}')[0];
+  for (const name of ['effortQuestionExercises', 'restEffortQuestion', 'effortQuestionWindow']) {
+    assert.match(bodyOf(name), /workoutAsksEffort\(workout\)/, name);
+  }
+  const screen = readFileSync(
+    new URL('../src/features/workouts/screens/GuidedWorkoutScreen.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(screen, /workoutAsksEffort\(workout\) &&\s+editSet\.completedAt/);
+});

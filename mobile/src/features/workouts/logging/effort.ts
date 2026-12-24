@@ -28,13 +28,22 @@ export const EFFORT_PIP_MS = 20_000;
 const finished = (exercise: WorkoutExercise) =>
   exercise.sets.every((set) => set.completedAt !== null);
 
+/**
+ * Whether this workout asks how a set felt. The one place that decides it, for the rest screen, the
+ * summary, the window and the set sheet: a workout that should not be asked (an empty one, #5102)
+ * says no here.
+ */
+export function workoutAsksEffort(_workout: WorkoutRecord): boolean {
+  return true;
+}
+
 /** The exercises one rest card asks about: the exercise, and its finished superset partners. */
 export function effortQuestionExercises(
   workout: WorkoutRecord,
   exerciseId: string,
 ): WorkoutExercise[] {
   const exercise = workout.exercises.find((x) => x.id === exerciseId);
-  if (!exercise || !finished(exercise)) return [];
+  if (!workoutAsksEffort(workout) || !exercise || !finished(exercise)) return [];
   if (exercise.supersetGroup == null) return [exercise];
   return workout.exercises.filter(
     (x) =>
@@ -124,6 +133,7 @@ export function restEffortQuestion(
 ): { exercise: WorkoutExercise; set: WorkoutSet } | null {
   const rest = workout.rest;
   if (workout.status !== 'active' || !rest || rest.lastSet || workout.runningSet) return null;
+  if (!workoutAsksEffort(workout)) return null;
   if (workout.flow?.stage !== 'exercise') return null;
   const exercise = workout.exercises.find((x) => x.id === rest.exerciseId);
   const set = exercise?.sets.find((x) => x.id === rest.setId);
@@ -331,6 +341,7 @@ export function effortQuestionWindow(
   now: number,
 ): { exerciseId: string; setId: string; until: number; answer: EffortVsPlan } | null {
   if (!workout || workout.status !== 'active' || workout.pausedAt !== null) return null;
+  if (!workoutAsksEffort(workout)) return null;
   const rest = workout.rest;
   if (!rest) return null;
   const until = rest.startedAt + EFFORT_PIP_MS;
