@@ -17,7 +17,12 @@ const known = (type: string) => (healthConnectTypes as readonly string[]).includ
 
 /** The saved import with unknown types moved into `aside`, and known ones moved back out. */
 export function setAsideUnknownTypes(saved: any): { saved: any; changed: boolean } {
-  const kept: Aside = saved.aside ?? { records: {}, uploads: [] };
+  // Read key by key: a half-shaped entry must not stop the import opening.
+  const { records: keptRecords, uploads: keptUploads } = Object(saved.aside) as Partial<Aside>;
+  const kept: Aside = {
+    records: typeof keptRecords === 'object' && keptRecords ? keptRecords : {},
+    uploads: Array.isArray(keptUploads) ? keptUploads : [],
+  };
   const aside: Aside = { records: {}, uploads: [] };
   let changed = false;
 

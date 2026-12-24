@@ -111,3 +111,16 @@ test('a scan set aside earlier does not come back with its old page token', asyn
   await f.open();
   assert.equal((await f.disk()).scan, null);
 });
+
+test('a half-shaped set-aside entry does not stop the import opening', async () => {
+  for (const shape of [{}, 'made-up', null, { records: 'made-up', uploads: {} }]) {
+    const f = await saved((disk) => {
+      disk.aside = shape;
+    });
+    const store = await f.open();
+    f.hc.write(reading('steps-after', 'Steps', 100));
+    await store.run(true);
+    assert.equal(store.getSnapshot().error, null, JSON.stringify(shape));
+    assert.ok(f.posted.some((batch) => batch.records.some((row: any) => row.id === 'steps-after')));
+  }
+});
