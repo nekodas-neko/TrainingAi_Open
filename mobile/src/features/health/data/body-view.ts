@@ -329,7 +329,11 @@ export function weightAxis(values: readonly (number | null)[]): readonly [number
   if (!read.length) return undefined;
   let low = Math.floor(Math.min(...read) * 2) / 2;
   let high = Math.ceil(Math.max(...read) * 2) / 2;
-  if (high - low < 1) {
+  if (high === low) {
+    // Every reading on one half unit: a line between the two, not along the bottom one.
+    low -= 0.5;
+    high += 0.5;
+  } else if (high - low < 1) {
     // Widen on the side the readings lean against, keeping both ends on a half unit.
     if (high - Math.max(...read) <= Math.min(...read) - low) high += 1 - (high - low);
     else low -= 1 - (high - low);
