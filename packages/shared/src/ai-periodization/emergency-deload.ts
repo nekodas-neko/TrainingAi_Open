@@ -32,8 +32,13 @@ export interface EmergencyTrigger {
  * so the answer to "did it fire" and "what fired it" cannot disagree.
  */
 export function emergencyDeloadTrigger(signals: EmergencySignals): EmergencyTrigger | null {
-  // #5090: after a break, effort and missed reps count only from the sessions since it.
-  const { rpeTrend, repCompletionRate } = signals.deloadEvidence ?? signals
+  // #5090: after a break, old evidence stops counting and nothing else changes. So effort and missed
+  // reps each fire only when they hold on the whole recent history AND on what is left since the break:
+  // dropping old easy sets on its own can lift an average over the line.
+  const since = signals.deloadEvidence ?? signals
+  const muchHarder = (s: Pick<PrescriptionSignals, 'rpeTrend'>) => s.rpeTrend !== null && s.rpeTrend.delta > 2.0
+  const missing = (s: Pick<PrescriptionSignals, 'repCompletionRate'>) =>
+    s.repCompletionRate !== null && s.repCompletionRate < 0.7
   if (signals.selfReportedSick) {
     return { kind: 'illness', note: 'Deload — you reported feeling unwell', reason: 'you reported feeling unwell in your check-in' }
   }
@@ -49,10 +54,10 @@ export function emergencyDeloadTrigger(signals: EmergencySignals): EmergencyTrig
   // #4061: Preview's set card has no RPE row, so its new sets are `rpeSource: 'expected'`, which
   // `rpeTrendFromSets` reads as exactly on plan. From that data the delta is 0 and this trigger cannot
   // fire. The others above and below still can. A tapped effort answer does not feed it (#4068).
-  if (rpeTrend !== null && rpeTrend.delta > 2.0) {
+  if (muchHarder(signals) && muchHarder(since)) {
     return { kind: 'effort', note: 'Deload — sets have been feeling much harder lately', reason: 'your sets have been feeling much harder lately' }
   }
-  if (repCompletionRate !== null && repCompletionRate < 0.7) {
+  if (missing(signals) && missing(since)) {
     return { kind: 'missed-reps', note: 'Deload — you have been missing reps', reason: 'you have been missing reps' }
   }
   return null

@@ -53,6 +53,29 @@ function repoWith(ofType: number[], others: number[] = [], opts: { unfinished?: 
   }) as never
 }
 
+/** A made-up history with a gap: each recent workout has its own effort and reps, some before it. */
+function repoWithSets(seed: number) {
+  let state = seed
+  const next = (n: number) => (state = (state * 48271) % 2147483647) % n
+  const after = next(3) // recent workouts since the break
+  const days: number[] = []
+  let day = after ? 1 + next(5) : 14 + next(20)
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) day += i === after ? 14 + next(20) : 1 + next(6)
+    days.push(day)
+  }
+  const efforts = new Map(days.map(d => [`ws-${d}`, { rpe: 4 + next(7), reps: 2 + next(4) }]))
+  const repo = repoWith(days) as unknown as Record<string, unknown>
+  return new Proxy(repo, {
+    get: (t, prop: string) => prop === 'getSetLogsForSessions'
+      ? async (ids: string[]) => ids.flatMap(id => [1, 2, 3].map(setNumber => ({
+          workoutSessionId: id, exerciseName: 'Squat', setNumber, rpeSource: 'reported',
+          intensityPct: 60, setTimeSec: null, plannedReps: 5, ...efforts.get(id)!,
+        })))
+      : t[prop],
+  }) as never
+}
+
 const read = async (repo: never) => (await aggregateSignals('u-5090', SESSION, repo, TZ))!
 const kindOf = async (repo: never) => emergencyDeloadTrigger(await read(repo))?.kind ?? null
 
@@ -103,6 +126,32 @@ describe('the emergency deload after a break (#5090)', () => {
   it('a workout list that cannot be read leaves the old answer', async () => {
     expect(await kindOf(repoWith([20, 27], [], { unread: true }))).toBe('effort')
   })
+
+  // Review of #5090: the break rule may only take a suggestion away. "Before" is the same signals with
+  // the break's evidence left out, which is the rule as it stood.
+  it('over 5,000 made-up histories with a gap, no suggestion or reason is gained', async () => {
+    let lost = 0
+    let kept = 0
+    const gained: string[] = []
+    for (let seed = 1; seed <= 5000; seed++) {
+      const signals = await read(repoWithSets(seed))
+      expect(signals.deloadEvidence, `seed ${seed}`).toBeDefined()
+      const before = emergencyDeloadTrigger({ ...signals, deloadEvidence: undefined })
+      const after = emergencyDeloadTrigger(signals)
+      if (before && !after) lost++
+      if (before && after) kept++
+      // A later reason may surface once an earlier one goes, only if it already held before.
+      if (after && after.kind !== before?.kind) {
+        const heldBefore = after.kind === 'missed-reps' && before?.kind === 'effort'
+          && signals.repCompletionRate! < 0.7
+        if (!heldBefore) gained.push(`${seed}: ${before?.kind ?? 'none'} -> ${after.kind}`)
+      }
+    }
+    expect(gained).toEqual([])
+    expect(lost).toBeGreaterThan(0)
+    expect(kept).toBeGreaterThan(0)
+    console.info(`[5090] of 5000 histories with a gap: ${lost} lose a suggestion, ${kept} keep one`)
+  }, 120_000)
 
   it('histories with no gap of 14 days read exactly as they did', async () => {
     for (let seed = 1; seed <= 40; seed++) {
