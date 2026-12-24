@@ -180,6 +180,18 @@ describe('the ref and the backup floor', () => {
     expect(own).toContain('file:osm-tiles')
   })
 
+  // #3947. The release checks run on a runner that has installed nothing.
+  it('can be loaded for its exclusion list with no packages installed', async () => {
+    const { createRequire } = await import('node:module')
+    const plugin = readFileSync(new URL('../../mobile/src/integrations/auth/private-backups.cjs', import.meta.url), 'utf8')
+    const loaded: { exports: { exclusions?: string[][] } } = { exports: {} }
+    new Function('require', 'module', plugin)((name: string) => {
+      if (!name.startsWith('node:')) throw new Error(`Cannot find module '${name}'`)
+      return createRequire(import.meta.url)(name)
+    }, loaded)
+    expect(loaded.exports.exclusions?.length).toBeGreaterThan(8)
+  })
+
   it('pins the permission floor, the forbidden list and both foreground services (#3722)', () => {
     const block = (name: string) =>
       (workflow.match(new RegExp(`^  ${name}: \\|\\n((?: {4}\\S+\\n)+)`, 'm'))?.[1] ?? '').split('\n').map(l => l.trim()).filter(Boolean)
