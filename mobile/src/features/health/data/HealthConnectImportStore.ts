@@ -16,7 +16,8 @@ import type { AccountConnection } from '../../account/session.ts';
 import type { HealthConnectReader } from '../../../integrations/health-connect/types.ts';
 import { failureNotice, plainNotice, reportError } from '../../../core/reporting/index.ts';
 import { withDeadline } from '../../../core/sync/deadline.ts';
-import { HealthConnectPersistence } from './health-connect-persistence.ts';
+import { HealthConnectPersistence, type HealthConnectSaved } from './health-connect-persistence.ts';
+import { setAsideUnknownTypes, type Aside } from './health-connect-unknown-types.ts';
 import { DEFAULT_TZ, midnightDaysAgoInTz } from '@trainingai/shared/date-utils';
 import {
   FirstHandFilter,
@@ -134,6 +135,8 @@ const diskSchema = z.object({
   // #4928: the newer types the last sync answer named. Kept for offline runs.
   serverTypes: z.array(z.string()).default([]),
   extra: z.record(z.string(), streamSchema).default({}),
+  // #4928: saved entries of types this build does not know, kept untouched.
+  aside: z.custom<Aside>().optional(),
 });
 type Disk = z.infer<typeof diskSchema>;
 export const emptyHealthConnectImport = {
@@ -249,7 +252,8 @@ export class HealthConnectImportStore {
       try {
         const raw = await this.persistence.read();
         if (raw) {
-          const saved = diskSchema.parse(raw);
+          const opened = setAsideUnknownTypes(raw);
+          const saved = diskSchema.parse(opened.saved);
           if (
             saved.origin !== this.connection.origin ||
             saved.userId !== this.connection.userId
@@ -258,7 +262,12 @@ export class HealthConnectImportStore {
           this.disk = saved;
           // Moves the old single value across, or clears leftovers; a failure keeps what is saved
           // readable and the next write retries (#3121).
-          await this.persistence.opened(saved).catch(reportError);
+          // With entries moved, what is on disk is still the old shape, so that is what it is told
+          // of before the new one is written.
+          await this.persistence
+            .opened(opened.changed ? (raw as HealthConnectSaved) : saved)
+            .then(() => (opened.changed ? this.persistence.write(saved) : undefined))
+            .catch(reportError);
         }
         if (!this.canceled) this.publish({ ready: true });
       } catch (failure) {

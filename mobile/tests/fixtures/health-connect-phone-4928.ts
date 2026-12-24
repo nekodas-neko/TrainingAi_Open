@@ -141,6 +141,7 @@ export function phone() {
 
   return {
     account,
+    reader,
     asked,
     read,
     sent,
