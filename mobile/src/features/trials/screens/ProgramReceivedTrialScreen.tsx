@@ -202,15 +202,8 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
   const finished = useTrialResource(programSessionsSpec, gate);
   const resolve = sync.store?.resolveProgramId.bind(sync.store);
   const assignments = received.data?.assignments ?? [];
-  // A switch-on the server refused for good is still marked on in the phone's copy. It is not on, so the
-  // card says so and offers the switch again (#5083).
   const waiting = sync.store?.pendingFor(programSpec.path) ?? [];
-  const switches = waiting.filter((change) => change.kind === 'program_save' && change.program.isActive);
-  const onItsWay = new Set(switches.filter((change) => !deadLettered(change)).map((change) => resolve!(change.targetId)));
-  const refused = new Set(switches.filter(deadLettered).map((change) => resolve!(change.targetId)));
-  const saved = programs.data?.programs.map((program) =>
-    program.id && refused.has(program.id) && !onItsWay.has(program.id) ? { ...program, isActive: false } : program,
-  );
+  const saved = programs.data?.programs;
   const targets = gate === 'on' && received.data && saved ? idReadTargets(assignments, saved, userId, resolve) : [];
   const exercises = useExerciseIds(targets);
   // The action lives here, not in a block: a second tap while one is sending does nothing.

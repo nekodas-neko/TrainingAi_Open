@@ -343,10 +343,10 @@ export class TrainingStore {
           };
         }
       }
-      if (domain === 'programs' && (rows as SavedProgram[]).some((row) => row.isActive)) {
-        // A row that only a set-aside save marks as active is shown inactive while the server has
-        // an active program: two Active rows would stay until Retry or Discard. Retry still sends
-        // the save as asked (#4745).
+      if (domain === 'programs') {
+        // A row that only a set-aside save marks as active is shown inactive: the server does not
+        // have it active, and beside another active program two Active rows would stay until Retry
+        // or Discard. Retry still sends the save as asked (#4745, #5083).
         const serverActive = new Set(
           (rows as SavedProgram[]).filter((row) => row.isActive).map((row) => row.id),
         );

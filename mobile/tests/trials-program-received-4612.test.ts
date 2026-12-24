@@ -340,17 +340,11 @@ test('an exercise match that could not be made is spoken without an empty count'
   assert.equal(spoken, 'New exercises: 3 exercises in it. Which are in your active program: not on this phone yet.');
 });
 
-test('a switch-on the server refused for good is not shown as on, and is offered again (#5083)', async () => {
+test('a set-aside edit of a program the list says is on leaves the card on (#5083)', async () => {
   full();
   read(PROGRAMS, { programs: [{ ...sent, isActive: true }, { ...mine, isActive: false }] });
-  const change = { kind: 'program_save', targetId: 'p1', program: { isActive: true } };
-  control.changes = [{ ...change, rejected: { attempts: 99 } }];
-  await render();
-  assert.match(text(), /Switched off/);
-  assert.ok(named('Switch on Test Base 1'));
-  // Still on its way, it reads as on.
-  await dom.act(async () => dom.root.render(null));
-  control.changes = [change];
+  control.changes = [{ kind: 'program_save', targetId: 'p1', program: { isActive: true }, rejected: { attempts: 99 } }];
   await render();
   assert.match(text(), /Switched on/);
+  assert.ok(!named('Switch on Test Base 1'));
 });
