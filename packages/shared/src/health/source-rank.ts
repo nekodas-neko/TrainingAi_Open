@@ -80,6 +80,13 @@ export function scoredOxygenOrBreathing(
   return isAggregatorSource(source) ? null : value ?? null;
 }
 
+/** A body-metrics row holding nothing but blood oxygen that no score reads: to a score, no row. */
+export function holdsOnlyUnscoredOxygen(row: object): boolean {
+  const { id, userId, date, createdAt, spo2Pct, spo2Source, ...rest } = row as Record<string, unknown>;
+  return spo2Pct != null && isAggregatorSource(spo2Source as string | undefined)
+    && Object.entries(rest).every(([key, value]) => value == null || /(Source|Method)$/.test(key));
+}
+
 /**
  * #3080: the ladder for a whole NIGHT rather than one field. Every device keeps its field rank, but a
  * night the user typed in ranks below every device: a device night always wins over a typed one
