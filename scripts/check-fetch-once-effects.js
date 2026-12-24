@@ -113,7 +113,6 @@ const BASELINE = {
   // which the Q-359 entry explicitly warns against. Re-judge a site if a NEW writer starts clearing
   // its key while it is on screen.
   'app/session-explain/session-explain-client.tsx': 1,       // route
-  'components/coach/coach-history.tsx': 1,                   // route
   'components/activity/run-active-screen.tsx': 1,            // conditional inside its route
   'components/activity/run-hr-zone-hero.tsx': 1,             // inside run-active-screen
   'components/guided-walk/walk-config.tsx': 1,               // conditional

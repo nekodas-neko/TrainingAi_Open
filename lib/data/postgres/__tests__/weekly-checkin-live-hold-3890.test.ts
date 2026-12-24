@@ -181,6 +181,29 @@ describe.skipIf(!canRun)('the weekly check-in\'s Heavy hold in the live plan (#3
     expect(plain.prescription.checkinHold).toBeUndefined()
   })
 
+  // #5160 changed what the card reads, not what the plan does: the same bar as before it, in each case.
+  it.each([
+    ['still set', null, 62.5],
+    ['changed to heavier', `next_load_step = 'heavier'`, 67.5],
+    ['used up', `next_load_step = NULL, one_shot_set_at = NULL`, 65],
+    ['cleared', `next_load_step = NULL, one_shot_set_at = NULL, deleted_at = now()`, 65],
+  ])('#5160: a lowering whose preference is %s plans the press at the same bar, held', async (_n, set, planned) => {
+    await pool.query(
+      `UPDATE set_logs SET reps = 3 WHERE set_number = 2 AND exercise_log_id IN (
+         SELECT el.id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+          WHERE ws.user_id = $1 AND el.exercise_name = $2 AND el.logged_at >= $3)`, [A, BP, local(shiftDateStr(W0, 4), 0)])
+    const { state } = await saveHeavy()
+    expect(state.checkin!.lifts.find(l => l.exerciseName === BP)).toMatchObject({ effect: 'lowered_one_step' })
+    if (set) await pool.query(`UPDATE exercise_preferences SET ${set} WHERE user_id = $1 AND exercise_name = $2`, [A, BP])
+    await engine.readCheckinState(ctxFor(A))
+    expect((await repo.listExercisePreferences(A, [BP], { checkinWeekStart: MON })).get(BP)?.checkinHeld).toBe(true)
+    // Under the last bar, so the step itself shows in the plan as well as the hold.
+    model.answer = answerFor(A)
+    ;(model.answer.exercises as { pct: number }[])[1].pct = 65
+    const res = (await generate(A, ids['A:session'], repo, TZ)) as { prescription: AiPrescription }
+    expect(bar(res.prescription, ids['A:bp'])).toBe(planned)
+  })
+
   it('a plan stored before the save: the save and the undo write nothing to it; a read in the week holds it, after undo it is its own again', async () => {
     await store(A, storedPlan(A))
     const before = await rawRow()

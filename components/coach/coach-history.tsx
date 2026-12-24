@@ -19,6 +19,8 @@ interface AppliedChange {
   summary: string;
   appliedAt: string;
   undoneAt: string | null;
+  /** #5156: set when the target was deleted: why there is no Undo. */
+  undoGone?: string;
 }
 interface CoachHistoryPayload {
   threads?: ThreadSummary[];
@@ -52,6 +54,8 @@ export function CoachHistory({ onOpenThread, onNewConversation, tz }: CoachHisto
    *  fault — it is the window closing — so it reads as a state on the row rather than an error. */
   const [refusal, setRefusal] = useState<Record<string, string>>({});
   const inFlight = useRef(false);
+  /** Bumped after an Undo: it can bring back another change's target, so the rows are read again. */
+  const [revision, setRevision] = useState(0);
 
   const undo = useCallback(async (id: string) => {
     if (inFlight.current) return;
@@ -74,6 +78,7 @@ export function CoachHistory({ onOpenThread, onNewConversation, tz }: CoachHisto
       // carries only a summary), so with no domain given the group clears the superset: the cost is
       // a refetch, and the alternative is stale training data.
       await invalidateCoachChange().catch(() => {});
+      setRevision(n => n + 1);
     } catch {
       setRefusal(r => ({ ...r, [id]: "Could not reach the server" }));
     } finally {
@@ -109,7 +114,7 @@ export function CoachHistory({ onOpenThread, onNewConversation, tz }: CoachHisto
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [revision]);
 
   return (
     <div className="flex flex-col gap-5 px-4 pt-2">
@@ -127,7 +132,7 @@ export function CoachHistory({ onOpenThread, onNewConversation, tz }: CoachHisto
                 when={formatWhen(c.appliedAt, tz)}
                 undone={c.undoneAt != null}
                 busy={undoing === c.id}
-                refusal={refusal[c.id] ?? null}
+                refusal={refusal[c.id] ?? (c.undoneAt ? null : c.undoGone ?? null)}
                 onUndo={undo}
               />
             ))}

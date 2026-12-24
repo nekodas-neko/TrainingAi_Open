@@ -247,7 +247,8 @@ function valueFor(udt: string, column: string): unknown {
     case 'date': return '2026-09-27'
     case 'timestamptz': case 'timestamp': return new Date(Date.now() - 3_600_000)
     case 'time': return '07:30:00'
-    case 'jsonb': case 'json': return JSON.stringify([{ la137: 1 }])
+    // #5165: this row is in the shared library while the file runs, and other tests read the whole of it.
+    case 'jsonb': case 'json': return JSON.stringify(column === 'muscles' ? [{ muscle: tag, role: 'main' }] : [{ la137: 1 }])
     case '_text': return [tag]
     case '_int4': return [3]
     case '_float8': return [1.5]

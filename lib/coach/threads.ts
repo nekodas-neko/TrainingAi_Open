@@ -2,6 +2,8 @@ import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm'
 import type { CoachDelta } from '@trainingai/shared/coach/delta'
 import type { getDb } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
+import { coachUndoGone } from './apply'
+import { TRAINED_SINCE_UNDO, undoRefusalText } from './undo-answer'
 
 type Db = ReturnType<typeof getDb>
 
@@ -375,20 +377,46 @@ export async function loadThreadState(db: Db, userId: string, threadId: string):
   }
 }
 
-/** Applied changes, newest first. The half of history that costs nothing — the rows already exist
- *  because Apply wrote them. */
+/**
+ * Applied changes, newest first. The half of history that costs nothing — the rows already exist
+ * because Apply wrote them.
+ *
+ * #5156: a change not yet undone whose target was deleted carries `undoGone`, the sentence its Undo would
+ * answer with. It is worked out on each read and stored nowhere.
+ */
 export async function listAppliedChanges(db: Db, userId: string, limit = 20) {
-  return db
+  const rows = await db
     .select({
       id: s.coachChanges.id,
       summary: s.coachChanges.summary,
       appliedAt: s.coachChanges.appliedAt,
       undoneAt: s.coachChanges.undoneAt,
+      domain: s.coachChanges.domain,
+      targetId: s.coachChanges.targetId,
+      beforeState: s.coachChanges.beforeState,
     })
     .from(s.coachChanges)
     .where(eq(s.coachChanges.userId, userId))
     .orderBy(desc(s.coachChanges.appliedAt))
     .limit(limit)
+
+  const gone = await coachUndoGone(db, userId, rows.filter(r => !r.undoneAt)
+    .map(r => ({ id: r.id, domain: r.domain, targetId: r.targetId, beforeState: (r.beforeState ?? {}) as Record<string, unknown> })))
+  // The route refuses a change trained since before it looks at the target, so that is what such a row says.
+  const [lastTrained] = gone.size === 0 ? [] : await db
+    .select({ startedAt: s.workoutSessions.startedAt })
+    .from(s.workoutSessions)
+    .where(eq(s.workoutSessions.userId, userId))
+    .orderBy(desc(s.workoutSessions.startedAt))
+    .limit(1)
+
+  return rows.map(({ id, summary, appliedAt, undoneAt }) => {
+    const refusal = gone.get(id)
+    return {
+      id, summary, appliedAt, undoneAt,
+      ...(refusal && { undoGone: lastTrained && lastTrained.startedAt > appliedAt ? TRAINED_SINCE_UNDO : undoRefusalText(refusal) }),
+    }
+  })
 }
 
 function firstUserText(messages: StoredMessage[]): string {

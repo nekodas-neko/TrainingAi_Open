@@ -308,14 +308,25 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
 
 /** #5141: this person's injury, deleted. Another account's id and a row that was never there are not "gone". */
 async function injuryGone(db: Db, userId: string, id: string): Promise<boolean> {
-  const [row] = await db.select({ deletedAt: s.injuries.deletedAt }).from(s.injuries)
-    .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId))).limit(1)
-  return row?.deletedAt != null
+  return (await goneInjuries(db, userId, [id])).has(id)
+}
+
+async function goneInjuries(db: Db, userId: string, ids: string[]): Promise<Set<string>> {
+  const rows = await db.select({ id: s.injuries.id }).from(s.injuries)
+    .where(and(inArray(s.injuries.id, ids), eq(s.injuries.userId, userId), isNotNull(s.injuries.deletedAt)))
+  return new Set(rows.map(r => r.id))
 }
 
 // `today` is the person's day in their own zone (see `handlerFor`), never computed here.
 export const injuryHandler = (today: string): DomainHandler => ({
   targetGone: injuryGone,
+  async undoGone(db, userId, changes) {
+    // Undoing a create removes the row, so a row already deleted is what that Undo wanted: it still works.
+    const updates = changes.filter(c => c.beforeState.existed !== false)
+    if (updates.length === 0) return new Map()
+    const gone = await goneInjuries(db, userId, updates.map(c => c.targetId))
+    return new Map(updates.filter(c => gone.has(c.targetId)).map(c => [c.id, { ok: false, reason: 'not_found' }]))
+  },
   // Keyed by row id, not by muscle: undo addresses the injury the change created or updated, and
   // `activeInjury` looks one up by muscle — which is the wrong question on the way back, because
   // the muscle may since have a different active injury.

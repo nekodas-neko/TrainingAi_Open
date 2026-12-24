@@ -72,6 +72,13 @@ export type UndoOutcome = Extract<ApplyOutcome, { ok: true }> | UndoRefused
 export const undoRefused = (refusal: UndoInvalid['refusal'], detail: string): UndoInvalid =>
   ({ ok: false, reason: 'invalid', refusal, detail })
 
+/** A change not yet undone, as the history read has it. */
+export interface UndoCandidate {
+  id: string
+  targetId: string
+  beforeState: Record<string, unknown>
+}
+
 /**
  * One of these per writable domain.
  *
@@ -129,6 +136,12 @@ export interface DomainHandler {
    * nothing that can be deleted under a change, or nobody asks.
    */
   targetGone?(db: Db, userId: string, targetId: string): Promise<boolean>
+  /**
+   * #5156: of these changes not yet undone, the ones whose Undo can only be refused because the target was
+   * deleted, each with that refusal. Built on the same rule as `targetGone`, in one read for the lot. Asked
+   * again on every history read, so a target that comes back offers Undo again.
+   */
+  undoGone?(db: Db, userId: string, changes: UndoCandidate[]): Promise<Map<string, UndoRefused>>
   /**
    * The target's current values, keyed by patch field — what `undoCoachChange` compares against
    * the change's `to` before restoring (Q-468).
