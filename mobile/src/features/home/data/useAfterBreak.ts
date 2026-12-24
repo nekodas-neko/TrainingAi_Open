@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { injurySpec } from '../../workouts/data/models';
@@ -28,15 +29,31 @@ export function useAfterBreak(
   const workouts = useJournalSelector(selectWorkouts);
   // A copy saved on an earlier day, or one whose re-read failed, cannot know about training done since
   // on the web or another phone, so it names no break. This phone's own workouts only add to it.
-  const answeredToday = <T>(
-    state: { data: T | null; error: string | null; resources: WorkoutResources | null },
+  const readToday = <T>(
+    state: { resources: WorkoutResources | null },
     spec: ResourceSpec<T>,
   ) => {
     const at = state.resources?.readAt(spec);
-    return !state.error && at != null && toAestDay(new Date(at), timezone) === today
-      ? state.data
-      : undefined;
+    return at == null ? undefined : toAestDay(new Date(at), timezone) === today;
   };
+  const answeredToday = <T>(
+    state: { data: T | null; error: string | null; resources: WorkoutResources | null },
+    spec: ResourceSpec<T>,
+  ) => (!state.error && readToday(state, spec) ? state.data : undefined);
+  // A copy from before midnight can still be within its lifetime (the streak's is six hours), so
+  // nothing would ask again on its own.
+  const stale = [
+    readToday(calendar, specs.calendar) === false,
+    readToday(lastCalendar, specs.lastCalendar) === false,
+    readToday(streak, specs.streak) === false,
+  ];
+  useEffect(() => {
+    [calendar, lastCalendar, streak].forEach((state, index) => {
+      if (stale[index]) state.refresh();
+    });
+    // The reads are asked once per change of day or of what is stale, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today, ...stale]);
   const lastDay = lastCompletedDay({
     today,
     timezone,

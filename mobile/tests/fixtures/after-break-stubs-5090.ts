@@ -38,6 +38,7 @@ export const useWorkoutContext = () => ({ catalog: world.catalog, status: 'ready
 export const useWorkoutResource = (spec: { path: string; query?: { month?: string } }) => ({
   data: world.resources[spec.query?.month ? `${spec.path}:${spec.query.month}` : spec.path] ?? null,
   error: null,
+  refresh() {},
   // Answered now: the made-up today.
   resources: { readAt: () => Date.parse(`${world.today}T02:00:00Z`) },
 });

@@ -80,3 +80,40 @@ test('saved on day 1, trained elsewhere on day 15, opened offline on day 19: not
   assert.equal(await openOn('2026-03-19', false), 18, 'offline again the same day, from the copy read today');
   assert.equal(await openOn('2026-03-20', false), null, 'yesterday is not today');
 });
+
+test('a copy read late yesterday, still within its time, is read again after midnight', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => dom.act(async () => dom.root.render(null)));
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account('https://example.com', 'u1');
+  world.catalog = { program: { phaseMode: 'ai_dynamic', sessions: [session] } };
+  world.workouts = [];
+  let clock = Date.parse('2026-03-19T13:50:00Z'); // 23:50 on the 19th in Brisbane
+  const connection = {
+    origin: 'https://example.com', userId: 'u1', timezone: 'Australia/Brisbane',
+    post: async () => ({}),
+    get: async (path: string, query?: Record<string, string>) => {
+      if (path === '/api/calendar-data') {
+        return { trainedDays: {}, activityDays: {},
+          completedDays: query?.month === '3' ? { '2026/03/01': ['Push'] } : {} };
+      }
+      return path === '/api/streak-data' ? { trainedDays: {} } : [];
+    },
+  };
+  let said: number | null = null;
+  function Probe() {
+    said = useAfterBreak(model as never, { sick: false, alreadyChanged: false }).days;
+    return null;
+  }
+  const resources = new WorkoutResources(storage, connection, () => clock);
+  const render = async (day: string) => {
+    world.today = day;
+    await dom.act(async () =>
+      dom.root.render(dom.h(WorkoutResourcesProvider, { resources }, dom.h(Probe, {}))));
+    await dom.act(async () => dom.wait(200));
+    return said;
+  };
+  assert.equal(await render('2026-03-19'), 18);
+  clock = Date.parse('2026-03-19T14:10:00Z'); // ten past midnight: nothing has expired yet
+  assert.equal(await render('2026-03-20'), 19);
+});
