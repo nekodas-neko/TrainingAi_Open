@@ -62,11 +62,13 @@ describe('planning reads skip empty workouts (#5102)', () => {
       asked.push(`${sql} ${params.join(' ')}`)
       return { rows: [] }
     } } })
-    await adapter.listRecent1rm('u')
+    await adapter.listRecent1rm('u', { forPlan: true })
     await adapter.getExercise1rmHistory('u', [LIFT], 'UTC', undefined, { forPlan: true })
     await adapter.getLastExerciseLogsBatch('u', [LIFT], undefined, { forPlan: true })
     await adapter.getExercise1rmHistory('u', [LIFT], 'UTC')
     await adapter.getLastExerciseLogsBatch('u', [LIFT])
-    expect(asked.map(q => q.includes('no_program'))).toEqual([true, true, true, false, false])
+    // The Health tab's strength card shows this one, so it keeps every workout.
+    await adapter.listRecent1rm('u')
+    expect(asked.map(q => q.includes('no_program'))).toEqual([true, true, true, false, false, false])
   })
 })

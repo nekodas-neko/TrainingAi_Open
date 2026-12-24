@@ -136,7 +136,7 @@ async function getHandler(
   // can't disagree. The generator still uses the full aggregation.
   const [allPrs, recent1rm] = await Promise.all([
     repo.listPersonalRecords(userId, { forPlan: true }),
-    repo.listRecent1rm(userId),
+    repo.listRecent1rm(userId, { forPlan: true }),
   ])
   const signals = { exercises: buildCardExerciseSignals(validSession.exercises, allPrs, recent1rm) }
 

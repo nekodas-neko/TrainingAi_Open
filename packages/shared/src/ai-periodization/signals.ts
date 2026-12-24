@@ -385,7 +385,7 @@ export async function aggregateSignals(
     repo.getSessionPeriodization(userId, programSessionId),
     options?.program ?? repo.getActiveProgram(userId),
     repo.listPersonalRecords(userId, { forPlan: true }),
-    repo.listRecent1rm(userId),
+    repo.listRecent1rm(userId, { forPlan: true }),
     repo.listInjuries(userId),
     // RV-202: the program's own per-set numbers, so a failed model call has something
     // deterministic to fall back on. `SessionExercise` carries only `styleId`.

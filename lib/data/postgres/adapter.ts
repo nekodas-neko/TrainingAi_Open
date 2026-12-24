@@ -2481,7 +2481,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * reaching past any baseline in between. Those two are like for like by construction, because
    * dividing by the prescription is what makes an estimate phase-independent. No stored value moves.
    */
-  async listRecent1rm(userId: string): Promise<Map<string, { latest: number; previous?: number }>> {
+  async listRecent1rm(userId: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, { latest: number; previous?: number }>> {
     type Row = { exercise_name: string; estimated_1rm: number; is_baseline: boolean; rn: number; rn_kind: number }
     const result = await this.db.execute<Row>(sql`
       SELECT exercise_name, estimated_1rm, is_baseline, rn, rn_kind
@@ -2508,7 +2508,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           AND ws.completed_at IS NOT NULL
           AND NOT ${period.wsIsDeloadSession}
           -- #5102: an empty workout is no point of the trend a plan is made from.
-          AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
+          ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
       ) ranked
       WHERE rn = 1 OR (NOT is_baseline AND rn_kind = 2)
     `)
