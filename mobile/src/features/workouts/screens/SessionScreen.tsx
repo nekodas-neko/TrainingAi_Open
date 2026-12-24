@@ -138,7 +138,10 @@ export function SessionScreen({
               inline
               actionLabel={plan?.start.label}
               options={preparation.options}
-              disabled={preparation.action.busy || !!preparation.parseError}
+              // A deload asked for and still loading: Start would run the full plan under it.
+              disabled={
+                preparation.action.busy || preparation.deloadLoading || !!preparation.parseError
+              }
             />
             {plan?.link && (
               <AppButton

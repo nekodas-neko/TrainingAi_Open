@@ -56,8 +56,12 @@ export const ExercisePreviewCard = box('ExercisePreviewCard');
 export const SessionExerciseList = box('SessionExerciseList');
 export const PrescriptionControls = box('PrescriptionControls');
 export const ExerciseHistory = box('ExerciseHistory');
-export const StartWorkoutCard = ({ actionLabel }: Props) =>
-  h('button', { 'data-ui': 'StartWorkoutCard' }, String(actionLabel ?? 'Start Workout'));
+export const StartWorkoutCard = ({ actionLabel, disabled }: Props) =>
+  h(
+    'button',
+    { 'data-ui': 'StartWorkoutCard', 'data-disabled': disabled ? 'true' : undefined },
+    String(actionLabel ?? 'Start Workout'),
+  );
 export function WorkoutLayout({ children, footer, actions, ...props }: Props) {
   return h(
     'div',

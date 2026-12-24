@@ -25,7 +25,9 @@ export function useSessionPreparation(
   const chosen = useRef(false);
   const [duration, setDuration] = useState<DurationPreset | undefined>();
   const [reverted, setReverted] = useState<string[]>([]);
-  const [deloadFailure, setDeloadFailure] = useState<string | null>(null);
+  // Which ask for the deload has had its read finish; `ask` moves on each tap, so a second tap waits too.
+  const [ask, setAsk] = useState(0);
+  const [settled, setSettled] = useState('');
   const action = useWorkoutAction();
   const state = useWorkoutResource(
     periodizationSpec(session?.id ?? 'missing'),
@@ -48,7 +50,6 @@ export function useSessionPreparation(
     setDeload(false);
     setDuration(undefined);
     setReverted([]);
-    setDeloadFailure(null);
   }, [session?.id, initialFullOverride]);
   // After the reset above. A baseline has no lighter version.
   const startLighter = lighter && !!session && !session.isBaseline;
@@ -96,22 +97,35 @@ export function useSessionPreparation(
   // A prescribed deload already arrives deloaded on the full read; a deload the lifter picks needs
   // its own read. Either way it is the lifter's deload only once its rows are deloaded.
   const deloadSource = deloadRead ?? (prescribed?.deload ? fullRead : undefined);
+  // Until the read asked for has finished, the resource can still show an earlier look at the phone's
+  // own copy (nothing there, nothing loading), which is not a failure.
+  const asking = `${session?.id}:${ask}`;
+  useEffect(() => {
+    if (!deload) {
+      setSettled('');
+      return;
+    }
+    let live = true;
+    // The same request the view's own effect started, or an answer already held.
+    void resources?.load(sessionPreparationSpec(session?.id ?? 'missing', true)).finally(() => {
+      if (live) setSettled(asking);
+    });
+    return () => {
+      live = false;
+    };
+  }, [resources, session?.id, asking, deload]);
   const choice = deloadChoice({
     requested: deload,
     prescribedDeload: !!prescribed?.deload,
     deloadRows: deloadRead?.exercises,
     fullRows: fullRead?.exercises,
-    read: deloadCurrent,
+    read:
+      settled === asking
+        ? deloadCurrent
+        : { connected: deloadCurrent.connected, loading: true, refreshing: false, error: null },
   });
   const deloadReady = choice.ready;
   const deloadStatus = choice.status;
-  // A deload that could not be loaded puts the screen back on the full plan, and says so.
-  useEffect(() => {
-    if (deloadStatus === 'failed') {
-      setDeload(false);
-      setDeloadFailure(DELOAD_FAILED);
-    }
-  }, [deloadStatus]);
   let prepared = deloadReady ? deloadSource : (fullRead ?? session);
   const options: SessionStartOptions = {
     aiDeload: deloadReady,
@@ -164,16 +178,18 @@ export function useSessionPreparation(
     deload: deloadReady,
     /** A deload the lifter asked for that has not loaded yet: show the link busy. */
     deloadLoading: deloadStatus === 'loading',
-    /** Why a deload the lifter asked for is not on screen; null otherwise. */
-    deloadFailure,
+    /** Why a deload the lifter asked for is not on screen; null otherwise. A later good read clears it. */
+    deloadFailure: deloadStatus === 'failed' ? DELOAD_FAILED : null,
     reverted,
     action,
     budget: session?.budgetMinutes ?? 60,
     chooseDeload: (value: boolean) => {
       chosen.current = true;
-      setDeloadFailure(null);
-      if (value && (deloadCurrent.error || (!deloadCurrent.data && !deloadCurrent.loading))) {
-        deloadCurrent.refresh();
+      if (value && !deloadReady) {
+        if (deloadCurrent.error || (!deloadCurrent.data && !deloadCurrent.loading)) {
+          deloadCurrent.refresh();
+        }
+        setAsk((count) => count + 1);
       }
       setDeload(value);
     },
