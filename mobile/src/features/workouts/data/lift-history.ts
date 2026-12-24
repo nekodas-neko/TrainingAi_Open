@@ -36,8 +36,9 @@ export async function loadLiftHistory(
     const history = resources.state(spec).data;
     const latest = history?.entries[0];
     normal = history ? lastNormalSession(history.entries) : null;
+    // #5102: a planned number is never read from an empty workout; what was done last still is.
+    estimated1rm = history?.entries.find((entry) => !entry.noProgram)?.estimated1rm ?? null;
     if (latest) {
-      estimated1rm = latest.estimated1rm;
       lastReps = latest.reps;
       lastWeights = latest.weightKg;
       lastDate = latest.date.split(' ')[0].replace(/\//g, '-');

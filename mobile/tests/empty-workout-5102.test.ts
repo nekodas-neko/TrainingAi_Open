@@ -24,6 +24,7 @@ import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
 import { effortQuestionExercises } from '../src/features/workouts/logging/effort.ts';
 import { setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
 import { buildCatalog, readSavedCatalog } from '../src/features/workouts/catalog.ts';
+import { historySchema } from '../src/features/workouts/data/models.ts';
 import { localRecap } from '../src/features/workouts/logging/local-recap.ts';
 
 const identity = { origin: 'https://example.test', userId: 'user-1' };
@@ -205,4 +206,24 @@ test('a phone offers an empty workout only once a server has said it keeps one a
   // Remembered for offline use.
   assert.equal(readSavedCatalog(JSON.stringify(told), identity)?.emptyWorkouts, true);
   assert.equal(readSavedCatalog(JSON.stringify({ ...told, emptyWorkouts: 'yes' }), identity)?.emptyWorkouts, undefined);
+});
+
+test('no planned number is read from an empty workout, and it is still what was done last', async () => {
+  const entry = (date: string, weight: number, noProgram: boolean) => ({
+    date, sessionName: 'Workout', sets: 1, weightKg: [weight], reps: [5],
+    estimated1rm: weight + 10, volume: null, isDeload: false, rpeDelta: null, noProgram,
+  });
+  const history = historySchema.parse({
+    exerciseType: 'weighted',
+    entries: [entry('2026/12/20', 100, true), entry('2026/12/10', 60, false)],
+  });
+  const resources = {
+    load: async () => {},
+    state: () => ({ data: history }),
+  } as unknown as NonNullable<Parameters<typeof loadLiftHistory>[0]>;
+  const read = await loadLiftHistory(resources, row.name);
+  assert.equal(read.estimated1rm, 70);
+  assert.deepEqual(read.normal?.weightKg, [60]);
+  assert.deepEqual(read.lastWeights, [100]);
+  assert.equal(read.lastDate, '2026-12-20');
 });
