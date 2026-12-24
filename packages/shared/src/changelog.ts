@@ -6,6 +6,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.555.0",
+    date: "2026-12-24",
+    changes: [
+      "TrainingAi Preview, first run: you can sign in from the first card you meet on any tab. When your phone's clock is in another timezone than your account, Home asks whether to switch. With nothing connected that measures it, Energy says so instead of showing an empty score. A running workout asks in words before Android's alert question; if you choose Not now, the rest alert and the ongoing workout notification stay off until you turn them on in Settings. This needs the new Preview build.",
+      "TrainingAi Preview, clearer controls: tapping a fitness test opens a sheet that says what it is and what to have ready, and nothing counts down until you tap Start test. An inactive program has a named button, Make this my active program, inside its row. A readiness factor with no score yet says learning or no data instead of showing a short bar that looked like a low score. The movement score is called Activity everywhere, and the timed walk is Interval walk. This needs the new Preview build.",
+      "TrainingAi Preview, Trials: the friends and trainer Trials become fuller screens: Compare with a friend, Friends' week, Cheers, Challenges, Training others, and A program I was sent. A friend's shared meals can be sorted. Who sees what is now always at the bottom of Friends. Your notes and settings came with them. This needs the new Preview build.",
+      "TrainingAi Preview, Workout: the exercise library shows the last set of every lift you have done, and when. This needs the new Preview build and this server release.",
+      "Both apps, workout weights: a lift that a hold, a sore muscle or your own choice moved now lands on the right number, and its note says what moved it: Heavier, as you asked; Lighter, as you asked; or Held, last session felt heavy. When soreness clears, the lift comes back through the same checks as any other, so it can be a little lighter than before and never heavier. A suggested cut in kilograms rounds down to the next plate, never under the empty bar.",
+      "Lifts in pounds: the target, the note and the percentage on a set now agree with each other, also after you switch a lift between kilograms and pounds part way through.",
+      "Check-ins: only the evening scales you tap are saved as your answers, so an untouched one is no longer stored as if you had chosen it. The morning check-in saves straight away, without waiting for the server. Parts of this need the new Preview build.",
+      "TrainingAi Preview: a form you only looked at no longer puts old values back over newer ones later, and a second tap on a workout button no longer logs or finishes something twice. This needs the new Preview build.",
+      "Coach: it can put two muscles or two lifts on one chart. The program builder's chat changes only the days you ask about, and long chats keep working.",
+      "Both apps, smaller things: the readiness insight no longer names something that was not measured, session lengths and sleep are written one way, headings that open show an arrow, and a weigh-in waiting because its date is ahead says why.",
+      "Behind the scenes: the server is ready for check-in, program and activity saves that write only what you changed. Nothing you see changes yet; the phone's half comes in a later build.",
+    ],
+  },
+  {
     version: "1.554.0",
     date: "2026-12-23",
     changes: [
