@@ -20,7 +20,7 @@ export function MetricCard({
   value,
   unit,
   caption,
-  captionColor,
+  captionChange,
   icon,
   tone = 'neutral',
   accent,
@@ -39,8 +39,8 @@ export function MetricCard({
   value?: string | null;
   unit?: string;
   caption?: string;
-  /** A cue colour for a caption that says good or bad news; muted without it. */
-  captionColor?: string;
+  /** A change set after the caption, in its cue colour; muted like the caption without one. */
+  captionChange?: { text: string; color?: string };
   icon?: IconName;
   tone?: Tone;
   accent?: string;
@@ -146,7 +146,7 @@ export function MetricCard({
             text:
               value === null
                 ? 'Unavailable'
-                : [value === undefined ? undefined : shown.text, shown.unit, caption]
+                : [value === undefined ? undefined : shown.text, shown.unit, caption, captionChange?.text]
                     .filter(Boolean)
                     .join(' '),
           }}
@@ -199,9 +199,17 @@ export function MetricCard({
             <AppText
               variant="caption"
               tone="muted"
-              style={{ textAlign: centered ? 'center' : 'left', ...(captionColor && { color: captionColor }) }}
+              style={{ textAlign: centered ? 'center' : 'left' }}
             >
               {caption}
+              {captionChange && (
+                <>
+                  {' · '}
+                  <AppText variant="caption" tone="muted" style={captionChange.color ? { color: captionChange.color } : undefined}>
+                    {captionChange.text}
+                  </AppText>
+                </>
+              )}
             </AppText>
           )}
           {!dense && onOpen && (

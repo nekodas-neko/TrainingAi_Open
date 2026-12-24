@@ -9,7 +9,18 @@ export const MetricCard = (p: P) =>
     null,
     h('h2', null, p.label as string),
     p.value !== undefined && h('p', null, [p.value ?? '—', p.unit].filter(Boolean).join(' ')),
-    p.caption ? h('small', null, p.caption as string) : null,
+    p.caption
+      ? h(
+          'small',
+          null,
+          p.captionChange
+            ? [
+                `${p.caption} · `,
+                h('span', { key: 'change', 'data-color': (p.captionChange as { color?: string }).color }, (p.captionChange as { text: string }).text),
+              ]
+            : (p.caption as string),
+        )
+      : null,
     p.onOpen ? h('button', { onClick: p.onOpen as () => void }, `View ${p.label} history`) : null,
     p.onLog ? h('button', { onClick: p.onLog as () => void }, `Log ${p.label}`) : null,
     p.children,

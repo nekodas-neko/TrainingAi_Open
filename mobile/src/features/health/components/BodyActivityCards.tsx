@@ -255,8 +255,8 @@ function StepsCardImpl({
       answered={answered}
       unit="steps today"
       tone="activity"
-      caption={trend.points && ['14 days', trend.change?.text].filter(Boolean).join(' · ')}
-      captionColor={trend.changeColor}
+      caption={trend.points && '14 days'}
+      captionChange={trend.points && trend.change ? { text: trend.change.text, color: trend.changeColor } : undefined}
       onOpen={onOpen}
       onLog={onLog}
       points={trend.points}
@@ -292,8 +292,8 @@ function WaterCardImpl({
       unit="today"
       tone="recovery"
       // The chart is in litres whatever today's figure reads in, so with no change to say it, say so.
-      caption={trend.points && `14 days · ${trend.change?.text ?? trend.caption}`}
-      captionColor={trend.changeColor}
+      caption={trend.points && (trend.change ? '14 days' : `14 days · ${trend.caption}`)}
+      captionChange={trend.points && trend.change ? { text: trend.change.text, color: trend.changeColor } : undefined}
       onOpen={onOpen}
       onLog={onLog}
       points={trend.points}

@@ -82,6 +82,13 @@ test('Water: the same, with its goal bar kept', async () => {
   ]);
 });
 
+test('only the change takes the good or bad colour; the rest of the line stays muted', async () => {
+  world.trends = { trends: days };
+  await show(StepsCard, { steps: 6240, answered: true });
+  const coloured = [...document.querySelectorAll('#root [data-color]')];
+  assert.deepEqual(coloured.map((node) => node.textContent), ['▼ 500 steps vs last week']);
+});
+
 test('with no readings the figure and its actions stay, and no chart is promised', async () => {
   world.trends = null;
   assert.deepEqual(await show(StepsCard, { steps: null }), [
