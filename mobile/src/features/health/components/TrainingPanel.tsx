@@ -162,6 +162,7 @@ function TrendChartCard({
         readable
         yAxis
         niceBounds
+        denseAxis
         dots="isolated"
         smooth
       />

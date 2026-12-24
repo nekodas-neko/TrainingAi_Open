@@ -114,18 +114,21 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** The drain chart's points, and a month name under the first point of each month. */
 export function drainChart(series: readonly { day: string; drainPct: number }[]) {
   let month = '';
+  const names = series.map(({ day }) => {
+    const name = MONTHS[Number(day.slice(5, 7)) - 1] ?? '';
+    if (name === month) return '';
+    month = name;
+    return name;
+  });
+  // A series that starts in the last days of a month would print two names on top of each other.
+  if (series.length > 10 && names.slice(1, 4).some((name) => name !== '')) names[0] = '';
   return {
     points: series.map(({ day, drainPct }) => ({
       label: day,
       value: drainPct,
       x: Date.parse(`${day}T12:00:00Z`),
     })),
-    axisLabels: series.map(({ day }) => {
-      const name = MONTHS[Number(day.slice(5, 7)) - 1] ?? '';
-      if (name === month) return '';
-      month = name;
-      return name;
-    }),
+    axisLabels: names,
   };
 }
 

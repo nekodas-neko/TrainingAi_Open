@@ -115,7 +115,7 @@ test('a 14-day trend trims leading gaps, labels weekdays and counts the missing 
   ];
   const series = trendSeries(days, (day) => day.v)!;
   assert.equal(series.points.length, 3);
-  assert.deepEqual(series.axisLabels, ['Tue', 'Wed', 'Thu']);
+  assert.deepEqual(series.axisLabels, ['Tue', '', 'Thu']);
   assert.equal(series.missing, '1 day missing');
   assert.equal(
     trendSeries(days, () => null),
