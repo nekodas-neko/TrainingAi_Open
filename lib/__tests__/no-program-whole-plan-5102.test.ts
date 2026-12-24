@@ -139,9 +139,11 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
       if (user === WITH) await log(user, TYPED, 150, 8, { noProgram: true })
       saveAgain.set(user, await log(user, TYPED, 82, 7, { sessionId, plannedWeights: [82] }))
     }
+    // The newest log of a program workout: the first test left a later empty one of the same lift.
     const newest = async (user: string) => (await pool.query(
       `SELECT el.estimated_1rm FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
-       WHERE ws.user_id = $1 AND el.exercise_name = $2 ORDER BY el.logged_at DESC LIMIT 1`, [user, TYPED])).rows[0].estimated_1rm
+       WHERE ws.user_id = $1 AND el.exercise_name = $2 AND ws.phase_type IS DISTINCT FROM 'no_program'
+       ORDER BY el.logged_at DESC LIMIT 1`, [user, TYPED])).rows[0].estimated_1rm
     const before = await newest(WITH)
     expect(before).toBe(await newest(WITHOUT))
     for (const user of [WITH, WITHOUT]) await saveAgain.get(user)!()
