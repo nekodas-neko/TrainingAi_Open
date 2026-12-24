@@ -263,11 +263,18 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
    not `main`, the `ref` to build. The workflow file itself must come from `main`.
 3. The APK is the `trainingai-release-apk` artifact on the run, kept 14 days.
 
-**What it does**
-- Signs with the **stable key the installed app uses**: the `ANDROID_DEBUG_KEYSTORE_B64` repository
-  secret (the legacy name for that key), decoded the way `android.yml` decodes it. The key is read
-  only by the signing step, after the build, and deleted straight after.
-- Fails the job, and keeps no APK, unless all of these hold:
+**What it does**, in separate jobs so the build never shares a machine with the key (#3947)
+- **`build`** installs, prebuilds, compiles and checks the merged manifest. It has no secret. It
+  keeps the APK, carrying only the template's debug signature, as
+  `trainingai-apk-not-release-signed` for 1 day, with its SHA-256.
+- **`sign`**, on a fresh runner, checks that SHA-256 and signs with the **stable key the installed
+  app uses**: the `ANDROID_DEBUG_KEYSTORE_B64` repository secret (the legacy name for that key).
+  Only the signing step can see it, and nothing is checked out or installed before or during it.
+  The key is written to a private folder and removed when the step ends, also on failure. The
+  certificate is read back next. Only then is the workflow's own commit of `main` checked out
+  (not `ref`), with no token kept and no packages installed, to run the full check below. The
+  checks share this job so that a signed APK is never uploaded before passing them.
+- Fails the run, and keeps no signed APK, unless all of these hold:
   - the package is `com.trainingai.app`;
   - the certificate SHA-256 equals `android.yml`'s `EXPECTED_CERT_SHA256`;
   - the version code equals the input;
@@ -281,8 +288,9 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
     "Display over other apps" among them), none of `FORBIDDEN_PERMISSIONS`, and both foreground
     services with their types (`REQUIRED_FOREGROUND_SERVICES`). These are floors: the APK may
     declare more, and the job's output lists all of it.
-  The check is `mobile/scripts/verify-release-apk.mjs`.
-- **Publishes nothing by default.** The build job is read-only and keeps the APK as a 14-day
+  The check is `mobile/scripts/verify-release-apk.mjs`. It comes from `main` while the APK may be
+  an older tag, so an exclusion added to `private-backups.cjs` since that tag fails the run.
+- **Publishes nothing by default.** The build and sign jobs are read-only and keeps the APK as a 14-day
   workflow artifact. It never touches `apk-latest` (which `lib/github-release.ts` offers to the
   installed Capacitor app as an update). Publishing is the next section, and is off until the switch.
 - Installing it is the owner's switch-over step (checklist above), with `adb install -r` only.
