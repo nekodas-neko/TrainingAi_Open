@@ -23,7 +23,8 @@ const google = 'Sign in with Google or email';
 async function show(state: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
   Object.assign(account, { reason: null, appleAvailable: false, ...extra });
   Object.assign(account.state, {
-    status: 'signedOut', profile: null, hasSession: false, message: null, attemptStale: false, ...state,
+    status: 'signedOut', profile: null, hasSession: false, message: null, attemptStale: false, ranOut: false,
+    ...state,
   });
   const view = { connected: false, data: null, loading: false, refreshing: false, error: null, saved: false };
   await dom.act(async () =>
@@ -45,6 +46,15 @@ test('signed out: the card signs in itself', async () => {
 test('Apple is offered below, only where the account says so', async () => {
   await show({}, { appleAvailable: true });
   assert.deepEqual(buttons(), [google, 'Apple']);
+});
+
+test('a sign-in that ran out says so, in place of the welcome and the new-here line (#5091)', async () => {
+  await show({ ranOut: true });
+  assert.ok(text().includes(
+    'Your sign-in ran out. Sign in again to carry on. Anything not uploaded yet is still on this phone.'));
+  assert.ok(!text().includes('in one place'));
+  assert.ok(!text().includes(newHere));
+  assert.deepEqual(buttons(), [google]);
 });
 
 test('signing in, a stale attempt, an error and no account service', async () => {

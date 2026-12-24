@@ -21,6 +21,11 @@ export const MOBILE_CALLBACKS = {
 export type MobileClient = keyof typeof MOBILE_CALLBACKS;
 const SESSION_KEY = 'fitnessai.session.v1';
 const PENDING_KEY = 'fitnessai.pending.v1';
+/** #5091: the backend a working sign-in ran out on, kept until a sign-in works again. */
+const RAN_OUT_KEY = 'fitnessai.ran-out.v1';
+/** #5091: what a tab and the Account screen say after a working sign-in expired. */
+export const RAN_OUT_MESSAGE =
+  'Your sign-in ran out. Sign in again to carry on. Anything not uploaded yet is still on this phone.';
 const TRANSACTION_AGE = 10 * 60 * 1000;
 /** How long a browser sign-in may sit without a callback before a new tap replaces it. */
 export const STUCK_ATTEMPT_GRACE = 90 * 1000;
@@ -66,6 +71,11 @@ export type AccountState = {
   attemptStale: boolean;
   /** #4721: another account's unsent changes, while the sign-in waits for an answer about them. */
   unsentSwitch?: number | null;
+  /**
+   * #5091: a sign-in that worked before expired. Not set by signing out, on a first start, by a
+   * refused or switched-off account, or by a server that could not be reached.
+   */
+  ranOut?: boolean;
 };
 /**
  * "Retry account check" is for a saved session whose account could not be read: no profile yet, or
@@ -196,6 +206,7 @@ export class AccountSession {
   private renewBackoffUntil = 0;
   /** #3369: the account this phone's data belongs to and the admin reset it has wiped for. */
   private device: DeviceRecord | null = null;
+  private ranOut = false;
   private staleRun: Promise<void> | null = null;
   /** #4721: the open question about another account's unsent changes. */
   private switchQuestion: { count: number; answer: (proceed: boolean) => void } | null = null;
@@ -298,6 +309,22 @@ export class AccountSession {
     this.staleRun = run;
     return run;
   }
+  /** Both tokens are past their time, as this phone's clock reads it. */
+  private expired(session: Partial<SavedSession>) {
+    const past = (at: unknown) => typeof at === 'number' && at <= nowSeconds();
+    return past(session.expiresAt) && (!session.refreshToken || past(session.refreshExpiresAt));
+  }
+  /** #5091. Only words a card: a failed save never changes what happens to the sign-in. */
+  private async setRanOut(value: boolean) {
+    this.ranOut = value;
+    try {
+      await this.write(() =>
+        value ? this.platform.set(RAN_OUT_KEY, this.origin) : this.platform.remove(RAN_OUT_KEY),
+      );
+    } catch (error) {
+      this.record('ran_out_store_failed', error);
+    }
+  }
   /** A session can make requests while its access token is live, or while it can renew one. */
   private usable(session: SavedSession | null): session is SavedSession {
     return !!session && (session.expiresAt > nowSeconds() || !!session.refreshToken);
@@ -383,7 +410,14 @@ export class AccountSession {
         [400, 401, 403].includes(error.status) &&
         this.session?.refreshToken === presented
       ) {
-        await this.signOut('Your session ended. Sign in again.');
+        // #5091: refused after its own time was up is a sign-in that ran out. Refused before that
+        // was revoked or switched off.
+        const expiredAt = session.refreshExpiresAt;
+        if (session.userId && expiredAt !== undefined && expiredAt <= nowSeconds()) {
+          await this.signOut(null, 'ranOut');
+        } else {
+          await this.signOut('Your session ended. Sign in again.');
+        }
         return {};
       }
       this.renewBackoffUntil = Date.now() + RENEW_BACKOFF_MS;
@@ -530,6 +564,7 @@ export class AccountSession {
       expiresAt: this.session?.expiresAt ?? null,
       attemptStale: status === 'signingIn' && this.stale,
       unsentSwitch: this.switchQuestion?.count ?? null,
+      ranOut: this.ranOut,
     };
     this.listeners.forEach((listener) => listener(this.current));
   }
@@ -583,11 +618,13 @@ export class AccountSession {
     );
     const generation = ++this.generation;
     try {
-      const [stored, savedPending, savedDevice] = await Promise.all([
+      const [stored, savedPending, savedDevice, savedRanOut] = await Promise.all([
         this.platform.get(SESSION_KEY),
         this.platform.get(PENDING_KEY),
         this.platform.get(DEVICE_RECORD_KEY),
+        this.platform.get(RAN_OUT_KEY),
       ]);
+      this.ranOut = savedRanOut === this.origin;
       this.device = parseDeviceRecord(savedDevice);
       const raw = stored ? (JSON.parse(stored) as Partial<SavedSession>) : null;
       if (generation !== this.generation) {
@@ -613,6 +650,9 @@ export class AccountSession {
       ) {
         this.session = raw as SavedSession;
       } else {
+        if (raw && raw.origin === this.origin && raw.userId && this.expired(raw)) {
+          await this.setRanOut(true);
+        }
         this.clearAccountData();
         await this.write(() => this.platform.remove(SESSION_KEY));
       }
@@ -691,7 +731,7 @@ export class AccountSession {
       return;
     }
     if (link && !this.usable(this.session)) {
-      await this.signOut('Your session expired. Sign in again.');
+      await this.signOutExpired();
       return;
     }
     const generation = ++this.generation;
@@ -732,6 +772,9 @@ export class AccountSession {
         error !== null &&
         'code' in error &&
         error.code === 'ERR_REQUEST_CANCELED';
+      if (error instanceof ApiError && error.code === 'account_pending' && this.ranOut) {
+        await this.setRanOut(false);
+      }
       const message = cancelled
         ? 'Apple sign-in cancelled.'
         : error instanceof ApiError && error.code === 'account_pending'
@@ -834,6 +877,7 @@ export class AccountSession {
       }
       if ('error' in result) {
         this.record(`callback_${result.error}`);
+        if (result.error === 'account_pending' && this.ranOut) await this.setRanOut(false);
         this.publish(
           'signedOut',
           result.error === 'account_pending'
@@ -869,7 +913,7 @@ export class AccountSession {
       return Promise.resolve();
     }
     if (!this.usable(this.session)) {
-      return this.signOut('Your session expired. Sign in again.');
+      return this.signOutExpired();
     }
     if (this.profileRequest?.generation === this.generation) {
       return this.profileRequest.promise;
@@ -908,7 +952,8 @@ export class AccountSession {
       );
       if (settled === 'declined') {
         // Go back: signed out, with the other account's data as it was.
-        if (generation === this.generation) await this.signOut();
+        // Not a sign-out of the person's: an earlier expiry still holds for the data on the phone.
+        if (generation === this.generation) await this.signOut(null, this.ranOut ? 'ranOut' : 'chosen');
         return;
       }
       if (settled === 'wiped' && storesOpen) {
@@ -930,6 +975,10 @@ export class AccountSession {
           this.session = session;
         }
       });
+      if (generation !== this.generation) {
+        return;
+      }
+      if (this.ranOut) await this.setRanOut(false);
       if (generation !== this.generation) {
         return;
       }
@@ -1003,7 +1052,19 @@ export class AccountSession {
       this.platform.clearAccountData?.();
     } catch {}
   }
-  async signOut(message: string | null = null) {
+  private signOutExpired() {
+    return this.session?.userId
+      ? this.signOut(null, 'ranOut')
+      : this.signOut('Your session expired. Sign in again.');
+  }
+  /**
+   * `why` is 'chosen' when the person signed out, which forgets an earlier expiry and waits for the
+   * server to end the sign-in; 'ranOut' remembers this one (#5091).
+   */
+  async signOut(
+    message: string | null = null,
+    why: 'chosen' | 'ranOut' | 'other' = message === null ? 'chosen' : 'other',
+  ) {
     const previous = this.session;
     this.signOuts += 1;
     const generation = ++this.generation;
@@ -1013,6 +1074,8 @@ export class AccountSession {
     // A sign-out while the question is open answers it: nothing is wiped.
     this.switchQuestion?.answer(false);
     this.switchQuestion = null;
+    if (why === 'ranOut') this.ranOut = true;
+    if (why === 'chosen') this.ranOut = false;
     this.publish('checking');
     try {
       this.platform.dismiss();
@@ -1025,6 +1088,7 @@ export class AccountSession {
         ? this.platform.revokeSession(previous.origin, previous.accessToken, previous.refreshToken).catch(() => {})
         : null;
     try {
+      if (why !== 'other') await this.setRanOut(why === 'ranOut');
       await this.write(async () => {
         await this.platform.remove(SESSION_KEY);
         await this.platform.remove(PENDING_KEY);
@@ -1032,7 +1096,7 @@ export class AccountSession {
       if (generation === this.generation) {
         this.publish(this.session ? 'signedIn' : 'signedOut', message, this.current.profile);
       }
-      if (message === null && revoke) await revoke;
+      if (why === 'chosen' && revoke) await revoke;
     } catch (failure) {
       if (generation === this.generation) {
         this.publish(
