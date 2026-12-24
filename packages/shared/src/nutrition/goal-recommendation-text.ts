@@ -7,6 +7,7 @@
 // claim the inputs cannot support: the old prompt's sleep-versus-mood pattern hunting is gone,
 // because a pattern from a handful of paired days is exactly what a template should not assert.
 
+import { storedPhaseName } from '../ai-periodization/status-labels'
 import type { ActivityLevel, FitnessGoal } from '../types/user'
 import type { BaselineResult } from './goal-recommendation'
 import { plural } from '../format/plural'
@@ -104,7 +105,7 @@ export function buildGoalExplanation(i: GoalExplanationInput): GoalExplanation {
   }
 
   if (i.phase && (i.phase.phaseType === 'deload' || i.phase.phaseType === 'testing')) {
-    reasoning.push(`The ${i.phase.name} phase is a ${i.phase.phaseType} phase, so lower training output in this window is expected and does not change the targets.`)
+    reasoning.push(`The ${storedPhaseName(i.phase.name)} phase is a ${i.phase.phaseType} phase, so lower training output in this window is expected and does not change the targets.`)
   }
 
   const insights: string[] = [

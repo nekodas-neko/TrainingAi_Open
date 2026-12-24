@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PHASE_LABELS, PHASE_LONG_LABELS, lastTrainedLabel, phaseLabel, phaseLongLabel } from '../status-labels'
+import { PHASE_LABELS, PHASE_LONG_LABELS, lastTrainedLabel, phaseLabel, phaseLongLabel, storedPhaseName } from '../status-labels'
 import { explainExerciseChoice } from '../explain'
 import { aiDynamicFallbackPhaseStatus } from '../../workout/session-data'
 
@@ -41,5 +41,17 @@ describe('the plain phase names', () => {
     const lines = explainExerciseChoice({ phase: 'realisation', role: 'primary', rm1Trend: 'flat', rm1ChangeKg: 0 } as never)
     expect(lines[0]).toMatch(/^Peak phase — /)
     expect(aiDynamicFallbackPhaseStatus({ phase: 'accumulation', sessionsInPhase: 1 }).phase.name).toBe('Build')
+  })
+})
+
+describe('a stored phase name as it is shown', () => {
+  it('reads a default name as its plain word', () => {
+    expect(['Accumulation', 'Intensification', 'Realisation', 'Peak', 'Deload', 'Testing'].map(storedPhaseName))
+      .toEqual(['Build', 'Intensify', 'Peak', 'Peak', 'Deload', 'Testing'])
+  })
+
+  it('leaves a name a person typed alone', () => {
+    expect(['accumulation', 'Accumulation 2', 'My block', 'toString'].map(storedPhaseName))
+      .toEqual(['accumulation', 'Accumulation 2', 'My block', 'toString'])
   })
 })

@@ -36,12 +36,12 @@ test('the card header equals Plan progress for the same week and window', () => 
   // Plan progress abbreviates the phase for its narrow strip; the card has room and keeps the full name.
   // The week and window, the part that was counted differently, are the same words.
   const card = detailFor({ ...openEnded, weekNumber: 3, windowWeeks: 4 });
-  assert.equal(card, 'Accumulation · week 3 of 4');
+  assert.equal(card, 'Build · week 3 of 4');
   assert.equal(card?.split(' · ')[1], heading.split(' · ')[1]);
 });
 
 test('with no program week the card keeps Session N', () => {
-  assert.equal(detailFor(openEnded), 'Accumulation · Session 3');
+  assert.equal(detailFor(openEnded), 'Build · Session 3');
 });
 
 test('a non-AI program is unchanged', () => {

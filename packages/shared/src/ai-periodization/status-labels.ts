@@ -33,6 +33,19 @@ export function phaseLongLabel(phase: string): string {
   return (PHASE_LONG_LABELS as Record<string, string>)[phase] ?? phase
 }
 
+/** The names the standard phase sets are seeded with. */
+const DEFAULT_PHASE_NAMES: Record<string, string> = {
+  Accumulation: 'accumulation',
+  Intensification: 'intensification',
+  Realisation: 'realisation',
+}
+
+/** A stored phase's name as it is shown (#4227): a default name reads as its plain word, and a name a person
+ *  typed is left alone. Nothing stored changes. */
+export function storedPhaseName(name: string): string {
+  return Object.hasOwn(DEFAULT_PHASE_NAMES, name) ? phaseLongLabel(DEFAULT_PHASE_NAMES[name]!) : name
+}
+
 /** The right-hand recency label of a session row: "Never trained", "Trained today", "Yesterday",
  *  "3d ago". Never "1 days ago". */
 export function lastTrainedLabel(daysAgo: number | null | undefined): string {

@@ -1,3 +1,4 @@
+import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { HealthResourceHeader } from './HealthResourceHeader';
 import { memo, useState } from 'react';
 import { View } from 'react-native';
@@ -264,7 +265,7 @@ function StrengthWorkingCard() {
         <Stack direction="row" align="center" wrap>
           {state.data?.phaseName && (
             <AppText variant="micro" style={{ color: theme.progress.strength }}>
-              {state.data.phaseName}
+              {storedPhaseName(state.data.phaseName)}
               {state.data.cycleLabel ? ` · ${state.data.cycleLabel}` : ''}
             </AppText>
           )}
