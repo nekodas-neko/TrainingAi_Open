@@ -2,7 +2,18 @@ import { z } from 'zod';
 import {
   DayCheckinScalesSchema,
   DayCheckinExtrasSchema,
+  applyDayCheckin,
 } from '@trainingai/shared/validation/day-checkin';
+/** Today's row as it will read once the queued saves have gone, oldest first (#5104). */
+export function overlayCheckin(
+  base: unknown,
+  queued: readonly { payload: Record<string, unknown> }[],
+): Record<string, unknown> | null {
+  return queued.reduce<Record<string, unknown> | null>(
+    (row, operation) => applyDayCheckin(row, operation.payload),
+    (base ?? null) as Record<string, unknown> | null,
+  );
+}
 export const morningSchema = DayCheckinScalesSchema.merge(DayCheckinExtrasSchema)
   .extend({ phase: z.literal('morning') })
   .strict();
@@ -66,4 +77,3 @@ export const readinessVerdictSpec = (date: string) => ({
   }).passthrough(),
 });
 
-export { carriedVsNormal } from '@trainingai/shared/checkin/carried-vs-normal';

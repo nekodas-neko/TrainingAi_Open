@@ -2,6 +2,7 @@ import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
+import { trimOlderCheckins } from '../../../core/sync/checkin-remainder.ts';
 import {
   ChangeRefused,
   addNotice,
@@ -36,7 +37,10 @@ import {
   rejectMealImage,
 } from '@trainingai/shared/nutrition/meal-image';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
-import { dayCheckinHasAnswers } from '@trainingai/shared/validation/day-checkin';
+import {
+  applyDayCheckin,
+  dayCheckinHasAnswers,
+} from '@trainingai/shared/validation/day-checkin';
 import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
 import { SupplementLogSchema } from '@trainingai/shared/validation/supplement';
 import { z } from 'zod';
@@ -542,9 +546,8 @@ export const ROW_KEYS: Record<NutritionOperation['domain'], RowKeyRule> = {
   saved_meals: { kind: 'saved meal', key: (op) => [op.payload.id] },
   supplements: { kind: 'supplement', key: (op) => [op.payload.id] },
   supplement_logs: { kind: 'supplement', key: (op) => [op.payload.supplementId, op.date] },
-  // The server replaces every field of a day's check-in on each save (saveDayCheckin sets all
-  // columns from EXCLUDED), so a newer check-in for the same day and phase does make an older one
-  // obsolete, and a check-in for another day never does.
+  // A check-in save writes only the answers it carries (#5104), so a newer one for the same day and
+  // phase takes over those answers only; `withoutNewer` leaves the older one the rest.
   day_checkins: { kind: 'check-in', key: (op) => [op.date, op.payload.phase ?? 'evening'] },
   plan_meal_answers: { kind: 'meal answer', key: (op) => [op.payload.planMealId, op.date] },
 };
@@ -596,6 +599,23 @@ function addReplaced(notices: string[], queue: NutritionOperation[], older: Set<
   return queue
     .filter((op) => older.has(op.id))
     .reduce((all, op) => addNotice(all, replacedNotice(kindOf(op))), notices);
+}
+// What accepted changes do to the set-aside ones before them: a row's older change goes, except a
+// check-in, which keeps the answers the newer one did not give.
+function settleOlder(accepted: NutritionOperation[], queue: NutritionOperation[]) {
+  const older = replacedBy(accepted, queue);
+  const checkins = new Set(
+    queue.filter((op) => op.domain === 'day_checkins' && older.has(op.id)).map((op) => op.id),
+  );
+  const trimmed = trimOlderCheckins(queue, checkins, (op) =>
+    accepted.filter((done) => rowKeyOf(done) === rowKeyOf(op)),
+  );
+  for (const id of checkins) {
+    if (!trimmed.emptied.has(id)) {
+      older.delete(id);
+    }
+  }
+  return { older, queue: trimmed.queue };
 }
 // Whether a later queued change must stay behind an earlier one that is held back: it is about the
 // same row, or carries the earlier row's id (a log of the food it creates, a meal of its foods).
@@ -1769,8 +1789,20 @@ export class NutritionStore {
       const target = state.operations.find((op) => op.id === id && deadLettered(op));
       // A newer change to the same row is queued or already going up: sending this one after it
       // would put the older value over it. It is dropped, and the person is told (#4726).
-      if (supersededOnRetry(state.operations, id, (a, b) => rowKeyOf(a) === rowKeyOf(b))) {
-        return {
+      let operations = state.operations;
+      if (supersededOnRetry(operations, id, (a, b) => rowKeyOf(a) === rowKeyOf(b))) {
+        const at = operations.findIndex((op) => op.id === id);
+        const trimmed =
+          target?.domain === 'day_checkins'
+            ? trimOlderCheckins(operations, new Set([id]), (old) =>
+                operations
+                  .slice(at + 1)
+                  .filter((op) => !deadLettered(op) && rowKeyOf(op) === rowKeyOf(old)),
+              )
+            : null;
+        if (trimmed && !trimmed.emptied.size) {
+          operations = trimmed.queue;
+        } else return {
           operations: state.operations.filter((op) => op.id !== id),
           setAside: addNotice(state.setAside, replacedNotice(kindOf(target!))),
         };
@@ -1783,7 +1815,7 @@ export class NutritionStore {
         };
       }
       return {
-        operations: state.operations.map((op) =>
+        operations: operations.map((op) =>
           op.id === id && deadLettered(op) ? { ...op, rejected: undefined, acknowledged: false } : op,
         ),
         http: state.http.map((op) =>
@@ -1948,9 +1980,9 @@ export class NutritionStore {
     if (confirmed.length) {
       const gone = new Set(confirmed.map((op) => op.id));
       await this.write((state) => {
-        const older = replacedBy(confirmed, state.operations);
+        const { older, queue } = settleOlder(confirmed, state.operations);
         return {
-          operations: state.operations.filter((x) => !gone.has(x.id) && !older.has(x.id)),
+          operations: queue.filter((x) => !gone.has(x.id) && !older.has(x.id)),
           ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
         };
       });
@@ -2128,9 +2160,9 @@ export class NutritionStore {
       throw new ChangeRefused('Readback not confirmed.');
     }
     await this.write((state) => {
-      const older = replacedBy([op], state.operations);
+      const { older, queue } = settleOlder([op], state.operations);
       return {
-        operations: state.operations.filter((x) => x.id !== op.id && !older.has(x.id)),
+        operations: queue.filter((x) => x.id !== op.id && !older.has(x.id)),
         ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
       };
     });
@@ -2605,7 +2637,7 @@ export function nutritionView(state: NutritionState, date: string) {
       supplements = supplements.map((s) => (s.id === p.supplementId ? overlayDose(s, p) : s));
     }
     if (op.domain === 'day_checkins') {
-      checkin = { ...(checkin && typeof checkin === 'object' ? checkin : {}), ...p };
+      checkin = applyDayCheckin(checkin, p);
     }
     if (op.domain === 'plan_meal_answers') {
       answers = answers.filter((a) => a.planMealId !== p.planMealId);

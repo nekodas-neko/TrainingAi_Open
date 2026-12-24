@@ -104,47 +104,14 @@ export function readinessCardLine(prompt: ReadinessPrompt): string | null {
   return prompt.kind === 'silent' ? null : prompt.line;
 }
 
-type SavedCheckin = {
-  [key: string]: unknown;
-  soreMuscles?: string[] | null;
-  journal?: string | null;
-  illnessContext?: 'sick' | 'alcohol' | 'poor_sleep' | null;
-};
-const carried = [
-  'physicalTiredness',
-  'mentalDrain',
-  'barelyMoved',
-  'hydration',
-  'lateHeavyMeal',
-  'wakeMood',
-  'perceivedRecovery',
-  'motivation',
-  'sleepQualityFeel',
-  'restingSoreness',
-  'perceivedRecoveryTouched',
-  'sleepQualityFeelTouched',
-] as const;
-
 /**
- * The morning check-in to save for a tapped answer. A check-in save writes the whole row, so every
- * answer already given today is carried over and only the comparison changes: tapping here must not
- * blank the sleep feel or soreness the morning sheet saved. `vsNormalTouched` is true because this
- * is a real tap, not the sheet's seeded neutral.
+ * The morning check-in to save for a tapped answer: the comparison and nothing else, so a sleep or
+ * illness answer saved today stays as it is (#5104). `vsNormalTouched` is true because this is a
+ * real tap, not the sheet's seeded neutral.
  */
-export function feelCheckin(row: SavedCheckin | null | undefined, feel: Feel, vsQuestion: 1 | 2) {
-  const kept: Record<string, unknown> = {};
-  for (const key of carried) {
-    const value = row?.[key];
-    if (typeof value === 'number' || typeof value === 'boolean') {
-      kept[key] = value;
-    }
-  }
+export function feelCheckin(feel: Feel, vsQuestion: 1 | 2) {
   return {
-    ...kept,
     phase: 'morning' as const,
-    soreMuscles: row?.soreMuscles ?? [],
-    journal: row?.journal ?? null,
-    illnessContext: row?.illnessContext ?? null,
     vsNormal: feel,
     vsQuestion,
     vsNormalTouched: true,

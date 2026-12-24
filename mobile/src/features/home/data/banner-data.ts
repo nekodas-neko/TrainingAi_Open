@@ -1,10 +1,11 @@
 import type { HealthStore } from '../../health/data/HealthStore.ts';
+import { overlayCheckin } from '../../health/data/checkin.ts';
 
 /**
  * Whether the morning sheet should open itself. It keys on the sleep feel being missing, not on a
  * check-in row existing: a Home readiness answer (#2106) creates the day's row without one, and
- * that must not stop the sheet offering itself. Every save of the sheet writes a numeric
- * `sleepQualityFeel`, so a number there means the sheet has been done.
+ * that must not stop the sheet offering itself. A number there, or a save from the sheet still
+ * queued, means the sheet has been done.
  */
 export async function shouldOfferMorning(
   store: Pick<HealthStore, 'getSnapshot' | 'readCheckin'>,
@@ -12,14 +13,19 @@ export async function shouldOfferMorning(
 ) {
   const sleepFeelSaved = () => {
     const state = store.getSnapshot();
-    const pending = state.operations
-      .filter((operation) => operation.domain === 'day_checkins' && operation.date === date)
-      .at(-1);
-    const row = (pending?.payload ?? state.checkins[date]) as
-      | { sleepQualityFeel?: unknown }
-      | null
-      | undefined;
-    return typeof row?.sleepQualityFeel === 'number';
+    const pending = state.operations.filter(
+      (operation) => operation.domain === 'day_checkins' && operation.date === date,
+    );
+    // A queued save from the sheet carries its sleep flag, with or without a value (#5104).
+    if (
+      pending.some(
+        ({ payload }) =>
+          payload.sleepQualityFeelTouched !== undefined && payload.vsNormal === undefined,
+      )
+    ) {
+      return true;
+    }
+    return typeof overlayCheckin(state.checkins[date], pending)?.sleepQualityFeel === 'number';
   };
   if (sleepFeelSaved()) {
     return false;

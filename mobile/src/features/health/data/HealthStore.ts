@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
 import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
+import { trimOlderCheckins } from '../../../core/sync/checkin-remainder.ts';
 import {
   BodyMetadataPostSchema,
   validWaterMlDeltaOrNull,
@@ -222,8 +223,8 @@ export const SUBJECTS: Record<HealthOperation['domain'], (op: HealthOperation) =
   // night's id, so a save or removal on that date replaces the one before it.
   manual_sleep: (op) => [op.date],
   partial_night: (op) => [op.payload.id],
-  // The server replaces every field of a day's check-in (saveDayCheckin sets all columns), so a
-  // newer check-in for the same day and phase replaces an older one whole.
+  // A check-in save writes only the answers it carries (#5104), so a newer one for the same day and
+  // phase takes over those answers only; an older set-aside one keeps the rest.
   day_checkins: (op) => [op.date, op.payload.phase ?? 'morning'],
   // The server keeps one bedtime per night date (setManualSleepStart(userId, date, at)), so a
   // newer bedtime for the same date replaces an older one.
@@ -252,6 +253,15 @@ function replacedBy(accepted: HealthOperation, queue: HealthOperation[]): string
         subject(op) === subject(accepted),
     )
     .map((op) => op.id);
+}
+// A set-aside check-in keeps the answers the accepted one did not give; the rest of its kind go.
+function settleOlder(accepted: HealthOperation, queue: HealthOperation[]) {
+  const older = new Set(replacedBy(accepted, queue));
+  if (accepted.domain !== 'day_checkins') {
+    return { older, queue };
+  }
+  const trimmed = trimOlderCheckins(queue, older, () => [accepted]);
+  return { older: trimmed.emptied, queue: trimmed.queue };
 }
 // The kind of entry a notice names, never its value.
 function entryName(op: HealthOperation) {
@@ -854,8 +864,8 @@ export class HealthStore {
               // The server now holds a newer value for this record: an older one of ours that was
               // set aside would overwrite it on Retry, so it is dropped instead (#4726). A water
               // log is an amount to add, not a value, so none of those are replaced.
-              const older = replacedBy(change, state.operations);
-              const named = state.operations.find((op) => older.includes(op.id));
+              const { older, queue } = settleOlder(change, state.operations);
+              const named = state.operations.find((op) => older.has(op.id));
               let setAside = named
                 ? addNotice(state.setAside, replacedNotice(entryName(named)))
                 : state.setAside;
@@ -867,8 +877,8 @@ export class HealthStore {
                 );
               }
               return {
-                operations: state.operations
-                  .filter((op) => !older.includes(op.id))
+                operations: queue
+                  .filter((op) => !older.has(op.id))
                   .map((op) => (op.id === change.id ? { ...op, acknowledged: true } : op)),
                 ...(setAside === state.setAside ? {} : { setAside }),
               };
@@ -1054,15 +1064,27 @@ export class HealthStore {
     await this.write((state) => {
       // A newer value for the same record is queued or already going up: sending this one after
       // it would put the older value over it. It is dropped, and the person is told.
-      const target = supersededOnRetry(state.operations, id, sameValueRow);
-      if (target) {
+      let operations = state.operations;
+      const target = supersededOnRetry(operations, id, sameValueRow);
+      const at = operations.findIndex((op) => op.id === id);
+      const trimmed =
+        target?.domain === 'day_checkins'
+          ? trimOlderCheckins(operations, new Set([id]), (old) =>
+              operations
+                .slice(at + 1)
+                .filter((op) => !deadLettered(op) && sameValueRow(old, op)),
+            )
+          : null;
+      if (trimmed && !trimmed.emptied.size) {
+        operations = trimmed.queue;
+      } else if (target) {
         return {
           operations: state.operations.filter((op) => op.id !== id),
           setAside: addNotice(state.setAside, replacedNotice(entryName(target))),
         };
       }
       return {
-        operations: state.operations.map((op) =>
+        operations: operations.map((op) =>
           op.id === id && deadLettered(op) ? { ...op, rejected: undefined, attempts: undefined } : op,
         ),
       };
