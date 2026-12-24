@@ -266,3 +266,22 @@ test('with only the older permissions a failing rebuild is posted no more often 
   // Twice, as before the newer types: the queued one first, then again after the changes page.
   assert.equal(hc.rebuilds() - before, 2);
 });
+
+test('a newer type that fails every run does not stop the older types’ rebuild, and is reported', async () => {
+  const hc = phone();
+  hc.server('new');
+  hc.grant(all);
+  hc.failReads('OxygenSaturation');
+  hc.write(reading('steps-1', 'Steps', 900));
+  const store = await hc.account().open();
+  await store.setEnabled(true);
+  for (let run = 1; run <= 2; run++) {
+    hc.write(reading(`steps-run-${run}`, 'Steps', 100));
+    hc.advance();
+    const before = hc.rebuilds();
+    await store.run(true);
+    assert.equal(hc.times(`steps-run-${run}`), 1);
+    assert.ok(hc.rebuilds() > before, `run ${run} rebuilds`);
+    assert.match(store.getSnapshot().error ?? '', /This type cannot be read/);
+  }
+});

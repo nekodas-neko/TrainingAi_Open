@@ -929,49 +929,56 @@ export class HealthConnectImportStore {
           await this.release(types);
           await this.flush(types);
         }
+        // #4928: each newer type on its own, so one that cannot be read does not stop the rebuild.
+        let failure: unknown;
         for (const type of askFirstHealthConnectTypes) {
           if (!readable(type) || this.canceled || pages >= 40) continue;
-          // One scan at a time: a half-read main or other newer type finishes first.
-          if (this.disk.scan && this.disk.scan.types[0] !== type) continue;
-          const stream = this.disk.extra[type] ?? newStream;
-          if (!stream.token && !this.disk.scan)
-            await this.startScan([type], hasHistory, stream.rescanFrom, {});
-          while (this.disk.scan && !this.canceled && pages++ < 40) {
-            if (!this.takes(type)) await this.write({ ...this.disk, scan: null });
-            else await this.scanPage(types);
-          }
-          let more = true;
-          while (!this.disk.scan && more && !this.canceled && pages++ < 40) {
-            const current = this.disk.extra[type];
-            if (!current?.token || !this.takes(type)) break;
-            const page = await this.native(
-              this.reader.changes([type], current.token),
-              NATIVE_PAGE_MS,
-            );
-            if (this.canceled) return;
-            if (page.expired) {
-              await this.write({
-                ...this.disk,
+          try {
+            // One scan at a time: a half-read main or other newer type finishes first.
+            if (this.disk.scan && this.disk.scan.types[0] !== type) continue;
+            const stream = this.disk.extra[type] ?? newStream;
+            if (!stream.token && !this.disk.scan)
+              await this.startScan([type], hasHistory, stream.rescanFrom, {});
+            while (this.disk.scan && !this.canceled && pages++ < 40) {
+              if (!this.takes(type)) await this.write({ ...this.disk, scan: null });
+              else await this.scanPage(types);
+            }
+            let more = true;
+            while (!this.disk.scan && more && !this.canceled && pages++ < 40) {
+              const current = this.disk.extra[type];
+              if (!current?.token || !this.takes(type)) break;
+              const page = await this.native(
+                this.reader.changes([type], current.token),
+                NATIVE_PAGE_MS,
+              );
+              if (this.canceled) return;
+              if (page.expired) {
+                await this.write({
+                  ...this.disk,
+                  extra: {
+                    ...this.disk.extra,
+                    [type]: { ...current, token: null, rescanFrom: current.tokenAt },
+                  },
+                });
+                break;
+              }
+              await this.append(page.records, page.deleted, {
                 extra: {
                   ...this.disk.extra,
-                  [type]: { ...current, token: null, rescanFrom: current.tokenAt },
+                  [type]: {
+                    token: page.token,
+                    tokenAt: new Date(this.now()).toISOString(),
+                    rescanFrom: null,
+                  },
                 },
+                skipped: this.disk.skipped + page.skipped,
               });
-              break;
+              await this.flush(types);
+              more = page.more;
             }
-            await this.append(page.records, page.deleted, {
-              extra: {
-                ...this.disk.extra,
-                [type]: {
-                  token: page.token,
-                  tokenAt: new Date(this.now()).toISOString(),
-                  rescanFrom: null,
-                },
-              },
-              skipped: this.disk.skipped + page.skipped,
-            });
-            await this.flush(types);
-            more = page.more;
+          } catch (error) {
+            if (error instanceof Error && error.message === RUN_STILL_READING) throw error;
+            failure = error;
           }
         }
         if (this.disk.needsRebuild && !this.canceled) {
@@ -985,6 +992,7 @@ export class HealthConnectImportStore {
           await this.flush(types);
         }
         // Everything else has gone; say what is still waiting on a permission.
+        if (failure) throw failure;
         // #4928: what waits for the server is not the person's to restore.
         if (this.disk.blocked.some((entry) => !entry.server) && !this.canceled)
           this.publish({ error: RESTORE_PERMISSION });

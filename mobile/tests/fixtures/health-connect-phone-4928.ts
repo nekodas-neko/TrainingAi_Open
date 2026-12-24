@@ -45,6 +45,7 @@ export function phone() {
   let offline = false;
   let rebuildFails = false;
   let rebuilds = 0;
+  let failing: string | null = null;
   let clock = start;
   const asked: HealthConnectType[][] = [];
   /** Every type Health Connect was asked to read, by a history page or a change token. */
@@ -63,6 +64,7 @@ export function phone() {
     history: async (type) => {
       if (!granted.includes(type)) throw new Error('SecurityException');
       read.push(type);
+      if (type === failing) throw new Error('This type cannot be read');
       return {
         records: [...records.values()].filter((row) => row.type === type),
         pageToken: null,
@@ -165,6 +167,9 @@ export function phone() {
     },
     server: (age: 'old' | 'new') => {
       server = age;
+    },
+    failReads: (type: HealthConnectType) => {
+      failing = type;
     },
     failRebuild: (value: boolean) => {
       rebuildFails = value;
