@@ -37,6 +37,8 @@ export const sim = {
   tests: [] as unknown[],
   /** Set when the read failed and nothing is saved: no data, an error. */
   readError: null as string | null,
+  /** The words a refused start left behind, until the screen clears them. */
+  actionError: null as string | null,
   /** Keeps a closing sheet on screen, as the real one is for the length of its animation. */
   holdClose: false,
 };
@@ -49,7 +51,10 @@ export const useWorkoutResource = () => ({
 });
 export const useWorkoutAction = () => ({
   busy: false,
-  error: null,
+  error: sim.actionError,
+  clear: () => {
+    sim.actionError = null;
+  },
   run: async (work: () => Promise<unknown>) => {
     await work();
     return true;
