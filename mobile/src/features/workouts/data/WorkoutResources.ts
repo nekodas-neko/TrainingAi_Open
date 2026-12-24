@@ -929,8 +929,16 @@ export class WorkoutResources {
     }
     entry.hydrated = true;
     entry.policy.succeeded();
-    entry.readAt = this.now();
-    entry.rereading = spec.degraded?.(data) ?? false;
+    const at = this.now();
+    entry.readAt = at;
+    const partial = spec.degraded?.(data) ?? false;
+    entry.rereading = partial;
+    // #5166. The hold is measured from the answer now shown, as after a load: this one if it is whole,
+    // none if it is marked. So a download only ever makes the held copy newer.
+    if (entry.degraded) {
+      entry.goodAt = partial ? null : at;
+      entry.goodHoldRevision = entry.holdRevision;
+    }
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }
