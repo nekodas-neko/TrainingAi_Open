@@ -457,3 +457,25 @@ test("opening the window during a rest marks what it asks, the last set's too", 
   await settled();
   assert.equal(f.of(exerciseId).effortShown, true);
 });
+
+// #4155 review 2.3: a mark that could not be saved leaves the set unmarked.
+test('a failing save of the mark is tried on the next change, not on each reading', async (t) => {
+  const f = await setup(t);
+  await f.record();
+  let tried = 0;
+  const reporter = createPipReporter(
+    { setPhase: () => {} },
+    () => f.now(),
+    null,
+    () => void tried++,
+    true,
+  );
+  reporter.update(f.workout());
+  for (let i = 1; i < 4; i++) {
+    f.wait(2_000);
+    reporter.heartRate({ bpm: 100 + i } as never);
+  }
+  assert.equal(tried, 1);
+  reporter.update({ ...f.workout() });
+  assert.equal(tried, 2);
+});

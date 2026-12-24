@@ -8,6 +8,7 @@ import {
   ASKING_RING,
   checkInView,
   chipsInOneRow,
+  watchUntilSeen,
 } from '../src/features/workouts/logging/rest-layout.ts';
 import { cover, isCovered, subscribeCovers } from '../src/shared/ui/covers.ts';
 import { restEffortCopy } from '../src/features/workouts/logging/effort.ts';
@@ -121,4 +122,27 @@ test('a question behind any sheet or dialog is not in view', () => {
   const screen = source('screens/GuidedWorkoutScreen.tsx');
   assert.match(screen, /onScreen && !covered && unseenEffort/);
   assert.match(source('components/InjuryControls.tsx'), /<Sheet\b/);
+});
+
+test('once found, the question is not looked for again until something changes', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let inView = false;
+  let looks = 0;
+  let calls = 0;
+  const stop = watchUntilSeen(
+    (found) => {
+      looks++;
+      if (inView) found();
+    },
+    () => calls++,
+    500,
+  );
+  t.mock.timers.tick(1_000);
+  assert.deepEqual([looks, calls], [3, 0], 'below the fold it keeps looking');
+  inView = true;
+  t.mock.timers.tick(5_000);
+  assert.deepEqual([looks, calls], [4, 1]);
+  stop();
+  assert.match(source('components/use-seen-in-view.ts'), /return watchUntilSeen\(/);
+  assert.match(source('screens/GuidedWorkoutScreen.tsx'), /\},\s+workout,\s+\);/);
 });

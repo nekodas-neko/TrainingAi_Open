@@ -29,3 +29,30 @@ export function checkInView(
     });
   });
 }
+
+/**
+ * Calls `seen` the first time `check` finds its target, looking every `everyMs` until then. Once only:
+ * a save that fails is tried again by the next run, on a workout change, never by the timer.
+ */
+export function watchUntilSeen(
+  check: (found: () => void) => void,
+  seen: () => void,
+  everyMs: number,
+) {
+  let done = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const stop = () => {
+    done = true;
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+  };
+  const look = () =>
+    check(() => {
+      if (done) return;
+      stop();
+      seen();
+    });
+  timer = setInterval(look, everyMs);
+  look();
+  return stop;
+}

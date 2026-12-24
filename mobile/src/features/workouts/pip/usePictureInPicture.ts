@@ -36,6 +36,7 @@ export function createPipReporter(
   let workout: WorkoutRecord | null = null;
   let hr: PipHeartRate | null = null;
   let hrSentAt = 0;
+  let markedOn: WorkoutRecord | null = null;
   function send() {
     if (closed || !native || !workout) return;
     const phase = pipPhaseFor(workout);
@@ -49,7 +50,11 @@ export function createPipReporter(
           ? exercise?.effortShown
           : exercise?.sets.find((x) => x.id === setId)?.effortShown;
       // Sent while the app is on screen too, where only the screen knows what was in view.
-      if (windowOpen && !shown) onEffortAsked(asked.exerciseId, setId);
+      // Once per change to the workout: a save that failed is not retried by the strap's readings.
+      if (windowOpen && !shown && markedOn !== workout) {
+        markedOn = workout;
+        onEffortAsked(asked.exerciseId, setId);
+      }
     }
     const askedExercise = asked && workout.exercises.find((x) => x.id === asked.exerciseId);
     const withHr = status && {

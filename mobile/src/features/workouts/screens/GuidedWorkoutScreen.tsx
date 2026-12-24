@@ -158,6 +158,7 @@ export function GuidedWorkoutScreen({
         void controller.showSetEffort(workout.id, askedExerciseId, unseenSet);
       }
     },
+    workout,
   );
   const confirmation = ['finish', 'discard', 'leave', 'skip'].includes(shownPanel)
     ? (shownPanel as ConfirmationKind)
