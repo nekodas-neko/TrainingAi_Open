@@ -2292,7 +2292,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         AND el.estimated_1rm > 0
         AND el.exercise_deloaded = false
         AND el.logged_at < ${before.toISOString()}
-        AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
         ${excludeLogId ? sql`AND el.id <> ${excludeLogId}` : sql``}
       ORDER BY el.logged_at DESC
       LIMIT 1
