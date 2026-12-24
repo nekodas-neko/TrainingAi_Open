@@ -32,8 +32,9 @@ export function oneRmLine(estimate: string, loadShare: number | null): string {
 }
 
 /** True while any exercise that is still in play has a set not yet done: ending now is early, not the natural finish (#4361). */
-export function setsRemain(workout: Pick<WorkoutRecord, 'exercises'>): boolean {
-  return workout.exercises.some(
+export function setsRemain(workout: Pick<WorkoutRecord, 'exercises'> & Partial<Pick<WorkoutRecord, 'programId'>>): boolean {
+  // #5102: an empty workout always has an open set waiting; finishing it is never "early".
+  return workout.programId !== null && workout.exercises.some(
     (exercise) =>
       !exercise.skipped && !exercise.retired && exercise.sets.some((set) => set.completedAt === null),
   );

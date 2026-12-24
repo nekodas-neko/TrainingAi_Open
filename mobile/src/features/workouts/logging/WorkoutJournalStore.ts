@@ -41,7 +41,12 @@ import {
 import { previousValueChanges, reusePreviousValues } from './reuse.ts';
 import { prepareSession, recordedIntensity, type SessionStartOptions } from './session-options.ts';
 import {
+  addLift,
+  createEmptyWorkout,
   createWorkout,
+  removeLift,
+  withNextSet,
+  type AddedLift,
   emptyJournal,
   endRest,
   finishStaleWorkout,
@@ -648,6 +653,41 @@ export class WorkoutJournalStore {
     }
   };
 
+  /** #5102: an empty workout, with no program. Returns its id, or the open workout's. */
+  startEmpty = async (): Promise<string | null> => {
+    if (!this.current.ready || this.current.busy) {
+      return null;
+    }
+    const active = this.current.data.workouts.find((workout) => workout.status === 'active');
+    if (active) {
+      if (isStaleWorkout(active, this.now())) {
+        this.publish({ message: STALE_WORKOUT_NOTICE });
+        return null;
+      }
+      return active.id;
+    }
+    const workout = createEmptyWorkout(this.connection.timezone, this.now(), this.uuid);
+    workout.timers = { ...this.current.data.preferences.timers };
+    const saved = await this.action((data) => ({ ...data, workouts: [...data.workouts, workout] }));
+    return saved ? workout.id : null;
+  };
+
+  addLift = (workoutId: string, lift: AddedLift) =>
+    this.action((data) =>
+      replaceWorkout(data, workoutId, (workout) =>
+        addLift(
+          workout,
+          { ...lift, weightUnit: data.preferences.unitsByName[liftKey(lift.name)] ?? 'kg' },
+          this.uuid,
+        ),
+      ),
+    );
+
+  removeLift = (workoutId: string, exerciseId: string) =>
+    this.action((data) =>
+      replaceWorkout(data, workoutId, (workout) => removeLift(workout, exerciseId)),
+    );
+
   updateSet = (
     workoutId: string,
     exerciseId: string,
@@ -985,12 +1025,16 @@ export class WorkoutJournalStore {
           },
         );
         // #4225: a weight recorded away from the one the set opened on carries to the later sets.
-        const next: WorkoutRecord = {
-          ...recordedSet,
-          exercises: recordedSet.exercises.map((x) =>
-            x.id === exerciseId ? carryWeightForward(x, setId) : x,
-          ),
-        };
+        const next: WorkoutRecord = withNextSet(
+          {
+            ...recordedSet,
+            exercises: recordedSet.exercises.map((x) =>
+              x.id === exerciseId ? carryWeightForward(x, setId) : x,
+            ),
+          },
+          exerciseId,
+          this.uuid,
+        );
         const partner = supersetNext(next, exerciseId, setId);
         const summary =
           !partner &&

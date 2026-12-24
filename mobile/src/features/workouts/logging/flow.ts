@@ -39,6 +39,10 @@ export function workoutFlow(workout: WorkoutRecord): NonNullable<WorkoutRecord['
   if (workout.flow) {
     return workout.flow;
   }
+  // #5102: an empty workout with no lift yet has only its list.
+  if (!workout.exercises.length) {
+    return { stage: 'review', exerciseId: '' };
+  }
   const reference = workout.runningSet ?? workout.rest;
   const exercise =
     workout.exercises.find((exercise) => exercise.id === reference?.exerciseId) ??

@@ -73,7 +73,7 @@ export type PlanStartInput = {
    */
   previousTops?: Readonly<Record<string, number>>;
   /** A workout is under way (any session); its stored type once it started. */
-  active: { sessionId: string; sessionName: string; intensityMode: 'full' | 'deload' } | null;
+  active: { sessionId: string | null; sessionName: string; intensityMode: 'full' | 'deload' } | null;
   units: Record<string, 'kg' | 'lb'>;
   suggestedToday?: boolean;
   /** Lifts already logged today. */
@@ -129,7 +129,7 @@ export type PlanStartModel = {
 };
 
 /** The Start button's wording while a workout is under way. */
-export function resumeLabel(active: { sessionId: string; sessionName: string }, sessionId: string) {
+export function resumeLabel(active: { sessionId: string | null; sessionName: string }, sessionId: string) {
   return active.sessionId === sessionId ? 'Resume workout' : `Resume ${active.sessionName}`;
 }
 
@@ -227,7 +227,7 @@ function noteIn(
 }
 
 type JournalWorkout = {
-  sessionId: string;
+  sessionId: string | null;
   status: string;
   intensityMode: string;
   startedAt: number;

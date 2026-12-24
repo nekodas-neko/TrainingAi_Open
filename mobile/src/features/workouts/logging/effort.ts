@@ -4,6 +4,7 @@ import {
   type ExerciseEffort,
 } from '@trainingai/shared/workout/effort-vs-plan';
 import type { WorkoutExercise, WorkoutRecord } from './workout.ts';
+import { isNoProgram } from './workout.ts';
 
 // #3745: "how did this exercise feel?", asked once per exercise on the rest card after its last
 // set. The question starts on As expected (owner, 20 Nov), stored as `default` until a tap makes it
@@ -24,7 +25,8 @@ export function effortQuestionExercises(
   exerciseId: string,
 ): WorkoutExercise[] {
   const exercise = workout.exercises.find((x) => x.id === exerciseId);
-  if (!exercise || !finished(exercise)) return [];
+  // #5102: "easier or harder than planned" has no meaning with no plan.
+  if (!exercise || !finished(exercise) || isNoProgram(workout)) return [];
   if (exercise.supersetGroup == null) return [exercise];
   return workout.exercises.filter(
     (x) =>
