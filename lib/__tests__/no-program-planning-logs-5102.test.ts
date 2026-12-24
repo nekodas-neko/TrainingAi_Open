@@ -82,3 +82,18 @@ describe('planning reads skip empty workouts (#5102)', () => {
     expect(asked.map(q => q.includes('no_program'))).toEqual([true, true, true, false, false, false])
   })
 })
+
+describe('the basis a logged set was planned from (#5102)', () => {
+  // 80 kg planned from a program log, then 150 kg in an empty workout: saving the next program log again
+  // must read past the empty one, or its estimate and the planned weight move with no change made.
+  it('is never read from an empty workout', async () => {
+    const { PostgresWorkoutRepository } = await import('@/lib/data/postgres/adapter')
+    const logs = [{ estimated_1rm: 100, noProgram: false, at: 1 }, { estimated_1rm: 175, noProgram: true, at: 2 }]
+    const adapter = Object.create(PostgresWorkoutRepository.prototype)
+    Object.defineProperty(adapter, 'db', { value: { execute: async (query: SQL) => {
+      const skips = /phase_type is distinct from/i.test(new PgDialect().sqlToQuery(query).sql)
+      return { rows: [...logs].filter(l => !skips || !l.noProgram).sort((a, b) => b.at - a.at).slice(0, 1) }
+    } } })
+    expect(await adapter.getPrescriptionBasisBefore('u', LIFT, new Date())).toBe(100)
+  })
+})

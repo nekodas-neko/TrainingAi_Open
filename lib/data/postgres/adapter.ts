@@ -2292,6 +2292,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         AND el.estimated_1rm > 0
         AND el.exercise_deloaded = false
         AND el.logged_at < ${before.toISOString()}
+        AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
         ${excludeLogId ? sql`AND el.id <> ${excludeLogId}` : sql``}
       ORDER BY el.logged_at DESC
       LIMIT 1
@@ -5435,7 +5436,33 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // `reconcilePersonalRecord` applies, read on its own so a report can say what reconciling would
   // do without doing it (#3801). Null when no log qualifies. `excludeSessionIds` answers as if those
   // sessions were tombstoned, so a dry run can say what a delete would do to the record (#3802).
-  async bestQualifyingPersonalRecord(userId: string, exerciseName: string, opts: { excludeSessionIds?: string[]; skipNoProgram?: boolean } = {}): Promise<{ estimated1rm: number; loggedAt: Date } | null> {
+  /** What a logged set must pass to hold a personal record. */
+  private recordGates() {
+    return [
+      gt(s.exerciseLogs.estimated1rm, 0),
+      // #3878: shouldCountTowardPr's plausibility gate (`oneRmImplausible`). An estimate it refused
+      // at log time is still stored on the log, and without this one edit to the exercise made it
+      // the all-time record. NaN and Infinity fail `<=` in Postgres, as they fail the function.
+      lte(s.exerciseLogs.estimated1rm, MAX_PLAUSIBLE_ONE_RM_KG),
+      isNull(s.exerciseLogs.deletedAt),
+      isNull(s.workoutSessions.deletedAt),
+      // Mirrors shouldCountTowardPr's per-exercise deload gate — unconditional, no
+      // baseline exception (the exercise itself was cut, unlike a whole-session deload).
+      eq(s.exerciseLogs.exerciseDeloaded, false),
+      // Mirrors log-exercise.ts's isAnyDeload gate exactly, including NULL phase_type
+      // (manual-mode programs never set it) counting as "not deload" — a plain `ne()`
+      // comparison against NULL is unknown in SQL and would wrongly exclude those rows.
+      or(
+        eq(s.workoutSessions.phaseType, 'baseline'),
+        and(
+          or(isNull(s.workoutSessions.phaseType), ne(s.workoutSessions.phaseType, 'deload')),
+          eq(s.workoutSessions.isEarlyDeload, false),
+        ),
+      ),
+    ]
+  }
+
+  async bestQualifyingPersonalRecord(userId: string, exerciseName: string, opts: { excludeSessionIds?: string[] } = {}): Promise<{ estimated1rm: number; loggedAt: Date } | null> {
     const excluded = opts.excludeSessionIds ?? []
     const [best] = await this.db
       .select({ estimated1rm: s.exerciseLogs.estimated1rm, loggedAt: s.exerciseLogs.loggedAt })
@@ -5444,28 +5471,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .where(and(
         eq(s.workoutSessions.userId, userId),
         eq(s.exerciseLogs.exerciseName, exerciseName),
-        gt(s.exerciseLogs.estimated1rm, 0),
-        // #3878: shouldCountTowardPr's plausibility gate (`oneRmImplausible`). An estimate it refused
-        // at log time is still stored on the log, and without this one edit to the exercise made it
-        // the all-time record. NaN and Infinity fail `<=` in Postgres, as they fail the function.
-        lte(s.exerciseLogs.estimated1rm, MAX_PLAUSIBLE_ONE_RM_KG),
-        isNull(s.exerciseLogs.deletedAt),
-        isNull(s.workoutSessions.deletedAt),
         ...(excluded.length ? [notInArray(s.workoutSessions.id, excluded)] : []),
-        ...(opts.skipNoProgram ? [sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`] : []),
-        // Mirrors shouldCountTowardPr's per-exercise deload gate — unconditional, no
-        // baseline exception (the exercise itself was cut, unlike a whole-session deload).
-        eq(s.exerciseLogs.exerciseDeloaded, false),
-        // Mirrors log-exercise.ts's isAnyDeload gate exactly, including NULL phase_type
-        // (manual-mode programs never set it) counting as "not deload" — a plain `ne()`
-        // comparison against NULL is unknown in SQL and would wrongly exclude those rows.
-        or(
-          eq(s.workoutSessions.phaseType, 'baseline'),
-          and(
-            or(isNull(s.workoutSessions.phaseType), ne(s.workoutSessions.phaseType, 'deload')),
-            eq(s.workoutSessions.isEarlyDeload, false),
-          ),
-        ),
+        ...this.recordGates(),
       ))
       .orderBy(desc(s.exerciseLogs.estimated1rm), asc(s.exerciseLogs.loggedAt))
       .limit(1)
@@ -5497,7 +5504,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(desc(s.personalRecords.achievedAt))
   }
 
-  async listPersonalRecords(userId: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, number>> {
+  async listPersonalRecords(userId: string, opts: { forPlan?: boolean; exerciseNames?: readonly string[] } = {}): Promise<Map<string, number>> {
     if (!opts.forPlan) {
       const rows = await this.db
         .select({ exerciseName: s.personalRecords.exerciseName, estimated1rm: s.personalRecords.estimated1rm })
@@ -5506,29 +5513,36 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
     }
     // #5102: a best set in an empty workout is the record, and no planned weight comes from it. Where one
-    // holds the record, planning gets the best of the other workouts instead, or nothing. One statement
-    // for the two, so a plan read costs no more than before unless such a record is held.
-    const result = await this.db.execute<{ exercise_name: string; estimated_1rm: number; empty_best: number | null }>(sql`
-      SELECT pr.exercise_name, pr.estimated_1rm, e.best AS empty_best
-      FROM personal_records pr
+    // holds the record, planning gets the best of the other workouts instead, or nothing. One query for
+    // every lift asked about.
+    const names = opts.exerciseNames && [...opts.exerciseNames]
+    if (names && names.length === 0) return new Map()
+    const inEmpty = sql`${s.workoutSessions.phaseType} IS NOT DISTINCT FROM ${NO_PROGRAM_PHASE}`
+    const elsewhere = sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`
+    const result = await this.db.execute<{ exercise_name: string; estimated_1rm: number; empty_best: number | null; other_best: number | null }>(sql`
+      SELECT ${s.personalRecords.exerciseName}, ${s.personalRecords.estimated1rm}, b.empty_best, b.other_best
+      FROM ${s.personalRecords}
       LEFT JOIN (
-        SELECT el.exercise_name, MAX(el.estimated_1rm) AS best
-        FROM exercise_logs el
-        JOIN workout_sessions ws ON ws.id = el.workout_session_id
-        WHERE ws.user_id = ${userId} AND ws.phase_type = ${NO_PROGRAM_PHASE}
-          AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
-          AND el.exercise_deloaded = false
-          AND el.estimated_1rm > 0 AND el.estimated_1rm <= ${MAX_PLAUSIBLE_ONE_RM_KG}
-        GROUP BY el.exercise_name
-      ) e ON e.exercise_name = pr.exercise_name
-      WHERE pr.user_id = ${userId}
+        SELECT ${s.exerciseLogs.exerciseName} AS name,
+          MAX(${s.exerciseLogs.estimated1rm}) FILTER (WHERE ${inEmpty}) AS empty_best,
+          MAX(${s.exerciseLogs.estimated1rm}) FILTER (WHERE ${elsewhere}) AS other_best
+        FROM ${s.exerciseLogs}
+        INNER JOIN ${s.workoutSessions} ON ${s.workoutSessions.id} = ${s.exerciseLogs.workoutSessionId}
+        WHERE ${and(
+          eq(s.workoutSessions.userId, userId),
+          ...(names ? [inArray(s.exerciseLogs.exerciseName, names)] : []),
+          ...this.recordGates(),
+        )}
+        GROUP BY ${s.exerciseLogs.exerciseName}
+      ) b ON b.name = ${s.personalRecords.exerciseName}
+      WHERE ${and(eq(s.personalRecords.userId, userId), ...(names ? [inArray(s.personalRecords.exerciseName, names)] : []))}
     `)
-    const records = new Map(result.rows.map(r => [r.exercise_name, Number(r.estimated_1rm)]))
+    const records = new Map<string, number>()
     for (const row of result.rows) {
-      if (row.empty_best == null || Number(row.empty_best) < Number(row.estimated_1rm) - 0.001) continue
-      const other = await this.bestQualifyingPersonalRecord(userId, row.exercise_name, { skipNoProgram: true })
-      if (other) records.set(row.exercise_name, other.estimated1rm)
-      else records.delete(row.exercise_name)
+      const record = Number(row.estimated_1rm)
+      const heldByEmpty = row.empty_best != null && Number(row.empty_best) >= record - 0.001
+      if (!heldByEmpty) records.set(row.exercise_name, record)
+      else if (row.other_best != null && !oneRmImplausible(Number(row.other_best))) records.set(row.exercise_name, Number(row.other_best))
     }
     return records
   }

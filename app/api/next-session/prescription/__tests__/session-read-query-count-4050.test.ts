@@ -149,4 +149,28 @@ describe.skipIf(!canRun)('what a session read costs in statements (#4050)', () =
       })
     }
   }
+
+  // #5102: a plan reads past every record an empty workout holds with one query, however many there are.
+  it('a second record held by an empty workout costs no more statements', async () => {
+    authUser.id = U.manual
+    const ws = (await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_name, phase_type, started_at) VALUES ($1,'Workout','no_program', now() - interval '1 day') RETURNING id`, [U.manual])).rows[0].id
+    const hold = async (i: number) => {
+      await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, estimated_1rm, logged_at) VALUES ($1,$2,150, now() - interval '1 day')`, [ws, [LIFT, ACC][i]])
+      await pool.query(`INSERT INTO personal_records (user_id, exercise_name, exercise_id, estimated_1rm, achieved_at) VALUES ($1,$2,$3,150, now() - interval '1 day')`, [U.manual, [LIFT, ACC][i], libIds[i]])
+    }
+    const count = async () => {
+      const out: number[] = []
+      for (const run of [() => routes.screen('manual'), () => routes.card(), () => routes.coach('manual')]) {
+        await run()
+        await new Promise(r => setTimeout(r, 300))
+        out.push(await statements(run as () => Promise<Response>))
+      }
+      return out
+    }
+    await hold(0)
+    const one = await count()
+    await hold(1)
+    expect(await count()).toEqual(one)
+  })
 })

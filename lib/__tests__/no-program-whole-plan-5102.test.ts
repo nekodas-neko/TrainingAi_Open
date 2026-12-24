@@ -30,10 +30,10 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
   let repo: import('@/lib/data/repository').WorkoutRepository
   const made = new Map<string, { sessionId: string }>()
 
-  async function log(user: string, exercise: string, weight: number, daysAgo: number, where: { sessionId?: string; noProgram?: boolean }) {
+  async function log(user: string, exercise: string, weight: number, daysAgo: number, where: { sessionId?: string; noProgram?: boolean; plannedWeights?: number[] }) {
     const { logExerciseWithRepo } = await import('@trainingai/shared/workout/log-exercise-core')
     const at = Date.now() - daysAgo * 86_400_000
-    await logExerciseWithRepo(repo, user, LogExercisePayloadSchema.parse({
+    const payload = LogExercisePayloadSchema.parse({
       sessionName: 'Workout',
       workoutSessionId: crypto.randomUUID(),
       exerciseLogId: crypto.randomUUID(),
@@ -45,7 +45,10 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
       workoutStartedAt: at,
       setEndTimes: [at + 60_000],
       ...where,
-    }), TZ)
+    })
+    await logExerciseWithRepo(repo, user, payload, TZ)
+    // Saving the same log again, unchanged.
+    return async () => { await logExerciseWithRepo(repo, user, payload, TZ) }
   }
 
   /** A program whose one session is also called "Workout", made now: after any empty workout. */
@@ -126,6 +129,23 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
     const without = await plan(WITHOUT)
     expect(without.session.map(x => x.basis)).toEqual([null, 60, null])
     expect(await plan(WITH)).toEqual(without)
+  })
+
+  it('saving a program log again reads no basis from an empty workout before it', async () => {
+    const saveAgain = new Map<string, () => Promise<void>>()
+    for (const user of [WITH, WITHOUT]) {
+      const sessionId = made.get(user)!.sessionId
+      await log(user, TYPED, 80, 9, { sessionId, plannedWeights: [80] })
+      if (user === WITH) await log(user, TYPED, 150, 8, { noProgram: true })
+      saveAgain.set(user, await log(user, TYPED, 82, 7, { sessionId, plannedWeights: [82] }))
+    }
+    const newest = async (user: string) => (await pool.query(
+      `SELECT el.estimated_1rm FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+       WHERE ws.user_id = $1 AND el.exercise_name = $2 ORDER BY el.logged_at DESC LIMIT 1`, [user, TYPED])).rows[0].estimated_1rm
+    const before = await newest(WITH)
+    expect(before).toBe(await newest(WITHOUT))
+    for (const user of [WITH, WITHOUT]) await saveAgain.get(user)!()
+    expect(await newest(WITH)).toBe(before)
   })
 
   it('one logged between two program sessions changes nothing', async () => {

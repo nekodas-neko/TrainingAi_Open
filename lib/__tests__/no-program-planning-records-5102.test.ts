@@ -2,6 +2,8 @@
 // Made-up numbers; the repository is a stub and no model is reachable.
 import { describe, it, expect, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import type { SQL } from 'drizzle-orm'
 
 const LIFT = 'Made Up Press'
 const exercise = { id: 'ex-1', sessionId: 'sess-1', position: 0, exerciseName: LIFT, styleId: 'style-1', exerciseRole: 'primary', muscleGroups: [] }
@@ -43,22 +45,23 @@ describe('a record set in an empty workout (#5102)', () => {
   it('takes the other workouts’ best for planning only where the empty one holds the record', async () => {
     const { PostgresWorkoutRepository } = await import('@/lib/data/postgres/adapter')
     const rows = [
-      { exerciseName: 'held by empty', estimated1rm: 125 },
-      { exerciseName: 'only empty', estimated1rm: 90 },
-      { exerciseName: 'beaten by a program', estimated1rm: 140 },
+      { exercise_name: 'held by empty', estimated_1rm: 125, empty_best: 125, other_best: 80 },
+      { exercise_name: 'only empty', estimated_1rm: 90, empty_best: 90, other_best: null },
+      { exercise_name: 'beaten by a program', estimated_1rm: 140, empty_best: 100, other_best: 140 },
+      { exercise_name: 'never in an empty one', estimated_1rm: 70, empty_best: null, other_best: 60 },
     ]
+    const asked: { sql: string; params: unknown[] }[] = []
     const adapter = Object.create(PostgresWorkoutRepository.prototype)
-    Object.defineProperties(adapter, {
-      db: { value: {
-        select: () => ({ from: () => ({ where: async () => rows }) }),
-        // The plan's read: each record beside the best an empty workout set for that lift.
-        execute: async () => ({ rows: rows.map((r, i) => ({ exercise_name: r.exerciseName, estimated_1rm: r.estimated1rm, empty_best: [125, 90, 100][i] })) }),
-      } },
-      bestQualifyingPersonalRecord: { value: async (_u: string, name: string, opts: { skipNoProgram?: boolean }) =>
-        name === 'held by empty' && opts.skipNoProgram ? { estimated1rm: 80, loggedAt: new Date(0) } : null },
-    })
-    expect([...await adapter.listPersonalRecords('u', { forPlan: true })]).toEqual(
-      [['held by empty', 80], ['beaten by a program', 140]])
+    Object.defineProperty(adapter, 'db', { value: {
+      select: () => ({ from: () => ({ where: async () => rows.map(r => ({ exerciseName: r.exercise_name, estimated1rm: r.estimated_1rm })) }) }),
+      execute: async (query: SQL) => { asked.push(new PgDialect().sqlToQuery(query)); return { rows } },
+    } })
+    expect([...await adapter.listPersonalRecords('u', { forPlan: true, exerciseNames: ['held by empty', 'only empty'] })]).toEqual(
+      [['held by empty', 80], ['beaten by a program', 140], ['never in an empty one', 70]])
+    // One query for all of them, over the lifts asked about only.
+    expect(asked).toHaveLength(1)
+    expect(asked[0].params).toEqual(expect.arrayContaining(['held by empty', 'only empty']))
+    expect(asked[0].sql).toMatch(/"personal_records"\."exercise_name" in/i)
     expect((await adapter.listPersonalRecords('u')).get('held by empty')).toBe(125)
   })
 })
