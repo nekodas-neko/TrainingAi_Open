@@ -43,6 +43,8 @@ export function phone() {
   let onRequest: HealthConnectType[] | null = null;
   let server: 'old' | 'new' = 'old';
   let offline = false;
+  let rebuildFails = false;
+  let rebuilds = 0;
   let clock = start;
   const asked: HealthConnectType[][] = [];
   /** Every type Health Connect was asked to read, by a history page or a change token. */
@@ -106,8 +108,11 @@ export function phone() {
       post: async (_path: string, body: unknown) => {
         if (offline) throw new Error('Offline');
         const answer = server === 'new' ? { acceptedTypes: [...older, ...newer] } : {};
-        if ((body as { rebuild?: boolean }).rebuild)
+        if ((body as { rebuild?: boolean }).rebuild) {
+          rebuilds++;
+          if (rebuildFails) throw new Error('Rebuild failed');
           return { ...answer, measurements: 0, nights: 0, days: 0, heartRate: 0, hrv: null, completedAt: at(clock) };
+        }
         const batch = body as { records: HealthConnectRecord[]; deleted: string[] };
         const rejected =
           server === 'old' ? batch.records.filter((row) => (newer as string[]).includes(row.type)) : [];
@@ -160,6 +165,10 @@ export function phone() {
     server: (age: 'old' | 'new') => {
       server = age;
     },
+    failRebuild: (value: boolean) => {
+      rebuildFails = value;
+    },
+    rebuilds: () => rebuilds,
     offline: (value: boolean) => {
       offline = value;
     },

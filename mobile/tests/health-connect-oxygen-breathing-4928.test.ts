@@ -251,3 +251,17 @@ test('a second batch still queued when the rollback is heard is set aside before
   }
   assert.ok(ids.every((id) => hc.times(id) === 1));
 });
+
+test('a rebuild that fails is posted once a run for someone with only the older permissions', async () => {
+  const hc = phone();
+  hc.server('new');
+  hc.write(reading('steps-1', 'Steps', 900));
+  const store = await hc.account().open();
+  hc.failRebuild(true);
+  await store.setEnabled(true);
+  await store.run(true);
+  const before = hc.rebuilds();
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.rebuilds() - before, 1);
+});

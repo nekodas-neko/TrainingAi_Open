@@ -915,8 +915,11 @@ export class HealthConnectImportStore {
           (type) => types.includes(type) && !this.takes(type),
         );
         if (unsure && !this.answered && !this.canceled) await this.ask();
-        await this.release(types);
-        await this.flush(types);
+        // Only for a newer type: a second flush would post a failing rebuild twice a run.
+        if (askFirstHealthConnectTypes.some(readable)) {
+          await this.release(types);
+          await this.flush(types);
+        }
         for (const type of askFirstHealthConnectTypes) {
           if (!readable(type) || this.canceled || pages >= 40) continue;
           // One scan at a time: a half-read main or other newer type finishes first.
