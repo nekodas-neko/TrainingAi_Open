@@ -19,7 +19,7 @@ const none = () => null;
 export const ActionMenu = none, ActionTile = none, AppButton = none, AppText = none, Card = wrap,
   ConfirmationCard = none, DateField = none, Disclosure = wrap, EndOfDaySheet = none, FoodLogger = none,
   GradientProgressBar = none, Grid = wrap, Icon = none, IconButton = none, Legend = none, ListRow = none,
-  MacroLine = none, MealPlansSheet = none, MealSectionHeader = none, MetricLogSheet = none,
+  MacroLine = none, MealMacroLine = none, MealPlansSheet = none, MealSectionHeader = none, MetricLogSheet = none,
   MetricTile = none, Notice = none, NumericStepper = none, NutritionRecordsCard = none,
   NutritionReminders = none, NutritionSettings = none, NutritionStatus = none,
   NutritionTargets = none, PageLayout = wrap, Picker = none, Pressable = wrap, ProgressBar = none,

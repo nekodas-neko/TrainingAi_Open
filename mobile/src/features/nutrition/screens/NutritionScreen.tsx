@@ -10,6 +10,7 @@ import {
   secondsSinceLocalMidnight,
   shiftDateStr,
 } from '@trainingai/shared/date-utils';
+import { formatKcal } from '@trainingai/shared/format/number';
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
@@ -49,7 +50,7 @@ import { FoodLogger } from '../components/FoodLogger';
 import type { EstimateRequest } from '../../meal-plans/data/estimated-meals';
 import { FoodLoggingComplete } from '../components/FoodLoggingComplete';
 import { MealSectionHeader } from '../components/MealSectionHeader';
-import { MacroLine, NutritionStatus } from '../components/NutritionElements';
+import { MacroLine, MealMacroLine, NutritionStatus } from '../components/NutritionElements';
 import { foodAmount } from '../data/display';
 import { parseDecimalInput } from '../../../shared/decimal-input';
 import { saveErrorMessage } from '../data/food-values';
@@ -298,7 +299,7 @@ function NutritionScreenImpl({
             feedback('impact');
             setFoodActions(log);
           }}
-          trailing={<AppText variant="caption">{Math.round(log.calories)}</AppText>}
+          trailing={<AppText variant="caption">{formatKcal(log.calories)}</AppText>}
         />
       </SwipeDelete>
     );
@@ -521,7 +522,8 @@ function NutritionScreenImpl({
                                     }}
                                   />
                                   {logs.map(foodRow)}
-                                  <MacroLine value={totals(logs)} />
+                                  {/* A group that is the whole meal is the line below it. */}
+                                  {grouped.size > 1 && <MacroLine value={totals(logs)} />}
                                 </Stack>
                               </Disclosure>
                             ) : (
@@ -532,7 +534,7 @@ function NutritionScreenImpl({
                     </Stack>
                     {rows.length > 1 && !collapsed.includes(mt.id) && (
                       <Stack style={{ padding: theme.spacing.md }}>
-                        <MacroLine value={totals(rows)} />
+                        <MealMacroLine value={totals(rows)} />
                       </Stack>
                     )}
                   </Card>
