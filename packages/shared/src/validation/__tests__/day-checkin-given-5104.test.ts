@@ -34,4 +34,19 @@ describe('a check-in payload that carries only what was given', () => {
       { phase: 'evening', hydration: 5, eveningAnswered: ['hydration'] },
     )).toEqual({ phase: 'evening', mentalDrain: 2, eveningAnswered: ['mentalDrain'] })
   })
+
+  it('keeps a remainder of clears only as a body the schema takes, writing nothing else', () => {
+    const morning = remainingDayCheckin(
+      { phase: 'morning', sleepQualityFeel: 2, sleepQualityFeelTouched: true, illnessContext: null, journal: null },
+      { phase: 'morning', sleepQualityFeel: 4, sleepQualityFeelTouched: true },
+    )!
+    expect(morning).toEqual({ phase: 'morning', illnessContext: null, journal: null, sleepQualityFeelTouched: false })
+    expect(dayCheckinHasAnswers(morning)).toBe(true)
+    const evening = remainingDayCheckin(
+      { phase: 'evening', hydration: 1, soreMuscles: [], eveningAnswered: ['hydration'] },
+      { phase: 'evening', hydration: 2, eveningAnswered: ['hydration'] },
+    )!
+    expect(evening).toEqual({ phase: 'evening', soreMuscles: [], eveningAnswered: [] })
+    expect(dayCheckinHasAnswers(evening)).toBe(true)
+  })
 })

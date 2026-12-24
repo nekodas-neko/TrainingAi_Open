@@ -176,7 +176,8 @@ export function applyDayCheckin(base: unknown, payload: Body): Body {
 
 /**
  * What is left of an older unsent save once a newer one for the same day and phase has gone: only the
- * answers the newer one did not give. Null when nothing is left to send.
+ * answers the newer one did not give. Null when nothing is left to send. What is left is always a
+ * body the check-in schema takes.
  */
 export function remainingDayCheckin(older: Body, newer: Body): Body | null {
   const out: Body = { ...older }
@@ -190,5 +191,9 @@ export function remainingDayCheckin(older: Body, newer: Body): Body | null {
   if (gaveVs(newer)) for (const key of [...VS_COLUMNS, 'vsYesterday']) delete out[key]
   if (Array.isArray(out.eveningAnswered)) out.eveningAnswered = out.eveningAnswered.filter(key => gave(out, String(key)))
   const answers = [...OWN_COLUMNS, ...FLAGGED.map(([key]) => key), 'vsNormal', 'vsYesterday']
-  return answers.some(key => gave(out, key)) ? out : null
+  if (!answers.some(key => gave(out, key))) return null
+  if (dayCheckinHasAnswers(out)) return out
+  // Only clears are left (nulls, an empty list). They are the person's, so they go, carrying the
+  // marker of a submitted sheet, which writes no column of its own.
+  return out.phase === 'evening' ? { ...out, eveningAnswered: [] } : { ...out, sleepQualityFeelTouched: false }
 }
