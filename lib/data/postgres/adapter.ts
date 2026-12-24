@@ -949,6 +949,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const rows = await this.db.update(s.users).set({ isActive: false })
         .where(eq(s.users.id, userId)).returning({ id: s.users.id })
       if (rows.length === 0) return false
+      await social.leaveTeamWeeks(this.db, sql`m.user_id = ${userId}::uuid`).catch(() => {})
       throw new authData.SignInsNotEndedError(cause)
     }
   }

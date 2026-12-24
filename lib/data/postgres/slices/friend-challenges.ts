@@ -260,8 +260,9 @@ const memberScore = (metric: 'sessions' | 'volume', team = false) => {
 
 /** A team week's answer: the group total against the target, days left and head count, and no row
  *  for any person. The total sums the creator and every member who accepted (accepted, or left,
- *  whose share stays), whatever the friendship is now, but never a deactivated account's share (#4942): an unfriend is a leave (removeFriend), so it
- *  cannot move the total. Friendship decides only who may view. Each viewer sees the same bar; the query returns one
+ *  whose share stays), whatever the friendship is now. An unfriend (removeFriend) and a switched-off
+ *  account (setAccountActive, #5083) are both a leave, so neither moves the total; a member still marked
+ *  accepted whose account is off is not counted (#4942). Friendship decides only who may view. Each viewer sees the same bar; the query returns one
  *  aggregate row, so no per-person figure is returned. In a team of two the total still gives the
  *  other person's figure away (a viewer subtracts their own), which is why the invite and the create
  *  sheet say so (#4744). */
@@ -271,8 +272,8 @@ async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: Friend
            (count(*) FILTER (WHERE m.state = 'accepted'))::int AS members
     FROM friend_challenge_members m
     JOIN friend_challenges c ON c.id = m.challenge_id
-    JOIN users mu ON mu.id = m.user_id AND mu.is_active
-    WHERE m.challenge_id = ${challengeId}::uuid AND m.state IN ('accepted', 'left')
+    JOIN users mu ON mu.id = m.user_id
+    WHERE m.challenge_id = ${challengeId}::uuid AND (m.state = 'left' OR (m.state = 'accepted' AND mu.is_active))
   `)).rows as Row[]
   const left = (await db.execute(sql`
     SELECT LEAST(${CHALLENGE_DAYS}::int, GREATEST(0, c.ends_on - (now() AT TIME ZONE vu.timezone)::date + 1))::int AS days_left

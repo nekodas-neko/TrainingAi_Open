@@ -1,4 +1,5 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { leaveTeamWeeks } from './social'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
 import { authIdentities, appleAuthAttempts, users } from '../schema'
@@ -65,6 +66,8 @@ export async function setAccountActive(db: Db, userId: string, active: boolean):
     await endSignInsBefore(x, userId)
     // #5019: its assistant keys end for good as well, in the same two cases.
     await revokeEveryAssistantKey(x, userId)
+    // #5083: their share of a team week stays, as when someone leaves one.
+    if (!active) await leaveTeamWeeks(x, sql`m.user_id = ${userId}::uuid`)
     return true
   })
 }
