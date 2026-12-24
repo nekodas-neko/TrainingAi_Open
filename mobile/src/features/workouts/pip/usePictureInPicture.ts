@@ -24,10 +24,12 @@ export function createPipReporter(
   now: () => number = Date.now,
   accent: string | null = null,
   /**
-   * #3745: the window has been sent the question, so it is on screen. `setId` is null for the last
-   * set's, which asks about the lift on the exercise summary.
+   * #3745: the window is open and showing the question. `setId` is null for the last set's, which
+   * asks about the lift on the exercise summary.
    */
   onEffortAsked: (exerciseId: string, setId: string | null) => void = () => {},
+  /** Whether the app is in the window already, when the reporter is made. */
+  windowOpen = false,
 ) {
   let last: string | null = null;
   let closed = false;
@@ -46,7 +48,8 @@ export function createPipReporter(
         setId === null
           ? exercise?.effortShown
           : exercise?.sets.find((x) => x.id === setId)?.effortShown;
-      if (!shown) onEffortAsked(asked.exerciseId, setId);
+      // Sent while the app is on screen too, where only the screen knows what was in view.
+      if (windowOpen && !shown) onEffortAsked(asked.exerciseId, setId);
     }
     const askedExercise = asked && workout.exercises.find((x) => x.id === asked.exerciseId);
     const withHr = status && {
@@ -69,6 +72,12 @@ export function createPipReporter(
   return {
     update(next: WorkoutRecord) {
       workout = next;
+      send();
+    },
+    /** The app entered or left the window: entering it puts the question in front of the lifter. */
+    setWindowOpen(open: boolean) {
+      if (open === windowOpen) return;
+      windowOpen = open;
       send();
     },
     /** The app's accent changed: the window redraws in it, on the same reporter. */
@@ -109,18 +118,26 @@ export function useWorkoutPip(
   controller: WorkoutJournalStore,
   /** The app's accent for the always-dark window (`pipAccent`); null keeps the window's own. */
   accent: string | null = null,
+  /** Whether the app is in the window as the screen opens; `onModeChange` says so afterwards. */
+  inWindow: () => boolean = () => false,
 ) {
   const latest = useRef({ workout, controller });
   latest.current = { workout, controller };
   // One reporter for the workout. A new one per accent let the old one's cleanup send "idle" after
   // the new one had sent the phase, which its own unchanged key then never resent.
   const [reporter] = useState(() =>
-    createPipReporter(pictureInPicture, Date.now, accent, (exerciseId, setId) => {
-      const { controller: journal, workout: open } = latest.current;
-      void (setId === null
-        ? journal.showEffort(open.id, [exerciseId])
-        : journal.showSetEffort(open.id, exerciseId, setId));
-    }),
+    createPipReporter(
+      pictureInPicture,
+      Date.now,
+      accent,
+      (exerciseId, setId) => {
+        const { controller: journal, workout: open } = latest.current;
+        void (setId === null
+          ? journal.showEffort(open.id, [exerciseId])
+          : journal.showSetEffort(open.id, exerciseId, setId));
+      },
+      inWindow(),
+    ),
   );
   // A layout effect runs inside the commit, so a change made from a window button reaches the
   // native view without waiting on JS timers, which are paused while the app is in PiP.
@@ -128,11 +145,17 @@ export function useWorkoutPip(
   useLayoutEffect(() => reporter.update(workout), [reporter, workout]);
   useEffect(() => () => reporter.close(), [reporter]);
   useEffect(() => {
+    const mode = pictureInPicture?.addListener('onModeChange', (event) =>
+      reporter.setWindowOpen(event.active),
+    );
     const subscription = pictureInPicture?.addListener('onAction', (event) =>
       runPipAction(latest.current.workout, latest.current.controller, event.action),
     );
-    return () => subscription?.remove();
-  }, []);
+    return () => {
+      mode?.remove();
+      subscription?.remove();
+    };
+  }, [reporter]);
   return reporter;
 }
 

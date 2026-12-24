@@ -39,6 +39,7 @@ import { PausedBanner, RestCard, canPauseWorkout } from '../components/WorkoutCl
 import { PipHeartRate } from '../components/PipHeartRate';
 import { LiveHrCard } from '../components/LiveHrCard';
 import { useWorkoutPip } from '../pip/usePictureInPicture';
+import { inPictureInPicture } from '../../../integrations/feedback/beep';
 import { pipAccent } from '../pip/pip-accent';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { useOnScreen } from '../pip/useOnScreen';
@@ -106,7 +107,12 @@ export function GuidedWorkoutScreen({
   const controller = useJournalSelector(selectController)!;
   const busy = useJournalSelector(selectBusy);
   const { theme, brand, customHue } = useTheme();
-  const pip = useWorkoutPip(workout, controller, pipAccent(brand, customHue));
+  const pip = useWorkoutPip(
+    workout,
+    controller,
+    pipAccent(brand, customHue),
+    inPictureInPicture,
+  );
   const setSource = usePipSourceRect();
   // #3745: a rest card's question counts as asked only once it is on screen, not while the app
   // sits in the window, which asks about one exercise of a superset.

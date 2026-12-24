@@ -212,6 +212,7 @@ test('a superset whose rest card was on screen keeps both defaults', async (t) =
 function inWindow(f: Awaited<ReturnType<typeof superset>>, now: () => number) {
   const reporter = createPipReporter({ setPhase: () => {} }, now, null, (asked) =>
     void f.controller.showEffort(f.id, [asked]),
+    true,
   );
   reporter.update(f.workout());
   return reporter;

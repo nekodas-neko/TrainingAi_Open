@@ -224,6 +224,7 @@ test('the floating window offers the answers after every set', async (t) => {
       () => start + 1_000,
       null,
       (exercise, asked) => void f.controller.showSetEffort(f.id, exercise, asked!),
+      true,
     );
     reporter.update(f.workout());
     assert.deepEqual(sent, [{ until: start + EFFORT_PIP_MS, answer: 0 }]);
@@ -400,4 +401,59 @@ test("a superset's window names the lift even where it is the one on the card", 
   ).update(f.workout());
   assert.equal(workoutFlow(f.workout()).exerciseId, asked.exercise.id);
   assert.equal(sent[0].name, asked.exercise.name);
+});
+
+// #4155 review 2.1: the reporter runs on every workout change, so it marks only with the window open.
+function reporting(f: Awaited<ReturnType<typeof setup>>) {
+  return createPipReporter(
+    { setPhase: () => {} },
+    () => f.now(),
+    null,
+    (exercise, set) =>
+      void (set === null
+        ? f.controller.showEffort(f.id, [exercise])
+        : f.controller.showSetEffort(f.id, exercise, set)),
+  );
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test('with the window closed and the question never in view, a set uploads as not asked', async (t) => {
+  const f = await setup(t);
+  const reporter = reporting(f);
+  for (let i = 0; i < 3; i++) {
+    await f.record();
+    reporter.update(f.workout());
+    await settled();
+  }
+  assert.deepEqual(
+    f.sets().map((x) => x.effortShown),
+    [undefined, undefined, undefined],
+  );
+  const payload = f.upload();
+  assert.deepEqual([payload.setEfforts, payload.effort], [undefined, undefined]);
+  // The summary's own question still marks the last set's.
+  await f.controller.showEffort(f.id, unseenEffortQuestions(f.workout()));
+  assert.deepEqual(f.upload().effort, left);
+});
+
+test("opening the window during a rest marks what it asks, the last set's too", async (t) => {
+  const f = await setup(t);
+  const reporter = reporting(f);
+  await f.record();
+  reporter.update(f.workout());
+  reporter.setWindowOpen(true);
+  await settled();
+  assert.equal(f.sets()[0].effortShown, 'rest');
+  reporter.setWindowOpen(false);
+  await f.record();
+  reporter.update(f.workout());
+  await settled();
+  assert.equal(f.sets()[1].effortShown, undefined);
+  await f.record();
+  reporter.update(f.workout());
+  await settled();
+  assert.equal(f.of(exerciseId).effortShown, false);
+  reporter.setWindowOpen(true);
+  await settled();
+  assert.equal(f.of(exerciseId).effortShown, true);
 });
