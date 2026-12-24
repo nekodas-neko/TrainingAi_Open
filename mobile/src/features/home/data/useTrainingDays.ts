@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import { selectWorkouts } from '../../workouts/logging/journal-selectors';
-import { trainingDays } from './models';
+import { programDays, trainingDays } from './models';
 import { trainingDaySpecs } from './training-days';
 
 /** Home's trained days: the calendars and streak above, and the journal's completed workouts. */
@@ -20,5 +20,6 @@ export function useTrainingDays(today: string) {
     () => trainingDays([streakDays, lastDays, thisDays], workouts),
     [streakDays, lastDays, thisDays, workouts],
   );
-  return { days, calendar, lastCalendar, streakData };
+  const matched = useMemo(() => programDays(days, workouts), [days, workouts]);
+  return { days, matched, calendar, lastCalendar, streakData };
 }

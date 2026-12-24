@@ -154,12 +154,15 @@ function HomeTrainingSummaryImpl({
 }
 function HomeWeekStripImpl({
   days,
+  matched,
   today,
   loaded,
   hasProgram,
   openDay,
 }: {
   days: Record<string, string[]>;
+  /** `programDays`: the names that may colour a day as a program session. */
+  matched: Record<string, string[]>;
   today: string;
   loaded: boolean;
   hasProgram: boolean;
@@ -173,7 +176,7 @@ function HomeWeekStripImpl({
       {trainingWeek(days, today).map((day) => {
         // The web fills a trained day with its session's palette colour, by the session's position
         // in the program (week-strip-card.tsx); an untrained day is a neutral tile.
-        const index = sessions.findIndex((session) => day.names.includes(session.name));
+        const index = sessions.findIndex((session) => matched[day.date]?.includes(session.name));
         const fill = index >= 0 ? sessionFills[index % sessionFills.length] : null;
         return (
           <Pressable

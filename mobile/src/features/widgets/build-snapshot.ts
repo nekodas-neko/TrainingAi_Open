@@ -1,7 +1,7 @@
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { homeRecommendationModel } from '../home/data/recommendation-model';
 import { homeScoreChips } from '../home/data/score-chips';
-import { trainingDays } from '../home/data/models';
+import { programDays, trainingDays } from '../home/data/models';
 import { widgetEnergyModels } from './energy-hold';
 import { hasContent, snapshotIdentity, widgetSnapshot } from './snapshot';
 
@@ -48,7 +48,8 @@ export function buildWidgetSnapshot(
   const recommendation = homeRecommendationModel({
     catalog: input.catalog,
     catalogLoading: input.catalogLoading,
-    trained: trainingDays(input.trainedDays, input.journalWorkouts)[today] ?? [],
+    trained:
+      programDays(trainingDays(input.trainedDays, input.journalWorkouts), input.journalWorkouts)[today] ?? [],
     active: input.journalWorkouts.find((value) => value.status === 'active'),
     restChoice: input.restChoice,
     mood: input.mood,

@@ -108,7 +108,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
   const readiness = useWorkoutResource(readinessSpec(today));
   const profile = useWorkoutResource(profileSpec);
   const programs = useWorkoutResource(programSpec);
-  const { days, calendar, lastCalendar, streakData } = useTrainingDays(today);
+  const { days, matched, calendar, lastCalendar, streakData } = useTrainingDays(today);
   const [manual, setManual] = useState(false);
   const [editing, setEditing] = useState(false);
   const undo = useUndo();
@@ -338,7 +338,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
                   {key === 'recommendation' ? (
                     <HomeRecommendation
                       key={key}
-                      trained={days[today] ?? noSessions}
+                      trained={matched[today] ?? noSessions}
                       onReadiness={openReadiness}
                       onStart={navigation.openSession}
                       onResume={navigation.openWorkout}
@@ -361,6 +361,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
                     <HomeWeekStrip
                       key={key}
                       days={days}
+                      matched={matched}
                       today={today}
                       loaded={loaded}
                       hasProgram={!!workout.catalog?.program}

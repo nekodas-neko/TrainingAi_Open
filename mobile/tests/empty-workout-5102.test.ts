@@ -30,6 +30,7 @@ import { weightUnitOf } from '../src/features/workouts/logging/preferences.ts';
 import { localRecap } from '../src/features/workouts/logging/local-recap.ts';
 import { homeRecommendationModel } from '../src/features/home/data/recommendation-model.ts';
 import { widgetSnapshot } from '../src/features/widgets/snapshot.ts';
+import { programDays, trainingDays } from '../src/features/home/data/models.ts';
 
 const identity = { origin: 'https://example.test', userId: 'user-1' };
 const NOW = Date.UTC(2026, 11, 24, 2, 0, 0);
@@ -325,4 +326,22 @@ test('Home and the widget show an empty workout under way when there is no progr
   // The card draws Resume without a program session behind it.
   const card = readFileSync(new URL('../src/features/home/components/HomeRecommendation.tsx', import.meta.url), 'utf8');
   assert.match(card, /onResume\(model\.activeId!\)[^\n]*\n\s*\) : !session \? null/);
+});
+
+test('an empty workout is a training day and never marks a program session named “Workout”', () => {
+  const day = '2026-12-24';
+  const empty = { id: 'e', date: day, sessionName: 'Workout', status: 'completed', programId: null };
+  const days = trainingDays([{ '2026/12/24': ['Workout'] }], [empty]);
+  assert.deepEqual(days[day], ['Workout']);
+  const matched = programDays(days, [empty]);
+  assert.deepEqual(matched[day], []);
+  // A program workout of the same name done that day still counts as that session.
+  const program = { ...empty, id: 'p', programId: 'program' };
+  assert.equal(programDays(days, [empty, program]), days);
+  assert.equal(programDays(days, [program]), days);
+  // Home's card, its week strip and the widget read the matched names.
+  const read = (file: string) => readFileSync(new URL(`../src/features/${file}`, import.meta.url), 'utf8');
+  assert.match(read('home/screens/HomeScreen.tsx'), /trained=\{matched\[today\]/);
+  assert.match(read('home/components/HomeTrainingSummary.tsx'), /matched\[day\.date\]\?\.includes\(session\.name\)/);
+  assert.match(read('widgets/build-snapshot.ts'), /programDays\(trainingDays\(/);
 });

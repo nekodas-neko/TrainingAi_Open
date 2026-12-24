@@ -186,6 +186,28 @@ export function trainingDays(
   }
   return days;
 }
+/**
+ * The days' names as they may be matched to a program session (#5102). An empty workout is a day of
+ * training under the name "Workout", which a program session may share; it never marks that session
+ * done. Its name comes off a day unless a program workout of the same name was also completed then.
+ * The same object comes back when there is nothing to take off.
+ */
+export function programDays(
+  days: Record<string, string[]>,
+  workouts: readonly { date: string; sessionName: string; status: string; programId?: string | null }[],
+) {
+  const completed = workouts.filter((workout) => workout.status === 'completed');
+  let matched = days;
+  for (const empty of completed.filter((workout) => workout.programId === null)) {
+    const program = completed.some(
+      (x) => x.programId !== null && x.date === empty.date && x.sessionName === empty.sessionName,
+    );
+    if (!program && matched[empty.date]?.includes(empty.sessionName)) {
+      matched = { ...matched, [empty.date]: matched[empty.date].filter((x) => x !== empty.sessionName) };
+    }
+  }
+  return matched;
+}
 export function trainingWeek(days: Record<string, string[]>, today: string) {
   const monday = weekStartForDay(today);
   return Array.from({ length: 7 }, (_, index) => {
