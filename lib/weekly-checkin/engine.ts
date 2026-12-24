@@ -661,11 +661,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         // happens only when the answer or the missed rep changed, so it never matches here.
         effect = 'held'
         notApplied.push({ exerciseName: identity.exerciseName, reason: 'undone', detail: 'You undid this lowering, so saving again does not redo it. Change the answer and back to ask for it again.' })
-      } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.missedRep === true && prev.appliedChangeId == null
-        && (prev.effect === 'lowered_one_step' || prev.effect === 'held')
+      } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.appliedChangeId == null
         && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
-        // A held row with a miss and no change id can be an Undo of such a lowering, a swapped slot or a refused
-        // write. In each, a preference written since this lift was first answered is the later choice.
+        // A held row here can be a hold whose miss turned up since, an Undo of such a lowering, a swapped slot
+        // or a refused write. In each, a preference written since this lift was first answered is the later choice.
         newerChoice = prev.effect === 'lowered_one_step'
           || await preferenceChangedSince(tx, ctx.userId, await liftNameNow(tx, prev), prev.createdAt)
       }

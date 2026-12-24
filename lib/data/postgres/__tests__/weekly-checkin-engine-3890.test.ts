@@ -758,6 +758,61 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
       expect(await pref(BP)).toMatchObject({ next_load_step: 'heavier' })
     })
 
+  it('#5163: a held lift whose preference was not written since it was first answered is still lowered', async () => {
+    await pressFoundLighter()
+    // Start again: the preference says heavier before the lift is first answered, and nothing lowers it yet.
+    await pool.query(`DELETE FROM weekly_checkins WHERE user_id = $1`, [A])
+    await nowHeavier()
+    const save = (answer: 'about_right' | 'heavy') => fullSave({ lifts: [{ sessionExerciseId: ids['a:bp'], answer }] })
+    await save('about_right')
+    const id = (await engine.readCheckinState(ctxFor(A))).checkin!.id
+    await engine.resolveOffer(ctxFor(A), id, { kind: 'swap', toExerciseId: ids[`lib:${ALT}`] }, 'accept')
+    expect(liftOf((await save('heavy')).state, BP)).toMatchObject({ effect: 'held' })
+    await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'swap' })
+    expect(liftOf((await save('heavy')).state, BP)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+    expect(await pref(BP)).toMatchObject({ next_load_step: 'lighter' })
+  })
+
+  it('#5163: preferenceChangedSince sees only this person\'s live preference, written after the time given', async () => {
+    const { preferenceChangedSince } = await import('@/lib/data/postgres/slices/exercise-preferences')
+    const changed = (since: Date) => preferenceChangedSince(ctxFor(A).db, A, SQ, since)
+    const hourAgo = new Date(Date.now() - 3_600_000)
+    const add = (user: string) => pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, rest_sec, source) VALUES ($1,$2,$3,200,'coach')`,
+      [user, SQ, ids[`lib:${SQ}`]])
+    await add(B)
+    expect(await changed(hourAgo)).toBe(false) // another person's
+    await add(A)
+    expect(await changed(hourAgo)).toBe(true)
+    expect(await changed(new Date(Date.now() + 3_600_000))).toBe(false) // written before
+    await replacePref('deleted_at = now()')
+    expect(await changed(hourAgo)).toBe(false)
+  })
+
+  it('#5163: a miss that turns up after the preference was changed does not write over it', async () => {
+    const save = () => fullSave({ lifts: [{ sessionExerciseId: ids['a:bp'], answer: 'heavy' }] })
+    expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'held', missedRep: false })
+    await pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
+       VALUES ($1,$2,$3,'heavier',now(),'coach')`, [A, BP, ids[`lib:${BP}`]])
+    await pool.query(
+      `UPDATE set_logs SET reps = 3 WHERE set_number = 2 AND exercise_log_id IN (
+         SELECT el.id FROM exercise_logs el JOIN workout_sessions w ON w.id = el.workout_session_id
+          WHERE w.user_id = $1 AND el.exercise_name = $2)`, [A, BP])
+    expect(liftOf((await save()).state, BP)).toMatchObject({ missedRep: true, appliedChangeId: null })
+    expect(await pref(BP)).toMatchObject({ next_load_step: 'heavier' })
+    expect(await coachChanges()).toEqual([])
+  })
+
+  it('#5163: a changed preference on a swapped slot still says the lift was swapped', async () => {
+    const { save, swap } = await pressFoundLighter()
+    await nowHeavier()
+    await swap()
+    const saved = await save()
+    expect(saved.notApplied).toEqual([expect.objectContaining({ exerciseName: BP, reason: 'swapped' })])
+    expect(liftOf(saved.state, BP)).toMatchObject({ effect: 'held' })
+  })
+
   it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {
     await pool.query(
       `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
