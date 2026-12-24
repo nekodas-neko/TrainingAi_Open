@@ -124,3 +124,22 @@ test('a half-shaped set-aside entry does not stop the import opening', async () 
     assert.ok(f.posted.some((batch) => batch.records.some((row: any) => row.id === 'steps-after')));
   }
 });
+
+test('restored uploads are cut by size as well as count', async () => {
+  const f = await saved((disk) => {
+    disk.aside = {
+      records: {},
+      uploads: Array.from({ length: 100 }, (_, index) => ({
+        ...unknown(`large-${index}`),
+        type: 'HeartRate',
+        value: undefined,
+        points: Array.from({ length: 700 }, () => ({ at, bpm: 60 })),
+      })),
+    };
+  });
+  await (await f.open()).run(true);
+  const large = f.posted.filter((batch: any) => batch.records.some((r: any) => r.id.startsWith('large-')));
+  assert.equal(large.flatMap((batch) => batch.records).length, 100);
+  for (const batch of large)
+    assert.ok(Buffer.byteLength(JSON.stringify(batch.records)) <= 1.1 * 1024 * 1024);
+});

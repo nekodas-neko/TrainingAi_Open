@@ -17,7 +17,11 @@ import type { HealthConnectReader } from '../../../integrations/health-connect/t
 import { failureNotice, plainNotice, reportError } from '../../../core/reporting/index.ts';
 import { withDeadline } from '../../../core/sync/deadline.ts';
 import { HealthConnectPersistence, type HealthConnectSaved } from './health-connect-persistence.ts';
-import { setAsideUnknownTypes, type Aside } from './health-connect-unknown-types.ts';
+import {
+  setAsideUnknownTypes,
+  uploadChunks,
+  type Aside,
+} from './health-connect-unknown-types.ts';
 import { DEFAULT_TZ, midnightDaysAgoInTz } from '@trainingai/shared/date-utils';
 import {
   FirstHandFilter,
@@ -451,22 +455,7 @@ export class HealthConnectImportStore {
     }
     for (const id of deleted) delete cache[id];
     const queue = [...this.disk.queue];
-    let chunk: HealthConnectRecord[] = [];
-    let bytes = 0;
-    const flush = () => {
-      if (chunk.length) {
-        queue.push({ records: chunk, deleted: [] });
-        chunk = [];
-        bytes = 0;
-      }
-    };
-    for (const row of records) {
-      const size = new TextEncoder().encode(JSON.stringify(row)).length;
-      if (chunk.length && (chunk.length >= 100 || bytes + size > 1024 * 1024)) flush();
-      chunk.push(row);
-      bytes += size;
-    }
-    flush();
+    for (const chunk of uploadChunks(records)) queue.push({ records: chunk, deleted: [] });
     for (let i = 0; i < deleted.length; i += 500)
       queue.push({ records: [], deleted: deleted.slice(i, i + 500) });
     await this.write({

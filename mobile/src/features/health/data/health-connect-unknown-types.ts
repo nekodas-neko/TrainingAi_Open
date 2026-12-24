@@ -15,6 +15,25 @@ export type Aside = {
 
 const known = (type: string) => (healthConnectTypes as readonly string[]).includes(type);
 
+/** Records cut into upload batches the route accepts: at most 100, or 1 MB. */
+export function uploadChunks<T>(records: T[]): T[][] {
+  const chunks: T[][] = [];
+  let chunk: T[] = [];
+  let bytes = 0;
+  for (const row of records) {
+    const size = new TextEncoder().encode(JSON.stringify(row)).length;
+    if (chunk.length && (chunk.length >= 100 || bytes + size > 1024 * 1024)) {
+      chunks.push(chunk);
+      chunk = [];
+      bytes = 0;
+    }
+    chunk.push(row);
+    bytes += size;
+  }
+  if (chunk.length) chunks.push(chunk);
+  return chunks;
+}
+
 /** The saved import with unknown types moved into `aside`, and known ones moved back out. */
 export function setAsideUnknownTypes(saved: any): { saved: any; changed: boolean } {
   // Read key by key: a half-shaped entry must not stop the import opening.
@@ -56,8 +75,8 @@ export function setAsideUnknownTypes(saved: any): { saved: any; changed: boolean
   });
   const back = kept.uploads.filter((row) => known(row.type));
   aside.uploads.push(...kept.uploads.filter((row) => !known(row.type)));
-  for (let i = 0; i < back.length; i += 100) {
-    queue.push({ records: back.slice(i, i + 100), deleted: [] });
+  for (const records of uploadChunks(back)) {
+    queue.push({ records, deleted: [] });
     changed = true;
   }
 
