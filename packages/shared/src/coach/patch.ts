@@ -344,6 +344,8 @@ export const CoachPatchSchema = z.object({
   updatesShown: z.boolean().optional(),
 });
 export type CoachPatch = z.infer<typeof CoachPatchSchema>;
+/** #5149: what an Apply already says on the phone for a target that is gone; the card's preview says the same. */
+export const COACH_TARGET_GONE_TEXT = 'What this chat was opened about is no longer in your program. Start a new conversation.';
 /** #5029: how the card for a note correction starts its note line; shown only while the note is accepted. */
 export const REPLACES_NOTE = 'This replaces the note. ';
 /** #5029: the drift of a card written for an injury that is no longer active: there is no stored area to name. */

@@ -86,14 +86,14 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
     {
       domain: 'program_phase',
       changes: () => [{ id: 'c', field: 'sessionsPerCycle', from: 4, to: 5 }],
-      target: () => null,
+      target: () => ids.program,
       value: async () => (await pool.query(`SELECT sessions_per_cycle FROM programs WHERE id = $1`, [ids.program])).rows[0].sessions_per_cycle,
       wrote: 5, start: 4,
     },
     {
       domain: 'early_deload',
       changes: () => [{ id: 'c', field: 'deloadNow', from: false, to: true }],
-      target: () => null,
+      target: () => ids.program,
       value: async () => (await pool.query(`SELECT early_deload_week_start::text AS d FROM programs WHERE id = $1`, [ids.program])).rows[0].d,
       wrote: TODAY, start: null,
     },

@@ -11,7 +11,7 @@ import { voidSessionPrescription } from '@/lib/data/postgres/slices/periodizatio
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { FIELD_LABEL, type PatchChange } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
-import { driftAgainst } from './types'
+import { driftAgainst, goneTargetPreview } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockProgramRow, lockProgramOfSession } from '@/lib/data/postgres/program-row-lock'
 import { undoRefused } from './types'
@@ -335,7 +335,21 @@ export async function createMissingExercise(
  * #5144: the slot was deleted: it is not there at all, or it is this person's and it, its session or its program
  * is tombstoned. A slot in another account's program is not gone.
  */
-async function slotGone(db: Db, userId: string, id: string): Promise<boolean> {
+export async function slotGone(db: Db, userId: string, id: string): Promise<boolean> {
+  const row = await slotOwnership(db, id)
+  return !row || (row.owner === userId && row.deleted)
+}
+
+/**
+ * #5149: the slot is this person's and tombstoned. What a preview says about a deleted target: one that is not
+ * there at all answers "not found", exactly as another account's does (#4534).
+ */
+export async function slotTombstoned(db: Db, userId: string, id: string): Promise<boolean> {
+  const row = await slotOwnership(db, id)
+  return !!row && row.owner === userId && row.deleted
+}
+
+async function slotOwnership(db: Db, id: string): Promise<{ owner: string; deleted: boolean } | null> {
   const [row] = await db
     .select({ owner: s.programs.userId, slot: s.sessionExercises.deletedAt, session: s.programSessions.deletedAt, program: s.programs.deletedAt })
     .from(s.sessionExercises)
@@ -343,8 +357,7 @@ async function slotGone(db: Db, userId: string, id: string): Promise<boolean> {
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
     .where(eq(s.sessionExercises.id, id))
     .limit(1)
-  if (!row) return true
-  return row.owner === userId && (row.slot != null || row.session != null || row.program != null)
+  return row ? { owner: row.owner, deleted: row.slot != null || row.session != null || row.program != null } : null
 }
 
 export const sessionExerciseHandler: DomainHandler = {
@@ -360,7 +373,7 @@ export const sessionExerciseHandler: DomainHandler = {
     // patch that carries a removal asks for removed rows; any other change to a removed row is still "not found".
     const removing = patch.changes.some(c => c.field === 'removed')
     const found = await loadTarget(db, userId, patch.targetId, { includeRemoved: removing })
-    if (!found) return { consequences: [], drift: [], target: null }
+    if (!found) return await slotTombstoned(db, userId, patch.targetId) ? goneTargetPreview(patch.targetId) : { consequences: [], drift: [], target: null }
     if (found.deletedAt) {
       return {
         consequences: [],

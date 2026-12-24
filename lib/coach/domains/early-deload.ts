@@ -3,7 +3,8 @@ import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
-import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
+import { DELETED_PROGRAM_UNDO, goneTargetPreview, undoRefused } from './types'
+import { drawnForAnotherProgram } from './drawn-program'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
@@ -96,7 +97,8 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
 
     async preview(db, userId, patch): Promise<PreviewResult> {
       const state = await loadState(db, userId, today, timezone)
-      if (!state) return { consequences: [], drift: [], target: null }
+      if (!state) return patch.targetId ? goneTargetPreview(patch.targetId) : { consequences: [], drift: [], target: null }
+      if (await drawnForAnotherProgram(db, userId, patch, state.programId)) return goneTargetPreview(patch.targetId)
 
       const change = patch.changes.find(c => c.field === 'deloadNow')
       const consequences: Consequence[] = []
@@ -156,6 +158,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       return withDomainLock<HandlerApplyResult>(db, userId, 'early_deload', async t => {
         const state = await loadState(t, userId, today, timezone)
         if (!state) return { ok: false, reason: 'not_found' }
+        if (await drawnForAnotherProgram(t, userId, patch, state.programId)) return { ok: false, reason: 'not_found' }
         // #5141: deleted since that read is not found, not a change recorded against a tombstone.
         if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, state.programId))) return { ok: false, reason: 'not_found' }
 

@@ -98,7 +98,7 @@ describe.each(SCOPES)('every proposal valid today for the %s scope is still expr
     for (const { domain, field } of cases) {
       const p = proposal('change_preview', domain, field)
       const before = oldSchema('change_preview', scope).safeParse(p)
-      const after = schema.safeParse(p)
+      const after = await schema.safeParseAsync(p)
       expect(before.success, `main refused ${domain}/${field}: a bad sample`).toBe(true)
       expect(after.success, `${domain}/${field} was lost`).toBe(true)
       expect(after.data).toEqual(before.data)
@@ -110,7 +110,7 @@ describe.each(SCOPES)('every proposal valid today for the %s scope is still expr
     const offeredNumeric = cases.filter(c => NUMERIC_PATCH_FIELDS.has(c.field))
     for (const { domain, field } of cases) {
       const p = proposal('number_dial', domain, field)
-      const after = schema.safeParse(p).success
+      const after = (await schema.safeParseAsync(p)).success
       if (offeredNumeric.length === 0) expect(after, `${domain}/${field}`).toBe(oldSchema('number_dial', scope).safeParse(p).success)
       else expect(after, `${domain}/${field}`).toBe(NUMERIC_PATCH_FIELDS.has(field))
     }
@@ -122,11 +122,11 @@ describe.each(SCOPES)('every proposal valid today for the %s scope is still expr
     for (const [field] of Object.entries(SAMPLE).filter(([f]) => !offered.has(f))) {
       for (const kind of ['change_preview', 'number_dial'] as const) {
         const tool = kind === 'change_preview' ? tools.proposeChange : tools.askForNumber
-        expect(tool.inputSchema.safeParse(proposal(kind, scope.patchDomains[0], field)).success, `${kind} ${field}`).toBe(false)
+        expect((await tool.inputSchema.safeParseAsync(proposal(kind, scope.patchDomains[0], field))).success, `${kind} ${field}`).toBe(false)
       }
     }
     const missing = (['session_exercise', 'early_deload', 'injury', 'program_phase'] as CoachPatchDomain[]).filter(d => !scope.patchDomains.includes(d))
-    for (const domain of missing) expect(tools.proposeChange.inputSchema.safeParse(proposal('change_preview', domain, DOMAIN_FIELDS[domain][0])).success).toBe(false)
+    for (const domain of missing) expect((await tools.proposeChange.inputSchema.safeParseAsync(proposal('change_preview', domain, DOMAIN_FIELDS[domain][0]))).success).toBe(false)
   })
 
   it('what the narrowed schemas accept, the full schema and the domain check accept too', async () => {
@@ -134,7 +134,7 @@ describe.each(SCOPES)('every proposal valid today for the %s scope is still expr
     const wrongDomain = scope.patchDomains.flatMap(domain => Object.keys(SAMPLE).filter(f => !DOMAIN_FIELDS[domain].includes(f)).map(field => ({ domain, field })))
     for (const { domain, field } of [...cases, ...wrongDomain]) {
       for (const [kind, name] of [['change_preview', 'proposeChange'], ['number_dial', 'askForNumber']] as const) {
-        const parsed = tools[name].inputSchema.safeParse(proposal(kind, domain, field))
+        const parsed = await tools[name].inputSchema.safeParseAsync(proposal(kind, domain, field))
         if (!parsed.success) continue
         const patch = (parsed.data as { patch: unknown }).patch
         const strict = CoachPatchSchema.safeParse(patch)

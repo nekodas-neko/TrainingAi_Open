@@ -125,7 +125,7 @@ describe.skipIf(!canRun)('Coach apply on a target deleted since (#5141)', () => 
 
   it('a phase change racing a delete of the program is not recorded', async () => {
     const { id } = await program()
-    await racing(tombstone('programs'), [id], () => run('program_phase', null, [{ id: 'c', field: 'sessionsPerCycle', from: null, to: 4 }]), 'programs', id)
+    await racing(tombstone('programs'), [id], () => run('program_phase', id, [{ id: 'c', field: 'sessionsPerCycle', from: null, to: 4 }]), 'programs', id)
   })
 
   it('an early deload racing a delete of the program writes nothing', async () => {
@@ -133,7 +133,7 @@ describe.skipIf(!canRun)('Coach apply on a target deleted since (#5141)', () => 
     const workout = (await pool.query(
       `INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1,'Day',$2) RETURNING id`, [U, `${TODAY}T12:00:00+10:00`])).rows[0].id as string
     const before = await row('workout_sessions', workout)
-    await racing(tombstone('programs'), [id], () => run('early_deload', null, [{ id: 'd', field: 'deloadNow', from: false, to: true }]), 'programs', id)
+    await racing(tombstone('programs'), [id], () => run('early_deload', id, [{ id: 'd', field: 'deloadNow', from: false, to: true }]), 'programs', id)
     expect(await row('workout_sessions', workout)).toEqual(before)
   })
 })

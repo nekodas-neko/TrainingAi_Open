@@ -1,5 +1,5 @@
 import type { getDb } from '@/lib/data/postgres/client'
-import type { CoachPatch, PatchChange } from '../patch'
+import { COACH_TARGET_GONE_TEXT, type CoachPatch, type PatchChange } from '../patch'
 
 export type Db = ReturnType<typeof getDb>
 
@@ -25,6 +25,8 @@ export interface PreviewResult {
   /** #3896: the change cannot be made as asked (a rep range or rest outside the limits), in plain
    *  words. The card shows it and offers no Apply. Absent for every domain that cannot refuse. */
   refusal?: string
+  /** #5149: the refusal is that the target was deleted, so no card may offer Apply for it. */
+  gone?: true
   /** #3896 F1: each relative request the preview worked out (`more_reps` → `"12-15"`). Apply carries
    *  these instead of the word, so what is stored is what the card showed. */
   resolved?: { changeId: string; to: string }[]
@@ -71,6 +73,15 @@ export type UndoOutcome = Extract<ApplyOutcome, { ok: true }> | UndoRefused
 
 export const undoRefused = (refusal: UndoInvalid['refusal'], detail: string): UndoInvalid =>
   ({ ok: false, reason: 'invalid', refusal, detail })
+
+/** #5149: the preview of a change whose target was deleted: the reason, and no Apply. */
+export const goneTargetPreview = (targetId: string | null): PreviewResult => ({
+  consequences: [{ kind: 'warn', text: COACH_TARGET_GONE_TEXT }],
+  drift: [],
+  target: { id: targetId, label: '' },
+  refusal: COACH_TARGET_GONE_TEXT,
+  gone: true,
+})
 
 /**
  * One of these per writable domain.

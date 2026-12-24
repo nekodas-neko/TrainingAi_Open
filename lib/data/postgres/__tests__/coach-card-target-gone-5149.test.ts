@@ -1,0 +1,169 @@
+/**
+ * #5149: a Coach card whose target was deleted offers no Apply, and a phase or early-deload card applies only
+ * to the program it was drawn for.
+ *
+ * Runs only against a real Postgres (DATABASE_URL). Made-up names only; no model is called.
+ */
+import { randomUUID } from 'node:crypto'
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
+import { COACH_TARGET_GONE_TEXT } from '@trainingai/shared/coach/patch'
+
+const canRun = !!process.env.DATABASE_URL
+const TZ = 'Australia/Brisbane'
+const TODAY = '2026-11-22'
+const U = randomUUID()
+const OTHER = randomUUID()
+
+describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () => {
+  let pool: import('pg').Pool
+  let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
+  let apply: typeof import('@/lib/coach/apply')
+  let preview: typeof import('@/lib/coach/consequences').previewPatch
+
+  beforeAll(async () => {
+    const client = await import('@/lib/data/postgres/client')
+    await client.ensureSchema()
+    pool = client.getPool()
+    db = client.getDb()
+    apply = await import('@/lib/coach/apply')
+    preview = (await import('@/lib/coach/consequences')).previewPatch
+  })
+  afterAll(async () => { if (pool) await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, OTHER]]) })
+  beforeEach(async () => {
+    await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, OTHER]])
+    for (const id of [U, OTHER]) {
+      await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `q5149-${id}@example.com`, TZ])
+    }
+  })
+
+  const program = async (name: string, { active = true, mode = 'automatic', created = '2026-01-01T00:00:00Z', user = U } = {}) => {
+    const id = (await pool.query(`INSERT INTO programs (user_id, name, phase_mode, is_active, created_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [user, name, mode, active, created])).rows[0].id as string
+    const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Day',0) RETURNING id`, [id])).rows[0].id as string
+    const slot = (await pool.query(`INSERT INTO session_exercises (session_id, exercise_name, position) VALUES ($1,'Q5149 Fly',0) RETURNING id`, [session])).rows[0].id as string
+    return { id, slot }
+  }
+  const injury = async (deleted: boolean) => (await pool.query(
+    `INSERT INTO injuries (user_id, muscle_name, severity, started_date, deleted_at) VALUES ($1,'left shoulder','mild','2026-11-01',$2) RETURNING id`,
+    [U, deleted ? new Date() : null])).rows[0].id as string
+  const patchOf = (domain: string, targetId: string | null, changes: Record<string, unknown>[]) => ({ domain, targetId, changes }) as never
+  const recover = (id: string) => patchOf('injury', id, [
+    { id: 'm', field: 'muscleName', from: null, to: 'left shoulder' }, { id: 'r', field: 'resolved', from: false, to: true },
+  ])
+  const PHASE = [{ id: 'c', field: 'sessionsPerCycle', from: null, to: 4 }]
+  const DELOAD = [{ id: 'd', field: 'deloadNow', from: false, to: true }]
+  const look = (patch: never) => preview(db, U, patch, TODAY, TZ)
+  const run = (patch: { changes: { id: string }[] }) => apply.applyCoachPatch(db, U, patch as never, patch.changes.map(c => c.id), TODAY, TZ)
+  const GONE = { drift: [], refusal: COACH_TARGET_GONE_TEXT, gone: true, consequences: [{ kind: 'warn', text: COACH_TARGET_GONE_TEXT }] }
+  const rows = async () => (await pool.query(`SELECT * FROM programs WHERE user_id = ANY($1) ORDER BY id`, [[U, OTHER]])).rows
+  const changeCount = async () => Number((await pool.query(`SELECT count(*) n FROM coach_changes WHERE user_id = $1`, [U])).rows[0].n)
+
+  it('Mark recovered on a deleted injury previews as gone; on a live one it does not', async () => {
+    expect(await look(recover(await injury(true)) )).toMatchObject(GONE)
+    const live = await look(recover(await injury(false)))
+    expect(live.refusal).toBeUndefined()
+    expect(live.target).not.toBeNull()
+  })
+
+  it.each([
+    ['session_exercise', [{ id: 'x', field: 'exerciseName', from: 'Q5149 Fly', to: 'Q5149 Press' }]],
+    ['session_exercise', [{ id: 'x', field: 'removed', from: false, to: true }]],
+    ['lift_preference', [{ id: 'x', field: 'restSec', from: null, to: 90 }]],
+  ])('a %s card for a deleted program previews as gone', async (domain, changes) => {
+    const { id, slot } = await program('Q5149')
+    await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
+    expect(await look(patchOf(domain, slot, changes))).toMatchObject(GONE)
+  })
+
+  it('a removal whose slot is already removed still reads as holding', async () => {
+    const { slot } = await program('Q5149')
+    await pool.query(`UPDATE session_exercises SET deleted_at = now() WHERE id = $1`, [slot])
+    const res = await look(patchOf('session_exercise', slot, [{ id: 'x', field: 'removed', from: false, to: true }]))
+    expect(res.refusal).toBeUndefined()
+    expect(res.drift).toHaveLength(1)
+  })
+
+  it("another account's slot is still not found", async () => {
+    const theirs = await program('Q5149 theirs', { user: OTHER })
+    for (const domain of ['session_exercise', 'lift_preference']) {
+      expect((await look(patchOf(domain, theirs.slot, [{ id: 'x', field: domain === 'session_exercise' ? 'position' : 'restSec', from: null, to: 90 }]))).target).toBeNull()
+    }
+  })
+
+  it('a slot removed outright answers as one that never existed: not found', async () => {
+    const { slot } = await program('Q5149')
+    await pool.query(`DELETE FROM session_exercises WHERE id = $1`, [slot])
+    expect((await look(patchOf('session_exercise', slot, [{ id: 'x', field: 'position', from: 0, to: 1 }]))).target).toBeNull()
+  })
+
+  it.each([['program_phase', PHASE], ['early_deload', DELOAD]] as const)(
+    'a %s proposal is saved with the program the person is on, whatever the model named', async (domain, changes) => {
+      const { buildWidgetTools } = await import('@/lib/coach/tools')
+      const { COACH_SCOPES } = await import('@/lib/coach/scopes')
+      const active = randomUUID()
+      const tools = buildWidgetTools({ getActiveProgram: async () => ({ id: active }) } as never, U, COACH_SCOPES.general, TZ)
+      const schema = tools.proposeChange!.inputSchema as import('zod').ZodType<{ patch: { targetId: string | null } }>
+      for (const targetId of [null, randomUUID()]) {
+        const out = await schema.safeParseAsync({ kind: 'change_preview', title: 'x', patch: { domain, targetId, changes } })
+        expect(out.data?.patch.targetId).toBe(active)
+      }
+    })
+
+  describe.each([['program_phase', PHASE], ['early_deload', DELOAD]] as const)('a %s card', (domain, changes) => {
+    const swapPrograms = async () => {
+      const drawn = await program('Q5149 drawn')
+      await pool.query(`UPDATE programs SET is_active = false, deleted_at = now() WHERE id = $1`, [drawn.id])
+      const next = await program('Q5149 next')
+      return { drawn: drawn.id, next: next.id }
+    }
+
+    it('drawn for another program previews as gone and is refused, writing nothing', async () => {
+      const { drawn } = await swapPrograms()
+      const before = await rows()
+      expect(await look(patchOf(domain, drawn, [...changes]))).toMatchObject(GONE)
+      expect(await run({ domain, targetId: drawn, changes: [...changes] } as never)).toStrictEqual({ ok: false, reason: 'not_found' })
+      expect(await rows()).toEqual(before)
+      expect(await changeCount()).toBe(0)
+    })
+
+    it('drawn for the active program applies to it', async () => {
+      const { id } = await program('Q5149')
+      expect((await look(patchOf(domain, id, [...changes]))).refusal).toBeUndefined()
+      expect(await run({ domain, targetId: id, changes: [...changes] } as never)).toMatchObject({ ok: true })
+    })
+
+    it('for a program deleted with none active previews as gone', async () => {
+      const { id } = await program('Q5149')
+      await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
+      expect(await look(patchOf(domain, id, [...changes]))).toMatchObject(GONE)
+    })
+
+    // A card saved without the id, by an older version: its age is read from the stored conversation.
+    const storeCard = async (at: string, user = U) => {
+      const thread = (await pool.query(`INSERT INTO coach_threads (user_id, title) VALUES ($1,'Q5149') RETURNING id`, [user])).rows[0].id
+      await pool.query(`INSERT INTO coach_messages (thread_id, user_id, role, parts, position, created_at) VALUES ($1,$2,'assistant',$3,0,$4)`,
+        [thread, user, JSON.stringify([{ type: 'text', text: 'x' }, { type: 'tool-proposeChange', toolCallId: 't', input: { kind: 'change_preview', title: 'x', patch: { domain, targetId: null, changes } } }]), at])
+    }
+
+    it.each([
+      ['a program older than the card', '2026-03-01T00:00:00Z', true],
+      ['a program newer than the card', '2025-12-01T00:00:00Z', false],
+      ['no stored card', null, false],
+      ["only another account's card", 'theirs', false],
+    ])('without the id, with %s', async (_n, at, applies) => {
+      await program('Q5149')
+      if (at === 'theirs') await storeCard('2026-03-01T00:00:00Z', OTHER)
+      else if (at) await storeCard(at)
+      const patch = { domain, targetId: null, changes: [...changes] }
+      const seen = await look(patch as never)
+      if (applies) {
+        expect(seen.refusal).toBeUndefined()
+        expect(await run(patch as never)).toMatchObject({ ok: true })
+      } else {
+        expect(seen).toMatchObject(GONE)
+        expect(await run(patch as never)).toStrictEqual({ ok: false, reason: 'not_found' })
+        expect(await changeCount()).toBe(0)
+      }
+    })
+  })
+})

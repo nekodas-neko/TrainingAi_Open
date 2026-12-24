@@ -42,9 +42,10 @@ import { reportLostReadOnce } from '@/lib/lost-read-core'
 import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isEarlyDeloadWeek, earlyDeloadApplies } from '@trainingai/shared/phase-engine'
-import { loadTarget, type TargetRow } from './session-exercise'
+import { loadTarget, slotTombstoned, type TargetRow } from './session-exercise'
 import { lockAccountRow, lockLiftWrites, withBoundedLockWait } from '../lock-wait'
 import type { Consequence, Db, DomainHandler, Drift, PreviewResult } from './types'
+import { goneTargetPreview } from './types'
 import {
   DURATION_LABEL, LIFT_PREFERENCE_DURATION, REP_RANGE_DEFAULT, REP_RANGE_REQUESTS, liftPreferenceValueLabel,
   type PatchChange,
@@ -833,7 +834,10 @@ export function liftPreferenceHandler(
 
     async preview(db, userId, patch): Promise<PreviewResult> {
       const target = patch.targetId ? await loadTarget(db, userId, patch.targetId) : null
-      if (!target) return { consequences: [], drift: [], target: null }
+      if (!target) {
+        return patch.targetId && await slotTombstoned(db, userId, patch.targetId)
+          ? goneTargetPreview(patch.targetId) : { consequences: [], drift: [], target: null }
+      }
       const accepted = liftChanges(patch.changes)
       const ctx = await readContext(db, async () => readBasisInputs(await getReads(), userId, target.exerciseName), userId, target)
       const row = await findRow(db, userId, target.exerciseName, ctx.libId, false)

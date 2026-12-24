@@ -37,7 +37,7 @@ interface Case {
   /** The fields this case proves (the table must cover every field of every domain). */
   fields: string[]
 }
-interface Ctx { exercise: string; injury: string; style: string; phaseSet: string }
+interface Ctx { program: string; exercise: string; injury: string; style: string; phaseSet: string }
 
 /** What the phone's `rowVerdict` makes of one change, without its per-field "cannot tell" list. */
 function verdict(change: Change, preview: { drift: { changeId: string; actual: string }[] }): Verdict {
@@ -56,7 +56,7 @@ describe.skipIf(!canRun)('the preview compares every field a change can carry (#
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let apply: typeof import('@/lib/coach/apply')
   let preview: typeof import('@/lib/coach/consequences')
-  const ctx: Ctx = { exercise: '', injury: '', style: '', phaseSet: '' }
+  const ctx: Ctx = { program: '', exercise: '', injury: '', style: '', phaseSet: '' }
 
   beforeAll(async () => {
     const client = await import('@/lib/data/postgres/client')
@@ -79,7 +79,7 @@ describe.skipIf(!canRun)('the preview compares every field a change can carry (#
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`DELETE FROM exercise_library WHERE name = $1`, [CREATED])
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone, steps_goal, water_goal_ml, is_admin) VALUES ($1,$2,'x',$3,8000,2000,true)`, [U, `q4411-${U}@example.com`, TZ])
-    const program = (await pool.query(`INSERT INTO programs (user_id, name, phase_mode, is_active, sessions_per_cycle, training_goal) VALUES ($1,'Preview fields','automatic',true,4,'strength') RETURNING id`, [U])).rows[0].id
+    const program = ctx.program = (await pool.query(`INSERT INTO programs (user_id, name, phase_mode, is_active, sessions_per_cycle, training_goal) VALUES ($1,'Preview fields','automatic',true,4,'strength') RETURNING id`, [U])).rows[0].id
     const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Day',0) RETURNING id`, [program])).rows[0].id
     ctx.exercise = (await pool.query(`INSERT INTO session_exercises (session_id, exercise_name, position, exercise_role) VALUES ($1,$2,0,'secondary') RETURNING id`, [session, OLD])).rows[0].id
     await pool.query(`INSERT INTO session_exercises (session_id, exercise_name, position, exercise_role) VALUES ($1,'Q4411 Filler',1,'accessory')`, [session])
@@ -163,7 +163,7 @@ describe.skipIf(!canRun)('the preview compares every field a change can carry (#
     await c.before?.(ctx)
     const patch = {
       domain: c.domain,
-      targetId: c.target === 'exercise' ? ctx.exercise : c.target === 'injury' ? ctx.injury : null,
+      targetId: c.target === 'exercise' ? ctx.exercise : c.target === 'injury' ? ctx.injury : c.domain === 'program_phase' || c.domain === 'early_deload' ? ctx.program : null,
       changes: c.changes(ctx),
     } as unknown as CoachPatch
 

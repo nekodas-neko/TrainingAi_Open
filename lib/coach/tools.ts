@@ -40,7 +40,7 @@ import { CHART_LIMIT_ERROR, COACH_MAX_REFUSED_CHARTS } from './step-limit'
  * validation — it is not a request anything downstream has to refuse. On the general scope the
  * narrowed enums equal the full ones, so nothing changes.
  */
-function scopedSchemas(scope: CoachScope) {
+function scopedSchemas(scope: CoachScope, activeProgramId: () => Promise<string | null>) {
   const choiceList = ChoiceListSchema.extend({
     source: z.enum(scope.choiceSources as [string, ...string[]]).optional(),
   })
@@ -48,12 +48,21 @@ function scopedSchemas(scope: CoachScope) {
   // so a client that never declares it sends the model the tool JSON it always did.
   // #4449: and a scope's change tools carry only the variants of its own domains (a nutrition chat holds
   // no exercise, deload or injury variant), the dial only the numeric ones.
+  // #5149: a phase or early-deload proposal names the program it was drawn for. The server fills it in as
+  // the proposal is read, so the card is saved with it whatever the model said. The tool JSON is unchanged.
+  // Not `async`: every other proposal passes straight through, with no read and nothing to await. A failed
+  // read costs the stamp, not the reply: an unstamped card is checked against its own age when it is applied.
+  const stampProgram = (patch: unknown) => {
+    const domain = (patch as { domain?: unknown } | null)?.domain
+    if (domain !== 'program_phase' && domain !== 'early_deload') return patch
+    return activeProgramId().then(id => (id ? { ...(patch as object), targetId: id } : patch), () => patch)
+  }
   const patchFor = (numericOnly: boolean) =>
-    CoachPatchSchema.omit({ updatesShown: true }).extend({
+    z.preprocess(stampProgram, CoachPatchSchema.omit({ updatesShown: true }).extend({
       domain: z.enum(scope.patchDomains as [string, ...string[]]),
       // #5065: missing or repeated ids are filled in before the check. The tool JSON is the array's, unchanged.
       changes: z.preprocess(fillChangeIds, z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8)),
-    })
+    }))
   return {
     choiceList,
     changePreview: ChangePreviewSchema.extend({ patch: patchFor(false) }),
@@ -87,7 +96,7 @@ export function buildWidgetTools(
   scope: CoachScope = COACH_SCOPES.general,
   tz: string = DEFAULT_TZ,
 ) {
-  const scoped = scopedSchemas(scope)
+  const scoped = scopedSchemas(scope, async () => (await repo.getActiveProgram(userId))?.id ?? null)
   // #3896 step 5: only for a client that renders it (`withClientDomains`). Without it, every
   // description below is exactly what it was.
   const liftPreference = scope.patchDomains.includes('lift_preference')
