@@ -499,7 +499,8 @@ export const domainTones = {
     },
     heart: {
       foreground: '#ca3a3a',
-      background: '#fef2f2',
+      // A step lighter than the web's #fef2f2, where the Gold accent read 4.49:1 (#4349).
+      background: '#fef3f3',
       border: '#fbcece',
     },
     activity: {
