@@ -37,6 +37,7 @@ describe.skipIf(!canRun)('an empty workout on the server (#5102)', () => {
       exerciseLogId: crypto.randomUUID(),
       exercise: EX,
       weights: [weight],
+      sets: 1,
       reps: [8],
       localDate: date,
       workoutStartedAt: at,
