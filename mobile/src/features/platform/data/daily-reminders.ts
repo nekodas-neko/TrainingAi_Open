@@ -19,6 +19,9 @@ import {
 } from '@trainingai/shared/reminders/daily-reminders';
 import type { Alert } from './models.ts';
 
+// The phone's button reads "Review today" (#4394); the shared sentence still names the web's "end-of-day review".
+const PHONE_DAY_REVIEW_TEXT = { ...DAY_REVIEW_TEXT, body: 'Begin your wind-down and review today.' };
+
 /**
  * The current app's daily reminders, from the settings already stored on the account (#3653):
  * each supplement's own reminder time, the end of a meal group's window with nothing logged, the
@@ -110,7 +113,7 @@ export function planDailyReminders(scope: string, input: DailyReminderInput): Al
   if (input.dayReviewReminders) {
     for (const day of [today, tomorrow])
       add(
-        { id: `${scope}:day-review:${day}`, ...DAY_REVIEW_TEXT, target: 'review', date: day },
+        { id: `${scope}:day-review:${day}`, ...PHONE_DAY_REVIEW_TEXT, target: 'review', date: day },
         dayReviewReminderAt(day, bedtime, tz),
       );
     const recap = weeklyRecapReminderAt(today, tz);

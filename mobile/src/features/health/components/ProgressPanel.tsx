@@ -10,6 +10,7 @@ import {
   ChipPicker,
   CompactToggle,
   Icon,
+  Legend,
   ProgressBar,
   SeriesBarChart,
   Stack,
@@ -43,6 +44,8 @@ import {
   strengthDelta,
   strengthBarCaption,
   strengthBarColor,
+  strengthBarKey,
+  strengthBarState,
   strengthFillPct,
   strengthGroups,
   isWithheld,
@@ -161,7 +164,7 @@ function TrendsCard() {
     </Card>
   );
 }
-function StrengthBar({ pct, color }: { pct: number; color: string }) {
+function StrengthBar({ pct, color, state }: { pct: number; color: string; state: string }) {
   const { theme } = useTheme();
   return (
     <View style={{ width: STRENGTH_BAR_WIDTH }}>
@@ -188,6 +191,7 @@ function StrengthBar({ pct, color }: { pct: number; color: string }) {
       <View style={{ height: theme.sizes.strengthBar }}>
         <View
           accessibilityRole="progressbar"
+          accessibilityLabel={state}
           accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
           style={{
             height: '100%',
@@ -246,20 +250,23 @@ function StrengthWorkingCard() {
         iconColor={theme.progress.strength}
         state={state}
         refresh={state.refresh}
-        trailing={
-          <CompactToggle
-            appearance="tint"
-            accent={theme.progress.strength}
-            label="Strength comparison"
-            options={[
-              { label: 'Sets', value: 'working' },
-              { label: '1RM', value: 'latest' },
-            ]}
-            value={mode}
-            onChange={setMode}
-          />
-        }
       />
+      <Stack direction="row" align="center" justify="space-between">
+        <AppText variant="caption" tone="muted">
+          Bar shows
+        </AppText>
+        <CompactToggle
+          appearance="tint"
+          accent={theme.progress.strength}
+          label="Bar shows"
+          options={[
+            { label: 'Last set', value: 'working' },
+            { label: 'Latest 1RM', value: 'latest' },
+          ]}
+          value={mode}
+          onChange={setMode}
+        />
+      </Stack>
 
       {(state.data?.phaseName || lastSession) && (
         <Stack direction="row" align="center" wrap>
@@ -309,10 +316,23 @@ function StrengthWorkingCard() {
                     </AppText>
                   ) : null}
                 </Stack>
-                <StrengthBar pct={metric.pct} color={strengthBarColor(metric.color, theme)} />
-                <View style={{ width: theme.sizes.touchTarget + theme.spacing.lg, alignItems: 'flex-end' }}>
+                <StrengthBar
+                  pct={metric.pct}
+                  color={strengthBarColor(metric.color, theme)}
+                  state={strengthBarState(metric)}
+                />
+                <View style={{ width: theme.sizes.touchTarget + theme.spacing.xxxl, alignItems: 'flex-end' }}>
                   {/* strength-progress-card.tsx: text-xs font-bold leading-tight over a text-[9px] font-semibold delta. */}
-                  <AppText variant="strengthRowValue" style={{ fontVariant: ['tabular-nums'] }}>
+                  <AppText
+                    variant="strengthRowValue"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
+                    style={{ fontVariant: ['tabular-nums'] }}
+                  >
+                    <AppText variant="strengthRowDelta" tone="muted">
+                      Best{' '}
+                    </AppText>
                     {metric.label}
                   </AppText>
                   {delta && (
@@ -331,6 +351,7 @@ function StrengthWorkingCard() {
         </Stack>
       ))}
       </Stack>
+      {groups.length > 0 && <Legend decorative items={strengthBarKey(theme)} />}
       {state.data && !groups.length && (
         <AppText variant="caption" tone="muted">
           No strength readings yet

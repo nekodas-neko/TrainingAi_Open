@@ -284,3 +284,26 @@ export function boundedTicks(min: number, max: number, maxTicks = 4): number[] {
 
 // The web Sparkline's fade (`fill`): 25% of the line's colour at the top, transparent at the floor.
 export const FADE_FILL_OPACITY = [0.25, 0] as const;
+
+/**
+ * Which of a long run of equal columns get an axis label, and where each goes, when a label is wider
+ * than its column (#5134): every few, counted back from the newest, kept inside the chart and clear
+ * of one another. `width` is the columns' total, `gap` the space between two, `boxWidth` the room one
+ * label needs.
+ */
+export function thinnedAxis(count: number, width: number, gap: number, boxWidth: number) {
+  if (count < 1 || width <= 0) return [];
+  const column = (width - (count - 1) * gap) / count;
+  const pitch = column + gap;
+  // Far enough apart that the newest, slid in from the right edge, still clears the one before it.
+  const every = Math.max(1, Math.ceil((1.5 * boxWidth - column / 2) / pitch));
+  const placed: { index: number; left: number; alignItems: ReturnType<typeof axisLabelBox>['alignItems'] }[] = [];
+  let free = width;
+  for (let index = count - 1; index >= 0; index -= every) {
+    const at = axisLabelBox(index * pitch + column / 2, boxWidth, width);
+    if (at.left + boxWidth > free) continue;
+    free = at.left;
+    placed.unshift({ index, ...at });
+  }
+  return placed;
+}

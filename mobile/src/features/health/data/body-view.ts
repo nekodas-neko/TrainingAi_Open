@@ -319,3 +319,24 @@ export function weightCaption(days: number, lastLogged: string | null | undefine
     ? `${window} · last logged ${formatDateDisplay(lastLogged, 'short')}`
     : window;
 }
+
+/**
+ * The two ends of a weight chart's scale: the readings' range widened out to half units, and never
+ * less than one unit tall, so a few hundred grams of drift does not fill the card (#4394).
+ */
+export function weightAxis(values: readonly (number | null)[]): readonly [number, number] | undefined {
+  const read = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (!read.length) return undefined;
+  let low = Math.floor(Math.min(...read) * 2) / 2;
+  let high = Math.ceil(Math.max(...read) * 2) / 2;
+  if (high === low) {
+    // Every reading on one half unit: a line between the two, not along the bottom one.
+    low -= 0.5;
+    high += 0.5;
+  } else if (high - low < 1) {
+    // Widen on the side the readings lean against, keeping both ends on a half unit.
+    if (high - Math.max(...read) <= Math.min(...read) - low) high += 1 - (high - low);
+    else low -= 1 - (high - low);
+  }
+  return [low, high];
+}
