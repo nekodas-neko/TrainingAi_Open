@@ -1,3 +1,4 @@
+import { readPlanningLogs, readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import { READ } from '@trainingai/shared/health/read-names';
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -45,7 +46,7 @@ async function logsForPlan(
   lastLogs: Awaited<ReturnType<Awaited<ReturnType<typeof getRepository>>['getLastExerciseLogsBatch']>>,
 ) {
   if (![...lastLogs.values()].some(log => log.noProgram)) return lastLogs
-  return repo.getLastExerciseLogsBatch(userId, names, undefined, { forPlan: true })
+  return readPlanningLogs(repo, userId, names)
 }
 
 async function getHandler(req: NextRequest) {
@@ -209,7 +210,7 @@ async function handleWorkoutData(req: NextRequest) {
       // #4597: when each session was last completed, by the session's own id: one read for the whole program.
       repo.getLastCompletedWorkoutBySession(userId, program.sessions.map(ps => ps.id)),
       // #5102: planned weights come from this one; `prMap` is the record as shown.
-      repo.listPersonalRecords(userId, { forPlan: true }),
+      readPlanningRecords(repo, userId, unionNames),
     ])
     const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]))
     const planLogs = await logsForPlan(repo, userId, unionNames, lastLogs)
@@ -340,7 +341,7 @@ async function handleWorkoutData(req: NextRequest) {
     // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
     // week's check-in hold (#3890) in the same read.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
-    repo.listPersonalRecords(userId, { forPlan: true }),
+    readPlanningRecords(repo, userId, exerciseNames),
   ]);
   const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]));
   const planLogs = await logsForPlan(repo, userId, exerciseNames, lastLogs);

@@ -1,3 +1,4 @@
+import { readPlanning1rmHistory, readPlanningRecent1rm, readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { Program } from '@trainingai/shared/types'
 import { sessionSoreness } from './session-soreness'
@@ -384,8 +385,8 @@ export async function aggregateSignals(
   const [rawState, program, allPrs, recent1rm, injuries, styles] = await Promise.all([
     repo.getSessionPeriodization(userId, programSessionId),
     options?.program ?? repo.getActiveProgram(userId),
-    repo.listPersonalRecords(userId, { forPlan: true }),
-    repo.listRecent1rm(userId, { forPlan: true }),
+    readPlanningRecords(repo, userId),
+    readPlanningRecent1rm(repo, userId),
     repo.listInjuries(userId),
     // RV-202: the program's own per-set numbers, so a failed model call has something
     // deterministic to fall back on. `SessionExercise` carries only `styleId`.
@@ -422,7 +423,7 @@ export async function aggregateSignals(
     // trains Push/Pull/Legs has their real acute:chronic load spread across all three.
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(shiftDateStr(today, -28), tz)),
     repo.getDayCheckin(userId, today, 'morning'),
-    repo.getExercise1rmHistory(userId, exerciseNames, tz, undefined, { forPlan: true }),
+    readPlanning1rmHistory(repo, userId, exerciseNames, tz),
     // Learned transition (bar-load) + warmup medians across all session types — the
     // planner substitutes these for the duration-model constants once enough history
     // exists (per-exercise/class transition ≥5 samples, warmup ≥8 sessions), so faster

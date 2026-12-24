@@ -260,7 +260,10 @@ export function buildWorkoutExercises(
     .filter((ex) => !droppedThisCycle.has(ex.id))
     .map((ex) => {
       const lastLog = lastLogs.get(ex.exerciseName) ?? null;
+      // #5102: everything planned about this lift is read off these two, never off `lastLog` or `prMap`.
       const planLog = planLogs.get(ex.exerciseName) ?? null;
+      const planRecord = planPrMap.get(ex.exerciseName);
+      const planStyleName = planLog?.styleName;
 
       // Phase-aware style resolution: let the phase engine pick the style in automatic mode
       let effectiveStyleId: string | null = ex.styleId ?? null
@@ -274,7 +277,7 @@ export function buildWorkoutExercises(
 
       const resolvedStyle = effectiveStyleId
         ? (styleById.get(effectiveStyleId) ?? null)
-        : (planLog?.styleName ? (styleByName.get(planLog.styleName) ?? null) : null);
+        : (planStyleName ? (styleByName.get(planStyleName) ?? null) : null);
 
       const lastSetWeights = lastLog?.sets.map(s => s.weightKg) ?? [];
       const lastReps = lastLog?.sets.map(s => s.reps) ?? [];
@@ -283,7 +286,7 @@ export function buildWorkoutExercises(
       const workingBasis = resolveWorkingBasisWithSource({
         lastNonDeload1rm: lastRealOneRm?.get(ex.exerciseName)?.estimated1rm,
         seedEstimate: estimateMap?.get(ex.exerciseName),
-        allTimePr1rm: planPrMap.get(ex.exerciseName),
+        allTimePr1rm: planRecord,
       });
 
       // Static-style progression by default
@@ -293,7 +296,7 @@ export function buildWorkoutExercises(
         : resolvedStyle
           ? resolvedStyle.map(s => ({ pct: s.pct, reps: s.reps, restSec: s.restSec, useFor1rm: s.useFor1rm } as StyleSet))
           : null
-      let styleName = isBaselinePhase ? null : (styles.find(s => s.id === effectiveStyleId)?.name ?? planLog?.styleName ?? null)
+      let styleName = isBaselinePhase ? null : (styles.find(s => s.id === effectiveStyleId)?.name ?? planStyleName ?? null)
 
       // AI prescription override — the phase-appropriate pct/sets/reps reach the bar.
       // Exercises absent from the prescription keep their static style.
@@ -431,7 +434,7 @@ export function buildWorkoutExercises(
         basis: resolveWorkingBasis({
           lastNonDeload1rm: lastRealOneRm?.get(ex.exerciseName)?.estimated1rm,
           seedEstimate: estimateMap?.get(ex.exerciseName),
-          allTimePr1rm: planPrMap.get(ex.exerciseName),
+          allTimePr1rm: planRecord,
         }) ?? 0,
       });
 
