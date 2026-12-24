@@ -7,6 +7,7 @@ import { getDb, getPool, ensureSchema } from '../client'
 import { applyHealthConnectBatch, rebuildHealthConnect } from '../slices/health-connect'
 import {
   acceptedHealthConnectRecord,
+  askFirstHealthConnectTypes,
   healthConnectTypes,
   splitHealthConnectBatch,
   type AcceptedHealthConnectRecord,
@@ -94,9 +95,9 @@ describe('the two record types', () => {
     expect(split.rejected.map(r => r.id)).toEqual(['over', 'zero', 'fast', 'none'])
   })
 
-  it('are not yet in the list the phone reads and asks permission for', () => {
-    expect(healthConnectTypes).not.toContain('OxygenSaturation')
-    expect(healthConnectTypes).not.toContain('RespiratoryRate')
+  it('are in the phone’s list, marked as ones the server has to name first', () => {
+    expect(healthConnectTypes).toEqual(expect.arrayContaining([...askFirstHealthConnectTypes]))
+    expect(askFirstHealthConnectTypes).toEqual(['OxygenSaturation', 'RespiratoryRate'])
   })
 })
 
