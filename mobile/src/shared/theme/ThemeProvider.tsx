@@ -3,6 +3,7 @@ import { useColorScheme, useWindowDimensions } from 'react-native';
 import { createTheme, type ThemeMode, type ThemeOverrides } from './theme';
 import { customAccent } from './custom-accent';
 import { scalesText, textScale } from './text-scale';
+import { floorDataText } from './tokens';
 import type { Brand } from './palettes';
 
 type ThemeOptions = {
@@ -48,17 +49,16 @@ function useThemeController({
     (onBrandChange ?? setLocalBrand)(value);
   };
   const resolved = mode === 'system' ? (system === 'dark' ? 'dark' : 'light') : mode;
-  const theme = useMemo(
-    () =>
-      createTheme(resolved, brand, {
-        ...overrides,
-        colors: {
-          ...(customHue !== null ? customAccent(customHue, resolved) : {}),
-          ...overrides?.colors,
-        },
-      }),
-    [resolved, brand, overrides, customHue],
-  );
+  const theme = useMemo(() => {
+    const made = createTheme(resolved, brand, {
+      ...overrides,
+      colors: {
+        ...(customHue !== null ? customAccent(customHue, resolved) : {}),
+        ...overrides?.colors,
+      },
+    });
+    return { ...made, typography: floorDataText(made.typography, textScale(fontScale)) };
+  }, [resolved, brand, overrides, customHue, fontScale]);
   return {
     theme,
     mode,

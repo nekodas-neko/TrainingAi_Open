@@ -290,6 +290,43 @@ export const typography = {
 } satisfies Record<string, TextStyle>;
 export type Space = keyof typeof spacing;
 export type TextVariant = keyof typeof typography;
+
+/** The smallest a label that carries data is drawn at, after the system font scale (#4349 choice 6). */
+export const DATA_TEXT_FLOOR = 11;
+
+/**
+ * The type tokens whose words carry data: chart keys and axis values, units, and key-and-value
+ * labels. Headings, eyebrows, the tab names and prose are not here and keep the web's sizes.
+ */
+export const DATA_TEXT = [
+  'caption', 'micro', 'calendarDay', 'listCount',
+  'statLabel', 'statUnit', 'tileLabel', 'figureLabel',
+  'axisTick', 'yAxisTick', 'gaugeLabel', 'strengthMarker',
+  'strengthRowValue', 'strengthRowDelta', 'weekTileDelta', 'factorLabel', 'factorValue',
+  'explainerFooter', 'explainerBadge', 'chipLabel',
+  'ringValue', 'ringWord', 'energyRingCaption', 'energyBand', 'macroShare', 'macroCaption',
+] as const satisfies readonly TextVariant[];
+
+/**
+ * The tokens with every data label raised far enough to draw at `DATA_TEXT_FLOOR` once `scale`
+ * is applied. Line height grows in step. A token already big enough is left as it is.
+ */
+export function floorDataText<T extends Record<TextVariant, TextStyle>>(typography: T, scale: number): T {
+  const floored: Record<TextVariant, TextStyle> = { ...typography };
+  // Rounded up to a hundredth, so the drawn size never lands a hair under the floor.
+  const smallest = Math.ceil((DATA_TEXT_FLOOR / scale) * 100) / 100;
+  for (const variant of DATA_TEXT) {
+    const token = typography[variant];
+    if (!token.fontSize || token.fontSize >= smallest) continue;
+    const grown = smallest / token.fontSize;
+    floored[variant] = {
+      ...token,
+      fontSize: smallest,
+      lineHeight: token.lineHeight && Math.ceil(token.lineHeight * grown * 100) / 100,
+    };
+  }
+  return floored as T;
+}
 // The four status colours. The first three are the current app's good / warning / bad tokens
 // (`--accent-green`, `--accent-amber`, `--destructive` in app/globals.css) as sRGB, so a band reads
 // the same in both apps (#2148). The light ones are darker steps that reach 4.5:1 for text on every
