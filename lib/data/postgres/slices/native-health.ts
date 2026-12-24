@@ -12,7 +12,8 @@ import * as s from '../schema';
 type Db = ReturnType<typeof getDb>;
 export type NativeHealthSource = 'apple_health' | 'health_connect_native';
 /** `unscored`: a reading no score takes (#4928), so it alone gives a day nothing to rescore.
- *  `nextDay`: a reading that may belong to the night ending the following day, which is dated then. */
+ *  `nextDay`: a reading that may belong to the night ending the following day, which is dated then. That
+ *  day is queued to keep its scores; the rebuild clears them only if its night value changes (#5159). */
 type Interval = { start: string; end: string; sleep?: boolean; unscored?: boolean; nextDay?: boolean };
 const columns: SourceColumn[] = [
   ['weightKg', 'weight_kg'],
@@ -61,7 +62,7 @@ export async function queueHealthDays(
       day = shiftDateStr(day, 1), count++
     )
       add(day);
-    if (row.nextDay) add(shiftDateStr(last, 1));
+    if (row.nextDay) days.add(shiftDateStr(last, 1));
     if (row.sleep) {
       const periods = groupSleepPeriods([{ sleepStart: new Date(row.start), sleepEnd: new Date(row.end),
         durationHours: (Date.parse(row.end) - Date.parse(row.start)) / 3600000 }], timezone);
@@ -136,6 +137,14 @@ export async function rebuildNativeHealth(
       keys.includes(formatInTimeZone(point.timestamp, timezone, 'yyyy-MM-dd')),
     );
     const body = s.bodyMetrics;
+    // #5159: night HRV is scored, and a day queued to keep its scores may still gain or lose it.
+    const keeping = days.filter((row) => row.daily?.unscoredOnly).map((row) => row.day);
+    const nightHrv = async () => new Map(!keeping.length ? [] : (await tx
+      .select({ day: body.date, value: body.hrvMs })
+      .from(body)
+      .where(and(eq(body.userId, userId), inArray(body.date, keeping))))
+      .map((row) => [row.day, row.value]));
+    const hrvBefore = await nightHrv();
     for (const row of days) {
       const current = daily.find((day) => day.date === row.day);
       for (const { prop, col } of columns) {
@@ -309,8 +318,11 @@ export async function rebuildNativeHealth(
       // #3862: the shared stale marker, so a read racing this write can't cache the old split back,
       // and the retention day is the zone cache's own (the partly pruned cutoff day is frozen).
       await markZoneMinutesStale(tx, userId, keys, timezone);
-      // #4928: a day queued only by readings no score takes keeps the scores it has.
-      const rescore = days.filter((row) => !row.daily?.unscoredOnly).map((row) => row.day);
+      // #4928: a day queued to keep its scores does, unless its night HRV is now different (#5159).
+      const hrvAfter = await nightHrv();
+      const rescore = days
+        .filter((row) => !row.daily?.unscoredOnly || (hrvBefore.get(row.day) ?? null) !== (hrvAfter.get(row.day) ?? null))
+        .map((row) => row.day);
       const recoverable = rescore.filter((day) => day >= shiftDateStr(todayInTz(timezone), -HR_RETENTION_DAYS));
       if (recoverable.length) {
         await tx
