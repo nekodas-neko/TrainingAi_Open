@@ -134,7 +134,8 @@ export function withWeightUnit(exercise: WorkoutExercise, unit: 'kg' | 'lb'): Wo
     ...exercise,
     weightUnit: unit,
     sets: exercise.sets.map(({ shownUnit: _refilled, ...set }) => {
-      if (set.filledWeight == null || !sameLoad(set.weight, set.filledWeight)) {
+      // #5102: a weight left blank was never filled from a plan, and a change of unit invents none.
+      if (set.filledWeight == null || set.filledWeight === '' || !sameLoad(set.weight, set.filledWeight)) {
         return set;
       }
       const weight = String(initialWeightIn(exercise, set.planned, unit));

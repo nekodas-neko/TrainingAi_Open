@@ -618,7 +618,11 @@ export type AddedLift = Pick<
     Pick<WorkoutExercise, 'estimated1rm' | 'lastReps' | 'lastWeights' | 'lastDate' | 'allTimePr1rm' | 'weightUnit'>
   >;
 
-/** A set nothing was planned for: the person fills it in. A bodyweight lift starts with no added load. */
+/** The weight a lift opens on in an empty workout: nothing invented, and no added load for bodyweight. */
+export const openWeight = (exerciseType: WorkoutExercise['exerciseType']) =>
+  exerciseType === 'bodyweight' ? '0' : '';
+
+/** A set nothing was planned for: the person fills it in. */
 function openSet(id: string, weight: string, reps = ''): WorkoutSet {
   return setSchema.parse({
     id,
@@ -647,7 +651,7 @@ export function addLift(
     style: null,
     deloaded: false,
     lastWeights: lift.lastWeights ?? [],
-    sets: [openSet(uuid(), lift.exerciseType === 'bodyweight' ? '0' : '')],
+    sets: [openSet(uuid(), openWeight(lift.exerciseType))],
   });
   return {
     ...workout,

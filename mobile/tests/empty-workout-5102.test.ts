@@ -255,3 +255,46 @@ test('a lift with nothing logged says so, not “0 sets”', () => {
   assert.match(read('EmptyWorkoutHub'), /zeroSetsLabel="Nothing logged yet"/);
   assert.match(read('SessionExerciseList'), /exercise\.setCount === 0 && zeroSetsLabel/);
 });
+
+async function emptyStore(t: { after(fn: () => unknown): void }) {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const f = loggingFixture();
+  const store = new WorkoutJournalStore(
+    storage.account(f.connection.origin, f.connection.userId), f.connection, f.uuid, () => NOW,
+  );
+  await store.initialize();
+  const id = (await store.startEmpty())!;
+  const lift = () => store.getSnapshot().data.workouts.at(-1)!.exercises.find((x) => !x.retired)!;
+  return { store, id, lift };
+}
+
+test('a swap in an empty workout invents no weight or reps', async (t) => {
+  const { store, id, lift } = await emptyStore(t);
+  await store.addLift(id, row);
+  // A lift never done, one with history, and a bodyweight one.
+  const swaps = [
+    { ...row, name: 'Made-up Press', estimated1rm: null, lastReps: [], lastDate: null, lastWeights: [] },
+    { ...row, name: 'Made-up Pull', estimated1rm: 100, lastReps: [5], lastDate: '2026-12-20', lastWeights: [90] },
+    { ...row, name: 'Made-up Dip', exerciseType: 'bodyweight' as const, estimated1rm: null, lastReps: [], lastDate: null, lastWeights: [] },
+  ];
+  for (const [alternative, weight] of swaps.map((x, i) => [x, i === 2 ? '0' : ''] as const)) {
+    await store.swapExercise(id, lift().id, alternative);
+    assert.equal(lift().name, alternative.name);
+    assert.deepEqual(
+      lift().sets.map((set) => [set.weight, set.reps, set.plannedWeight ?? null]),
+      [[weight, '', null]],
+      alternative.name,
+    );
+  }
+});
+
+test('changing the unit on a blank set invents no weight', async (t) => {
+  const { store, id, lift } = await emptyStore(t);
+  await store.addLift(id, row);
+  await store.setWeightUnit(id, lift().id, 'lb');
+  assert.equal(lift().sets[0].weight, '');
+  await store.setWeightUnit(id, lift().id, 'kg');
+  assert.equal(lift().sets[0].weight, '');
+});

@@ -52,6 +52,7 @@ import {
   finishStaleWorkout,
   finishWorkout,
   isNoProgram,
+  openWeight,
   isStaleWorkout,
   mutationFor,
   pauseWorkout,
@@ -1333,6 +1334,18 @@ export class WorkoutJournalStore {
           readyStartedAt: now,
           // Filled in again below in the lift's unit, so no set keeps an earlier one (#5031).
           sets: remaining.map(({ shownUnit: _old, ...set }) => {
+            // #5102: nothing is planned in an empty workout, so the new lift opens as an added one does.
+            if (isNoProgram(workout)) {
+              const weight = openWeight(alternative.exerciseType);
+              return {
+                ...set,
+                id: setIds.get(set.id)!,
+                weight,
+                filledWeight: weight,
+                reps: '',
+                startedAt: null,
+              };
+            }
             const plan = swappedSet(workout, source, set, alternative, history, done);
             return {
               ...set,
