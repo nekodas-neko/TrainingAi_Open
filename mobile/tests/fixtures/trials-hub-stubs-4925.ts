@@ -73,3 +73,5 @@ export const useTheme = () => ({
     colors: { border: '#000', surface: '#111', brandText: '#0f0', brandSurface: '#030' },
   },
 });
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

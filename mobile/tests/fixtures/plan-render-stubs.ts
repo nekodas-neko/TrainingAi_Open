@@ -79,3 +79,5 @@ export const useWeightUnits = () => screen().units ?? {};
 export const useSessionPreparation = () => screen().preparation;
 export const useWorkoutResource = () => ({ data: [], error: null, loading: false });
 export { useState };
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

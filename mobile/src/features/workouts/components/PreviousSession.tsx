@@ -100,7 +100,7 @@ export function PreviousSession({
         onPress={() => setPreview(changes)}
       />
       {!changes.length && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           No matching unstarted sets with complete history to copy.
         </AppText>
       )}
@@ -120,7 +120,7 @@ export function PreviousSession({
           stay intact. Copying does not log a set.
         </AppText>
         {!source && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             Previous phase details are unavailable; these are recorded values, not a
             recommendation for today.
           </AppText>

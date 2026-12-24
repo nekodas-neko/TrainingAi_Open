@@ -19,6 +19,7 @@ export const AppText = ({ children }: Props) => h('p', null, children);
 export const AppButton = ({ title, onPress }: Props) => h('button', { onClick: onPress }, title);
 export const SwipeReveal = View;
 export const Pressable = View;
+export const ExpanderRow = () => null;
 export const Icon = () => null;
 export const Skeleton = () => null;
 export const StatusIndicator = () => null;

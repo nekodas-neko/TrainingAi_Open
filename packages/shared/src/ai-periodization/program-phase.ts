@@ -1,3 +1,4 @@
+import { phaseLongLabel } from './status-labels'
 import { isBusyError } from '@trainingai/shared/errors'
 import { toAestDay, weekStartForDay, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { DELOAD_FLOOR, type ProgramDeloadCheck } from '@trainingai/shared/ai-periodization/phase-guards'
@@ -315,8 +316,8 @@ export function applyProgramPhaseCap(prescription: AiPrescription, view: Program
   const next = NEXT_PROGRAM_PHASE[phase]
   const done = `${trainingWeeksDone} training week${trainingWeeksDone === 1 ? '' : 's'}`
   const why = phase === 'deload'
-    ? `The program has done ${done} of deload — recovery is done. Start a fresh accumulation block, or build a new program to keep adapting.`
-    : `The program has done ${done} of ${phase} (cap ${capWeeks}) — time to move the program to ${next}.`
+    ? `The program has done ${done} of deload — recovery is done. Start a fresh Build block, or build a new program to keep adapting.`
+    : `The program has done ${done} of ${phaseLongLabel(phase)} (cap ${capWeeks}) — time to move the program to ${phaseLongLabel(next)}.`
   return {
     ...prescription,
     phase: next,
@@ -558,7 +559,7 @@ export function planSwitchOver(
 export function switchOverPendingTransition(): PendingTransition {
   return {
     newPhase: 'intensification',
-    reasoning: `Switch-over to one phase for the program: the first accumulation block runs ${SWITCH_OVER_BLOCK_WEEKS} training weeks.`,
+    reasoning: `Switch-over to one phase for the program: the first Build block runs ${SWITCH_OVER_BLOCK_WEEKS} training weeks.`,
     urgency: 'normal',
     afterTrainingWeeks: SWITCH_OVER_BLOCK_WEEKS,
     programPhase: true,

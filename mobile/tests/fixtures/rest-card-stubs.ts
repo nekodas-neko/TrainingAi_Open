@@ -37,3 +37,5 @@ export const usePipSourceRect = () => ({ ref: { current: null }, onLayout: () =>
 export const useWorkoutJournal = () => ({ busy: false, controller: null });
 export const useJournalSelector = (select: (s: object, c: null) => unknown) =>
   select({ busy: false, message: null, saveStatus: "saved" }, null);
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

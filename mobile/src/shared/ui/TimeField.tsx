@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { msToHHMMInTz, todayInTz } from '@trainingai/shared/date-utils';
 import { AppButton } from './AppButton';
-import { AppText } from './AppText';
 import { NumberWheel } from './NumberWheel';
 import { Sheet } from './Sheet';
 import { Stack } from './Stack';
+import { PickerField } from './PickerField';
 import {
   formatTimeField,
   parseTimeValue,
@@ -56,28 +56,13 @@ export function TimeField({
   const draftText = formatTimeField(toTimeValue(draft), timezone, today) ?? toTimeValue(draft);
   return (
     <>
-      <Stack gap="xs">
-        <AppText variant="caption" tone="muted">
-          {label}
-        </AppText>
-        <AppButton
-          title={shown ?? (value.trim() ? value : optional ? 'Not set' : 'Choose a time')}
-          accessibilityLabel={`${label}: ${shown ?? (value.trim() || 'not set')}`}
-          icon="clock"
-          variant="surface"
-          disabled={disabled}
-          onPress={show}
-          style={{
-            minHeight: theme.sizes.touchTarget,
-            borderColor: error ? theme.colors.danger : undefined,
-          }}
-        />
-        {!!error && (
-          <AppText variant="caption" tone="danger">
-            {error}
-          </AppText>
-        )}
-      </Stack>
+      <PickerField
+        label={label}
+        value={shown ?? (value.trim() ? value : optional ? 'Not set' : 'Choose a time')}
+        error={error}
+        disabled={disabled}
+        onPress={show}
+      />
       <Sheet
         visible={open}
         title={label}

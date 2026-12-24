@@ -27,3 +27,5 @@ export const useLocalStorage = () => ({});
 export const randomUUID = () => '00000000-0000-4000-8000-000000000000';
 export const onResume = () => ({ remove() {} });
 export const useConnectivityProbe = () => {};
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

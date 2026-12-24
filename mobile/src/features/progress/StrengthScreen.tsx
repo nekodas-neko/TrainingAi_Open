@@ -26,6 +26,8 @@ import { oneRmTextIn } from '../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../workouts/logging/WorkoutJournalProvider';
 import { gainColor } from '../health/progressPresentation';
 
+const MAX_DOTS = 12;
+
 // Drawn inside the Progress panel (trend) and the profile overview (records); it has no screen of
 // its own.
 export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
@@ -172,7 +174,17 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                   Peak: {oneRmTextIn(exercise.peakRm, exercise.exerciseType, unit) ?? '—'}
                 </AppText>
               </Stack>
-              {exercises.length > 1 && (
+              {/* #4441: more dots than this wrap into rows nobody can count, so the position is written. */}
+              {exercises.length > MAX_DOTS ? (
+                <AppText
+                  variant="caption"
+                  tone="muted"
+                  accessibilityLabel={`Lift ${currentIndex + 1} of ${exercises.length}`}
+                  style={{ textAlign: 'center', fontVariant: ['tabular-nums'] }}
+                >
+                  {currentIndex + 1} of {exercises.length}
+                </AppText>
+              ) : exercises.length > 1 ? (
                 <PageDots
                   labels={exercises.map((exercise) => 'Go to ' + exercise.name)}
                   selectedIndex={currentIndex}
@@ -180,7 +192,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                   variant="horizontal"
                   decorative
                 />
-              )}
+              ) : null}
             </Card>
           ) : (
             <Card>

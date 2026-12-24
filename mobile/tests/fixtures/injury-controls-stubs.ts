@@ -46,3 +46,5 @@ export const Notice = ({ title, message }: Props) => h('p', null, `${title}: ${m
 export const Sheet = ({ visible, children }: Props) => (visible ? h('div', { role: 'dialog' }, children) : null);
 export const ResourceStatus = ({ state }: { state: { loading: boolean } }) =>
   h('section', null, state.loading ? 'Loading…' : 'unavailable');
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

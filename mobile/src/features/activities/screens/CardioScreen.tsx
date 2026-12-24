@@ -328,7 +328,7 @@ export function CardioScreen({
                       )}
                       {latest.length > 0 && <BaselinesRow tests={latest} />}
                       {baselines.error && (
-                        <AppText variant="micro" tone="muted">
+                        <AppText variant="finePrint" tone="muted">
                           Saved baselines could not be refreshed.
                         </AppText>
                       )}
@@ -362,7 +362,7 @@ export function CardioScreen({
                       {criterionLine(target ?? null)}
                     </AppText>
                     {floorLine(plan.heartHealth?.floorBpm) && (
-                      <AppText variant="micro" tone="muted">
+                      <AppText variant="finePrint" tone="muted">
                         {floorLine(plan.heartHealth?.floorBpm)}
                       </AppText>
                     )}
@@ -398,7 +398,7 @@ export function CardioScreen({
                       </AppText>
                     )}
                     {unmeasured && (
-                      <AppText variant="micro" tone="muted">
+                      <AppText variant="finePrint" tone="muted">
                         No heart rate recorded during it, so it has no counted minutes yet.
                       </AppText>
                     )}

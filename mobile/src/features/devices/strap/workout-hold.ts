@@ -12,11 +12,11 @@ export const WORKOUT_HOLD_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 /**
  * The service's notification during a gym workout. It names the strap, as the current app's strap
- * service does (`PolarStrapService.kt`: "TrainingAI · Chest strap"); the workout's own status
+ * service does (`PolarStrapService.kt`: "TrainingAi · Chest strap"); the workout's own status
  * notification already carries the exercise and the rest countdown.
  */
 export const WORKOUT_STRAP_NOTIFICATION = {
-  title: 'TrainingAI · Chest strap',
+  title: 'TrainingAi · Chest strap',
   body: 'Keeping your strap connected through the workout',
 };
 

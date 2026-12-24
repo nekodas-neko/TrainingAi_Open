@@ -43,3 +43,5 @@ export const ConfirmationCard = ({
   );
 export const reported: unknown[] = [];
 export const reportError = (error: unknown) => void reported.push(error);
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

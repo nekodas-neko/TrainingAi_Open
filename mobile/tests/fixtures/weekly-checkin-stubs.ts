@@ -87,3 +87,5 @@ const colors: Record<string, string> = new Proxy({}, { get: () => '#888' });
 export const useTheme = () => ({
   theme: { spacing, sizes, radii, colors, tones: { checkin: { foreground: '#fbbf24' } } },
 });
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

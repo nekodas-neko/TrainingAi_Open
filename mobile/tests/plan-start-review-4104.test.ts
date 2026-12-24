@@ -331,7 +331,7 @@ test('a pending move that drives the load keeps its notes and reason and does no
     )!;
     assert.equal(pending.rows[0]!.note, note);
     assert.equal(pending.reason, 'You are ready to move on.');
-    assert.deepEqual(pending.suggestion?.action, { kind: 'accept', label: 'Accept move to Intensification' });
+    assert.deepEqual(pending.suggestion?.action, { kind: 'accept', label: 'Accept move to Intensify' });
     assert.doesNotMatch(pending.suggestion?.message ?? '', /as written/);
   }
   // A server that says the plan does not drive the load keeps the old words and hides the notes.

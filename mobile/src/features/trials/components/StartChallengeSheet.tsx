@@ -148,7 +148,7 @@ export function StartChallengeSheet({
           </AppText>
         )}
         {writes.problem && (
-          <AppText variant="micro" tone="danger" accessibilityRole="alert">
+          <AppText variant="finePrint" tone="danger" accessibilityRole="alert">
             {writes.problem.text}
           </AppText>
         )}

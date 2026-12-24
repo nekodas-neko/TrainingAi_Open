@@ -19,11 +19,12 @@ describe('the general scope', () => {
   // #4452: Pain and injuries gained the rule for naming an area: 10,924.
   // #4451: the sentence says what the data shows, and two charts share its turn: 11,040.
   // #5063: how two muscles or lifts share a chart, and saying what a smaller chart leaves out: 11,249.
-  const MAIN_SHA256 = '229d2f5a300e51b34be8e1da3ee9e917c21efab19776e61a430931243bf16b81'
+  // #4227: the Coach names the phases as the app does, Build, Intensify and Peak: 11,365.
+  const MAIN_SHA256 = '91f723c56eff6d79cbb5a0193b207805be9665a37afc508075f73a07df4b3a30'
 
   it('is the prompt main sent, byte for byte', () => {
     const prompt = withoutDataSection(buildCoachSystemPrompt(COACH_SCOPES.general))
-    expect(prompt).toHaveLength(11249)
+    expect(prompt).toHaveLength(11365)
     expect(sha(prompt)).toBe(MAIN_SHA256)
   })
 

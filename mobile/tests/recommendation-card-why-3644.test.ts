@@ -252,7 +252,7 @@ test('a training plan: Deload is labelled "Suggested today" only when the daily 
   assert.equal(full.deloadLabel, 'Deload · Suggested today');
   assert.equal(full.fullLabel, 'Full · As prescribed');
   assert.equal(full.difference, 'Deload lightens the loads for this session only.');
-  assert.deepEqual(full.card, { heading: 'Accumulation', reason: 'Squat goes up 2.5 kg.', minutes: 50 });
+  assert.deepEqual(full.card, { heading: 'Build', reason: 'Squat goes up 2.5 kg.', minutes: 50 });
   const ordinary = intensityToggleModel({ prescription: plan, exercises: [], deloadChosen: false, suggestedToday: false });
   assert.equal(ordinary.deloadLabel, 'Deload · Lighter loads');
   // Deload chosen over a training plan: the server's deloaded list arrives with full numbers.

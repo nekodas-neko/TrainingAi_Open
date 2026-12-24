@@ -16,3 +16,5 @@ export const AppButton = ({ title, onPress, accessibilityLabel }: Props) => h('b
 export const Sheet = ({ visible, title, children }: Props) => (visible ? h('div', { 'data-ui': 'Sheet', 'data-title': title }, children) : null);
 export const ConfirmationCard = ({ message, confirmLabel, cancelLabel, onConfirm, onCancel }: Props) =>
   h('div', { 'data-ui': 'Confirm' }, h('p', null, message), h('button', { onClick: () => onConfirm() }, confirmLabel), h('button', { onClick: () => onCancel() }, cancelLabel));
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

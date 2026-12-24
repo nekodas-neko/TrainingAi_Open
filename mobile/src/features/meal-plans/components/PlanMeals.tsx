@@ -27,6 +27,7 @@ import {
   Skeleton,
   Stack,
   StatusIndicator,
+  ExpanderRow,
 } from '../../../shared/ui';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -286,9 +287,9 @@ export function ActiveMealPlan({
               }
             />
           )}
-          <AppButton
+          <ExpanderRow
             title={expanded ? 'Hide planned meals' : 'Show planned meals'}
-            variant="surface"
+            expanded={expanded}
             onPress={() => setExpanded(!expanded)}
           />
           {expanded &&

@@ -7,7 +7,7 @@ import { AccountSession, RAN_OUT_MESSAGE, type AuthPlatform, type AccountConnect
 import { DEVICE_RECORD_KEY } from '../src/features/account/device-record.ts';
 import { HealthStore } from '../src/features/health/data/HealthStore.ts';
 import { HomeStore } from '../src/features/home/data/HomeStore.ts';
-import { countUnsentChanges } from '../src/features/settings/data/unsent-changes.ts';
+import { countUnsentChanges, unsentAcross } from '../src/features/settings/data/unsent-changes.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const origin = 'https://example.com';
@@ -43,7 +43,9 @@ async function phone(t: TestContext, stored: string | null) {
     appleSignIn: async (_nonce, state) => ({ identityToken: 'made-up', state }),
     wipeAccountData: async (_o, userId) => void wiped.push(userId),
     unsentAccountChanges: async (_o, keep) =>
-      keep === 'user-a' ? 0 : countUnsentChanges(storage.account(origin, 'user-a'), origin, 'user-a'),
+      unsentAcross(
+        keep === 'user-a' ? [] : [await countUnsentChanges(storage.account(origin, 'user-a'), origin, 'user-a')],
+      ),
     dismiss() {},
   };
   t.mock.method(globalThis, 'fetch', async (input: URL, init?: RequestInit) => {
@@ -164,7 +166,7 @@ test('what was not uploaded survives the expiry and goes up after the same accou
   await queueOffline(scope);
   const session = await f.open();
   assert.equal(session.state.ranOut, true);
-  assert.equal(await countUnsentChanges(scope, origin, 'user-a'), 2);
+  assert.equal((await countUnsentChanges(scope, origin, 'user-a')).count, 2);
 
   await session.signInWithApple();
   assert.equal(session.state.status, 'signedIn');
@@ -193,11 +195,11 @@ test('another account is still asked first, and going back keeps the changes and
   f.server.user = 'user-b';
   const done = session.signInWithApple();
   for (let i = 0; i < 500 && !session.state.unsentSwitch; i++) await flush();
-  assert.equal(session.state.unsentSwitch, 2);
+  assert.equal(session.state.unsentSwitch?.count, 2);
   session.answerAccountSwitch(false);
   await done;
   assert.equal(session.state.status, 'signedOut');
   assert.equal(session.state.ranOut, true);
   assert.deepEqual(f.wiped, []);
-  assert.equal(await countUnsentChanges(scope, origin, 'user-a'), 2);
+  assert.equal((await countUnsentChanges(scope, origin, 'user-a')).count, 2);
 });

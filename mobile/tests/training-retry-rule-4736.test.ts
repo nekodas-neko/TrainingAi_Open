@@ -346,3 +346,20 @@ test('a refresh shows a set-aside active save as inactive while the server has a
   await f.store.sync();
   assert.equal(f.programs.get(f.store.resolveProgramId(a))?.isActive, true, 'Retry makes A active as asked');
 });
+
+test('a refresh shows a refused switch-on as off when the server has no active program (#5083)', async () => {
+  const f = rig();
+  await f.store.initialize();
+  const sessions = [
+    { id: id(50), name: 'Upper', position: 0, exercises: [{ id: id(51), exerciseName: 'Bench press', position: 0 }] },
+  ];
+  f.state.online = true;
+  const a = await f.store.saveProgram({ name: 'Plan A', isActive: false, phaseMode: 'manual', sessions });
+  await f.store.sync();
+  const server = f.store.resolveProgramId(a);
+  const local = f.store.getSnapshot().programs!.find((program) => program.id === server)!;
+  await f.store.saveProgram({ ...local, name: 'Refused plan A', isActive: true });
+  await setAside(f.store, f.state);
+  await f.store.mergeRemote(programSpec.path, { programs: [...f.programs.values()] }, f.store.revision(programSpec.path));
+  assert.equal(f.store.getSnapshot().programs!.find((program) => program.id === server)!.isActive, false);
+});

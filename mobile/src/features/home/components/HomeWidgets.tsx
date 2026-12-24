@@ -314,7 +314,18 @@ function HomeWidgetBody({
               value={eaten !== null && goal ? eaten / goal : 0}
               segments={[{ share: 1, color: theme.colors.brand }]}
             >
-              <AppText variant="ringValue" style={{ fontVariant: ['tabular-nums'] }}>
+              {/* At 11 sp four digits and a comma are wider than the hole, so this number alone shrinks to fit. */}
+              <AppText
+                variant="ringValue"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+                style={{
+                  width: theme.sizes.homeNutritionRing - 2 * theme.sizes.homeNutritionRingStroke - 3 * theme.spacing.xxs,
+                  textAlign: 'center',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
                 {remaining === null ? '…' : formatCount(Math.abs(Math.round(remaining)))}
               </AppText>
               <AppText
@@ -580,12 +591,12 @@ function HomeWidgetBody({
               </>
             )}
             {waiting ? (
-              <AppText variant="micro" tone="muted" accessibilityRole="alert">
+              <AppText variant="finePrint" tone="muted" accessibilityRole="alert">
                 {handoffMessages[waiting]}
               </AppText>
             ) : (
               night?.sourceLabel && (
-                <AppText variant="micro" tone="muted">
+                <AppText variant="finePrint" tone="muted">
                   {night.sourceLabel}
                 </AppText>
               )
@@ -698,7 +709,7 @@ function HomeWidgetBody({
               ) : (
                 <>
                   <AppText variant="heading">How are you feeling?</AppText>
-                  <AppText variant="micro" tone="muted">
+                  <AppText variant="finePrint" tone="muted">
                     Tap to log energy & soreness
                   </AppText>
                 </>
@@ -816,7 +827,7 @@ function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
   const { line, prominent } = verdictCopy(verdict);
   return (
     <Stack gap="xxs">
-      <AppText variant={prominent ? 'caption' : 'micro'} tone={prominent ? undefined : 'muted'}>
+      <AppText variant={prominent ? 'caption' : 'finePrint'} tone={prominent ? undefined : 'muted'}>
         {line}
       </AppText>
       {/* sleep-verdict-note.tsx: a small underlined link under the line, left-aligned, muted 12 px

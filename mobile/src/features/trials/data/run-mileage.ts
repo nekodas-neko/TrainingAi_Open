@@ -119,4 +119,4 @@ export function weekRow(week: WeekMileage, isThisWeek: boolean) {
 }
 
 export const MILEAGE_NOTE =
-  'Weeks run Monday to Sunday in your time zone. This week is counted so far. A run with no distance adds nothing to the distance, and the week says when one did not. It shows the figures and nothing more: no target, and nothing in your training changes.';
+  'Weeks run Monday to Sunday in your time zone. This week is counted so far. A run with no distance adds nothing to the distance, and the week says when one did not. Treadmill sessions are not counted. It shows the figures and nothing more: no target, and nothing in your training changes.';

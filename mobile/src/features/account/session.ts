@@ -4,6 +4,7 @@ import { clearAccountCaches, noteAccountWipe } from '../../core/account-caches.t
 import { failureNotice } from '../../core/reporting/index.ts';
 import { pacedPush, uploadPacer } from '../../core/sync/UploadPacer.ts';
 import {
+  type UnsentChanges,
   DEVICE_RECORD_KEY,
   epochHeader,
   parseDeviceRecord,
@@ -70,7 +71,7 @@ export type AccountState = {
   /** A browser sign-in has waited past the grace period, so the sign-in button may replace it. */
   attemptStale: boolean;
   /** #4721: another account's unsent changes, while the sign-in waits for an answer about them. */
-  unsentSwitch?: number | null;
+  unsentSwitch?: UnsentChanges | null;
   /**
    * #5091: a sign-in that worked before expired. Not set by signing out, on a first start, by a
    * refused or switched-off account, or by a server that could not be reached.
@@ -118,7 +119,7 @@ export type AuthPlatform = {
   wipeAccountData?(origin: string, userId: string | null): Promise<void>;
   holdsOtherAccountData?(origin: string, userId: string): Promise<boolean>;
   /** #4721: unsent changes of every account on the phone, leaving out `keepUserId`'s when given. */
-  unsentAccountChanges?(origin: string, keepUserId: string | null): Promise<number>;
+  unsentAccountChanges?(origin: string, keepUserId: string | null): Promise<UnsentChanges>;
   /** #3396: wipe every account scope except this user's. */
   wipeOtherAccountData?(origin: string, userId: string): Promise<void>;
   /** The phone's owner changed: reset device-scoped state that belonged to the previous owner. */
@@ -209,7 +210,7 @@ export class AccountSession {
   private ranOut = false;
   private staleRun: Promise<void> | null = null;
   /** #4721: the open question about another account's unsent changes. */
-  private switchQuestion: { count: number; answer: (proceed: boolean) => void } | null = null;
+  private switchQuestion: { unsent: UnsentChanges; answer: (proceed: boolean) => void } | null = null;
   constructor(origin: string, platform: AuthPlatform) {
     this.platform = platform;
     this.client = platform.client ?? 'ios';
@@ -253,7 +254,7 @@ export class AccountSession {
    */
   private async settleDevice(
     userId: string,
-    confirmWipe?: (count: number) => Promise<boolean>,
+    confirmWipe?: (unsent: UnsentChanges) => Promise<boolean>,
   ): Promise<'ok' | 'wiped' | 'declined'> {
     const deps = this.deviceDeps();
     if (!deps) return 'ok';
@@ -274,10 +275,10 @@ export class AccountSession {
     return result.outcome;
   }
   /** Waits for the person. A sign-in that has moved on in the meantime answers no. */
-  private askToSwitch(count: number, generation: number, profile: AccountProfile | null) {
+  private askToSwitch(unsent: UnsentChanges, generation: number, profile: AccountProfile | null) {
     if (generation !== this.generation) return Promise.resolve(false);
     return new Promise<boolean>((answer) => {
-      this.switchQuestion = { count, answer };
+      this.switchQuestion = { unsent, answer };
       this.publish('checking', null, profile);
     });
   }
@@ -563,7 +564,7 @@ export class AccountSession {
       hasSession: this.session !== null,
       expiresAt: this.session?.expiresAt ?? null,
       attemptStale: status === 'signingIn' && this.stale,
-      unsentSwitch: this.switchQuestion?.count ?? null,
+      unsentSwitch: this.switchQuestion?.unsent ?? null,
       ranOut: this.ranOut,
     };
     this.listeners.forEach((listener) => listener(this.current));
@@ -948,7 +949,7 @@ export class AccountSession {
       // answered the session has no user id, so no store opens, and a restart asks again.
       const settled = await this.settleDevice(
         profile.id,
-        storesOpen ? undefined : (count) => this.askToSwitch(count, generation, previousProfile),
+        storesOpen ? undefined : (unsent) => this.askToSwitch(unsent, generation, previousProfile),
       );
       if (settled === 'declined') {
         // Go back: signed out, with the other account's data as it was.

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { AppButton, AppText, Badge, Card, ProgressBar, Stack, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Badge, Card, ProgressBar, Stack, TextField, ExpanderRow } from '../../../shared/ui';
 import { activityHistorySpec, goalsSpec, sleepSpec } from '../../health/data/models';
 import { weeklySpec } from '../../nutrition/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -193,11 +193,10 @@ export function TargetsAndStreaksTrialScreen({ onBack }: { onBack: () => void })
           {weekFailed.length > 0 ? (
             <InlineRetry message="Some of this week could not be read." what="this week" onRetry={() => weekFailed.forEach((key) => weekly[key].refresh())} />
           ) : null}
-          <AppButton
+          <ExpanderRow
             title="Change targets"
-            variant="surface"
             disabled={!stored.loaded}
-            accessibilityState={{ expanded: editing }}
+            expanded={editing}
             onPress={() => setEditing(!editing)}
           />
           {editing && stored.loaded ? (

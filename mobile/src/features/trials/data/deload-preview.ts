@@ -1,3 +1,4 @@
+import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { earlyDeloadWeekDays, getCurrentPhase, isDeloadActive } from '@trainingai/shared/phase-engine';
@@ -160,12 +161,12 @@ export function deloadPreview(
     before += phase.durationCycles;
     const cycles = plural(phase.durationCycles, 'cycle', 'cycles');
     return {
-      name: phase.name,
+      name: storedPhaseName(phase.name),
       type: phase.phaseType,
       cycles: phase.durationCycles,
       weeks,
       current,
-      text: `${phase.name}: ${cycles}${weeks === null ? '' : `, about ${plural(weeks, 'week', 'weeks')}`}${current ? ' (now)' : ''}`,
+      text: `${storedPhaseName(phase.name)}: ${cycles}${weeks === null ? '' : `, about ${plural(weeks, 'week', 'weeks')}`}${current ? ' (now)' : ''}`,
     };
   });
 
@@ -175,18 +176,18 @@ export function deloadPreview(
     for (let week = 0; week < PREVIEW_WEEKS; week += 1) {
       const result = getCurrentPhase(list, perCycle, done + Math.floor(week * rate));
       const from = shiftDateStr(today, week * 7);
-      weeks.push({ week: week + 1, from, phase: result.phase.name, text: `Week ${week + 1}, from ${day(from)}: ${result.phase.name}${result.blockComplete ? ' (last phase finished)' : ''}` });
+      weeks.push({ week: week + 1, from, phase: storedPhaseName(result.phase.name), text: `Week ${week + 1}, from ${day(from)}: ${storedPhaseName(result.phase.name)}${result.blockComplete ? ' (last phase finished)' : ''}` });
     }
   }
 
   const cycleNow = Math.min(at.cycleInPhase, at.totalPhaseCycles);
   const now = at.blockComplete
-    ? `Now: the last phase, ${at.phase.name}, has run its ${plural(at.totalPhaseCycles, 'cycle', 'cycles')}.`
-    : `Now: cycle ${cycleNow} of ${at.totalPhaseCycles} of ${at.phase.name}.`;
+    ? `Now: the last phase, ${storedPhaseName(at.phase.name)}, has run its ${plural(at.totalPhaseCycles, 'cycle', 'cycles')}.`
+    : `Now: cycle ${cycleNow} of ${at.totalPhaseCycles} of ${storedPhaseName(at.phase.name)}.`;
 
   let deload: string;
   if (isDeloadActive(at.phase, { earlyDeloadWeekStart: program.earlyDeloadWeekStart ?? undefined }, today) && !at.blockComplete) {
-    deload = at.phase.phaseType === 'deload' ? `A deload phase is running now (${at.phase.name}).` : 'An early deload week is running now.';
+    deload = at.phase.phaseType === 'deload' ? `A deload phase is running now (${storedPhaseName(at.phase.name)}).` : 'An early deload week is running now.';
   } else if (at.blockComplete && at.phase.phaseType !== 'deload') {
     deload = 'The program’s phases have all run; none is ahead.';
   } else if (at.blockComplete) {

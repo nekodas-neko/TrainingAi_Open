@@ -1043,7 +1043,7 @@ test('an indoor activity with its service running keeps the strap through the ba
         start: async () =>
           answer === 'on' ? { result: 'on', stop: async () => {} } : { result: 'failed' },
       },
-      { title: 'TrainingAI · Activity', body: 'Tracking your treadmill' },
+      { title: 'TrainingAi · Activity', body: 'Tracking your treadmill' },
       () => hold.update(isActivityServiceRunning()),
     );
     await settle();

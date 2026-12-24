@@ -114,3 +114,5 @@ export const useTrialSurfaceGate = () => 'on';
 export const useTrialGateQuiet = () => 'on';
 export const BarChart = ({ label, bars }: Props) =>
   h('div', { 'data-ui': 'BarChart', 'aria-label': label }, (bars ?? []).map((bar: Props, i: number) => h('p', { key: i, 'data-bar': true }, `${bar.accessibleLabel}: ${bar.spokenValue ?? bar.value}`)));
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

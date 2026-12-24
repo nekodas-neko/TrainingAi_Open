@@ -8,6 +8,7 @@ import { createElement, type ReactElement } from 'react';
 // text that reads as a link.
 (globalThis as { React?: unknown }).React = React;
 const disclosure = new URL('../src/shared/ui/Disclosure.tsx', import.meta.url).href;
+const expander = new URL('../src/shared/ui/ExpanderRow.tsx', import.meta.url).href;
 const stubs = new URL('./fixtures/props-stubs.ts', import.meta.url).href;
 const arrow = 'data:text/javascript,import{createElement as h}from"react";export const DisclosureIcon=(p)=>h("div",{"data-ui":"DisclosureIcon","data-props":JSON.stringify(p)});';
 const stubbed = new Set([
@@ -16,7 +17,7 @@ const stubbed = new Set([
 ]);
 registerHooks({
   resolve(specifier, context, next) {
-    if (context.parentURL === disclosure) {
+    if (context.parentURL === disclosure || context.parentURL === expander) {
       if (specifier === './DisclosureIcon') return { url: arrow, shortCircuit: true };
       if (stubbed.has(specifier)) return { url: stubs, shortCircuit: true };
       if (specifier === './useReducedMotion' || specifier === './layoutMotion') {
@@ -41,7 +42,7 @@ for (const open of [false, true]) {
     );
     assert.equal(elements.filter((e) => e.ui === 'AppButton').length, 0);
     const row = elements.findIndex((e) => e.ui === 'Pressable');
-    assert.deepEqual(elements[row]!.props.accessibilityState, { expanded: open });
+    assert.deepEqual(elements[row]!.props.accessibilityState, { expanded: open, disabled: false });
     assert.equal(elements[row]!.props.accessibilityLabel, 'Other details');
     assert.deepEqual(elements.slice(row + 1).map((e) => e.ui), ['AppText', 'DisclosureIcon']);
     assert.deepEqual(elements[row + 2]!.props, { expanded: open, tone: 'brand' });

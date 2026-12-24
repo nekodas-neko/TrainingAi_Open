@@ -81,7 +81,7 @@ describe('aiDynamicFallbackPhaseStatus', () => {
 
   it('keeps the label and session counters it already produced', () => {
     const status = aiDynamicFallbackPhaseStatus({ phase: 'accumulation', sessionsInPhase: 3 })
-    expect(status.phase.name).toBe('Accumulation')
+    expect(status.phase.name).toBe('Build')
     expect(status.completedCycles).toBe(3)
     expect(status.phaseSessionNumber).toBe(4)
     expect(status.isBaseline).toBe(false)

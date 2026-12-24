@@ -22,6 +22,7 @@ import { liftingReadSpec } from '../data/shared-reads';
 import { assignedToMeSpec, type ReceivedAssignment } from '../data/trainer-models';
 import { assignedDay, receivedFrom, receivedProgram } from '../data/trainer-view';
 import type { TrialGate } from '../data/trial-state';
+import { deadLettered } from '../../../core/sync/set-aside';
 import { useTrialGateWithRetry } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { FIT_NOTE, USUAL_WEEKS, fitGroups, fitRows, trainedWeekdays, type FitRow } from '../data/week-fit';
@@ -146,18 +147,22 @@ function ItsDays({ fit, sessions, failed }: { fit: FitRow; sessions: number | nu
 function ProgramCard({
   assignment,
   follow,
+  offHere,
   timezone,
   today,
   children,
 }: {
   assignment: ReceivedAssignment;
   follow: FollowRow;
+  /** The program is on this phone and its copy is off. */
+  offHere: boolean;
   timezone: string | undefined;
   today: string;
   children: React.ReactNode;
 }) {
   const from = `From ${receivedFrom(assignment)} · sent ${sentWhen(assignedDay(assignment.assignedAt, timezone), today)}`;
-  const state = follow.active ? 'Switched on' : 'Switched off';
+  // One statement: a newer saved list can say on while this phone's own copy, which training uses, is still off.
+  const state = !follow.active ? 'Switched off' : offHere ? 'Switched off on this phone' : 'Switched on';
   return (
     <Card>
       <Stack gap="md">
@@ -197,6 +202,7 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
   const finished = useTrialResource(programSessionsSpec, gate);
   const resolve = sync.store?.resolveProgramId.bind(sync.store);
   const assignments = received.data?.assignments ?? [];
+  const waiting = sync.store?.pendingFor(programSpec.path) ?? [];
   const saved = programs.data?.programs;
   const targets = gate === 'on' && received.data && saved ? idReadTargets(assignments, saved, userId, resolve) : [];
   const exercises = useExerciseIds(targets);
@@ -224,7 +230,7 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
   const programsRead = programs.resources?.readAt(programSpec) ?? null;
   const receivedRead = received.resources?.readAt(assignedToMeSpec) ?? null;
   const phoneNewer =
-    (sync.store?.pendingFor(programSpec.path).length ?? 0) > 0
+    waiting.some((change) => !deadLettered(change))
       ? true
       : programsRead === null || receivedRead === null
         ? undefined
@@ -261,7 +267,7 @@ export function ProgramReceivedTrialScreen({ onBack }: { onBack: () => void }) {
                 const fit = fits.get(follow.key);
                 const row = news.get(follow.key);
                 return (
-                  <ProgramCard key={follow.key} assignment={assignment} follow={follow} timezone={timezone ?? undefined} today={today}>
+                  <ProgramCard key={follow.key} assignment={assignment} follow={follow} offHere={!!program && !program.isActive} timezone={timezone ?? undefined} today={today}>
                     {!saved ? (
                       programs.error && !programs.loading ? (
                         <InlineRetry message="Your programs could not be read, so what is in this one is not known." onRetry={programs.refresh} what={`${assignment.name}, your programs`} />

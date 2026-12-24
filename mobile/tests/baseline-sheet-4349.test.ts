@@ -115,3 +115,12 @@ test('a running session reopens without a sheet', async () => {
   assert.equal(opened, 1);
   assert.equal(sim.starts.length, 0);
 });
+
+test('a failed start is not still showing when another test’s sheet opens', async () => {
+  await show();
+  await dom.click('Cooper 12-Minute Run');
+  sim.actionError = 'Could not start the test.';
+  await dom.click('Close');
+  await dom.click('6-Minute Walk Test');
+  assert.doesNotMatch(sheet()!.textContent!, /Could not start the test\./);
+});

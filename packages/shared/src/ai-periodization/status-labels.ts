@@ -7,18 +7,19 @@ import type { PeriodizationPhase } from '../types/ai-periodization'
 
 export const PHASE_LABELS: Record<PeriodizationPhase, string> = {
   baseline: 'Baseline',
-  accumulation: 'Accum.',
-  intensification: 'Intens.',
-  realisation: 'Realise',
+  accumulation: 'Build',
+  intensification: 'Intensify',
+  realisation: 'Peak',
   deload: 'Deload',
 }
 
-/** The same phases written out, for a surface wide enough to hold them (#4436). */
+/** The long form of the same names (#4436). The plain words are already short, so the two maps
+ *  agree; the ids they are keyed by are the stored values and do not change (#4227). */
 export const PHASE_LONG_LABELS: Record<PeriodizationPhase, string> = {
   baseline: 'Baseline',
-  accumulation: 'Accumulation',
-  intensification: 'Intensification',
-  realisation: 'Realisation',
+  accumulation: 'Build',
+  intensification: 'Intensify',
+  realisation: 'Peak',
   deload: 'Deload',
 }
 
@@ -30,6 +31,19 @@ export function phaseLabel(phase: string): string {
 /** A phase written out in full; a value the type does not know reads as itself. */
 export function phaseLongLabel(phase: string): string {
   return (PHASE_LONG_LABELS as Record<string, string>)[phase] ?? phase
+}
+
+/** The names the standard phase sets are seeded with. */
+const DEFAULT_PHASE_NAMES: Record<string, string> = {
+  Accumulation: 'accumulation',
+  Intensification: 'intensification',
+  Realisation: 'realisation',
+}
+
+/** A stored phase's name as it is shown (#4227): a default name reads as its plain word, and a name a person
+ *  typed is left alone. Nothing stored changes. */
+export function storedPhaseName(name: string): string {
+  return Object.hasOwn(DEFAULT_PHASE_NAMES, name) ? phaseLongLabel(DEFAULT_PHASE_NAMES[name]!) : name
 }
 
 /** The right-hand recency label of a session row: "Never trained", "Trained today", "Yesterday",

@@ -47,9 +47,9 @@ const SHARED_PURPLE = '#bf5fff';
  */
 export function strengthBarColor(
   color: string,
-  theme: { progress: { strength: string; goals: { Workouts: string } }; status: typeof statusColors.dark },
+  theme: { progress: { strength: string; strengthBest: string }; status: typeof statusColors.dark },
 ): string {
-  if (color === SHARED_GOLD) return theme.progress.goals.Workouts;
+  if (color === SHARED_GOLD) return theme.progress.strengthBest;
   if (color === SHARED_PURPLE) return theme.progress.strength;
   return bandColor(color, theme.status);
 }

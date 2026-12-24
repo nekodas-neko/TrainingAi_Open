@@ -24,3 +24,5 @@ export const useTrialStored = (key: string, _read?: unknown, _save?: unknown, em
   change: () => {},
 });
 export const StoredFailedCard = ({ onRetry }: Props) => h('button', { onClick: () => onRetry() }, 'Retry');
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

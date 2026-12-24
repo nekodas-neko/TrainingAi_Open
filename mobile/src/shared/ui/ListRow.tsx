@@ -88,7 +88,7 @@ export function ListRow({
         {warning && (
           <Stack direction="row" gap="xs" align="flex-start">
             <Icon name="alert" color={theme.status.warning} size={12} />
-            <AppText variant="micro" style={{ flex: 1, color: theme.status.warning }}>
+            <AppText variant="finePrint" style={{ flex: 1, color: theme.status.warning }}>
               {warning}
             </AppText>
           </Stack>

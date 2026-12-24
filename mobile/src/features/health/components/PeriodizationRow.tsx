@@ -69,7 +69,7 @@ export function PeriodizationRow({
         <AppButton
           title={APPLY_PRIOR_DATA_LABEL}
           variant="ghost"
-          textVariant="micro"
+          textVariant="finePrint"
           busy={busy}
           disabled={disabled}
           accessibilityLabel={`Use prior data for ${session.sessionName}`}

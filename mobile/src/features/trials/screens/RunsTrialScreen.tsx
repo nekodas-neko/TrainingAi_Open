@@ -3,7 +3,6 @@ import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
 import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
 import {
-  AppButton,
   AppText,
   BarChart,
   Card,
@@ -15,6 +14,7 @@ import {
   Stack,
   StatusIndicator,
   TabPanel,
+  ExpanderRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -124,10 +124,9 @@ export function RunsTrialScreen({ onBack }: { onBack: () => void }) {
                 colors: [theme.colors.brand],
               }))}
           />
-          <AppButton
+          <ExpanderRow
             title={everyWeek ? 'Hide the weeks' : `Show all ${mileage.length} weeks`}
-            variant="surface"
-            accessibilityState={{ expanded: everyWeek }}
+            expanded={everyWeek}
             onPress={() => setEveryWeek(!everyWeek)}
           />
           {everyWeek ? (

@@ -1,4 +1,3 @@
-import { capitalize } from '@trainingai/shared/format/capitalize'
 import { buildAutomaticPhaseStatus, isEarlyDeloadWeek } from '@trainingai/shared/phase-engine'
 import { getScheduledSessionsPerWeek } from '@trainingai/shared/schedule-utils'
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription'
@@ -8,6 +7,7 @@ import type { ProgramDeloadCheck } from '@trainingai/shared/ai-periodization/pha
 import { programWeekLabel } from '@trainingai/shared/ai-periodization/program-phase'
 import type { AiPrescription, SessionPeriodization } from '@trainingai/shared/types/ai-periodization'
 import type { Program, ProgramPhase, ProgramSession } from '@trainingai/shared/types/program'
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels'
 import {
   aiDynamicFallbackPhaseStatus,
   buildWorkoutExercises,
@@ -186,7 +186,7 @@ export function readSessionFromStoredState(i: ReadSessionInputs): ReadSessionRes
   const aiDrivesLoad = aiPrescription != null && periodization != null && !aiPrescriptionPending
     && prescriptionDrivesLoad(aiPrescription.phaseAction, periodization.prescriptionStatus)
 
-  const aiPhaseLabel = aiPrescription ? capitalize(aiPrescription.phase) : ''
+  const aiPhaseLabel = aiPrescription ? phaseLongLabel(aiPrescription.phase) : ''
   const droppedThisCycle = new Set(aiDrivesLoad ? (aiPrescription!.droppedExerciseIds ?? []) : [])
 
   const exercises = buildWorkoutExercises(programSession, {

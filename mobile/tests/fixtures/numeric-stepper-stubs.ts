@@ -11,3 +11,5 @@ export const TextField = ({ keyboardType, label }: P) =>
 export const feedback = () => {};
 const anyToken: Record<string, unknown> = new Proxy({}, { get: () => 8 });
 export const useTheme = () => ({ theme: { spacing: anyToken, sizes: anyToken } });
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

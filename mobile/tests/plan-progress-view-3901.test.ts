@@ -109,7 +109,7 @@ test('progress: null parses and shows nothing on either surface', () => {
 test('the strip segments are the phase windows, drawn to scale', () => {
   const t = parse(fixture()).progress!.timeline!;
   const strip = phaseStrip(t);
-  assert.deepEqual(strip.map((s) => s.label), ['Accum. · 4 wk', 'Intens. · 3', 'Realise · 2', 'Deload']);
+  assert.deepEqual(strip.map((s) => s.label), ['Build · 4 wk', 'Intensify · 3', 'Peak · 2', 'Deload']);
   const total = 10;
   assert.deepEqual(strip.map((s) => s.fraction), [4 / total, 3 / total, 2 / total, 1 / total]);
   assert.ok(Math.abs(strip.reduce((n, s) => n + s.fraction, 0) - 1) < 1e-12);
@@ -139,10 +139,10 @@ test('the built-in 6/5/2/1 windows scale the same way, and a past phase is full'
 
 test('the heading, eyebrow, badge and next-phase line', () => {
   const view = timelineView(parse(fixture()).progress!.timeline!);
-  assert.equal(view.heading, 'Accum. · week 2 of 4');
-  assert.equal(view.eyebrow, 'Accum. · started 1 June');
+  assert.equal(view.heading, 'Build · week 2 of 4');
+  assert.equal(view.eyebrow, 'Build · started 1 June');
   assert.equal(view.totalWeeksBadge, '10 wk');
-  assert.equal(view.nextLine.map((r) => r.text).join(''), 'Intens. starts 29 June. The phase moves on by itself.');
+  assert.equal(view.nextLine.map((r) => r.text).join(''), 'Intensify starts 29 June. The phase moves on by itself.');
   assert.deepEqual(view.nextLine.filter((r) => r.bold).map((r) => r.text), ['29 June']);
   assert.equal(view.overrun, null);
 });
@@ -151,7 +151,7 @@ test('an overrun shows its badge and line, with the current segment full', () =>
   const t = parse(fixture({ timeline: timeline({ weekNumber: 5, overrunWeeks: 1 }) })).progress!.timeline!;
   const view = timelineView(t);
   assert.equal(view.overrun?.badge, 'Over by 1 week');
-  assert.equal(view.overrun?.line, 'Accum. has run 5 weeks of 4. The next plan moves to Intens.');
+  assert.equal(view.overrun?.line, 'Build has run 5 weeks of 4. The next plan moves to Intensify.');
   assert.equal(phaseStrip(t)[0].fill, 1);
   const two = timelineView(parse(fixture({ timeline: timeline({ weekNumber: 6, overrunWeeks: 2 }) })).progress!.timeline!);
   assert.equal(two.overrun?.badge, 'Over by 2 weeks');
@@ -212,7 +212,7 @@ test('the recap lists every lift that changes, and a hold only with its reason',
   ]);
   const card = recapCardView(parse(fixture()));
   assert.equal(card?.eyebrow, 'Plan progress');
-  assert.equal(card?.heading, 'Accum. · week 2 of 4');
+  assert.equal(card?.heading, 'Build · week 2 of 4');
   assert.equal(card?.strip.length, 4);
 });
 
@@ -263,8 +263,8 @@ test('a key change with null data keeps the last good answer on show and reads b
 test('the started date is the local day, not the UTC slice', () => {
   const t = parse(fixture({ timeline: timeline({ phaseStartedAt: '2026-05-31T22:00:00.000Z' }) })).progress!.timeline!;
   // 22:00 UTC on 31 May is 08:00 on 1 June in Sydney, and still 31 May in UTC.
-  assert.equal(timelineView(t, 'Australia/Sydney').eyebrow, 'Accum. · started 1 June');
-  assert.equal(timelineView(t, 'UTC').eyebrow, 'Accum. · started 31 May');
+  assert.equal(timelineView(t, 'Australia/Sydney').eyebrow, 'Build · started 1 June');
+  assert.equal(timelineView(t, 'UTC').eyebrow, 'Build · started 31 May');
   // The next-phase date is already a local day string and passes through untouched.
   assert.equal(timelineView(t, 'Australia/Sydney').nextLine[1].text, '29 June');
 });

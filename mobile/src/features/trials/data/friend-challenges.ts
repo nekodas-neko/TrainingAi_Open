@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
 import { TrainerRefusal, unconfirmed } from './trainer-actions.ts';
+import { keptWhileOn } from './kept-while-on.ts';
 
 /**
  * The Friends' challenges trial (#4694): seven days between friends on one metric. The server decides who
@@ -51,9 +52,13 @@ export type ChallengeRow = z.infer<typeof challengeRowSchema>;
 /** Both reads share one path, so a single path forgets every saved copy of either (`?id=` is the scoreboard). */
 export const CHALLENGES_PATH = '/api/friends/challenges';
 
+/** More reads the list for its count whatever is on; only these two Trials keep a copy of it. */
+const keep = keptWhileOn('challenges', 'friends-weekly');
+
 export const challengesSpec = {
   path: CHALLENGES_PATH,
   ttl: 30000,
+  keep,
   schema: z.object({ challenges: z.array(challengeSummarySchema), asOf: z.string() }),
 };
 
@@ -76,6 +81,7 @@ export const scoreboardSpec = (id: string) => ({
   path: CHALLENGES_PATH,
   query: { id },
   ttl: 30000,
+  keep,
   schema: z.union([competeBoardSchema, teamWeekSchema]),
 });
 

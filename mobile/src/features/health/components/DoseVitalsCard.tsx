@@ -58,7 +58,7 @@ export function DoseVitalsCard() {
             : [],
         )}
       />
-      <AppText variant="micro" tone="muted">
+      <AppText variant="finePrint" tone="muted">
         Dose markers show when it was taken. Read the days after a marker; the measured effect
         peaked 2–4 days later. The dashed line is that night’s stored baseline.
       </AppText>

@@ -19,3 +19,5 @@ export const AppText = ({ children, variant }: Props) => {
 export const useTheme = () => ({ theme: { sizes: { button: 48 }, spacing: { md: 12 } } });
 export const TrialNote = () => null;
 export const SaveFailedNote = () => null;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

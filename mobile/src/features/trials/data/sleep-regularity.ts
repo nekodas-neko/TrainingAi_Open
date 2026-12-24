@@ -1,5 +1,5 @@
 import { formatDateDisplay, formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
-import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
+import { wokeAt } from '@trainingai/shared/health/actual-sleep-window';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { computeSleepStartConsistency, computeWakeConsistency } from '@trainingai/shared/health/sleep-consistency';
 
@@ -28,15 +28,11 @@ export function nightLabel(night: NightTimes, timezone: string | undefined): str
   return `${formatDateDisplay(night.date, 'short')}, bed ${at(night.bedAt)}, woke ${at(night.wakeAt)}`;
 }
 
-/** The time the person woke, as every printed wake time in the app reads it. */
-const wakeInstant = (night: RegularityNight): string | null =>
-  wokeTime(night) ?? actualSleepWindow(night)?.end ?? night.sleepEnd ?? null;
-
 const parses = (at: string | null | undefined): at is string => !!at && !Number.isNaN(new Date(at).getTime());
 
 /**
  * The nights in the last 14 days (today included) with their bed and wake instants. The bedtime is the
- * raw `sleepStart` the Sleep trends card reads, the wake is when the person woke (`wokeTime`); a night the
+ * raw `sleepStart` the Sleep trends card reads, the wake is when the person woke (`wokeAt`); a night the
  * ring was off for part of, or one still being recorded, is left out, as the sleep averages do. A night's
  * `date` is read with either separator.
  */
@@ -48,7 +44,7 @@ export function regularityNights(nights: readonly RegularityNight[], today: stri
     const date = night.date.replace(/\//g, '-');
     if (date < from || date > today || night.provisional || isPartialNight(night) || seen.has(date)) continue;
     const bedAt = parses(night.sleepStart) ? night.sleepStart : null;
-    const woke = wakeInstant(night);
+    const woke = wokeAt(night);
     const wakeAt = parses(woke) ? woke : null;
     if (bedAt === null && wakeAt === null) continue;
     seen.add(date);

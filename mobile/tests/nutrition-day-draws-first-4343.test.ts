@@ -69,7 +69,7 @@ const theme = {
   typography: {
     caption: { fontSize: 12, lineHeight: 16 },
     label: { fontSize: 14, lineHeight: 20 },
-    micro: { fontSize: 10, lineHeight: 14 },
+    finePrint: { fontSize: 10, lineHeight: 14 },
     explainerBody: { fontSize: 11, lineHeight: 15 },
   },
 } as never;

@@ -31,3 +31,5 @@ export const NutritionFieldsForm = ({
     onChange: (e: { target: { value: string } }) => onChange({ ...value, name: e.target.value }),
   });
 };
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

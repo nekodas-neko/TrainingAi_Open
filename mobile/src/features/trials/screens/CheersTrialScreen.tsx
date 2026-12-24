@@ -27,7 +27,8 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
   const [tab, setTab] = useState<Tab>(asked === 'records' || asked === 'yours' ? asked : 'cheer');
   const [refreshToken, setRefreshToken] = useState(0);
   // Known once the first tab has read; never a number that was not counted.
-  const [waiting, setWaiting] = useState<number | null>(null);
+  const [listed, setListed] = useState<readonly string[] | null>(null);
+  const waiting = listed?.filter((key) => !sending.sent.has(key)).length;
   const openedAt = useRef<string | null | undefined>(undefined);
   // The open tab holds the reads, so it says when they are being asked again.
   const [refreshing, setRefreshing] = useState(false);
@@ -53,7 +54,7 @@ export function CheersTrialScreen({ onBack, openProfile, tab: asked = null }: { 
               <SegmentedControl label="Cheers" value={tab} options={tabs} onChange={setTab} />
               <Stack key={tab} gap="lg">
                 {tab === 'cheer' ? (
-                  <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onCount={setWaiting} onRefreshing={setRefreshing} sending={sending} />
+                  <CheerTab today={today} timezone={timezone} refreshToken={refreshToken} onWaiting={setListed} onRefreshing={setRefreshing} sending={sending} />
                 ) : tab === 'records' ? (
                   <RecordsTab openProfile={openProfile} refreshToken={refreshToken} onRefreshing={setRefreshing} exercise={exercise} onExercise={setExercise} />
                 ) : (
