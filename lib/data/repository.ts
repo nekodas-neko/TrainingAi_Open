@@ -1049,7 +1049,7 @@ export interface WorkoutRepository {
   listRecentPersonalRecords(userId: string, from: Date, to: Date): Promise<{ exerciseName: string; estimated1rm: number; achievedAt: Date; exerciseType: string | null }[]>
   // All-time best estimated1rm per exercise, keyed by exercise name.
   /** `forPlan` (#5102) leaves out what an empty workout set: every read a planned weight comes from passes it. */
-  listPersonalRecords(userId: string, opts?: { forPlan?: boolean }): Promise<Map<string, number>>
+  listPersonalRecords(userId: string, opts?: { forPlan?: boolean; exerciseNames?: readonly string[] }): Promise<Map<string, number>>
   // LB-95: every all-time record WITH the date it was achieved, newest first — for a surface that
   // must say when each value was read. `listPersonalRecords` drops the date and keeps its callers.
   /** The last set of every lift the person has logged, one row per logged name (#5035). */
