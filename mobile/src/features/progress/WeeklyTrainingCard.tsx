@@ -43,7 +43,7 @@ export function WeeklyTrainingCard({
     <Card>
       {header}
       <BarChart
-        label="This week's training load"
+        label="This week's volume"
         readable={readable}
         yAxis={readable}
         axisUnit={readable ? 'kg' : undefined}
@@ -54,6 +54,8 @@ export function WeeklyTrainingCard({
           reduced: day.volume === 0 && day.deloadVolume > 0,
           annotation: [day.isDeload ? 'D' : '', day.isTesting ? 'T' : ''].filter(Boolean).join('·'),
           selected: day.dateKey.replace(/-/g, '/') === today,
+          // Ahead by the user's own date; the days and their order follow the user's week start.
+          upcoming: day.dateKey.replace(/-/g, '/') > today && !day.volume && !day.deloadVolume,
         }))}
       />
       {!!sessions.length && (

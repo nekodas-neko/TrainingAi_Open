@@ -7,9 +7,9 @@ import { test } from 'node:test';
 // props and tokens each fix depends on; a revert fails here rather than on the phone.
 const read = (path: string) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
-test('Health Training draws the Training Load card and scales its 14-day charts to their gridlines', async () => {
+test('Health Training draws the Weekly volume card and scales its 14-day charts to their gridlines', async () => {
   const panel = await read('features/health/components/TrainingPanel.tsx');
-  assert.match(panel, /<WeeklyTrainingCard[\s\S]*?readable/, 'Training Load card is rendered');
+  assert.match(panel, /<WeeklyTrainingCard[\s\S]*?readable/, 'Weekly volume card is rendered');
   assert.match(panel, /<LineChart[\s\S]*?niceBounds/, '14-day charts end on a gridline at the bottom');
   assert.match(panel, /<LineChart[\s\S]*?dots="isolated"/);
 });
@@ -49,7 +49,7 @@ test('the Trends card is tinted and its chosen chip is solid', async () => {
 
 test('Nutrition: plain macro columns, a whole-track ramp on the budget bar, a shared supplement line', async () => {
   const energy = await read('features/nutrition/components/NutritionEnergyCard.tsx');
-  assert.match(energy, /variant="macroShare"/);
+  assert.match(energy, /variant="macroValue"/);
   assert.doesNotMatch(energy, /<ProgressBar[\s\S]{0,80}colors\[i\]/, 'macro tiles carry no bar of their own');
   const bar = await read('shared/ui/GradientProgressBar.tsx');
   assert.match(bar, /gradientUnits="userSpaceOnUse"/, 'the ramp spans the track, not the fill');

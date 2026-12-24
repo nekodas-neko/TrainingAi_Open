@@ -38,6 +38,7 @@ import {
   tickLabels,
   type ChartTarget,
 } from './chartScale';
+import { formatFixed } from '@trainingai/shared/format/number';
 import { WEB_TREND_Y_AXIS } from '@trainingai/shared/ui/nice-ticks';
 import { useTheme } from '../theme/ThemeProvider';
 import type { Tone } from '../theme/theme';
@@ -66,6 +67,7 @@ function LineChartImpl({
   xDomain,
   bands = [],
   boundedAxis = false,
+  endGridlines = false,
   series = [],
   markers = [],
   interactive = false,
@@ -106,6 +108,8 @@ function LineChartImpl({
   bands?: readonly { from: number; to: number; label: string; color: string; opacity?: number }[];
   /** With a fixed `domain`: label both ends of it, as chart.js does with `min` and `max` set. */
   boundedAxis?: boolean;
+  /** With a fixed `domain`: exactly two labelled gridlines, its two ends, to one decimal (the weight cards). */
+  endGridlines?: boolean;
   series?: readonly {
     label: string;
     color: string;
@@ -225,12 +229,15 @@ function LineChartImpl({
   const xSpan = stretch ? 320 : 296;
   const xMin = xDomain?.[0] ?? Math.min(...xs);
   const xMax = xDomain?.[1] ?? Math.max(...xs);
-  const ticks = gridlines || yAxis ? (scale
+  const ends = endGridlines && domain !== undefined;
+  const ticks = gridlines || yAxis ? (ends
+      ? [min, max]
+      : scale
       ? scale.ticks
       : boundedAxis && domain
         ? boundedTicks(min, max, tickCount)
         : niceTicks(min, max, tickCount)) : [];
-  const tickTexts = tickLabels(ticks);
+  const tickTexts = ends ? ticks.map((tick) => formatFixed(tick, 1)) : tickLabels(ticks);
   // The plot sits right of the y-axis column; overlays are absolute so the Svg and the touch
   // responder below keep their existing layout (locationX is relative to the root View).
   const zoneTicks = zone ? [zone.from, zone.to] : [];

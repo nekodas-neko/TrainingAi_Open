@@ -35,12 +35,15 @@ function HrDayCardImpl({
   color,
   title = 'Heart rate · Today',
   showEstimated = false,
+  emptyText,
 }: {
   embedded?: boolean;
   color?: string;
   title?: string;
   /** Bridge gaps of 20 to 120 minutes with a dashed "Estimated" line: Home's card only, as in the current app. */
   showEstimated?: boolean;
+  /** What the card says when the day has no readings, in place of the shared one-liner (Body). */
+  emptyText?: string;
 } = {}) {
   const { today, timezone } = useHealthClock();
   const sleep = useHealthSleep();
@@ -161,7 +164,7 @@ function HrDayCardImpl({
           refresh={state.refresh}
         />
         <AppText variant="caption" tone="muted">
-          {waiting ? ' ' : failed ? 'Couldn’t load today’s heart rate' : noHrDataCopy(null, 'day')}
+          {waiting ? ' ' : failed ? 'Couldn’t load today’s heart rate' : (emptyText ?? noHrDataCopy(null, 'day'))}
         </AppText>
       </Card>
     );

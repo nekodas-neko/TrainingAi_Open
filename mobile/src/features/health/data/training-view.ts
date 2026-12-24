@@ -157,11 +157,10 @@ export function applyPriorDataBody(sessionId: string) {
   return { sessionId };
 }
 
-// Push / pull / legs / other: the bar is scaled to the biggest row so the shortest stays legible,
-// and the counts are whole numbers.
+// Push / pull / legs / other: the bar's width is the share printed beside it (#4394), and the counts
+// are whole numbers. The sets are weighted: a secondary muscle counts half.
 export function movementRows(muscles: { muscle: string; sets: number }[]) {
   const { rows, total } = movementBalance(muscles);
-  const max = Math.max(0, ...rows.map((row) => row.sets));
   return {
     total,
     rows: rows.map((row) => ({
@@ -169,7 +168,7 @@ export function movementRows(muscles: { muscle: string; sets: number }[]) {
       label: PATTERN_LABEL[row.pattern],
       percent: `${Math.round(row.pct)}%`,
       sets: plural(Math.round(row.sets), 'set', 'sets'),
-      fraction: max > 0 ? row.sets / max : 0,
+      fraction: row.pct / 100,
     })),
   };
 }

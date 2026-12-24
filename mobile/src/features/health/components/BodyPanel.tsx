@@ -3,7 +3,7 @@ import { latestDisplayedBodyFat } from '@trainingai/shared/health/body-fat-displ
 import { bmiClassification } from '@trainingai/shared/health/bmi';
 import { computeWeightRateKgPerWeek } from '@trainingai/shared/health/long-term-goal-progress';
 import { toAestDay } from '@trainingai/shared/date-utils';
-import { AppText, Card, Disclosure, FeatureRow, Grid } from '../../../shared/ui';
+import { AppText, Disclosure, FeatureRow, Grid } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bodyCardColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -27,6 +27,9 @@ import { ActivityTrendCharts, EnergyBalanceCard, RingCards, WaterCard } from './
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
 const NO_ROWS: never[] = [];
+// Health Connect is named with the ring and strap: a watch's readings reach this chart through it.
+const NO_HEART_RATE_TODAY =
+  "No heart rate recorded yet today. Readings come from your ring, strap or Health Connect. You can't take one from this screen.";
 function GroupTitle({ children }: { children: string }) {
   const { theme } = useTheme();
   return (
@@ -162,15 +165,7 @@ function BodyPanelImpl({
         />
       )}
       <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
-      <Card>
-        <AppText variant="eyebrow" tone="muted">
-          Measure heart rate
-        </AppText>
-        <AppText variant="caption" tone="muted">
-          You cannot measure heart rate live here yet. Recorded heart-rate history is below.
-        </AppText>
-      </Card>
-      <HrDayCard />
+      <HrDayCard emptyText={NO_HEART_RATE_TODAY} />
       <HrvBaselineCard />
       <TrainingLoadCard />
       <TimeInZoneCard />

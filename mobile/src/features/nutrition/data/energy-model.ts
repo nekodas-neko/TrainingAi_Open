@@ -68,3 +68,12 @@ export function remainingText(remaining: number): { value: string; label: string
     label: `kcal ${remaining < 0 ? 'over' : 'left'}`,
   };
 }
+
+/** A macro column as a screen reader says it: grams, target, and the share of calories the ring draws. */
+export function macroSpoken(name: string, grams: number | null, target: number | null | undefined, share: number) {
+  if (grams == null) {
+    return target != null ? `${name}, no figure yet, target ${Math.round(target)} grams` : `${name}, no figure yet`;
+  }
+  const of = target != null ? ` of ${Math.round(target)}` : '';
+  return `${name}, ${Math.round(grams)}${of} grams, ${Math.round(share * 100)}% of calories`;
+}

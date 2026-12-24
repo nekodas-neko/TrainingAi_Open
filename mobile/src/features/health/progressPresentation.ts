@@ -4,6 +4,7 @@ import { formatCount } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { gainTone, type GainTone } from '@trainingai/shared/health/strength-progress';
 import {
+  TREND_COLOR,
   strengthDeltaText,
   strengthGroups,
   type BarMetric,
@@ -12,16 +13,16 @@ import {
 // Colours and wording for Health > Progress, matching the current app's Strength Progress and
 // Goals cards (components/health/strength-progress-card.tsx, goals-progress-card.tsx).
 
-/** Width of one strength bar. */
-export const STRENGTH_BAR_WIDTH = 112;
+/** Width of one strength bar. Narrowed from 112 when the number beside it gained "Best" (#4394), so the lift's name keeps its width. */
+export const STRENGTH_BAR_WIDTH = 96;
 
-/** Width of the box each 60 / 70 / 80 label is centred in. Wide enough that scaled digits never wrap; the digits themselves are narrower than the 11 px between guides. */
+/** Width of the box each 60 / 70 / 80 label is centred in. Wide enough that scaled digits never wrap; the digits themselves are narrower than the space between guides. */
 export const STRENGTH_MARKER_LABEL_WIDTH = 20;
 
 /** Where the dashed 60 / 70 / 80 guides sit on a strength bar. */
 export const STRENGTH_BAR_MARKERS = [60, 70, 80] as const;
 
-/** The guides that carry a number. 60 / 70 / 80 sit 11 px apart, closer than a label is wide, so only the outer two are named; 70 still has its dashed guide. */
+/** The guides that carry a number. 60 / 70 / 80 sit about 10 px apart, closer than a label is wide, so only the outer two are named; 70 still has its dashed guide. */
 export const STRENGTH_BAR_LABELLED_MARKERS = [60, 80] as const;
 /**
  * The one line that explains the strength bars and their 60 and 80 marks, by view (#4143, #4436).
@@ -52,6 +53,22 @@ export function strengthBarColor(
   if (color === SHARED_GOLD) return theme.progress.strengthBest;
   if (color === SHARED_PURPLE) return theme.progress.strength;
   return bandColor(color, theme.status);
+}
+
+/** The one key under the strength rows, in the order a lift is read: moved up, level, down, or at its best. */
+export function strengthBarKey(theme: Parameters<typeof strengthBarColor>[1]) {
+  return [
+    { label: 'Up', color: strengthBarColor(TREND_COLOR.up, theme) },
+    { label: 'Level', color: theme.progress.strength },
+    { label: 'Down', color: strengthBarColor(TREND_COLOR.down, theme) },
+    { label: 'At your best', color: theme.progress.strengthBest },
+  ];
+}
+
+/** What a bar's colour says, for a screen reader: gold wins over the trend, as `strengthGroups` colours it. */
+export function strengthBarState(metric: Pick<BarMetric, 'color' | 'trend'>) {
+  if (metric.color === SHARED_GOLD) return 'At your best';
+  return metric.trend === 'up' ? 'Up' : metric.trend === 'down' ? 'Down' : 'Level';
 }
 
 /** Fills below this still show a sliver, so a low lift never reads as an empty bar. */
