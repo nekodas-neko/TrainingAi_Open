@@ -231,11 +231,11 @@ export function TrainingPanel({
         <WeeklyTrainingCard
           readable
           data={weekly.data}
-          header={<HealthResourceHeader title="Training load" state={weekly} refresh={weekly.refresh} />}
+          header={<HealthResourceHeader title="Weekly volume" state={weekly} refresh={weekly.refresh} />}
         />
       )}
       {!weekly.data && (
-        <HealthResourceHeader title="Training load" state={weekly} refresh={weekly.refresh} />
+        <HealthResourceHeader title="Weekly volume" state={weekly} refresh={weekly.refresh} />
       )}
       <Card>
         <HealthResourceHeader

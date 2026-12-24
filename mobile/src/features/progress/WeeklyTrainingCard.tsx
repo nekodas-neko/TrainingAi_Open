@@ -43,7 +43,7 @@ export function WeeklyTrainingCard({
     <Card>
       {header}
       <BarChart
-        label="This week's training load"
+        label="This week's volume"
         readable={readable}
         yAxis={readable}
         axisUnit={readable ? 'kg' : undefined}

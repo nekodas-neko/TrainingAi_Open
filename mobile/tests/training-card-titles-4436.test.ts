@@ -22,13 +22,13 @@ test('every card title on the Training panel goes through HealthResourceHeader',
       'Activities this week',
       'Movement balance',
       'Muscle volume this week',
-      'Training load',
+      'Weekly volume',
       'Workout density',
     ].sort(),
   );
   // The trend cards pass their title through the same header.
   assert.match(panel, /<HealthResourceHeader\s+title=\{title\}/);
-  assert.match(panel, /header=\{<HealthResourceHeader title="Training load"/);
+  assert.match(panel, /header=\{<HealthResourceHeader title="Weekly volume"/);
 });
 
 test('the 14-day time frame is a caption, with no dash', () => {

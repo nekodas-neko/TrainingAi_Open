@@ -7,9 +7,9 @@ import { test } from 'node:test';
 // props and tokens each fix depends on; a revert fails here rather than on the phone.
 const read = (path: string) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
-test('Health Training draws the Training Load card and scales its 14-day charts to their gridlines', async () => {
+test('Health Training draws the Weekly volume card and scales its 14-day charts to their gridlines', async () => {
   const panel = await read('features/health/components/TrainingPanel.tsx');
-  assert.match(panel, /<WeeklyTrainingCard[\s\S]*?readable/, 'Training Load card is rendered');
+  assert.match(panel, /<WeeklyTrainingCard[\s\S]*?readable/, 'Weekly volume card is rendered');
   assert.match(panel, /<LineChart[\s\S]*?niceBounds/, '14-day charts end on a gridline at the bottom');
   assert.match(panel, /<LineChart[\s\S]*?dots="isolated"/);
 });
