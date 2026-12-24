@@ -34,6 +34,7 @@ import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { energySpec } from '../../health/data/models';
 import { MacroLine } from '../../nutrition/components/NutritionElements';
+import { IngredientName } from '../../nutrition/components/IngredientName';
 import { planSpec, totals, type MealPlan } from '../../nutrition/data/models';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { ingredientItems, recipeDuplicate } from '../../nutrition/data/recipes';
@@ -385,9 +386,12 @@ export function ActiveMealPlan({
                   </Stack>
                   <Disclosure title="Ingredients">
                     {m.ingredients.map((i, index) => (
-                      <AppText key={index} variant="caption">
-                        {i.name} · {i.weightG} g
-                      </AppText>
+                      <IngredientName
+                        key={index}
+                        variant="caption"
+                        text={`${i.name} · ${i.weightG} g`}
+                        estimated={i.estimated}
+                      />
                     ))}
                   </Disclosure>
                 </Card>

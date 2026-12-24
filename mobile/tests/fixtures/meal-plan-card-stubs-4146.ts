@@ -40,7 +40,7 @@ export const energySpec = () => ({});
 export const nextSessionSpec = {};
 export const knownTrainingDay = () => undefined;
 export const logPlanMeal = async () => {};
-export const EstimatedMeals = () => null, MacroLine = () => null;
+export const EstimatedMeals = () => null, MacroLine = () => null, IngredientName = () => null;
 export const randomUUID = () => 'id';
 export const ingredientItems = () => [], recipeDuplicate = () => null;
 export const saveErrorMessage = () => '';

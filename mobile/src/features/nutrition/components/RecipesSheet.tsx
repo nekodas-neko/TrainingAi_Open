@@ -41,6 +41,7 @@ import { aiFailureText } from '../../account/api/client';
 import { readRecipeScan, recipePhotoError } from '../data/scan-response';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { keeperItems } from '../data/retired-foods';
+import { IngredientName } from './IngredientName';
 import { saveErrorMessage } from '../data/food-values';
 const editorSchema = z.object({
   name: z.string(),
@@ -52,6 +53,7 @@ const editorSchema = z.object({
       foodItemId: z.string(),
       quantityMultiplier: z.number(),
       food: foodSchema.nullish(),
+      estimated: z.boolean().optional(),
     }),
   ),
   url: z.string(),
@@ -384,9 +386,9 @@ export function RecipesSheet({
             {items.map((item, index) => (
               <Card key={item.foodItemId + index}>
                 <Stack direction="row" align="center">
-                  <AppText variant="label" style={{ flex: 1 }}>
-                    {item.food.name}
-                  </AppText>
+                  <Stack style={{ flex: 1 }}>
+                    <IngredientName variant="label" text={item.food.name} estimated={item.estimated} />
+                  </Stack>
                   <IconButton
                     icon="delete"
                     label={`Remove ${item.food.name}`}
@@ -408,7 +410,10 @@ export function RecipesSheet({
                     draft.setValue({
                       ...d,
                       items: d.items.map((x, i) =>
-                        i === index ? { ...x, quantityMultiplier: q } : x,
+                        // The amount is theirs once they change it, so the estimate mark goes (#3999).
+                        i === index && q !== x.quantityMultiplier
+                          ? { ...x, quantityMultiplier: q, estimated: undefined }
+                          : x,
                       ),
                     })
                   }

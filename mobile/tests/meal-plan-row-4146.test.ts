@@ -12,6 +12,7 @@ const dom = await loadDom([
       '../../../shared/ui/Pressable', '../../../shared/ui', '../../workouts/data/resource-wait',
       '../../../shared/theme/ThemeProvider', '../../health/data/models', '../../nutrition/components/NutritionElements',
       '../../nutrition/data/models', '../../nutrition/data/NutritionProvider', '../../nutrition/data/recipes',
+      '../../nutrition/components/IngredientName',
       '../../workouts/data/WorkoutDataProvider', '../../nutrition/data/food-values',
     ],
   },
