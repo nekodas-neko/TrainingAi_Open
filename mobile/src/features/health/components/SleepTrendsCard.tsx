@@ -4,7 +4,7 @@ import {
   computeSleepStartConsistency,
   minutesFromNoon,
 } from '@trainingai/shared/health/sleep-consistency';
-import { formatMinutesOfDay } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, formatMinutesOfDay } from '@trainingai/shared/date-utils';
 import {
   AppText,
   Card,
@@ -78,10 +78,11 @@ export function SleepTrendsCard() {
               <StackedBarChart
                 label="Recorded sleep stages"
                 unit="h"
+                thinAxis
                 bars={points.map((point) => {
                   const night = nights.find((night) => night.date === point.label);
                   return {
-                    label: point.label,
+                    label: formatDateDisplay(point.label, 'short'),
                     segments: (
                       [
                         ['deepSleepHours', 'Deep', 'deep'],
