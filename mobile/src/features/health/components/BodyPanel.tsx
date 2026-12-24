@@ -124,7 +124,7 @@ function BodyPanelImpl({
       <Grid columns={2}>
         <HealthMetricCard
           compact
-          title="Burned"
+          title="Active burn"
           value={
             body?.activeEnergyKcalToday == null
               ? null
