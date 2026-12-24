@@ -82,10 +82,12 @@ export function scoredOxygenOrBreathing(
 
 /** A body-metrics row holding nothing but blood oxygen that no score reads: to a score, no row. */
 export function holdsOnlyUnscoredOxygen(row: object): boolean {
-  const { id, userId, date, createdAt, spo2Pct, spo2Source, ...rest } = row as Record<string, unknown>;
-  return spo2Pct != null && isAggregatorSource(spo2Source as string | undefined)
-    && Object.entries(rest).every(([key, value]) => value == null || /(Source|Method)$/.test(key));
+  const { spo2Pct, spo2Source } = row as { spo2Pct?: unknown; spo2Source?: string };
+  return spo2Pct != null && isAggregatorSource(spo2Source)
+    && Object.entries(row).every(([key, value]) => value == null || NOT_A_MEASUREMENT.test(key));
 }
+/** A row's identity, its blood oxygen (judged above) and its provenance. */
+const NOT_A_MEASUREMENT = /^(id|userId|date|createdAt|spo2Pct)$|(Source|Method)$/;
 
 /**
  * #3080: the ladder for a whole NIGHT rather than one field. Every device keeps its field rank, but a
