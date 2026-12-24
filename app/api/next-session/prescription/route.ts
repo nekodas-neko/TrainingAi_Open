@@ -98,7 +98,8 @@ async function getHandler() {
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
     repo.getLastExerciseLogsBatch(userId, exerciseNames),
     repo.getLastRealOneRmBatch(userId, exerciseNames),
-    repo.listPersonalRecords(userId),
+    // #5102: the card shows planned weights and no record.
+    repo.listPersonalRecords(userId, { forPlan: true }),
     // #3890: in the applies-to week, the weekly check-in's shorter session (no model call).
     isAiDynamic
       ? repo.getSessionPeriodization(userId, programSession.id)

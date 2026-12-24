@@ -158,7 +158,10 @@ export interface BuildWorkoutExercisesCtx {
    *  actually lifted last time. Optional so a caller that has not been migrated degrades to
    *  the seed/PR fallback rather than silently prescribing from a deload. */
   lastRealOneRm?: Map<string, LastRealOneRmLike>;
+  /** The lifts' records, as shown. */
   prMap: Map<string, number>;
+  /** #5102: the records a planned weight may come from. Absent = `prMap`. */
+  planPrMap?: Map<string, number>;
   /** User-entered starting 1RMs (`exercise_estimates`), keyed by exercise name. */
   estimateMap?: Map<string, number>;
   styleById: Map<string, StyleSet[]>;
@@ -245,6 +248,7 @@ export function buildWorkoutExercises(
     aiPhaseLabel, isAiDynamic, aiDeload, droppedThisCycle,
     loggedTodayInThisSession, trainingGoal, liftPreferences,
   } = ctx;
+  const planPrMap = ctx.planPrMap ?? prMap
 
   // Early-deload style substitution (W5 §4.1) — see deloadAwareStylePhase.
   const styleResolutionPhase = deloadAwareStylePhase(currentPhase, allPhases, isDeloadActive)
@@ -275,7 +279,7 @@ export function buildWorkoutExercises(
       const workingBasis = resolveWorkingBasisWithSource({
         lastNonDeload1rm: lastRealOneRm?.get(ex.exerciseName)?.estimated1rm,
         seedEstimate: estimateMap?.get(ex.exerciseName),
-        allTimePr1rm: prMap.get(ex.exerciseName),
+        allTimePr1rm: planPrMap.get(ex.exerciseName),
       });
 
       // Static-style progression by default
@@ -423,7 +427,7 @@ export function buildWorkoutExercises(
         basis: resolveWorkingBasis({
           lastNonDeload1rm: lastRealOneRm?.get(ex.exerciseName)?.estimated1rm,
           seedEstimate: estimateMap?.get(ex.exerciseName),
-          allTimePr1rm: prMap.get(ex.exerciseName),
+          allTimePr1rm: planPrMap.get(ex.exerciseName),
         }) ?? 0,
       });
 

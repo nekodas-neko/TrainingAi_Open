@@ -384,7 +384,7 @@ export async function aggregateSignals(
   const [rawState, program, allPrs, recent1rm, injuries, styles] = await Promise.all([
     repo.getSessionPeriodization(userId, programSessionId),
     options?.program ?? repo.getActiveProgram(userId),
-    repo.listPersonalRecords(userId),
+    repo.listPersonalRecords(userId, { forPlan: true }),
     repo.listRecent1rm(userId),
     repo.listInjuries(userId),
     // RV-202: the program's own per-set numbers, so a failed model call has something

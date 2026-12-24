@@ -265,7 +265,7 @@ export async function readBasisInputs(reads: BasisReads, userId: string, name: s
   const [lastReal, estimates, prs] = await Promise.all([
     reads.getLastRealOneRmBatch(userId, [name]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift basis:', safeErrorText(cause)); return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
-    reads.listPersonalRecords(userId),
+    reads.listPersonalRecords(userId, { forPlan: true }),
   ])
   return { lastReal, estimates, prs, estimatesLost }
 }
@@ -630,7 +630,7 @@ export async function staticNextExercise(
       ])
     : [null, false]
   let estimatesLost = false
-  const [styles, library, phaseState, lastLogs, lastReal, estimates, prMap] = await Promise.all([
+  const [styles, library, phaseState, lastLogs, lastReal, estimates, planPrMap] = await Promise.all([
     reads.listProgressionStyles(userId),
     reads.listExerciseLibrary(),
     // The phases and every session's count, in one query (#4050), as the screen and the card read them.
@@ -638,7 +638,7 @@ export async function staticNextExercise(
     reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
-    reads.listPersonalRecords(userId),
+    reads.listPersonalRecords(userId, { forPlan: true }),
   ])
 
   // The session as the screen reads it from stored state (`readSessionFromStoredState`, which the
@@ -654,7 +654,7 @@ export async function staticNextExercise(
     shared: {
       lastLogs,
       lastRealOneRm: lastReal,
-      prMap,
+      prMap: planPrMap,
       estimateMap: new Map(estimates.map(e => [e.exerciseName, e.estimated1rm])),
       styleById: new Map(styles.map(x => [x.id, x.sets])),
       styleByName: new Map(styles.map(x => [x.name, x.sets])),

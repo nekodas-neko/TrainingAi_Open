@@ -1244,7 +1244,7 @@ async function runPrescriptionGeneration(
     // autoregulation gives, so the preference, the role cap and the hold below all work from that load.
     const cutNames = rows.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id])).map(ex => ex.name)
     // A failed read costs the rounding, not the plan.
-    const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId)
+    const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId, { forPlan: true })
       .then(records => liftWorkingBases(repo, userId, cutNames, records))
       .catch(err => {
         console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)

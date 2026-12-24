@@ -102,7 +102,7 @@ export async function loadRestateReads(repo: WorkoutRepository, userId: string, 
   const names = [...new Set(exerciseNames)]
   const [lastLogs, records, lastReal, estimates] = await Promise.all([
     repo.getLastExerciseLogsBatch(userId, names),
-    repo.listPersonalRecords(userId),
+    repo.listPersonalRecords(userId, { forPlan: true }),
     repo.getLastRealOneRmBatch(userId, names),
     typedEstimatesOrNone(repo, userId),
   ])
