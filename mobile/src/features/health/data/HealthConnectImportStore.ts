@@ -990,8 +990,8 @@ export class HealthConnectImportStore {
           });
           await this.flush(types);
         }
-        // Everything else has gone; say what is still waiting on a permission.
         if (failure) throw failure;
+        // Everything else has gone; say what is still waiting on a permission.
         // #4928: what waits for the server is not the person's to restore.
         if (this.disk.blocked.some((entry) => !entry.server) && !this.canceled)
           this.publish({ error: RESTORE_PERMISSION });
