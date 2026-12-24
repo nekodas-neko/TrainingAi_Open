@@ -117,6 +117,7 @@ export function EmptyWorkoutHub({
         <>
           <SessionExerciseList
             zeroSetsLabel="Nothing logged yet"
+            openEnded
             exercises={exercises}
             completedIds={exercises.filter((x) => x.setCount > 0).map((x) => x.id)}
             onSelect={(exercise) => {

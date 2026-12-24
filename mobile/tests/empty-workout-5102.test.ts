@@ -23,7 +23,7 @@ import {
 } from '../src/features/workouts/logging/workout.ts';
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
 import { effortQuestionExercises } from '../src/features/workouts/logging/effort.ts';
-import { setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
+import { exerciseRowLabel, setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
 import { buildCatalog, readSavedCatalog } from '../src/features/workouts/catalog.ts';
 import { historySchema } from '../src/features/workouts/data/models.ts';
 import { weightUnitOf } from '../src/features/workouts/logging/preferences.ts';
@@ -344,4 +344,15 @@ test('an empty workout is a training day and never marks a program session named
   assert.match(read('home/screens/HomeScreen.tsx'), /trained=\{matched\[today\]/);
   assert.match(read('home/components/HomeTrainingSummary.tsx'), /matched\[day\.date\]\?\.includes\(session\.name\)/);
   assert.match(read('widgets/build-snapshot.ts'), /programDays\(trainingDays\(/);
+});
+
+test('a screen reader hears how many sets an empty workout’s lift has, not “completed”', () => {
+  assert.equal(exerciseRowLabel('Made-up Row', true, 1), 'Made-up Row, 1 set logged');
+  assert.equal(exerciseRowLabel('Made-up Row', true, 3), 'Made-up Row, 3 sets logged');
+  assert.equal(exerciseRowLabel('Made-up Row', false, 0), 'Made-up Row');
+  // A program's lift is as before.
+  assert.equal(exerciseRowLabel('Made-up Row', true, null), 'Made-up Row, completed');
+  const read = (file: string) => readFileSync(new URL(`../src/features/workouts/components/${file}.tsx`, import.meta.url), 'utf8');
+  assert.match(read('SessionExerciseList'), /accessibilityLabel=\{exerciseRowLabel\([^}]*openEnded \? exercise\.setCount : null\)\}/);
+  assert.match(read('EmptyWorkoutHub'), /^\s*openEnded$/m);
 });

@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { nextExerciseFlow } from './flow.ts';
 import { formatLastSets } from './targets.ts';
 import type { WorkoutExercise, WorkoutRecord } from './workout.ts';
@@ -38,4 +39,13 @@ export function setsRemain(workout: Pick<WorkoutRecord, 'exercises'> & Partial<P
     (exercise) =>
       !exercise.skipped && !exercise.retired && exercise.sets.some((set) => set.completedAt === null),
   );
+}
+
+/**
+ * What a screen reader says for a row of the session list. `loggedSets` is given for a lift with no
+ * planned number of sets (#5102, an empty workout), which is never "completed".
+ */
+export function exerciseRowLabel(name: string, completed: boolean, loggedSets: number | null) {
+  if (loggedSets === null) return completed ? `${name}, completed` : name;
+  return loggedSets ? `${name}, ${plural(loggedSets, 'set', 'sets')} logged` : name;
 }
