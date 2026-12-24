@@ -31,6 +31,8 @@ const MAX_ACTIVE_CREATED = 5
  *  holds accepted challenges, which are not capped; it would take about 30 accepted challenges at
  *  once for a real invite to fall off it. */
 const MAX_PENDING_INVITES = 10
+/** The same challenge to the same people inside this is one challenge sent twice (#5083). */
+const SAME_SEND_SECONDS = 60
 /** How many finished challenges the list keeps. */
 const FINISHED_LIMIT = 5
 
@@ -52,6 +54,21 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
     for (const invitee of [...invitees].sort()) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('friend_challenges:invitee:' || ${invitee}, 0))`)
     }
+    const mode = body.mode === 'team' ? 'team' : 'versus'
+    const target = body.mode === 'team' ? body.target ?? null : null
+    // A send whose answer never reached the phone is often sent again. Answered with the one already
+    // made, and before the cap, so the retry of a fifth challenge is not refused.
+    const sent = (await tx.execute(sql`
+      SELECT c.id FROM friend_challenges c
+      WHERE c.creator_id = ${creatorId}::uuid AND c.status = 'active'
+        AND c.metric = ${body.metric}::text AND c.mode = ${mode}::text AND c.target IS NOT DISTINCT FROM ${target}::int
+        AND c.created_at > now() - make_interval(secs => ${SAME_SEND_SECONDS})
+        AND (SELECT array_agg(m.user_id ORDER BY m.user_id) FROM friend_challenge_members m
+             WHERE m.challenge_id = c.id AND m.user_id <> c.creator_id)
+          = (SELECT array_agg(i ORDER BY i) FROM unnest(ARRAY[${sql.join(invitees.map(i => sql`${i}`), sql`, `)}]::uuid[]) AS i)
+      ORDER BY c.created_at DESC LIMIT 1
+    `)).rows as Row[]
+    if (sent.length > 0) return { id: sent[0].id as string }
     const active = (await tx.execute(sql`
       SELECT count(*)::int AS n FROM friend_challenges c
       JOIN users u ON u.id = c.creator_id
@@ -63,7 +80,7 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
     }
     const made = (await tx.execute(sql`
       INSERT INTO friend_challenges (creator_id, metric, mode, target, starts_on, ends_on)
-      SELECT u.id, ${body.metric}::text, ${body.mode === 'team' ? 'team' : 'versus'}::text, ${body.mode === 'team' ? body.target ?? null : null}::int,
+      SELECT u.id, ${body.metric}::text, ${mode}::text, ${target}::int,
              (now() AT TIME ZONE u.timezone)::date,
              (now() AT TIME ZONE u.timezone)::date + ${CHALLENGE_DAYS - 1}::int
       FROM users u WHERE u.id = ${creatorId}::uuid

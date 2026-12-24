@@ -1,4 +1,5 @@
-// #5083: a team week's total does not move when an account in it is switched off. Made-up accounts, the real route and repository; only the session and the
+// #5083: the same challenge sent twice is one challenge, and a team week's total does not move when an
+// account in it is switched off. Made-up accounts, the real route and repository; only the session and the
 // rate limiter are stubbed. Runs only against a real local dev Postgres, like its siblings.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
@@ -26,6 +27,7 @@ describe.skipIf(!canRun)('friends’ challenges leftovers (#5083)', () => {
     }))
     return { status: res.status, id: (await res.json()).id as string }
   }
+  const made = async () => (await pool.query(`SELECT count(*)::int AS n FROM friend_challenges WHERE creator_id = $1`, [ADA])).rows[0].n as number
   const wipe = () => pool.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [ALL])
 
   beforeAll(async () => {
@@ -49,6 +51,45 @@ describe.skipIf(!canRun)('friends’ challenges leftovers (#5083)', () => {
     for (const friend of [BEN, CAL]) {
       await pool.query(`INSERT INTO friendships (requester_id, addressee_id, status) VALUES ($1, $2, 'accepted')`, [ADA, friend])
     }
+  })
+
+  describe('a challenge sent twice', () => {
+    const body = { metric: 'sessions', inviteeIds: [BEN, CAL] }
+
+    it('is answered with the one already made, in either order of people', async () => {
+      const first = await send(body)
+      const again = await send({ metric: 'sessions', inviteeIds: [CAL, BEN.toUpperCase()] })
+      expect([first.status, again.status]).toEqual([201, 201])
+      expect(again.id).toBe(first.id)
+      expect(await made()).toBe(1)
+    })
+
+    it('arriving twice at once makes one', async () => {
+      const [a, b] = await Promise.all([send(body), send(body)])
+      expect(a.id).toBe(b.id)
+      expect(await made()).toBe(1)
+    })
+
+    it('is a new challenge for other people, another measure or mode, or after a minute', async () => {
+      const first = await send(body)
+      const others = [
+        { metric: 'sessions', inviteeIds: [BEN] },
+        { metric: 'volume', inviteeIds: [BEN, CAL] },
+        { metric: 'sessions', mode: 'team', target: 10, inviteeIds: [BEN, CAL] },
+      ]
+      for (const other of others) expect((await send(other)).id).not.toBe(first.id)
+      await pool.query(`UPDATE friend_challenges SET created_at = now() - interval '61 seconds' WHERE id = $1`, [first.id])
+      expect((await send(body)).id).not.toBe(first.id)
+      expect(await made()).toBe(5)
+    })
+
+    it('is not refused as one too many when it is the fifth sent again', async () => {
+      for (const metric of ['sessions', 'volume']) await send({ metric, inviteeIds: [BEN] })
+      for (const metric of ['sessions', 'volume']) await send({ metric, inviteeIds: [CAL] })
+      const fifth = await send(body)
+      expect(await send(body)).toEqual({ status: 201, id: fifth.id })
+      expect((await send({ metric: 'volume', inviteeIds: [BEN, CAL] })).status).toBe(409)
+    })
   })
 
   it('keeps a switched-off member’s share in a team total, as when they leave', async () => {

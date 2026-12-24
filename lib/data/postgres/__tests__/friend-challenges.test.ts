@@ -189,7 +189,11 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
 
     it('caps how many a person can have running', async () => {
       as(ADA)
-      for (let i = 0; i < 5; i++) expect((await create('sessions', [BEN])).status).toBe(201)
+      for (let i = 0; i < 5; i++) {
+        expect((await create('sessions', [BEN])).status).toBe(201)
+        // Past the minute in which the same send is one challenge (#5083).
+        await pool.query(`UPDATE friend_challenges SET created_at = created_at - interval '2 minutes' WHERE creator_id = $1`, [ADA])
+      }
       const sixth = await create('sessions', [BEN])
       expect(sixth.status).toBe(409)
       expect(await count(`SELECT count(*)::int AS n FROM friend_challenges WHERE creator_id = $1`, [ADA])).toBe(5)
@@ -199,7 +203,9 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
       as(ADA)
       for (let round = 0; round < 50; round++) {
         await pool.query(`DELETE FROM friend_challenges WHERE creator_id = $1`, [ADA])
-        const results = await Promise.all(Array.from({ length: 12 }, () => create('sessions', [BEN])))
+        // Twelve different challenges: the same one twelve times is answered as one (#5083).
+        const results = await Promise.all(Array.from({ length: 12 }, async (_, i) =>
+          (await routes()).root.POST(req({ metric: 'sessions', mode: 'team', target: i + 1, inviteeIds: [BEN] }))))
         const made = results.filter(r => r.status === 201).length
         expect(made).toBe(5)
         expect(results.filter(r => r.status === 409).length).toBe(7)
