@@ -28,6 +28,8 @@ import { buildCatalog, readSavedCatalog } from '../src/features/workouts/catalog
 import { historySchema } from '../src/features/workouts/data/models.ts';
 import { weightUnitOf } from '../src/features/workouts/logging/preferences.ts';
 import { localRecap } from '../src/features/workouts/logging/local-recap.ts';
+import { homeRecommendationModel } from '../src/features/home/data/recommendation-model.ts';
+import { widgetSnapshot } from '../src/features/widgets/snapshot.ts';
 
 const identity = { origin: 'https://example.test', userId: 'user-1' };
 const NOW = Date.UTC(2026, 11, 24, 2, 0, 0);
@@ -297,4 +299,30 @@ test('changing the unit on a blank set invents no weight', async (t) => {
   assert.equal(lift().sets[0].weight, '');
   await store.setWeightUnit(id, lift().id, 'kg');
   assert.equal(lift().sets[0].weight, '');
+});
+
+test('Home and the widget show an empty workout under way when there is no program', () => {
+  const input = {
+    catalog: null, catalogLoading: false, trained: [], restChoice: undefined,
+    mood: {}, moodFailed: false, today: '2026-12-24',
+    active: { id: 'w1', sessionName: 'Workout' },
+  };
+  const model = homeRecommendationModel(input);
+  assert.ok(model.kind === 'session');
+  assert.deepEqual(
+    [model.eyebrow, model.name, model.action, model.activeId, model.session, model.facts],
+    ['Workout in progress', 'Workout', 'resume', 'w1', null, []],
+  );
+  const widget = widgetSnapshot({
+    user: 'u', date: input.today, now: new Date(NOW), timezone: 'Australia/Brisbane',
+    scores: null, battery: null, recommendation: model, energy: null, budget: null, water: null,
+  }).next;
+  assert.deepEqual(widget, {
+    eyebrow: 'Workout in progress', name: 'Workout', meta: '', sessionId: null, startable: false, restDay: false,
+  });
+  // Nothing under way and no program still says to choose one.
+  assert.equal(homeRecommendationModel({ ...input, active: undefined }).kind, 'none');
+  // The card draws Resume without a program session behind it.
+  const card = readFileSync(new URL('../src/features/home/components/HomeRecommendation.tsx', import.meta.url), 'utf8');
+  assert.match(card, /onResume\(model\.activeId!\)[^\n]*\n\s*\) : !session \? null/);
 });
