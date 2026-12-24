@@ -64,6 +64,7 @@ import { listUnfinishedLoggedSessions } from '@/lib/data/postgres/slices/periodi
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { resolveWorkingBasisWithSource } from '@trainingai/shared/1rm'
 import type { AiPrescription, PeriodizationPhase, PrescriptionStatus } from '@trainingai/shared/types/ai-periodization'
+import { undoRefused } from './types'
 
 export type BasisReads = Pick<WorkoutRepository, 'getLastRealOneRmBatch' | 'getExerciseEstimates' | 'listPersonalRecords'>
 /** The two pool reads the lift's changed rows are priced from (`loadLiftFigureSignals`, #4007). */
@@ -961,7 +962,7 @@ export function liftPreferenceHandler(
 
     async undo(db, userId, targetId, beforeState) {
       const state = beforeState as unknown as LiftPreferenceBefore
-      if (!state?.after || state.preferenceId !== targetId) return { ok: false, reason: 'invalid', detail: 'This change can no longer be undone' }
+      if (!state?.after || state.preferenceId !== targetId) return undoRefused('unreadableChange', 'This change can no longer be undone')
       // #4082: the same first lock as apply. Undo used to take the preference row and then the plan rows
       // with no advisory lock, which a check-in applying a sibling lift could meet in a cycle.
       await lockLiftWrites(db, userId)
@@ -975,7 +976,7 @@ export function liftPreferenceHandler(
         // is not "a later change", and there is nothing left of it to put back.
         const introducedOneShot = state.after.oneShotSetAt != null && state.before?.oneShotSetAt !== state.after.oneShotSetAt
         if (introducedOneShot && same(columnsOf(row), { ...state.after, nextLoadStep: null, setsDelta: null, oneShotSetAt: null })) {
-          return { ok: false, reason: 'invalid', detail: SPENT_ONE_SHOT }
+          return undoRefused('oneShotSpent', SPENT_ONE_SHOT)
         }
         return { ok: false, reason: 'stale', drift: [{ changeId: 'row', field: 'preference', expected: 'this change', actual: 'a later change' }] }
       }

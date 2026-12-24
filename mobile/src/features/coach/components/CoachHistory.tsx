@@ -10,7 +10,8 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useCoach } from '../CoachProvider';
-import { historySpec, undoError, when, type LocalThread } from '../data/models';
+import { undoFromRow } from '../data/appliedUndo';
+import { historySpec, when, type LocalThread } from '../data/models';
 import { hasUnsaved, listedLocalThreads, UNSAVED_LINE } from '../data/archive';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function CoachHistory({
@@ -40,24 +41,14 @@ export function CoachHistory({
     setRefusal((state) =>
       Object.fromEntries(Object.entries(state).filter(([key]) => key !== id)),
     );
-    try {
-      await coach.actions.undo(id);
-    } catch (error) {
-      // A busy 409 changed nothing: the row stays open and says to try again (#4084).
-      const moved =
-        (error as { status?: number })?.status === 409 && (error as { busy?: boolean }).busy !== true;
-      if (moved) setClosed((ids) => [...ids, id]);
-      setRefusal((state) => ({
-        ...state,
-        [id]:
-          moved
-            ? 'This change can no longer be undone because your training or settings have moved on.'
-            : undoError(error),
-      }));
-    } finally {
-      guard.current = false;
-      setUndoing(null);
+    // The chat row's own reading of the answer (#5123); it does not throw.
+    const verdict = await undoFromRow(coach.actions, id);
+    if (verdict.kind !== 'done') {
+      if (verdict.kind === 'moved') setClosed((ids) => [...ids, id]);
+      setRefusal((state) => ({ ...state, [id]: verdict.text }));
     }
+    guard.current = false;
+    setUndoing(null);
   }
   return (
     <Stack gap="lg">
