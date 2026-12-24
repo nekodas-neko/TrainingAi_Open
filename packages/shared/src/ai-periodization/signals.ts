@@ -26,7 +26,7 @@ import { hrvTrendReading, spo2TrendReading } from '@trainingai/shared/health/rec
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { FigureSignals, FigureSignalExercise } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { repCompletionFromSetLogs } from '@trainingai/shared/ai-periodization/rep-completion'
-import { breakEndedOn } from '@trainingai/shared/ai-periodization/training-break'
+import { lastDayBeforeBreak } from '@trainingai/shared/ai-periodization/training-break'
 import { completedDay } from '@trainingai/shared/ai-periodization/last-trained'
 import type { LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences, liftPreferenceBases } from '@trainingai/shared/ai-periodization/lift-preference-read'
@@ -615,12 +615,13 @@ export async function aggregateSignals(
     const from = counted.reduce((a, s) => (s.startedAt < a ? s.startedAt : a), counted[0].startedAt)
     const workouts = await (async () => repo.getBudgetWorkoutsFrom(userId, from))()
       .catch(err => { console.error('[signals] workout days read failed, no break applied:', err); return null })
-    const breakEnd = workouts && breakEndedOn(
+    const beforeBreak = workouts && lastDayBeforeBreak(
       workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today,
     )
-    if (breakEnd) {
+    if (beforeBreak) {
+      // A workout never finished, started after that day, is not from before the break.
       const sinceBreak = (s: { startedAt: Date; completedAt?: Date | null }) =>
-        toAestDay(s.completedAt ?? s.startedAt, tz) >= breakEnd
+        toAestDay(s.completedAt ?? s.startedAt, tz) > beforeBreak
       const kept = counted.filter(sinceBreak)
       const completionKept = sinceBreak(last5[0])
       if (kept.length < counted.length || !completionKept) {

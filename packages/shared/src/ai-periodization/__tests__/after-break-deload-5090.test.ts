@@ -2,7 +2,7 @@
 // count towards suggesting a deload. Loads, phase moves and the prompt keep reading what they read.
 import { describe, it, expect } from 'vitest'
 import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '../../date-utils'
-import { breakEndedOn } from '../training-break'
+import { lastDayBeforeBreak } from '../training-break'
 
 const { aggregateSignals } = await import('../signals')
 const { emergencyDeloadTrigger } = await import('../emergency-deload')
@@ -16,8 +16,9 @@ const workout = (daysAgo: number, finished = true) => ({
 })
 
 /** `ofType` and `others` are days ago; every `ofType` workout missed reps and felt far too hard. */
-function repoWith(ofType: number[], others: number[] = [], opts: { unfinished?: number[]; unread?: boolean } = {}) {
-  const sessions = [...ofType].sort((a, b) => a - b).map(d => workout(d))
+function repoWith(ofType: number[], others: number[] = [], opts: { unfinished?: number[]; open?: number[]; unread?: boolean } = {}) {
+  const open = opts.open ?? []
+  const sessions = [...ofType, ...open].sort((a, b) => a - b).map(d => workout(d, !open.includes(d)))
   const all = [...sessions, ...others.map(d => workout(d)), ...(opts.unfinished ?? []).map(d => workout(d, false))]
   const target: Record<string, unknown> = {
     getActiveProgramWithStructureStamp: async (u: string, id: string) => ({
@@ -79,17 +80,17 @@ function repoWithSets(seed: number) {
 const read = async (repo: never) => (await aggregateSignals('u-5090', SESSION, repo, TZ))!
 const kindOf = async (repo: never) => emergencyDeloadTrigger(await read(repo))?.kind ?? null
 
-describe('breakEndedOn', () => {
+describe('lastDayBeforeBreak', () => {
   it('a gap of 14 local days is a break, 13 is not', () => {
-    expect(breakEndedOn(['2026-01-01', '2026-01-15'], '2026-01-16')).toBe('2026-01-15')
-    expect(breakEndedOn(['2026-01-01', '2026-01-14'], '2026-01-16')).toBeNull()
+    expect(lastDayBeforeBreak(['2026-01-01', '2026-01-15'], '2026-01-16')).toBe('2026-01-01')
+    expect(lastDayBeforeBreak(['2026-01-01', '2026-01-14'], '2026-01-16')).toBeNull()
   })
-  it('a break that is still going ends today, and the newest break wins', () => {
-    expect(breakEndedOn(['2026-01-01'], '2026-01-15')).toBe('2026-01-15')
-    expect(breakEndedOn(['2026-01-01', '2026-02-01', '2026-02-03', '2026-03-01'], '2026-03-02')).toBe('2026-03-01')
+  it('a break that is still going counts, and the newest break wins', () => {
+    expect(lastDayBeforeBreak(['2026-01-01'], '2026-01-15')).toBe('2026-01-01')
+    expect(lastDayBeforeBreak(['2026-01-01', '2026-02-01', '2026-02-03', '2026-03-01'], '2026-03-02')).toBe('2026-02-03')
   })
   it('no completed workout is no break', () => {
-    expect(breakEndedOn([], '2026-03-02')).toBeNull()
+    expect(lastDayBeforeBreak([], '2026-03-02')).toBeNull()
   })
 })
 
@@ -121,6 +122,12 @@ describe('the emergency deload after a break (#5090)', () => {
 
   it('a workout started and never finished does not end a break', async () => {
     expect(await kindOf(repoWith([20, 27], [], { unfinished: [5] }))).toBeNull()
+  })
+
+  it('an unfinished workout inside a gap still running keeps its sets', async () => {
+    const signals = await read(repoWith([20, 27], [], { open: [5] }))
+    expect(signals.deloadEvidence!.rpeTrend!.delta).toBeGreaterThan(2)
+    expect(emergencyDeloadTrigger(signals)?.kind).toBe('effort')
   })
 
   it('a workout list that cannot be read leaves the old answer', async () => {
