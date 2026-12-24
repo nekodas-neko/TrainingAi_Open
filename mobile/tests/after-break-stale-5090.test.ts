@@ -56,7 +56,7 @@ test('saved on day 1, trained elsewhere on day 15, opened offline on day 19: not
   };
   let said: number | null = null;
   function Probe() {
-    said = useAfterBreak(model as never, { sick: false, alreadyChanged: false });
+    said = useAfterBreak(model as never, { sick: false, alreadyChanged: false }).days;
     return null;
   }
   async function openOn(day: string, connected: boolean) {

@@ -82,6 +82,31 @@ export function lastCompletedDay(input: LastWorkoutInput): string | null {
   return unsure ? null : last;
 }
 
+/**
+ * Whether this phone knows of a workout completed today, its own or one finished on the web or another
+ * phone. Today's choice ends with it.
+ */
+export function trainedToday(
+  input: Pick<LastWorkoutInput, 'today' | 'timezone' | 'workouts' | 'sessionDays'> & {
+    /** `completedDays` of this month's calendar; undefined while unread. */
+    calendar: Days | undefined;
+  },
+): boolean {
+  const { today, timezone } = input;
+  return (
+    Object.entries(input.calendar ?? {}).some(
+      ([day, names]) => dashed(day) === today && names.length > 0,
+    ) ||
+    input.sessionDays.some((day) => !!day && dashed(day) === today) ||
+    input.workouts.some(
+      (workout) =>
+        workout.status === 'completed' &&
+        workout.completedAt !== null &&
+        toAestDay(new Date(workout.completedAt), timezone) === today,
+    )
+  );
+}
+
 export type BreakPromptInput = {
   model: RecommendationModel;
   lastDay: string | null;

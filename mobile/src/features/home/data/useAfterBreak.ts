@@ -6,11 +6,14 @@ import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvide
 import { selectWorkouts } from '../../workouts/logging/journal-selectors';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import type { ResourceSpec, WorkoutResources } from '../../workouts/data/WorkoutResources';
-import { breakDays, lastCompletedDay } from './after-break';
+import { breakDays, lastCompletedDay, trainedToday } from './after-break';
 import type { RecommendationModel } from './recommendation-model';
 import { trainingDaySpecs } from './training-days';
 
-/** How many days to name on Home's card after a break (#5090), or null to say nothing. */
+/**
+ * How many days to name on Home's card after a break (#5090), or null to say nothing; and whether a
+ * workout is already done today, which ends today's answer.
+ */
 export function useAfterBreak(
   model: RecommendationModel,
   signals: { sick: boolean; alreadyChanged: boolean },
@@ -45,9 +48,18 @@ export function useAfterBreak(
     sessionDays: catalog?.program?.sessions.map((session) => session.lastTrained) ?? [],
     workouts,
   });
+  const sessionDays = catalog?.program?.sessions.map((session) => session.lastTrained) ?? [];
+  const trained = trainedToday({
+    today,
+    timezone,
+    workouts,
+    sessionDays,
+    calendar: calendar.data?.completedDays,
+  });
   // Only the AI plan has a Deload choice before a workout for "Lighter session" to be.
-  if (catalog?.program?.phaseMode !== 'ai_dynamic') {
-    return null;
-  }
-  return breakDays({ model, lastDay, today, injuries: injuries.data ?? undefined, ...signals });
+  const days =
+    catalog?.program?.phaseMode === 'ai_dynamic'
+      ? breakDays({ model, lastDay, today, injuries: injuries.data ?? undefined, ...signals })
+      : null;
+  return { days, trained };
 }

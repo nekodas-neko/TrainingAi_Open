@@ -82,12 +82,14 @@ function HomeRecommendationImpl({
   });
   const strip = recommendationStrip(rec, model);
   // #5090: asked once a day; the marker keeps the answer across a restart.
-  const breakChoice = breakChoiceOf(home.markers, today);
-  const daysAway = useAfterBreak(model, {
+  const afterBreak = useAfterBreak(model, {
     sick: !!home.mood?.bodyState.includes('sick'),
     alreadyChanged:
       !!strip || ['elevated', 'fever'].includes(readiness.data?.illnessFlag ?? ''),
   });
+  const daysAway = afterBreak.days;
+  // A workout done today, here or anywhere this phone has heard of, ends today's answer.
+  const breakChoice = afterBreak.trained ? undefined : breakChoiceOf(home.markers, today);
   const withStrip = (card: React.ReactElement) =>
     strip ? (
       <Stack gap="sm">

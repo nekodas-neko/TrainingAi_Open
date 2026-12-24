@@ -40,6 +40,7 @@ export const useWorkoutResource = (spec: { path: string; query?: { month?: strin
   // Answered now: the made-up today.
   resources: { readAt: () => Date.parse(`${world.today}T02:00:00Z`) },
 });
+export const usePassiveResource = useWorkoutResource;
 export const useJournalSelector = (select: (state: unknown) => unknown) =>
   select({ data: { workouts: world.workouts } });
 export function useHome() {

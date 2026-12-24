@@ -42,7 +42,7 @@ const dom = await loadDom([
     to: stubs,
     specifiers: [
       '../../workouts/logging/WorkoutJournalProvider', '../../health/data/HealthDataProvider',
-      './HomeProvider',
+      './HomeProvider', '../../workouts/WorkoutProvider', '../../workouts/data/WorkoutDataProvider',
     ],
   },
 ]);
@@ -213,6 +213,22 @@ test('after the first completed workout both the question and the choice are gon
   await open();
   assert.equal(choice.lighter, false);
   assert.ok(!text().includes("haven't trained"));
+});
+
+test('a workout finished on the web or another phone today ends the choice too', async () => {
+  for (const learn of [
+    () => (world.resources['/api/calendar-data:3'] = { completedDays: { [today.replace(/-/g, '/')]: ['Arms'] } }),
+    () => (world.catalog.program.sessions = [{ ...session, lastTrained: today }]),
+  ]) {
+    setUp();
+    await open();
+    await dom.click('Lighter session');
+    started.length = 0;
+    learn();
+    await open();
+    assert.equal(choice.lighter, false);
+    assert.deepEqual(buttons(), ['Start workout']);
+  }
 });
 
 test('no Deload choice on this kind of program, or no readable last workout: nothing is asked', async () => {

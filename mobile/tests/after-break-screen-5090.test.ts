@@ -26,7 +26,7 @@ const dom = await loadDom([
   {
     from: choiceHook,
     to: stubs,
-    specifiers: ['../../health/data/HealthDataProvider',
+    specifiers: ['../../health/data/HealthDataProvider', '../../workouts/WorkoutProvider',
       '../../workouts/logging/WorkoutJournalProvider', './HomeProvider'],
   },
   {
