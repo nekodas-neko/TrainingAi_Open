@@ -28,7 +28,7 @@ test('the card draws the label, both options, "Best" and the one key', () => {
   assert.match(panel, /Bar shows\s*<\/AppText>/);
   assert.match(panel, /'Last set', value: 'working'[\s\S]*?'Latest 1RM', value: 'latest'/);
   assert.match(panel, /Best\{' '\}/);
-  assert.equal((panel.match(/<Legend items=\{strengthBarKey\(theme\)\} \/>/g) ?? []).length, 1);
+  assert.equal((panel.match(/<Legend decorative items=\{strengthBarKey\(theme\)\} \/>/g) ?? []).length, 1);
   assert.match(panel, /accessibilityLabel=\{state\}/);
 });
 

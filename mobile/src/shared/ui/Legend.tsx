@@ -11,6 +11,7 @@ export function Legend({
   ruled = false,
   tinted = false,
   centered = false,
+  decorative = false,
 }: {
   /** `shape` square (a key swatch), dot (default) or text (a note with no swatch); `outlined` rings the swatch. */
   items: readonly {
@@ -22,11 +23,15 @@ export function Legend({
   ruled?: boolean;
   tinted?: boolean;
   centered?: boolean;
+  /** Hidden from the screen reader, where what it keys already says its own name and state. */
+  decorative?: boolean;
 }) {
   const { theme } = useTheme();
   const dot = ruled ? theme.sizes.legendDot : theme.spacing.sm;
   return (
     <Stack
+      accessibilityElementsHidden={decorative}
+      importantForAccessibility={decorative ? 'no-hide-descendants' : 'auto'}
       direction="row"
       wrap
       gap="md"

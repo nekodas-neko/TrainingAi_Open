@@ -351,7 +351,7 @@ function StrengthWorkingCard() {
         </Stack>
       ))}
       </Stack>
-      {groups.length > 0 && <Legend items={strengthBarKey(theme)} />}
+      {groups.length > 0 && <Legend decorative items={strengthBarKey(theme)} />}
       {state.data && !groups.length && (
         <AppText variant="caption" tone="muted">
           No strength readings yet

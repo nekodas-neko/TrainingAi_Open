@@ -150,6 +150,7 @@ function NutritionEnergyCardImpl({ date, onGoals }: { date: string; onGoals: () 
         </Stack>
       </Stack>
       <Legend
+        decorative
         items={[
           { label: 'Ring: share of calories', shape: 'text' },
           { label: 'Protein', color: colors[0] },
