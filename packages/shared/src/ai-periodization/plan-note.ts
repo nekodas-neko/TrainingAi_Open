@@ -15,7 +15,7 @@ export interface PlanNoteSource {
   pct?: number
   autoregNote?: string
   loadCut?: { from: number; to: number }
-  liftPreference?: { loadStep?: 'lighter' | 'heavier'; loadStepMark?: number; repRange?: unknown }
+  liftPreference?: { loadStep?: 'lighter' | 'heavier'; loadStepMark?: number; loadStepUnseen?: boolean; repRange?: unknown }
 }
 
 export interface PlanNoteHold {
@@ -33,7 +33,8 @@ function movedBy(row: PlanNoteSource, hold: PlanNoteHold | undefined): string | 
   const step = row.liftPreference?.loadStep
   // #5120: named only while the weight differs for it; a role cap can take the step back.
   const mark = row.liftPreference?.loadStepMark
-  const shows = mark == null || row.pct == null || (step === 'heavier' ? row.pct > mark : row.pct >= mark)
+  const shows = !row.liftPreference?.loadStepUnseen
+    && (mark == null || row.pct == null || (step === 'heavier' ? row.pct > mark : row.pct >= mark))
   if (step && shows) return step === 'heavier' ? NOTE_HEAVIER : NOTE_LIGHTER
   // A rep range set after the plan was made moves the load off the one a cut's note was written for.
   if (row.liftPreference?.repRange && row.loadCut && row.pct != null && row.pct !== row.loadCut.to) {

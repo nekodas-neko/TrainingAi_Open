@@ -60,7 +60,7 @@ import { capHeldFollowers, holdGeneratedRows, holdPlanRows } from '@trainingai/s
 import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, checkinHoldBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { pctAtOrUnderBar, prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import {
-  applyLiftPreferenceToPlanRow, applyPlanSetsDelta, mergeApplied, secondaryTargetRpe,
+  applyLiftPreferenceToPlanRow, applyPlanSetsDelta, markUnseenSteps, mergeApplied, secondaryTargetRpe,
 } from '@trainingai/shared/ai-periodization/lift-preference-plan'
 import type { AppliedLiftPreference } from '@trainingai/shared/types/ai-periodization'
 import type { AiPrescription, AiPrescriptionExercise, PeriodizationPhase, PrescriptionGeneratedFor } from '@trainingai/shared/types/ai-periodization'
@@ -376,6 +376,22 @@ export function buildProgramAsWrittenPrescription(
     if (Object.keys(applied).length > 0) appliedById.set(p.ex.sessionExerciseId, applied)
     return row
   })
+  // #5120: the reader caps these rows by role, so a step is judged with that cap.
+  markUnseenSteps(
+    planned.map(p => ({ id: p.ex.sessionExerciseId, role: p.ex.role, pct: p.pct })),
+    appliedById,
+    id => {
+      const i = asWritten.findIndex(p => p.ex.sessionExerciseId === id)
+      const ex = asWritten[i]?.ex
+      const lp = ex?.liftPreference
+      if (!ex || !lp) return undefined
+      const bodyweight = ex.exerciseType === 'bodyweight'
+      const without = applyLiftPreferenceToPlanRow(asWritten[i], { ...lp.preference, oneShot: null }, {
+        trainingGoal: signals.trainingGoal, phase: signals.phase, role: ex.role, bodyweight, basisKg: lp.basisKg, equipment: ex.equipment,
+      }).row.pct
+      return { without, basisKg: lp.basisKg, equipment: ex.equipment, holdBar: checkinHoldBar(lp.preference, { bodyweight }) }
+    },
+  )
   // #3890: the week's check-in hold, as after the model: a ceiling on a held lift's bar, last on the load.
   const held = holdPlanRows(
     planned.map(p => ({ id: p.ex.sessionExerciseId, pct: p.pct })),
@@ -1214,6 +1230,8 @@ async function runPrescriptionGeneration(
         return { reps: a.reps, pct: clampPrescribedPct(a.pct, exZone) }
       }
     }
+    // #5120: each stepped lift's load from the same rules without its step.
+    const noStepById = new Map<string, number>()
     // #4128: one lift's autoregulation as it would run with no rep range, from the model's own reps, sets and load.
     const noRangeAutoreg = (id: string, sets: number, pct: number) =>
       applyAutoregulation(
@@ -1299,6 +1317,8 @@ async function runPrescriptionGeneration(
           if (applied.loadStep === 'lighter') applied.loadStepMark = ex.pct
         }
         ex.rest_sec = row.restSec
+        if (applied.loadStep) noStepById.set(ex.session_exercise_id,
+          applyLiftPreferenceToPlanRow(planRow, { ...lp.preference, oneShot: null }, prefCtx).row.pct)
         if (Object.keys(applied).length > 0) appliedById.set(ex.session_exercise_id, applied)
       }
     }
@@ -1339,6 +1359,20 @@ async function runPrescriptionGeneration(
     for (const ex of rows) {
       ex.pct = cappedPct.get(ex.session_exercise_id) ?? ex.pct
     }
+
+    // #5120: before the hold, which an undo takes back off both loads alike.
+    markUnseenSteps(
+      rows.map(ex => ({ id: ex.session_exercise_id, role: roleById.get(ex.session_exercise_id), pct: ex.pct,
+        anchorPct: anchors.get(ex.session_exercise_id)?.unheldPct ?? anchors.get(ex.session_exercise_id)?.pct })),
+      appliedById,
+      id => {
+        const lp = preferenceFor(id)
+        const sig = signalById.get(id)
+        const without = noStepById.get(id)
+        return lp && sig && without != null ? { without, basisKg: lp.basisKg, equipment: sig.equipment,
+          holdBar: checkinHoldBar(lp.preference, { bodyweight: sig.exerciseType === 'bodyweight' }) } : undefined
+      },
+    )
 
     // #3890: the week's check-in hold ("Heavy"), last on the load and enforced in code: a held lift's bar
     // is no heavier than the bar the person last used for it. A ceiling only, after every rule above

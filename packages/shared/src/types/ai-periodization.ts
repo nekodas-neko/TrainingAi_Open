@@ -89,6 +89,9 @@ export interface AppliedLiftPreference {
    *  (the top of the bar it had without the step), this or more for `lighter` (the stepped load itself,
    *  which anything else lowering the row would have lowered it to anyway). Absent on earlier plans. */
   loadStepMark?: number
+  /** #5120: the plan's role cap (or the bar's plate step) leaves this row on the bar it would have had
+   *  without the step, so the note does not name it. Set where the plan is generated. */
+  loadStepUnseen?: true
   setsDelta?: -1 | 1
   /** ISO time of the one-shot this plan applied, so a later writer can tell which one it was. */
   oneShotSetAt?: string
