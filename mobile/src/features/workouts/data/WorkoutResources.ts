@@ -168,6 +168,7 @@ export class WorkoutResources {
   // view never creates an entry, and so never makes a load happen that would not have.
   private readers = new Map<string, number>();
   private claims = new Map<string, number>();
+  private peeks = new Map<string, number>();
   private listeners = new Set<() => void>();
   private invalidationListeners = new Set<(paths: string[]) => void>();
   private generation = 0;
@@ -357,25 +358,30 @@ export class WorkoutResources {
     return this.holdEpoch;
   }
   /**
-   * The last read asked of this view was a peek at the phone's copy and no mounted reader wants it from
-   * the server, so nothing refreshes it. A second reader's peek does not take it from one that does.
+   * Nobody is reading this view for real now, so nothing refreshes it: no mounted reader has its read
+   * enabled, and one is only peeking at the phone's copy, or the last read asked was a peek.
    */
   private peekedOnly(entry: Entry) {
-    return entry.localOnly && !this.claims.get(resourceKey(entry.spec));
+    const key = resourceKey(entry.spec);
+    return !this.claims.get(key) && (entry.localOnly || this.peeks.has(key));
   }
-  /** Registers a mounted reader that reads `spec` from the server, until the returned function is called. */
-  claim<T>(spec: Pick<ResourceSpec<T>, 'path' | 'query' | 'partition'>): () => void {
+  /**
+   * Counts a mounted reader of `spec` until the returned function is called: one that reads it from
+   * the server (`enabled`), or one that only peeks. A direct `load` counts as neither.
+   */
+  claim<T>(spec: Pick<ResourceSpec<T>, 'path' | 'query' | 'partition'>, enabled = true): () => void {
+    const counts = enabled ? this.claims : this.peeks;
     const key = resourceKey(spec);
     const generation = this.generation;
-    this.claims.set(key, (this.claims.get(key) ?? 0) + 1);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
     let released = false;
     return () => {
       // As `watch`: `cancel` forgot every count.
       if (released || generation !== this.generation) return;
       released = true;
-      const left = (this.claims.get(key) ?? 1) - 1;
-      if (left > 0) this.claims.set(key, left);
-      else this.claims.delete(key);
+      const left = (counts.get(key) ?? 1) - 1;
+      if (left > 0) counts.set(key, left);
+      else counts.delete(key);
     };
   }
   load<T>(spec: ResourceSpec<T>, manual = false, localOnly = false): Promise<void> {
@@ -1438,6 +1444,7 @@ export class WorkoutResources {
     this.entries.clear();
     this.readers.clear();
     this.claims.clear();
+    this.peeks.clear();
     this.mediaRequests.clear();
     this.epoch = null;
     this.changes.cancel();
