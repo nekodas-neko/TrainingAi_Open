@@ -427,3 +427,20 @@ for (const [kind, schedule] of Object.entries(schedules)) {
     });
   }
 }
+
+test('a refusal that arrived late is not reported for a later save that is only queued', async () => {
+  const f = fixture();
+  await f.open();
+  f.elsewhere((p) => (p.name = 'Renamed elsewhere'));
+  const release = f.hold();
+  await f.save(edit(shown(f), (p) => (p.name = 'Renamed here')));
+  assert.equal(await f.resources.changes.changedElsewhere(id(1), 20), null);
+  release();
+  await flush(f);
+  assert.equal(f.resources.changes.failed().length, 1);
+  f.offline(true);
+  await f.save(edit(shown(f), (p) => (p.sessions[0].exercises[0].exerciseName = 'Incline press')));
+  assert.equal(await f.resources.changes.changedElsewhere(id(1)), null);
+  assert.equal(f.resources.changes.failed().length, 0);
+  assert.equal(f.resources.changes.pendingFor(programSpec.path, id(1)).length, 1);
+});

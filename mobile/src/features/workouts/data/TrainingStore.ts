@@ -568,6 +568,8 @@ export class TrainingStore {
     const refused = this.current.operations.findLast(
       (operation): operation is ProgramSave =>
         operation.kind === 'program_save' &&
+        // A later save folded into a refused one keeps its id, and is only queued.
+        deadLettered(operation) &&
         operation.targetId === targetId &&
         this.changedPrograms.has(operation.id),
     );
