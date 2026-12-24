@@ -17,6 +17,7 @@ import { invalidBodyResponse } from '@/lib/api/route-errors'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { MealSchema } from '@trainingai/shared/nutrition/model-output-schemas'
 import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
+import { mealTargetsText } from '@/lib/nutrition/meal-targets-text'
 
 // Same shape as the plan route plus one meal's ingredients. 256 KB is generous.
 const MAX_BODY_BYTES = 256 * 1024
@@ -148,7 +149,10 @@ export async function POST(req: Request) {
           // that reads like the prompt's own rules.
           rewriting ? `The change to make: ${sanitiseUserText(input.instruction ?? '')}` : '',
           rewriting ? 'Keep the rest of the meal recognisably the same — this is an edit, not a new suggestion.' : '',
-          `It should land near ${Math.round(input.targetCalories)} kcal, ${Math.round(input.targetProteinG)}g protein, ${Math.round(input.targetCarbsG)}g carbs, ${Math.round(input.targetFatG)}g fat.`,
+          `It should land near ${mealTargetsText({
+            calories: Math.round(input.targetCalories), proteinG: Math.round(input.targetProteinG),
+            carbsG: Math.round(input.targetCarbsG), fatG: Math.round(input.targetFatG),
+          })}.`,
           input.suggestedTime ? `Eaten at about ${input.suggestedTime}.` : '',
           timingLine,
           input.stores?.length ? `Shops at: ${userTextBlock(input.stores)}. Prefer everyday items from these.` : '',
