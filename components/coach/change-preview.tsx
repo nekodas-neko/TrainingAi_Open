@@ -5,7 +5,7 @@ import { AlertTriangleIcon, CheckIcon, ClockIcon, Loader2Icon } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@trainingai/shared/utils";
-import { FIELD_LABEL, FIELD_UNIT, REPLACES_NOTE, isInjuryGoneDrift, withResolvedChanges, type PatchChange, type ResolvedChange } from "@/lib/coach/patch";
+import { FIELD_LABEL, FIELD_UNIT, REPLACES_NOTE, isInjuryGoneDrift, withResolvedChanges, COACH_TARGET_GONE_TEXT, type PatchChange, type ResolvedChange } from "@/lib/coach/patch";
 import { GOAL_LOCAL_STORAGE_KEYS } from "@/lib/coach/domains/goals";
 import { clearCalorieGoalSeeds } from "@/lib/home/home-prefs";
 import { invalidateCoachChange } from "@/lib/cache-groups";
@@ -32,6 +32,8 @@ function renderValue(value: unknown, field: PatchChange["field"]): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return `${value}${unit}`;
 }
+
+const TARGET_GONE = { gone: true, consequences: [{ kind: "warn", text: COACH_TARGET_GONE_TEXT }] };
 
 const CONSEQUENCE_ICON = {
   warn: AlertTriangleIcon,
@@ -63,6 +65,8 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
   // #5029: rows the preview reads differently from the proposal, and the injury the card says it updates.
   const [shown, setShown] = useState<{ changeId: string; from: string | null; to: string }[]>([]);
   const [targetId, setTargetId] = useState<string | null>(null);
+  // #5149: the target was deleted; the consequence line says so and Apply is not offered.
+  const [gone, setGone] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Guards a double-tap on Apply. Five rapid taps once fired four complete-workout POSTs.
@@ -75,7 +79,8 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(args.patch),
     })
-      .then(res => (res.ok ? res.json() : null))
+      // #5149: "not found" is a target that is not there at all: the same words, and no Apply.
+      .then(res => (res.ok ? res.json() : res.status === 404 ? TARGET_GONE : null))
       .then(data => {
         if (cancelled || !data) return;
         setConsequences(data.consequences ?? []);
@@ -83,6 +88,7 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
         setResolved(Array.isArray(data.resolved) ? data.resolved : undefined);
         setShown(Array.isArray(data.shown) ? data.shown : []);
         setTargetId(data.target?.id ?? null);
+        setGone(data.gone === true);
       })
       .catch(() => {
         // A failed preview must not block the change — it costs the consequence list, not the
@@ -216,19 +222,21 @@ export function ChangePreview({ args, onApplied, onCancel, onStale, disabled }: 
           <Button variant="outline" className="flex-1 h-12" onClick={onCancel} disabled={applying}>
             Cancel
           </Button>
-          <Button
-            className="flex-[1.5] h-12"
-            onClick={handleApply}
-            disabled={applying || isStale || acceptedIds.length === 0}
-          >
-            {applying ? (
-              <Loader2Icon className="h-4 w-4 animate-spin" />
-            ) : acceptedIds.length === args.patch.changes.length ? (
-              "Apply"
-            ) : (
-              `Apply ${acceptedIds.length}`
-            )}
-          </Button>
+          {!gone && (
+            <Button
+              className="flex-[1.5] h-12"
+              onClick={handleApply}
+              disabled={applying || isStale || acceptedIds.length === 0}
+            >
+              {applying ? (
+                <Loader2Icon className="h-4 w-4 animate-spin" />
+              ) : acceptedIds.length === args.patch.changes.length ? (
+                "Apply"
+              ) : (
+                `Apply ${acceptedIds.length}`
+              )}
+            </Button>
+          )}
         </div>
       )}
     </div>

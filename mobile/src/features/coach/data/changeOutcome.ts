@@ -79,6 +79,12 @@ export const undoneLine = (summary: string) => `Undone — ${summary.trim().repl
  */
 export const offersNoApply = (preview: { refusal?: string } | null) => !!preview?.refusal;
 
+/** Whether the "Review change" screen's Hold to apply may write: a measured preview, in date and not refused (#5149). */
+export const canHoldApply = (
+  preview: { refusal?: string; drift: readonly unknown[] } | null,
+  outcome: CardOutcome,
+) => !!preview && !preview.drift.length && !offersNoApply(preview) && !applyUnavailable(outcome);
+
 /** How many cards of one reply have been applied. */
 export const appliedIn = (parts: readonly { output?: unknown }[]) =>
   parts.filter((p) => (p.output as { status?: unknown } | undefined)?.status === 'applied').length;

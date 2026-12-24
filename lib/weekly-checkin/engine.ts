@@ -26,7 +26,8 @@
  * for is kept as it is (no second write); one it no longer calls for is undone. A lowering or accepted
  * step up that can no longer be undone (a workout started since, or the one-off was used) is kept and
  * reported, never doubled. An accepted injury or swap is never taken back by a redo: changing that
- * answer is refused until the person undoes it (`undo_first`). After an accepted swap the swapped slot
+ * answer is refused until the person undoes it (`undo_first`), unless what it wrote to has been deleted
+ * since (#5142, #5144): then the answer can change, workout or not. After an accepted swap the swapped slot
  * is compared by the slot (the swap's `coach_changes` target), not by the lift now in it.
  *
  * **An undo is remembered.** Undo steps back one level: a lowering is taken off and Heavy's own hold
@@ -61,7 +62,7 @@ import {
   claimRestDay, moveOwnedRestDay,
   type CheckinLiftRow, type CheckinRow, type ProgramLift,
 } from '@/lib/data/postgres/slices/weekly-checkin'
-import { applyCoachPatch, undoCoachChange } from '@/lib/coach/apply'
+import { applyCoachPatch, coachTargetGone, undoCoachChange } from '@/lib/coach/apply'
 import { lockAccountRow, lockLiftWrites } from '@/lib/coach/lock-wait'
 import { injuryAreaKeySql } from '@/lib/coach/domains/injury'
 import { boundedReadWrite } from '@/lib/data/postgres/slices/periodization'
@@ -297,7 +298,15 @@ async function liftsTheHoldCaps(
 }
 
 async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
-  const lifts = await listCheckinLifts(ctx.db, ctx.userId, row.id)
+  const stored = await listCheckinLifts(ctx.db, ctx.userId, row.id)
+  // #5148: a lowering or step up whose preference has been cleared is no longer applied. The plan's hold reads
+  // the stored row, though (`checkinHeldCondition`), so a cleared lowering is still a held lift.
+  const cleared = new Set<string>()
+  const lifts = await Promise.all(stored.map(async l => {
+    if (!await preferenceCleared(ctx.db, ctx.userId, l.appliedChangeId)) return l
+    cleared.add(l.id)
+    return { ...l, effect: l.effect === 'lowered_one_step' ? 'held' as const : 'none' as const, offerStatus: null, appliedChangeId: null }
+  }))
   const offers: CheckinOffer[] = []
   if (row.status === 'saved') {
     for (const l of lifts) {
@@ -329,12 +338,17 @@ async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
     savedAt: row.savedAt?.toISOString() ?? null,
     dismissedAt: row.dismissedAt?.toISOString() ?? null,
     // Annotated, so a field returned here that the shared shape lacks is a compile error.
-    lifts: lifts.map((l): CheckinView['lifts'][number] => ({
-      liftId: l.id, exerciseName: l.exerciseName, exerciseId: l.exerciseId, answer: l.answer, missedRep: l.missedRep,
-      effect: l.effect, offerStatus: l.offerStatus, appliedChangeId: l.appliedChangeId,
-      holdLive: l.effect === 'held' ? CHECKIN_HOLD_LIVE && capped.has(l.exerciseName) : null,
-      capped: l.effect === 'held' || l.effect === 'lowered_one_step' ? CHECKIN_HOLD_LIVE && capped.has(l.exerciseName) : null,
-    })),
+    lifts: lifts.map((l): CheckinView['lifts'][number] => {
+      const caps = CHECKIN_HOLD_LIVE && capped.has(l.exerciseName)
+      // A cleared lowering the plan does not hold either leaves nothing to report.
+      const effect = cleared.has(l.id) && l.effect === 'held' && !caps ? 'none' : l.effect
+      return {
+        liftId: l.id, exerciseName: l.exerciseName, exerciseId: l.exerciseId, answer: l.answer, missedRep: l.missedRep,
+        effect, offerStatus: l.offerStatus, appliedChangeId: l.appliedChangeId,
+        holdLive: effect === 'held' ? caps : null,
+        capped: effect === 'held' || effect === 'lowered_one_step' ? caps : null,
+      }
+    }),
     daysOff: row.daysOffWeekdays ?? null,
     daysOffWritten: row.daysOffWritten ?? null,
     shorterSessionMin: row.shorterSessionMin ?? null,
@@ -397,10 +411,37 @@ async function changeLive(db: Db, userId: string, changeId: string | null): Prom
   return rec != null
 }
 
-/** Undo one of this user's changes, inside the caller's transaction. False when it cannot be undone. */
-async function tryUndo(db: Db, userId: string, changeId: string): Promise<{ ok: true } | { ok: false; detail: string }> {
+/** What a change of this user's wrote to, and whether that has been deleted since. */
+async function changeTarget(db: Db, userId: string, changeId: string): Promise<{ id: string | null; domain: string; gone: boolean } | null> {
+  const [rec] = await db.select({ domain: s.coachChanges.domain, targetId: s.coachChanges.targetId }).from(s.coachChanges)
+    .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId))).limit(1)
+  if (!rec) return null
+  return { id: rec.targetId, domain: rec.domain, gone: await coachTargetGone(db, userId, rec.domain as CoachPatch['domain'], rec.targetId) }
+}
+
+const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
+
+/** #5148: whether the lift preference this change wrote has been cleared since. */
+async function preferenceCleared(db: Db, userId: string, changeId: string | null): Promise<boolean> {
+  if (!changeId) return false
+  const target = await changeTarget(db, userId, changeId)
+  return target?.domain === 'lift_preference' && target.gone
+}
+
+/**
+ * Undo one of this user's changes, inside the caller's transaction. Not ok when it cannot be undone; `gone`
+ * on such a refusal says there is nothing left to keep, so a save goes ahead as though it were undone.
+ */
+async function tryUndo(db: Db, userId: string, changeId: string): Promise<{ ok: true } | { ok: false; detail: string; gone?: true }> {
   if (!(await changeLive(db, userId, changeId))) return { ok: true } // already undone elsewhere (the Coach's history)
-  if (await trainedSince(db, userId, changeId)) return { ok: false, detail: "You've trained since this change, so it stays." }
+  const target = await changeTarget(db, userId, changeId)
+  // #5148: a cleared lift preference settles a save, and an Undo of it is still refused: the step it set is gone.
+  if (target?.gone && target.domain === 'lift_preference') return { ok: false, detail: NOT_IN_EFFECT, gone: true }
+  if (await trainedSince(db, userId, changeId)) {
+    // #5142: kept because a session was shaped by it. A target deleted since leaves nothing to keep.
+    if (target?.gone) return { ok: true }
+    return { ok: false, detail: "You've trained since this change, so it stays." }
+  }
   const res = await undoCoachChange(db, userId, changeId)
   if (res.ok) return { ok: true }
   // #4082 review: a lock timeout or deadlock in the undo is not an answer about the change. Turning it
@@ -408,10 +449,10 @@ async function tryUndo(db: Db, userId: string, changeId: string): Promise<{ ok: 
   // change still in effect, half applied. The whole save fails instead, and every write of it rolls back.
   // Already reported by `undoCoachChange`.
   if (res.reason === 'busy') throw CHECKIN_BUSY()
-  // #5122: the injury was deleted since, so there is nothing to put back. Settled, or the check-in could never
+  // #5122, #5144: the injury or the slot was deleted since, so there is nothing to put back. Settled, or the check-in could never
   // be changed again. The change is not marked undone.
   if (res.reason === 'not_found' && res.targetGone) return { ok: true }
-  return { ok: false, detail: res.reason === 'invalid' ? res.detail : 'This change is no longer the one in effect.' }
+  return { ok: false, detail: res.reason === 'invalid' ? res.detail : NOT_IN_EFFECT }
 }
 
 /**
@@ -506,18 +547,23 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
     // is the same pick, so the slot (the change's target, this user's) is compared, not the lift in it.
     const rowSwapLift: LiftId | null = row.swapExerciseName ? { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName } : null
     const swappedSlotId = row.swapOfferStatus === 'accepted' && row.swapChangeId
-      ? await changeTarget(tx, ctx.userId, row.swapChangeId) : null
+      ? (await changeTarget(tx, ctx.userId, row.swapChangeId))?.id ?? null : null
     const isSwappedSlot = (slotId: string) => swappedSlotId != null && slotId === swappedSlotId
     const rowPainLift: LiftId | null = row.painExerciseName ? { exerciseId: row.painExerciseId, exerciseName: row.painExerciseName } : null
     const samePain = painSlot != null && rowPainLift != null && (sameLift(painSlot, rowPainLift)
       || (isSwappedSlot(painSlot.sessionExerciseId) && rowSwapLift != null && sameLift(rowSwapLift, rowPainLift)))
     const sameSwap = swapSlot != null && rowSwapLift != null && (sameLift(swapSlot, rowSwapLift) || isSwappedSlot(swapSlot.sessionExerciseId))
 
-    // An accepted injury or swap stays until it is undone: a redo may not silently replace it.
-    if (row.painOfferStatus === 'accepted' && rowPainLift && !samePain) {
+    // An accepted injury or swap stays until it is undone: a redo may not silently replace it. One whose
+    // target was deleted since (#5142) has nothing left to replace.
+    if (row.painOfferStatus === 'accepted' && rowPainLift && !samePain
+      && !(row.painInjuryId && await coachTargetGone(tx, ctx.userId, 'injury', row.painInjuryId))) {
       throw new CheckinRefusal(409, 'undo_first', 'Undo the logged injury before changing that answer')
     }
-    if (row.swapOfferStatus === 'accepted' && rowSwapLift && !sameSwap) {
+    const swapChange = row.swapOfferStatus === 'accepted' && rowSwapLift && !sameSwap
+      ? row.swapChangeId ?? await markedChange(tx, ctx.userId, changeMarker(row.id, 'swap')) : null
+    if (row.swapOfferStatus === 'accepted' && rowSwapLift && !sameSwap
+      && !(swapChange && (await changeTarget(tx, ctx.userId, swapChange))?.gone)) {
       throw new CheckinRefusal(409, 'undo_first', 'Undo the swap before changing that answer')
     }
 
@@ -538,7 +584,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       const sameAnswer = prev != null && !prev.deletedAt && prev.answer === a.answer
       const marker = changeMarker(row.id, `lift:${a.lift.sessionExerciseId}`)
 
+      // #5148: a cleared preference leaves nothing of the earlier save's to keep or take back, so this answer
+      // is saved as a first one is: the same Heavy lowers again, once, and a step up is offered again.
       const prevLive = prev && !prev.deletedAt && (await changeLive(tx, ctx.userId, prev.appliedChangeId))
+        && !(await preferenceCleared(tx, ctx.userId, prev.appliedChangeId))
       if (prev && prevLive) {
         const stillWanted = (prev.effect === 'lowered_one_step' && effect === 'lowered_one_step')
           || (prev.effect === 'offered_step_up' && prev.offerStatus === 'accepted' && effect === 'offered_step_up')
@@ -547,7 +596,7 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
           offerStatus = prev.effect === 'offered_step_up' ? 'accepted' : null
         } else {
           const undone = await tryUndo(tx, ctx.userId, prev.appliedChangeId!)
-          if (!undone.ok) {
+          if (!undone.ok && !undone.gone) {
             // It stays, and the row says so: the app did this, and a second step is not added on top.
             kept.push({ exerciseName: identity.exerciseName, detail: undone.detail })
             effect = prev.effect
@@ -592,7 +641,7 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       if (touched.has(prev.id) || prev.deletedAt) continue
       if (await changeLive(tx, ctx.userId, prev.appliedChangeId)) {
         const undone = await tryUndo(tx, ctx.userId, prev.appliedChangeId!)
-        if (!undone.ok) { kept.push({ exerciseName: prev.exerciseName, detail: undone.detail }); continue }
+        if (!undone.ok && !undone.gone) { kept.push({ exerciseName: prev.exerciseName, detail: undone.detail }); continue }
       }
       const res = await tx.update(s.weeklyCheckinExercises)
         .set({ deletedAt: new Date(), updatedAt: new Date(), appliedChangeId: null, effect: 'none', offerStatus: null })
@@ -880,14 +929,16 @@ export async function undoCheckinEffect(ctx: EngineCtx, checkinId: string, targe
         if (lift.effect !== 'held' && lift.effect !== 'lowered_one_step' && !acceptedStepUp) {
           throw new CheckinRefusal(409, 'nothing_to_undo', 'Nothing to undo for that lift')
         }
-        await undoChange(lift.appliedChangeId)
+        // #5148: a cleared lowering reads as a hold, so this Undo takes the hold off. Its preference is gone already.
+        const clearedLowering = lift.effect === 'lowered_one_step' && await preferenceCleared(tx, ctx.userId, lift.appliedChangeId)
+        if (!clearedLowering) await undoChange(lift.appliedChangeId)
         // One step back per undo: a lowering is taken off and the Heavy answer's own hold stays,
         // so a later save with the same answer neither lowers again nor drops the hold the person kept;
         // undoing the hold clears the lift. An undone step up is an open offer again (a tap re-applies it).
         const res = await tx.update(s.weeklyCheckinExercises)
           .set(acceptedStepUp
             ? { offerStatus: 'open', appliedChangeId: null, updatedAt: new Date() }
-            : lift.effect === 'lowered_one_step'
+            : lift.effect === 'lowered_one_step' && !clearedLowering
               ? { effect: 'held', offerStatus: null, appliedChangeId: null, updatedAt: new Date() }
               : { effect: 'none', offerStatus: null, appliedChangeId: null, updatedAt: new Date() })
           .where(and(eq(s.weeklyCheckinExercises.id, lift.id), eq(s.weeklyCheckinExercises.userId, ctx.userId)))
@@ -931,13 +982,6 @@ export async function undoCheckinEffect(ctx: EngineCtx, checkinId: string, targe
     }
   })
   return readCheckinState(ctx)
-}
-
-/** The slot (target) of one of this user's Coach changes: for an accepted swap, the slot it changed. */
-async function changeTarget(tx: Db, userId: string, changeId: string): Promise<string | null> {
-  const [rec] = await tx.select({ targetId: s.coachChanges.targetId }).from(s.coachChanges)
-    .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId))).limit(1)
-  return rec?.targetId ?? null
 }
 
 /**

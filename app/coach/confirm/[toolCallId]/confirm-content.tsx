@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTransitionRouter } from "@/lib/view-transition";
 import { AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ClockIcon, Loader2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FIELD_LABEL } from "@/lib/coach/patch";
+import { FIELD_LABEL, COACH_TARGET_GONE_TEXT } from "@/lib/coach/patch";
 import type { Consequence, Drift } from "@/lib/coach/consequences";
 import { invalidateCoachChange } from "@/lib/cache-groups";
 import { readPendingChange, clearPendingChange, type PendingChange } from "@/lib/coach/pending-change";
@@ -13,6 +13,7 @@ import { readPendingChange, clearPendingChange, type PendingChange } from "@/lib
 const HOLD_MS = 1200;
 
 const ICON = { warn: AlertTriangleIcon, info: ClockIcon, good: CheckIcon } as const;
+const TARGET_GONE = { gone: true, consequences: [{ kind: "warn", text: COACH_TARGET_GONE_TEXT }] };
 const COLOR = {
   warn: "var(--accent-amber)",
   info: "var(--muted-foreground)",
@@ -32,6 +33,8 @@ export function ConfirmContent({ toolCallId }: { toolCallId: string }) {
   const [pending, setPending] = useState<PendingChange | null | undefined>(undefined);
   const [consequences, setConsequences] = useState<Consequence[]>([]);
   const [drift, setDrift] = useState<Drift[]>([]);
+  // #5149: the program was deleted or is another one now; the list below says so and nothing is offered.
+  const [gone, setGone] = useState(false);
   const [holdPct, setHoldPct] = useState(0);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,11 +55,13 @@ export function ConfirmContent({ toolCallId }: { toolCallId: string }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pending.patch),
     })
-      .then(res => (res.ok ? res.json() : null))
+      // #5149: "not found" is a target that is not there at all: the same words, and no Apply.
+      .then(res => (res.ok ? res.json() : res.status === 404 ? TARGET_GONE : null))
       .then(data => {
         if (cancelled || !data) return;
         setConsequences(data.consequences ?? []);
         setDrift(data.drift ?? []);
+        setGone(data.gone === true);
       })
       .catch(() => {});
     return () => {
@@ -205,28 +210,32 @@ export function ConfirmContent({ toolCallId }: { toolCallId: string }) {
               <Button variant="outline" className="flex-1 h-14" onClick={() => router.back()} disabled={applying}>
                 Cancel
               </Button>
-              <button
-                onPointerDown={startHold}
-                onPointerUp={stopHold}
-                onPointerLeave={stopHold}
-                onPointerCancel={stopHold}
-                disabled={applying || drift.length > 0}
-                className="flex-[1.6] h-14 rounded-xl relative overflow-hidden border border-destructive/50 text-destructive font-semibold text-[13.5px] disabled:opacity-40"
-              >
-                {/* The fill is the timer. A hold with no feedback is a button that appears broken. */}
-                <span
-                  aria-hidden
-                  className="absolute inset-y-0 left-0 bg-destructive/25 transition-none"
-                  style={{ width: `${holdPct * 100}%` }}
-                />
-                <span className="relative">
-                  {applying ? <Loader2Icon className="h-4 w-4 animate-spin mx-auto" /> : "Hold to apply"}
-                </span>
-              </button>
+              {!gone && (
+                <button
+                  onPointerDown={startHold}
+                  onPointerUp={stopHold}
+                  onPointerLeave={stopHold}
+                  onPointerCancel={stopHold}
+                  disabled={applying || drift.length > 0}
+                  className="flex-[1.6] h-14 rounded-xl relative overflow-hidden border border-destructive/50 text-destructive font-semibold text-[13.5px] disabled:opacity-40"
+                >
+                  {/* The fill is the timer. A hold with no feedback is a button that appears broken. */}
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0 left-0 bg-destructive/25 transition-none"
+                    style={{ width: `${holdPct * 100}%` }}
+                  />
+                  <span className="relative">
+                    {applying ? <Loader2Icon className="h-4 w-4 animate-spin mx-auto" /> : "Hold to apply"}
+                  </span>
+                </button>
+              )}
             </div>
-            <p className="text-[11px] text-muted-foreground text-center mt-2.5">
-              Undoable until your next workout
-            </p>
+            {!gone && (
+              <p className="text-[11px] text-muted-foreground text-center mt-2.5">
+                Undoable until your next workout
+              </p>
+            )}
           </div>
         </>
       )}

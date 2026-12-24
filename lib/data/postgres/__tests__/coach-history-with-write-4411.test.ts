@@ -21,7 +21,7 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let apply: typeof import('@/lib/coach/apply')
-  const ids = { exercise: '', injury: '', phaseSet: '' }
+  const ids = { program: '', exercise: '', injury: '', phaseSet: '' }
 
   beforeAll(async () => {
     const client = await import('@/lib/data/postgres/client')
@@ -41,7 +41,7 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
   beforeEach(async () => {
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone, steps_goal) VALUES ($1,$2,'x',$3,8000)`, [U, `q4411-history-${U}@example.com`, TZ])
-    const program = (await pool.query(`INSERT INTO programs (user_id, name, phase_mode, is_active, sessions_per_cycle) VALUES ($1,'History','automatic',true,4) RETURNING id`, [U])).rows[0].id
+    const program = ids.program = (await pool.query(`INSERT INTO programs (user_id, name, phase_mode, is_active, sessions_per_cycle) VALUES ($1,'History','automatic',true,4) RETURNING id`, [U])).rows[0].id
     const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Day',0) RETURNING id`, [program])).rows[0].id
     ids.exercise = (await pool.query(`INSERT INTO session_exercises (session_id, exercise_name, position, exercise_role) VALUES ($1,'Q4411 History Row',0,'secondary') RETURNING id`, [session])).rows[0].id
     ids.injury = (await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'right knee','mild',$2) RETURNING id`, [U, TODAY])).rows[0].id
@@ -84,11 +84,11 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
       value: async () => (await one(`SELECT resolved_date IS NOT NULL AS v FROM injuries WHERE id = $1`, [ids.injury])).v,
       start: false, wrote: true },
     { name: 'program_phase',
-      patch: () => ({ domain: 'program_phase', targetId: null, changes: [{ id: 'a', field: 'sessionsPerCycle', from: 4, to: 6 }] }),
+      patch: () => ({ domain: 'program_phase', targetId: ids.program, changes: [{ id: 'a', field: 'sessionsPerCycle', from: 4, to: 6 }] }),
       value: async () => (await one(`SELECT sessions_per_cycle AS v FROM programs WHERE user_id = $1`)).v,
       start: 4, wrote: 6 },
     { name: 'early_deload',
-      patch: () => ({ domain: 'early_deload', targetId: null, changes: [{ id: 'a', field: 'deloadNow', from: false, to: true }] }),
+      patch: () => ({ domain: 'early_deload', targetId: ids.program, changes: [{ id: 'a', field: 'deloadNow', from: false, to: true }] }),
       value: async () => (await one(`SELECT early_deload_week_start IS NOT NULL AS v FROM programs WHERE user_id = $1`)).v,
       start: false, wrote: true },
   ]
@@ -113,7 +113,7 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
     const stranger = (await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3) RETURNING id`, [randomUUID(), `q4411-other-${U}@example.com`, TZ])).rows[0].id
     try {
       const foreign = (await pool.query(`INSERT INTO phase_sets (user_id, name) VALUES ($1,'Q4411 Foreign') RETURNING id`, [stranger])).rows[0].id
-      const result = await apply.applyCoachPatch(db, U, { domain: 'program_phase', targetId: null, changes: [{ id: 'a', field: 'phaseSetId', from: null, to: foreign }] } as never, ['a'], TODAY, TZ)
+      const result = await apply.applyCoachPatch(db, U, { domain: 'program_phase', targetId: ids.program, changes: [{ id: 'a', field: 'phaseSetId', from: null, to: foreign }] } as never, ['a'], TODAY, TZ)
       expect(result).toMatchObject({ ok: false, reason: 'invalid' })
       expect((await one(`SELECT count(*)::int AS n FROM coach_changes WHERE user_id = $1`)).n).toBe(0)
     } finally {

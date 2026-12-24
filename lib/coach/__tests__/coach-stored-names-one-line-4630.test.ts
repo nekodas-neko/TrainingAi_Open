@@ -60,7 +60,7 @@ describe('stored names reach Coach text as one line (#4630)', () => {
       [s.phaseSets, [{ name: 'Wave\nloading' }]],
       [s.sessionExercises, [{ id: 'e1' }]],
     ])
-    const patch: CoachPatch = { domain: 'program_phase', targetId: null, changes: [{ id: 'c1', field: 'phaseSetId', from: 'a', to: 'b' }] }
+    const patch: CoachPatch = { domain: 'program_phase', targetId: 'p-1', changes: [{ id: 'c1', field: 'phaseSetId', from: 'a', to: 'b' }] }
     const out = await programPhaseHandler.preview(fakeDb(rows), 'u-1', patch)
     expect(out.target?.label).toBe('Block A')
     expect(out.consequences.some(c => c.text.includes('Wave loading'))).toBe(true)
@@ -71,7 +71,7 @@ describe('stored names reach Coach text as one line (#4630)', () => {
     const rows = new Map<unknown, unknown[]>([
       [s.programs, [{ id: 'p-1', name: 'Block\nA', phaseMode: 'automatic', earlyDeloadWeekStart: null, sessionsPerCycle: 4 }]],
     ])
-    const patch: CoachPatch = { domain: 'early_deload', targetId: null, changes: [{ id: 'c1', field: 'deloadNow', from: false, to: true }] }
+    const patch: CoachPatch = { domain: 'early_deload', targetId: 'p-1', changes: [{ id: 'c1', field: 'deloadNow', from: false, to: true }] }
     const out = await earlyDeloadHandler('2026-12-13', 'Australia/Brisbane').preview(fakeDb(rows), 'u-1', patch)
     expect(out.target?.label).toBe('Block A')
   })

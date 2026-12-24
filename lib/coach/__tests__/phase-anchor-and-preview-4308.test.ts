@@ -29,7 +29,8 @@ async function inRolledBackTx(body: (tx: import('@/lib/coach/domains/types').Db,
 }
 
 const change = (field: string, from: unknown, to: unknown) => ({ id: field, field, from, to }) as never
-const patch = (changes: never[]) => ({ domain: 'program_phase', changes }) as never
+// #5149: a proposal names the program it was drawn for.
+const patch = (changes: never[]) => ({ domain: 'program_phase', targetId: PROGRAM, changes }) as never
 
 describe.skipIf(!canRun)('Coach periodisation change (#4308)', () => {
   it('manual to automatic anchors the cycle like the app, and undo puts it back', async () => {

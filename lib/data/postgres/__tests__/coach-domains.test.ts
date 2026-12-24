@@ -407,7 +407,7 @@ describe.skipIf(!canRun)('AI Coach — program_phase (tier 3)', () => {
 
   const cyclePatch = (from: number, to: number): CoachPatch => ({
     domain: 'program_phase',
-    targetId: null,
+    targetId: PROGRAM3,
     changes: [{ id: 'p1', field: 'sessionsPerCycle', from, to }],
   })
 
@@ -495,7 +495,7 @@ describe.skipIf(!canRun)('AI Coach — early_deload', () => {
 
   const deloadPatch = (from: boolean, to: boolean): CoachPatch => ({
     domain: 'early_deload',
-    targetId: null,
+    targetId: PROGRAM4,
     changes: [{ id: 'd1', field: 'deloadNow', from, to }],
   })
 
@@ -896,7 +896,7 @@ describe.skipIf(!canRun)('AI Coach — foreign phase set and style ids', () => {
   })
 
   const setPatch = (to: string): CoachPatch => ({
-    domain: 'program_phase', targetId: null,
+    domain: 'program_phase', targetId: PROGRAM4,
     changes: [{ id: 'f1', field: 'phaseSetId', from: null, to }],
   })
   const stylePatch = (to: string): CoachPatch => ({
