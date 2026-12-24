@@ -182,7 +182,7 @@ describe('the reason in the webhook refusal report (#3562)', () => {
         userId: USER, accessToken: encryptOuraToken('acc', USER, 'access_token'), refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
         expiresAt: new Date(Date.now() + 86_400_000), scope: 'extapi:daily', ouraUserId: 'o', updatedAt: new Date(), reauthRequiredAt: null,
       }),
-      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true, markOuraCloudReauthRequired: async () => true, deleteOuraCloudTokens: async () => true,
+      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true, markOuraCloudReauthRequired: async () => true, deleteOuraCloudTokens: async () => null,
       getLatestOuraCloudBatteryAt: async () => null, insertOuraCloudBatteryReadings: async () => 0,
     } as unknown as OuraWebhookDeps['repo'],
   })

@@ -68,7 +68,8 @@ export interface OuraTokenStore {
   /** #2861: when the feed last spoke; see `freshness.ts`. */
   touchOuraCloudWebhook(userId: string): Promise<void>
   touchOuraCloudData(userId: string): Promise<void>
-  deleteOuraCloudTokens(userId: string): Promise<boolean>
+  /** Deletes the row and returns the access token it held, still encrypted; null when there was none. */
+  deleteOuraCloudTokens(userId: string): Promise<string | null>
   getUserIdByOuraUserId(ouraUserId: string): Promise<string | null>
 }
 
@@ -439,9 +440,21 @@ export async function disconnectOuraAccount(store: OuraTokenStore, userId: strin
     // Without the key there is nothing to revoke with, but the row still goes.
     if (!(err instanceof OuraTokenKeyMissingError)) throw err
   }
-  const revoked = accessToken ? await revokeAccessToken(accessToken) : false
-  const deleted = await store.deleteOuraCloudTokens(userId)
-  return { deleted, revoked }
+  let revoked = accessToken ? await revokeAccessToken(accessToken) : false
+  const stored = await store.deleteOuraCloudTokens(userId)
+  // #4314: a renewal saved while the revoke was in flight left a newer grant in the row just deleted.
+  const newer = stored && accessToken ? decryptedOrNull(stored, userId) : null
+  if (newer && newer !== accessToken) revoked = await revokeAccessToken(newer)
+  return { deleted: stored !== null, revoked }
+}
+
+/** Best effort: the row is already gone, so a token that cannot be read is only not revoked. */
+function decryptedOrNull(stored: string, userId: string): string | null {
+  try {
+    return decryptOuraToken(stored, userId, 'access_token')
+  } catch {
+    return null
+  }
 }
 
 /**

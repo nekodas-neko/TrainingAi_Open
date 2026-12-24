@@ -135,10 +135,10 @@ export async function touchOuraCloudData(db: Db, userId: string): Promise<void> 
 }
 
 /** True when the caller had a row and it is gone now. */
-export async function deleteOuraCloudTokens(db: Db, userId: string): Promise<boolean> {
-  const deleted = await db.delete(t).where(eq(t.userId, userId)).returning({ userId: t.userId })
+export async function deleteOuraCloudTokens(db: Db, userId: string): Promise<string | null> {
+  const [deleted] = await db.delete(t).where(eq(t.userId, userId)).returning({ accessToken: t.accessToken })
   dropOuraCloudSwitchDay(userId)
-  return deleted.length > 0
+  return deleted?.accessToken ?? null
 }
 
 /**

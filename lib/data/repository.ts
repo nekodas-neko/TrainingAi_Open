@@ -733,7 +733,7 @@ export interface WorkoutRepository {
   /** #2861: stamps the last time Oura data was written for the user. No row, no-op. */
   touchOuraCloudData(userId: string): Promise<void>
   /** True when the caller's row existed and is deleted now. */
-  deleteOuraCloudTokens(userId: string): Promise<boolean>
+  deleteOuraCloudTokens(userId: string): Promise<string | null>
   /** #2859: the user an Oura account is connected to, for routing a webhook event. Null if none. */
   getUserIdByOuraUserId(ouraUserId: string): Promise<string | null>
   /** #2985: the local day the user switched to the Oura API, or null without a connection: the day of
