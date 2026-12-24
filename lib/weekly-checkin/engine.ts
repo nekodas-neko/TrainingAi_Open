@@ -408,6 +408,9 @@ async function tryUndo(db: Db, userId: string, changeId: string): Promise<{ ok: 
   // change still in effect, half applied. The whole save fails instead, and every write of it rolls back.
   // Already reported by `undoCoachChange`.
   if (res.reason === 'busy') throw CHECKIN_BUSY()
+  // #5122: the injury was deleted since, so there is nothing to put back. Settled, or the check-in could never
+  // be changed again. The change is not marked undone.
+  if (res.reason === 'not_found' && res.targetGone) return { ok: true }
   return { ok: false, detail: res.reason === 'invalid' ? res.detail : 'This change is no longer the one in effect.' }
 }
 

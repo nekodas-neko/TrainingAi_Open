@@ -236,6 +236,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
             .where(and(
               eq(s.workoutSessions.userId, userId),
               inArray(s.workoutSessions.id, sessionIds),
+              isNull(s.workoutSessions.deletedAt), // #5122: a workout deleted since is left as it is
             ))
         }
       })

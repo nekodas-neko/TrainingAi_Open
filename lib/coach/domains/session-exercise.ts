@@ -142,6 +142,10 @@ async function makeRoomAt(db: Db, userId: string, sessionId: string, at: number)
 const ownedByUser = (userId: string) => sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
   WHERE ps.id = session_exercises.session_id AND p.user_id = ${userId})`
 
+/** #5122: neither the row's session nor its program is deleted. An Undo writes nothing into one that is. */
+const inLiveSession = sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+  WHERE ps.id = session_exercises.session_id AND ps.deleted_at IS NULL AND p.deleted_at IS NULL)`
+
 export async function loadTarget(db: Db, userId: string, id: string, opts: { includeRemoved?: boolean } = {}): Promise<TargetRow | null> {
   const [row] = await db
     .select({
@@ -643,7 +647,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
       await makeRoomAt(db, userId, r.sessionId as string, tomb.position)
       const lifted = await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
-        .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
+        .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt), ownedByUser(userId), inLiveSession))
         .returning({ id: s.sessionExercises.id })
       // #4620 review: the session left this account after the tombstone was read. Refused, and the caller
       // rolls back the room made above.
@@ -669,7 +673,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
     }
     if ('styleId' in before) set.styleId = before.styleId
     const restored = await db.update(s.sessionExercises).set(set)
-      .where(and(eq(s.sessionExercises.id, targetId), ownedByUser(userId)))
+      .where(and(eq(s.sessionExercises.id, targetId), isNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
       .returning({ id: s.sessionExercises.id })
     if (restored.length === 0) throw new TargetGone()
     if ('position' in before) await moveWithinSession(db, userId, row.sessionId, targetId, row.position, before.position as number)

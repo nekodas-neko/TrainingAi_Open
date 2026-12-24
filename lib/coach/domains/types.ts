@@ -35,7 +35,7 @@ export interface PreviewResult {
 
 export type ApplyOutcome =
   | { ok: true; changeId: string; summary: string }
-  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'not_found'; /** Undo only (#5122): the change's target was deleted, so there is nothing left to put back. */ targetGone?: true }
   | { ok: false; reason: 'stale'; drift: Drift[] }
   | { ok: false; reason: 'invalid'; detail: string }
   /** Gave up waiting for a lock another writer held (#4080). Nothing was written; the same request can be sent again. */

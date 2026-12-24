@@ -555,13 +555,23 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // An injury Coach created is removed on undo; one it updated is put back as it was. A created
     // row is soft-deleted rather than hard-deleted, because `getSyncDelta` needs a tombstone for
     // the delete to reach other devices.
+    //
+    // #5122: every write here is to a live row only. A delete by hand takes no advisory lock, so the guard is
+    // in the write itself: a write that meets the delete waits for it and then matches nothing.
+    const thisRow = and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId))
+    const liveRow = and(thisRow, isNull(s.injuries.deletedAt))
+    const deletedByHand = async () => {
+      const [row] = await db.select({ deletedAt: s.injuries.deletedAt }).from(s.injuries).where(thisRow).limit(1)
+      return row?.deletedAt != null
+    }
     if (before.existed === false) {
       const removed = await db.update(s.injuries).set({ deletedAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
+        .where(liveRow)
         .returning({ id: s.injuries.id })
-      // A row that is gone (the account or the row was deleted since the record was read) is not found, not a 500.
-      if (removed.length !== 1) return { ok: false, reason: 'not_found' }
-      return { ok: true }
+      if (removed.length === 1) return { ok: true }
+      // Already deleted: what Undo wanted is so, and the tombstone keeps its stamps. A row that is not there at
+      // all (the account or the row was deleted since the record was read) is not found, not a 500.
+      return await deletedByHand() ? { ok: true } : { ok: false, reason: 'not_found' }
     }
 
     // #4453: putting a recovered injury back to active while a newer injury of its area is active would leave two.
@@ -581,9 +591,9 @@ export const injuryHandler = (today: string): DomainHandler => ({
     if ('notes' in before) set.notes = before.notes
     if ('resolvedDate' in before) set.resolvedDate = before.resolvedDate
     const restored = await db.update(s.injuries).set(set)
-      .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
+      .where(liveRow)
       .returning({ id: s.injuries.id })
-    if (restored.length !== 1) return { ok: false, reason: 'not_found' }
-    return { ok: true }
+    if (restored.length === 1) return { ok: true }
+    return await deletedByHand() ? { ok: false, reason: 'not_found', targetGone: true } : { ok: false, reason: 'not_found' }
   },
 })
