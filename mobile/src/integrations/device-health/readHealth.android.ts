@@ -1,5 +1,5 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
-import { formatBpm, formatKg, formatMs } from '@trainingai/shared/format/units';
+import { formatBpm, formatBreathingRate, formatKg, formatMs } from '@trainingai/shared/format/units';
 import {
   requestHealthConnectPermissions,
   grantedHealthConnectTypes,
@@ -130,6 +130,16 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
     Weight: {
       value: latest('Weight') ? formatKg(latest('Weight')!.value!) : null,
       source: latest('Weight')?.sourcePackage,
+    },
+    OxygenSaturation: {
+      value: latest('OxygenSaturation')
+        ? `${formatCount(latest('OxygenSaturation')!.value!, { decimals: 1 })}%`
+        : null,
+      source: latest('OxygenSaturation')?.sourcePackage,
+    },
+    RespiratoryRate: {
+      value: latest('RespiratoryRate') ? formatBreathingRate(latest('RespiratoryRate')!.value) : null,
+      source: latest('RespiratoryRate')?.sourcePackage,
     },
     ExerciseSession: {
       value: records.some((row) => row.type === 'ExerciseSession')
