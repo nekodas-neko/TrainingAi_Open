@@ -277,12 +277,15 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     }
 
     if (program.isActive) {
-      // Only the ones that were active move, and their version with them (#5099): a save of one of
-      // them made from before this would switch it back on.
+      // Only the ones that were active get a new version (#5099): a save of one of them made from before
+      // this would switch it back on. The condition is in the value, not the WHERE: a program another
+      // save is activating still reads as inactive here, and only waiting on its row switches it off.
       await tx.update(s.programs)
-        .set({ isActive: false, updatedAt: new Date() })
-        .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt), eq(s.programs.isActive, true),
-          sql`${s.programs.id} != ${programId}`))
+        .set({
+          isActive: false,
+          updatedAt: sql`CASE WHEN ${s.programs.isActive} THEN clock_timestamp() ELSE ${s.programs.updatedAt} END`,
+        })
+        .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt), sql`${s.programs.id} != ${programId}`))
     }
 
     // Tombstoned rows are included: they are still this program's, so they must not read as
