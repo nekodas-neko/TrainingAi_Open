@@ -18,6 +18,7 @@ import {
   previewSchema,
 } from './models.ts';
 import { ApiError } from '../../account/api/client.ts';
+import { alreadyUndone } from './appliedUndo.ts';
 
 /** The patch cut to the rows left switched on: what Apply would write, so what to measure (#4404). */
 export function acceptedPatch(patch: CoachPatch, acceptedChangeIds: string[]): CoachPatch {
@@ -208,7 +209,12 @@ export class CoachActions {
     if (this.writing) return false;
     this.writing = true;
     try {
-      await this.resources.connection.post(`/api/coach/apply/${z.uuid().parse(id)}/undo`, {});
+      try {
+        await this.resources.connection.post(`/api/coach/apply/${z.uuid().parse(id)}/undo`, {});
+      } catch (error) {
+        // #5123: undone elsewhere since the row was drawn. Refreshed and shown as undone, like a success.
+        if (!alreadyUndone(error)) throw error;
+      }
       const history = this.resources.state(historySpec).data;
       if (history)
         await this.resources

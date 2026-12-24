@@ -161,5 +161,5 @@ test('the applied row calls the same undo as History and the OK-only card is wir
   const card = source('CoachChanges.tsx');
   assert.match(card, /onResult && offersNoApply\(preview\)[\s\S]{0,300}title="OK"/);
   assert.match(card, /onResult && !offersNoApply\(preview\)/, 'Apply is only in the other branch');
-  assert.match(source('CoachHistory.tsx'), /coach\.actions\.undo\(id\)/);
+  assert.match(source('CoachHistory.tsx'), /undoFromRow\(coach\.actions, id\)/, 'History reads the answer as the row does (#5123)');
 });
