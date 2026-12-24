@@ -31,6 +31,12 @@ function fakeStore(initial: OuraCloudTokenRow | null = null) {
         reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null,
       }
     },
+    // As the slice does: only the row read at `since`. Goes through `save`, so a test can make it fail.
+    async saveRefreshedOuraCloudTokens(userId, input, since) {
+      if (!row || row.userId !== userId || row.updatedAt.getTime() > since.getTime()) return false
+      await store.saveOuraCloudTokens(userId, input)
+      return true
+    },
     // As the slice does: only a row not saved since `since`, and an earlier mark is kept.
     async markOuraCloudReauthRequired(userId, since) {
       if (!row || row.userId !== userId || row.updatedAt.getTime() > since.getTime()) return false
@@ -39,7 +45,12 @@ function fakeStore(initial: OuraCloudTokenRow | null = null) {
     },
     async touchOuraCloudWebhook(userId) { if (row && row.userId === userId) row = { ...row, lastWebhookAt: new Date(NOW) } },
     async touchOuraCloudData(userId) { if (row && row.userId === userId) row = { ...row, lastDataAt: new Date(NOW) } },
-    async deleteOuraCloudTokens(userId) { const had = row?.userId === userId; row = null; return had },
+    async deleteOuraCloudTokens(userId) {
+      if (row?.userId !== userId) return null
+      const held = row.accessToken
+      row = null
+      return held
+    },
     async getUserIdByOuraUserId(ouraUserId) { return row && row.ouraUserId === ouraUserId ? row.userId : null },
   }
   return store
@@ -404,6 +415,47 @@ describe('Oura tokens: connect, refresh before expiry, disconnect (#2858)', () =
     delete process.env.OURA_TOKEN_KEY
     expect(await disconnectOuraAccount(keyless, USER)).toEqual({ deleted: true, revoked: false })
     expect(keyless.row()).toBeNull()
+  })
+
+  // #4314: a renewal and a disconnect overlapping leave no grant alive at Oura, in either order.
+  describe('disconnect overlapping a renewal (#4314)', () => {
+    const ok = () => new Response(null, { status: 200 })
+    const renewed = () => jsonResponse({ access_token: 'acc-2', refresh_token: 'ref-2', expires_in: 30 * 86400 })
+    const due = () => fakeStore(storedRow('acc-1', 'ref-1', NOW + REFRESH_MARGIN_MS - 60_000))
+    const revokedTokens = () => fetchMock.mock.calls.map(c => String(c[0]))
+      .filter(u => u.startsWith(OURA_REVOKE_URL)).map(u => new URL(u).searchParams.get('access_token'))
+
+    it.each([['is revoked too', true], ['still disconnects when its revoke fails', false]])(
+      'a grant saved while the old one is being revoked %s', async (_name, second) => {
+        const store = due()
+        fetchMock.mockImplementationOnce(async () => {
+          await forceOuraTokenRefresh(store, CONFIG, USER, false, () => NOW)
+          return ok()
+        })
+        fetchMock.mockResolvedValueOnce(renewed())
+        if (second) fetchMock.mockResolvedValueOnce(ok())
+        else fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+
+        expect(await disconnectOuraAccount(store, USER)).toEqual({ deleted: true, revoked: second })
+        expect(store.row()).toBeNull()
+        expect(revokedTokens()).toEqual(['acc-1', 'acc-2'])
+      })
+
+    it('a renewal answered after the delete saves nothing and revokes its own grant', async () => {
+      const store = due()
+      let answer!: (res: Response) => void
+      fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { answer = resolve }))
+      fetchMock.mockImplementation(async () => ok())
+      const renewal = forceOuraTokenRefresh(store, CONFIG, USER, false, () => NOW)
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+      expect(await disconnectOuraAccount(store, USER)).toEqual({ deleted: true, revoked: true })
+      answer(renewed())
+      await renewal
+
+      expect(store.row()).toBeNull()
+      expect(revokedTokens()).toEqual(['acc-1', 'acc-2'])
+    })
   })
 
   // #3795 item 1: Oura rotates the refresh token on use, so a lost save loses the grant.

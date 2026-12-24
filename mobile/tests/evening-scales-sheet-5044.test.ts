@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 import { date, setup } from './nutrition-fixture-4427.ts';
+import { applyDayCheckin } from '@trainingai/shared/validation/day-checkin';
 
 const base = '../../src/features/nutrition/';
 const stubs = here('./end-of-day-stubs-5044.ts');
@@ -39,7 +40,6 @@ const { drafts } = await import('./fixtures/end-of-day-stubs-5044.ts');
 
 const past = '2026-10-10';
 const draftKey = `evening-checkin:${past}`;
-const scaleKeys = ['physicalTiredness', 'mentalDrain', 'barelyMoved', 'hydration', 'lateHeavyMeal'];
 const document = () => (globalThis as unknown as { document: any }).document;
 const buttons = () => [...document().querySelectorAll('button')] as any[];
 const shown = (label: string) =>
@@ -67,12 +67,8 @@ async function open(row: Record<string, unknown> | null, draft?: unknown, held?:
     const ops = (body as { mutations?: { domain: string; payload: Record<string, unknown> }[] }).mutations ?? [];
     for (const op of ops.filter((o) => o.domain === 'day_checkins')) {
       pushed.push(op.payload);
-      // What the server stores: the list is no column, and a scale left out of it is null.
-      const { eveningAnswered, ...stored } = op.payload;
-      server = stored;
-      if (Array.isArray(eveningAnswered)) {
-        for (const key of scaleKeys) if (!eveningAnswered.includes(key)) stored[key] = null;
-      }
+      // What the server stores: the given answers laid over the day's row (#5104).
+      server = applyDayCheckin(server, op.payload);
     }
     return post(path, body);
   };
@@ -97,7 +93,7 @@ async function open(row: Record<string, unknown> | null, draft?: unknown, held?:
     assert.equal(pushed.length, 1);
     return pushed[0];
   };
-  return { ...t, save, pushed };
+  return { ...t, save, pushed, stored: () => server as Record<string, unknown> };
 }
 
 test('tapping one scale queues exactly that one as answered, and a stored null confirms the save', async () => {
@@ -124,8 +120,10 @@ test('reopening is per scale: saved answers stay answered when another is change
   assert.equal(shown('Movement'), 3, 'a null shows the pre-filled value');
   await dom.click('Movement 4');
   const payload = await sheet.save();
-  assert.deepEqual([...(payload.eveningAnswered as string[])].sort(), ['barelyMoved', 'hydration', 'mentalDrain']);
-  assert.equal(payload.mentalDrain, 5);
+  assert.deepEqual(payload.eveningAnswered, ['barelyMoved'], 'only the tap is sent (#5104)');
+  assert.equal('mentalDrain' in payload, false);
+  assert.equal(sheet.stored().mentalDrain, 5);
+  assert.equal(sheet.stored().hydration, 1);
 });
 
 const earlierDraft = (edited: boolean) => ({
@@ -152,11 +150,11 @@ test('a tap on an earlier build’s unedited draft before the saved day arrives 
   await dom.click('Hydration 4');
   await dom.act(async () => { release(); await dom.wait(50); });
   const payload = await sheet.save();
-  assert.deepEqual([...((payload.eveningAnswered ?? ['all five']) as string[])].sort(), ['hydration', 'mentalDrain']);
+  assert.deepEqual(payload.eveningAnswered, ['hydration']);
   assert.equal(payload.hydration, 4);
-  assert.equal(payload.mentalDrain, 5);
-  assert.deepEqual(payload.soreMuscles, ['chest']);
-  assert.equal(payload.journal, 'A note');
+  assert.equal(sheet.stored().mentalDrain, 5);
+  assert.deepEqual(sheet.stored().soreMuscles, ['chest']);
+  assert.equal(sheet.stored().journal, 'A note');
 });
 
 // #5088. The #5094 build kept a tap made before the saved day loaded with everything else blank.

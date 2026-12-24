@@ -23,7 +23,8 @@
  * write from a phone that has not reached it (409), which is the guard for the queued writes of a
  * phone whose record was lost.
  *
- * Another account's wipe destroys its unsent changes, so when there are any it asks first (#4721).
+ * Another account's wipe destroys its unsent changes and whatever only this phone holds, so when
+ * there is either it asks first (#4721, #4971).
  * Declined, nothing is wiped and nothing is recorded.
  *
  * Pure of the platform: reads, writes and the wipe come in through `deps`.
@@ -60,6 +61,9 @@ export function epochHeader(
     : null;
 }
 
+/** What removing another account would destroy: changes still to send, and lines naming what is only here. */
+export type UnsentChanges = { count: number; phoneOnly: string[] };
+
 export type DeviceDeps = {
   read(): Promise<string | null>;
   write(value: string): Promise<void>;
@@ -75,10 +79,10 @@ export type DeviceDeps = {
    * Best effort: a failure never blocks the sign-in.
    */
   ownerChanged?(): Promise<void>;
-  /** The unsent changes of every account on the phone, leaving out `keepUserId`'s when given. */
-  unsentChanges?(origin: string, keepUserId: string | null): Promise<number>;
-  /** Whether to remove `count` unsent changes of another account. Absent: nothing is asked. */
-  confirmWipe?(count: number): Promise<boolean>;
+  /** What every account on the phone has that a wipe would destroy, leaving out `keepUserId` when given. */
+  unsentChanges?(origin: string, keepUserId: string | null): Promise<UnsentChanges>;
+  /** Whether to remove another account's unsent and phone-only things. Absent: nothing is asked. */
+  confirmWipe?(unsent: UnsentChanges): Promise<boolean>;
 };
 
 export type DeviceReconcile =
@@ -88,8 +92,8 @@ export type DeviceReconcile =
 /** Counted before the wipe, which is the only copy's last moment. A count that fails wipes nothing. */
 async function mayRemoveOthers(deps: DeviceDeps, origin: string, keepUserId: string | null) {
   if (!deps.confirmWipe || !deps.unsentChanges) return true;
-  const count = await deps.unsentChanges(origin, keepUserId);
-  return count <= 0 || (await deps.confirmWipe(count));
+  const unsent = await deps.unsentChanges(origin, keepUserId);
+  return (unsent.count <= 0 && !unsent.phoneOnly.length) || (await deps.confirmWipe(unsent));
 }
 
 async function ownerChanged(deps: DeviceDeps) {

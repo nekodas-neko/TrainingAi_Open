@@ -11,14 +11,40 @@ import { NutritionStore } from '../../nutrition/data/NutritionStore.ts';
 import { HistoryOutbox } from '../../workouts/data/HistoryOutbox.ts';
 import { TrainingStore } from '../../workouts/data/TrainingStore.ts';
 import { WorkoutJournalStore } from '../../workouts/logging/WorkoutJournalStore.ts';
-import { pendingChanges } from './device-uploads.ts';
+import type { UnsentChanges } from '../../account/device-record.ts';
+import { readTrialState, trialNotesCount } from '../../trials/data/trial-state.ts';
+import { pendingChanges, phoneOnlyLines, type PhoneOnlySources } from './device-uploads.ts';
+
+/** One signed-out account's share of the question asked before it is removed. */
+export type AccountUnsent = {
+  count: number;
+  workouts: PhoneOnlySources['journal']['data']['workouts'];
+  trialNotes: number;
+  unreadable: { workouts: boolean; trialNotes: boolean };
+};
+
+/** Every account's share as one question, in the sign-out sheet's words (#4971). */
+export function unsentAcross(accounts: readonly AccountUnsent[]): UnsentChanges {
+  const sum = (of: (account: AccountUnsent) => number) => accounts.reduce((total, row) => total + of(row), 0);
+  const phoneOnly = phoneOnlyLines({
+    journal: { data: { workouts: accounts.flatMap((account) => account.workouts) } },
+    trialNotes: sum((account) => account.trialNotes),
+  });
+  // What cannot be read cannot be counted, and may still be there: it is named, so the person is asked.
+  if (accounts.some((account) => account.unreadable.workouts))
+    phoneOnly.push('A saved workout on this phone could not be read.');
+  if (accounts.some((account) => account.unreadable.trialNotes))
+    phoneOnly.push('Trials notes on this phone could not be read.');
+  return { count: sum((account) => account.count), phoneOnly };
+}
 
 /**
  * #4721. What the sign-out sheet would count as waiting to upload, for an account that is not signed
- * in. Its own stores read its saved queues and `pendingChanges` adds them up, so there is one count.
- * Nothing is saved and nothing is sent. Throws when the phone's storage cannot be read.
+ * in, and what only this phone holds for it (#4971). Its own stores read its saved queues and
+ * `pendingChanges` adds them up, so there is one count. Nothing is saved and nothing is sent. Throws
+ * when the phone's storage cannot be read; unreadable Trials notes are reported instead.
  */
-export async function countUnsentChanges(saved: ScopedStorage, origin: string, userId: string): Promise<number> {
+export async function countUnsentChanges(saved: ScopedStorage, origin: string, userId: string): Promise<AccountUnsent> {
   const { storage, readFailure } = inMemory(saved);
   // A call that never answers: the stores start a sync once they open, and it must go nowhere.
   const never = () => new Promise<never>(() => {});
@@ -53,7 +79,7 @@ export async function countUnsentChanges(saved: ScopedStorage, origin: string, u
   );
   await Promise.all([strap.open(), scale.open()]);
   if (readFailure()) throw readFailure();
-  return pendingChanges({
+  const count = pendingChanges({
     health: health.getSnapshot(),
     home: home.getSnapshot(),
     nutrition: nutrition.getSnapshot(),
@@ -64,6 +90,20 @@ export async function countUnsentChanges(saved: ScopedStorage, origin: string, u
     history: history.getSnapshot(),
     devices: { strapSamples: strap.pending(), scaleReadings: scale.pending() },
   });
+  let trialNotes = 0;
+  let trialsUnreadable = false;
+  try {
+    trialNotes = trialNotesCount(await readTrialState(storage));
+  } catch {
+    trialsUnreadable = true;
+  }
+  const { data, ready, kept } = journal.getSnapshot();
+  return {
+    count,
+    workouts: data.workouts,
+    trialNotes,
+    unreadable: { workouts: !ready || kept.length > 0, trialNotes: trialsUnreadable },
+  };
 }
 
 /**

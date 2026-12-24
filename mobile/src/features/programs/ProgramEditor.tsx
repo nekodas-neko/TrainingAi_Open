@@ -14,9 +14,11 @@ import {
 } from '../../shared/ui';
 import { WorkoutLayout } from '../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
-import { librarySpec, phaseSetsSpec, stylesSpec, type SavedProgram } from '../workouts/data/models';
+import { librarySpec, phaseSetsSpec, programSpec, stylesSpec, type SavedProgram } from '../workouts/data/models';
 import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
 import { savedForm } from '../workouts/data/draft-rules.ts';
+import { deadLettered } from '../../core/sync/set-aside.ts';
+import { PROGRAM_CHANGED_ELSEWHERE } from '../workouts/data/program-merge.ts';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { ProgramDraftSchema, programDraft, programPayload } from './editor-model';
@@ -72,10 +74,24 @@ export function ProgramEditor({
       const savedDraft = { ...value, id: value.id || newId };
       const body = programPayload(savedDraft);
       await draft.keep(savedDraft);
-      await resources.changes.saveProgram(
+      // An earlier save still on its way carries edits this draft no longer marks as its own, so it
+      // is left to the queue: Sync health lists it if it is refused.
+      // One set aside is not on its way: this save replaces it, and waits for its own answer.
+      const waiting =
+        program &&
+        resources.changes
+          .pendingFor(programSpec.path, program.id)
+          .some((change) => !deadLettered(change));
+      const targetId = await resources.changes.saveProgram(
         { ...body.program, sessions: body.program.sessions! },
         { creating: !program },
       );
+      if (program && !waiting) {
+        // The store then shows their edits over the program as it now is (#5099).
+        if (await resources.changes.changedElsewhere(targetId)) {
+          throw new Error(PROGRAM_CHANGED_ELSEWHERE);
+        }
+      }
       await resources.clearDraft(key);
       onClose();
     });

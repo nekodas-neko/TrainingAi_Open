@@ -156,3 +156,44 @@ export function dayCheckinColumnsNotGiven(body: Body): DayCheckinColumn[] {
     ...(gaveVs(body) ? [] : VS_COLUMNS),
   ]
 }
+
+/**
+ * A day's row with one queued save laid over it, as the server will store it: what the phone shows
+ * before the upload is read back.
+ */
+export function applyDayCheckin(base: unknown, payload: Body): Body {
+  const { eveningAnswered, ...given } = payload
+  const row: Body = { ...(base && typeof base === 'object' ? (base as Body) : {}) }
+  for (const [key, flag] of FLAGGED) if (!gave(given, key)) delete given[flag]
+  for (const [key, value] of Object.entries(given)) if (value !== undefined) row[key] = value
+  if (payload.phase === 'evening' && Array.isArray(eveningAnswered)) {
+    for (const { key } of EVENING_SCALES) {
+      if (gave(payload, key) && !eveningAnswered.includes(key)) row[key] = null
+    }
+  }
+  return row
+}
+
+/**
+ * What is left of an older unsent save once a newer one for the same day and phase has gone: only the
+ * answers the newer one did not give. Null when nothing is left to send. What is left is always a
+ * body the check-in schema takes.
+ */
+export function remainingDayCheckin(older: Body, newer: Body): Body | null {
+  const out: Body = { ...older }
+  for (const key of OWN_COLUMNS) if (gave(newer, key)) delete out[key]
+  for (const [key, flag] of FLAGGED) {
+    if (gave(newer, key)) {
+      delete out[key]
+      delete out[flag]
+    }
+  }
+  if (gaveVs(newer)) for (const key of [...VS_COLUMNS, 'vsYesterday']) delete out[key]
+  if (Array.isArray(out.eveningAnswered)) out.eveningAnswered = out.eveningAnswered.filter(key => gave(out, String(key)))
+  const answers = [...OWN_COLUMNS, ...FLAGGED.map(([key]) => key), 'vsNormal', 'vsYesterday']
+  if (!answers.some(key => gave(out, key))) return null
+  if (dayCheckinHasAnswers(out)) return out
+  // Only clears are left (nulls, an empty list). They are the person's, so they go, carrying the
+  // marker of a submitted sheet, which writes no column of its own.
+  return out.phase === 'evening' ? { ...out, eveningAnswered: [] } : { ...out, sleepQualityFeelTouched: false }
+}

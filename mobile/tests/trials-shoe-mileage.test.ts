@@ -230,3 +230,7 @@ test('it is under Other cardio, forgets only the run list when off, and keeps wh
   assert.deepEqual(TRIAL_VIEWS.cardio(), TRIAL_VIEWS.runs());
   assert.match(switchOffNoteFor('cardio'), /keeps your shoe names and start dates on this phone/);
 });
+
+test('#5113: the note says treadmill sessions are left out', () => {
+  assert.match(SHOES_NOTE, /Treadmill sessions are not counted\./);
+});

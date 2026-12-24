@@ -118,8 +118,8 @@ describe.skipIf(!canRun)('oura_tokens as the Oura Cloud token store (#2858)', ()
   it('delete is scoped to its user', async () => {
     const t = tokens(USER_B, 'b', 'b')
     await repo.saveOuraCloudTokens(USER_B, { ...t, expiresAt: new Date(), scope: null, ouraUserId: 'oura-B' })
-    expect(await repo.deleteOuraCloudTokens(USER_B)).toBe(true)
-    expect(await repo.deleteOuraCloudTokens(USER_B)).toBe(false)
+    expect(await repo.deleteOuraCloudTokens(USER_B)).not.toBeNull()
+    expect(await repo.deleteOuraCloudTokens(USER_B)).toBeNull()
     expect(await repo.getOuraCloudTokens(USER_A)).not.toBeNull()
   })
 

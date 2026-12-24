@@ -60,6 +60,22 @@ export async function lockLiftWrites(db: Db, userId: string): Promise<void> {
   })
 }
 
+/**
+ * #4435 / #4162: the person's `users` row, `FOR KEY SHARE`, before a transaction's first row. An account
+ * deletion holds that row `FOR UPDATE` and then wants the person's rows one table at a time, so a writer
+ * that holds one of them and then needs another, or the `users` row, is one side of a deadlock with it.
+ * Taking the row first means one waits for the other. Re-taking it in the same transaction is free.
+ * False when the account is gone: there is nothing to write to.
+ */
+export async function lockAccountRow(db: Db, userId: string): Promise<boolean> {
+  let there = false
+  await withBoundedLockWait(db, async () => {
+    const { rows } = await db.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
+    there = rows.length > 0
+  })
+  return there
+}
+
 /** #4098: take the lift-write lock only if it is free right now, never waiting. Inside a transaction. */
 export async function tryLiftWrites(db: Db, userId: string): Promise<boolean> {
   const res = await db.execute(sql`SELECT pg_try_advisory_xact_lock(hashtext('lift_writes:user'), hashtext(${userId})) AS ok`)

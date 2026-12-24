@@ -59,6 +59,8 @@ export function CrewTotalsSection({ refreshToken }: { refreshToken: number }) {
   const [report] = useState(() => (id: string, outcome: Outcome | null) =>
     setOutcomes((held) => {
       const before = held[id] ?? null;
+      // A friend who has answered or failed stays so while read again, so a refresh keeps the finished rows.
+      if (outcome === null && before !== null) return held;
       const same = before === outcome || (!!before && !!outcome && before !== 'failed' && outcome !== 'failed' && before.lifts === outcome.lifts);
       return same ? held : { ...held, [id]: outcome };
     }),
@@ -102,8 +104,8 @@ export function CrewTotalsSection({ refreshToken }: { refreshToken: number }) {
               ) : (
                 <>
                   <AppText accessibilityLabel={crewIntro(counts.sharing, counts.none)}>{waiting ? 'Reading your friends’ lifts…' : crewIntro(counts.sharing, counts.none)}</AppText>
-                  {rows.length === 0 ? (
-                    waiting ? null : <StateCard title="No totals yet" message={NO_SHARED_LIFT_LINE} />
+                  {waiting ? null : rows.length === 0 ? (
+                    <StateCard title="No totals yet" message={NO_SHARED_LIFT_LINE} />
                   ) : (
                     <Card padded={false}>
                       {rows.map((row, index) => {

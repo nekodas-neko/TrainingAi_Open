@@ -116,7 +116,7 @@ export function userActionConfirm(
     case 'deactivate':
       return {
         title: 'Deactivate user?',
-        message: `${who} will be signed out to the pending screen until you activate them again.`,
+        message: `${who}\n\nThey're signed out now, and any invite to this email is removed. If you activate them again, they sign in again and reconnect any assistant.`,
         confirmLabel: 'Deactivate',
       };
     case 'delete':
