@@ -147,6 +147,10 @@ const ownedByUser = (userId: string) => sql`EXISTS (SELECT 1 FROM program_sessio
 const inLiveSession = sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
   WHERE ps.id = session_exercises.session_id AND ps.deleted_at IS NULL AND p.deleted_at IS NULL)`
 
+/** #5141: an apply writes only a live slot of this person's, so a delete landing after its read is not written over. */
+const liveSlot = (userId: string, id: string) =>
+  and(eq(s.sessionExercises.id, id), isNull(s.sessionExercises.deletedAt), ownedByUser(userId), inLiveSession)
+
 export async function loadTarget(db: Db, userId: string, id: string, opts: { includeRemoved?: boolean } = {}): Promise<TargetRow | null> {
   const [row] = await db
     .select({
@@ -574,7 +578,7 @@ export const sessionExerciseHandler: DomainHandler = {
         // LB-66: tombstone, and bump the parent program so the pull delta re-sends the subtree —
         // see `bumpProgramOfSession`. `undo` lifts the tombstone off this same row.
         const removed = await t.update(s.sessionExercises).set({ deletedAt: new Date() })
-          .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+          .where(liveSlot(userId, row.id))
           .returning({ id: s.sessionExercises.id })
         if (removed.length === 0) throw new TargetGone()
         await bumpProgramOfSession(t, userId, row.sessionId)
@@ -590,9 +594,9 @@ export const sessionExerciseHandler: DomainHandler = {
         // The move goes through the shift, which also places the row; the rest of the patch is written here.
         if (moveChange) await moveWithinSession(t, userId, row.sessionId, row.id, row.position, moveChange.to as number)
         const written = await t.update(s.sessionExercises).set(set)
-          .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+          .where(liveSlot(userId, row.id))
           .returning({ id: s.sessionExercises.id })
-        // #4620 review: the row left this account after it was read. Throwing rolls back the move above
+        // #4620 review: the row left this account after it was read (or, #5141, was deleted). Throwing rolls back the move above
         // too, so nothing is written and no change is recorded for it.
         if (written.length === 0) throw new TargetGone()
         // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's

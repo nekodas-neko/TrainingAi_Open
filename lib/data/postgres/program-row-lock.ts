@@ -23,6 +23,16 @@ export async function lockProgramRow(tx: SqlTx, programId: string): Promise<void
   await tx.execute(sql`SELECT id FROM programs WHERE id = ${programId} FOR NO KEY UPDATE`)
 }
 
+/**
+ * The same lock on this person's program, only while it is not deleted. False when it is gone: a delete that
+ * committed first is seen, and one that comes after waits for this transaction (#5141).
+ */
+export async function lockLiveProgramRow(tx: SqlTx, userId: string, programId: string): Promise<boolean> {
+  const { rows } = await tx.execute(sql`
+    SELECT id FROM programs WHERE id = ${programId} AND user_id = ${userId} AND deleted_at IS NULL FOR NO KEY UPDATE`)
+  return rows.length > 0
+}
+
 /** The program a session belongs to. */
 export async function lockProgramOfSession(tx: SqlTx, sessionId: string): Promise<void> {
   await tx.execute(sql`

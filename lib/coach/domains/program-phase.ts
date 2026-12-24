@@ -5,7 +5,8 @@ import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor
 import { FIELD_LABEL } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { driftAgainst, DELETED_PROGRAM_UNDO, undoRefused } from './types'
-import { withDomainLock } from '../lock-wait'
+import { withBoundedLockWait, withDomainLock } from '../lock-wait'
+import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
 
 /** Key in `beforeState` holding the anchor this change wrote; never a column. */
 const ANCHOR_AFTER = '_anchorAfter'
@@ -151,6 +152,8 @@ export const programPhaseHandler: DomainHandler = {
     return withDomainLock<HandlerApplyResult>(db, userId, 'program_phase', async t => {
       const state = await loadState(t, userId)
       if (!state) return { ok: false, reason: 'not_found' }
+      // #5141: deleted since that read is not found, not a change recorded against a tombstone.
+      if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, state.programId))) return { ok: false, reason: 'not_found' }
 
       const drift = driftAgainst(accepted, state as unknown as Record<string, unknown>)
       if (drift.length > 0) return { ok: false, reason: 'stale', drift }

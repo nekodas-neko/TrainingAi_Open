@@ -124,6 +124,12 @@ export interface DomainHandler {
     beforeState: Record<string, unknown>,
   ): Promise<{ ok: true; /** Said to the user after the summary when the undo restored nothing. */ note?: string } | UndoRefused>
   /**
+   * True only when this person's target was deleted: the one rule for "the target is gone", set by the domain
+   * that owns the row (#5141). False for a live row and for another account's. Absent where a domain has
+   * nothing that can be deleted under a change, or nobody asks.
+   */
+  targetGone?(db: Db, userId: string, targetId: string): Promise<boolean>
+  /**
    * The target's current values, keyed by patch field — what `undoCoachChange` compares against
    * the change's `to` before restoring (Q-468).
    *

@@ -306,8 +306,16 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
   return rows.filter(r => removed.has(r.name)).map(r => promptSafeLine(r.name))
 }
 
+/** #5141: this person's injury, deleted. Another account's id and a row that was never there are not "gone". */
+async function injuryGone(db: Db, userId: string, id: string): Promise<boolean> {
+  const [row] = await db.select({ deletedAt: s.injuries.deletedAt }).from(s.injuries)
+    .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId))).limit(1)
+  return row?.deletedAt != null
+}
+
 // `today` is the person's day in their own zone (see `handlerFor`), never computed here.
 export const injuryHandler = (today: string): DomainHandler => ({
+  targetGone: injuryGone,
   // Keyed by row id, not by muscle: undo addresses the injury the change created or updated, and
   // `activeInjury` looks one up by muscle — which is the wrong question on the way back, because
   // the muscle may since have a different active injury.
@@ -436,7 +444,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
         // (this lock, then the area lock; the create and update take only the area lock, so no one waits for them
         // the other way round), and reads its row under it. The Undo takes it the same way (`lockInjuryArea`).
         const { row } = await lockInjuryArea(t, userId, id)
-        if (!row) return { ok: false, reason: 'not_found' }
+        // #5141: deleted since the card was drawn, recovered or not.
+        if (!row || await injuryGone(t, userId, id)) return { ok: false, reason: 'not_found' }
         // #4411: resolving an injury that is already recovered is a repeat of the same change, refused as out of
         // date like any other, so six taps at once leave one write and one history row.
         if (row.resolvedDate != null) {
@@ -448,9 +457,10 @@ export const injuryHandler = (today: string): DomainHandler => ({
         }
 
         const marked = await t.update(s.injuries).set({ resolvedDate: today, updatedAt: new Date() })
-          .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
+          // #5141: a delete by hand takes no advisory lock, so the live guard is in the write itself.
+          .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt)))
           .returning({ id: s.injuries.id })
-        if (marked.length !== 1) throw new Error('injury resolve wrote no row')
+        if (marked.length !== 1) return { ok: false, reason: 'not_found' }
         return {
           ok: true,
           summary: `Marked ${row.muscleName} recovered`,
@@ -497,9 +507,10 @@ export const injuryHandler = (today: string): DomainHandler => ({
         // `activeInjuredMusclesInSession` count the same problem twice.
         const updated = await t.update(s.injuries)
           .set({ ...(severity ? { severity } : {}), ...(noteWritten ? { notes: note } : {}), updatedAt: new Date() })
-          .where(and(eq(s.injuries.id, existing.id), eq(s.injuries.userId, userId)))
+          .where(and(eq(s.injuries.id, existing.id), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt)))
           .returning({ id: s.injuries.id })
-        if (updated.length !== 1) throw new Error('injury update wrote no row')
+        // #5141: deleted by hand between the lookup and this write.
+        if (updated.length !== 1) return { ok: false, reason: 'not_found' }
         return {
           ok: true,
           // The same words as the card's: what was updated, and what the note reads now.
@@ -560,10 +571,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // in the write itself: a write that meets the delete waits for it and then matches nothing.
     const thisRow = and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId))
     const liveRow = and(thisRow, isNull(s.injuries.deletedAt))
-    const deletedByHand = async () => {
-      const [row] = await db.select({ deletedAt: s.injuries.deletedAt }).from(s.injuries).where(thisRow).limit(1)
-      return row?.deletedAt != null
-    }
+    const deletedByHand = () => injuryGone(db, userId, targetId)
     if (before.existed === false) {
       const removed = await db.update(s.injuries).set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(liveRow)
