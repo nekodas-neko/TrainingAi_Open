@@ -57,6 +57,13 @@ describe('next session with empty workouts in the history (#5102)', () => {
     expect((await adapterOver(rows).getNextSession('u', 'UTC')).session?.id).toBe('pull')
   })
 
+  it.each(['manual', 'ai_dynamic'])('an empty workout is no day towards a rest day (%s)', async mode => {
+    const history = [trained('pull', 3), trained('push', 1)]
+    const without = await adapterOver(history, mode).getNextSession('u', 'UTC')
+    const withEmpty = await adapterOver([...history, empty(2)], mode).getNextSession('u', 'UTC')
+    expect({ ...withEmpty, signals: undefined, program: undefined }).toEqual({ ...without, signals: undefined, program: undefined })
+  })
+
   it('a program session trained earlier today is still "already trained" after an empty one', async () => {
     const rows = [{ ...empty(0), startedAt: new Date() }, { ...trained('pull', 0), startedAt: new Date(Date.now() - 1) }]
     expect((await adapterOver(rows).getNextSession('u', 'UTC')).reason).toBe('Already trained: Pull')

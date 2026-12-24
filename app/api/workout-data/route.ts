@@ -37,6 +37,17 @@ import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-label
 export type { WorkoutExercise, PhaseStatus, PerSessionPhaseStatus };
 
 
+/** #5102: the newest logs a plan is built from. Read again only where a shown one is from an empty workout. */
+async function logsForPlan(
+  repo: Awaited<ReturnType<typeof getRepository>>,
+  userId: string,
+  names: string[],
+  lastLogs: Awaited<ReturnType<Awaited<ReturnType<typeof getRepository>>['getLastExerciseLogsBatch']>>,
+) {
+  if (![...lastLogs.values()].some(log => log.noProgram)) return lastLogs
+  return repo.getLastExerciseLogsBatch(userId, names, undefined, { forPlan: true })
+}
+
 async function getHandler(req: NextRequest) {
   try {
     return await handleWorkoutData(req);
@@ -179,7 +190,7 @@ async function handleWorkoutData(req: NextRequest) {
     // per-session calls the single-tab path makes — no partitioning needed (buildWorkoutExercises
     // only ever looks up its own session's exercise names).
     const unionNames = [...new Set(program.sessions.flatMap(s => s.exercises.map(ex => ex.exerciseName)))]
-    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences, , lastCompletedBySession, planPrMap, planLogs] = await Promise.all([
+    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences, , lastCompletedBySession, planPrMap] = await Promise.all([
       // The phases and every session's count, in one query (#4050).
       isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
       repo.listPersonalRecords(userId),
@@ -197,11 +208,11 @@ async function handleWorkoutData(req: NextRequest) {
       isAiDynamic ? repo.reconcileSessionsInPhase(userId, program.id).catch(() => {}) : Promise.resolve(),
       // #4597: when each session was last completed, by the session's own id: one read for the whole program.
       repo.getLastCompletedWorkoutBySession(userId, program.sessions.map(ps => ps.id)),
-      // #5102: planned weights come from these two; `prMap` and `lastLogs` are what is shown.
+      // #5102: planned weights come from this one; `prMap` is the record as shown.
       repo.listPersonalRecords(userId, { forPlan: true }),
-      repo.getLastExerciseLogsBatch(userId, unionNames, undefined, { forPlan: true }),
     ])
     const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]))
+    const planLogs = await logsForPlan(repo, userId, unionNames, lastLogs)
 
     // Per-session AI periodization state (ai_dynamic only) fetched in parallel.
     const periodizationBySession = new Map(
@@ -303,7 +314,7 @@ async function handleWorkoutData(req: NextRequest) {
   const todayStr = todayInTz(tz)
 
   const reads = lostReads({ userId, route: 'workout-data', tz })
-  const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences, planPrMap, planLogs] = await Promise.all([
+  const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences, planPrMap] = await Promise.all([
     // The phases and every session's count, in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
     repo.getLastExerciseLogsBatch(userId, exerciseNames),
@@ -330,9 +341,9 @@ async function handleWorkoutData(req: NextRequest) {
     // week's check-in hold (#3890) in the same read.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
     repo.listPersonalRecords(userId, { forPlan: true }),
-    repo.getLastExerciseLogsBatch(userId, exerciseNames, undefined, { forPlan: true }),
   ]);
   const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]));
+  const planLogs = await logsForPlan(repo, userId, exerciseNames, lastLogs);
 
   // Only count an exercise as "done today" if it was logged as part of *this* program
   // session — exercises shared between sessions (e.g. Tricep Cable Combo in both Push

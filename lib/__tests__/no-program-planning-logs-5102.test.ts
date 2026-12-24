@@ -9,8 +9,8 @@ const LIFT = 'Made Up Press'
 const exercise = { id: 'ex-1', sessionId: 'sess-1', position: 0, exerciseName: LIFT, exerciseRole: 'primary', muscleGroups: [] }
 const sess = { id: 'sess-1', programId: 'prog-1', name: 'Push', position: 0, exercises: [exercise] }
 const program = { id: 'prog-1', phaseMode: 'manual', schedule: null, sessions: [sess] }
-const log = (weightKg: number, styleName?: string) => new Map([[LIFT, {
-  styleName, loggedAt: new Date('2026-12-20T00:00:00Z'), sets: [{ weightKg, reps: 8 }],
+const log = (weightKg: number, styleName?: string, noProgram?: boolean) => new Map([[LIFT, {
+  styleName, noProgram, loggedAt: new Date('2026-12-20T00:00:00Z'), sets: [{ weightKg, reps: 8 }],
 }]])
 const answers: Record<string, (args: unknown[]) => unknown> = {
   getActiveProgram: () => program,
@@ -18,7 +18,7 @@ const answers: Record<string, (args: unknown[]) => unknown> = {
   listExerciseLibrary: () => [{ name: LIFT, equipment: ['Barbell'], muscles: [], exerciseType: 'weighted' }],
   getProgramPhaseState: () => ({ phases: [], sessionCounts: new Map() }),
   // The newest log is an empty workout's, at 100 with no style; the newest program log was 50 in "Heavy".
-  getLastExerciseLogsBatch: ([, , , opts]) => (opts as { forPlan?: boolean } | undefined)?.forPlan ? log(50, 'Heavy') : log(100),
+  getLastExerciseLogsBatch: ([, , , opts]) => (opts as { forPlan?: boolean } | undefined)?.forPlan ? log(50, 'Heavy') : log(100, undefined, true),
   getLastRealOneRmBatch: () => new Map(),
   listPersonalRecords: () => new Map(),
   getExerciseEstimates: () => [],
@@ -45,6 +45,16 @@ describe('planning reads skip empty workouts (#5102)', () => {
     const [lift] = param === 'all' ? body.perSession['sess-1'].exercises : body.exercises
     expect({ style: lift.styleName, opensOn: lift.latestWeight, last: lift.lastSetWeights })
       .toEqual({ style: 'Heavy', opensOn: 50, last: [100] })
+  })
+
+  it('reads the newest logs once where none is from an empty workout', async () => {
+    const { GET } = await import('@/app/api/workout-data/route')
+    const asked: unknown[] = []
+    const real = answers.getLastExerciseLogsBatch
+    answers.getLastExerciseLogsBatch = args => { asked.push(args[3]); return log(50, 'Heavy') }
+    await GET(new NextRequest('http://x/api/workout-data?session=sess-1'))
+    answers.getLastExerciseLogsBatch = real
+    expect(asked).toEqual([undefined])
   })
 
   it('says which history entries came from an empty workout', async () => {

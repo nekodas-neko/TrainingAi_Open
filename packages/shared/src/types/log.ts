@@ -46,6 +46,9 @@ export interface ExerciseLog {
   interExerciseRestSec?: number
   prepTimeSec?: number
   exerciseDeloaded?: boolean
+  /** #5102: this log is from an empty workout. Set only by the newest-log read, which a plan must not
+   *  take it from. */
+  noProgram?: boolean
   /** #3745: the after-the-last-set answer, -1 / 0 / +1 against the plan, and who chose it. */
   effortVsPlan?: EffortVsPlan | null
   effortSource?: EffortSource | null

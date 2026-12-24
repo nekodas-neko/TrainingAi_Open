@@ -83,7 +83,7 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
       style: x.progressionStyle, styleName: x.styleName, repMax: x.prevRepMaxReps, held: x.liftPreference ?? null,
     }))
     const next = await repo.getNextSession(user, TZ)
-    return {
+    const said = {
       session: lifts(session.exercises),
       batch: lifts(batch.perSession[sessionId].exercises),
       phase: session.phaseStatus,
@@ -91,6 +91,8 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
       next: next.session?.name ?? null,
       reason: next.reason,
     }
+    // Each person has their own program, so row ids differ; everything a person reads must not.
+    return JSON.parse(JSON.stringify(said, (key, value) => key === 'id' || key.endsWith('Id') ? undefined : value)) as typeof said
   }
 
   async function cleanUp(user: string) {
