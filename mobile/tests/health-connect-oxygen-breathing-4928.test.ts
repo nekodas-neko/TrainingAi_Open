@@ -190,3 +190,26 @@ test('another account hears its own answer and sends its own queue', async () =>
   assert.deepEqual((await other.disk()).serverTypes, []);
   assert.equal(hc.sent.filter((batch) => batch.user === 'account-two' && batch.ids.includes('oxygen-queued')).length, 0);
 });
+
+// The server goes back and only a blood oxygen reading is left to send: read after it, or queued before.
+for (const [name, queuedBefore] of [['arrives after', false], ['was queued before', true]] as const)
+  test(`a reading that ${name} a rollback does not ask for permissions back`, async () => {
+    const { hc, me, store } = await setUp('new');
+    if (queuedBefore) {
+      hc.write(reading('oxygen-rollback', 'OxygenSaturation', 94));
+      hc.offline(true);
+      hc.advance();
+      await store.run(true);
+      hc.offline(false);
+      hc.server('old');
+    } else {
+      hc.server('old');
+      hc.write(reading('oxygen-rollback', 'OxygenSaturation', 94));
+    }
+    hc.advance();
+    await store.run(true);
+    assert.equal(store.getSnapshot().error, null);
+    hc.advance();
+    await (await me.open()).run(true);
+    assert.equal(store.getSnapshot().error, null);
+  });
