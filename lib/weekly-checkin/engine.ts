@@ -62,7 +62,7 @@ import {
   type CheckinLiftRow, type CheckinRow, type ProgramLift,
 } from '@/lib/data/postgres/slices/weekly-checkin'
 import { applyCoachPatch, undoCoachChange } from '@/lib/coach/apply'
-import { lockLiftWrites } from '@/lib/coach/lock-wait'
+import { lockAccountRow, lockLiftWrites } from '@/lib/coach/lock-wait'
 import { injuryAreaKeySql } from '@/lib/coach/domains/injury'
 import { boundedReadWrite } from '@/lib/data/postgres/slices/periodization'
 import { isBoundedLockTimeout, isDeadlock } from '@/lib/api/route-errors'
@@ -115,6 +115,8 @@ async function liftTransaction(ctx: EngineCtx, run: (tx: Db) => Promise<void>): 
     await ctx.db.transaction(async txRaw => {
       const tx = txRaw as unknown as Db
       await lockLiftWrites(tx, ctx.userId)
+      // #4435: before the check-in's first row, so an account deletion and this cannot deadlock.
+      if (!await lockAccountRow(tx, ctx.userId)) throw notFound()
       await run(tx)
     })
   } catch (err) {
@@ -683,6 +685,7 @@ export async function dismissCheckin(ctx: EngineCtx, weekStart: string): Promise
   }
   await ctx.db.transaction(async txRaw => {
     const tx = txRaw as unknown as Db
+    if (!await lockAccountRow(tx, ctx.userId)) throw notFound() // #4435
     await tx.insert(s.weeklyCheckins)
       .values({ userId: ctx.userId, weekStart, appliesWeekStart: shiftDateStr(weekStart, 7) })
       .onConflictDoNothing()

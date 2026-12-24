@@ -13,7 +13,7 @@ import { liftPreferenceHandler, StaleLiftPreference, StartingEstimatesUnreadable
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
-import { withBoundedLockWait, withDomainLock } from './lock-wait'
+import { lockAccountRow, withDomainLock } from './lock-wait'
 
 export type { ApplyOutcome } from './domains/types'
 
@@ -118,12 +118,7 @@ async function applyOutsideTransaction(
       // person's programs, so holding a program and then wanting the user row would be one side of a cycle with
       // it (#4162). The user row comes first, as in the ladder in docs/lift-write-lock-order.md. An account that
       // is gone has nothing to apply to.
-      let accountThere = false
-      await withBoundedLockWait(t, async () => {
-        const { rows } = await t.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
-        accountThere = rows.length > 0
-      })
-      if (!accountThere) return { ok: false as const, reason: 'not_found' as const }
+      if (!await lockAccountRow(t, userId)) return { ok: false as const, reason: 'not_found' as const }
       const result = await handler.apply(t, userId, patch, accepted)
       if (!result.ok) throw new Refused(result)
       // The record holds what was written where that differs from what was asked (#4452): Undo compares the row
@@ -286,23 +281,27 @@ export async function undoCoachChange(db: Db, userId: string, changeId: string):
   // One transaction around the restore and the mark, so a failure anywhere leaves both unwritten; the wait
   // is bounded and is answered as `busy`, reported once.
   try {
-    return await withDomainLock<ApplyOutcome>(db, userId, undoLockKey(record.domain as CoachPatchDomain, record.targetId), async t => {
-      const [fresh] = await t.select({ undoneAt: s.coachChanges.undoneAt }).from(s.coachChanges)
-        .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId))).limit(1)
-      if (!fresh) return { ok: false, reason: 'not_found' }
-      if (fresh.undoneAt) return { ok: false, reason: 'invalid', detail: 'Already undone' }
-      await handler.lockForUndo?.(t, userId, record.targetId)
-      const drifted = await checkDrift(t)
-      if (drifted) return drifted
-      const restored = await handler.undo(t, userId, record.targetId, (record.beforeState ?? {}) as Record<string, unknown>)
-      // Thrown, not returned, so anything the handler wrote before refusing rolls back with it (#4620 review).
-      if (!restored.ok) throw new Refused(restored)
-      const marked = await t.update(s.coachChanges).set({ undoneAt: new Date() })
-        .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId), isNull(s.coachChanges.undoneAt)))
-        .returning({ id: s.coachChanges.id })
-      // Cannot happen under the lock; if it ever does, the restore rolls back with it.
-      if (marked.length !== 1) throw new Refused({ ok: false, reason: 'invalid', detail: 'Already undone' })
-      return { ok: true, changeId, summary: `Undid: ${record.summary}${restored.note ? `. ${restored.note}` : ''}` }
+    // #4435: the person's row before the domain lock and the domain's rows, as its apply takes it.
+    return await db.transaction(async outer => {
+      if (!await lockAccountRow(outer as unknown as Db, userId)) return { ok: false as const, reason: 'not_found' as const }
+      return await withDomainLock<ApplyOutcome>(outer as unknown as Db, userId, undoLockKey(record.domain as CoachPatchDomain, record.targetId), async t => {
+        const [fresh] = await t.select({ undoneAt: s.coachChanges.undoneAt }).from(s.coachChanges)
+          .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId))).limit(1)
+        if (!fresh) return { ok: false, reason: 'not_found' }
+        if (fresh.undoneAt) return { ok: false, reason: 'invalid', detail: 'Already undone' }
+        await handler.lockForUndo?.(t, userId, record.targetId)
+        const drifted = await checkDrift(t)
+        if (drifted) return drifted
+        const restored = await handler.undo(t, userId, record.targetId, (record.beforeState ?? {}) as Record<string, unknown>)
+        // Thrown, not returned, so anything the handler wrote before refusing rolls back with it (#4620 review).
+        if (!restored.ok) throw new Refused(restored)
+        const marked = await t.update(s.coachChanges).set({ undoneAt: new Date() })
+          .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId), isNull(s.coachChanges.undoneAt)))
+          .returning({ id: s.coachChanges.id })
+        // Cannot happen under the lock; if it ever does, the restore rolls back with it.
+        if (marked.length !== 1) throw new Refused({ ok: false, reason: 'invalid', detail: 'Already undone' })
+        return { ok: true, changeId, summary: `Undid: ${record.summary}${restored.note ? `. ${restored.note}` : ''}` }
+      })
     })
   } catch (err) {
     if (err instanceof Refused) return err.outcome
