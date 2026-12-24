@@ -22,6 +22,7 @@ export const world = {
   /** `undefined`: not answered yet. */
   connection: undefined as unknown,
   overview: null as unknown,
+  zones: null as unknown,
   battery: null as unknown,
   nights: null as unknown[] | null,
   imported: { ready: true, enabled: false, needsPermission: false },
@@ -35,12 +36,14 @@ export const useWorkoutResource = (spec: { path: string }, enabled = true) => {
   const data =
     spec.path === '/api/oura/connection' ? world.connection
       : spec.path === '/api/body-battery' ? world.battery
-        : spec.path === '/api/body-metadata' && enabled ? world.overview : null;
+        : spec.path === '/api/body-metadata' && enabled ? world.overview
+          : spec.path === '/api/zone-minutes' && enabled ? world.zones : null;
   return { data: data ?? null, loading: false, error: null, refresh() {} };
 };
 export const batterySpec = () => ({ path: '/api/body-battery' });
 export const readinessSpec = () => ({ path: '/api/readiness-score' });
 export const bodyOverviewSpec = () => ({ path: '/api/body-metadata' });
+export const zoneSpec = () => ({ path: '/api/zone-minutes' });
 export const useHealthClock = () => ({ today: '2026-01-15', timezone: 'Europe/London' });
 export const useHealthSleep = () => [];
 export const useHealthSelector = (select: (state: unknown) => unknown) => select({ sleep: world.nights });

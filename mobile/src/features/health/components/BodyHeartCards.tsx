@@ -23,6 +23,7 @@ import {
   heartReadingText,
   hrvBaselineBand,
   latestReading,
+  loadIsEmpty,
   type Cue,
 } from '../data/body-view';
 import { useHealthClock } from '../data/HealthDataProvider';
@@ -296,7 +297,7 @@ function BlockTrend({ view, loaded }: { view: BlockTrendView; loaded: boolean })
  * monotony and strain, the stress line and the explainer. Acute and chronic load are not shown,
  * as in the current app.
  */
-function TrainingLoadCardImpl() {
+function TrainingLoadCardImpl({ hideEmpty = false }: { hideEmpty?: boolean }) {
   const { theme } = useTheme();
   const load = useWorkoutResource(loadSpec);
   const interpretation = load.data?.interpretation;
@@ -311,6 +312,7 @@ function TrainingLoadCardImpl() {
       ? interpretation
       : null;
   const zone = acwrZoneLabel(interpretation);
+  if (hideEmpty && loadIsEmpty(load.data)) return null;
   return (
     <Card>
       <Stack direction="row" align="center" justify="space-between">

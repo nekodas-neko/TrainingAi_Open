@@ -169,7 +169,107 @@ function EnergyBalanceCardImpl() {
   );
 }
 
-/** Water: today's amount in L or ml, the goal line, a progress bar and a Log control. */
+// The metrics with a 14-day chart. `caption` is the chart's unit where the figure does not name it.
+const TRENDS = {
+  proteinPerKg: { key: 'proteinPerKg', title: 'Protein per kg bodyweight', caption: 'g/kg' },
+  steps: { key: 'steps', title: 'Steps', caption: '' },
+  waterMl: { key: 'waterMl', title: 'Water', caption: 'L' },
+} as const;
+
+/**
+ * One metric's 14 days: the chart (weekday labels, value axis, gridlines, a goal line where there is
+ * a goal), the "vs last week" change and the read's status. `points` is absent with no readings.
+ */
+function useTrendChart(key: keyof typeof TRENDS) {
+  const def = TRENDS[key];
+  const { today } = useHealthClock();
+  const { theme } = useTheme();
+  const cueColor = useCueColor();
+  const state = useWorkoutResource(trendsSpec(today));
+  const goals = useWorkoutResource(goalsSpec);
+  const trends = state.data?.trends ?? [];
+  const color = {
+    proteinPerKg: theme.anatomy.main,
+    steps: theme.tones.activity.foreground,
+    waterMl: theme.tones.recovery.foreground,
+  }[def.key];
+  const goal = {
+    proteinPerKg: null,
+    steps: goals.data?.stepsGoal ?? null,
+    waterMl: mlToLitres(goals.data?.waterGoalMl ?? null),
+  }[def.key];
+  // Water is charted in litres so the figure and the chart share one unit.
+  const read = (day: (typeof trends)[number]) =>
+    def.key === 'waterMl' ? mlToLitres(day.waterMl) : day[def.key];
+  const shown = trimLeadingGaps(trends, read) ?? [];
+  const change = weekOverWeekChange(trends.map(read), {
+    partialLastDay: true,
+    ...TREND_CHANGE_FORMAT[def.key],
+  });
+  return {
+    ...def,
+    state,
+    change,
+    /** Nothing to draw yet and the read is on its way. */
+    loading: state.data === null && state.loading,
+    changeColor:
+      change && change.direction !== 'same'
+        ? cueColor(change.direction === 'up' ? 'good' : 'bad')
+        : undefined,
+    points: trends.some((day) => day[def.key] !== null)
+      ? shown.map((day, index) => ({ label: day.date, value: read(day), x: index }))
+      : undefined,
+    chart: {
+      readable: true,
+      gridlines: true,
+      yAxis: true,
+      fill: true,
+      dots: 'isolated',
+      color,
+      axisLabels: dateAxis(shown.map((day) => day.date)),
+      denseAxis: true,
+      smooth: true,
+      target: goal ? { value: goal, label: 'Goal' } : undefined,
+    } as const,
+    status: (
+      <ResourceStatus inline whenActive label="Activity trends" state={state} refresh={state.refresh} />
+    ),
+  };
+}
+
+/** Today's steps heading their own 14-day chart, with the plus to log. */
+function StepsCardImpl({
+  steps,
+  answered,
+  onOpen,
+  onLog,
+}: {
+  steps: number | null;
+  answered?: boolean;
+  onOpen: () => void;
+  onLog: () => void;
+}) {
+  const trend = useTrendChart('steps');
+  return (
+    <HealthMetricCard
+      title={trend.title}
+      value={steps}
+      answered={answered}
+      unit="steps today"
+      tone="activity"
+      caption={trend.points && '14 days'}
+      captionChange={trend.points && trend.change ? { text: trend.change.text, color: trend.changeColor } : undefined}
+      onOpen={onOpen}
+      onLog={onLog}
+      points={trend.points}
+      chart={trend.chart}
+      chartLoading={trend.loading}
+      status={trend.status}
+    />
+  );
+}
+
+/** Today's water in L or ml heading its 14-day chart, with the goal bar and the plus to log. */
 function WaterCardImpl({
   waterMl,
   goalMl,
@@ -184,123 +284,67 @@ function WaterCardImpl({
   onOpen: () => void;
   onLog: () => void;
 }) {
+  const trend = useTrendChart('waterMl');
   const goal = goalMl ?? DEFAULT_WATER_GOAL_ML;
+  const goalText = waterGoalText(goal);
   return (
     <HealthMetricCard
-      title="Water"
+      title={trend.title}
       valueText={formatWaterMl(waterMl)}
       answered={answered}
+      unit="today"
       tone="recovery"
-      caption={waterGoalText(goal) ?? 'Today'}
+      // The chart is in litres whatever today's figure reads in, so with no change to say it, say so.
+      caption={trend.points && (trend.change ? '14 days' : `14 days · ${trend.caption}`)}
+      captionChange={trend.points && trend.change ? { text: trend.change.text, color: trend.changeColor } : undefined}
       onOpen={onOpen}
       onLog={onLog}
+      points={trend.points}
+      chart={trend.chart}
+      chartLoading={trend.loading}
+      status={trend.status}
     >
       {waterMl !== null && goal > 0 && <ProgressBar value={waterMl / goal} />}
+      {goalText && (
+        <AppText variant="caption" tone="muted">
+          {goalText}
+        </AppText>
+      )}
     </HealthMetricCard>
   );
 }
 
-/**
- * The 14-day Protein, Steps and Water charts: weekday labels, value axis, gridlines, a goal line
- * where there is a goal, and the "vs last week" change.
- */
-function ActivityTrendChartsImpl() {
-  const { today } = useHealthClock();
-  const { theme } = useTheme();
-  const cueColor = useCueColor();
-  const state = useWorkoutResource(trendsSpec(today));
-  const goals = useWorkoutResource(goalsSpec);
-  const trends = state.data?.trends ?? [];
-  const defs = [
-    {
-      key: 'proteinPerKg',
-      title: 'Protein per kg bodyweight',
-      caption: 'g/kg',
-      color: theme.anatomy.main,
-      goal: null,
-    },
-    {
-      key: 'steps',
-      title: 'Steps',
-      caption: '',
-      color: theme.tones.activity.foreground,
-      goal: goals.data?.stepsGoal ?? null,
-    },
-    {
-      key: 'waterMl',
-      title: 'Water',
-      caption: 'L',
-      color: theme.tones.recovery.foreground,
-      goal: mlToLitres(goals.data?.waterGoalMl ?? null),
-    },
-  ] as const;
+/** Protein per kg over 14 days, drawn once there is a reading. */
+function ProteinCardImpl() {
+  const trend = useTrendChart('proteinPerKg');
+  const { change } = trend;
   return (
-    <StableContent loading={state.data === null && state.loading}>
-      {defs
-        .filter((def) => trends.some((day) => day[def.key] !== null))
-        .map((def) => {
-          // Water is charted in litres so the tile and the chart share one unit.
-          const read = (day: (typeof trends)[number]) =>
-            def.key === 'waterMl' ? mlToLitres(day.waterMl) : day[def.key];
-          const shown = trimLeadingGaps(trends, read) ?? [];
-          const change = weekOverWeekChange(trends.map(read), {
-            partialLastDay: true,
-            ...TREND_CHANGE_FORMAT[def.key],
-          });
-          return (
-            <HealthMetricCard
-              key={def.key}
-              title={def.title}
-              caption={`${def.caption ? `${def.caption} · ` : ''}last 14 days`}
-              points={shown.map((day, index) => ({
-                label: day.date,
-                value: read(day),
-                x: index,
-              }))}
-              chart={{
-                readable: true,
-                gridlines: true,
-                yAxis: true,
-                fill: true,
-                dots: 'isolated',
-                color: def.color,
-                axisLabels: dateAxis(shown.map((day) => day.date)),
-                denseAxis: true,
-                smooth: true,
-                target: def.goal ? { value: def.goal, label: 'Goal' } : undefined,
-              }}
-              status={
-                <ResourceStatus
-                  inline
-                  whenActive
-                  label="Activity trends"
-                  state={state}
-                  refresh={state.refresh}
-                />
-              }
+    <StableContent loading={trend.loading}>
+      {trend.points && (
+        <HealthMetricCard
+          title={trend.title}
+          caption={`${trend.caption} · last 14 days`}
+          points={trend.points}
+          chart={trend.chart}
+          status={trend.status}
+        >
+          {change && (
+            <AppText
+              variant="label"
+              tone={change.direction === 'same' ? 'muted' : undefined}
+              style={trend.changeColor ? { color: trend.changeColor } : undefined}
             >
-              {change && (
-                <AppText
-                  variant="label"
-                  tone={change.direction === 'same' ? 'muted' : undefined}
-                  style={
-                    change.direction === 'same'
-                      ? undefined
-                      : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') }
-                  }
-                >
-                  {change.text}
-                </AppText>
-              )}
-            </HealthMetricCard>
-          );
-        })}
+              {change.text}
+            </AppText>
+          )}
+        </HealthMetricCard>
+      )}
     </StableContent>
   );
 }
 
 /**
- * The Ring group: battery and time worn, the wear-time chart with its change since last week, and
+ * The ring's card: battery and time worn, the wear-time chart with its change since last week, and
  * the two contributors links. Shown only once the ring has produced data, as in the current app.
  */
 function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
@@ -335,9 +379,6 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
   });
   return (
     <>
-      <AppText variant="groupTitle" tone="muted" accessibilityRole="header" style={{ marginTop: theme.spacing.sm }}>
-        Ring
-      </AppText>
       <Card>
         <AppText variant="eyebrow" tone="muted">
           Ring status
@@ -425,6 +466,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
   );
 }
 export const EnergyBalanceCard = memo(EnergyBalanceCardImpl);
-export const ActivityTrendCharts = memo(ActivityTrendChartsImpl);
+export const StepsCard = memo(StepsCardImpl);
+export const ProteinCard = memo(ProteinCardImpl);
 export const RingCards = memo(RingCardsImpl);
 export const WaterCard = memo(WaterCardImpl);

@@ -19,6 +19,7 @@ import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import {
   AppText,
   Card,
+  RereadingSpinner,
   Grid,
   MetricCard,
   Icon,
@@ -336,10 +337,11 @@ function HomeWidgetBody({
               </AppText>
             </SegmentRing>
             <Stack style={{ flex: 1, minWidth: 0 }} gap="xs">
-              <Stack direction="row" align="baseline" justify="space-between" gap="sm">
+              <Stack direction="row" align="baseline" justify="space-between" gap="xs">
                 <AppText variant="cardTitle" tone="muted">
                   Nutrition
                 </AppText>
+                <RereadingSpinner episode={energy?.rereading} />
                 <AppText variant="caption" tone="muted" style={{ flexShrink: 1 }}>
                   {goal === null
                     ? ''

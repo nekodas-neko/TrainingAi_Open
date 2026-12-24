@@ -63,6 +63,13 @@ export type ResourceState<T = unknown> = {
   notFound?: boolean;
   /** For a view with a `degraded` hook: when the server answered the good copy shown; null if what is shown is not one. */
   goodAt?: number | null;
+  /**
+   * For a view with a `degraded` hook: set while what is shown is being read again because the server
+   * could not make one of its reads (#4522), whether that is the good copy held or, once the hold has
+   * ended, the lesser answer. The number names the episode and stays until a whole answer arrives.
+   * Null while `error` is set.
+   */
+  rereading?: number | null;
 };
 const empty: ResourceState = {
   data: null,
@@ -86,6 +93,8 @@ const APPLIED_KEY = 'workout-history-applied.v1';
 export type AppliedHistory = HistoryOperation & { confirmedAt?: number };
 const APPLIED_KEPT = 200;
 type Marks = Record<string, { epoch: number; at: number }>;
+// Across instances, so an episode after an account switch is never mistaken for an earlier one.
+let episodes = 0;
 
 /** Old saved copies removed in one transaction: small enough that a screen read waits briefly behind it. */
 export const REMOVE_BATCH = 100;
@@ -100,6 +109,8 @@ type Entry = {
   writeEndsHold?: boolean;
   /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
   rereading: boolean;
+  /** The episode `rereading` belongs to, for `ResourceState.rereading`. */
+  episode: number | null;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
   /** When the server answered what is shown, from disk or just now; null when that is not known. */
@@ -156,6 +167,8 @@ export class WorkoutResources {
   // rest stay expired and load when a reader next mounts. Kept apart from `entries` so watching a
   // view never creates an entry, and so never makes a load happen that would not have.
   private readers = new Map<string, number>();
+  private claims = new Map<string, number>();
+  private peeks = new Map<string, number>();
   private listeners = new Set<() => void>();
   private invalidationListeners = new Set<(paths: string[]) => void>();
   private generation = 0;
@@ -220,7 +233,16 @@ export class WorkoutResources {
     };
   };
   private publish(entry: Entry, state: ResourceState) {
-    entry.state = entry.degraded ? { ...state, goodAt: entry.goodAt } : state;
+    if (!entry.rereading) entry.episode = null;
+    else entry.episode ??= ++episodes;
+    entry.state = entry.degraded
+      ? {
+          ...state,
+          goodAt: entry.goodAt,
+          // A failed read says so itself, and a spinner beside it would turn for as long as it fails.
+          rereading: state.data === null || state.error ? null : entry.episode,
+        }
+      : state;
     this.listeners.forEach((listener) => listener());
   }
   subscribeInvalidation = (listener: (paths: string[]) => void) => {
@@ -275,6 +297,7 @@ export class WorkoutResources {
         holdWithinDay: spec.holdWithinDay,
         writeEndsHold: spec.writeEndsHold,
         rereading: false,
+        episode: null,
         goodAt: null,
         readAt: null,
         holdRevision: 0,
@@ -333,6 +356,33 @@ export class WorkoutResources {
       });
     }
     return this.holdEpoch;
+  }
+  /**
+   * Nobody is reading this view for real now, so nothing refreshes it: no mounted reader has its read
+   * enabled, and one is only peeking at the phone's copy, or the last read asked was a peek.
+   */
+  private peekedOnly(entry: Entry) {
+    const key = resourceKey(entry.spec);
+    return !this.claims.get(key) && (entry.localOnly || this.peeks.has(key));
+  }
+  /**
+   * Counts a mounted reader of `spec` until the returned function is called: one that reads it from
+   * the server (`enabled`), or one that only peeks. A direct `load` counts as neither.
+   */
+  claim<T>(spec: Pick<ResourceSpec<T>, 'path' | 'query' | 'partition'>, enabled = true): () => void {
+    const counts = enabled ? this.claims : this.peeks;
+    const key = resourceKey(spec);
+    const generation = this.generation;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      // As `watch`: `cancel` forgot every count.
+      if (released || generation !== this.generation) return;
+      released = true;
+      const left = (counts.get(key) ?? 1) - 1;
+      if (left > 0) counts.set(key, left);
+      else counts.delete(key);
+    };
   }
   load<T>(spec: ResourceSpec<T>, manual = false, localOnly = false): Promise<void> {
     const entry = this.entry(spec);
@@ -636,6 +686,7 @@ export class WorkoutResources {
     entry.holdRevision++;
     entry.hydrated = true;
     entry.policy.invalidate();
+    entry.rereading = false;
     this.publish(entry, { data, loading: false, refreshing: false, saved: true, error: null });
     if (entry.cache && !entry.cache(data)) {
       return;
@@ -899,7 +950,16 @@ export class WorkoutResources {
     }
     entry.hydrated = true;
     entry.policy.succeeded();
-    entry.readAt = this.now();
+    const at = this.now();
+    entry.readAt = at;
+    const partial = spec.degraded?.(data) ?? false;
+    entry.rereading = partial;
+    // #5166. The hold is measured from the answer now shown, as after a load: this one if it is whole,
+    // none if it is marked. So a download only ever makes the held copy newer.
+    if (entry.degraded) {
+      entry.goodAt = partial ? null : at;
+      entry.goodHoldRevision = entry.holdRevision;
+    }
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }
@@ -1177,7 +1237,7 @@ export class WorkoutResources {
       [...this.entries.entries()]
         .filter(
           ([key, entry]) =>
-            !entry.localOnly && (includeUnmounted || (this.readers.get(key) ?? 0) > 0),
+            !this.peekedOnly(entry) && (includeUnmounted || (this.readers.get(key) ?? 0) > 0),
         )
         .map(([, entry]) => this.load(entry.spec, manual)),
     );
@@ -1191,7 +1251,7 @@ export class WorkoutResources {
   refreshScreen(force: (spec: Pick<ResourceSpec<unknown>, 'path' | 'query' | 'partition'>) => boolean) {
     return Promise.all(
       [...this.entries.entries()]
-        .filter(([key, entry]) => !entry.localOnly && (this.readers.get(key) ?? 0) > 0)
+        .filter(([key, entry]) => !this.peekedOnly(entry) && (this.readers.get(key) ?? 0) > 0)
         .map(([, entry]) => this.load(entry.spec, force(entry.spec))),
     );
   }
@@ -1212,7 +1272,7 @@ export class WorkoutResources {
       [...this.entries.entries()]
         .filter(
           ([key, entry]) =>
-            !entry.localOnly &&
+            !this.peekedOnly(entry) &&
             !entry.denied &&
             (entry.state.data
               ? entry.state.error || entry.rereading
@@ -1383,6 +1443,8 @@ export class WorkoutResources {
     this.generation++;
     this.entries.clear();
     this.readers.clear();
+    this.claims.clear();
+    this.peeks.clear();
     this.mediaRequests.clear();
     this.epoch = null;
     this.changes.cancel();
