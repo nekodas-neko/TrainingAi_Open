@@ -1,6 +1,6 @@
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { AppText } from './AppText';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { Pressable } from './Pressable';
 import { Stack } from './Stack';
 import { fieldMessageLiveRegion } from './live-region';
@@ -15,6 +15,7 @@ import { useTheme } from '../theme/ThemeProvider';
 export function PickerField({
   label,
   value,
+  icon,
   onPress,
   disabled = false,
   busy = false,
@@ -22,6 +23,8 @@ export function PickerField({
 }: {
   label: string;
   value: string;
+  /** Drawn in place of the value's words, which are still spoken: for a field too narrow for them. */
+  icon?: IconName;
   onPress: () => void;
   disabled?: boolean;
   /** The choices are being read: a spinner stands where the chevron was, and a press waits. */
@@ -60,12 +63,18 @@ export function PickerField({
           backgroundColor: disabled ? theme.colors.raised : theme.colors.surface,
         }}
       >
-        <AppText
-          tone={isUnset(value) ? 'muted' : 'text'}
-          style={[{ flex: 1, minWidth: 0 }, disabled ? { color: theme.colors.disabled } : null]}
-        >
-          {value}
-        </AppText>
+        {icon ? (
+          <View style={{ flex: 1, alignItems: 'center' }}>
+            <Icon name={icon} tone={disabled ? 'muted' : 'text'} />
+          </View>
+        ) : (
+          <AppText
+            tone={isUnset(value) ? 'muted' : 'text'}
+            style={[{ flex: 1, minWidth: 0 }, disabled ? { color: theme.colors.disabled } : null]}
+          >
+            {value}
+          </AppText>
+        )}
         {busy ? (
           <ActivityIndicator color={theme.colors.muted} />
         ) : (

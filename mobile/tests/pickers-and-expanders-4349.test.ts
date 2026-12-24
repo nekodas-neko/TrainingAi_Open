@@ -107,3 +107,10 @@ test('a picker that is reading its choices shows a spinner, as the calendar butt
   const settings = readFileSync(new URL('../src/features/platform/components/IntegrationSettings.tsx', import.meta.url), 'utf8');
   assert.match(settings, /label="Workout calendar"[\s\S]{0,400}?busy=\{busy\}/);
 });
+
+test('the session icon field is as narrow as the button was, so the name field keeps its width', () => {
+  const editor = readFileSync(new URL('../src/features/programs/SessionEditor.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /width: theme\.sizes\.touchTarget \* 2 \}\}>\s*<SessionIconPicker/);
+  const picker = readFileSync(new URL('../src/features/programs/SessionIconPicker.tsx', import.meta.url), 'utf8');
+  assert.match(picker, /icon=\{storedIconName\(value\) \?\? 'workout'\}/);
+});

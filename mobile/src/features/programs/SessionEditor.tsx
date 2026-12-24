@@ -219,7 +219,7 @@ export function SessionEditor({
               value={session.name}
               onChangeText={(name) => update({ name })}
             />
-            <View style={{ width: theme.sizes.touchTarget * 3 }}>
+            <View style={{ width: theme.sizes.touchTarget * 2 }}>
               <SessionIconPicker
                 value={session.icon ?? DEFAULT_SESSION_ICON}
                 onChange={(icon) => update({ icon })}
