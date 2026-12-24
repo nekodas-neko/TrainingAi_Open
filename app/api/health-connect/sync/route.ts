@@ -4,7 +4,7 @@ import { auth } from '@/auth';
 import { getRepository } from '@/lib/data';
 import { rateLimit } from '@/lib/rate-limit';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
-import { splitHealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
+import { acceptedHealthConnectRecord, splitHealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
 import { reportServerError } from '@/lib/observability';
 import { healthConnectSessionAsWorkout } from '@trainingai/shared/health/health-connect-workouts';
 import { ingestDayRejection } from '@trainingai/shared/validation/ingest-clock';
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     (body.body as { rebuild?: unknown }).rebuild === true;
   // #2828 N3: records are judged one at a time, so a bad one is refused with its reason and the rest
   // still land. Only a body that is not a batch at all is a 400.
-  const batch = rebuild ? null : splitHealthConnectBatch(body.body);
+  const batch = rebuild ? null : splitHealthConnectBatch(body.body, acceptedHealthConnectRecord);
   if (!rebuild && !batch)
     return NextResponse.json({ error: 'Invalid health records' }, { status: 400 });
   const deferred = batch

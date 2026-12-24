@@ -18,7 +18,7 @@ const HOURS_IN_DAY = 24
 /** MET: 1 is sitting still, ~23 is a world-class sprint. */
 const MET_MAX = 25
 /** Respiration: a resting adult is 12-20; the ceiling is well past any real reading. */
-const BREATH_RPM_MAX = 60
+export const BREATH_RPM_MAX = 60
 /** The ring reports ambient-range temperatures as well as skin-range ones (ops doc §4). */
 const TEMP_C_MIN = 0
 const TEMP_C_MAX = 60

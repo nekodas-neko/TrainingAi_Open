@@ -209,3 +209,13 @@ it('#3309: a swept session whose id came back is reported as revived', async () 
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ exercisesRevived: 1, workoutNotes: [] });
 });
+it('takes blood oxygen and breathing rate records (#4928)', async () => {
+  const common = { sourcePackage: 'com.test.watch', recordingMethod: 2, modifiedAt: '2026-10-12T02:00:00Z', start: '2026-10-12T01:00:00Z', end: '2026-10-12T01:00:00Z' };
+  const records = [
+    { ...common, id: 'oxygen', type: 'OxygenSaturation', value: 96 },
+    { ...common, id: 'breaths', type: 'RespiratoryRate', value: 14 },
+  ];
+  const response = await POST(request({ records, deleted: [] }));
+  expect((await response.json()).rejected).toEqual([]);
+  expect(mocks.apply).toHaveBeenCalledWith(userId, { records, deleted: [] }, 'Australia/Brisbane');
+});

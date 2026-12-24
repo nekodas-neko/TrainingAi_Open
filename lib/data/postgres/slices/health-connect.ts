@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils';
-import type { HealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
+import type { AcceptedHealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
 import { projectHealthConnect } from '@trainingai/shared/health/health-connect-projection';
 import type { getDb } from '../client';
 import * as s from '../schema';
@@ -10,7 +10,7 @@ const source = 'health_connect_native' as const;
 export async function applyHealthConnectBatch(
   db: Db,
   userId: string,
-  batch: HealthConnectBatch,
+  batch: AcceptedHealthConnectBatch,
   timezone = DEFAULT_TZ,
 ) {
   const t = s.healthConnectRecords;
@@ -71,7 +71,12 @@ export async function applyHealthConnectBatch(
       [
         ...previous.flatMap((row) => (row.recordPayload ? [row.recordPayload] : [])),
         ...batch.records,
-      ].map((row) => ({ start: row.start, end: row.end, sleep: row.type === 'SleepSession' })),
+      ].map((row) => ({
+        start: row.start,
+        end: row.end,
+        sleep: row.type === 'SleepSession',
+        unscored: row.type === 'OxygenSaturation' || row.type === 'RespiratoryRate',
+      })),
       timezone,
     );
   });
