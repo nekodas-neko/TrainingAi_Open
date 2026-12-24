@@ -398,3 +398,32 @@ for (const syncs of [2, 3, 4, 6]) {
     assert.equal(f.resources.changes.failed().length, 0);
   });
 }
+
+const schedules = {
+  weekly: {
+    type: 'weekly',
+    restAfterN: null,
+    days: [
+      { dayOfWeek: 1, sessionId: id(2) },
+      { dayOfWeek: 3, sessionId: null },
+    ],
+  },
+  rotation: { type: 'rotation', restAfterN: null },
+};
+for (const [kind, schedule] of Object.entries(schedules)) {
+  for (const killed of [false, true]) {
+    test(`a first ${kind} schedule is saved when ${killed ? 'the app is closed during the upload' : 'its answer is lost'}`, async () => {
+      const f = fixture();
+      await f.open();
+      if (killed) f.killDuringUpload();
+      else f.loseAnswers(1);
+      await f.save(edit(shown(f), (p) => (p.schedule = schedule)));
+      await settle();
+      if (killed) await f.reopen();
+      await flush(f);
+      assert.equal(f.resources.changes.failed().length, 0);
+      assert.equal(f.resources.changes.pendingFor(programSpec.path, id(1)).length, 0);
+      assert.equal((f.server() as any).schedule.type, kind);
+    });
+  }
+}

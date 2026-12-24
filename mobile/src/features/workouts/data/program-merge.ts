@@ -17,6 +17,19 @@ function editable(value: unknown): Program {
   if (days) {
     delete days.id;
     delete days.programId;
+    // The server fills in what the phone left out: null, false and an empty list say the same as
+    // no key at all. It also hands the days back in no particular order.
+    for (const key of Object.keys(days) as (keyof typeof days)[]) {
+      const value = days[key];
+      if (value === null || value === false || (Array.isArray(value) && !value.length)) {
+        delete days[key];
+      }
+    }
+    if (days.days) {
+      days.days = days.days
+        .map(({ sessionId, ...day }) => ({ ...day, ...(sessionId ? { sessionId } : {}) }))
+        .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+    }
   }
   return {
     ...fields,
