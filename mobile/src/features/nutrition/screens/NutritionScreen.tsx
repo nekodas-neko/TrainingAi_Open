@@ -46,6 +46,7 @@ import { energySpec } from '../../health/data/models';
 import { ActiveMealPlan, MealPlansSheet } from '../../meal-plans/components/MealPlansSheet';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { EndOfDaySheet } from '../components/EndOfDaySheet';
+import { reviewName } from '../data/day-digest';
 import { FoodLogger } from '../components/FoodLogger';
 import type { EstimateRequest } from '../../meal-plans/data/estimated-meals';
 import { FoodLoggingComplete } from '../components/FoodLoggingComplete';
@@ -562,7 +563,7 @@ function NutritionScreenImpl({
                 {date === n.today && <SupplementsSection date={date} />}
               </Card>
               <AppButton
-                title="End of day"
+                title={reviewName(date, n.today)}
                 icon="moon"
                 iconSize={theme.sizes.iconCompact}
                 iconColor={theme.colors.muted}

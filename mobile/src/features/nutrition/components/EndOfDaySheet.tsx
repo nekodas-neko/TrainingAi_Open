@@ -43,7 +43,7 @@ import { DayReviewTrends, MealBackfill } from './DayReviewDetails';
 import { FoodLogger } from './FoodLogger';
 import { DayTotals } from './DayTotals';
 import { aiFailureText } from '../../account/api/client';
-import { dayTotalsHeading, digestCardText } from '../data/day-digest';
+import { dayTotalsHeading, digestCardText, reviewName } from '../data/day-digest';
 import { eveningBatteryLabel } from '../data/evening-battery-label';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const scalesSchema = z.object({
@@ -295,7 +295,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       <Sheet
         visible
         fullHeight
-        title={`End of day · ${STEP_TITLES[step]}`}
+        title={`${reviewName(date, n.today)} · ${STEP_TITLES[step]}`}
         onClose={onClose}
         actions={
           <StatusIndicator
