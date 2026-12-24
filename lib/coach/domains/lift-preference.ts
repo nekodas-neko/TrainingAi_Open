@@ -819,11 +819,17 @@ const same = (a: PrefColumns, b: PrefColumns) =>
  *  check-in, which applies its "Heavy plus a miss" and an accepted "Light" through this same writer. */
 export type LiftPreferenceSource = 'coach' | 'checkin'
 
+/** #5148: this person's preference row, cleared. A row changed to something else, or with its one-off used, is live. */
+async function preferenceGone(db: Db, userId: string, id: string): Promise<boolean> {
+  return (await rowById(db, userId, id, false))?.deletedAt != null
+}
+
 export function liftPreferenceHandler(
   getReads: () => Promise<StaticReads>, today: string = todayInTz(DEFAULT_TZ), source: LiftPreferenceSource = 'coach', tz: string = DEFAULT_TZ,
 ): DomainHandler {
   return {
     transactional: true,
+    targetGone: preferenceGone,
 
     async preview(db, userId, patch): Promise<PreviewResult> {
       const target = patch.targetId ? await loadTarget(db, userId, patch.targetId) : null

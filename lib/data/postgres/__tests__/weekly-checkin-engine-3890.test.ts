@@ -431,6 +431,60 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await expect(fullSave({ swap: null })).rejects.toMatchObject({ status: 409, code: 'undo_first' })
   })
 
+  // #5148: a lowered lift whose preference row was cleared (tombstoned) since.
+  const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
+  const lowered = async () => {
+    const { state } = await fullSave()
+    return { id: state.checkin!.id, liftId: liftOf(state, SQ).liftId }
+  }
+  const prefRow = async () => (await pool.query(`SELECT * FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`, [A, SQ])).rows[0]
+  const clearPref = () => pool.query(
+    `UPDATE exercise_preferences SET next_load_step = NULL, one_shot_set_at = NULL, deleted_at = now(), updated_at = now()
+     WHERE user_id = $1 AND exercise_name = $2`, [A, SQ])
+  const resaveSquat = (answer: 'about_right' | null) => fullSave({
+    lifts: [...(answer ? [{ sessionExerciseId: ids['a:sq'], answer }] : []), { sessionExerciseId: ids['a:bp'], answer: 'light' as const }],
+  })
+
+  it.each([[false, 'about_right'], [true, 'about_right'], [false, null], [true, null]] as const)(
+    '#5148: with the preference cleared, saving settles the lowering (workout since: %s, new answer: %s)', async (trained, answer) => {
+      await lowered()
+      await clearPref()
+      if (trained) await workoutSince()
+      const before = await prefRow()
+      const saved = await resaveSquat(answer)
+      expect(saved.kept).toEqual([])
+      const sq = saved.state.checkin!.lifts.find(l => l.exerciseName === SQ)
+      if (answer) expect(sq).toMatchObject({ effect: 'none', appliedChangeId: null })
+      else expect(sq).toBeUndefined()
+      expect(await prefRow()).toEqual(before)
+    })
+
+  it.each([[false], [true]])('#5148: with the preference cleared, Undo says it is not in effect and writes nothing (workout since: %s)', async trained => {
+    const { id, liftId } = await lowered()
+    await clearPref()
+    if (trained) await workoutSince()
+    const before = await prefRow()
+    const changes = await coachChanges()
+    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId }))
+      .rejects.toMatchObject({ status: 409, code: 'cannot_undo', message: NOT_IN_EFFECT })
+    expect(await prefRow()).toEqual(before)
+    expect(await coachChanges()).toEqual(changes)
+  })
+
+  // Not gone: changed to something else, or its one-off used up (the columns emptied, the row live).
+  it.each([
+    ['changed to something else', `next_load_step = 'heavier'`],
+    ['used up', `next_load_step = NULL, one_shot_set_at = NULL`],
+  ])('#5148: a preference %s is kept as before', async (_n, set) => {
+    const { id, liftId } = await lowered()
+    await pool.query(`UPDATE exercise_preferences SET ${set} WHERE user_id = $1 AND exercise_name = $2`, [A, SQ])
+    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })).rejects.toMatchObject({ status: 409, code: 'cannot_undo' })
+    await workoutSince()
+    const saved = await resaveSquat('about_right')
+    expect(saved.kept).toEqual([{ exerciseName: SQ, detail: "You've trained since this change, so it stays." }])
+    expect(liftOf(saved.state, SQ)).toMatchObject({ effect: 'lowered_one_step' })
+  })
+
   it('swap: alternatives for the same muscles; accept swaps the slot through coach_changes; undo restores it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'swap')
