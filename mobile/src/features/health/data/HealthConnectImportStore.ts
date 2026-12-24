@@ -624,18 +624,28 @@ export class HealthConnectImportStore {
     const blocked: Disk['blocked'] = [];
     const queue: Disk['queue'] = [];
     let dropped = 0;
+    let moved = false;
     for (const entry of this.disk.blocked) {
       const sendable = (row: HealthConnectRecord) =>
         types.includes(row.type) && this.takes(row.type);
       const allowed = entry.batch.records.filter(sendable);
-      const held = entry.batch.records.filter((row) => !sendable(row));
+      // #4928: held for a permission that is back, while the server does not take the type: from
+      // here it waits for the server.
+      const waiting = entry.server
+        ? []
+        : entry.batch.records.filter((row) => types.includes(row.type) && !this.takes(row.type));
+      const held = entry.batch.records.filter((row) => !sendable(row) && !waiting.includes(row));
       if (allowed.length) queue.push({ records: allowed, deleted: [] });
+      if (waiting.length) {
+        blocked.push({ ...entry, batch: { records: waiting, deleted: [] }, server: true });
+        moved = true;
+      }
       if (!held.length) continue;
       // Only a revoked permission runs out: what waits for the server waits for it.
       if (!entry.server && now - Date.parse(entry.since) > BLOCKED_TTL_MS) dropped += held.length;
       else blocked.push({ ...entry, batch: { records: held, deleted: [] } });
     }
-    if (!queue.length && !dropped) return;
+    if (!queue.length && !dropped && !moved) return;
     await this.write({
       ...this.disk,
       queue: [...this.disk.queue, ...queue],

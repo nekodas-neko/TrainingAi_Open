@@ -285,3 +285,36 @@ test('a newer type that fails every run does not stop the older types’ rebuild
     assert.match(store.getSnapshot().error ?? '', /This type cannot be read/);
   }
 });
+
+test('a reading held for its permission waits for the server instead once the permission is back', async () => {
+  const { hc, me, store } = await setUp('new');
+  hc.write(reading('oxygen-held', 'OxygenSaturation', 94));
+  hc.offline(true);
+  hc.advance();
+  await store.run(true);
+  hc.offline(false);
+  hc.grant(older);
+  hc.advance();
+  await store.run(true);
+  // The server goes back, heard from a step upload, and then the permission returns.
+  hc.server('old');
+  hc.write(reading('steps-2', 'Steps', 300));
+  hc.advance();
+  await store.run(true);
+  hc.grant(all);
+  hc.advance();
+  await store.run(true);
+  assert.equal(store.getSnapshot().error, null);
+  assert.deepEqual(store.getSnapshot().held, {});
+  // Past the 30 days a revoked permission is waited for.
+  hc.advance(40 * 86_400_000);
+  await store.run(true);
+  assert.equal(store.getSnapshot().skipped, 0);
+  assert.deepEqual(await setAside(me), ['oxygen-held']);
+  hc.server('new');
+  for (let run = 0; run < 2; run++) {
+    hc.advance();
+    await store.run(true);
+  }
+  assert.equal(hc.times('oxygen-held'), 1);
+});
