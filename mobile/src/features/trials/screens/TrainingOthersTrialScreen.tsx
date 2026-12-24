@@ -212,6 +212,7 @@ export function TrainingOthersTrialScreen({
   const pickProgram = (id: string) => {
     if (tickedFor.current && tickedFor.current !== id) setTicked([]);
     tickedFor.current = id;
+    setNothingToSend(null);
     setChosenId(id);
   };
   /** Whether they already have this program: one of that name is in their account, or this screen sent it. */
