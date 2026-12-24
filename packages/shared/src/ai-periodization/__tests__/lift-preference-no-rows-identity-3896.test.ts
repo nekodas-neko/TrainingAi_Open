@@ -18,7 +18,8 @@ const GOLDEN = join(__dirname, 'fixtures', 'lift-preference-identity-3896.golden
 const golden: Record<string, string> = existsSync(GOLDEN) ? JSON.parse(readFileSync(GOLDEN, 'utf8')) : {}
 const recorded: Record<string, string> = {}
 function matchesMain(key: string, value: unknown) {
-  const text = JSON.stringify(value, null, 2)
+  // `freshDay` (#5050) is a record added beside a lightened row; every figure the golden file holds is still compared.
+  const text = JSON.stringify(value, (k, v) => (k === 'freshDay' ? undefined : v), 2)
   recorded[key] = text
   if (process.env.LIFT_PREF_RECORD) {
     const dir = join(__dirname, '__check_fixture__')

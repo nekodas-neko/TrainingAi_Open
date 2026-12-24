@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { cn } from "@trainingai/shared/utils";
 import type { AiPrescription, PrescriptionStatus, PeriodizationPhase } from "@trainingai/shared/types/ai-periodization";
+import { planRowNote } from "@trainingai/shared/ai-periodization/plan-note";
 import { LOW_CONFIDENCE_THRESHOLD } from "@trainingai/shared/ai-periodization/confidence";
 import { explainExerciseChoice } from "@trainingai/shared/ai-periodization/explain";
 import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/apply-prescription";
@@ -391,8 +392,8 @@ export function AiPrescriptionCard({
                       {ex.deloadNote ?? "Deload"}
                     </p>
                   )}
-                  {!ex.deloaded && ex.autoregNote && (
-                    <p className="mt-0.5 text-[10px] text-muted-foreground">{ex.autoregNote}</p>
+                  {!ex.deloaded && planRowNote(ex, prescription.checkinHold).note && (
+                    <p className="mt-0.5 text-[10px] text-muted-foreground">{planRowNote(ex, prescription.checkinHold).note}</p>
                   )}
                 </div>
               );

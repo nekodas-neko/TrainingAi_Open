@@ -15,12 +15,14 @@
  * The zone's % floor does not apply to a lift with a preference: 12 reps at a 72.5 % floor would be
  * near failure. The 40 % hard floor still does.
  */
+import { pctAtOrUnderBar, prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { intensityZoneForRole, phaseSetsMax } from './prompt'
 import { accessoryTargetRpe } from './goal-ranges'
 import { expectedRpe, pctForExpectedRpe } from './expected-rpe'
 import { PCT_HARD_FLOOR } from './autoregulation'
+import { capLoadToAnchor } from './role-plausibility'
 import {
-  clampReps, oneShotDue, pctOnePlateStep, setsWithDelta,
+  clampReps, oneShotDue, pctOnePlateStep, pctUnderBar, setsWithDelta,
   type AppliedLiftPreference, type LiftPreference,
 } from './lift-preference'
 
@@ -104,6 +106,9 @@ export function applyLiftPreferenceToPlanRow<R extends PlanRow>(
   if (shot?.loadStep && !ctx.bodyweight) {
     const stepped = pctOnePlateStep(out.pct, ctx.basisKg, ctx.equipment, shot.loadStep, roleLoadCapPct(ctx.trainingGoal, ctx.phase, ctx.role))
     if (stepped != null) {
+      applied.loadStepMark = shot.loadStep === 'heavier'
+        ? pctAtOrUnderBar(prescribedBar(ctx.basisKg, out.pct, ctx.equipment)!, ctx.basisKg!, ctx.equipment)
+        : stepped
       out = { ...out, pct: stepped }
       applied.loadStep = shot.loadStep
       applied.oneShotSetAt = shot.setAt.toISOString()
@@ -128,4 +133,29 @@ export function applyPlanSetsDelta(
 export function mergeApplied(a: AppliedLiftPreference | undefined, b: AppliedLiftPreference): AppliedLiftPreference | undefined {
   const merged = { ...(a ?? {}), ...b }
   return Object.keys(merged).length > 0 ? merged : undefined
+}
+
+/**
+ * #5120: marks each applied step that leaves its row on the bar it would have had without it, so the plan's
+ * note does not claim a change. Both loads go through the role cap, the other rows as they are; the row's
+ * own check-in hold applies to the second only where it does not lower the first (that row says it is held).
+ * Writes `loadStepUnseen` into `applied` and nothing else: no load, set or rep is touched.
+ */
+export function markUnseenSteps(
+  rows: readonly { id: string; role: string | undefined; pct: number; anchorPct?: number }[],
+  applied: Map<string, AppliedLiftPreference>,
+  lift: (id: string) => { without: number; basisKg: number | null; equipment: string[] | null | undefined; holdBar: number | null } | undefined,
+): void {
+  const priced = rows.flatMap(r => r.role ? [{ ...r, role: r.role }] : [])
+  for (const [id, a] of applied) {
+    const l = a.loadStep ? lift(id) : undefined
+    const row = rows.find(r => r.id === id)
+    if (!l?.basisKg || !row) continue
+    const capped = (pct: number) => capLoadToAnchor(priced.map(r => r.id === id ? { ...r, pct } : r)).find(r => r.id === id)?.pct ?? pct
+    const held = (pct: number) => l.holdBar == null ? pct : pctUnderBar(pct, l.basisKg, l.equipment, l.holdBar)
+    const withStep = capped(row.pct)
+    const without = held(withStep) === withStep ? held(capped(l.without)) : capped(l.without)
+    const moved = prescribedBar(l.basisKg, withStep, l.equipment)! - prescribedBar(l.basisKg, without, l.equipment)!
+    if (a.loadStep === 'heavier' ? !(moved > 0) : !(moved < 0)) applied.set(id, { ...a, loadStepUnseen: true })
+  }
 }

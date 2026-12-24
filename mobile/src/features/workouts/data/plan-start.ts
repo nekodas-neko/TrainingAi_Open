@@ -1,5 +1,10 @@
 import { effortNoteBesideArrow } from '@trainingai/shared/ai-periodization/autoregulation';
 import { isLoadCutNote, restateCutNote } from '@trainingai/shared/ai-periodization/cut-load';
+import {
+  planRowNote,
+  type PlanNoteHold,
+  type PlanNoteSource,
+} from '@trainingai/shared/ai-periodization/plan-note';
 import { supersetPartners } from '../logging/superset-label';
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription';
 import { capitalize } from '@trainingai/shared/format/capitalize';
@@ -27,7 +32,9 @@ export type PlanPrescription = {
   deload?: boolean;
   estimatedSessionDurationMin: number;
   fullSession?: { estimatedSessionDurationMin: number } | null;
-  exercises?: readonly ({ sessionExerciseId: string; deloadNote?: string } & PlanNoteRow)[];
+  /** #5101: the weekly check-in's hold on this plan. */
+  checkinHold?: PlanNoteHold;
+  exercises?: readonly ({ sessionExerciseId: string; deloadNote?: string } & PlanNoteSource)[];
 };
 
 export type PlanStartInput = {
@@ -188,17 +195,22 @@ function change(
   return { direction: delta > 0 ? 'up' : 'down', amount };
 }
 
-type PlanNoteRow = { pct?: number; autoregNote?: string; loadCut?: { from: number; to: number } };
 
 /**
- * The plan's note for a lift logged in pounds. A cut's percentage is worked out from the kg bars, and
- * the phone rounds each to a pound dumbbell, so here it is worked out from the two pound weights, both
- * from today's 1RM (#5092). Once something else has moved the load the note stands as written, since
- * that move is not this cut. A cut the pound rounding hides is not named; what else the note says stays.
+ * The plan's note for a lift. What has moved the weight since the plan wrote it is said instead
+ * (`planRowNote`, #5101). For a lift logged in pounds, a cut's percentage is worked out from the kg bars
+ * and the phone rounds each to a pound dumbbell, so here it is worked out from the two pound weights,
+ * both from today's 1RM (#5092). A cut the pound rounding hides is not named; what else the note says
+ * stays.
  */
-function noteIn(row: PlanNoteRow, exercise: ExercisePreview, unit: 'kg' | 'lb') {
-  const note = row.autoregNote?.trim();
-  const cut = row.loadCut;
+function noteIn(
+  row: PlanNoteSource,
+  hold: PlanNoteHold | undefined,
+  exercise: ExercisePreview,
+  unit: 'kg' | 'lb',
+) {
+  const { note, moved } = planRowNote(row, hold);
+  const cut = moved ? undefined : row.loadCut;
   if (!note || unit === 'kg' || !cut || row.pct !== cut.to || !isLoadCutNote(note)) {
     return note;
   }
@@ -353,7 +365,7 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
     const unit = weightUnitOf(input.units, exercise.id);
     const lines = notes.get(exercise.id);
     const moved = change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen);
-    const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines && noteIn(lines.row, exercise, unit)) ?? null);
+    const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines && noteIn(lines.row, prescription?.checkinHold, exercise, unit)) ?? null);
     return {
       id: exercise.id,
       name: exercise.name,

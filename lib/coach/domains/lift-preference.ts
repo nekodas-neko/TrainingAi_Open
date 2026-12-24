@@ -703,7 +703,7 @@ export function stripSpentOneShotRecord(prescription: AiPrescription, exerciseNa
     const rec = ex.liftPreference
     if (ex.name !== exerciseName || rec?.oneShotSetAt == null || Math.abs(new Date(rec.oneShotSetAt).getTime() - spentMs) >= 2) return ex
     changed = true
-    const { loadStep: _l, setsDelta: _d, oneShotSetAt: _t, ...lasting } = rec
+    const { loadStep: _l, loadStepMark: _k, loadStepUnseen: _u, setsDelta: _d, oneShotSetAt: _t, ...lasting } = rec
     const { liftPreference: _old, ...row } = ex
     return Object.keys(lasting).length > 0 ? { ...row, liftPreference: lasting } : row
   })

@@ -101,6 +101,36 @@ export { prescriptionAgedOut } from './prescription-expiry'
 // `deloadEndDue` (#3876) lives beside the deload floor it reads; re-exported for the read path.
 export { deloadEndDue } from './phase-guards'
 
+/**
+ * The numbers a lift comes back with when its soreness clears. `preDeload` is what the model wrote, which
+ * no later rule has been through (#5050), so where the plan recorded the fresh-day row each number is the
+ * lighter of the two: never a heavier bar or more sets than `preDeload`. A plan with no record is as before.
+ */
+function loadBackFromSoreness(ex: AiPrescriptionExercise, hold: AiPrescription['checkinHold'], setsCap: number) {
+  const written = ex.preDeload!
+  const plain = { sets: Math.min(written.sets, setsCap), reps: written.reps, pct: written.pct, restSec: written.restSec }
+  const fresh = ex.freshDay
+  if (!fresh) return plain
+  // The written load as it was before any hold or cap on it.
+  const id = ex.sessionExerciseId
+  const c = hold?.capped?.[id]
+  const m = hold?.rows[id]
+  // The row's own record comes first: a plan stored earlier can hold its sore-day load as `capped`.
+  const ownRecord = m != null && m.pct > m.heldPct && written.pct === m.heldPct
+  const uncapped = !ownRecord && c && written.pct === c.heldPct ? c.pct : written.pct
+  const own = m && uncapped === m.heldPct ? m.pct : uncapped
+  // More reps than written only with the lighter bar a rep range gives them.
+  const moreReps = fresh.liftPreference?.repRange != null && fresh.pct < own
+  return {
+    sets: Math.min(plain.sets, fresh.sets),
+    reps: fresh.reps <= written.reps || moreReps ? fresh.reps : written.reps,
+    pct: Math.min(own, fresh.pct),
+    restSec: fresh.liftPreference?.restSec != null ? fresh.restSec : written.restSec,
+    // A preference step the load did not take is not recorded, so a one-off is not used up by it.
+    ...(fresh.pct <= own && fresh.liftPreference && { liftPreference: fresh.liftPreference }),
+  }
+}
+
 export function reevaluatePrescriptionForToday(
   prescription: AiPrescription,
   signals: ReevaluationSignals,
@@ -225,6 +255,9 @@ export function reevaluatePrescriptionForToday(
     ? Infinity
     : phaseSetsMax(signals.trainingGoal, phaseOfLoads(prescription, state.phase)) ?? Infinity
   let changed = false
+  // #5050: rows put back from their fresh-day record. Their hold entries go: the loads are unheld ones,
+  // and the caller holds and caps the plan again as things stand now.
+  const restored = new Set<string>()
   const exercises: AiPrescriptionExercise[] = prescription.exercises.map(ex => {
     const wasDeloaded = ex.deloaded === true
     const isDeloaded = nowDeloadedIds.has(ex.sessionExerciseId)
@@ -244,16 +277,16 @@ export function reevaluatePrescriptionForToday(
     }
     if (!isDeloaded && wasDeloaded && ex.preDeload && !deloadIsPrescribed) {
       changed = true
+      const back = loadBackFromSoreness(ex, prescription.checkinHold, revertSetsCap)
+      if (ex.freshDay) restored.add(ex.sessionExerciseId)
       return {
         ...ex,
-        sets: Math.min(ex.preDeload.sets, revertSetsCap),
-        reps: ex.preDeload.reps,
-        pct: ex.preDeload.pct,
-        restSec: ex.preDeload.restSec,
+        ...back,
         deloaded: false,
         deloadNote: undefined,
         preDeload: undefined,
         soreFromPct: undefined,
+        freshDay: undefined,
         // #4126: a record of the model's own numbers belongs to the deload this row has just left; kept, a later
         // phase change could restore it over the full-load numbers put back here.
         preSoreness: undefined,
@@ -313,7 +346,12 @@ export function reevaluatePrescriptionForToday(
     return ex
   })
 
-  const moved = changed ? { ...prescription, exercises } : prescription
+  let moved = changed ? { ...prescription, exercises } : prescription
+  if (restored.size > 0 && moved.checkinHold) {
+    const keep = <V>(o: Record<string, V> = {}) => Object.fromEntries(Object.entries(o).filter(([id]) => !restored.has(id)))
+    const { weekStart, rows, capped } = moved.checkinHold
+    moved = { ...moved, checkinHold: { weekStart, rows: keep(rows), ...(capped && { capped: keep(capped) }) } }
+  }
   const recosted = changed && figureSignals && rowNumbersMoved(prescription.exercises, exercises)
     ? recostPrescription(moved, figureSignals)
     : moved

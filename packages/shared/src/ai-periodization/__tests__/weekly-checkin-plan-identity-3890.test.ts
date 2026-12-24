@@ -65,7 +65,7 @@ describe('with no weekly_checkins rows every plan is identical to main (golden f
       mocks.budgetOverrides = []
       const stored: AiPrescription[] = []
       await generatePrescriptionForSession(`user-3890-identity-${++n}`, SESSION_ID, fakeRepo(sc.phase, stored, noCheckinRows), 'Australia/Brisbane')
-      expect(JSON.stringify({ stored: stored[0], prompt: mocks.prompts[0] }, null, 2)).toBe(golden[`ai:${i}`])
+      expect(JSON.stringify({ stored: stored[0], prompt: mocks.prompts[0] }, (k, v) => (k === 'freshDay' ? undefined : v), 2)).toBe(golden[`ai:${i}`])
       expect(mocks.budgetOverrides).toEqual([undefined])
     })
   }

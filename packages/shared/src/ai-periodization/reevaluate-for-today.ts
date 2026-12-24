@@ -7,6 +7,7 @@ import { sessionSoreness } from '@trainingai/shared/ai-periodization/session-sor
 import { moodMuscleMatches } from '@trainingai/shared/muscles'
 import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import { rehold } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
+import { applyStoredRoleCaps } from '@trainingai/shared/ai-periodization/role-plausibility'
 import { resolveWorkingBasis } from '@trainingai/shared/1rm'
 import type { ProgramDeloadCheck } from '@trainingai/shared/ai-periodization/phase-guards'
 import type { LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
@@ -167,6 +168,12 @@ export async function reevaluateStoredPlanForToday(i: ReevaluateForTodayInputs):
       equipment: lib?.equipment ?? [],
       bodyweight: lib?.exerciseType === 'bodyweight',
     }
-  })
-  return { kind: 'reevaluated', prescription: { ...reheld, reevaluatedInputsKey: inputsKey } }
+  }, id => programSession.exercises.find(e => e.id === id)?.exerciseRole)
+  // #5050: a lift put back from its fresh-day record takes the role cap too, the last rule on a load.
+  const back = new Set(prescription.exercises.filter(e => e.deloaded && e.freshDay).map(e => e.sessionExerciseId))
+  const capped = new Map(applyStoredRoleCaps(reheld.exercises,
+    new Map(programSession.exercises.map(e => [e.id, e.exerciseRole])), reheld.deload || state.phase === 'deload')
+    .map(e => [e.sessionExerciseId, e]))
+  const exercises = reheld.exercises.map(e => (back.has(e.sessionExerciseId) && !e.deloaded ? capped.get(e.sessionExerciseId)! : e))
+  return { kind: 'reevaluated', prescription: { ...reheld, exercises, reevaluatedInputsKey: inputsKey } }
 }
