@@ -423,7 +423,18 @@ async function changeTarget(db: Db, userId: string, changeId: string): Promise<{
 
 const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
 
-type AppliedStep = Pick<CheckinLiftRow, 'effect' | 'offerStatus' | 'appliedChangeId' | 'exerciseName'>
+type AppliedStep = Pick<CheckinLiftRow, 'effect' | 'offerStatus' | 'appliedChangeId' | 'exerciseName' | 'exerciseId'>
+
+/**
+ * The lift's name in the library now. A check-in row keeps the name it was answered under, while a rename moves
+ * the preference to the new one, so a preference is looked up by the row's library id first.
+ */
+async function liftNameNow(db: Db, lift: LiftId): Promise<string> {
+  if (!lift.exerciseId) return lift.exerciseName
+  const [entry] = await db.select({ name: s.exerciseLibrary.name }).from(s.exerciseLibrary)
+    .where(eq(s.exerciseLibrary.id, lift.exerciseId)).limit(1)
+  return entry?.name ?? lift.exerciseName
+}
 
 /**
  * #5163: a lowering or accepted step up with no change id wrote nothing, because the preference already held
@@ -433,7 +444,8 @@ async function unwrittenStep(db: Db, userId: string, row: AppliedStep): Promise<
   const step = row.effect === 'lowered_one_step' ? 'lighter'
     : row.effect === 'offered_step_up' && row.offerStatus === 'accepted' ? 'heavier' : null
   if (!step) return 'set'
-  const pref = (await readExercisePreferenceRows(db, userId, [row.exerciseName])).get(row.exerciseName)
+  const name = await liftNameNow(db, row)
+  const pref = (await readExercisePreferenceRows(db, userId, [name])).get(name)
   if (!pref) return 'cleared'
   return pref.nextLoadStep === step ? 'set' : 'replaced'
 }
@@ -654,7 +666,7 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
         // A held row got here by an Undo of such a lowering, so only a preference written since then is newer.
         newerChoice = prev.effect === 'lowered_one_step'
-          || await preferenceChangedSince(tx, ctx.userId, prev.exerciseName, prev.updatedAt)
+          || await preferenceChangedSince(tx, ctx.userId, await liftNameNow(tx, prev), prev.updatedAt)
       }
 
       if (effect === 'lowered_one_step' && appliedChangeId == null && !newerChoice) {

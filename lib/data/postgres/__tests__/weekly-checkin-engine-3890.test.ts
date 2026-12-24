@@ -94,13 +94,13 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
   })
 
   const removeLibraryRows = () =>
-    pool.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[SQ, BP, ALT, ACC]])
+    pool.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[SQ, BP, ALT, ACC, 'Checkin Squat 3890 Renamed']])
 
   afterAll(async () => {
     // Users first: their session exercises, logs and check-ins go with them; the rest of the keys to a
     // library row are ON DELETE SET NULL.
     await pool?.query(`DELETE FROM users WHERE id = ANY($1)`, [[A, B, C]])
-    await pool?.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[SQ, BP, ALT, ACC]])
+    await removeLibraryRows()
   })
 
   beforeEach(async () => {
@@ -108,6 +108,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     for (const id of [A, B, C]) {
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `weekly-checkin-${id}@example.com`, TZ])
     }
+    await pool.query(`UPDATE exercise_library SET name = $1 WHERE id = $2`, [SQ, ids[`lib:${SQ}`]]) // a rename test
     Object.assign(ids, Object.fromEntries(Object.entries(await seedUser(A, true)).map(([k, v]) => [`a:${k}`, v])))
     Object.assign(ids, Object.fromEntries(Object.entries(await seedUser(B, false)).map(([k, v]) => [`b:${k}`, v])))
   })
@@ -694,6 +695,36 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     const before = await prefRow()
     expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: null })
     expect([await prefRow(), await coachChanges()]).toEqual([before, []])
+  })
+
+  // A rename moves the preference to the new name; the check-in row keeps the old one.
+  const RENAMED = 'Checkin Squat 3890 Renamed'
+  const renamed = async () => {
+    await pool.query(`UPDATE exercise_library SET created_by = $1 WHERE name = $2`, [A, SQ])
+    await ctxFor(A).repo.renameExercise(A, ids[`lib:${SQ}`], RENAMED)
+  }
+
+  it.each([['unchanged', false], ['changed to heavier', true]] as const)(
+    '#5163: already lighter, the lift renamed, preference %s: read by the lift, not the old name', async (_n, moved) => {
+      await foundLighter()
+      await renamed()
+      if (moved) await replacePref(`next_load_step = 'heavier'`, RENAMED)
+      else expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ)).toMatchObject({ effect: 'lowered_one_step' })
+      const saved = await fullSave()
+      expect(await pref(RENAMED)).toMatchObject({ next_load_step: moved ? 'heavier' : 'lighter', source: 'coach' })
+      expect(await coachChanges()).toEqual([])
+      expect((await liftRows()).find(r => r.exercise_id === ids[`lib:${SQ}`])).toMatchObject({ effect: 'lowered_one_step' })
+      if (!moved) expect(liftOf(saved.state, RENAMED)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: null })
+    })
+
+  it('#5163: already lighter, lowering undone, the lift renamed and changed: the same answer writes nothing', async () => {
+    const { id, liftId } = await foundLighter()
+    await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })
+    await renamed()
+    await replacePref(`next_load_step = 'heavier', updated_at = now()`, RENAMED)
+    await fullSave()
+    expect(await pref(RENAMED)).toMatchObject({ next_load_step: 'heavier' })
+    expect(await coachChanges()).toEqual([])
   })
 
   it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {
