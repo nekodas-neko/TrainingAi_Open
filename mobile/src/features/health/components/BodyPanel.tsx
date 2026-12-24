@@ -29,7 +29,7 @@ import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 const NO_ROWS: never[] = [];
 // Health Connect is named with the ring and strap: a watch's readings reach this chart through it.
 const NO_HEART_RATE_TODAY =
-  'No heart rate recorded yet today. Readings come from your ring, strap or Health Connect; the app cannot take one itself yet.';
+  "No heart rate recorded yet today. Readings come from your ring, strap or Health Connect. You can't take one from this screen.";
 function GroupTitle({ children }: { children: string }) {
   const { theme } = useTheme();
   return (
