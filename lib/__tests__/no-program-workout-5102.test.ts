@@ -31,7 +31,7 @@ describe.skipIf(!canRun)('an empty workout on the server (#5102)', () => {
     const { logExerciseWithRepo } = await import('@trainingai/shared/workout/log-exercise-core')
     const at = Date.now() - daysAgo * 86_400_000
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(at))
-    return logExerciseWithRepo(repo, USER, TZ, LogExercisePayloadSchema.parse({
+    return logExerciseWithRepo(repo, USER, LogExercisePayloadSchema.parse({
       sessionName: 'Workout',
       workoutSessionId: crypto.randomUUID(),
       exerciseLogId: crypto.randomUUID(),
@@ -42,7 +42,7 @@ describe.skipIf(!canRun)('an empty workout on the server (#5102)', () => {
       workoutStartedAt: at,
       setEndTimes: [at + 60_000],
       ...(noProgram ? { noProgram: true } : {}),
-    }))
+    }), TZ)
   }
 
   async function programState() {
