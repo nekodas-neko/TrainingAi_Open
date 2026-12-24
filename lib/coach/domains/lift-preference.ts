@@ -28,7 +28,7 @@ import { readPlanningLogs, readPlanningRecords } from '@trainingai/shared/workou
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { READ } from '@trainingai/shared/health/read-names'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql, isNotNull } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
 import { logError } from '@/lib/observability/log-error'
@@ -821,7 +821,13 @@ export type LiftPreferenceSource = 'coach' | 'checkin'
 
 /** #5148: this person's preference row, cleared. A row changed to something else, or with its one-off used, is live. */
 async function preferenceGone(db: Db, userId: string, id: string): Promise<boolean> {
-  return (await rowById(db, userId, id, false))?.deletedAt != null
+  return (await clearedPreferences(db, userId, [id])).has(id)
+}
+
+async function clearedPreferences(db: Db, userId: string, ids: string[]): Promise<Set<string>> {
+  const rows = await db.select({ id: s.exercisePreferences.id }).from(s.exercisePreferences)
+    .where(and(inArray(s.exercisePreferences.id, ids), eq(s.exercisePreferences.userId, userId), isNotNull(s.exercisePreferences.deletedAt)))
+  return new Set(rows.map(r => r.id))
 }
 
 export function liftPreferenceHandler(
@@ -830,6 +836,11 @@ export function liftPreferenceHandler(
   return {
     transactional: true,
     targetGone: preferenceGone,
+    async undoGone(db, userId, changes) {
+      const cleared = await clearedPreferences(db, userId, changes.map(c => c.targetId))
+      // A cleared row no longer holds what any change wrote, which the Undo answers as stale.
+      return new Map(changes.filter(c => cleared.has(c.targetId)).map(c => [c.id, { ok: false, reason: 'stale', drift: [] }]))
+    },
 
     async preview(db, userId, patch): Promise<PreviewResult> {
       const target = patch.targetId ? await loadTarget(db, userId, patch.targetId) : null

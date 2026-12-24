@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { fieldsMatchDomain, type CoachPatch, type CoachPatchDomain } from './patch'
 import { driftAgainst, undoRefused } from './domains/types'
-import type { ApplyOutcome, Db, DomainHandler, UndoOutcome, UndoRefused } from './domains/types'
+import type { ApplyOutcome, Db, DomainHandler, UndoCandidate, UndoOutcome, UndoRefused } from './domains/types'
 import { sessionExerciseHandler } from './domains/session-exercise'
 import { nutritionTargetsHandler, userGoalsHandler } from './domains/goals'
 import { injuryHandler } from './domains/injury'
@@ -202,6 +202,19 @@ async function applyInTransaction(
 /** #5141: whether this person's target was deleted, as the domain that owns the row answers it (`targetGone`). */
 export async function coachTargetGone(db: Db, userId: string, domain: CoachPatchDomain, targetId: string): Promise<boolean> {
   return await handlerFor(domain)?.targetGone?.(db, userId, targetId) ?? false
+}
+
+/**
+ * #5156: which of these changes' Undo can only be refused because the target was deleted, asked of each
+ * domain once for all of its changes.
+ */
+export async function coachUndoGone(
+  db: Db, userId: string, changes: (UndoCandidate & { domain: string })[],
+): Promise<Map<string, UndoRefused>> {
+  const byDomain = Map.groupBy(changes, c => c.domain as CoachPatchDomain)
+  const answers = await Promise.all([...byDomain].map(async ([domain, rows]) =>
+    await handlerFor(domain)?.undoGone?.(db, userId, rows) ?? new Map<string, UndoRefused>()))
+  return new Map(answers.flatMap(a => [...a]))
 }
 
 /**

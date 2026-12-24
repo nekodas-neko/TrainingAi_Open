@@ -27,6 +27,7 @@ export const change = {
   summary: 'Made-up Press: one plate lighter next time',
   appliedAt: '2030-01-01T00:00:00.000Z',
   undoneAt: null,
+  undoGone: undefined as string | undefined,
 };
 const history = {
   data: { changes: [change], threads: [] },
