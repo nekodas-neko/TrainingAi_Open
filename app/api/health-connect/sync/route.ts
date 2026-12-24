@@ -4,7 +4,7 @@ import { auth } from '@/auth';
 import { getRepository } from '@/lib/data';
 import { rateLimit } from '@/lib/rate-limit';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
-import { acceptedHealthConnectRecord, splitHealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
+import { acceptedHealthConnectRecord, acceptedHealthConnectTypes, splitHealthConnectBatch } from '@trainingai/shared/validation/health-connect-import';
 import { reportServerError } from '@/lib/observability';
 import { healthConnectSessionAsWorkout } from '@trainingai/shared/health/health-connect-workouts';
 import { ingestDayRejection } from '@trainingai/shared/validation/ingest-clock';
@@ -46,7 +46,11 @@ export async function POST(request: NextRequest) {
   const timezone = session.user.timezone ?? DEFAULT_TZ;
   try {
     const repo = await getRepository();
-    if (rebuild) return NextResponse.json(await repo.rebuildHealthConnect(userId, timezone));
+    // #4928: every answer says which record types this server takes, so a phone can ask before it
+    // sends one an older server would refuse. No `acceptedTypes` means the older list.
+    const acceptedTypes = acceptedHealthConnectTypes;
+    if (rebuild)
+      return NextResponse.json({ ...(await repo.rebuildHealthConnect(userId, timezone)), acceptedTypes });
     const result = await repo.applyHealthConnectBatch(userId, valid!, timezone);
     // #2843, #3044: exercise sessions become activity logs keyed on their record id, through the
     // same path as the current app's (`/api/sync-health`), and a deletion tombstones the log. The
@@ -71,7 +75,7 @@ export async function POST(request: NextRequest) {
     if (deleted.size)
       await repo.tombstoneHealthConnectActivityLogs(userId, { ids: [...deleted] }, timezone);
     const { revived: exercisesRevived } = await storeHealthConnectWorkouts(repo, userId, workouts, workoutNotes, timezone);
-    return NextResponse.json({ ...result, deferred, rejected: batch!.rejected, workoutNotes, exercisesRevived });
+    return NextResponse.json({ ...result, deferred, rejected: batch!.rejected, workoutNotes, exercisesRevived, acceptedTypes });
   } catch (error) {
     reportServerError(error, { userId, url: '/api/health-connect/sync' });
     return NextResponse.json({ error: 'Could not sync health records' }, { status: 500 });

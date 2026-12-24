@@ -219,3 +219,9 @@ it('takes blood oxygen and breathing rate records (#4928)', async () => {
   expect((await response.json()).rejected).toEqual([]);
   expect(mocks.apply).toHaveBeenCalledWith(userId, { records, deleted: [] }, 'Australia/Brisbane');
 });
+it('says which record types it takes, for a phone to ask before sending a new one (#4928)', async () => {
+  for (const body of [{ records: [], deleted: [] }, { rebuild: true }]) {
+    const reply = await (await POST(request(body))).json();
+    expect(reply.acceptedTypes).toEqual(expect.arrayContaining(['Weight', 'OxygenSaturation', 'RespiratoryRate']));
+  }
+});
