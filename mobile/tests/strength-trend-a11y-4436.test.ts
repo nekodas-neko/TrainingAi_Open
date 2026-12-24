@@ -45,3 +45,10 @@ test('with the dots hidden, each arrow says which exercise of how many is showin
   assert.match(screen, /label=\{`Previous exercise, showing \$\{currentIndex \+ 1\} of \$\{exercises\.length\}`\}/);
   assert.match(screen, /label=\{`Next exercise, showing \$\{currentIndex \+ 1\} of \$\{exercises\.length\}`\}/);
 });
+
+// #4441 item 2.
+test('above 12 lifts the position is written where the dots were, and TalkBack hears it', () => {
+  const screen = read('features/progress/StrengthScreen.tsx');
+  assert.match(screen, /const MAX_DOTS = 12;/);
+  assert.match(screen, /exercises\.length > MAX_DOTS \?[\s\S]*?accessibilityLabel=\{`Lift \$\{currentIndex \+ 1\} of \$\{exercises\.length\}`\}[\s\S]*?\{currentIndex \+ 1\} of \{exercises\.length\}[\s\S]*?<PageDots/);
+});
