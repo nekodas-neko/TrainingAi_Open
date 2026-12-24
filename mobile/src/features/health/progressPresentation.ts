@@ -4,6 +4,7 @@ import { formatCount } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { gainTone, type GainTone } from '@trainingai/shared/health/strength-progress';
 import {
+  TREND_COLOR,
   strengthDeltaText,
   strengthGroups,
   type BarMetric,
@@ -52,6 +53,22 @@ export function strengthBarColor(
   if (color === SHARED_GOLD) return theme.progress.strengthBest;
   if (color === SHARED_PURPLE) return theme.progress.strength;
   return bandColor(color, theme.status);
+}
+
+/** The one key under the strength rows, in the order a lift is read: moved up, level, down, or at its best. */
+export function strengthBarKey(theme: Parameters<typeof strengthBarColor>[1]) {
+  return [
+    { label: 'Up', color: strengthBarColor(TREND_COLOR.up, theme) },
+    { label: 'Level', color: theme.progress.strength },
+    { label: 'Down', color: strengthBarColor(TREND_COLOR.down, theme) },
+    { label: 'At your best', color: theme.progress.strengthBest },
+  ];
+}
+
+/** What a bar's colour says, for a screen reader: gold wins over the trend, as `strengthGroups` colours it. */
+export function strengthBarState(metric: Pick<BarMetric, 'color' | 'trend'>) {
+  if (metric.color === SHARED_GOLD) return 'At your best';
+  return metric.trend === 'up' ? 'Up' : metric.trend === 'down' ? 'Down' : 'Level';
 }
 
 /** Fills below this still show a sliver, so a low lift never reads as an empty bar. */
