@@ -98,7 +98,9 @@ async function handleWorkoutData(req: NextRequest) {
     isMetaRead ? repo.listExerciseEquipment() : Promise.resolve([]),
     isMetaRead ? Promise.resolve([]) : repo.listExerciseLibrary(),
   ]);
-  if (!program) return NextResponse.json({ exercises: [], sessions: [] });
+  // #5102: a phone offers an empty workout only when told this server keeps one apart from a program's.
+  // One that does not would drop the flag and count it, for good.
+  if (!program) return NextResponse.json({ exercises: [], sessions: [], emptyWorkouts: true });
   const styleById = new Map(styles.map(s => [s.id, s.sets]));
   const styleByName = new Map(styles.map(s => [s.name, s.sets]));
   const libByName = new Map(library.map(e => [e.name.toLowerCase(), e]));
