@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import { earlyDeloadApplies, EarlyDeloadNotAvailableError } from '@trainingai/shared/phase-engine'
-import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
+import { NotFoundError, ProgramChangedError, UserFacingError } from '@trainingai/shared/errors'
 import { eq, and, inArray, gte, lt, asc, desc, sql, isNull, isNotNull } from 'drizzle-orm'
 import type { getDb } from '../client'
 import * as s from '../schema'
@@ -183,7 +183,7 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  * a wait past the bound, a statement timeout or a deadlock rolls the whole save back as `BusyError` (409).
  * A new program has no plan rows and takes none.
  */
-export async function saveProgram(db: Db, userId: string, input: Program, opts: { voidPrescriptions?: boolean } = {}): Promise<Program> {
+export async function saveProgram(db: Db, userId: string, input: Program, opts: { voidPrescriptions?: boolean; editedFrom?: string } = {}): Promise<Program> {
   // #4329: the write schema makes sessions, exercises and muscle groups optional, so a hand-built body can
   // omit them. Default them here, where the repository reads them, so the route and the repository agree.
   const program: Program = {
@@ -218,8 +218,18 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
           trainingGoal: program.trainingGoal ?? 'strength',
           autoApplyPrescriptions: program.autoApplyPrescriptions ?? false,
         })
-        .where(and(eq(s.programs.id, program.id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+        .where(and(eq(s.programs.id, program.id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
+          // #5099: in the write itself, so of two saves made from one version only the first lands. To the
+          // millisecond, which is all the version the client read back carries.
+          opts.editedFrom
+            ? sql`date_trunc('milliseconds', ${s.programs.updatedAt}) = ${opts.editedFrom}::timestamptz`
+            : undefined))
         .returning()
+      if (!r && opts.editedFrom) {
+        const [live] = await tx.select({ id: s.programs.id }).from(s.programs)
+          .where(and(eq(s.programs.id, program.id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+        if (live) throw new ProgramChangedError()
+      }
       // 0 rows means the id is not this user's. It already failed closed — `pRow.id` below throws
       // inside the transaction — but by accident rather than by design, and with an opaque
       // TypeError instead of a reason (Q-129).
@@ -267,9 +277,12 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     }
 
     if (program.isActive) {
+      // Only the ones that were active move, and their version with them (#5099): a save of one of
+      // them made from before this would switch it back on.
       await tx.update(s.programs)
-        .set({ isActive: false })
-        .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt), sql`${s.programs.id} != ${programId}`))
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt), eq(s.programs.isActive, true),
+          sql`${s.programs.id} != ${programId}`))
     }
 
     // Tombstoned rows are included: they are still this program's, so they must not read as
@@ -936,6 +949,17 @@ export async function updateProgramPhaseSettings(
   }
 
   if (!Object.keys(set).length) return
+
+  // #5099: a changed approach, set or cycle length is a new version of the program. The same values
+  // written again (the template route does, after its save) are not.
+  const changed = [
+    settings.phaseMode !== undefined ? sql`${s.programs.phaseMode} IS DISTINCT FROM ${settings.phaseMode}` : null,
+    'phaseSetId' in settings ? sql`${s.programs.phaseSetId} IS DISTINCT FROM ${settings.phaseSetId ?? null}::uuid` : null,
+    'sessionsPerCycle' in settings ? sql`${s.programs.sessionsPerCycle} IS DISTINCT FROM ${settings.sessionsPerCycle ?? null}::int` : null,
+  ].filter(part => part != null)
+  if (changed.length) {
+    set.updatedAt = sql`CASE WHEN ${sql.join(changed, sql` OR `)} THEN now() ELSE ${s.programs.updatedAt} END`
+  }
 
   await db.update(s.programs).set(set)
     .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))

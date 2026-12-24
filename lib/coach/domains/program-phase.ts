@@ -222,6 +222,8 @@ export const programPhaseHandler: DomainHandler = {
       set[field] = field === 'cycleAnchorAt' && typeof value === 'string' ? new Date(value) : value
     }
     if (Object.keys(set).length === 0) return { ok: true }
+    // #5099: putting a setting back is a new version of the program, so an editor open on the old one is refused.
+    if ('phaseMode' in set || 'phaseSetId' in set || 'sessionsPerCycle' in set) set.updatedAt = new Date()
     await db.update(s.programs).set(set)
       .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     return { ok: true }
