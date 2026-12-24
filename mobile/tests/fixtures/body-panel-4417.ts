@@ -26,12 +26,14 @@ const dom = await loadDom([
       './BodyWeightCards',
       './BodyCompositionCards',
       './BodyHeartCards',
-      './HeartRecovery',
+      './NoHeartSourceCard',
+      '../../home/data/useNoEnergySource',
       './BodyActivityCards',
     ],
   },
 ]);
 const { BodyPanel } = await import(panel);
+export const { world } = await import('./body-panel-stubs-4417.ts');
 
 export async function renderBodyPanel() {
   const nothing = () => {};
@@ -41,5 +43,5 @@ export async function renderBodyPanel() {
     );
   });
   const root = document.getElementById('root')!;
-  return [...root.querySelectorAll('p, small')].map((node) => node.textContent ?? '');
+  return [...root.querySelectorAll('p, small, button')].map((node) => node.textContent ?? '');
 }

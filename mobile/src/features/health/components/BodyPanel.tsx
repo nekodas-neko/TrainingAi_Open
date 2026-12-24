@@ -24,6 +24,8 @@ import { BodyFatCard, BodyWeightCard, WeightTrendCard } from './BodyWeightCards'
 import { LeanMassCard, ScaleCompositionCard } from './BodyCompositionCards';
 import { HeartTiles, HrvBaselineCard, TrainingLoadCard } from './BodyHeartCards';
 import { EnergyBalanceCard, ProteinCard, RingCards, StepsCard, WaterCard } from './BodyActivityCards';
+import { useNoHeartSource } from '../../home/data/useNoEnergySource';
+import { NoHeartSourceCard } from './NoHeartSourceCard';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
 const NO_ROWS: never[] = [];
@@ -52,6 +54,7 @@ function BodyPanelImpl({
   const body = useHealthBody();
   const { today: day, timezone } = useHealthClock();
   const imported = useAppleImport();
+  const noSource = useNoHeartSource();
   const goals = useWorkoutResource(goalsSpec);
   const profile = useWorkoutResource(profileSpec);
   const progress = useWorkoutResource(progressSpec);
@@ -166,11 +169,17 @@ function BodyPanelImpl({
           caption={`${toAestDay(new Date(imported.completed.hrv.at), timezone)} · ${imported.completed.hrv.source}`}
         />
       )}
-      <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
-      <HrDayCard emptyText={NO_HEART_RATE_TODAY} />
+      {noSource ? (
+        <NoHeartSourceCard onDevices={openDevices} />
+      ) : (
+        <>
+          <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
+          <HrDayCard emptyText={NO_HEART_RATE_TODAY} />
+        </>
+      )}
       <HrvBaselineCard />
-      <TrainingLoadCard />
-      <TimeInZoneCard />
+      <TrainingLoadCard hideEmpty={noSource} />
+      {!noSource && <TimeInZoneCard />}
       <SleepPerformanceCard />
       <HrRecoveryProfileCard />
       <GroupTitle>Activity & intake</GroupTitle>

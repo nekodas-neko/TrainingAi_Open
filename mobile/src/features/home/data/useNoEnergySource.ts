@@ -1,12 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { deviceHealthGranted } from '../../../integrations/device-health/granted';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { ouraAccountState, ouraConnectionSpec, ouraFeedLastDataAt, type OuraStatus } from '../../devices/data/oura';
 import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
 import { useAppleImportSelector, useAppleSleep } from '../../health/HealthProvider';
-import { bodyOverviewSpec } from '../../health/data/models';
+import { bodyOverviewSpec, zoneSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { anySourceConnected, everHadReading } from './energy-source';
 
@@ -49,8 +50,11 @@ function usePaired(session: Session) {
   return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
 }
 
-/** True only once it is known that nothing is connected and no reading has ever arrived. */
-export function useNoEnergySource() {
+/**
+ * True only once it is known that nothing is connected and no reading has ever arrived. A scale
+ * feeds Energy and no heart-rate card, so only Energy counts it.
+ */
+function useNothingEver(withScale: boolean) {
   const connection = useWorkoutResource(ouraConnectionSpec);
   const importReady = useAppleImportSelector((state) => state.ready);
   // `needsPermission` is the Android import's; Apple's has none.
@@ -66,7 +70,7 @@ export function useNoEnergySource() {
     ring: ringState(connection.data),
     healthApp: !importReady ? null : importing ? true : granted,
     strap,
-    scale,
+    scale: withScale ? scale : false,
   });
   // A year of figures is read only for someone with nothing connected.
   const { today } = useHealthClock();
@@ -79,4 +83,21 @@ export function useNoEnergySource() {
       feedLastDataAt: ouraFeedLastDataAt(connection.data),
     }) === false
   );
+}
+
+export function useNoEnergySource() {
+  return useNothingEver(true);
+}
+
+/**
+ * True only once it is known that no ring, strap or health app is connected, no heart or sleep
+ * reading is on file, and the server answers that no heart rate from anywhere is recorded (#4417).
+ * A read that failed or has not answered leaves it false.
+ */
+export function useNoHeartSource() {
+  const nothing = useNothingEver(false);
+  const { today } = useHealthClock();
+  // The same week Time in zones asks for, so the two share one read.
+  const zones = useWorkoutResource(zoneSpec(shiftDateStr(today, -6), today), nothing);
+  return nothing && zones.data?.hasHrSource === false;
 }
