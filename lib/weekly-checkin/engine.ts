@@ -86,7 +86,7 @@ import { excludeInjuredExercises, injurySafeAlternatives } from '@trainingai/sha
 import { INJURY_AREAS } from '@trainingai/shared/injury-area'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
-import { listExercisePreferences } from '@/lib/data/postgres/slices/exercise-preferences'
+import { listExercisePreferences, preferenceLoadStep } from '@/lib/data/postgres/slices/exercise-preferences'
 
 type Db = ReturnType<typeof getDb>
 
@@ -299,12 +299,12 @@ async function liftsTheHoldCaps(
 
 async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
   const stored = await listCheckinLifts(ctx.db, ctx.userId, row.id)
-  // #5148: a lowering or step up whose preference has been cleared is no longer applied. The plan's hold reads
-  // the stored row, though (`checkinHeldCondition`), so a cleared lowering is still a held lift.
-  const cleared = new Set<string>()
+  // #5148, #5160: a lowering or step up its preference no longer holds is not applied. The plan's hold reads
+  // the stored row, though (`checkinHeldCondition`), so such a lowering is still a held lift.
+  const dropped = new Set<string>()
   const lifts = await Promise.all(stored.map(async l => {
-    if (!await preferenceCleared(ctx.db, ctx.userId, l.appliedChangeId)) return l
-    cleared.add(l.id)
+    if (await liftStep(ctx.db, ctx.userId, l.appliedChangeId) === 'set') return l
+    dropped.add(l.id)
     return { ...l, effect: l.effect === 'lowered_one_step' ? 'held' as const : 'none' as const, offerStatus: null, appliedChangeId: null }
   }))
   const offers: CheckinOffer[] = []
@@ -340,8 +340,8 @@ async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
     // Annotated, so a field returned here that the shared shape lacks is a compile error.
     lifts: lifts.map((l): CheckinView['lifts'][number] => {
       const caps = CHECKIN_HOLD_LIVE && capped.has(l.exerciseName)
-      // A cleared lowering the plan does not hold either leaves nothing to report.
-      const effect = cleared.has(l.id) && l.effect === 'held' && !caps ? 'none' : l.effect
+      // A lowering no longer set, on a lift the plan does not hold either, leaves nothing to report.
+      const effect = dropped.has(l.id) && l.effect === 'held' && !caps ? 'none' : l.effect
       return {
         liftId: l.id, exerciseName: l.exerciseName, exerciseId: l.exerciseId, answer: l.answer, missedRep: l.missedRep,
         effect, offerStatus: l.offerStatus, appliedChangeId: l.appliedChangeId,
@@ -421,11 +421,22 @@ async function changeTarget(db: Db, userId: string, changeId: string): Promise<{
 
 const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
 
-/** #5148: whether the lift preference this change wrote has been cleared since. */
-async function preferenceCleared(db: Db, userId: string, changeId: string | null): Promise<boolean> {
-  if (!changeId) return false
-  const target = await changeTarget(db, userId, changeId)
-  return target?.domain === 'lift_preference' && target.gone
+/**
+ * #5148, #5160: what has become of the step a lift change wrote. `set`: the preference still holds it.
+ * `cleared`: the whole preference was cleared. `replaced`: it was changed to something else, or its one-off
+ * was used up or expired. Neither of the last two is claimed as applied; only `cleared` lets a save apply
+ * the step again, since a `replaced` preference is newer than the answer and is not written over.
+ */
+async function liftStep(db: Db, userId: string, changeId: string | null): Promise<'set' | 'cleared' | 'replaced'> {
+  if (!changeId) return 'set'
+  const [rec] = await db.select({
+    domain: s.coachChanges.domain, targetId: s.coachChanges.targetId,
+    wrote: sql<string>`${s.coachChanges.patch}->'changes'->0->>'to'`,
+  }).from(s.coachChanges)
+    .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId))).limit(1)
+  if (!rec || rec.domain !== 'lift_preference') return 'set'
+  if (await coachTargetGone(db, userId, 'lift_preference', rec.targetId)) return 'cleared'
+  return (await preferenceLoadStep(db, userId, rec.targetId)) === rec.wrote ? 'set' : 'replaced'
 }
 
 /**
@@ -587,7 +598,7 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       // #5148: a cleared preference leaves nothing of the earlier save's to keep or take back, so this answer
       // is saved as a first one is: the same Heavy lowers again, once, and a step up is offered again.
       const prevLive = prev && !prev.deletedAt && (await changeLive(tx, ctx.userId, prev.appliedChangeId))
-        && !(await preferenceCleared(tx, ctx.userId, prev.appliedChangeId))
+        && (await liftStep(tx, ctx.userId, prev.appliedChangeId)) !== 'cleared'
       if (prev && prevLive) {
         const stillWanted = (prev.effect === 'lowered_one_step' && effect === 'lowered_one_step')
           || (prev.effect === 'offered_step_up' && prev.offerStatus === 'accepted' && effect === 'offered_step_up')
@@ -929,16 +940,17 @@ export async function undoCheckinEffect(ctx: EngineCtx, checkinId: string, targe
         if (lift.effect !== 'held' && lift.effect !== 'lowered_one_step' && !acceptedStepUp) {
           throw new CheckinRefusal(409, 'nothing_to_undo', 'Nothing to undo for that lift')
         }
-        // #5148: a cleared lowering reads as a hold, so this Undo takes the hold off. Its preference is gone already.
-        const clearedLowering = lift.effect === 'lowered_one_step' && await preferenceCleared(tx, ctx.userId, lift.appliedChangeId)
-        if (!clearedLowering) await undoChange(lift.appliedChangeId)
+        // #5148, #5160: a lowering no longer set reads as a hold, so this Undo takes the hold off and leaves the
+        // preference, cleared or newer, as it is.
+        const droppedLowering = lift.effect === 'lowered_one_step' && await liftStep(tx, ctx.userId, lift.appliedChangeId) !== 'set'
+        if (!droppedLowering) await undoChange(lift.appliedChangeId)
         // One step back per undo: a lowering is taken off and the Heavy answer's own hold stays,
         // so a later save with the same answer neither lowers again nor drops the hold the person kept;
         // undoing the hold clears the lift. An undone step up is an open offer again (a tap re-applies it).
         const res = await tx.update(s.weeklyCheckinExercises)
           .set(acceptedStepUp
             ? { offerStatus: 'open', appliedChangeId: null, updatedAt: new Date() }
-            : lift.effect === 'lowered_one_step' && !clearedLowering
+            : lift.effect === 'lowered_one_step' && !droppedLowering
               ? { effect: 'held', offerStatus: null, appliedChangeId: null, updatedAt: new Date() }
               : { effect: 'none', offerStatus: null, appliedChangeId: null, updatedAt: new Date() })
           .where(and(eq(s.weeklyCheckinExercises.id, lift.id), eq(s.weeklyCheckinExercises.userId, ctx.userId)))

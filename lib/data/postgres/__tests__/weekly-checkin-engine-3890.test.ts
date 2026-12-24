@@ -493,21 +493,99 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
       .toMatchObject({ effect: 'none', holdLive: null, capped: null, appliedChangeId: null })
   })
 
-  // Not gone: changed to something else, or its one-off used up (the columns emptied, the row live).
-  it.each([
+  const BP_PREF = `SELECT * FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`
+
+  // Not gone: changed to something else, or its one-off used up (the columns emptied, the row live). #5160: the
+  // card stops claiming the lowering; the plan's hold and the preference are left exactly as they are.
+  const REPLACED = [
     ['changed to something else', `next_load_step = 'heavier'`],
     ['used up', `next_load_step = NULL, one_shot_set_at = NULL`],
-  ])('#5148: a preference %s is kept as before', async (_n, set) => {
-    const { id, liftId } = await lowered()
-    await pool.query(`UPDATE exercise_preferences SET ${set} WHERE user_id = $1 AND exercise_name = $2`, [A, SQ])
-    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })).rejects.toMatchObject({ status: 409, code: 'cannot_undo' })
-    await workoutSince()
-    const saved = await resaveSquat('about_right')
-    expect(saved.kept).toEqual([{ exerciseName: SQ, detail: "You've trained since this change, so it stays." }])
-    expect(liftOf(saved.state, SQ)).toMatchObject({ effect: 'lowered_one_step' })
+    ['expired', `one_shot_set_at = now() - interval '30 days'`],
+  ] as const
+  const replacePref = (set: string, name = SQ) =>
+    pool.query(`UPDATE exercise_preferences SET ${set} WHERE user_id = $1 AND exercise_name = $2`, [A, name])
+  /** The stored check-in rows the plan's hold reads. */
+  const liftRows = async () => (await pool.query(`SELECT * FROM weekly_checkin_exercises WHERE user_id = $1 ORDER BY exercise_name`, [A])).rows
+
+  it.each(REPLACED)('#5160: a preference %s: the plan still holds, and reading the card writes nothing', async (_n, set) => {
+    await lowered()
+    await replacePref(set)
+    await planHolds() // the plan's read clears an expired one-off first, as it always has
+    const before = [await prefRow(), await liftRows(), await coachChanges()]
+    await engine.readCheckinState(ctxFor(A))
+    expect(await planHolds()).toBe(true)
+    expect([await prefRow(), await liftRows(), await coachChanges()]).toEqual(before)
   })
 
-  const BP_PREF = `SELECT * FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`
+  it.each(REPLACED)('#5160: a preference %s: the card says the lift is held, and Undo takes only the hold off', async (_n, set) => {
+    const { id, liftId } = await lowered()
+    await replacePref(set)
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
+      .toMatchObject({ effect: 'held', holdLive: true, capped: true, appliedChangeId: null, offerStatus: null })
+
+    const before = await prefRow()
+    const changes = await coachChanges()
+    const undone = await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })
+    expect(liftOf(undone, SQ)).toMatchObject({ effect: 'none', holdLive: null, appliedChangeId: null })
+    expect(await planHolds()).toBe(false)
+    expect(await prefRow()).toEqual(before)
+    expect(await coachChanges()).toEqual(changes)
+  })
+
+  it.each(REPLACED)('#5160: a preference %s is not written over by saving the same answer again', async (_n, set) => {
+    await lowered()
+    await replacePref(set)
+    await planHolds() // the plan's read clears an expired one-off first, as it always has
+    const before = await prefRow()
+    const changes = await coachChanges()
+    const saved = await fullSave()
+    expect(await prefRow()).toEqual(before)
+    expect(await coachChanges()).toEqual(changes)
+    expect(saved.kept).toEqual([])
+    expect(liftOf(saved.state, SQ)).toMatchObject({ effect: 'held', appliedChangeId: null })
+    expect(await planHolds()).toBe(true)
+  })
+
+  it('#5160: a preference changed elsewhere with the step still set reads as before', async () => {
+    await lowered()
+    await replacePref('rest_sec = 200')
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
+      .toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+  })
+
+  it('#5160: a replaced lowering of a lift the plan does not hold reads as no change', async () => {
+    await lowered()
+    await replacePref(`next_load_step = 'heavier'`)
+    await pool.query(`UPDATE workout_sessions SET deleted_at = now() WHERE user_id = $1`, [A])
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
+      .toMatchObject({ effect: 'none', holdLive: null, capped: null, appliedChangeId: null })
+  })
+
+  // A save that changes the answer after a workout keeps the stored row, as before; only what it reads as moved.
+  it.each(REPLACED)('#5148: a preference %s is kept as before by a changed answer', async (_n, set) => {
+    await lowered()
+    await replacePref(set)
+    await planHolds() // the plan's read clears an expired one-off first, as it always has
+    await workoutSince()
+    const before = await prefRow()
+    const saved = await resaveSquat('about_right')
+    expect(saved.kept).toEqual([{ exerciseName: SQ, detail: "You've trained since this change, so it stays." }])
+    expect((await liftRows()).find(r => r.exercise_name === SQ)).toMatchObject({ effect: 'lowered_one_step' })
+    expect(await prefRow()).toEqual(before)
+  })
+
+  it.each(REPLACED)('#5160: an accepted step up whose preference was %s is not shown as applied, and is not applied again', async (_n, set) => {
+    const { state } = await fullSave()
+    const id = state.checkin!.id
+    await engine.resolveOffer(ctxFor(A), id, { kind: 'step_up', liftId: liftOf(state, BP).liftId }, 'accept')
+    await replacePref(set.replace(`'heavier'`, `'lighter'`), BP)
+    const shown = await engine.readCheckinState(ctxFor(A))
+    expect(liftOf(shown, BP)).toMatchObject({ effect: 'none', offerStatus: null, appliedChangeId: null })
+    expect(shown.checkin!.offers.filter(o => o.kind === 'step_up')).toEqual([])
+    const before = [(await pool.query(BP_PREF, [A, BP])).rows[0], await coachChanges()]
+    await fullSave()
+    expect([(await pool.query(BP_PREF, [A, BP])).rows[0], await coachChanges()]).toEqual(before)
+  })
 
   it('#5148: with the preference cleared, the same answer lowers again as a first save does, once', async () => {
     await lowered()

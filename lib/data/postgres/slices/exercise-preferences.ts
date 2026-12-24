@@ -195,3 +195,15 @@ export async function consumeLiftOneShot(db: Db, userId: string, exerciseName: s
   `)
   return (res.rowCount ?? res.rows.length) === 1
 }
+
+/**
+ * #5160: the one-off load step this person's preference row holds now, or null: no row, none set, or one past
+ * its expiry that no read has cleared yet. Reads only.
+ */
+export async function preferenceLoadStep(db: Db, userId: string, preferenceId: string): Promise<string | null> {
+  const res = await db.execute(sql`
+    SELECT next_load_step FROM exercise_preferences
+     WHERE id = ${preferenceId} AND user_id = ${userId} AND deleted_at IS NULL
+       AND COALESCE(one_shot_set_at >= now() - make_interval(days => ${ONE_SHOT_TTL_DAYS}), true)`)
+  return (res.rows[0] as { next_load_step: string | null } | undefined)?.next_load_step ?? null
+}
