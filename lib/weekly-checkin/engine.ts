@@ -664,9 +664,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.missedRep === true && prev.appliedChangeId == null
         && (prev.effect === 'lowered_one_step' || prev.effect === 'held')
         && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
-        // A held row got here by an Undo of such a lowering, so only a preference written since then is newer.
+        // A held row with a miss and no change id can be an Undo of such a lowering, a swapped slot or a refused
+        // write. In each, a preference written since this lift was first answered is the later choice.
         newerChoice = prev.effect === 'lowered_one_step'
-          || await preferenceChangedSince(tx, ctx.userId, await liftNameNow(tx, prev), prev.updatedAt)
+          || await preferenceChangedSince(tx, ctx.userId, await liftNameNow(tx, prev), prev.createdAt)
       }
 
       if (effect === 'lowered_one_step' && appliedChangeId == null && !newerChoice) {

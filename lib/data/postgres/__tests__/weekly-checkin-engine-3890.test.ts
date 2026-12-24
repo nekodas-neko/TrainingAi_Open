@@ -727,6 +727,37 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(await coachChanges()).toEqual([])
   })
 
+  // The press with a miss, already one step lighter, its swap still to be accepted.
+  const pressFoundLighter = async () => {
+    await pool.query(
+      `UPDATE set_logs SET reps = 3 WHERE set_number = 2 AND exercise_log_id IN (
+         SELECT el.id FROM exercise_logs el JOIN workout_sessions w ON w.id = el.workout_session_id
+          WHERE w.user_id = $1 AND el.exercise_name = $2)`, [A, BP])
+    await pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
+       VALUES ($1,$2,$3,'lighter',now(),'coach')`, [A, BP, ids[`lib:${BP}`]])
+    const save = () => fullSave({ lifts: [{ sessionExerciseId: ids['a:bp'], answer: 'heavy' }] })
+    const { state } = await save()
+    expect(liftOf(state, BP)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: null })
+    const id = state.checkin!.id
+    const swap = () => engine.resolveOffer(ctxFor(A), id, { kind: 'swap', toExerciseId: ids[`lib:${ALT}`] }, 'accept')
+    const unswap = () => engine.undoCheckinEffect(ctxFor(A), id, { kind: 'swap' })
+    return { save, swap, unswap }
+  }
+  const nowHeavier = () => replacePref(`next_load_step = 'heavier', updated_at = now()`, BP)
+
+  it.each([['after', false], ['before', true]] as const)(
+    '#5163: a swap accepted, saved and undone, the preference changed %s the save: it stays', async (_n, early) => {
+      const { save, swap, unswap } = await pressFoundLighter()
+      if (early) await nowHeavier()
+      await swap()
+      expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'held' })
+      await unswap()
+      if (!early) await nowHeavier()
+      expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'held', appliedChangeId: null })
+      expect(await pref(BP)).toMatchObject({ next_load_step: 'heavier' })
+    })
+
   it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {
     await pool.query(
       `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
