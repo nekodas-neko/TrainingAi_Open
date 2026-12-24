@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, sql, inArray } from 'drizzle-orm'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
 import { exerciseEquipmentList, exerciseMuscleList, EXERCISE_TAG_MESSAGE } from '@trainingai/shared/validation/exercise-tags'
@@ -10,7 +10,7 @@ import { progressionStyleIdsOwned } from '@/lib/data/postgres/slices/programs'
 import { voidSessionPrescription } from '@/lib/data/postgres/slices/periodization'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { FIELD_LABEL, type PatchChange } from '../patch'
-import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
+import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult, UndoRefused } from './types'
 import { driftAgainst } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockProgramRow, lockProgramOfSession } from '@/lib/data/postgres/program-row-lock'
@@ -336,19 +336,42 @@ export async function createMissingExercise(
  * is tombstoned. A slot in another account's program is not gone.
  */
 async function slotGone(db: Db, userId: string, id: string): Promise<boolean> {
-  const [row] = await db
-    .select({ owner: s.programs.userId, slot: s.sessionExercises.deletedAt, session: s.programSessions.deletedAt, program: s.programs.deletedAt })
+  return isSlotGone((await slotStates(db, [id])).get(id), userId)
+}
+
+type SlotState = { owner: string; slot: Date | null; session: Date | null; program: Date | null }
+
+async function slotStates(db: Db, ids: string[]): Promise<Map<string, SlotState>> {
+  const rows = await db
+    .select({ id: s.sessionExercises.id, owner: s.programs.userId, slot: s.sessionExercises.deletedAt, session: s.programSessions.deletedAt, program: s.programs.deletedAt })
     .from(s.sessionExercises)
     .innerJoin(s.programSessions, eq(s.sessionExercises.sessionId, s.programSessions.id))
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
-    .where(eq(s.sessionExercises.id, id))
-    .limit(1)
+    .where(inArray(s.sessionExercises.id, ids))
+  return new Map(rows.map(r => [r.id, r as SlotState]))
+}
+
+function isSlotGone(row: SlotState | undefined, userId: string): boolean {
   if (!row) return true
   return row.owner === userId && (row.slot != null || row.session != null || row.program != null)
 }
 
 export const sessionExerciseHandler: DomainHandler = {
   targetGone: slotGone,
+  async undoGone(db, userId, changes) {
+    const states = await slotStates(db, changes.map(c => c.targetId))
+    const out = new Map<string, UndoRefused>()
+    for (const c of changes) {
+      const row = states.get(c.targetId)
+      // A removal tombstones its own slot, which its Undo lifts: it is stuck only once that tombstone is
+      // gone, or the session or program around it is.
+      if (c.beforeState.removed) {
+        if (!row) out.set(c.id, removalOverwritten())
+        else if (row.owner === userId && row.slot != null && (row.session != null || row.program != null)) out.set(c.id, removalTargetGone())
+      } else if (isSlotGone(row, userId)) out.set(c.id, { ok: false, reason: 'not_found' })
+    }
+    return out
+  },
   async currentState(db, userId, targetId) {
     const row = await loadTarget(db, userId, targetId)
     return row ? (row as unknown as Record<string, unknown>) : null
@@ -648,6 +671,8 @@ export const sessionExerciseHandler: DomainHandler = {
 }
 
 const UNDO_GONE_MESSAGE = 'This exercise is no longer in your program, so the change cannot be undone'
+const removalOverwritten = () => undoRefused('removalOverwritten', 'The program has been edited since, so this removal can no longer be undone')
+const removalTargetGone = () => undoRefused('removalTargetGone', 'This exercise is no longer in your program, so the removal cannot be undone')
 
 async function undoSessionExercise(db: Db, userId: string, targetId: string, before: Record<string, unknown>): Promise<Awaited<ReturnType<DomainHandler['undo']>>> {
   {
@@ -665,7 +690,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
       // The program save hard-deletes the rows of a session it replaces, tombstones included. With the
       // tombstone gone the original row, and its history, cannot come back, and a fresh row under a new id
       // would be a different exercise. Refuse instead (#4329).
-      if (!tomb) return undoRefused('removalOverwritten', 'The program has been edited since, so this removal can no longer be undone')
+      if (!tomb) return removalOverwritten()
       await makeRoomAt(db, userId, r.sessionId as string, tomb.position)
       const lifted = await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
@@ -673,7 +698,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
         .returning({ id: s.sessionExercises.id })
       // #4620 review: the session left this account after the tombstone was read. Refused, and the caller
       // rolls back the room made above.
-      if (lifted.length === 0) return undoRefused('removalTargetGone', 'This exercise is no longer in your program, so the removal cannot be undone')
+      if (lifted.length === 0) return removalTargetGone()
       await bumpProgramOfSession(db, userId, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }

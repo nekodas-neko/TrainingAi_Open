@@ -1,9 +1,9 @@
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, inArray } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor, countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { FIELD_LABEL } from '../patch'
-import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
+import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult, UndoCandidate, UndoRefused } from './types'
 import { driftAgainst, DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { drawnForAnotherProgram } from './drawn-program'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
@@ -86,6 +86,17 @@ async function phaseSetName(db: Db, userId: string, id: string | null): Promise<
     .where(and(eq(s.phaseSets.id, id), eq(s.phaseSets.userId, userId)))
     .limit(1)
   return row?.name ? promptSafeLine(row.name) : 'unknown'
+}
+
+/**
+ * #5156: the changes whose program is no longer a live one of this person's, which both program Undos refuse.
+ * Also the early deload's.
+ */
+export async function deletedProgramUndos(db: Db, userId: string, changes: UndoCandidate[]): Promise<Map<string, UndoRefused>> {
+  const rows = await db.select({ id: s.programs.id }).from(s.programs)
+    .where(and(inArray(s.programs.id, changes.map(c => c.targetId)), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+  const live = new Set(rows.map(r => r.id))
+  return new Map(changes.filter(c => !live.has(c.targetId)).map(c => [c.id, undoRefused('programDeleted', DELETED_PROGRAM_UNDO)]))
 }
 
 export const programPhaseHandler: DomainHandler = {
@@ -207,6 +218,8 @@ export const programPhaseHandler: DomainHandler = {
       }
     })
   },
+
+  undoGone: deletedProgramUndos,
 
   async undo(db, userId, targetId, before) {
     // #4145: a program deleted since the change has nothing to put back. Refused, like the early-deload undo.

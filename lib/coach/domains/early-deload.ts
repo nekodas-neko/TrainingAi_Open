@@ -4,6 +4,7 @@ import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
+import { deletedProgramUndos } from './program-phase'
 import { drawnForAnotherProgram } from './drawn-program'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
@@ -217,6 +218,8 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
     
       })
     },
+
+    undoGone: deletedProgramUndos,
 
     async undo(db, userId, targetId, before) {
       // #4145: a program deleted since the change has nothing to put back. Refused, like the phase undo.

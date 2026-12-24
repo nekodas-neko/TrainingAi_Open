@@ -87,6 +87,8 @@ export const historySchema = z.object({
       summary: z.string(),
       appliedAt: z.string(),
       undoneAt: z.string().nullable(),
+      // #5156: set when the target was deleted, so there is no Undo to offer.
+      undoGone: z.string().optional(),
     }),
   ),
 });

@@ -10,7 +10,7 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useCoach } from '../CoachProvider';
-import { undoFromRow } from '../data/appliedUndo';
+import { MOVED_ON_TEXT, undoFromRow } from '../data/appliedUndo';
 import { historySpec, when, type LocalThread } from '../data/models';
 import { hasUnsaved, listedLocalThreads, UNSAVED_LINE } from '../data/archive';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
@@ -67,7 +67,7 @@ export function CoachHistory({
                 title={c.summary}
                 subtitle={`${when(c.appliedAt, timezone)}${c.undoneAt ? ' · undone' : ''}`}
                 trailing={
-                  !c.undoneAt && !closed.includes(c.id) ? (
+                  !c.undoneAt && !c.undoGone && !closed.includes(c.id) ? (
                     <AppButton
                       title={refusal[c.id] ? 'Retry undo' : 'Undo'}
                       variant="ghost"
@@ -80,9 +80,10 @@ export function CoachHistory({
                   ) : undefined
                 }
               />
-              {refusal[c.id] && (
+              {/* A deleted target says what tapping Undo on it would have (#5156). */}
+              {(refusal[c.id] || (!c.undoneAt && c.undoGone)) && (
                 <AppText variant="caption" tone="muted">
-                  {refusal[c.id]}
+                  {refusal[c.id] ?? MOVED_ON_TEXT}
                 </AppText>
               )}
             </Stack>
