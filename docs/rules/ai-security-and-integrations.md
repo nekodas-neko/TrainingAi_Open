@@ -31,6 +31,11 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   stating how many requests and why. It is the owner's money and every user's AI.
 - **`AI_DEV_DAILY_CALL_LIMIT=0` gives a mocks-only session**: any code path that would call Gemini
   fails fast with `DevAiBudgetError` instead.
+- **The whole-day meal measurement (#5065, the owner's yes on #5081: at most 6 requests, once).** A second block
+  in the same live file, opened by `LIVE_AI_APPROVED_BY_ISSUE=5081` in place of 4505, with the same other
+  conditions. It runs the whole-day plan `LIVE_AI_MEAL_RUNS` times (default: the ceiling) under `LIVE_AI_CEILING`,
+  which must be 1 to 6, and writes each meal's targets, results and fats to a report file (`meal-day-measure.ts`).
+  A meal's top-up counts against the ceiling, so a side can hold fewer plans than asked; a plan cut by it says so.
 - **The one-off measurement driver (#4504, run only on the owner's yes on #4505).**
   `lib/ai/__tests__/live-measurement.live.test.ts` posts the twelve cases to the real routes in-process, in one
   file and one fixed order, against a **local scratch database** seeded with a made-up account (`live-seed.ts`).
