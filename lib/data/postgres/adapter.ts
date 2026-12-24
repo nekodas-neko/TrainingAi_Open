@@ -204,6 +204,7 @@ import { loadNightTemperature } from '@/lib/health/night-temperature'
 import { clampWindowStart } from '@trainingai/shared/workout/time-audit'
 import { computeAiDynamicNextSession, TEMP_ALERT_THRESHOLD_C, type AiDynamicInput } from '@trainingai/shared/ai-periodization/ai-dynamic'
 import { loggedAsSession, programSessionFor } from '@trainingai/shared/workout/session-identity'
+import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { computeMuscleRecovery } from '@trainingai/shared/ai-periodization/muscle-recovery'
 import { suggestedSoreMuscles } from '@trainingai/shared/checkin/suggested-soreness'
 import { resolveSelfReportedSick } from '@trainingai/shared/ai-periodization/signals'
@@ -2251,6 +2252,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         -- real rows at some point and neither is trustworthy alone — which is the argument for
         -- both predicates, independent of what the table happens to contain today.
         AND el.exercise_deloaded = false
+        -- #5102: an empty workout never sets the weight a plan loads from.
+        AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
         ${programFilter}
       ORDER BY el.exercise_name, el.logged_at DESC
     `)
@@ -2564,6 +2567,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       startedAt:        s.workoutSessions.startedAt,
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
+      phaseType:        s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       .where(and(
@@ -2667,6 +2671,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const history: AiDynamicInput['history'] = recentWsWithName.map(w => ({
         sessionName: w.sessionName ?? '',
         programSessionId: w.programSessionId,
+        phaseType: w.phaseType,
         startedAt: w.startedAt,
         hasExercises: true,
       }))
