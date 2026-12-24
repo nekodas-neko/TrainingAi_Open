@@ -24,6 +24,8 @@ export const LoadingIndicator = shown('LoadingIndicator');
 export const Icon = shown('Icon');
 export const Sheet = shown('Sheet');
 export const feedback = () => {};
+export const BEING_READ_AGAIN = 'Being read again';
+export const useRereadingAnnouncement = () => {};
 export const Linking = { openURL: async () => {} };
 export const AccessibilityInfo = { announceForAccessibility: () => {} };
 const anyValue: Record<string | symbol, unknown> = new Proxy(

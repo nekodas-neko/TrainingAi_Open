@@ -63,6 +63,12 @@ export type ResourceState<T = unknown> = {
   notFound?: boolean;
   /** For a view with a `degraded` hook: when the server answered the good copy shown; null if what is shown is not one. */
   goodAt?: number | null;
+  /**
+   * For a view with a `degraded` hook: set while what is shown is being read again because the server
+   * could not make one of its reads (#4522), whether that is the good copy held or, once the hold has
+   * ended, the lesser answer. The number names the episode and stays until a whole answer arrives.
+   */
+  rereading?: number | null;
 };
 const empty: ResourceState = {
   data: null,
@@ -86,6 +92,8 @@ const APPLIED_KEY = 'workout-history-applied.v1';
 export type AppliedHistory = HistoryOperation & { confirmedAt?: number };
 const APPLIED_KEPT = 200;
 type Marks = Record<string, { epoch: number; at: number }>;
+// Across instances, so an episode after an account switch is never mistaken for an earlier one.
+let episodes = 0;
 
 /** Old saved copies removed in one transaction: small enough that a screen read waits briefly behind it. */
 export const REMOVE_BATCH = 100;
@@ -100,6 +108,8 @@ type Entry = {
   writeEndsHold?: boolean;
   /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
   rereading: boolean;
+  /** The episode `rereading` belongs to, for `ResourceState.rereading`. */
+  episode: number | null;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
   /** When the server answered what is shown, from disk or just now; null when that is not known. */
@@ -220,7 +230,11 @@ export class WorkoutResources {
     };
   };
   private publish(entry: Entry, state: ResourceState) {
-    entry.state = entry.degraded ? { ...state, goodAt: entry.goodAt } : state;
+    if (!entry.rereading) entry.episode = null;
+    else entry.episode ??= ++episodes;
+    entry.state = entry.degraded
+      ? { ...state, goodAt: entry.goodAt, rereading: state.data === null ? null : entry.episode }
+      : state;
     this.listeners.forEach((listener) => listener());
   }
   subscribeInvalidation = (listener: (paths: string[]) => void) => {
@@ -275,6 +289,7 @@ export class WorkoutResources {
         holdWithinDay: spec.holdWithinDay,
         writeEndsHold: spec.writeEndsHold,
         rereading: false,
+        episode: null,
         goodAt: null,
         readAt: null,
         holdRevision: 0,
@@ -636,6 +651,7 @@ export class WorkoutResources {
     entry.holdRevision++;
     entry.hydrated = true;
     entry.policy.invalidate();
+    entry.rereading = false;
     this.publish(entry, { data, loading: false, refreshing: false, saved: true, error: null });
     if (entry.cache && !entry.cache(data)) {
       return;
@@ -900,6 +916,7 @@ export class WorkoutResources {
     entry.hydrated = true;
     entry.policy.succeeded();
     entry.readAt = this.now();
+    entry.rereading = spec.degraded?.(data) ?? false;
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }

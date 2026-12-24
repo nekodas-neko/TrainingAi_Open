@@ -19,6 +19,8 @@ const stubbed = new Set([
   './AppButton',
   './AppText',
   './Sheet',
+  './Pressable',
+  './rereading',
 ]);
 registerHooks({
   resolve(specifier, context, next) {
