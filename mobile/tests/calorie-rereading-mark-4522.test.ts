@@ -60,6 +60,12 @@ test('two marks over one episode are said once; a new episode is said again', as
   assert.equal(world.said.length, 2);
 });
 
+test('going back and forth between two marked days says each once', async () => {
+  world.said.length = 0;
+  for (const episode of [11, 12, 11, 12, 11]) await show(card({ rereading: episode }));
+  assert.equal(world.said.length, 2);
+});
+
 test('both cards pass the data layer’s mark on', () => {
   const read = (path: string) => readFileSync(new URL(`../src/features/${path}`, import.meta.url), 'utf8');
   assert.match(read('nutrition/components/NutritionEnergyCard.tsx'), /rereading=\{data \? state\.rereading : null\}/);
