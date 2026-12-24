@@ -1,4 +1,3 @@
-const { withAndroidManifest, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 // #4904: app backup is off, and nothing of the app goes to a cloud backup or a device-to-device
@@ -37,6 +36,9 @@ const xml = exclusions
   .map(([domain, path]) => `    <exclude domain="${domain}" path="${path}" />`)
   .join('\n');
 module.exports = function withPrivateBackups(config) {
+  // Required here, not at the top: the release workflow's checks load `exclusions` from this file
+  // on a runner with no packages installed (#3947).
+  const { withAndroidManifest, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
   // Expo's own mod writes android:allowBackup from this, `true` when unset.
   config.android = { ...config.android, allowBackup: false };
   config = withAndroidManifest(config, (mod) => {
