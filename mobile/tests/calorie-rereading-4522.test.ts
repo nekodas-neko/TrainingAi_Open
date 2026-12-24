@@ -79,3 +79,42 @@ test('a whole answer downloaded in the background clears the mark', async (t) =>
   assert.equal(await resources.download(spec), true);
   assert.equal(resources.state(spec).rereading, null);
 });
+
+test('a read that fails ends the mark: the error says it instead, held or reopened', async (t) => {
+  let offline = false;
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const clock = { now: 0 };
+  let answer: object = whole;
+  const connection = {
+    origin: 'https://example.com', userId: 'one', timezone: null,
+    get: async () => {
+      if (offline) throw new TypeError('Network request failed');
+      return answer;
+    },
+    post: async () => ({}),
+  };
+  const resources = new WorkoutResources(storage, connection, () => clock.now);
+  await resources.load(spec);
+  answer = lesser;
+  clock.now += 6 * 60_000;
+  await resources.load(spec);
+  assert.equal(typeof resources.state(spec).rereading, 'number');
+  offline = true;
+  clock.now += 3 * 3_600_000;
+  await resources.retryFailed();
+  assert.ok(resources.state(spec).error);
+  assert.equal(resources.state(spec).rereading, null);
+
+  // Reopened offline on a saved copy that carries the mark.
+  const fresh = energySpec('2026-01-16');
+  offline = false;
+  answer = { ...lesser, date: '2026-01-16' };
+  await resources.load(fresh);
+  offline = true;
+  const reopened = new WorkoutResources(storage, connection, () => clock.now);
+  await reopened.load(fresh);
+  assert.ok(reopened.state(fresh).error);
+  assert.equal(reopened.state(fresh).rereading, null);
+});

@@ -67,6 +67,7 @@ export type ResourceState<T = unknown> = {
    * For a view with a `degraded` hook: set while what is shown is being read again because the server
    * could not make one of its reads (#4522), whether that is the good copy held or, once the hold has
    * ended, the lesser answer. The number names the episode and stays until a whole answer arrives.
+   * Null while `error` is set.
    */
   rereading?: number | null;
 };
@@ -234,8 +235,8 @@ export class WorkoutResources {
   private publish(entry: Entry, state: ResourceState) {
     if (!entry.rereading) entry.episode = null;
     else entry.episode ??= ++episodes;
-    entry.state = entry.degraded
-      ? { ...state, goodAt: entry.goodAt, rereading: state.data === null ? null : entry.episode }
+    // A failed read says so itself, and a spinner beside it would turn for as long as it fails.
+          rereading: state.data === null || state.error ? null : entry.episode }
       : state;
     this.listeners.forEach((listener) => listener());
   }
