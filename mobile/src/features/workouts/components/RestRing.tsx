@@ -13,7 +13,16 @@ const STROKE = 13;
 const HALO = 48;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-export function RestRing({ elapsedSec, targetSec }: { elapsedSec: number; targetSec: number }) {
+export function RestRing({
+  elapsedSec,
+  targetSec,
+  size = SIZE,
+}: {
+  elapsedSec: number;
+  targetSec: number;
+  /** Smaller on a rest that asks how the set felt (#4155); the arcs and halo scale with it. */
+  size?: number;
+}) {
   const { theme } = useTheme();
   const overtime = elapsedSec > targetSec;
   const progress = targetSec > 0 ? Math.min(1, elapsedSec / targetSec) : 0;
@@ -22,6 +31,7 @@ export function RestRing({ elapsedSec, targetSec }: { elapsedSec: number; target
   const red = theme.anatomy.injured;
   const color = overtime ? red : theme.colors.brand;
   const centre = SIZE / 2;
+  const scale = size / SIZE;
   const arc = (length: number, stroke: string, opacity = 1) => (
     <Circle
       cx={centre}
@@ -38,11 +48,12 @@ export function RestRing({ elapsedSec, targetSec }: { elapsedSec: number; target
   );
   const overtimeArc = Math.min(CIRCUMFERENCE, CIRCUMFERENCE * (overtimeSec / (targetSec || 1)));
   return (
-    <View style={{ width: SIZE, height: SIZE, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg
-        width={SIZE + HALO * 2}
-        height={SIZE + HALO * 2}
-        style={{ position: 'absolute', left: -HALO, top: -HALO }}
+        width={(SIZE + HALO * 2) * scale}
+        height={(SIZE + HALO * 2) * scale}
+        viewBox={`0 0 ${SIZE + HALO * 2} ${SIZE + HALO * 2}`}
+        style={{ position: 'absolute', left: -HALO * scale, top: -HALO * scale }}
       >
         <Defs>
           <RadialGradient id="rest-halo" cx="50%" cy="50%" r="50%">
@@ -52,7 +63,12 @@ export function RestRing({ elapsedSec, targetSec }: { elapsedSec: number; target
         </Defs>
         <Circle cx={centre + HALO} cy={centre + HALO} r={centre + HALO} fill="url(#rest-halo)" />
       </Svg>
-      <Svg width={SIZE} height={SIZE} style={{ position: 'absolute' }}>
+      <Svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${SIZE} ${SIZE}`}
+        style={{ position: 'absolute' }}
+      >
         <Circle
           cx={centre}
           cy={centre}
@@ -66,7 +82,7 @@ export function RestRing({ elapsedSec, targetSec }: { elapsedSec: number; target
         {overtime && arc(overtimeArc, red, 0.35)}
       </Svg>
       <AppText
-        variant={overtime ? 'restOvertime' : 'restCountdown'}
+        variant={overtime || size < SIZE ? 'restOvertime' : 'restCountdown'}
         style={{ color, fontVariant: ['tabular-nums'], textAlign: 'center' }}
       >
         {overtime ? `+${overtimeSec}` : remaining}

@@ -1,0 +1,401 @@
+{
+  "edited": [
+    {
+      "sessionName": "Upper body",
+      "sessionId": "10000000-0000-4000-8000-000000000002",
+      "workoutSessionId": "20000000-0000-4000-8000-000000000010",
+      "exerciseLogId": "20000000-0000-4000-8000-000000000011",
+      "setLogIds": [
+        "20000000-0000-4000-8000-000000000012",
+        "20000000-0000-4000-8000-000000000013",
+        "20000000-0000-4000-8000-000000000014"
+      ],
+      "exercise": "Bench press",
+      "weights": [
+        45,
+        60,
+        60
+      ],
+      "sets": 3,
+      "reps": [
+        8,
+        6,
+        8
+      ],
+      "localDate": "2026-11-20",
+      "setTimes": [
+        30,
+        30,
+        30
+      ],
+      "restTimes": [
+        0,
+        0,
+        0
+      ],
+      "setStartTimes": [
+        1795140000000,
+        1795140030000,
+        1795140060000
+      ],
+      "setEndTimes": [
+        1795140030000,
+        1795140060000,
+        1795140090000
+      ],
+      "prepTimeSec": 0,
+      "progressionStyle": [
+        {
+          "pct": 70,
+          "reps": 8,
+          "restSec": 90,
+          "useFor1rm": true
+        },
+        {
+          "pct": 75,
+          "reps": 6,
+          "restSec": 120,
+          "useFor1rm": true
+        }
+      ],
+      "styleName": "Strength",
+      "muscleGroups": [
+        "Chest"
+      ],
+      "workoutStartedAt": 1795140000000,
+      "warmupEndedAtMs": 1795140000000,
+      "rpeValues": [
+        6,
+        6,
+        7
+      ],
+      "rpeSources": [
+        "expected",
+        "expected",
+        "expected"
+      ],
+      "intensityMode": "full",
+      "wasOverride": false,
+      "exerciseDeloaded": false,
+      "effort": {
+        "vsPlan": -1,
+        "source": "tapped"
+      },
+      "setEfforts": [
+        {
+          "vsPlan": 1,
+          "source": "tapped"
+        },
+        {
+          "vsPlan": 0,
+          "source": "default"
+        },
+        {
+          "vsPlan": -1,
+          "source": "tapped"
+        }
+      ],
+      "editedAt": 1795140090000
+    }
+  ],
+  "swapped": [
+    {
+      "sessionName": "Upper body",
+      "sessionId": "10000000-0000-4000-8000-000000000002",
+      "workoutSessionId": "20000000-0000-4000-8000-000000000010",
+      "exerciseLogId": "20000000-0000-4000-8000-000000000016",
+      "setLogIds": [
+        "20000000-0000-4000-8000-000000000019"
+      ],
+      "exercise": "Made-up Press",
+      "weights": [
+        48.75
+      ],
+      "sets": 1,
+      "reps": [
+        8
+      ],
+      "localDate": "2026-11-20",
+      "setTimes": [
+        30
+      ],
+      "restTimes": [
+        0
+      ],
+      "setStartTimes": [
+        1795140060000
+      ],
+      "setEndTimes": [
+        1795140090000
+      ],
+      "interExerciseRestSec": 0,
+      "prepTimeSec": 0,
+      "styleName": "Strength",
+      "muscleGroups": [
+        "chest"
+      ],
+      "workoutStartedAt": 1795140000000,
+      "warmupEndedAtMs": 1795140000000,
+      "rpeValues": [
+        7
+      ],
+      "rpeSources": [
+        "expected"
+      ],
+      "intensityMode": "full",
+      "wasOverride": false,
+      "exerciseDeloaded": false,
+      "effort": {
+        "vsPlan": 0,
+        "source": "default"
+      },
+      "setEfforts": [
+        {
+          "vsPlan": 0,
+          "source": "default"
+        }
+      ],
+      "editedAt": 1795140090000
+    },
+    {
+      "sessionName": "Upper body",
+      "sessionId": "10000000-0000-4000-8000-000000000002",
+      "workoutSessionId": "20000000-0000-4000-8000-000000000010",
+      "exerciseLogId": "20000000-0000-4000-8000-000000000011",
+      "setLogIds": [
+        "20000000-0000-4000-8000-000000000012",
+        "20000000-0000-4000-8000-000000000013"
+      ],
+      "exercise": "Bench press",
+      "weights": [
+        60,
+        60
+      ],
+      "sets": 2,
+      "reps": [
+        8,
+        6
+      ],
+      "localDate": "2026-11-20",
+      "setTimes": [
+        30,
+        30
+      ],
+      "restTimes": [
+        0
+      ],
+      "setStartTimes": [
+        1795140000000,
+        1795140030000
+      ],
+      "setEndTimes": [
+        1795140030000,
+        1795140060000
+      ],
+      "prepTimeSec": 0,
+      "progressionStyle": [
+        {
+          "pct": 70,
+          "reps": 8,
+          "restSec": 90,
+          "useFor1rm": true
+        },
+        {
+          "pct": 75,
+          "reps": 6,
+          "restSec": 120,
+          "useFor1rm": true
+        }
+      ],
+      "styleName": "Strength",
+      "muscleGroups": [
+        "Chest"
+      ],
+      "workoutStartedAt": 1795140000000,
+      "warmupEndedAtMs": 1795140000000,
+      "rpeValues": [
+        6,
+        6
+      ],
+      "rpeSources": [
+        "expected",
+        "expected"
+      ],
+      "intensityMode": "full",
+      "wasOverride": false,
+      "exerciseDeloaded": false,
+      "setEfforts": [
+        {
+          "vsPlan": 1,
+          "source": "tapped"
+        },
+        {
+          "vsPlan": 0,
+          "source": "default"
+        }
+      ],
+      "editedAt": 1795140090000
+    }
+  ],
+  "relogged": [
+    {
+      "sessionName": "Upper body",
+      "sessionId": "10000000-0000-4000-8000-000000000002",
+      "workoutSessionId": "20000000-0000-4000-8000-000000000010",
+      "exerciseLogId": "20000000-0000-4000-8000-000000000011",
+      "setLogIds": [
+        "20000000-0000-4000-8000-000000000012",
+        "20000000-0000-4000-8000-000000000013",
+        "20000000-0000-4000-8000-000000000014"
+      ],
+      "exercise": "Bench press",
+      "weights": [
+        60,
+        60,
+        60
+      ],
+      "sets": 3,
+      "reps": [
+        8,
+        6,
+        8
+      ],
+      "localDate": "2026-11-20",
+      "setTimes": [
+        30,
+        30,
+        30
+      ],
+      "restTimes": [
+        0,
+        0,
+        0
+      ],
+      "setStartTimes": [
+        1795140000000,
+        1795140030000,
+        1795140060000
+      ],
+      "setEndTimes": [
+        1795140030000,
+        1795140060000,
+        1795140090000
+      ],
+      "prepTimeSec": 0,
+      "progressionStyle": [
+        {
+          "pct": 70,
+          "reps": 8,
+          "restSec": 90,
+          "useFor1rm": true
+        },
+        {
+          "pct": 75,
+          "reps": 6,
+          "restSec": 120,
+          "useFor1rm": true
+        }
+      ],
+      "styleName": "Strength",
+      "muscleGroups": [
+        "Chest"
+      ],
+      "workoutStartedAt": 1795140000000,
+      "warmupEndedAtMs": 1795140000000,
+      "rpeValues": [
+        6,
+        6,
+        7
+      ],
+      "rpeSources": [
+        "expected",
+        "expected",
+        "expected"
+      ],
+      "intensityMode": "full",
+      "wasOverride": false,
+      "exerciseDeloaded": false,
+      "effort": {
+        "vsPlan": 0,
+        "source": "default"
+      },
+      "setEfforts": [
+        {
+          "vsPlan": 0,
+          "source": "default"
+        },
+        {
+          "vsPlan": 0,
+          "source": "default"
+        },
+        {
+          "vsPlan": 0,
+          "source": "default"
+        }
+      ],
+      "editedAt": 1795140120000
+    },
+    {
+      "sessionName": "Upper body",
+      "sessionId": "10000000-0000-4000-8000-000000000002",
+      "workoutSessionId": "20000000-0000-4000-8000-000000000010",
+      "exerciseLogId": "20000000-0000-4000-8000-000000000016",
+      "setLogIds": [
+        "20000000-0000-4000-8000-000000000017"
+      ],
+      "exercise": "Bench press",
+      "weights": [
+        60
+      ],
+      "sets": 1,
+      "reps": [
+        8
+      ],
+      "localDate": "2026-11-20",
+      "setTimes": [
+        30
+      ],
+      "restTimes": [
+        0
+      ],
+      "setStartTimes": [
+        1795140090000
+      ],
+      "setEndTimes": [
+        1795140120000
+      ],
+      "interExerciseRestSec": 0,
+      "prepTimeSec": 0,
+      "progressionStyle": [
+        {
+          "pct": 70,
+          "reps": 8,
+          "restSec": 90,
+          "useFor1rm": true
+        }
+      ],
+      "styleName": "Strength",
+      "muscleGroups": [
+        "Chest"
+      ],
+      "workoutStartedAt": 1795140000000,
+      "warmupEndedAtMs": 1795140000000,
+      "rpeValues": [
+        6
+      ],
+      "rpeSources": [
+        "expected"
+      ],
+      "intensityMode": "full",
+      "wasOverride": false,
+      "exerciseDeloaded": false,
+      "setEfforts": [
+        {
+          "vsPlan": 1,
+          "source": "tapped"
+        }
+      ],
+      "editedAt": 1795140120000
+    }
+  ]
+}

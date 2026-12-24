@@ -18,7 +18,14 @@ import type { AccountConnection } from '../../account/session.ts';
 import { readSessionResponse, type SessionPreview } from '../catalog.ts';
 import { isMarked, isMarkedFor } from '../../../core/sync/marked-answer.ts';
 import { nextExerciseFlow, supersetNext, workoutFlow } from './flow.ts';
-import { answerEffort, askEffort, settleLeftEffort, showEffort } from './effort.ts';
+import {
+  answerEffort,
+  answerSetEffort,
+  askEffort,
+  settleLeftEffort,
+  showEffort,
+  showSetEffort,
+} from './effort.ts';
 import type { EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan';
 import {
   expectedRpe,
@@ -795,19 +802,42 @@ export class WorkoutJournalStore {
       replaceWorkout(data, workoutId, (workout) => answerEffort(workout, exerciseId, vsPlan)),
     );
 
+  /** #4155: the lifter's answer for one set, on the rest screen, the set sheet or the window. */
+  answerSetEffort = (
+    workoutId: string,
+    exerciseId: string,
+    setId: string,
+    vsPlan: EffortVsPlan,
+  ) =>
+    this.edit((data) =>
+      replaceWorkout(data, workoutId, (workout) =>
+        answerSetEffort(workout, exerciseId, setId, vsPlan),
+      ),
+    );
+
   /**
    * #3745: the question about these exercises is on screen. Queued behind any running action rather
    * than refused while busy, since the set that opened the card is still saving when it shows.
    */
-  showEffort = (workoutId: string, exerciseIds: readonly string[]): Promise<void> => {
+  showEffort = (workoutId: string, exerciseIds: readonly string[]): Promise<void> =>
+    this.mark(workoutId, (workout) => showEffort(workout, exerciseIds));
+
+  /** #4155: one set's question is on screen, on a rest between sets or in the window over it. */
+  showSetEffort = (workoutId: string, exerciseId: string, setId: string): Promise<void> =>
+    this.mark(workoutId, (workout) => showSetEffort(workout, exerciseId, setId));
+
+  private mark(
+    workoutId: string,
+    update: (workout: WorkoutRecord) => WorkoutRecord,
+  ): Promise<void> {
     const workout = this.current.data.workouts.find((x) => x.id === workoutId);
     if (!this.current.ready || !workout || workout.status !== 'active') return Promise.resolve();
-    if (showEffort(workout, exerciseIds) === workout) return Promise.resolve();
+    if (update(workout) === workout) return Promise.resolve();
     const generation = this.generation;
     return this.write((data) => ({
       ...data,
       workouts: data.workouts.map((x) =>
-        x.id === workoutId && x.status === 'active' ? showEffort(x, exerciseIds) : x,
+        x.id === workoutId && x.status === 'active' ? update(x) : x,
       ),
     })).catch((failure) => {
       // Report it: this write may be the newer one that an earlier edit's failure was left to (#4388).
@@ -820,7 +850,7 @@ export class WorkoutJournalStore {
         });
       }
     });
-  };
+  }
 
   resolveSuggestion = (
     workoutId: string,
@@ -1172,7 +1202,8 @@ export class WorkoutJournalStore {
           effortVsPlan: null,
           effortSource: null,
           effortShown: false,
-          sets: source.sets.map((set) => ({
+          // #4155: a re-logged set is a new set, not yet asked about.
+          sets: source.sets.map(({ effort: _effort, effortShown: _shown, ...set }) => ({
             ...set,
             id: setIds.get(set.id)!,
             startedAt: null,

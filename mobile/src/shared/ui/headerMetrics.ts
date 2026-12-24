@@ -20,5 +20,8 @@ export const headerMetrics = {
   },
 };
 
+/** The spacing a page puts round and between its content, as steps of the theme's scale. */
+export const pageSpacing = { gap: 'md', footer: 'lg' } as const;
+
 /** The default spoken label for Back. A screen overrides it only where Back goes somewhere named. */
 export const BACK_LABEL = 'Back';
