@@ -22,6 +22,7 @@ export function useBreakChoice() {
   );
   const choice = trained ? undefined : breakChoiceOf(markers, today);
   return {
+    choice,
     lighter: choice === 'lighter',
     change: (lighter: boolean) => {
       if (!choice) return;

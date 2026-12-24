@@ -23,10 +23,18 @@ const { WorkoutResources } = await import('../src/features/workouts/data/Workout
 const { WorkoutResourcesProvider } = await import(provider);
 const { useSessionPreparation } = await import(hook);
 
+const choice: { now?: 'full' } = {};
+const prescribedDeload = {
+  state: {
+    phase: 'deload', prescriptionStatus: 'auto_applied',
+    prescription: { phase: 'deload', phaseAction: 'deload_recommended', deload: true, exercises: [],
+      reasoning: 'Made-up.', estimatedSessionDurationMin: 40 },
+  },
+};
 const FAILED = 'Could not load the deload. You are on the full plan.';
 type Held = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
-async function open(t: { after(fn: () => void): void }, lighter: boolean) {
+async function open(t: { after(fn: () => void): void }, lighter: boolean, plan?: unknown) {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
   const f = loggingFixture();
@@ -38,13 +46,16 @@ async function open(t: { after(fn: () => void): void }, lighter: boolean) {
       if (query?.aiDeload === '1') {
         return new Promise((resolve, reject) => deload.push({ resolve, reject }));
       }
+      if (path.startsWith('/api/ai-periodization/')) return plan ?? {};
       return path === '/api/workout-data' ? f.response : {};
     },
   };
   const resources = new WorkoutResources(storage, connection);
   const seen: { hook: ReturnType<typeof useSessionPreparation> } = {} as never;
   function Probe() {
-    seen.hook = useSessionPreparation(f.session, programId, false, false, lighter);
+    seen.hook = useSessionPreparation(
+      f.session, programId, !!plan, false, lighter ? 'lighter' : plan ? choice.now : undefined,
+    );
     return null;
   }
   const settle = () => dom.act(async () => dom.wait(150));
@@ -113,4 +124,19 @@ test('a later read nobody tapped for (the screen Refresh) also clears the failur
   await f.settle();
   assert.equal(f.seen.hook.deloadFailure, null);
   assert.equal(f.seen.hook.deload, true);
+});
+
+test('"Full session" keeps a waiting deload plan off; with no answer the plan still chooses', async (t) => {
+  choice.now = 'full';
+  const full = await open(t, false, prescribedDeload);
+  assert.equal(full.seen.hook.prescribedState?.prescription?.deload, true, 'the plan was read');
+  assert.equal(full.seen.hook.deload, false);
+  assert.equal(full.seen.hook.deloadLoading, false);
+  assert.equal(full.seen.hook.options.aiDeload, false);
+  assert.equal(full.seen.hook.options.fullOverride, true);
+  assert.equal(full.deload.length, 0, 'no deload was asked for');
+
+  choice.now = undefined;
+  const asked = await open(t, false, prescribedDeload);
+  assert.equal(asked.deload.length, 1);
 });

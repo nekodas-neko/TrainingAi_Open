@@ -12,12 +12,12 @@ const dom = await loadDom([
 const { useSessionPreparation } = await import(hook);
 const { asked } = await import(stubs);
 
-const deloadAsked = async (lighter: boolean, isBaseline = false) => {
+const deloadAsked = async (choice?: 'lighter' | 'full', isBaseline = false) => {
   asked.length = 0;
   function Probe() {
     useSessionPreparation(
       { id: 'session-one', name: 'Made-up session', exercises: [], isBaseline } as never,
-      'program-one', true, false, lighter,
+      'program-one', true, false, choice,
     );
     return null;
   }
@@ -26,7 +26,8 @@ const deloadAsked = async (lighter: boolean, isBaseline = false) => {
 };
 
 test('a lighter choice starts the screen on Deload; otherwise the deload read waits', async () => {
-  assert.equal(await deloadAsked(false), false);
-  assert.equal(await deloadAsked(true), true);
-  assert.equal(await deloadAsked(true, true), false, 'a baseline has no lighter version');
+  assert.equal(await deloadAsked(), false);
+  assert.equal(await deloadAsked('full'), false);
+  assert.equal(await deloadAsked('lighter'), true);
+  assert.equal(await deloadAsked('lighter', true), false, 'a baseline has no lighter version');
 });

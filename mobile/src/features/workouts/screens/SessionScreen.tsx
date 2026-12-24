@@ -59,7 +59,7 @@ export function SessionScreen({
     program?.id,
     program?.phaseMode === 'ai_dynamic',
     initialFullOverride,
-    program?.phaseMode === 'ai_dynamic' && breakChoice.lighter,
+    program?.phaseMode === 'ai_dynamic' ? breakChoice.choice : undefined,
   );
   const session = preparation.session;
   const selected = session?.exercises.find((exercise) => exercise.id === selectedId);
