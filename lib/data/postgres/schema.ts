@@ -2594,7 +2594,7 @@ export const appleHealthSamples = pgTable('apple_health_samples', {
 export const healthConnectRecords = pgTable('health_connect_records', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   recordId: text('record_id').notNull(),
-  recordPayload: jsonb('record_payload').$type<import('@trainingai/shared/validation/health-connect-import').HealthConnectRecord>(),
+  recordPayload: jsonb('record_payload').$type<import('@trainingai/shared/validation/health-connect-import').AcceptedHealthConnectRecord>(),
   recordType: text('record_type'),
   startAt: timestamp('start_at', { withTimezone: true }),
   endAt: timestamp('end_at', { withTimezone: true }),

@@ -18,6 +18,8 @@ type SleepSampleNight = {
   phaseWindowStart: string;
   phaseWindowEnd: string;
   sources: { name: string; bundleIdentifier: string }[];
+  /** Set by the projection, from readings taken inside the night. */
+  respiratoryRate?: number;
 };
 export type SleepSample = {
   start: number;

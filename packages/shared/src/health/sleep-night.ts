@@ -29,6 +29,7 @@
 
 import { formatInTimeZone } from 'date-fns-tz'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { isAggregatorSource, scoredOxygenOrBreathing } from './source-rank'
 
 /** Local hour (inclusive) at which the night band opens. A sleep whose MIDPOINT falls at or after
  *  this hour, or before {@link NIGHT_BAND_END_HOUR}, is night sleep rather than a nap. */
@@ -486,6 +487,8 @@ export interface AggregatableSleep extends SleepWindow {
   lowestHeartRate?: number | null
   restlessPeriods?: number | null
   respiratoryRate?: number | null
+  /** The device behind `respiratoryRate`, where the reader knows it. */
+  respiratoryRateSource?: string | null
   timeInBedHours?: number | null
   /** #3075 stage 3: when sleep really began and ended (computed, never stored); see `SleepSession`. */
   onsetAt?: Date | null
@@ -513,6 +516,26 @@ const weightedMean = (
   if (!v.length) return null
   const wsum = v.reduce((s, p) => s + p.weight, 0)
   return wsum > 0 ? v.reduce((s, p) => s + p.value! * p.weight, 0) / wsum : null
+}
+
+/**
+ * A reassembled night's breathing rate, under the source of a window that has one: the first window
+ * may have none. A device's windows win over an aggregator's (#4928), since averaged together the
+ * value could be scored as that device's. With only aggregator readings, the night says so.
+ */
+function nightBreathing<T extends AggregatableSleep & { respiratoryRateSource?: string | null }>(
+  windows: T[],
+  weighted: (pick: (x: T) => number | null | undefined) => number | null,
+): { respiratoryRate: number | null; respiratoryRateSource?: string | null } {
+  const rated = windows.filter(x => x.respiratoryRate != null)
+  if (!rated.length) return { respiratoryRate: null }
+  const device = rated.find(x => !isAggregatorSource(x.respiratoryRateSource))
+  return {
+    respiratoryRate: device
+      ? weighted(x => scoredOxygenOrBreathing(x.respiratoryRate, x.respiratoryRateSource))
+      : weighted(x => x.respiratoryRate),
+    respiratoryRateSource: (device ?? rated[0]).respiratoryRateSource,
+  }
 }
 
 /**
@@ -558,7 +581,7 @@ export function aggregateNight<T extends AggregatableSleep>(period: SleepPeriod<
     onsetLatencySec: first.onsetLatencySec ?? null,
     averageHrvMs: weighted(x => x.averageHrvMs),
     avgHeartRate: weighted(x => x.avgHeartRate),
-    respiratoryRate: weighted(x => x.respiratoryRate),
+    ...nightBreathing(w, weighted),
     lowestHeartRate: (() => {
       const v = w.map(x => x.lowestHeartRate).filter((x): x is number => x != null)
       return v.length ? Math.min(...v) : null

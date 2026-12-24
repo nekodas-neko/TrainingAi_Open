@@ -6,7 +6,7 @@
  * same record reaching the server from either app lands on one row.
  */
 import { movementWindows, type CountedMovement } from './oura-workout-activities'
-import type { HealthConnectRecord } from '../validation/health-connect-import'
+import type { AcceptedHealthConnectRecord } from '../validation/health-connect-import'
 import { msToHHMMInTz, toAestDay } from '../date-utils'
 import { capitalize } from '../format/capitalize'
 
@@ -46,7 +46,7 @@ export function activityTypeForHealthConnectExercise(exerciseType: number | unde
  * after its type. Preview reads no per-session distance, energy or heart rate yet, so the server
  * costs it from its type and duration, as for any session sent without them.
  */
-export function healthConnectSessionAsWorkout(record: HealthConnectRecord, tz: string) {
+export function healthConnectSessionAsWorkout(record: AcceptedHealthConnectRecord, tz: string) {
   const activityType = activityTypeForHealthConnectExercise(record.exerciseType)
   const start = new Date(record.start)
   return {

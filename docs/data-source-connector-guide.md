@@ -206,6 +206,11 @@ provenance bug before it was made required).
 - **Table:** `body_metrics`, unique on `(userId, date)`, `sourceMap: jsonb` stamps per-field
   provenance so a scale can win `weightKg` while a ring wins `steps` on the same day.
 - **Write path:** `repo.upsertBodyMetrics(userId, metrics[], source: HealthSource)`.
+- **Blood oxygen and breathing rate from the aggregator tier are stored and shown, not scored**
+  (#4928). Every scoring read of `spo2Pct` or a night's `respiratoryRate` goes through
+  `scoredOxygenOrBreathing` (`source-rank.ts`); screens and the assistant's reading tools do not.
+  From Health Connect, blood oxygen is one app's mean before 08:00 local, and breathing is one app's
+  mean of the readings inside a sleep that app also recorded.
 - **Night HRV method (#3376):** a source that sends a night's HRV series writes its median; one that
   sends only its own nightly figure writes that. Either way the connector picks through
   `chooseNightHrv` and stamps the method with `stampNightHrvMethod` (`source_map` key

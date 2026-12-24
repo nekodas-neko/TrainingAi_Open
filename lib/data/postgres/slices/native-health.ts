@@ -11,13 +11,16 @@ import * as s from '../schema';
 
 type Db = ReturnType<typeof getDb>;
 export type NativeHealthSource = 'apple_health' | 'health_connect_native';
-type Interval = { start: string; end: string; sleep?: boolean };
+/** `unscored`: a reading no score takes (#4928), so it alone gives a day nothing to rescore.
+ *  `nextDay`: a reading that may belong to the night ending the following day, which is dated then. */
+type Interval = { start: string; end: string; sleep?: boolean; unscored?: boolean; nextDay?: boolean };
 const columns: SourceColumn[] = [
   ['weightKg', 'weight_kg'],
   ['restingHeartRate', 'resting_heart_rate'],
   ['steps', 'steps'],
   ['activeCalories', 'active_calories'],
   ['hrvMs', 'hrv_ms'],
+  ['spo2Pct', 'spo2_pct'],
 ].map(([prop, col]) => ({ prop, col }));
 const sleepColumns: SourceColumn[] = [
   ['durationHours', 'duration_hours'],
@@ -27,6 +30,9 @@ const sleepColumns: SourceColumn[] = [
   ['awakHours', 'awake_hours'],
   ['sleepPhase5Min', 'sleep_phase_5_min'],
 ].map(([prop, col]) => ({ prop, col }));
+// #4928: written only on a night this import holds. Filled into another source's night that starts at
+// the same instant, deleting the record would leave it there.
+const breathingColumn: SourceColumn = { prop: 'respiratoryRate', col: 'respiratory_rate' };
 export const projectionLock = (userId: string, source: NativeHealthSource) =>
   sql`SELECT pg_advisory_xact_lock(hashtextextended(${`native-health:${source}:${userId}`},0))`;
 export function healthProjectionStart(from: Date, timezone: string) {
@@ -41,7 +47,12 @@ export async function queueHealthDays(
   timezone = DEFAULT_TZ,
 ) {
   const days = new Set<string>();
+  const scored = new Set<string>();
   for (const row of intervals) {
+    const add = (day: string) => {
+      days.add(day);
+      if (!row.unscored) scored.add(day);
+    };
     const first = formatInTimeZone(new Date(row.start), timezone, 'yyyy-MM-dd');
     const last = formatInTimeZone(new Date(row.end), timezone, 'yyyy-MM-dd');
     for (
@@ -49,24 +60,39 @@ export async function queueHealthDays(
       day <= last && count < 32;
       day = shiftDateStr(day, 1), count++
     )
-      days.add(day);
+      add(day);
+    if (row.nextDay) add(shiftDateStr(last, 1));
     if (row.sleep) {
       const periods = groupSleepPeriods([{ sleepStart: new Date(row.start), sleepEnd: new Date(row.end),
         durationHours: (Date.parse(row.end) - Date.parse(row.start)) / 3600000 }], timezone);
-      for (const night of periods.nights) days.add(night.date);
+      for (const night of periods.nights) add(night.date);
     }
   }
-  if (days.size)
+  const state = s.nativeHealthProjectionDays;
+  // `daily` carries the mark until the day is rebuilt. A day already waiting on a scored change keeps
+  // none, whichever of the two arrived first.
+  const keepScores = { unscoredOnly: 1 };
+  const conflictTarget = [state.userId, state.source, state.day];
+  const unscoredDays = [...days].filter((day) => !scored.has(day));
+  if (unscoredDays.length)
     await db
-      .insert(s.nativeHealthProjectionDays)
-      .values([...days].map((day) => ({ userId, source, day })))
+      .insert(state)
+      .values(unscoredDays.map((day) => ({ userId, source, day, daily: keepScores })))
       .onConflictDoUpdate({
-        target: [
-          s.nativeHealthProjectionDays.userId,
-          s.nativeHealthProjectionDays.source,
-          s.nativeHealthProjectionDays.day,
-        ],
-        set: { pending: true },
+        target: conflictTarget,
+        set: {
+          pending: true,
+          daily: sql`CASE WHEN ${state.pending} AND NOT COALESCE(${state.daily} ? 'unscoredOnly', false) THEN ${state.daily}
+            ELSE COALESCE(${state.daily}, '{}'::jsonb) || excluded.daily END`,
+        },
+      });
+  if (scored.size)
+    await db
+      .insert(state)
+      .values([...scored].map((day) => ({ userId, source, day })))
+      .onConflictDoUpdate({
+        target: conflictTarget,
+        set: { pending: true, daily: sql`${state.daily} - 'unscoredOnly'` },
       });
 }
 
@@ -208,7 +234,8 @@ export async function rebuildNativeHealth(
             lightSleepHours: night.lightSleepHours,
             awakHours: night.awakHours,
             sleepPhase5Min: night.sleepPhase5Min,
-            sourceMap: initialSourceMap(sleepColumns, night, source),
+            respiratoryRate: night.respiratoryRate,
+            sourceMap: initialSourceMap([...sleepColumns, breathingColumn], night, source),
             manualEntry: false,
           })),
         )
@@ -221,6 +248,7 @@ export async function rebuildNativeHealth(
                 sql`CASE WHEN ${owns} THEN ${sql.raw(`excluded.${col}`)} ELSE ${merged[prop]} END`,
               ]),
             ),
+            respiratoryRate: sql`CASE WHEN ${owns} THEN excluded.respiratory_rate ELSE ${t.respiratoryRate} END`,
             sourceMap: sql`CASE WHEN ${owns} THEN excluded.source_map ELSE ${merged.sourceMap} END`,
             sleepEnd: sql`CASE WHEN ${owns} THEN excluded.sleep_end ELSE ${t.sleepEnd} END`,
             ouraId: sql`CASE WHEN ${owns} THEN excluded.oura_id ELSE ${t.ouraId} END`,
@@ -281,7 +309,9 @@ export async function rebuildNativeHealth(
       // #3862: the shared stale marker, so a read racing this write can't cache the old split back,
       // and the retention day is the zone cache's own (the partly pruned cutoff day is frozen).
       await markZoneMinutesStale(tx, userId, keys, timezone);
-      const recoverable = keys.filter((day) => day >= shiftDateStr(todayInTz(timezone), -HR_RETENTION_DAYS));
+      // #4928: a day queued only by readings no score takes keeps the scores it has.
+      const rescore = days.filter((row) => !row.daily?.unscoredOnly).map((row) => row.day);
+      const recoverable = rescore.filter((day) => day >= shiftDateStr(todayInTz(timezone), -HR_RETENTION_DAYS));
       if (recoverable.length) {
         await tx
           .update(s.ouraDailyDerived)

@@ -32,7 +32,7 @@
 import { baselineZ, type Baseline } from '@trainingai/shared/health/personal-baseline'
 import { illnessZScores, type IllnessSummaryInput } from '@trainingai/shared/health/illness-radar'
 import type { BaselineContributorKey, ReadinessCompositeInputs } from '@trainingai/shared/health/readiness-composite'
-import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch, scoredOxygenOrBreathing } from '@trainingai/shared/health/source-rank'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { trailingBaselineZ } from '@/lib/health/score-availability'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
@@ -218,7 +218,7 @@ export function resolveReadinessNightInputs(src: NightInputSources): ReadinessNi
       src.nights.filter(n => !isPartialNight(n)).map(n => ({ date: n.date, value: n.durationHours, source: n.durationSource, algorithmVersion: n.sourceAlgorithmVersion })),
       nightDate, 60),
     breathing: () => genericInput(
-      src.nights.map(n => ({ date: n.date, value: n.respiratoryRate, source: n.respiratoryRateSource, algorithmVersion: versionOn(n.date, n.respiratoryRateSource) })),
+      src.nights.map(n => ({ date: n.date, value: scoredOxygenOrBreathing(n.respiratoryRate, n.respiratoryRateSource), source: n.respiratoryRateSource, algorithmVersion: versionOn(n.date, n.respiratoryRateSource) })),
       nightDate, 10),
   }
   for (const key of Object.keys(generic) as NightInputKey[]) {
