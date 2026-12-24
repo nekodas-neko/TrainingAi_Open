@@ -144,7 +144,7 @@ function AppShell() {
     if (destination === 'program_builder') open({ screen: 'programs' });
     if (destination === 'log_activity') open({ screen: 'activity-recording' });
     if (destination === 'profile') {
-      selectTab('More');
+      openProfileView();
     }
     if (destination === 'nutrition') {
       selectTab('Nutrition');
@@ -157,8 +157,13 @@ function AppShell() {
       refreshWorkoutsIfStale();
     }
   }
-  // Tapping the tab you are on scrolls it to the top.
   const moreTab = useMoreTabRequest();
+  // A way in that is about the person asks for Profile; the tab bar keeps whichever view was in use.
+  function openProfileView() {
+    moreTab.ask('profile');
+    selectTab('More');
+  }
+  // Tapping the tab you are on scrolls it to the top.
   const [scrollTop, setScrollTop] = useState<Partial<Record<Tab, number>>>({});
   function pressTab(next: Tab) {
     if (next === tab && !current) {
@@ -252,7 +257,7 @@ function AppShell() {
     },
     openSession,
     openWorkout,
-    openMore: () => selectTab('More'),
+    openMore: openProfileView,
     openFriends: () => {
       moreTab.ask('friends');
       selectTab('More');

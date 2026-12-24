@@ -20,9 +20,9 @@ function Shell() {
 }
 after(async () => dom.act(async () => dom.root.render(null)));
 
-test('More opens on Profile as before, and the link lands on the Friends tab', async () => {
+test('More opens on Setup, and the link lands on the Friends tab', async () => {
   await dom.act(async () => dom.root.render(dom.h(Shell, null)));
-  assert.equal(shown(), 'profile', 'no link, no change');
+  assert.equal(shown(), 'setup', 'no link, no change');
   await click('Opens Friends');
   assert.equal(shown(), 'friends');
 });
@@ -34,7 +34,7 @@ test('the person can go back to Profile, and the link opens Friends again the ne
   assert.equal(shown(), 'friends');
 });
 
-test('with no request More is unchanged', async () => {
-  await dom.act(async () => dom.root.render(dom.h(More, { request: null })));
-  assert.equal(shown(), 'profile');
+test('with no request More opens on Setup', async () => {
+  await dom.act(async () => dom.root.render(dom.h(More, { request: null, key: 'fresh' })));
+  assert.equal(shown(), 'setup');
 });

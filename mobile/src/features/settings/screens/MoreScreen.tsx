@@ -13,6 +13,7 @@ import {
   FeatureRow,
   Grid,
   Icon,
+  type IconName,
   ListRow,
   MetricTile,
   PageLayout,
@@ -33,8 +34,6 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { ProfilePhoto } from '../components/ProfilePhoto';
 import { ProfileStats } from '../components/ProfileStats';
 import { FeedbackSheet } from '../components/FeedbackSheet';
-import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
-import { SignOutSheet } from '../components/SignOutSheet';
 import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
 import { WaitingCard } from '../../social/components/WaitingCard';
@@ -85,14 +84,14 @@ function MoreScreenImpl({
   openWhoSeesWhat: () => void;
   openTrials: () => void;
   openFriendProfile: (id: string) => void;
-  /** Asks More to show a view; with none, it opens on Profile as it always did. */
+  /** Asks More to show a view; with none, it opens on Setup. */
   tabRequest?: MoreTabRequest;
 }) {
   const account = useAccountContext(),
     { theme } = useTheme(),
     { timezone } = useWorkoutContext();
   const [tab, setTab] = useMoreTab(tabRequest);
-  const [modal, setModal] = useState<'feedback' | 'delete' | 'signout' | null>(null);
+  const [modal, setModal] = useState<'feedback' | null>(null);
   const profile = useWorkoutResource(profileSpec),
     goals = useWorkoutResource(goalsSpec),
     history = useRewards(),
@@ -114,10 +113,13 @@ function MoreScreenImpl({
   const lifetime = history.data?.lifetimeStats;
   const memberSince = memberSinceLabel(user?.createdAt, timezone);
   const program = useWorkoutResource(programWeekSpec);
+  const admin = user?.isAdmin === true;
+  const pendingLine = admin ? adminPendingSubtitle(adminPending.signups, adminPending.feedback) : undefined;
+  const rowIcon = (icon: IconName) => <Icon name={icon} tone="muted" size={theme.sizes.iconCompact} />;
   return (
     <PageLayout
       title="More"
-      subtitle="Profile, achievements & settings"
+      subtitle="Setup, profile and friends"
       actions={
         <StatusIndicator
           label="Profile"
@@ -138,6 +140,7 @@ function MoreScreenImpl({
           label="More views"
           value={tab}
           options={[
+            { value: 'setup', label: 'Setup' },
             { value: 'profile', label: 'Profile' },
             {
               value: 'friends',
@@ -152,7 +155,155 @@ function MoreScreenImpl({
       </Stack>
       <TabPanel refreshing={waiting.pulling} onRefresh={tab === 'friends' ? waiting.pull : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
-          {tab === 'friends' ? (
+          {tab === 'setup' ? (
+            <>
+              {pendingLine && (
+                <Card padded={false}>
+                  <ListRow
+                    density="snug"
+                    divider={false}
+                    title={pendingLine}
+                    titleTone="danger"
+                    accessibilityLabel={`${pendingLine}. Review`}
+                    leading={<Icon name="shieldPlain" tone="danger" size={theme.sizes.iconCompact} />}
+                    trailing={
+                      <AppText variant="label" tone="danger">
+                        Review
+                      </AppText>
+                    }
+                    onPress={openAdmin}
+                  />
+                </Card>
+              )}
+              <Section title="Your setup">
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Profile details"
+                  subtitle="Name, height, weight, timezone"
+                  leading={rowIcon('userRound')}
+                  onPress={openProfile}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="My goals"
+                  subtitle="Targets and calorie budget"
+                  leading={rowIcon('target')}
+                  onPress={openGoals}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Program"
+                  subtitle="Sessions, progression and schedule"
+                  leading={rowIcon('workout')}
+                  onPress={openPrograms}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Devices"
+                  subtitle="Oura, heart-rate strap, scale"
+                  leading={rowIcon('bluetooth')}
+                  onPress={openDevices}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title={deviceHealthName}
+                  subtitle="What your phone shares"
+                  leading={rowIcon('health')}
+                  onPress={openAppleHealth}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="DEXA & RMR"
+                  subtitle="Scan and test results"
+                  leading={rowIcon('scan')}
+                  onPress={openClinical}
+                />
+                <ListRow
+                  density="snug"
+                  title="Collection"
+                  leading={rowIcon('cat')}
+                  onPress={openCollection}
+                  divider={false}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Trials"
+                  subtitle={moreTrialsLine(trials)}
+                  subtitleColor={theme.colors.brandText}
+                  leading={rowIcon('rocket')}
+                  onPress={openTrials}
+                />
+              </Section>
+              <Section title="App">
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Settings"
+                  subtitle="Notifications, appearance, Home layout"
+                  leading={rowIcon('settings')}
+                  onPress={openSettings}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Data & sync"
+                  leading={rowIcon('cloudDownload')}
+                  onPress={openData}
+                />
+                <ListRow
+                  density="snug"
+                  title="About"
+                  subtitle="Version and what's new"
+                  leading={rowIcon('info')}
+                  onPress={openAbout}
+                  divider={false}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title={moreCopy.actions.report}
+                  leading={rowIcon('report')}
+                  onPress={() => setModal('feedback')}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Account"
+                  subtitle="Sign-in, sign out, delete account"
+                  leading={rowIcon('users')}
+                  onPress={openAccount}
+                />
+                {admin && (
+                  <View>
+                    <FeatureRow
+                      density="snug"
+                      title="Admin console"
+                      subtitle={pendingLine}
+                      onPress={openAdmin}
+                      leading={rowIcon('shieldPlain')}
+                      divider={false}
+                    />
+                    {adminPending.total > 0 && (
+                      // A zero-width anchor over the row's icon corner; the dot hangs left of it.
+                      <View
+                        pointerEvents="none"
+                        style={{ position: 'absolute', top: theme.spacing.sm, left: theme.spacing.xxxl }}
+                      >
+                        <AttentionDot count={adminPending.total} />
+                      </View>
+                    )}
+                  </View>
+                )}
+              </Section>
+            </>
+          ) : tab === 'friends' ? (
             <>
               <WaitingCard items={waiting.items} resources={waiting.resources} incomplete={!!waiting.error} />
               <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} openWhoSeesWhat={openWhoSeesWhat} />
@@ -238,145 +389,11 @@ function MoreScreenImpl({
                 </Grid>
                 <AppButton title="Edit goals" variant="ghost" onPress={openGoals} />
               </ExpandableCard>
-              <Section title="Your setup">
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="Profile details"
-                  leading={<Icon name="userRound" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openProfile}
-                />
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="Sessions, progression & schedule"
-                  leading={<Icon name="workout" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openPrograms}
-                />
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="DEXA & RMR results"
-                  leading={<Icon name="scan" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openClinical}
-                />
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title={deviceHealthName}
-                  leading={<Icon name="health" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openAppleHealth}
-                />
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="Devices & connections"
-                  subtitle="Oura account, heart-rate strap"
-                  leading={<Icon name="bluetooth" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openDevices}
-                />
-                <ListRow
-                  density="snug"
-                  title="Collection"
-                  leading={<Icon name="cat" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openCollection}
-                  divider={false}
-                />
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="Trials"
-                  subtitle={moreTrialsLine(trials)}
-                  subtitleColor={theme.colors.brandText}
-                  leading={<Icon name="rocket" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openTrials}
-                />
-              </Section>
-              <Section title="App">
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="Notifications, appearance & home layout"
-                  leading={<Icon name="settings" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openSettings}
-                />
-                <ListRow
-                  density="snug"
-                  divider={false}
-                  title="Data & sync"
-                  leading={<Icon name="cloudDownload" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openData}
-                />
-                <ListRow
-                  density="snug"
-                  title="About TrainingAi"
-                  leading={<Icon name="info" tone="muted" size={theme.sizes.iconCompact} />}
-                  onPress={openAbout}
-                  divider={false}
-                />
-                {user?.isAdmin === true && (
-                  <View>
-                    <FeatureRow
-                      density="snug"
-                      title="Admin console"
-                      subtitle={adminPendingSubtitle(adminPending.signups, adminPending.feedback)}
-                      onPress={openAdmin}
-                      leading={<Icon name="shieldPlain" tone="muted" size={theme.sizes.iconCompact} />}
-                      divider={false}
-                    />
-                    {adminPending.total > 0 && (
-                      // A zero-width anchor over the row's icon corner; the dot hangs left of it.
-                      <View
-                        pointerEvents="none"
-                        style={{ position: 'absolute', top: theme.spacing.sm, left: theme.spacing.xxxl }}
-                      >
-                        <AttentionDot count={adminPending.total} />
-                      </View>
-                    )}
-                  </View>
-                )}
-              </Section>
-              {/* The current app's direct actions (#2902). */}
-              <Stack gap="sm">
-                <AppButton
-                  title={moreCopy.actions.report}
-                  icon="report"
-                  variant="ghost"
-                  onPress={() => setModal('feedback')}
-                />
-                {account.state.hasSession && (
-                  <AppButton
-                    title={moreCopy.actions.signOut}
-                    icon="signOut"
-                    variant="surface"
-                    onPress={() => setModal('signout')}
-                  />
-                )}
-              </Stack>
-              <Section title="Account">
-                <ListRow
-                  density="compact"
-                  title="Account & sign-in settings"
-                  leading={<Icon name="users" />}
-                  onPress={openAccount}
-                />
-                <ListRow
-                  density="compact"
-                  title="Delete account"
-                  titleTone="danger"
-                  leading={<Icon name="delete" tone="danger" />}
-                  disabled={!account.dataReader}
-                  onPress={() => setModal('delete')}
-                  divider={false}
-                />
-              </Section>
             </>
           )}
         </Stack>
       </TabPanel>
       {modal === 'feedback' && <FeedbackSheet onClose={() => setModal(null)} />}
-      {modal === 'delete' && <DeleteAccountSheet onClose={() => setModal(null)} />}
-      {modal === 'signout' && <SignOutSheet onClose={() => setModal(null)} />}
     </PageLayout>
   );
 }

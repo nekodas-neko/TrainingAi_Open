@@ -42,7 +42,7 @@ export function WorkoutCalendarAction({ workout }: { workout: WorkoutRecord }) {
       />
       {!linked && !state?.settings.calendarId && (
         <AppText variant="caption" tone="muted">
-          Choose a calendar in More → Account & settings → Alerts & calendar.
+          Choose a calendar in More → Settings → Alerts & calendar.
         </AppText>
       )}
       {linked && (
