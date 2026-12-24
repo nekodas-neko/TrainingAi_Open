@@ -81,7 +81,7 @@ export function applyDeloadFloor(
     ...prescription,
     phase: 'accumulation',
     phaseAction: 'transition_recommended',
-    reasoning: `You've completed ${sessionsInPhase} deload sessions — recovery is done. Start a fresh accumulation block, or build a new program to keep adapting. ${prescription.reasoning}`.trim(),
+    reasoning: `You've completed ${sessionsInPhase} deload sessions — recovery is done. Start a fresh Build block, or build a new program to keep adapting. ${prescription.reasoning}`.trim(),
   }
 }
 

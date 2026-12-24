@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, FlatList, View } from 'react-native';
-import { AppButton, AppText, Card, ChipPicker, DisclosureIcon, ListRow, PageLayout, Skeleton, Stack, StateCard, TextField } from '../../../shared/ui';
+import { AppText, Card, ChipPicker, DisclosureIcon, ListRow, PageLayout, Skeleton, Stack, StateCard, TextField, ExpanderRow } from '../../../shared/ui';
 import { OnAccentContext } from '../../../shared/ui/accent-context';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { TRIALS, TRIALS_INTRO, trialById, type MovedTrial, type TrialId, type TrialScreen } from '../registry';
@@ -162,11 +162,10 @@ export function TrialsScreen({
                 onNote={setNote}
                 headerRef={cardHeader}
               />
-              <AppButton
+              <ExpanderRow
                 title="Show less"
                 accessibilityLabel={`Show less of ${trial.name}`}
-                accessibilityState={{ expanded: true }}
-                variant="surface"
+                expanded={true}
                 onPress={() => setExpanded(null)}
               />
             </View>

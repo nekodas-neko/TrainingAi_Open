@@ -79,7 +79,7 @@ test('a running activity counts up from its start, moved on by the time already 
     pausedElapsedMs: null,
   });
   assert.deepEqual(activityServiceNotification(walk()), {
-    title: 'TrainingAI · Activity',
+    title: 'TrainingAi · Activity',
     body: 'Tracking your walk',
     clock: { startedAt: START, pausedElapsedMs: null },
   });
@@ -109,8 +109,8 @@ test('a GPS recording shows its clock on a notification of its own, cleared at t
   host.notify('activity', null);
   await settle();
   assert.deepEqual(native.calls(), [
-    `show TrainingAI · Activity | Tracking your walk | ${START} | null`,
-    `show TrainingAI · Activity | Tracking your walk | ${START} | 60000`,
+    `show TrainingAi · Activity | Tracking your walk | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your walk | ${START} | 60000`,
     'clear',
   ]);
 });
@@ -121,7 +121,7 @@ test('an indoor activity starts the service with its clock and stops it at the e
   const treadmill = walk({ type: { id: 'treadmill', label: 'Treadmill', isDistanceBased: false } as ActivitySession['type'] });
   host.notify('activity', activityServiceNotification(treadmill));
   await settle();
-  const stop = runActivityService(host.starter('activity'), { title: 'TrainingAI · Activity', body: 'Tracking your treadmill' }, () => {});
+  const stop = runActivityService(host.starter('activity'), { title: 'TrainingAi · Activity', body: 'Tracking your treadmill' }, () => {});
   await settle();
   assert.equal(isActivityServiceRunning(), true);
   host.notify('activity', activityServiceNotification({ ...treadmill, pauseStartMs: START + 5_000 }));
@@ -129,9 +129,9 @@ test('an indoor activity starts the service with its clock and stops it at the e
   host.notify('activity', null);
   await settle();
   assert.deepEqual(native.calls(), [
-    `show TrainingAI · Activity | Tracking your treadmill | ${START} | null`,
-    `start TrainingAI · Activity | Tracking your treadmill | ${START} | null`,
-    `show TrainingAI · Activity | Tracking your treadmill | ${START} | 5000`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START} | null`,
+    `start TrainingAi · Activity | Tracking your treadmill | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START} | 5000`,
     'stop',
   ]);
   assert.equal(isActivityServiceRunning(), false);
@@ -143,7 +143,7 @@ test('a workout and an activity share one service; it stops with the last releas
   const host = createActivityServiceHost(native);
   const releaseWorkout = holdServiceForWorkout(host.starter('workout'));
   await settle();
-  const stopActivity = runActivityService(host.starter('activity'), { title: 'TrainingAI · Activity', body: 'Tracking your treadmill' }, () => {});
+  const stopActivity = runActivityService(host.starter('activity'), { title: 'TrainingAi · Activity', body: 'Tracking your treadmill' }, () => {});
   await settle();
   // The activity's notification, with its clock, wins while both hold.
   host.notify('activity', activityServiceNotification(walk()));
@@ -216,16 +216,16 @@ test("a refused start for an indoor activity puts the activity's clock on a noti
   host.notify('activity', null);
   await settle();
   assert.deepEqual(native.calls(), [
-    `show TrainingAI · Activity | Tracking your treadmill | ${START} | null`,
-    `start TrainingAI · Activity | Tracking your treadmill | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START} | null`,
+    `start TrainingAi · Activity | Tracking your treadmill | ${START} | null`,
     // The start's refusal: the same clock goes back on the plain notification, and goes at the end.
-    `show TrainingAI · Activity | Tracking your treadmill | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START} | null`,
     'clear',
   ]);
   assert.equal(isActivityServiceRunning(), false);
 });
 
-const TREADMILL = { title: 'TrainingAI · Activity', body: 'Tracking your treadmill' };
+const TREADMILL = { title: 'TrainingAi · Activity', body: 'Tracking your treadmill' };
 type Claimant = 'activity' | 'workout';
 const other = (claimant: Claimant): Claimant => (claimant === 'activity' ? 'workout' : 'activity');
 const hold = (host: ReturnType<typeof createActivityServiceHost>, claimant: Claimant) =>
@@ -294,9 +294,9 @@ test('a pause while a workout also holds the service moves the clock on the one 
   await settle();
   assert.deepEqual(native.calls(), [
     `start ${WORKOUT_STRAP_NOTIFICATION.title} | ${WORKOUT_STRAP_NOTIFICATION.body} | null | null`,
-    `show TrainingAI · Activity | Tracking your treadmill | ${START} | null`,
-    `show TrainingAI · Activity | Tracking your treadmill | ${START} | 5000`,
-    `show TrainingAI · Activity | Tracking your treadmill | ${START + 30_000} | null`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START} | 5000`,
+    `show TrainingAi · Activity | Tracking your treadmill | ${START + 30_000} | null`,
     `show ${WORKOUT_STRAP_NOTIFICATION.title} | ${WORKOUT_STRAP_NOTIFICATION.body} | null | null`,
     'stop',
   ]);
@@ -314,11 +314,11 @@ test("a workout letting go while a GPS walk's clock is on its notification: the 
   host.notify('activity', null);
   await settle();
   assert.deepEqual(native.calls(), [
-    `show TrainingAI · Activity | Tracking your walk | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your walk | ${START} | null`,
     // The walk's clock has priority, so the service starts with it.
-    `start TrainingAI · Activity | Tracking your walk | ${START} | null`,
+    `start TrainingAi · Activity | Tracking your walk | ${START} | null`,
     'stop',
-    `show TrainingAI · Activity | Tracking your walk | ${START} | null`,
+    `show TrainingAi · Activity | Tracking your walk | ${START} | null`,
     'clear',
   ]);
 });

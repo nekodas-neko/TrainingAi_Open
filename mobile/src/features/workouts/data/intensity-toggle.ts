@@ -1,5 +1,5 @@
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 // The pre-workout screen's Full / Deload toggle and the prescription card under it (#3330, pick C).
 // Flipping the toggle swaps the exercise list at once (`prepareSession`); this says, before the flip,
@@ -86,7 +86,7 @@ export function intensityToggleModel(input: IntensityToggleInput): IntensityTogg
           ? 'Deload session'
           : prescribedDeload
             ? 'Full session'
-            : capitalize(prescription.phase),
+            : phaseLongLabel(prescription.phase),
         reason:
           deloadChosen === prescribedDeload
             ? prescription.reasoning

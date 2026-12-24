@@ -37,3 +37,5 @@ export const useWorkoutResources = () => resources;
 export const useWorkoutResource = () => ({ data: null, loading: false, error: null });
 export const failureNotice = (message: string) => message;
 export const aiFailureText = failureNotice;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

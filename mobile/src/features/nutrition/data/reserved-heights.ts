@@ -27,7 +27,7 @@ export function adherenceBlockHeight(theme: Metrics): number {
   const row = Math.max(line(theme.typography.caption), line(theme.typography.label));
   return (
     row * 2 +
-    line(theme.typography.micro) +
+    line(theme.typography.finePrint) +
     theme.spacing.xs * 2
   );
 }

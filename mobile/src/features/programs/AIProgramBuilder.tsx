@@ -1,3 +1,4 @@
+import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { BUILDER_CHAT_HISTORY_MAX } from '@trainingai/shared/workout/builder-chat';
 import { useEffect, useRef, useState } from 'react';
@@ -524,7 +525,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
               {value.generated.phases.map((phase, index) => (
                 <NumericStepper
                   key={phase.name}
-                  label={phase.name}
+                  label={storedPhaseName(phase.name)}
                   value={String(value.phaseCycles[String(index)] ?? phase.durationCycles)}
                   min={1}
                   max={52}

@@ -1,3 +1,4 @@
+import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { HealthResourceHeader } from './HealthResourceHeader';
 import { memo, useState } from 'react';
 import { View } from 'react-native';
@@ -147,13 +148,13 @@ function TrendsCard() {
         }}
       >
         <Icon name="info" tone="muted" size={14} style={{ marginTop: theme.spacing.xxs }} />
-        <AppText variant="micro" tone="muted" style={{ flex: 1, fontWeight: '400' }}>
+        <AppText variant="finePrint" tone="muted" style={{ flex: 1, fontWeight: '400' }}>
           Correlations need enough paired data points to be meaningful — keep logging workouts,
           sleep, meals and morning check-ins to unlock each view.
         </AppText>
       </Stack>
       {TREND_VIEW_NOTE[view] && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {TREND_VIEW_NOTE[view]}
         </AppText>
       )}
@@ -264,7 +265,7 @@ function StrengthWorkingCard() {
         <Stack direction="row" align="center" wrap>
           {state.data?.phaseName && (
             <AppText variant="micro" style={{ color: theme.progress.strength }}>
-              {state.data.phaseName}
+              {storedPhaseName(state.data.phaseName)}
               {state.data.cycleLabel ? ` · ${state.data.cycleLabel}` : ''}
             </AppText>
           )}
@@ -276,7 +277,7 @@ function StrengthWorkingCard() {
         </Stack>
       )}
       {groups.length > 0 && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {strengthBarCaption(mode)}
         </AppText>
       )}
@@ -446,7 +447,7 @@ function GoalsCard() {
         </Stack>
       ))}
       {hint && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {hint}
         </AppText>
       )}

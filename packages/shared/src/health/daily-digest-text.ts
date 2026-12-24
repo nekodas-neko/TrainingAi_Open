@@ -6,6 +6,8 @@
 // words. It gives no advice: a sparse-logging day states how thin the history is rather than
 // telling anyone to eat more or less.
 
+import { storedPhaseName } from '../ai-periodization/status-labels'
+
 export interface DigestFacts {
   /** The session trained today, or null on a rest day. */
   training: { name: string; exercises: number; volumeKg: number } | null
@@ -54,8 +56,8 @@ export function buildDailyDigestText(f: DigestFacts): string {
   if (f.phase) {
     const left = f.phase.totalPhaseCycles - f.phase.cycleInPhase
     out.push(left > 0
-      ? `That was session ${f.phase.cycleInPhase} of ${f.phase.totalPhaseCycles} in the ${f.phase.name} phase, with ${left} more session${left === 1 ? '' : 's'} before the next one.`
-      : `That was the last session of the ${f.phase.name} phase.`)
+      ? `That was session ${f.phase.cycleInPhase} of ${f.phase.totalPhaseCycles} in the ${storedPhaseName(f.phase.name)} phase, with ${left} more session${left === 1 ? '' : 's'} before the next one.`
+      : `That was the last session of the ${storedPhaseName(f.phase.name)} phase.`)
   }
 
   const nu = f.nutrition

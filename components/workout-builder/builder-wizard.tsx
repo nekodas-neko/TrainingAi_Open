@@ -35,7 +35,7 @@ const MUSCLE_GROUPS = [
 
 const PHASE_STRUCTURES = [
   { name: 'Baselining',              description: '8 weeks to re-establish your 1RMs after time off',                            recommendedWeeks: 8  },
-  { name: 'Phase-Based Progression', description: '4 weeks accumulation → 3 weeks strength → 2 weeks peak → 1 week deload',     recommendedWeeks: 11 },
+  { name: 'Phase-Based Progression', description: '4 weeks Build → 3 weeks strength → 2 weeks Peak → 1 week Deload',     recommendedWeeks: 11 },
 ]
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -486,7 +486,7 @@ export default function BuilderWizard({ onClose, onSaved, registerCloseGuard, us
                   pillLabel: 'Phase Based',
                   pillClass: 'bg-blue-500/15 text-blue-400 border-blue-500/25',
                   recommended: false,
-                  description: 'Structured blocks (Accumulation → Intensification → Peak). More sophisticated programming for consistent progress over months.',
+                  description: 'Structured blocks (Build → Intensify → Peak). More sophisticated programming for consistent progress over months.',
                 },
               ]).map(opt => (
                 <button

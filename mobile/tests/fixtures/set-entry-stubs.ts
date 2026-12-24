@@ -41,3 +41,5 @@ const anyValue: Record<string | symbol, unknown> = new Proxy(
 );
 export const useTheme = () => ({ theme: anyValue, textScale: 1 });
 export const AccessibilityInfo = { announceForAccessibility: () => {} };
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

@@ -13,6 +13,7 @@ import {
   SwipeReveal,
   EnergyBattery,
   ENERGY_LEVELS,
+  ExpanderRow,
 } from '../../../shared/ui';
 import { readinessSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -159,7 +160,7 @@ function HomeRecommendationImpl({
           </AppText>
         )}
         {guidance.lowConfidence && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             Based on limited data today.
           </AppText>
         )}
@@ -317,25 +318,11 @@ function HomeRecommendationImpl({
           <AppText variant="caption" tone="muted">
             {why.cause ?? rec?.reason}
           </AppText>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Why this recommendation?"
-            accessibilityState={{ expanded: whyOpen }}
+          <ExpanderRow
+            title="Why this recommendation?"
+            expanded={whyOpen}
             onPress={() => setWhyOpen(!whyOpen)}
-            style={{ minHeight: theme.sizes.touchTarget, justifyContent: 'center' }}
-          >
-            <Stack direction="row" align="center" gap="xs">
-              <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
-                Why this recommendation?
-              </AppText>
-              <Icon
-                name="expand"
-                size={theme.sizes.iconSmall}
-                tone="brand"
-                style={whyOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
-              />
-            </Stack>
-          </Pressable>
+          />
           {whyOpen && (
             <Stack gap="xs">
               <AppText variant="caption" style={{ fontWeight: '600' }}>

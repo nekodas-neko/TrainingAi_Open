@@ -131,7 +131,7 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {/* A rematch, or a new challenge that failed after its sheet was closed. */}
               {(writes.problem?.key === 'rematch' || (writes.problem?.key === 'create' && !starting)) && (
-                <AppText variant="micro" tone="danger" accessibilityRole="alert">
+                <AppText variant="finePrint" tone="danger" accessibilityRole="alert">
                   {writes.problem.text}
                 </AppText>
               )}

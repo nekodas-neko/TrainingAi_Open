@@ -1,9 +1,9 @@
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import { useState } from 'react';
 import { AppText, ConfirmationCard, Notice, Picker, Sheet } from '../../shared/ui';
 import { periodizationSpec, type SavedProgram } from '../workouts/data/models';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutResource, useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 const PHASES = ['baseline', 'accumulation', 'intensification', 'realisation', 'deload'];
 
@@ -30,8 +30,8 @@ export function ProgramPhaseRow({ program }: { program: SavedProgram }) {
       <Picker
         label="Change phase manually"
         value=""
-        display={current ? capitalize(current) : 'Choose a phase'}
-        options={PHASES.map((value) => ({ value, label: capitalize(value) }))}
+        display={current ? phaseLongLabel(current) : 'Choose a phase'}
+        options={PHASES.map((value) => ({ value, label: phaseLongLabel(value) }))}
         disabled={action.busy || !resources}
         onChange={setConfirm}
       />
@@ -39,7 +39,7 @@ export function ProgramPhaseRow({ program }: { program: SavedProgram }) {
         {action.error && <Notice title="Prescription" message={action.error} />}
         {confirm && (
           <ConfirmationCard
-            title={`Change the phase to ${confirm}?`}
+            title={`Change the phase to ${phaseLongLabel(confirm)}?`}
             message="This changes the program's training phase and regenerates this session's prescription. While the program's sessions are still on their own phases, only this session moves."
             confirmLabel="Change phase"
             cancelLabel="Cancel"

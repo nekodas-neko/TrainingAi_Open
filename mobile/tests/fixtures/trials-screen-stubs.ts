@@ -33,3 +33,5 @@ export const TrialOff = () => h('p', null, 'off');
 export const ComparisonLines = () => null;
 export const ExperimentConfirm = () => null;
 export const SaveFailedNote = () => null;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

@@ -326,7 +326,7 @@ export function DayReadThrough({
               },
             ]}
           />
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             15-minute averages
           </AppText>
         </Card>

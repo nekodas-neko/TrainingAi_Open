@@ -1,3 +1,4 @@
+import { View } from 'react-native';
 import { useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
@@ -100,13 +101,14 @@ export function DetectedWalkSheet({
       />
       <Stack direction="row">
         {(['start', 'end'] as const).map((key) => (
-          <TimeField
-            key={key}
-            label={key === 'start' ? 'Start' : 'End'}
-            value={choice[key]}
-            timezone={timezone}
-            onChange={(value) => setChoice((old) => ({ ...old, [key]: value }))}
-          />
+          <View key={key} style={{ flex: 1, minWidth: 0 }}>
+            <TimeField
+              label={key === 'start' ? 'Start' : 'End'}
+              value={choice[key]}
+              timezone={timezone}
+              onChange={(value) => setChoice((old) => ({ ...old, [key]: value }))}
+            />
+          </View>
         ))}
       </Stack>
       <AppText

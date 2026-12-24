@@ -87,7 +87,7 @@ export function HeartProfileCard({
         </AppText>
       ))}
       {!heart.isReliable && standIns.length === 0 && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {noHrDataCopy(hasSource, 'range')}
         </AppText>
       )}

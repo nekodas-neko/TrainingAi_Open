@@ -269,7 +269,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
       />
       {editing && <ActivityEditor log={log} onClose={() => setEditing(false)} />}
       {log.source && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Source: {log.source}
         </AppText>
       )}

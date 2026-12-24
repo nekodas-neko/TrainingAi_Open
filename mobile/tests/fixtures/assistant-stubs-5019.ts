@@ -33,3 +33,5 @@ export async function setStringAsync(text: string) {
   clipboard.copied.push(text);
   return true;
 }
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

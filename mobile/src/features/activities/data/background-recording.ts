@@ -30,7 +30,7 @@ export type BackgroundRecorder = {
   }): Promise<BackgroundStarted>;
 };
 
-// The current app's service notification: 'TrainingAI · Activity' over 'Tracking your walk or run'
+// The current app's service notification: 'TrainingAi · Activity' over 'Tracking your walk or run'
 // (`lib/activity/gps-tracking.ts`). Naming the activity is the one change. expo-location shows the
 // title and body as given; the live elapsed clock (#3626) is `activityServiceNotification`, on the
 // connected-device service's notification or, beside a GPS recording, a notification of its own.
@@ -44,7 +44,7 @@ export function backgroundNotification(session: {
       : session.guidance
         ? 'fitness test'
         : session.type.label.toLowerCase();
-  return { title: 'TrainingAI · Activity', body: `Tracking your ${what}` };
+  return { title: 'TrainingAi · Activity', body: `Tracking your ${what}` };
 }
 
 export const BACKGROUND_FAILED_NOTICE = 'Recording continues only while the screen is on.';

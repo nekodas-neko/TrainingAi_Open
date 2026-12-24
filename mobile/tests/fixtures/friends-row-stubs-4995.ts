@@ -47,3 +47,5 @@ export class SocialActions {
   }
 }
 export const useTrialSurfaceGate = () => useTrialGateQuiet();
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

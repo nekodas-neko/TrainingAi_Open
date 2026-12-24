@@ -47,3 +47,8 @@ export function useWorkoutAction() {
   };
 }
 export const randomUUID = () => '10000000-0000-4000-8000-000000004961';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });
+export const Pressable = ({ children, onPress, disabled, accessibilityLabel }: Record<string, unknown> & { children?: ReactNode }) =>
+  h('button', { onClick: onPress as () => void, disabled: !!disabled, 'aria-label': accessibilityLabel as string }, children);
+export const Icon = () => null;

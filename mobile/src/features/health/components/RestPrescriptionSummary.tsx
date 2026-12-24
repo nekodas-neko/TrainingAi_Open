@@ -68,7 +68,7 @@ export function RestPrescriptionSummary({ sets }: { sets: readonly RestSet[] | u
         );
       })}
       {summary.compressed === true && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Your rest sits in a narrower range than the plan asks for — {Math.min(...taken)}–
           {Math.max(...taken)}s taken against {Math.min(...planned)}–{Math.max(...planned)}s
           planned. Worth checking whether the prescriptions are the ones you want.

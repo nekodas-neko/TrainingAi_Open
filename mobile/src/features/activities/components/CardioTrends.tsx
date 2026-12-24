@@ -132,7 +132,7 @@ export function CardioTrends() {
                   },
                 ]}
               />
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 Falling HR at a similar (or faster) pace over time means better aerobic
                 efficiency.
               </AppText>

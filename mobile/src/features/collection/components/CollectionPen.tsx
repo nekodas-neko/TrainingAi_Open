@@ -223,7 +223,7 @@ export const CollectionPen = memo(function CollectionPen({
       ))}
       {total > shown.length && (
         <AppText
-          variant="micro"
+          variant="finePrint"
           style={{
             position: 'absolute',
             right: theme.spacing.sm + theme.spacing.xxs,

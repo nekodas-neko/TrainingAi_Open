@@ -1,4 +1,3 @@
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import { READ } from '@trainingai/shared/health/read-names';
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -31,6 +30,7 @@ import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
 import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 import { withNoStore } from '@/lib/api/no-store'
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
 // keep resolving after the interfaces moved to lib/workout/session-data.ts.
@@ -410,7 +410,7 @@ async function handleWorkoutData(req: NextRequest) {
   if (aiPrescriptionPending && !isPoll) {
     regeneratePrescriptionInBackground(userId, programSession.id, repo, tz)
   }
-  const aiPhaseLabel = aiPrescription ? capitalize(aiPrescription.phase) : ''
+  const aiPhaseLabel = aiPrescription ? phaseLongLabel(aiPrescription.phase) : ''
 
   // Workout Review "drop this cycle": while the overlay drives load, exercises it dropped
   // for this cycle are omitted from the session. The exercise stays in the program and

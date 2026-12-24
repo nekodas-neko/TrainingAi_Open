@@ -39,7 +39,7 @@ test('no strength bar is drawn in a raw shared hex in the light theme', () => {
   for (const brand of brands) {
     const light = createTheme('light', brand);
     assert.equal(strengthBarColor(purple, light), light.progress.strength);
-    assert.equal(strengthBarColor(gold, light), light.progress.goals.Workouts);
+    assert.equal(strengthBarColor(gold, light), light.progress.strengthBest);
     assert.notEqual(strengthBarColor(purple, light), purple);
     assert.notEqual(strengthBarColor(gold, light), gold);
   }
@@ -72,4 +72,13 @@ test('green and red bands still map to the theme status colours', () => {
   const light = createTheme('light', 'green');
   assert.equal(strengthBarColor('var(--accent-green)', light), light.status.success);
   assert.equal(strengthBarColor('var(--destructive)', light), light.status.danger);
+});
+
+// #4441 item 1: the light Gold, measured against the bar's own track.
+test('the light gold bar is the light Gold and reads on its track', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    assert.equal(strengthBarColor(gold, light), '#8f6b00');
+    assert.ok(contrast('#8f6b00', light.colors.raised) >= 3, `${brand}: ${contrast('#8f6b00', light.colors.raised).toFixed(2)}`);
+  }
 });

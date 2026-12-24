@@ -159,7 +159,7 @@ function GuidedClock({ session, guidance, protocol, walk, total, action, gps }: 
           />
         )}
         {gps.notice && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             {gps.notice}
           </AppText>
         )}
@@ -172,7 +172,7 @@ function GuidedClock({ session, guidance, protocol, walk, total, action, gps }: 
           ) : (
             gps.status !== 'tracking' &&
             gps.status !== 'paused' && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 {gpsProblemText[gps.status]}
               </AppText>
             )
@@ -551,7 +551,7 @@ export function GuidedActivityScreen({
                   </Stack>
                 ))}
               </Card>
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 {saved ? 'Saved to your activity history.' : 'Saving on this phone…'}
               </AppText>
             </>

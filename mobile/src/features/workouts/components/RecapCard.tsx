@@ -37,7 +37,7 @@ export function RecapCard({
         </AppText>
         <AppText accessibilityLabel={spokenDurations(recap)}>{recap}</AppText>
         {pending && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             From this phone's copy. The workout hasn't uploaded yet.
           </AppText>
         )}
@@ -67,7 +67,7 @@ export function RecapCard({
           onPress={() => (asked ? state.refresh() : setAsked(true))}
         />
         {disabled && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             Available after this workout uploads.
           </AppText>
         )}
