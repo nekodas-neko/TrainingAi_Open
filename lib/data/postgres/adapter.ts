@@ -951,6 +951,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       return await authData.setAccountActive(this.db, userId, false)
     } catch (cause) {
       if (!await authData.switchOffOnly(this.db, userId)) return false
+      await social.leaveTeamWeeks(this.db, sql`m.user_id = ${userId}::uuid`).catch(() => {})
       throw new authData.SignInsNotEndedError(cause)
     }
   }

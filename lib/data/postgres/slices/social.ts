@@ -121,6 +121,23 @@ export function activeFriendship(a: SQL, b: SQL): SQL {
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 /**
+ * #4718. A team week's total shows no one's figure only while it does not move when one person goes.
+ * The members `who` picks (`m` the membership, `c` the challenge) are marked as having left: their share
+ * so far stays in the total, later sessions do not count. Never the creator, and compete challenges are
+ * untouched. An unfriend and a switched-off account (#5083) both go through here.
+ */
+export async function leaveTeamWeeks(db: Pick<Db, 'execute'>, who: SQL): Promise<void> {
+  await db.execute(sql`
+    UPDATE friend_challenge_members m
+    SET state = 'left', responded_at = now()
+    FROM friend_challenges c
+    WHERE m.challenge_id = c.id AND c.mode = 'team' AND c.status = 'active'
+      AND m.state = 'accepted' AND m.user_id <> c.creator_id
+      AND ${who}
+  `)
+}
+
+/**
  * #4957. The first statement of a transaction that writes a request or a decline: both people's
  * `users` rows, in id order. `deleteAccount` holds those rows FOR UPDATE and cascades into the two
  * friend tables, so taking a friend row first and the user rows later (a foreign-key check does)
@@ -254,19 +271,11 @@ export async function removeFriend(db: Db, friendshipId: string, userId: string)
     if (named && named.addresseeId === userId && gone.every(r => r.status === 'pending')) {
       await recordDecline(tx, named.requesterId, userId)
     }
-    // #4718. A team week's total shows no one's figure only while it does not move when one person
-    // goes. An unfriend between the creator and a member is a leave for that member, in either
-    // direction: their share so far stays in the total, later sessions do not count. Compete
-    // challenges are untouched.
-    await tx.execute(sql`
-      UPDATE friend_challenge_members m
-      SET state = 'left', responded_at = now()
-      FROM friend_challenges c
-      WHERE m.challenge_id = c.id AND c.mode = 'team' AND c.status = 'active'
-        AND m.state = 'accepted' AND m.user_id <> c.creator_id
-        AND ((c.creator_id = ${row.requesterId}::uuid AND m.user_id = ${row.addresseeId}::uuid)
-          OR (c.creator_id = ${row.addresseeId}::uuid AND m.user_id = ${row.requesterId}::uuid))
-    `)
+    // #4718: an unfriend between a team week's creator and a member is a leave for that member, in
+    // either direction.
+    await leaveTeamWeeks(tx, sql`(
+      (c.creator_id = ${row.requesterId}::uuid AND m.user_id = ${row.addresseeId}::uuid)
+      OR (c.creator_id = ${row.addresseeId}::uuid AND m.user_id = ${row.requesterId}::uuid))`)
   })
 }
 

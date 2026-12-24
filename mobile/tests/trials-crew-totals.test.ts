@@ -161,3 +161,20 @@ test('it saves nothing, and the section never saves a friend’s figure', () => 
   assert.match(screen, /useTrialResource\(friendLiftsSpec\(friend\.id\), 'on', CREW_FRIEND_LIFTS_OPTIONS\)/);
   assert.doesNotMatch(screen, /useTrialStored|storage\.|dropUnread/);
 });
+
+test('#5113: no total is listed until every friend has answered or failed, and a refresh keeps the finished rows', async () => {
+  own([friend(2, 'Sam Test'), friend(3, 'Priya Test')]);
+  // Friends are read in name order, so Priya is read first and Sam only after.
+  theirs(3, { data: PRIYA });
+  await mount();
+  assert.match(text(), /Reading your friends’ lifts…/);
+  assert.deepEqual(stops(), [], 'a part of the total is not shown as the total');
+  theirs(2, { error: 'down' });
+  await mount();
+  assert.equal(stops().length, 1, 'a failed friend is an answer');
+  reads.delete(friendLiftsSpec(U(2)).path);
+  refreshToken += 1;
+  await mount();
+  assert.equal(stops().length, 1);
+  assert.doesNotMatch(text(), /Reading your friends’ lifts…/);
+});

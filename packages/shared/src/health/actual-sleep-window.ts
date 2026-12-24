@@ -69,3 +69,9 @@ export function wokeTime(r: {
   );
   return new Date(wokeMs).toISOString();
 }
+
+// The wake time to PRINT, with its fallbacks: when you woke, else the recorded window's end, else the
+// raw sleepEnd. Every printed wake time reads this, so two screens cannot show different times.
+export function wokeAt(r: Parameters<typeof wokeTime>[0]): string | null {
+  return wokeTime(r) ?? actualSleepWindow(r)?.end ?? r.sleepEnd ?? null;
+}

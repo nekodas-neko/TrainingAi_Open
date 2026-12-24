@@ -172,15 +172,21 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
   describe('caps count team weeks too, and hold under concurrency', () => {
     it('a team week counts toward the five running challenges, in either order', async () => {
       as(ADA)
-      for (let i = 0; i < 3; i++) expect((await team('sessions', 10, [BEN])).status).toBe(201)
-      for (let i = 0; i < 2; i++) expect((await compete('sessions', [BEN])).status).toBe(201)
+      // Past the minute in which the same send is one challenge (#5083).
+      const age = () => pool.query(`UPDATE friend_challenges SET created_at = created_at - interval '2 minutes' WHERE creator_id = $1`, [ADA])
+      for (let i = 0; i < 3; i++) { expect((await team('sessions', 10, [BEN])).status).toBe(201); await age() }
+      for (let i = 0; i < 2; i++) { expect((await compete('sessions', [BEN])).status).toBe(201); await age() }
       expect((await team('sessions', 10, [BEN])).status).toBe(409)
       expect((await compete('sessions', [BEN])).status).toBe(409)
     })
 
     it('twelve simultaneous mixed creates make exactly five', async () => {
       as(ADA)
-      const results = await Promise.all(Array.from({ length: 12 }, (_, i) => i % 2 ? team('sessions', 10, [BEN]) : compete('volume', [BEN])))
+      // Twelve different sends: the same one repeated is answered as one (#5083).
+      const people = [[BEN], [CAL], [BEN, CAL]]
+      const results = await Promise.all(Array.from({ length: 12 }, (_, i) => i % 2
+        ? team('sessions', 10 + i, [BEN])
+        : compete(i < 6 ? 'volume' : 'sessions', people[(i / 2) % 3])))
       expect(results.filter(r => r.status === 201).length).toBe(5)
       expect(results.filter(r => r.status === 409).length).toBe(7)
       expect(await count(`SELECT count(*)::int AS n FROM friend_challenges WHERE creator_id = $1`, [ADA])).toBe(5)
@@ -209,7 +215,8 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
 
     it('twelve simultaneous team creates aimed at one friend leave at most ten pending invites', async () => {
       for (const c of CROWD) await befriend(BEN, c)
-      const results = await Promise.all(CROWD.map(c => { as(c); return team('sessions', 10, [BEN]) }))
+      // Distinct targets: these share a session, and the same send repeated is one challenge (#5083).
+      const results = await Promise.all(CROWD.map((c, i) => { as(c); return team('sessions', 10 + i, [BEN]) }))
       const made = results.filter(r => r.status === 201).length
       expect(made).toBeLessThanOrEqual(10)
       expect(await count(`SELECT count(*)::int AS n FROM friend_challenge_members WHERE user_id = $1 AND state = 'invited'`, [BEN])).toBe(made)

@@ -18,15 +18,15 @@ export function CheerTab({
   today,
   timezone,
   refreshToken,
-  onCount,
+  onWaiting,
   onRefreshing,
   sending,
 }: {
   today: string;
   timezone: string | null | undefined;
   refreshToken: number;
-  /** How many are waiting, once that is known. */
-  onCount: (count: number) => void;
+  /** Which ones are waiting, once that is known. */
+  onWaiting: (keys: readonly string[]) => void;
   onRefreshing: (refreshing: boolean) => void;
   sending: CheerBatch;
 }) {
@@ -45,11 +45,12 @@ export function CheerTab({
   const [asking, setAsking] = useState(false);
   const items = queue.items ?? [];
   const count = queue.items?.length ?? null;
+  const known = queue.items;
   useEffect(() => {
-    if (count !== null) onCount(count);
+    if (known) onWaiting(known.map((item) => `${item.eventKind}:${item.eventId}`));
     // The confirm card counts the list as it is now: it closes when nothing is left to send.
     if (count === 0) setAsking(false);
-  }, [count, onCount]);
+  }, [known, count, onWaiting]);
   const busy = queue.batch.running || queue.busyId !== null;
   if (!queue.items) {
     return feed.error || list.error ? (

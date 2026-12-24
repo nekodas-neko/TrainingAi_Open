@@ -50,3 +50,7 @@ test('only runs up to today inside the 12 weeks count; damaged figures add nothi
 test('the note promises no target', () => {
   assert.match(TIME_CLIMB_NOTE, /no target/);
 });
+
+test('#5113: the note says treadmill sessions are left out', () => {
+  assert.match(TIME_CLIMB_NOTE, /Treadmill sessions are not counted\./);
+});

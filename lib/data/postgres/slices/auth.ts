@@ -1,4 +1,5 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
+import { leaveTeamWeeks } from './social'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
 import { authIdentities, appleAuthAttempts, invitedEmails, users } from '../schema'
@@ -116,6 +117,8 @@ export async function setAccountActive(db: Db, userId: string, active: boolean):
     if (user.isActive === active) return true
     await switchAccount(x, userId, active)
     if (!active) await removeInviteOfSwitchedOff(x, userId)
+    // #5083: their share of a team week stays, as when someone leaves one.
+    if (!active) await leaveTeamWeeks(x, sql`m.user_id = ${userId}::uuid`)
     return true
   })
 }

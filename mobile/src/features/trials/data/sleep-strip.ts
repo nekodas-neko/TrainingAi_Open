@@ -1,13 +1,13 @@
 import { DEFAULT_TZ, formatDateDisplay, formatTimeOfDay, msToHHMMInTz, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
-import { actualSleepWindow } from '@trainingai/shared/health/actual-sleep-window';
+import { actualSleepWindow, wokeAt } from '@trainingai/shared/health/actual-sleep-window';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { notEnough } from './not-enough';
 
 /**
  * Sleep strip (#4879): the last 4 weeks of nights, one thin bar a night on one clock axis from 6 pm to midday the next
  * day, every bar the same colour. It adds no figure: a night is the window the Sleep screen shows (`actualSleepWindow`,
- * else the recorded start and end), left out by the rules the sleep averages use (still being recorded, marked or
+ * else the recorded start), ending when the person woke (`wokeAt`, as every wake time does), left out by the rules the sleep averages use (still being recorded, marked or
  * recorded as partial, a second row for a date). A bar's place comes from the local clock in the person's zone and its
  * length from the two instants, so a night over a clock change keeps the local times it was recorded at. Every time
  * shown goes through `formatTimeOfDay`. It names no target and no regularity score and reads no night as good or bad.
@@ -92,9 +92,8 @@ export function stripView(rows: readonly StripNight[], today: string, timezone?:
       partial += 1;
       continue;
     }
-    const window = actualSleepWindow(night) ?? { start: night.sleepStart ?? '', end: night.sleepEnd ?? '' };
-    const start = instant(window.start);
-    const end = instant(window.end);
+    const start = instant(actualSleepWindow(night)?.start ?? night.sleepStart);
+    const end = instant(wokeAt(night));
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
       noTimes += 1;
       continue;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { TRIALS_KEY } from '../src/features/trials/data/trial-state.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -307,6 +308,7 @@ test('the trial is in the hub, off by default, and its saved views leave when it
   const f = fixture(me, { asTrainer: [row(1, me, other, 'accepted', 'Sam')], asTrainee: [] });
   const keyed = f.storage as typeof f.storage & { keys?: (prefix: string) => Promise<string[]> };
   keyed.keys = async (prefix) => [...f.values.keys()].filter((key) => key.startsWith(prefix));
+  f.values.set(TRIALS_KEY, JSON.stringify({ 'people-training': { on: true, lastOpened: null, verdict: null, note: '' } }));
   const resources = new WorkoutResources(keyed, f.resources.connection);
   await resources.load(relationshipsSpec);
   await resources.load(assignedToMeSpec);

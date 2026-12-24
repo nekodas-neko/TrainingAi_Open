@@ -70,7 +70,9 @@ test('“Cheer all” keeps going while you look at another tab, and says how fa
     release();
     await dom.wait(20);
   });
-  await dom.click('To cheer (2)');
+  // #5083: the count is right from the other tab, without going back to it first.
+  assert.doesNotMatch(text(), /To cheer \(/);
+  await dom.click('To cheer');
   assert.equal(sent.writes.length, 2);
   assert.match(text(), /Sent 2 cheers\./);
 });
