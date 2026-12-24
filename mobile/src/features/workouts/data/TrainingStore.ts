@@ -24,7 +24,13 @@ import {
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
-import { mergeProgramEdit, PROGRAM_CHANGED_ELSEWHERE } from './program-merge.ts';
+import {
+  holdsEdit,
+  layProgramEdit,
+  mergeProgramEdit,
+  PROGRAM_CHANGED_ELSEWHERE,
+  sameProgramContent,
+} from './program-merge.ts';
 import { MAX_MUTATION_ATTEMPTS } from '@trainingai/shared/sync/push-retry';
 
 const programBody = ProgramWriteSchema.extend({
@@ -35,6 +41,10 @@ type ProgramSave = Extract<TrainingCommand, { kind: 'program_save' }>;
 const SAVE_ANSWER_WAIT_MS = 8_000;
 const isProgramChanged = (failure: unknown) =>
   failure instanceof ApiError && failure.status === 409 && failure.code === 'program_changed';
+/** A post the server may have applied: no answer at all, or its own fault. */
+const unanswered = (failure: unknown) => !(failure instanceof ApiError) || failure.status >= 500;
+/** A version no program has: the server refuses the save, and it is merged before it is sent. */
+const MERGE_FIRST = new Date(0).toISOString();
 class ProgramChanged extends Error {
   constructor(readonly current: SavedProgram) {
     super(PROGRAM_CHANGED_ELSEWHERE);
@@ -58,11 +68,15 @@ export const commandSchema = z.discriminatedUnion('kind', [
     // #4745: a refresh showed this set-aside save's program as not active because the server has
     // another active one. Retry then sends the save as asked (active) rather than as shown.
     activeHidden: z.boolean().optional(),
-    // #5099: the server's version this save was edited from and the program as it was then. Absent for
-    // a new program and on a save queued by an earlier build. `merged`: already merged once.
+    // #5099: the server's version this save was edited from and the program as it was then, kept
+    // until the server accepts it. Absent for a new program and on a save queued by an earlier build.
     editedFrom: z.string().optional(),
     base: programBody.optional(),
-    merged: z.boolean().optional(),
+    // What was posted and never answered, and the edit it was made of.
+    sent: z.array(z.object({ posted: programBody, from: programBody })).optional(),
+    // The server's copy the editor showed the person after refusing this save: their next save is
+    // edited from it.
+    seen: z.object({ editedFrom: z.string(), base: programBody }).optional(),
   }),
   z.object({ ...identity, kind: z.literal('program_delete') }),
   // #4145: Undo of a program delete. The server keeps a deleted program (`deleted_at`) and this clears it.
@@ -440,6 +454,9 @@ export class TrainingStore {
               ...change,
               id: previous.id,
               attempts: previous.attempts,
+              sent: (previous as ProgramSave).sent,
+              linkPhaseSetOwnership:
+                (previous as ProgramSave).linkPhaseSetOwnership || (change as ProgramSave).linkPhaseSetOwnership,
               ...(sameClone
                 ? { cloneBefore: previous.cloneBefore, cloneId: previous.cloneId }
                 : {}),
@@ -481,18 +498,18 @@ export class TrainingStore {
     await this.commit((frame) => {
       const id = frame.programIds[targetId] ?? targetId;
       const previous = frame.programs?.find((program) => program.id === id);
-      // A save still queued is what this one was edited over, so it was read at that one's version.
-      // Otherwise the program on this phone is the server's copy.
-      const queued = frame.operations.findLast(
+      // A save the server has not accepted, queued or set aside, is what this one was edited over:
+      // it goes from that one's base, so both are still in it. Otherwise the program on this phone
+      // is the server's copy.
+      const unaccepted = frame.operations.findLast(
         (operation): operation is ProgramSave =>
           operation.kind === 'program_save' &&
-          !deadLettered(operation) &&
           this.resolveProgramId(operation.targetId) === this.resolveProgramId(targetId),
       );
       const version =
         typeof previous?.updatedAt === 'string' && !options.creating ? previous.updatedAt : undefined;
-      const origin = queued
-        ? { editedFrom: queued.editedFrom, base: queued.base }
+      const origin = unaccepted
+        ? (unaccepted.seen ?? { editedFrom: unaccepted.editedFrom, base: unaccepted.base })
         : version
           ? { editedFrom: version, base: programBody.parse(previous) }
           : {};
@@ -535,8 +552,9 @@ export class TrainingStore {
   }
   /**
    * #5099: after a save, waits a while for its upload. Returns the server's program when the save was
-   * refused because both sides changed the same thing; the change then leaves the queue and the phone
-   * shows the server's program, so the editor can keep the person's edits over it. Null otherwise.
+   * refused because both sides changed the same thing. The phone then shows the person's edits over
+   * that program, and their next save is made from it. The refused save stays set aside, so nothing
+   * is lost if they never save again. Null otherwise.
    */
   async changedElsewhere(targetId: string, waitMs = SAVE_ANSWER_WAIT_MS): Promise<SavedProgram | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -547,23 +565,37 @@ export class TrainingStore {
       }),
     ]);
     clearTimeout(timer);
-    const refused = this.current.operations.find(
-      (operation) => operation.targetId === targetId && this.changedPrograms.has(operation.id),
+    const refused = this.current.operations.findLast(
+      (operation): operation is ProgramSave =>
+        operation.kind === 'program_save' &&
+        operation.targetId === targetId &&
+        this.changedPrograms.has(operation.id),
     );
     if (!refused) {
       return null;
     }
     const current = this.changedPrograms.get(refused.id)!;
     this.changedPrograms.delete(refused.id);
+    const seen = { editedFrom: current.updatedAt as string, base: programBody.parse(current) };
     await this.commit((frame) => ({
       ...frame,
-      operations: frame.operations.filter((operation) => operation.id !== refused.id),
+      operations: frame.operations.map((operation) =>
+        operation.id === refused.id ? { ...operation, seen } : operation,
+      ),
       programs: (frame.programs ?? []).map((program) =>
-        program.id === current.id ? current : program,
+        program.id === current.id
+          ? programSpec.schema.shape.programs.element.parse({
+              ...current,
+              ...(refused.base
+                ? layProgramEdit(refused.base, refused.program, current)
+                : refused.program),
+              id: current.id,
+            })
+          : program,
       ),
     }));
     this.versions.programs++;
-    this.changed(true, true);
+    this.changed(false, true);
     return current;
   }
   async deleteProgram(targetId: string) {
@@ -670,7 +702,7 @@ export class TrainingStore {
     patch: Partial<
       Pick<
         Extract<TrainingCommand, { kind: 'program_save' }>,
-        'attempts' | 'cloneId' | 'cloneBefore' | 'program' | 'editedFrom' | 'base' | 'merged'
+        'attempts' | 'cloneId' | 'cloneBefore' | 'program' | 'sent'
       >
     >,
   ) {
@@ -834,20 +866,33 @@ export class TrainingStore {
       }
     }
     this.active();
-    const send = (program: ProgramSave['program'], editedFrom: string | undefined) =>
-      this.connection.post(programSpec.path, {
-        program: { ...program, id, ...(phaseSetId ? { phaseSetId } : {}) },
-        linkPhaseSetOwnership: command.linkPhaseSetOwnership || !!phaseSetId,
-        ...(editedFrom && id ? { editedFrom } : {}),
-      });
+    const send = async (program: ProgramSave['program'], editedFrom: string | undefined) => {
+      const posted = { ...program, ...(phaseSetId ? { phaseSetId } : {}) };
+      try {
+        return await this.connection.post(programSpec.path, {
+          program: { ...posted, id },
+          linkPhaseSetOwnership: command.linkPhaseSetOwnership || !!phaseSetId,
+          ...(editedFrom && id ? { editedFrom } : {}),
+        });
+      } catch (failure) {
+        if (id && unanswered(failure)) {
+          const sent = { posted: programBody.parse(posted), from: command.program };
+          await this.updateCommand(command.id, { sent: [...(command.sent ?? []), sent].slice(-3) });
+        }
+        throw failure;
+      }
+    };
     let answer: unknown;
+    // Whether the server holds exactly what was queued, with nothing of anyone else's merged in.
+    let asQueued = !phaseSetId;
     try {
       answer = await send(command.program, command.editedFrom);
     } catch (failure) {
       if (!isProgramChanged(failure) || !id) {
         throw failure;
       }
-      answer = await this.sendOverCurrent(command, id, send, failure);
+      asQueued = false;
+      answer = await this.sendOverCurrent(command, id, send);
     }
     const result = z
       .object({
@@ -858,41 +903,40 @@ export class TrainingStore {
     if (result.program.userId !== this.connection.userId) {
       throw new Error('Wrong account data.');
     }
-    return result;
+    return { ...result, asQueued };
   }
-  // #5099: the server's program moved on. The edit is merged onto it and sent once more; where both
-  // changed the same thing, or it moved again, the save is refused and kept.
+  // #5099: the server's program moved on. The edit is merged onto it and sent; where both changed the
+  // same thing the save is refused and kept. Nothing here changes the queued save: its base stays the
+  // one it was edited from until the server accepts it.
   private async sendOverCurrent(
     command: ProgramSave,
     id: string,
     send: (program: ProgramSave['program'], editedFrom: string) => Promise<unknown>,
-    refusal: unknown,
   ) {
     const programs = programSpec.schema.parse(await this.connection.get(programSpec.path)).programs;
     this.active();
     const current = programs.find((program) => program.id === id);
     if (!current || typeof current.updatedAt !== 'string') {
-      throw refusal;
+      throw new Error('The program to save is no longer there.');
     }
-    const merged =
-      command.merged || !command.base
-        ? null
-        : mergeProgramEdit(command.base, command.program, current);
+    // A post whose answer was lost may be what moved it: the person's own change, not another's.
+    const landed = command.base
+      ? command.sent?.findLast((sent) => holdsEdit(command.base, sent.posted, current))
+      : undefined;
+    if (landed && sameProgramContent(landed.from, command.program)) {
+      return { ok: true, program: current };
+    }
+    const base = landed?.from ?? command.base;
+    const merged = base ? mergeProgramEdit(base, command.program, current) : null;
     if (!merged) {
       throw new ProgramChanged(current);
     }
-    const program = programBody.parse({ ...merged, id: command.program.id });
-    await this.updateCommand(command.id, {
-      program,
-      base: programBody.parse(current),
-      editedFrom: current.updatedAt,
-      merged: true,
-    });
     try {
-      return await send(program, current.updatedAt);
+      return await send(programBody.parse({ ...merged, id: command.program.id }), current.updatedAt);
     } catch (failure) {
+      // It moved again in between: left in the queue for the next sync.
       if (isProgramChanged(failure)) {
-        throw new ProgramChanged(current);
+        throw new Error('The program changed again while it was being saved.');
       }
       throw failure;
     }
@@ -983,9 +1027,7 @@ export class TrainingStore {
             await this.commit((frame) => ({
               ...frame,
               operations: frame.operations.map((operation) =>
-                operation.id === command.id
-                  ? { ...operation, rejected, merged: undefined }
-                  : operation,
+                operation.id === command.id ? { ...operation, rejected } : operation,
               ),
             }));
             this.uploadingId = null;
@@ -1063,16 +1105,28 @@ export class TrainingStore {
                     : confirmed
                   : program,
               ),
-              // #5099: a save queued behind this one now starts from the version it made.
-              operations: frame.operations
-                .filter((operation) => operation.id !== command.id)
-                .map((operation) =>
+              // #5099: a save queued behind this one was edited over what this one said, so that is
+              // its base now. Where the server holds more than that, it is merged before it is sent.
+              operations: frame.operations.flatMap((operation, at) => {
+                if (operation.id === command.id) {
+                  return [];
+                }
+                const behind =
                   operation.kind === 'program_save' &&
                   operation.targetId === command.targetId &&
-                  typeof saved.updatedAt === 'string'
-                    ? { ...operation, editedFrom: saved.updatedAt, base: programBody.parse(saved) }
-                    : operation,
-                ),
+                  at > frame.operations.findIndex((x) => x.id === command.id);
+                const { asQueued } = response as { asQueued: boolean };
+                return behind && typeof saved.updatedAt === 'string'
+                  ? [
+                      {
+                        ...operation,
+                        base: command.program,
+                        editedFrom: asQueued ? saved.updatedAt : MERGE_FIRST,
+                        seen: undefined,
+                      },
+                    ]
+                  : [operation];
+              }),
             };
           }
           if (command.kind === 'program_restore') {
@@ -1271,10 +1325,33 @@ export class TrainingStore {
     if (!operation) {
       return;
     }
-    await this.commit((frame) => ({
-      ...frame,
-      operations: frame.operations.filter((x) => x.id !== id),
-    }));
+    await this.commit((frame) => {
+      const operations = frame.operations.filter((x) => x.id !== id);
+      // With no other change to this program waiting, the phone goes back to the server's copy.
+      const alone =
+        operation.kind === 'program_save' &&
+        !operations.some((x) => x.targetId === operation.targetId);
+      const back = alone ? (operation.seen ?? operation) : null;
+      const programId = frame.programIds[operation.targetId] ?? operation.targetId;
+      return {
+        ...frame,
+        operations,
+        programs:
+          back?.base && back.editedFrom && back.editedFrom !== MERGE_FIRST
+            ? (frame.programs ?? []).map((program) =>
+                program.id === programId
+                  ? programSpec.schema.shape.programs.element.parse({
+                      ...back.base,
+                      id: programId,
+                      userId: program.userId,
+                      createdAt: program.createdAt,
+                      updatedAt: back.editedFrom,
+                    })
+                  : program,
+              )
+            : frame.programs,
+      };
+    });
     this.versions[operation.kind.startsWith('program_') ? 'programs' : 'injuries']++;
     this.changed(false, true);
   };

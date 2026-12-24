@@ -44,6 +44,8 @@ function fixture() {
   let offline = false;
   let held: Promise<void> | undefined;
   const sent: Sent[] = [];
+  const taken = new Set<string>();
+  let lose = 0;
   const resources = new WorkoutResources(
     {
       get: async (key: string) => disk.get(key) ?? null,
@@ -60,10 +62,17 @@ function fixture() {
         const request = body as Sent;
         sent.push(structuredClone(request));
         await held;
+        if (taken.has(request.program.name)) {
+          throw new ApiError(409, undefined, undefined, undefined, true, 'That name is taken.');
+        }
         if (request.editedFrom && request.editedFrom !== server.updatedAt) {
           throw new ApiError(409, 'program_changed');
         }
         server = { ...request.program, userId: 'one', updatedAt: stamp(++version) };
+        if (lose > 0) {
+          lose--;
+          throw new Error('The request timed out.');
+        }
         return { ok: true, program: structuredClone(server) };
       },
     },
@@ -83,6 +92,10 @@ function fixture() {
     offline: (value: boolean) => {
       offline = value;
     },
+    taken,
+    loseAnswers: (count: number) => {
+      lose = count;
+    },
     hold: () => {
       let release = () => {};
       held = new Promise<void>((resolve) => (release = resolve));
@@ -98,6 +111,8 @@ function fixture() {
     save: (program: any) => changes().saveProgram(program, {}),
   };
 }
+const shown = (f: ReturnType<typeof fixture>) =>
+  (f.resources.changes.data(programSpec.path) as { programs: SavedProgram[] }).programs[0];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 test('a save carries the version it was edited from', async () => {
@@ -130,12 +145,14 @@ test('the same thing changed on both sides writes nothing and hands back the ser
   assert.equal(current?.name, 'Renamed elsewhere');
   assert.equal(f.server().name, 'Renamed elsewhere');
   assert.equal(f.sent.length, 1, 'refused once, not resent');
-  assert.equal(f.resources.changes.failed().length, 0);
-  assert.equal(f.resources.changes.pendingFor(programSpec.path, id(1)).length, 0);
-  // Saving again from the server's version is accepted.
-  await f.save({ ...current, name: 'Renamed here' });
+  // Set aside, not dropped, and the phone shows the person's edit.
+  assert.equal(f.resources.changes.failed().length, 1);
+  assert.equal(shown(f).name, 'Renamed here');
+  // Saving again, from the server's version the person was shown, is accepted.
+  await f.save(shown(f));
   assert.equal(await f.resources.changes.changedElsewhere(id(1)), null);
   assert.equal(f.server().name, 'Renamed here');
+  assert.equal(f.resources.changes.failed().length, 0);
 });
 
 test('a queued save refused later is set aside, kept, and Retry does not loop or overwrite', async () => {
@@ -232,4 +249,96 @@ test('the merge keeps both sides’ rows and finds what both changed', () => {
   assert.equal(mergeProgramEdit(base, removed, changed), null);
   assert.equal(mergeProgramEdit(base, changed, removed), null);
   assert.equal(draftConflicts({ a: 1, b: 1 }, { a: 2, b: 1 }, { a: 1, b: 2 }), false);
+});
+
+const lifts = (program: any) => program.sessions[0].exercises.map((e: any) => e.exerciseName);
+const edit = (program: any, change: (program: any) => void) => {
+  const next = structuredClone(program);
+  change(next);
+  return next;
+};
+const flush = async (f: ReturnType<typeof fixture>) => {
+  for (let i = 0; i < 6; i++) await f.resources.changes.sync();
+};
+
+test('saving again after a set-aside save keeps the edits', async () => {
+  const f = fixture();
+  await f.open();
+  f.offline(true);
+  await f.save(edit(shown(f), (p) => {
+    p.name = 'Renamed here';
+    p.sessions[0].exercises[0].exerciseName = 'Incline press';
+  }));
+  await settle();
+  f.elsewhere((p) => (p.name = 'Renamed elsewhere'));
+  f.offline(false);
+  await flush(f);
+  assert.equal(f.resources.changes.failed().length, 1);
+  // Opened and saved again as it shows, then once more after being told.
+  await f.save(shown(f));
+  assert.equal((await f.resources.changes.changedElsewhere(id(1)))?.name, 'Renamed elsewhere');
+  assert.equal(shown(f).name, 'Renamed here');
+  assert.deepEqual(lifts(shown(f)), ['Incline press', 'Barbell row']);
+  await f.save(shown(f));
+  await flush(f);
+  assert.equal(f.server().name, 'Renamed here');
+  assert.deepEqual(lifts(f.server()), ['Incline press', 'Barbell row']);
+  assert.equal(f.resources.changes.failed().length, 0);
+});
+
+test('a save refused for another reason, then corrected, is not called changed elsewhere', async () => {
+  const f = fixture();
+  await f.open();
+  f.taken.add('Taken');
+  await f.save(edit(shown(f), (p) => (p.name = 'Taken')));
+  await flush(f);
+  assert.equal(f.resources.changes.failed().length, 1, 'set aside');
+  await f.save(edit(shown(f), (p) => (p.name = 'Free')));
+  assert.equal(await f.resources.changes.changedElsewhere(id(1)), null);
+  assert.equal(f.server().name, 'Free');
+  assert.equal(f.resources.changes.failed().length, 0);
+});
+
+for (const lost of [false, true]) {
+  test(`a change made elsewhere survives a second save made during the merge${lost ? ', the re-post’s answer lost' : ''}`, async () => {
+    const f = fixture();
+    await f.open();
+    f.elsewhere((p) => (p.sessions[0].exercises[1].exerciseName = 'Cable row'));
+    const release = f.hold();
+    await f.save(edit(shown(f), (p) => (p.name = 'First')));
+    await settle();
+    await f.save(edit(shown(f), (p) => (p.name = 'Second')));
+    if (lost) f.loseAnswers(1);
+    release();
+    await flush(f);
+    assert.equal(f.server().name, 'Second');
+    assert.deepEqual(lifts(f.server()), ['Bench press', 'Cable row']);
+    assert.equal(f.resources.changes.failed().length, 0);
+  });
+
+  test(`a lost answer is not read as a change elsewhere${lost ? ', the merged re-post’s included' : ''}`, async () => {
+    const f = fixture();
+    await f.open();
+    if (lost) f.elsewhere((p) => (p.sessions[0].exercises[1].exerciseName = 'Cable row'));
+    f.loseAnswers(1);
+    await f.save(edit(shown(f), (p) => (p.name = 'A')));
+    await settle();
+    await f.save(edit(shown(f), (p) => (p.name = 'B')));
+    assert.equal(await f.resources.changes.changedElsewhere(id(1)), null);
+    await flush(f);
+    assert.equal(f.server().name, 'B');
+    assert.deepEqual(lifts(f.server()), ['Bench press', lost ? 'Cable row' : 'Barbell row']);
+    assert.equal(f.resources.changes.failed().length, 0);
+  });
+}
+
+test('Discard puts the server’s program back on the phone', async () => {
+  const f = fixture();
+  await f.open();
+  f.taken.add('Taken');
+  await f.save(edit(shown(f), (p) => (p.name = 'Taken')));
+  await flush(f);
+  await f.resources.changes.discardRejected(f.resources.changes.failed()[0].id);
+  assert.equal(shown(f).name, 'Made-up plan');
+  assert.equal(shown(f).updatedAt, stamp(1));
 });

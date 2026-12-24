@@ -1,5 +1,5 @@
 // #5099: a program save the server refused keeps the person's edits in the editor, laid over the
-// program as it now is. The real editor and draft hook run; the queue is a stub. Made-up values.
+// program as it now is. The real editor, draft hook, store and queue run. Made-up values.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -61,6 +61,9 @@ registerHooks({
 });
 const { ProgramEditor } = await import(editor);
 const { state } = await import('./fixtures/workout-draft-stubs.ts');
+const { WorkoutResources } = await import('../src/features/workouts/data/WorkoutResources.ts');
+const { programSpec } = await import('../src/features/workouts/data/models.ts');
+const { ApiError } = await import('../src/features/account/api/client.ts');
 
 const program = (name: string, lift: string, n: number) => ({
   id: '10000000-0000-4000-8000-000000000001',
@@ -81,7 +84,6 @@ const program = (name: string, lift: string, n: number) => ({
 let shown: ReturnType<typeof program>;
 let closed = 0;
 let cleared = 0;
-const saved: any[] = [];
 const render = () =>
   dom.act(async () => {
     dom.root.render(dom.h(ProgramEditor, { program: shown, onClose: () => void closed++ }));
@@ -89,40 +91,57 @@ const render = () =>
   });
 after(() => dom.act(async () => dom.root.render(null)));
 
-test('a refused save keeps the edit over the server’s program, and the next save sends both', async () => {
-  shown = program('Made-up plan', 'Bench press', 1);
-  const current = program('Renamed elsewhere', 'Incline press', 2);
-  let refuse = true;
+test('a refused save keeps the edit over the server’s program, through a later refresh, and saves both', async () => {
+  let server: any = program('Made-up plan', 'Bench press', 1);
+  let version = 1;
+  const disk = new Map<string, string>();
+  const resources = new WorkoutResources(
+    {
+      get: async (key: string) => disk.get(key) ?? null,
+      set: async (key: string, value: string) => void disk.set(key, value),
+      remove: async (key: string) => void disk.delete(key),
+    },
+    {
+      origin: 'https://made-up.test',
+      userId: 'one',
+      timezone: 'Australia/Brisbane',
+      get: async () => ({ programs: [structuredClone(server)] }),
+      post: async (_path: string, body: any) => {
+        if (body.editedFrom !== server.updatedAt) throw new ApiError(409, 'program_changed');
+        server = { ...body.program, userId: 'one', updatedAt: program('', '', ++version).updatedAt };
+        return { ok: true, program: structuredClone(server) };
+      },
+    },
+    () => 1000,
+    () => '10000000-0000-4000-8000-000000000050',
+  );
+  await resources.load(programSpec);
+  const changes = resources.changes;
+  const row = () => (changes.data(programSpec.path) as any).programs[0];
   state.resources = {
     connection: { origin: 'https://made-up.test', userId: 'one' },
     draft: async () => null,
     draftClearCount: () => 0,
     saveDraft: async () => {},
     clearDraft: async () => void cleared++,
-    changes: {
-      pendingFor: () => [],
-      saveProgram: async (body: any) => {
-        saved.push(body);
-        // The store shows the edit at once, as the real one does.
-        shown = { ...shown, ...body };
-        await render();
-        return body.id;
-      },
-      changedElsewhere: async () => {
-        if (!refuse) return null;
-        refuse = false;
-        shown = current;
-        await render();
-        return current;
-      },
-    },
+    changes,
   };
+  shown = row();
+  // What the screen does: the editor is given the store's row whenever it changes.
+  changes.subscribe(() => {
+    if (changes.getSnapshot().programs && row() !== shown) {
+      shown = row();
+      void render();
+    }
+  });
   await render();
+  // Changed somewhere this phone has not read.
+  server = { ...program('Renamed elsewhere', 'Incline press', ++version), name: 'Renamed elsewhere' };
   const name = () => document.getElementById('name')!.textContent;
   const save = () =>
     dom.act(async () => {
       [...document.querySelectorAll('button')].find((b) => b.textContent === 'Save program')!.click();
-      await dom.wait(30);
+      await dom.wait(80);
     });
   await dom.act(async () => (globalThis as any).__type('Renamed here'));
   await save();
@@ -130,8 +149,13 @@ test('a refused save keeps the edit over the server’s program, and the next sa
   assert.equal(cleared, 0, 'the draft stays');
   assert.match(document.querySelector('p')!.textContent!, /changed elsewhere/);
   assert.equal(name(), 'Renamed here', 'the person’s edit is still shown');
+  await dom.act(async () => {
+    await changes.mergeRemote(programSpec.path, { programs: [structuredClone(server)] }, changes.revision(programSpec.path));
+    await dom.wait(20);
+  });
+  assert.equal(name(), 'Renamed here', 'and after a refresh');
   await save();
   assert.equal(closed, 1);
-  assert.equal(saved[1].name, 'Renamed here');
-  assert.equal(saved[1].sessions[0].exercises[0].exerciseName, 'Incline press', 'over the current program');
+  assert.equal(server.name, 'Renamed here');
+  assert.equal(server.sessions[0].exercises[0].exerciseName, 'Incline press', 'over the current program');
 });

@@ -1,7 +1,7 @@
 // #5099: a program save refused because the program changed since it was read, merged onto the
 // program as it now is.
 import { ProgramWriteSchema } from '@trainingai/shared/validation/program-write';
-import { draftConflicts, mergeDraft } from './draft-rules.ts';
+import { draftConflicts, draftText, mergeDraft } from './draft-rules.ts';
 
 /** What the person reads when both sides changed the same thing. */
 export const PROGRAM_CHANGED_ELSEWHERE =
@@ -28,13 +28,17 @@ function editable(value: unknown): Program {
   };
 }
 
-/** `mine`, edited from `base`, laid over `current`; null when both changed the same thing. */
-export function mergeProgramEdit(base: unknown, mine: unknown, current: unknown) {
+function compared(base: unknown, mine: unknown, current: unknown) {
   const [seed, edit, saved] = [editable(base), editable(mine), editable(current)];
   // The editor keeps the cycle length equal to the session count, so it follows the merged list.
   const counted = edit.sessionsPerCycle === edit.sessions.length;
   if (counted) for (const each of [seed, edit, saved]) delete each.sessionsPerCycle;
-  if (draftConflicts(seed, edit, saved)) return null;
+  return { seed, edit, saved, counted };
+}
+
+/** `mine`, edited from `base`, laid over `current`. Where both changed the same thing, `mine` stands. */
+export function layProgramEdit(base: unknown, mine: unknown, current: unknown) {
+  const { seed, edit, saved, counted } = compared(base, mine, current);
   const merged = mergeDraft(seed, edit, saved);
   // A row's place is its index, on both sides' rows alike.
   const sessions = merged.sessions.map((session, position) => ({
@@ -46,4 +50,21 @@ export function mergeProgramEdit(base: unknown, mine: unknown, current: unknown)
     })),
   }));
   return { ...merged, sessions, ...(counted ? { sessionsPerCycle: sessions.length } : {}) };
+}
+
+/** As `layProgramEdit`, but null when both changed the same thing. */
+export function mergeProgramEdit(base: unknown, mine: unknown, current: unknown) {
+  const { seed, edit, saved } = compared(base, mine, current);
+  return draftConflicts(seed, edit, saved) ? null : layProgramEdit(base, mine, current);
+}
+
+/** Whether two programs say the same thing, the server's stamps and ids aside. */
+export function sameProgramContent(a: unknown, b: unknown) {
+  return draftText(editable(a)) === draftText(editable(b));
+}
+
+/** Whether `current` already holds every change `posted` made to `base`: the server took it. */
+export function holdsEdit(base: unknown, posted: unknown, current: unknown) {
+  const { seed, edit, saved } = compared(base, posted, current);
+  return draftText(mergeDraft(seed, edit, saved)) === draftText(saved);
 }
