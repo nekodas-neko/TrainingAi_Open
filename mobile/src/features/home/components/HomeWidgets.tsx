@@ -314,7 +314,18 @@ function HomeWidgetBody({
               value={eaten !== null && goal ? eaten / goal : 0}
               segments={[{ share: 1, color: theme.colors.brand }]}
             >
-              <AppText variant="ringValue" style={{ fontVariant: ['tabular-nums'] }}>
+              {/* At 11 sp four digits and a comma are wider than the hole, so this number alone shrinks to fit. */}
+              <AppText
+                variant="ringValue"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+                style={{
+                  width: theme.sizes.homeNutritionRing - 2 * theme.sizes.homeNutritionRingStroke - 3 * theme.spacing.xxs,
+                  textAlign: 'center',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
                 {remaining === null ? '…' : formatCount(Math.abs(Math.round(remaining)))}
               </AppText>
               <AppText

@@ -609,6 +609,9 @@ export const rewardColors = {
 export const progressColors = {
   light: {
     strength: '#7e22ce',
+    // #4441: the Estimated 1RM bar at its best, in the light theme's Gold. It is measured against the bar's own
+    // track, not the card behind it.
+    strengthBest: '#8f6b00',
     trendUp: statusColors.light.success,
     trendDown: statusColors.light.danger,
     // trends-section.tsx accentCardStyle('#8b5cf6'): the Trends card's tint.
@@ -623,6 +626,7 @@ export const progressColors = {
   },
   dark: {
     strength: '#bf5fff',
+    strengthBest: '#fbbf24',
     trendUp: statusColors.dark.success,
     trendDown: statusColors.dark.danger,
     trends: '#8b5cf6',
