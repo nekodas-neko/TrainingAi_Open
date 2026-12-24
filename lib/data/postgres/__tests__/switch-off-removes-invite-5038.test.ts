@@ -41,12 +41,12 @@ describe.skipIf(!canRun)('#5038 — switching an account off removes its invite'
     }) as never)
   }
 
-  /** An account that is on, with the sign-in method it was created with. */
-  async function account(kind: Kind) {
+  /** An account that is on unless told otherwise, with the sign-in method it was created with. */
+  async function account(kind: Kind, on = true) {
     await raw(
       `INSERT INTO users (id, email, password_hash, oauth_sub, timezone, is_active)
-       VALUES ($1, $2, $3, $4, 'Australia/Brisbane', true)`,
-      [ME, MY_EMAIL, kind === 'password' ? 'x' : null, kind === 'google' ? 'google-5038' : null])
+       VALUES ($1, $2, $3, $4, 'Australia/Brisbane', $5)`,
+      [ME, MY_EMAIL, kind === 'password' ? 'x' : null, kind === 'google' ? 'google-5038' : null, on])
     if (kind !== 'password') {
       await raw('INSERT INTO auth_identities (user_id, provider, subject, email) VALUES ($1, $2, $3, $4)',
         [ME, kind, `${kind}-5038`, MY_EMAIL])
@@ -157,7 +157,7 @@ describe.skipIf(!canRun)('#5038 — switching an account off removes its invite'
     for (const { kind, link } of writers) {
       for (let i = 0; i < 12; i++) {
         await raw('DELETE FROM users WHERE id = $1', [ME])
-        await account(kind)
+        await account(kind, i >= 6)
         // A pending account for the first half: the invite may switch it on, and the switch-off
         // that follows ends it. The rest start on.
         await repo.addInvite(MY_EMAIL)
