@@ -33,3 +33,17 @@ test('"Full session" on Home keeps a prescribed deload off', async (t) => {
   assert.equal(given.options.aiDeload, true);
   assert.equal(kept(), 'lighter');
 });
+
+test('while the deload is loading, neither Start can run the full plan', async (t) => {
+  const { click } = await open(t, 'lighter', { slowDeload: true });
+  await click('Open the lift');
+  assert.equal(given.disabled, true, 'the footer');
+  assert.equal(given.sheetDisabled, true, 'the exercise sheet');
+});
+
+test('once it is in, both can start', async (t) => {
+  const { click } = await open(t, 'lighter');
+  await click('Open the lift');
+  assert.equal(given.disabled, false);
+  assert.equal(given.sheetDisabled, false);
+});

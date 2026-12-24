@@ -68,6 +68,9 @@ export function SessionScreen({
       : undefined,
   );
   const session = preparation.session;
+  // Every Start on this screen. A deload asked for and still loading would run the full plan under it.
+  const startDisabled =
+    preparation.action.busy || preparation.deloadLoading || !!preparation.parseError;
   const selected = session?.exercises.find((exercise) => exercise.id === selectedId);
   const today = todayInTz(workout.timezone);
   const activeWorkout = journal.data.workouts.find((workout) => workout.status === 'active');
@@ -144,10 +147,7 @@ export function SessionScreen({
               inline
               actionLabel={plan?.start.label}
               options={preparation.options}
-              // A deload asked for and still loading: Start would run the full plan under it.
-              disabled={
-                preparation.action.busy || preparation.deloadLoading || !!preparation.parseError
-              }
+              disabled={startDisabled}
             />
             {plan?.link && (
               <AppButton
@@ -288,7 +288,7 @@ export function SessionScreen({
                     done.includes(selected.id) ? 'Re-log this exercise' : 'Start exercise'
                   }
                   options={preparation.options}
-                  disabled={preparation.action.busy || !!preparation.parseError}
+                  disabled={startDisabled}
                 />
                 <AppButton
                   title="Exercise history"

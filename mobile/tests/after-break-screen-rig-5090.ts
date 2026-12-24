@@ -42,6 +42,8 @@ const { world } = await import(here('./after-break-stubs-5090.ts'));
 
 export type Scene = {
   plan?: unknown;
+  /** The deload read never answers. */
+  slowDeload?: boolean;
   /** Edits the full read's answer before it is served. */
   rows?: (response: any) => void;
   mood?: { bodyState: string[]; soreMuscles: string[] };
@@ -51,7 +53,7 @@ export type Scene = {
 export async function open(
   t: { after(fn: () => unknown): void },
   choice: 'lighter' | 'full',
-  { plan, rows, mood, injuries = [] }: Scene = {},
+  { plan, rows, mood, slowDeload, injuries = [] }: Scene = {},
 ) {
   const db = sqliteFixture();
   t.after(() => dom.act(async () => dom.root.render(null)));
@@ -73,7 +75,8 @@ export async function open(
           updatedAt: '2026-03-01T00:00:00Z', ...(injury as object) }));
       }
       if (path !== '/api/workout-data') return [];
-      return query?.aiDeload === '1' ? deloaded : response;
+      if (query?.aiDeload !== '1') return response;
+      return slowDeload ? new Promise(() => {}) : deloaded;
     },
   };
   const disk = new Map<string, string>();

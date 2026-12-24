@@ -101,6 +101,7 @@ export function StartWorkoutCard({
             title="Start with saved session"
             variant="secondary"
             busy={journal.busy}
+            disabled={disabled}
             onPress={() => {
               void start(true);
             }}
