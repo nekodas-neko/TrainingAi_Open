@@ -14,7 +14,7 @@ import { trainingDaySpecs } from './training-days';
  */
 export function useBreakChoice() {
   const { today, timezone } = useHealthClock();
-  const { markers, moods, store } = useHome();
+  const { markers, store } = useHome();
   const workouts = useJournalSelector(selectWorkouts);
   const { catalog } = useWorkoutContext();
   // Passive: whatever this phone already knows; the screen asks for nothing extra.
@@ -27,11 +27,7 @@ export function useBreakChoice() {
     sessionDays: catalog?.program?.sessions.map((session) => session.lastTrained) ?? [],
   });
   const choice = trained ? undefined : breakChoiceOf(markers, today);
-  const mood = moods[today];
   return {
-    choice,
-    sick: !!mood?.bodyState.includes('sick'),
-    sore: mood?.soreMuscles ?? [],
     lighter: choice === 'lighter',
     change: (lighter: boolean) => {
       if (!choice) return;

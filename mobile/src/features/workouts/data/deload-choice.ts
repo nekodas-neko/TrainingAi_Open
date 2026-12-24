@@ -2,8 +2,6 @@
 // The header, the Start label and the type a workout records all follow this, never the tap: until
 // the deload's own rows have loaded and are deloaded, the card is still the full plan.
 
-import { normalizeMuscle } from '@trainingai/shared/muscles';
-
 export type DeloadChoiceInput = {
   /** The lifter asked for it, or the plan prescribed it and it was adopted. */
   requested: boolean;
@@ -39,54 +37,4 @@ export function deloadChoice(input: DeloadChoiceInput): DeloadChoice {
     ready: false,
     status: connected && (loading || refreshing) && !error ? 'loading' : 'failed',
   };
-}
-
-/** Home's "Lighter session" or "Full session" for today (#5090), with what it must not undo. */
-export type HomeBreakAnswer = {
-  choice?: 'lighter' | 'full';
-  /** Today's check-in says sick. */
-  sick: boolean;
-  /** Muscles sore in today's check-in or injured, normalised. */
-  protectedMuscles: readonly string[];
-};
-
-/** A deload note that names sickness, soreness or an injury: the rows carry the reason nowhere else. */
-const PROTECTIVE_NOTE = /unwell|illness|sore|injur/i;
-
-type EasedRow = {
-  id: string;
-  deloaded: boolean;
-  deloadNote?: string | null;
-  muscles: readonly string[];
-  mainMuscles?: readonly string[];
-  secondaryMuscles?: readonly string[];
-};
-
-/**
- * What "Full session" does to a whole-session deload that is waiting: whether it is turned off, and
- * which lifts go back to their full numbers. A deload made wholly for sickness, soreness or an injury
- * stays; in any other, a lift eased for one of those stays eased.
- */
-export function homeFullSession(
-  waiting: boolean,
-  rows: readonly EasedRow[],
-  planned: readonly { sessionExerciseId: string; deloaded?: boolean; deloadNote?: string }[],
-  protectedMuscles: readonly string[],
-): { turnOff: boolean; restore: string[] } {
-  if (!waiting) return { turnOff: false, restore: [] };
-  const notes = new Map(planned.map((row) => [row.sessionExerciseId, row.deloadNote]));
-  const protects = (note: string | null | undefined) => PROTECTIVE_NOTE.test(note ?? '');
-  const eased = rows.filter((row) => row.deloaded);
-  const restore = eased.filter(
-    (row) =>
-      !protects(row.deloadNote ?? notes.get(row.id)) &&
-      ![...row.muscles, ...(row.mainMuscles ?? []), ...(row.secondaryMuscles ?? [])].some((muscle) =>
-        protectedMuscles.includes(normalizeMuscle(muscle)),
-      ),
-  );
-  const plannedEased = planned.filter((row) => row.deloaded);
-  const allProtected = eased.length
-    ? restore.length === 0
-    : plannedEased.length > 0 && plannedEased.every((row) => protects(row.deloadNote));
-  return { turnOff: !allProtected, restore: allProtected ? [] : restore.map((row) => row.id) };
 }

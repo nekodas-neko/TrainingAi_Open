@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { toAestDay } from '@trainingai/shared/date-utils';
+import { hidePrescriptionAgedOutOnScreen } from '@trainingai/shared/ai-periodization/prescription-expiry';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { injurySpec } from '../../workouts/data/models';
+import { injurySpec, periodizationSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import { selectWorkouts } from '../../workouts/logging/journal-selectors';
@@ -73,9 +74,20 @@ export function useAfterBreak(
     sessionDays,
     calendar: calendar.data?.completedDays,
   });
+  // Today's plan as this phone already has it: the session screen's own read, from its saved copy
+  // only. A deload already waiting there, applied or not, is not asked about twice.
+  const periodization = useWorkoutResource(
+    periodizationSpec(model.kind === 'session' ? model.session.id : 'missing'),
+    false,
+  );
+  const stored = periodization.data?.state;
+  const deloadWaiting =
+    !!stored &&
+    stored.prescriptionStatus !== 'consumed' &&
+    !!hidePrescriptionAgedOutOnScreen(stored).prescription?.deload;
   // Only the AI plan has a Deload choice before a workout for "Lighter session" to be.
   const days =
-    catalog?.program?.phaseMode === 'ai_dynamic'
+    catalog?.program?.phaseMode === 'ai_dynamic' && !deloadWaiting
       ? breakDays({ model, lastDay, today, injuries: injuries.data ?? undefined, ...signals })
       : null;
   return { days, trained };

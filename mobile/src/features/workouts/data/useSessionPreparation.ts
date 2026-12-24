@@ -5,7 +5,7 @@ import {
   prescribedDeloadDefault,
 } from '@trainingai/shared/ai-periodization/prescription-expiry';
 import { readSessionResponse, type SessionPreview } from '../catalog';
-import { DELOAD_FAILED, deloadChoice, homeFullSession, type HomeBreakAnswer } from './deload-choice';
+import { DELOAD_FAILED, deloadChoice } from './deload-choice';
 import { prepareSession, type SessionStartOptions } from '../logging/session-options';
 import { useWorkoutResource, useWorkoutResources } from './WorkoutDataProvider';
 import { periodizationSpec, sessionPreparationSpec } from './models';
@@ -17,8 +17,8 @@ export function useSessionPreparation(
   programId: string | undefined,
   ai: boolean,
   initialFullOverride = false,
-  /** #5090: Home's answer today, and what the phone knows that an answer must not undo. */
-  home?: HomeBreakAnswer,
+  /** #5090: Home's "Lighter session" was chosen today: the Deload choice starts chosen. */
+  lighter = false,
 ) {
   const resources = useWorkoutResources();
   const [deload, setDeload] = useState(false);
@@ -67,16 +67,8 @@ export function useSessionPreparation(
   };
   const fullRead = read(current.data);
   const prescribed = prescribedState?.prescription;
-  // "Lighter session" is the deload. "Full session" says only "not that, and not a whole-session
-  // deload already waiting": never a lift eased for soreness or injury, and nothing on a sick day.
-  const answer = session && !session.isBaseline && tap === undefined ? home?.choice : undefined;
-  const { turnOff, restore } = homeFullSession(
-    answer === 'full' && !!prescribed?.deload && !home?.sick,
-    (fullRead ?? session)?.exercises ?? [],
-    prescribed?.exercises ?? [],
-    home?.protectedMuscles ?? [],
-  );
-  const requested = tap ?? (answer === 'lighter' ? true : turnOff ? false : deload);
+  // "Lighter session" is the deload. "Full session" only declined it, so it changes nothing here.
+  const requested = tap ?? ((lighter && !!session && !session.isBaseline) || deload);
   const deloadCurrent = useWorkoutResource(deloadSpec, !!session && requested);
   useEffect(() => {
     chosen.current = initialFullOverride;
@@ -139,7 +131,7 @@ export function useSessionPreparation(
       (initialFullOverride ||
         (chosen.current &&
           !!(prescribed?.deload || prepared?.exercises.some((exercise) => exercise.deloaded)))),
-    revertedExerciseIds: restore.length ? [...new Set([...reverted, ...restore])] : reverted,
+    revertedExerciseIds: reverted,
     durationPreset: duration,
   };
   // #3330: the list as the server sent it, before Full puts weights back.

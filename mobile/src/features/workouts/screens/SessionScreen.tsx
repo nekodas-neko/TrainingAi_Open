@@ -59,13 +59,7 @@ export function SessionScreen({
     program?.id,
     program?.phaseMode === 'ai_dynamic',
     initialFullOverride,
-    program?.phaseMode === 'ai_dynamic'
-      ? {
-          choice: breakChoice.choice,
-          sick: breakChoice.sick,
-          protectedMuscles: [...breakChoice.sore.map(normalizeMuscle), ...injuredMuscles],
-        }
-      : undefined,
+    program?.phaseMode === 'ai_dynamic' && breakChoice.lighter,
   );
   const session = preparation.session;
   // Every Start on this screen. A deload asked for and still loading would run the full plan under it.

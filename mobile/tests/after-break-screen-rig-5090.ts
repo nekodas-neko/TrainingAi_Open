@@ -52,7 +52,7 @@ export type Scene = {
 
 export async function open(
   t: { after(fn: () => unknown): void },
-  choice: 'lighter' | 'full',
+  choice: 'lighter' | 'full' | undefined,
   { plan, rows, mood, slowDeload, injuries = [] }: Scene = {},
 ) {
   const db = sqliteFixture();
@@ -89,10 +89,14 @@ export async function open(
     () => '10000000-0000-4000-8000-000000000009',
   );
   await world.store.initialize();
-  if (mood) {
-    (world.store as unknown as { publish(p: object): void }).publish({ moods: { [world.today]: { id: 'm1', userId: 'u1', logDate: world.today, energyLevel: 'good', ...mood } } });
+  const publishMood = (logged: NonNullable<Scene['mood']>) =>
+    (world.store as unknown as { publish(p: object): void }).publish({
+      moods: { [world.today]: { id: 'm1', userId: 'u1', logDate: world.today, energyLevel: 'good', ...logged } },
+    });
+  if (mood) publishMood(mood);
+  if (choice) {
+    await world.store.markOnly(BREAK_CHOICE_PREFIX, breakChoiceKey(world.today, choice));
   }
-  await world.store.markOnly(BREAK_CHOICE_PREFIX, breakChoiceKey(world.today, choice));
   (globalThis as any).__screen = {
     workout: {
       signedIn: true, timezone: 'Australia/Brisbane',
@@ -107,6 +111,14 @@ export async function open(
   await dom.act(async () => dom.wait(200));
   return {
     kept: () => breakChoiceOf(world.store.getSnapshot().markers, world.today),
+    html: () => document.getElementById('root')!.innerHTML,
+    /** A check-in saved while the screen is open. */
+    async logMood(logged: NonNullable<Scene['mood']>) {
+      await dom.act(async () => {
+        publishMood(logged);
+        await dom.wait(100);
+      });
+    },
     async click(label: string) {
       await dom.click(label);
       await dom.act(async () => dom.wait(200));

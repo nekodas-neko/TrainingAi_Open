@@ -231,6 +231,26 @@ test('a workout finished on the web or another phone today ends the choice too',
   }
 });
 
+test('a deload already waiting in today\'s plan is not asked about', async () => {
+  const plan = (over: object) => ({
+    state: { phase: 'deload', prescriptionStatus: 'pending', prescription: { deload: true }, ...over },
+  });
+  for (const [name, saved, asks] of [
+    ['offered, not applied', plan({}), false],
+    ['applied', plan({ prescriptionStatus: 'auto_applied' }), false],
+    ['aged out', plan({ prescriptionExpiresAt: '2000-01-01T00:00:00Z' }), true],
+    ['already run', plan({ prescriptionStatus: 'consumed' }), true],
+    ['not a deload', plan({ prescription: { deload: false } }), true],
+    ['not known', undefined, true],
+  ] as const) {
+    setUp();
+    world.resources['/api/ai-periodization/session/s1'] = saved;
+    await open();
+    assert.deepEqual(
+      buttons(), asks ? ['Lighter session', 'Full session'] : ['Start workout'], name);
+  }
+});
+
 test('no Deload choice on this kind of program, or no readable last workout: nothing is asked', async () => {
   setUp();
   world.catalog.program.phaseMode = 'automatic';
