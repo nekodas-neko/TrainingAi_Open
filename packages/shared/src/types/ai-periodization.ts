@@ -60,6 +60,10 @@ export interface AiPrescriptionExercise {
   /** #4130: on a row generation lightened for a sore muscle, the load it would have had. The role cap
    *  anchors on it, so the other lifts are not lightened with it. Removed when the row goes back. */
   soreFromPct?: number
+  /** #5050: on a row generation lightened for a sore muscle, the row it would have had on a fresh day,
+   *  after the same rules (recent effort, rep range, phase, lift preference, role cap). `pct` is before
+   *  the check-in's hold, which is applied when the soreness clears, as it stands then. */
+  freshDay?: { sets: number; reps: number; pct: number; restSec: number; liftPreference?: AppliedLiftPreference }
   /** #4087: this row is deloaded because the MODEL wrote the deload (`recordFullSessionOnModelDeload`),
    *  not because the engine lightened it. Set on those rows only; `reevaluatePrescriptionForToday` reads
    *  it so a soreness or illness signal can still lighten such a row to the engine's per-exercise
@@ -81,6 +85,13 @@ export interface AppliedLiftPreference {
   repRange?: { min: number; max: number }
   restSec?: number
   loadStep?: 'lighter' | 'heavier'
+  /** #5120: what the row's `pct` must still show for the note to name the step: above this for `heavier`
+   *  (the top of the bar it had without the step), this or more for `lighter` (the stepped load itself,
+   *  which anything else lowering the row would have lowered it to anyway). Absent on earlier plans. */
+  loadStepMark?: number
+  /** #5120: the plan's role cap (or the bar's plate step) leaves this row on the bar it would have had
+   *  without the step, so the note does not name it. Set where the plan is generated. */
+  loadStepUnseen?: true
   setsDelta?: -1 | 1
   /** ISO time of the one-shot this plan applied, so a later writer can tell which one it was. */
   oneShotSetAt?: string
@@ -203,7 +214,8 @@ export interface AiPrescription {
    *  main lifts, when it has any: once one of them is heavier than the cap, the cap no longer stands. */
   checkinHold?: {
     weekStart: string
-    rows: Record<string, { pct: number; heldPct: number }>
+    /** `soreFrom` / `soreHeld` (#5050): the `soreFromPct` of a lightened row before and under the hold. */
+    rows: Record<string, { pct: number; heldPct: number; soreFrom?: number; soreHeld?: number }>
     capped?: Record<string, { pct: number; heldPct: number; by: string; anchors?: string[] }>
   }
   // What a no-model duration re-fit starts from (RV-202 ②). Changing the time budget used to

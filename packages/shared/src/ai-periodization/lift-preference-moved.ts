@@ -112,7 +112,7 @@ export function restateForMovedPreferences(prescription: AiPrescription, ctx: Mo
       const lift = byName.get(ex.name)
       if (!applies || !lift || preference?.checkinHold?.weekStart !== ctx.weekStart || preference.checkinHold.barKg == null) return undefined
       return { preference, basisKg: ctx.basisKg(ex.name), equipment: lift.equipment, bodyweight: lift.bodyweight }
-    })
+    }, id => ctx.lifts.find(l => l.sessionExerciseId === id)?.role)
   }
   return plan
 }

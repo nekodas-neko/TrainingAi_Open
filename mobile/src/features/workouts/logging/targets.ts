@@ -11,6 +11,7 @@ import {
   LB_PLAN_STEP,
   initialSetWeight,
   mroundStep,
+  mroundCut,
   mroundStepUp,
   plannedLoad,
   prescribedBar,
@@ -273,7 +274,7 @@ export function loadSuggestion(
   const weightKg =
     exercise.weightUnit === 'lb'
       ? droppedKg(weight * adjustment.pctMultiplier, 'lb')
-      : roundLoad(weight * adjustment.pctMultiplier, weightStep(exercise.equipment));
+      : mroundCut(weight * adjustment.pctMultiplier, exercise.equipment);
   return adjustment.note && adjustment.pctMultiplier < 1 && weightKg < weight
     ? { weightKg, note: adjustment.note }
     : null;

@@ -69,11 +69,13 @@ export function holdPlanRows(
  * is lowered to it and recorded in `record.capped` with the load it had, so it gets that load back when
  * the main lift is no longer held there. Rewrites `rows` and `record` in place.
  */
-export function capHeldFollowers<R extends { session_exercise_id: string; pct: number }>(
+export function capHeldFollowers<R extends { session_exercise_id: string; pct: number; deloaded?: boolean }>(
   rows: R[],
   record: CheckinHoldRecord | undefined,
   roleOf: (id: string) => string | undefined,
   anchorPctOf: (id: string) => number | undefined,
+  // A row being generated that soreness has lightened, where the row does not carry `deloaded` yet.
+  lightened: (id: string) => boolean = () => false,
 ): void {
   if (!record) return
   const priced = rows.flatMap(r => {
@@ -82,16 +84,34 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
     return role ? [{ id, role, pct: r.pct, anchorPct: anchorPctOf(id) }] : []
   })
   const anchor = sessionAnchorRole(priced.map(p => p.role))
-  // The anchors the hold reached: each is at the load its record says it was held to.
-  const held = priced.filter(p => p.role === anchor && record.rows[p.id]?.heldPct === p.pct)
+  // The anchors the hold reached: each is at the load its record says it was held to. One lightened for
+  // a sore muscle anchors at its fresh-day load (`anchorPct`), so that is the figure looked at (#5050).
+  const held = priced.flatMap(p => {
+    const m = p.role === anchor ? record.rows[p.id] : undefined
+    const at = p.anchorPct ?? p.pct
+    return m && (p.anchorPct != null ? m.soreHeld : m.heldPct) === at ? [{ id: p.id, pct: at }] : []
+  })
   if (held.length === 0) return
   const capped = new Map(capLoadToAnchor(priced).map(p => [p.id, p.pct]))
+  // The cap as it would be with nothing held, and the held main lift that would set it.
+  const unheld = priced.filter(p => p.role === anchor).map(p => {
+    const m = held.some(h => h.id === p.id) ? record.rows[p.id] : undefined
+    return { id: p.id, held: m != null, pct: (m && (p.anchorPct != null ? m.soreFrom : m.pct)) ?? p.anchorPct ?? p.pct }
+  }).sort((a, b) => b.pct - a.pct)
+  const heaviestHeld = unheld.find(p => p.held)!
   for (const row of rows) {
     const id = row.session_exercise_id
+    // A lift lightened for soreness has its own numbers: recorded here it would stay capped after the hold.
+    if (row.deloaded) continue
     const next = capped.get(id)
-    // Only as far as a held load: a lift above another, unheld main lift is not the hold's doing.
-    const by = held.find(p => p.pct === next)?.id
-    if (next == null || next >= row.pct || !by) continue
+    if (next == null || next >= row.pct) continue
+    // The hold's doing when the cap is a held load, or (two main lifts) when without the hold the cap
+    // would be higher: then it is the other main lift's load the row stops at.
+    const by = held.find(p => p.pct === next)?.id ?? (unheld[0].pct > next && heaviestHeld.pct === unheld[0].pct ? heaviestHeld.id : undefined)
+    if (!by) continue
+    // A sore-day load is never recorded as the lift's own (`record.capped` gives that back as its Full
+    // load): the row is capped, and its own load stays in `preDeload`.
+    if (lightened(id)) { row.pct = next; continue }
     const anchors = priced.filter(p => p.role === anchor && p.id !== by).map(p => p.id)
     record.capped = { ...record.capped, [id]: { pct: row.pct, heldPct: next, by, ...(anchors.length > 0 && { anchors }) } }
     row.pct = next
@@ -130,14 +150,16 @@ export function sameHoldRecord(a: CheckinHoldRecord | undefined, b: CheckinHoldR
   const alike = (x: CheckinHoldRecord['rows'] = {}, y: CheckinHoldRecord['rows'] = {}) => {
     const ids = Object.keys(x)
     return ids.length === Object.keys(y).length
-      && ids.every(id => y[id] != null && y[id].pct === x[id].pct && y[id].heldPct === x[id].heldPct)
+      && ids.every(id => y[id] != null && y[id].pct === x[id].pct && y[id].heldPct === x[id].heldPct
+        && y[id].soreFrom === x[id].soreFrom && y[id].soreHeld === x[id].soreHeld)
   }
   return a.weekStart === b.weekStart && alike(a.rows, b.rows) && alike(a.capped, b.capped)
 }
 
 /**
  * Pure: a stored plan as served in the week starting `weekStart`, with `ctxFor` giving each row's hold
- * for that week (absent: not held). A row the hold lowered before starts again from the pct it had (a
+ * for that week (absent: not held). With `roleOf` (the program's role per row), the lifts a held main
+ * lift caps are capped here too and recorded, so they get their own load back with the main lift (#5085). A row the hold lowered before starts again from the pct it had (a
  * row whose pct has been rewritten since is taken as it now is); a held row is lowered from there, any
  * other row gets that pct back. Returns the same object when nothing changes.
  */
@@ -145,20 +167,28 @@ export function holdStoredPrescription(
   stored: AiPrescription,
   weekStart: string,
   ctxFor: (row: AiPrescription['exercises'][number]) => HoldRowCtx | undefined,
+  roleOf?: (id: string) => string | undefined,
 ): AiPrescription {
   const marker = stored.checkinHold
   const recorded: CheckinHoldRecord['rows'] = {}
   let lowered = false
-  const exercises = stored.exercises.map(ex => {
+  // #5086: on a row lightened for a sore muscle, what the hold and the cap act on is the load `Full` puts
+  // back (`preDeload`). It is taken here as the row's load and written back at the end.
+  const full = new Set(stored.deload ? [] : stored.exercises.filter(e => e.deloaded && e.preDeload).map(e => e.sessionExerciseId))
+  const rows = stored.exercises.map(ex =>
+    full.has(ex.sessionExerciseId) ? { ...ex, pct: ex.preDeload!.pct, deloaded: false } : ex)
+  const exercises = rows.map(ex => {
     const m = marker?.rows[ex.sessionExerciseId]
-    // A row a deload cut since it was held is not held, but keeps its record: its pre-deload load is the
-    // held one, so a revert, and the week's end, still know the load it had of its own.
+    // A row a deload cut with no load to put back keeps its record: a revert, and the week's end, still
+    // know the load it had of its own.
     if (ex.deloaded) {
       if (m) recorded[ex.sessionExerciseId] = m
       return ex
     }
     const c = marker?.capped?.[ex.sessionExerciseId]
-    const uncapped = c && ex.pct === c.heldPct ? c.pct : ex.pct
+    // A lightened row's own record comes first: a plan stored earlier can hold its sore-day load as `capped`.
+    const own = full.has(ex.sessionExerciseId) && m && m.pct > m.heldPct && ex.pct === m.heldPct
+    const uncapped = !own && c && ex.pct === c.heldPct ? c.pct : ex.pct
     const base = m && uncapped === m.heldPct ? m.pct : uncapped
     const ctx = stored.deload ? undefined : ctxFor(ex)
     const bar = ctx ? checkinHoldBar(ctx.preference, ctx) : null
@@ -169,6 +199,23 @@ export function holdStoredPrescription(
     if (next === ex.pct) return ex
     return { ...ex, pct: next }
   })
+  // #5050: the fresh-day load of a lightened row, which caps the other lifts, is held like any load, so
+  // they follow a sore main lift down as they would on a fresh day.
+  const soreFrom = new Map<string, number>()
+  for (const ex of stored.exercises) {
+    const id = ex.sessionExerciseId
+    if (!full.has(id) || ex.soreFromPct == null) continue
+    const m = marker?.rows[id]
+    const own = m?.soreFrom != null && ex.soreFromPct === m.soreHeld ? m.soreFrom : ex.soreFromPct
+    const ctx = ctxFor(ex)
+    const bar = ctx ? checkinHoldBar(ctx.preference, ctx) : null
+    const next = bar != null ? pctUnderBar(own, ctx!.basisKg, ctx!.equipment, bar) : own
+    soreFrom.set(id, next)
+    if (next >= own) continue
+    const pct = rows.find(r => r.sessionExerciseId === id)!.pct
+    recorded[id] = { ...(recorded[id] ?? { pct, heldPct: pct }), soreFrom: own, soreHeld: next }
+    lowered = true
+  }
   // #5051: a lift the held main lift capped stays with it while that hold stands at the same load.
   const capped: NonNullable<CheckinHoldRecord['capped']> = {}
   for (const [id, c] of Object.entries(marker?.capped ?? {})) {
@@ -176,22 +223,41 @@ export function holdStoredPrescription(
     if (i < 0) continue
     // A row a deload cut keeps its record, as a held one does above.
     if (exercises[i].deloaded) { capped[id] = c; continue }
-    if (recorded[c.by]?.heldPct !== c.heldPct) continue
+    if ((recorded[c.by]?.soreHeld ?? recorded[c.by]?.heldPct) !== c.heldPct) continue
     // The heaviest main lift caps the others. When another one is above this load now (its hold went, or a
     // preference raised it), the row goes back to its own load and the reader's role cap has the say.
     if (exercises.some(e => c.anchors?.includes(e.sessionExerciseId) && e.pct > c.heldPct)) continue
     // The load it has of its own as it now stands: its own hold may have gone while the cap stays.
-    capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct } : c
+    const recordedOwn = full.has(id) ? recorded[id]?.pct : undefined
+    capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct }
+      : recordedOwn != null && recordedOwn > c.heldPct ? { ...c, pct: recordedOwn } : c
     if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
   }
-  const changed = exercises.some((e, i) => e.pct !== stored.exercises[i].pct)
+  if (roleOf && !stored.deload) {
+    const priced = exercises.map(e => ({ session_exercise_id: e.sessionExerciseId, pct: e.pct, deloaded: e.deloaded }))
+    const record: CheckinHoldRecord = { weekStart, rows: recorded, capped }
+    capHeldFollowers(priced, record, roleOf, id => soreFrom.get(id) ?? stored.exercises.find(x => x.sessionExerciseId === id)?.soreFromPct)
+    Object.assign(capped, record.capped)
+    priced.forEach((r, i) => { if (r.pct !== exercises[i].pct) exercises[i] = { ...exercises[i], pct: r.pct } })
+  }
+  const served = exercises.map((e, i) => {
+    const was = stored.exercises[i]
+    if (!full.has(e.sessionExerciseId)) return e
+    const sore = soreFrom.get(e.sessionExerciseId) ?? was.soreFromPct
+    if (e.pct === was.preDeload!.pct && sore === was.soreFromPct) return was
+    return { ...was, preDeload: { ...was.preDeload!, pct: e.pct }, ...(sore != null && { soreFromPct: sore }) }
+  })
+  const changed = served.some((e, i) => {
+    const was = stored.exercises[i]
+    return e.pct !== was.pct || e.preDeload?.pct !== was.preDeload?.pct || e.soreFromPct !== was.soreFromPct
+  })
   // Only carried records (deloaded rows) left: they keep the week they were made in.
   const record = Object.keys(recorded).length > 0 || Object.keys(capped).length > 0
     ? { weekStart: lowered ? weekStart : marker!.weekStart, rows: recorded, ...(Object.keys(capped).length > 0 && { capped }) }
     : undefined
   if (!changed && sameHoldRecord(record, marker)) return stored
   const { checkinHold: _previous, ...rest } = stored
-  return { ...rest, exercises, ...(record && { checkinHold: record }) }
+  return { ...rest, exercises: served, ...(record && { checkinHold: record }) }
 }
 
 /**
@@ -238,6 +304,7 @@ export function rehold(
   weekStart: string,
   prefs: ReadonlyMap<string, LiftPreference>,
   lift: (name: string) => Omit<HoldRowCtx, 'preference'>,
+  roleOf?: (id: string) => string | undefined,
 ): AiPrescription {
   const anyHeld = [...prefs.values()].some(p => p.checkinHold?.weekStart === weekStart)
   if (!anyHeld && !prescription.checkinHold) return prescription
@@ -246,7 +313,7 @@ export function rehold(
     const preference = prefs.get(ex.name)
     if (!inPhase || preference?.checkinHold?.weekStart !== weekStart || preference.checkinHold.barKg == null) return undefined
     return { preference, ...lift(ex.name) }
-  })
+  }, roleOf)
 }
 
 /** The statuses whose plan is still the one the lifter is about to train (the re-fit's set). */
@@ -277,6 +344,22 @@ async function loadHoldCtx(
     })
   }
   return out
+}
+
+/**
+ * The program's role per row of a session, for the lifts a held main lift caps. A failed read leaves them
+ * to the reader's role cap, which shows the same loads.
+ */
+async function loadRoles(repo: WorkoutRepository, userId: string, programSessionId: string): Promise<(id: string) => string | undefined> {
+  try {
+    const program = await repo.getActiveProgram(userId)
+    const session = program?.sessions.find(s => s.id === programSessionId)
+    const roles = new Map(session?.exercises.map(e => [e.id, e.exerciseRole]))
+    return id => roles.get(id)
+  } catch (err) {
+    console.error('[weekly-checkin] reading the roles for the held plan failed:', err)
+    return () => undefined
+  }
 }
 
 /** Whether the hold may lower this state's plan at all: not in a deload or a baseline. */
@@ -315,16 +398,18 @@ export async function holdStoredPlanUnderCheckin<T extends SessionPeriodization>
   if (!SERVABLE.has(state.prescriptionStatus)) return state
   if (state.prescriptionExpiresAt != null && state.prescriptionExpiresAt <= now) return state
   let ctxByName: Map<string, HoldRowCtx>
+  let roleOf: ((id: string) => string | undefined) | undefined
   const asked = new Set<string>()
   try {
     const names = heldWeek && holdApplies(state, stored) ? stored.exercises.map(e => e.name) : []
     names.forEach(nm => asked.add(nm))
     ctxByName = await loadHoldCtx(repo, userId, names, weekStart)
+    if (ctxByName.size > 0) roleOf = await loadRoles(repo, userId, programSessionId)
   } catch (err) {
     console.error('[weekly-checkin] reading the hold for the stored plan failed; serving it as stored:', err)
     return state
   }
-  const next = holdStoredPrescription(stored, weekStart, ex => ctxByName.get(ex.name))
+  const next = holdStoredPrescription(stored, weekStart, ex => ctxByName.get(ex.name), roleOf)
   if (next === stored) return state
   const held = { ...state, prescription: next }
   if (typeof repo.replacePrescriptionIfUnchanged !== 'function') return held
@@ -350,7 +435,8 @@ export async function holdStoredPlanUnderCheckin<T extends SessionPeriodization>
       }
     }
     const ctxNow = heldWeek && holdApplies(current, now2) ? ctxByName : new Map<string, HoldRowCtx>()
-    return { ...merged, prescription: holdStoredPrescription(now2, weekStart, ex => ctxNow.get(ex.name)) }
+    if (ctxNow.size > 0) roleOf ??= await loadRoles(repo, userId, programSessionId)
+    return { ...merged, prescription: holdStoredPrescription(now2, weekStart, ex => ctxNow.get(ex.name), roleOf) }
   } catch (err) {
     console.error('[weekly-checkin] re-reading the stored plan after a lost store failed; serving the held plan read first:', err)
     return held

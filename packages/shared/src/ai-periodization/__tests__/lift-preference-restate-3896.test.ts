@@ -40,7 +40,7 @@ describe('restatePlanRow', () => {
     const later = new Date(at.getTime() + 1000)
     const heavier = restatePlanRow(lighter, pref({ oneShot: { loadStep: 'heavier', setsDelta: null, setAt: later } }), ctx)
     expect(prescribedBar(100, heavier.pct, ['Barbell'])).toBe(prescribedBar(100, 70, ['Barbell'])! + PLATE)
-    expect(heavier.liftPreference).toEqual({ loadStep: 'heavier', oneShotSetAt: later.toISOString() })
+    expect(heavier.liftPreference).toEqual({ loadStep: 'heavier', loadStepMark: 70, oneShotSetAt: later.toISOString() })
   })
 
   it('heavier past the role\'s top load is not applied and records nothing', () => {
