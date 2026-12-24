@@ -33,7 +33,10 @@ const CEILING: Record<'screen' | 'card' | 'coach', Record<Kind, number>> = {
   // main before #4050: screen 14 / 19 / 21, card 15 / 20 / 36, coach 15 / 20 / 11 (manual / automatic / AI-planned).
   // #4257: a stamped AI plan costs +3 more (the program read the cap refresh needs, readProgramDeloadCheck); this fixture's plan has no stamp, so the read is skipped.
   // #4291: the screen's AI cell is +3, the one program read that gives the plan card's "week 3 of 4" when the deload check skipped its own (this fixture's plan has no stamp). The card and the Coach do not send the label.
-  screen: { manual: 14, automatic: 15, ai: 24 },
+  // #5102: each screen cell is +1. It shows the record and plans from the record without empty
+  // workouts, so it reads the records both ways. The newest logs are read a second time only where one
+  // shown is from an empty workout, which this fixture has none of.
+  screen: { manual: 15, automatic: 16, ai: 25 },
   card: { manual: 15, automatic: 16, ai: 36 },
   coach: { manual: 15, automatic: 16, ai: 11 },
 }
