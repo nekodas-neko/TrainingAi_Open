@@ -92,6 +92,8 @@ const TYPE_NAMES: Record<string, string> = {
   ActiveCaloriesBurned: 'active calories',
   Weight: 'weight',
   ExerciseSession: 'workouts',
+  OxygenSaturation: 'blood oxygen',
+  RespiratoryRate: 'breathing rate',
 };
 const records = (n: number) =>
   `${formatCount(n)} ${plural(n, 'record', 'records').replace(/^\S+ /, '')}`;
