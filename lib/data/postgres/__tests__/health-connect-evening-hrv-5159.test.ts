@@ -113,6 +113,25 @@ describe.skipIf(!canRun)('Health Connect HRV recorded before local midnight', ()
     expect(await score(user)).toBe(70)
   })
 
+  // The readings come back in no fixed order, and a mean summed in another order can differ in its last digit.
+  it.each([
+    [[0, 1, 2, 3]], [[1, 0, 3, 2]], [[2, 3, 0, 1]], [[3, 1, 2, 0]],
+  ])('keeps the next day\'s scores when an unchanged record is sent again (stored in order %j)', async order => {
+    const user = await person()
+    const readings = [
+      reading('a', at(EVENING, '23:00'), 37.1), reading('b', at(EVENING, '23:30'), 51.7),
+      reading('c', at(MORNING, '01:00'), 47.7), reading('d', at(MORNING, '02:00'), 54.8),
+    ]
+    await send(user, [sleep])
+    for (const i of order) await send(user, [readings[i]])
+    for (const again of [[readings[0]], [readings[1]], [readings[0]], [readings[1], readings[0]]]) {
+      await seedScore(user)
+      await send(user, again)
+      expect(await score(user)).toBe(70)
+    }
+    expect((await hrv(user))[0].hrv_ms).toBeCloseTo(47.825, 6)
+  })
+
   it.each([
     ['before the sleep began', reading('stray', at(EVENING, '15:00'), 50)],
     ['from an app that recorded no sleep', reading('stray', at(EVENING, '23:00'), 50, PAD)],

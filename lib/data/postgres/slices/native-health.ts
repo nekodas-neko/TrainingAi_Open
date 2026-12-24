@@ -97,6 +97,10 @@ export async function queueHealthDays(
       });
 }
 
+/** The readings come back in no fixed order, so the same mean can differ in its last digit. */
+const nightValueChanged = (before: number | null | undefined, after: number | null | undefined) =>
+  before == null || after == null ? (before ?? null) !== (after ?? null) : Math.abs(after - before) > 1e-6;
+
 export async function rebuildNativeHealth(
   db: Db,
   userId: string,
@@ -321,7 +325,7 @@ export async function rebuildNativeHealth(
       // #4928: a day queued to keep its scores does, unless its night HRV is now different (#5159).
       const hrvAfter = await nightHrv();
       const rescore = days
-        .filter((row) => !row.daily?.unscoredOnly || (hrvBefore.get(row.day) ?? null) !== (hrvAfter.get(row.day) ?? null))
+        .filter((row) => !row.daily?.unscoredOnly || nightValueChanged(hrvBefore.get(row.day), hrvAfter.get(row.day)))
         .map((row) => row.day);
       const recoverable = rescore.filter((day) => day >= shiftDateStr(todayInTz(timezone), -HR_RETENTION_DAYS));
       if (recoverable.length) {
