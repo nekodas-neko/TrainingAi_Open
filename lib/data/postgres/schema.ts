@@ -668,6 +668,8 @@ export const sleepSessions = pgTable('sleep_sessions', {
   efficiency:       integer('efficiency'),          // 0-100 %
   onsetLatencySec:  integer('onset_latency_sec'),   // seconds to fall asleep
   averageHrvMs:     doublePrecision('average_hrv_ms'),
+  // #3374 — OUR overnight HRV, beside the source's `averageHrvMs` above, never in place of it.
+  overnightHrvMs:   doublePrecision('overnight_hrv_ms'),
   avgHeartRate:     integer('avg_heart_rate'),
   lowestHeartRate:  integer('lowest_heart_rate'),
   restlessPeriods:  integer('restless_periods'),
