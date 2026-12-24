@@ -98,6 +98,7 @@ function NutritionEnergyCardImpl({ date, onGoals }: { date: string; onGoals: () 
               <StatusIndicator
                 label="Calorie budget"
                 busy={state.loading || state.refreshing}
+                rereading={data ? state.rereading : null}
                 error={state.error}
                 message={pending ? 'Budget is saved from before this upload.' : null}
                 onRetry={state.refresh}

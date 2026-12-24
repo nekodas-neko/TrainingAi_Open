@@ -3,7 +3,7 @@ import { latestDisplayedBodyFat } from '@trainingai/shared/health/body-fat-displ
 import { bmiClassification } from '@trainingai/shared/health/bmi';
 import { computeWeightRateKgPerWeek } from '@trainingai/shared/health/long-term-goal-progress';
 import { toAestDay } from '@trainingai/shared/date-utils';
-import { AppText, Disclosure, FeatureRow, Grid } from '../../../shared/ui';
+import { AppText, Disclosure, FeatureRow } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bodyCardColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -23,7 +23,9 @@ import { BodySleepCard } from './BodySleepCard';
 import { BodyFatCard, BodyWeightCard, WeightTrendCard } from './BodyWeightCards';
 import { LeanMassCard, ScaleCompositionCard } from './BodyCompositionCards';
 import { HeartTiles, HrvBaselineCard, TrainingLoadCard } from './BodyHeartCards';
-import { ActivityTrendCharts, EnergyBalanceCard, RingCards, WaterCard } from './BodyActivityCards';
+import { EnergyBalanceCard, ProteinCard, RingCards, StepsCard, WaterCard } from './BodyActivityCards';
+import { useNoHeartSource } from '../../home/data/useNoEnergySource';
+import { NoHeartSourceCard } from './NoHeartSourceCard';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
 const NO_ROWS: never[] = [];
@@ -52,6 +54,7 @@ function BodyPanelImpl({
   const body = useHealthBody();
   const { today: day, timezone } = useHealthClock();
   const imported = useAppleImport();
+  const noSource = useNoHeartSource();
   const goals = useWorkoutResource(goalsSpec);
   const profile = useWorkoutResource(profileSpec);
   const progress = useWorkoutResource(progressSpec);
@@ -64,6 +67,8 @@ function BodyPanelImpl({
   const openBodyFat = useCallback(() => setMetric('bodyFat'), []);
   const openWater = useCallback(() => setMetric('waterMl'), []);
   const logWater = useCallback(() => setLog('waterMl'), []);
+  const openSteps = useCallback(() => setMetric('steps'), []);
+  const logSteps = useCallback(() => setLog('steps'), []);
   const openHeartDetail = useCallback(() => openDetail('heart-rate'), [openDetail]);
   const rows = body?.recent ?? NO_ROWS;
   const today = body?.today;
@@ -84,6 +89,7 @@ function BodyPanelImpl({
   const targetBfPct = goals.data?.targetBfPct ?? null;
   return (
     <>
+      <GroupTitle>Training</GroupTitle>
       <MuscleStatusCard />
       <PlanProgressEntry onOpen={openPlanProgress} />
       <GroupTitle>Body</GroupTitle>
@@ -121,39 +127,26 @@ function BodyPanelImpl({
       />
       <LeanMassCard rows={rows} />
       <ScaleCompositionCard rows={rows} today={day} />
-      <Grid columns={2}>
-        <HealthMetricCard
-          compact
-          title="Burned"
-          value={
-            body?.activeEnergyKcalToday == null
-              ? null
-              : Math.round(body.activeEnergyKcalToday)
-          }
-          unit="kcal"
-          accent={bodyCardColors.burned}
-          caption="From cardio today"
-        />
-        <HealthMetricCard compact title="BMI" value={bmi} decimals={1} accent={bodyCardColors.bmi}>
-          {bmiLabel && (
-            <AppText variant="caption" tone="muted">
-              {bmiLabel}
-              {fat != null
-                ? ` · via body fat %${fatCorrected ? ' (DEXA-calibrated)' : ''}`
-                : ''}
-            </AppText>
-          )}
-          <Disclosure title="About BMI">
-            <AppText variant="caption" tone="muted">
-              {fat != null
-                ? `Category is based on your body fat %, which is more accurate for muscular builds. Standard BMI categories assume average body composition and classify muscle as excess weight.${fatCorrected ? ' That reading is your scale’s, corrected to your DEXA scan before the category is chosen.' : ''}`
-                : 'Weight ÷ height². Standard categories assume average body composition. Log body fat % to get a category adjusted for muscle mass.'}
-            </AppText>
-          </Disclosure>
-        </HealthMetricCard>
-      </Grid>
+      <HealthMetricCard compact title="BMI" value={bmi} decimals={1} accent={bodyCardColors.bmi}>
+        {bmiLabel && (
+          <AppText variant="caption" tone="muted">
+            {bmiLabel}
+            {fat != null
+              ? ` · via body fat %${fatCorrected ? ' (DEXA-calibrated)' : ''}`
+              : ''}
+          </AppText>
+        )}
+        <Disclosure title="About BMI">
+          <AppText variant="caption" tone="muted">
+            {fat != null
+              ? `Category is based on your body fat %, which is more accurate for muscular builds. Standard BMI categories assume average body composition and classify muscle as excess weight.${fatCorrected ? ' That reading is your scale’s, corrected to your DEXA scan before the category is chosen.' : ''}`
+              : 'Weight ÷ height². Standard categories assume average body composition. Log body fat % to get a category adjusted for muscle mass.'}
+          </AppText>
+        </Disclosure>
+      </HealthMetricCard>
       <GroupTitle>Sleep</GroupTitle>
       <BodySleepCard openDetail={openDetail} />
+      <SleepPerformanceCard />
       <GroupTitle>Heart & recovery</GroupTitle>
       {imported.completed?.hrv && (
         <HealthMetricCard
@@ -164,40 +157,51 @@ function BodyPanelImpl({
           caption={`${toAestDay(new Date(imported.completed.hrv.at), timezone)} · ${imported.completed.hrv.source}`}
         />
       )}
-      <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
-      <HrDayCard emptyText={NO_HEART_RATE_TODAY} />
+      {noSource ? (
+        <NoHeartSourceCard onDevices={openDevices} />
+      ) : (
+        <>
+          <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
+          <HrDayCard emptyText={NO_HEART_RATE_TODAY} />
+        </>
+      )}
       <HrvBaselineCard />
-      <TrainingLoadCard />
-      <TimeInZoneCard />
-      <SleepPerformanceCard />
+      <TrainingLoadCard hideEmpty={noSource} />
+      {!noSource && <TimeInZoneCard />}
       <HrRecoveryProfileCard />
-      <GroupTitle>Activity & intake</GroupTitle>
+      <GroupTitle>Activity</GroupTitle>
       <EnergyBalanceCard />
-      <Grid columns={2}>
-        <HealthMetricCard
-          compact
-          title="Steps"
-          value={today?.steps ?? null}
-          answered={body !== null}
-          unit="steps"
-          tone="activity"
-          onOpen={() => setMetric('steps')}
-          onLog={() => setLog('steps')}
-          caption="Today"
-        />
-        <HealthMetricCard
-          compact
-          title="Distance"
-          value={today?.distanceKm ?? null}
-          answered={body !== null}
-          unit="km"
-          decimals={1}
-          tone="activity"
-          onOpen={() => setMetric('steps')}
-          openLabel="View steps history"
-          caption="Today"
-        />
-      </Grid>
+      <HealthMetricCard
+        compact
+        title="Active burn"
+        value={
+          body?.activeEnergyKcalToday == null
+            ? null
+            : Math.round(body.activeEnergyKcalToday)
+        }
+        unit="kcal"
+        accent={bodyCardColors.burned}
+        caption="From cardio today"
+      />
+      <StepsCard
+        steps={today?.steps ?? null}
+        answered={body !== null}
+        onOpen={openSteps}
+        onLog={logSteps}
+      />
+      <HealthMetricCard
+        compact
+        title="Distance"
+        value={today?.distanceKm ?? null}
+        answered={body !== null}
+        unit="km"
+        decimals={1}
+        tone="activity"
+        onOpen={openSteps}
+        openLabel="View steps history"
+        caption="Today"
+      />
+      <GroupTitle>Intake</GroupTitle>
       <WaterCard
         waterMl={today?.waterMl ?? null}
         answered={body !== null}
@@ -205,7 +209,8 @@ function BodyPanelImpl({
         onOpen={openWater}
         onLog={logWater}
       />
-      <ActivityTrendCharts />
+      <ProteinCard />
+      <GroupTitle>Devices</GroupTitle>
       <RingCards openDetail={openDetail} />
       <FeatureRow
         title="Connected devices"

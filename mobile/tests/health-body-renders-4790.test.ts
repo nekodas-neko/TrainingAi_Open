@@ -39,7 +39,7 @@ test('the body cards are memoised and BodyPanel hands them stable props', () => 
     for (const name of names) assert.match(src, new RegExp(`export const ${name} = memo\\(`), name);
   }
   const panel = read(`${dir}BodyPanel.tsx`);
-  const cards = panel.slice(panel.indexOf('<BodyWeightCard'), panel.indexOf('<Grid columns={2}>'));
+  const cards = panel.slice(panel.indexOf('<BodyWeightCard'), panel.indexOf('<HealthMetricCard compact title="BMI"'));
   assert.doesNotMatch(cards, /=\{\s*\(\)\s*=>/, 'no inline arrow on a memoised card');
   assert.doesNotMatch(panel, /\?\? \[\]/, 'the empty rows are one shared array, not a new one');
   const water = panel.slice(panel.indexOf('<WaterCard'), panel.indexOf('/>', panel.indexOf('<WaterCard')));

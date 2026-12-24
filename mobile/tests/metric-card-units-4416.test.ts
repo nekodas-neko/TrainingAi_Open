@@ -39,9 +39,13 @@ test('Steps has a unit and Distance opens what Steps opens', () => {
     new URL('../src/features/health/components/BodyPanel.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(src, /title="Steps"[\s\S]*?unit="steps"/);
+  const cards = readFileSync(
+    new URL('../src/features/health/components/BodyActivityCards.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(cards, /value=\{steps\}[\s\S]*?unit="steps today"/);
   const distance = src.slice(src.indexOf('title="Distance"'));
-  assert.match(distance.slice(0, distance.indexOf('/>')), /onOpen=\{\(\) => setMetric\('steps'\)\}/);
+  assert.match(distance.slice(0, distance.indexOf('/>')), /onOpen=\{openSteps\}/);
 });
 
 test('the Water chart caption says L, not ml', () => {
@@ -49,7 +53,7 @@ test('the Water chart caption says L, not ml', () => {
     new URL('../src/features/health/components/BodyActivityCards.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(src, /key: 'waterMl',[\s\S]*?caption: 'L'/);
+  assert.match(src, /key: 'waterMl',[^}]*caption: 'L'/);
 });
 
 test('until the read has answered, an empty value keeps the dash and its unit, as on main', () => {
@@ -71,7 +75,7 @@ test('only the Body Steps, Distance and Water tiles say the read has answered', 
     const from = panel.indexOf(`title="${title}"`);
     return panel.slice(from, panel.indexOf('/>', from));
   };
-  assert.match(tile('Steps'), /answered=\{body !== null\}/);
+  assert.match(panel.slice(panel.indexOf('<StepsCard')), /answered=\{body !== null\}/);
   assert.match(tile('Distance'), /answered=\{body !== null\}/);
   assert.match(panel.slice(panel.indexOf('<WaterCard')), /answered=\{body !== null\}/);
   assert.match(read('BodyActivityCards.tsx'), /answered=\{answered\}/);

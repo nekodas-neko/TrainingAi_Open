@@ -112,6 +112,7 @@ export function useWorkoutResource<T>(spec: ResourceSpec<T>, enabled = true) {
   // `spec` is rebuilt every render; its key names it, so the load fires on the key and reads the latest spec.
   const specRef = useRef(spec);
   specRef.current = spec;
+  useEffect(() => resources?.claim(specRef.current, enabled), [resources, key, enabled]);
   useEffect(() => {
     void resources?.load(specRef.current, false, !enabled);
   }, [resources, key, enabled]);

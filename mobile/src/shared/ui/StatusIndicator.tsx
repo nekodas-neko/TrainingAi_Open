@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
+import { Pressable } from './Pressable';
+import { BEING_READ_AGAIN, useRereadingAnnouncement } from './rereading';
 import { useTheme } from '../theme/ThemeProvider';
 import { LoadingIndicator } from './LoadingIndicator';
 import { IconButton } from './IconButton';
@@ -16,6 +18,7 @@ export function StatusIndicator({
   message,
   actionLabel = 'Retry',
   onDetailsSeen,
+  rereading,
 }: {
   label: string;
   busy?: boolean;
@@ -25,10 +28,16 @@ export function StatusIndicator({
   actionLabel?: string;
   /** The details sheet was opened and then closed: the sentence behind the icon has been read. */
   onDetailsSeen?: () => void;
+  /** The episode in which the figure beside this mark is being read again (#4522); a spinner while set. */
+  rereading?: number | null;
 }) {
   const { theme } = useTheme();
   const [details, setDetails] = useState(false);
-  const detail = error ?? message;
+  useRereadingAnnouncement(rereading);
+  // A failed read says more than a figure being read again, so it keeps its own icon.
+  const again = rereading != null && !error;
+  const detail =
+    error ?? (again ? 'Part of this figure could not be read. It is being read again.' : message);
   // Say a new sentence once; the first draw and an unchanged one stay quiet.
   const seen = useRef<StatusDetail | undefined>(undefined);
   const now = statusDetail(error, message);
@@ -54,6 +63,21 @@ export function StatusIndicator({
     >
       {busy ? (
         <LoadingIndicator accessibilityLabel={`Loading ${label}`} />
+      ) : again ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label}: ${BEING_READ_AGAIN}`}
+          accessibilityHint="View details"
+          onPress={() => setDetails(true)}
+          style={{
+            width: theme.sizes.touchTarget,
+            height: theme.sizes.touchTarget,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <LoadingIndicator />
+        </Pressable>
       ) : detail ? (
         <IconButton
           icon={error ? 'refresh' : 'check'}
