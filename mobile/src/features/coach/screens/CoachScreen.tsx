@@ -32,7 +32,8 @@ import { ChangeRows, Consequences } from '../components/CoachChanges';
 import type { Destination } from '../components/CoachWidget';
 import type { CoachConversation } from '../data/CoachConversation';
 import {
-  applyUnavailable,
+  canHoldApply,
+  offersNoApply,
   cardOutcome,
   recordedAtOnce,
   uncertainResult,
@@ -349,7 +350,6 @@ function ReviewChange({
     settled = useRef(false);
   settled.current = outcome !== null;
   const unsure = outcome === 'unknown';
-  const partial = applyUnavailable(outcome);
   // Leaving a card whose outcome is not settled never says "cancelled".
   function close() {
     const result = uncertainResult(outcome, error);
@@ -378,7 +378,7 @@ function ReviewChange({
     };
   }, [coach, args.patch, retry]);
   async function apply() {
-    if (guard.current || !coach || !preview || preview.drift.length || partial) return;
+    if (guard.current || !coach || !canHoldApply(preview, outcome)) return;
     guard.current = true;
     setBusy(true);
     try {
@@ -408,29 +408,34 @@ function ReviewChange({
       onBack={!busy ? close : undefined}
       scroll
       footer={
-        <Stack>
-          <Stack direction="row">
-            <AppButton
-              title="Cancel"
-              variant="surface"
-              disabled={busy}
-              style={{ flex: 1 }}
-              onPress={close}
-            />
-            <View style={{ flex: 1.6 }}>
-              <HoldButton
-                title={busy ? (unsure ? 'Checking…' : 'Applying…') : unsure ? 'Hold to check again' : 'Hold to apply'}
-                disabled={busy || !preview || partial || !!preview.drift.length}
-                onConfirm={() => {
-                  void apply();
-                }}
+        offersNoApply(preview) ? (
+          // #5149: the reason is above; the screen only closes.
+          <AppButton title="OK" variant="surface" disabled={busy} onPress={close} />
+        ) : (
+          <Stack>
+            <Stack direction="row">
+              <AppButton
+                title="Cancel"
+                variant="surface"
+                disabled={busy}
+                style={{ flex: 1 }}
+                onPress={close}
               />
-            </View>
+              <View style={{ flex: 1.6 }}>
+                <HoldButton
+                  title={busy ? (unsure ? 'Checking…' : 'Applying…') : unsure ? 'Hold to check again' : 'Hold to apply'}
+                  disabled={busy || !canHoldApply(preview, outcome)}
+                  onConfirm={() => {
+                    void apply();
+                  }}
+                />
+              </View>
+            </Stack>
+            <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+              Undoable until your next workout
+            </AppText>
           </Stack>
-          <AppText variant="caption" tone="muted" style={{ textAlign: 'center' }}>
-            Undoable until your next workout
-          </AppText>
-        </Stack>
+        )
       }
     >
       <Stack>
