@@ -674,15 +674,21 @@ export class WorkoutJournalStore {
   };
 
   addLift = (workoutId: string, lift: AddedLift) =>
-    this.action((data) =>
-      replaceWorkout(data, workoutId, (workout) =>
-        addLift(
-          workout,
-          { ...lift, weightUnit: data.preferences.unitsByName[liftKey(lift.name)] ?? 'kg' },
-          this.uuid,
-        ),
-      ),
-    );
+    this.action((data) => {
+      const weightUnit = data.preferences.unitsByName[liftKey(lift.name)] ?? 'kg';
+      const next = replaceWorkout(data, workoutId, (workout) =>
+        addLift(workout, { ...lift, weightUnit }, this.uuid),
+      );
+      // The list and the history sheet look a unit up by the lift's id, which is new here.
+      const added = next.workouts.find((workout) => workout.id === workoutId)!.exercises.at(-1)!;
+      return {
+        ...next,
+        preferences: {
+          ...next.preferences,
+          units: { ...next.preferences.units, [added.id]: weightUnit },
+        },
+      };
+    });
 
   removeLift = (workoutId: string, exerciseId: string) =>
     this.action((data) =>

@@ -25,6 +25,7 @@ import { effortQuestionExercises } from '../src/features/workouts/logging/effort
 import { setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
 import { buildCatalog, readSavedCatalog } from '../src/features/workouts/catalog.ts';
 import { historySchema } from '../src/features/workouts/data/models.ts';
+import { weightUnitOf } from '../src/features/workouts/logging/preferences.ts';
 import { localRecap } from '../src/features/workouts/logging/local-recap.ts';
 
 const identity = { origin: 'https://example.test', userId: 'user-1' };
@@ -226,4 +227,24 @@ test('no planned number is read from an empty workout, and it is still what was 
   assert.deepEqual(read.normal?.weightKg, [60]);
   assert.deepEqual(read.lastWeights, [100]);
   assert.equal(read.lastDate, '2026-12-20');
+});
+
+test('a lift kept in pounds is in pounds on the list too', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const f = loggingFixture();
+  const store = new WorkoutJournalStore(
+    storage.account(f.connection.origin, f.connection.userId), f.connection, f.uuid, () => NOW,
+  );
+  await store.initialize();
+  const first = (await store.startEmpty())!;
+  await store.addLift(first, row);
+  const added = () => store.getSnapshot().data.workouts.at(-1)!.exercises.at(-1)!;
+  await store.setWeightUnit(first, added().id, 'lb');
+  await store.removeLift(first, added().id);
+  await store.addLift(first, row);
+  assert.equal(added().weightUnit, 'lb');
+  // The list and the history sheet look the unit up by the lift's id.
+  assert.equal(weightUnitOf(store.getSnapshot().data.preferences.units, added().id), 'lb');
 });
