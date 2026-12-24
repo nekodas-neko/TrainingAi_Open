@@ -8,6 +8,7 @@ import { radii, sizes, spacing } from '../../src/shared/theme/tokens.ts';
 type Props = Record<string, unknown> & { children?: ReactNode };
 type Screen = Record<string, any>;
 export { SignInCard } from './sign-in-card-stub-4363.ts';
+export const useBreakChoice = () => ({ lighter: false, change: () => {} });
 export const screen = () => (globalThis as unknown as { __screen: Screen }).__screen;
 
 const plain = (props: Props) =>
@@ -55,8 +56,12 @@ export const ExercisePreviewCard = box('ExercisePreviewCard');
 export const SessionExerciseList = box('SessionExerciseList');
 export const PrescriptionControls = box('PrescriptionControls');
 export const ExerciseHistory = box('ExerciseHistory');
-export const StartWorkoutCard = ({ actionLabel }: Props) =>
-  h('button', { 'data-ui': 'StartWorkoutCard' }, String(actionLabel ?? 'Start Workout'));
+export const StartWorkoutCard = ({ actionLabel, disabled }: Props) =>
+  h(
+    'button',
+    { 'data-ui': 'StartWorkoutCard', 'data-disabled': disabled ? 'true' : undefined },
+    String(actionLabel ?? 'Start Workout'),
+  );
 export function WorkoutLayout({ children, footer, actions, ...props }: Props) {
   return h(
     'div',
