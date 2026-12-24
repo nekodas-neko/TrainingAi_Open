@@ -1056,6 +1056,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // #2858 — Oura Cloud OAuth tokens, stored encrypted.
   async getOuraCloudTokens(userId: string) { return ouraCloudTokens.getOuraCloudTokens(this.db, userId) }
   async saveOuraCloudTokens(userId: string, input: ouraCloudTokens.SaveOuraCloudTokensInput) { return ouraCloudTokens.saveOuraCloudTokens(this.db, userId, input) }
+  async saveRefreshedOuraCloudTokens(userId: string, input: ouraCloudTokens.SaveOuraCloudTokensInput, unchangedSince: Date) { return ouraCloudTokens.saveRefreshedOuraCloudTokens(this.db, userId, input, unchangedSince) }
   async markOuraCloudReauthRequired(userId: string, unchangedSince: Date) { return ouraCloudTokens.markOuraCloudReauthRequired(this.db, userId, unchangedSince) }
   async touchOuraCloudWebhook(userId: string) { return ouraCloudTokens.touchOuraCloudWebhook(this.db, userId) }
   async touchOuraCloudData(userId: string) { return ouraCloudTokens.touchOuraCloudData(this.db, userId) }

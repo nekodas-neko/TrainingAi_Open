@@ -129,7 +129,7 @@ describe('the reason in the backfill report (#3562)', () => {
       expiresAt: new Date(Date.now() + 86_400_000), scope: FULL_SCOPE, ouraUserId: 'o', updatedAt: new Date(), reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null,
     }
     return {
-      getOuraCloudTokens: async () => row, saveOuraCloudTokens: async () => {}, markOuraCloudReauthRequired: async () => true,
+      getOuraCloudTokens: async () => row, saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true, markOuraCloudReauthRequired: async () => true,
       touchOuraCloudData: async () => {}, getLatestOuraCloudBatteryAt: async () => null, insertOuraCloudBatteryReadings: async () => 0,
     } as unknown as OuraBackfillDeps['repo']
   }
@@ -182,7 +182,7 @@ describe('the reason in the webhook refusal report (#3562)', () => {
         userId: USER, accessToken: encryptOuraToken('acc', USER, 'access_token'), refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
         expiresAt: new Date(Date.now() + 86_400_000), scope: 'extapi:daily', ouraUserId: 'o', updatedAt: new Date(), reauthRequiredAt: null,
       }),
-      saveOuraCloudTokens: async () => {}, markOuraCloudReauthRequired: async () => true, deleteOuraCloudTokens: async () => true,
+      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true, markOuraCloudReauthRequired: async () => true, deleteOuraCloudTokens: async () => true,
       getLatestOuraCloudBatteryAt: async () => null, insertOuraCloudBatteryReadings: async () => 0,
     } as unknown as OuraWebhookDeps['repo'],
   })

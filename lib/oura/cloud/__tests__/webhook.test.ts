@@ -96,6 +96,11 @@ describe('handleOuraWebhookEvent (#2859)', () => {
         saveOuraCloudTokens: async (_u, input) => {
           row = { ...row!, ...input, reauthRequiredAt: null, updatedAt: new Date(row!.updatedAt.getTime() + 1) }
         },
+        saveRefreshedOuraCloudTokens: async (_u, input, since) => {
+          if (!row || row.updatedAt.getTime() > since.getTime()) return false
+          row = { ...row, ...input, reauthRequiredAt: null, updatedAt: new Date(row.updatedAt.getTime() + 1) }
+          return true
+        },
         markOuraCloudReauthRequired: async (_u, since) => {
           if (!row || row.updatedAt.getTime() > since.getTime()) return false
           row = { ...row, reauthRequiredAt: row.reauthRequiredAt ?? new Date() }
@@ -498,7 +503,7 @@ describe('catchUpOuraCloudHeartRate (#2895)', () => {
         refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
         expiresAt: new Date(Date.now() + 86_400_000), scope: 'heartrate', ouraUserId: OURA_USER, updatedAt: new Date(), reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null,
       }),
-      saveOuraCloudTokens: async () => {},
+      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true,
         markOuraCloudReauthRequired: async () => true,
       touchOuraCloudWebhook: async () => {},
       touchOuraCloudData: async () => {},
@@ -717,7 +722,7 @@ describe('catchUpOuraCloudRingBattery (#3069)', () => {
         refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
         expiresAt: tokenExpiresAt ?? new Date(Date.now() + 86_400_000), scope: 'extapi:daily', ouraUserId: OURA_USER, updatedAt: new Date(), reauthRequiredAt: null,
       }),
-      saveOuraCloudTokens: async () => {},
+      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true,
       markOuraCloudReauthRequired: async () => true,
       deleteOuraCloudTokens: async () => true,
       getLatestOuraCloudBatteryAt: async () => newest,

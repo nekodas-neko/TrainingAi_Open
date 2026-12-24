@@ -724,6 +724,7 @@ export interface WorkoutRepository {
   /** Inserts or replaces the caller's tokens. Rejects with SQLSTATE 23505 when another user already
    *  holds `ouraUserId`. */
   saveOuraCloudTokens(userId: string, input: SaveOuraCloudTokensInput): Promise<void>
+  saveRefreshedOuraCloudTokens(userId: string, input: SaveOuraCloudTokensInput, unchangedSince: Date): Promise<boolean>
   /** #3204: marks the caller's grant as refused by Oura, unless the row was saved after
    *  `unchangedSince`. True when marked (or already marked); false when there is no row or it moved on. */
   markOuraCloudReauthRequired(userId: string, unchangedSince: Date): Promise<boolean>

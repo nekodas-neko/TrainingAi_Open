@@ -62,6 +62,8 @@ const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms
 export interface OuraTokenStore {
   getOuraCloudTokens(userId: string): Promise<OuraCloudTokenRow | null>
   saveOuraCloudTokens(userId: string, input: SaveOuraCloudTokensInput): Promise<void>
+  /** #4314: a refresh's save. Updates the row read at `unchangedSince` only; false when it is gone or newer. */
+  saveRefreshedOuraCloudTokens(userId: string, input: SaveOuraCloudTokensInput, unchangedSince: Date): Promise<boolean>
   markOuraCloudReauthRequired(userId: string, unchangedSince: Date): Promise<boolean>
   /** #2861: when the feed last spoke; see `freshness.ts`. */
   touchOuraCloudWebhook(userId: string): Promise<void>
@@ -211,7 +213,7 @@ export async function getOuraGrantedScopes(store: Pick<OuraTokenStore, 'getOuraC
   return grantedOuraScopes(row?.scope)
 }
 
-const inFlight = new Map<string, Promise<string>>()
+const inFlight = new Map<string, Promise<string | null>>()
 
 /**
  * A usable access token for the user, refreshed first when it is near expiry. `null` when the user
@@ -236,7 +238,7 @@ export async function getOuraAccessToken(
 function refreshOnce(
   store: OuraTokenStore, config: OuraOAuthConfig, userId: string, refreshToken: string, row: OuraCloudTokenRow,
   now: () => number,
-): Promise<string> {
+): Promise<string | null> {
   const running = inFlight.get(userId)
   if (running) return running
   const refresh = refreshNow(store, config, userId, refreshToken, row.updatedAt, row.scope, now)
@@ -248,12 +250,13 @@ function refreshOnce(
 async function refreshNow(
   store: OuraTokenStore, config: OuraOAuthConfig, userId: string, refreshToken: string, readAt: Date, storedScope: string | null,
   now: () => number,
-): Promise<string> {
+): Promise<string | null> {
   try {
     const grant = await refreshAccessToken(config, refreshToken, now())
     // A refresh answer may leave `scope` out. Writing that `null` would make the grant read as
     // "covers everything" and bring back the 401 stop on an unshared type (#2974), so keep the stored list.
-    await saveRefreshedGrant(store, userId, { ...encrypted(userId, grant), expiresAt: grant.expiresAt, scope: grant.scope ?? storedScope })
+    const saved = await saveRefreshedGrant(store, userId, { ...encrypted(userId, grant), expiresAt: grant.expiresAt, scope: grant.scope ?? storedScope }, readAt)
+    if (!saved) return supersededBy(store, userId, grant.accessToken)
     clearRingBatteryBackoff(userId)
     return grant.accessToken
   } catch (err) {
@@ -261,7 +264,8 @@ async function refreshNow(
     // Another replica may have used this refresh token a moment ago. If the row moved on and now
     // holds a fresh token, that is the answer; otherwise the grant is really gone.
     const latest = await store.getOuraCloudTokens(userId)
-    if (latest && latest.updatedAt.getTime() > readAt.getTime() && latest.expiresAt && latest.expiresAt.getTime() - now() > REFRESH_MARGIN_MS) {
+    if (!latest) return null // #4314: disconnected meanwhile
+    if (latest.updatedAt.getTime() > readAt.getTime() && latest.expiresAt && latest.expiresAt.getTime() - now() > REFRESH_MARGIN_MS) {
       const token = decryptOuraToken(latest.accessToken, userId, 'access_token')
       if (token) return token
     }
@@ -274,16 +278,32 @@ async function refreshNow(
 }
 
 /**
+ * #4314: the row a refresh read is no longer there to write to. Disconnected: nothing is stored, the
+ * grant Oura just issued is revoked (best effort) and the answer is "not connected". Connected again:
+ * the newer row is kept and its token used; nothing is revoked, as that could end the new connection.
+ */
+async function supersededBy(store: OuraTokenStore, userId: string, unstoredAccessToken: string): Promise<string | null> {
+  const latest = await store.getOuraCloudTokens(userId)
+  if (!latest) {
+    await revokeAccessToken(unstoredAccessToken)
+    return null
+  }
+  if (latest.reauthRequiredAt) throw new OuraReauthRequiredError()
+  return decryptOuraToken(latest.accessToken, userId, 'access_token')
+}
+
+/**
  * Saves a refreshed pair, trying `TOKEN_SAVE_ATTEMPTS` times (#3795). When every try fails it is
  * reported under `refresh:save-failed`, with the database error's class and code only, and
  * `OuraTokenSaveFailedError` is thrown. It sits outside the `invalid_grant` handling in `refreshNow`.
  */
-async function saveRefreshedGrant(store: OuraTokenStore, userId: string, input: SaveOuraCloudTokensInput): Promise<void> {
+async function saveRefreshedGrant(
+  store: OuraTokenStore, userId: string, input: SaveOuraCloudTokensInput, readAt: Date,
+): Promise<boolean> {
   let last: unknown
   for (let attempt = 1; attempt <= TOKEN_SAVE_ATTEMPTS; attempt++) {
     try {
-      await store.saveOuraCloudTokens(userId, input)
-      return
+      return await store.saveRefreshedOuraCloudTokens(userId, input, readAt)
     } catch (err) {
       last = err
       if (attempt < TOKEN_SAVE_ATTEMPTS) await wait(TOKEN_SAVE_BACKOFF_MS[attempt - 1] ?? 1000)
@@ -336,7 +356,7 @@ export async function forceOuraTokenRefresh(
   if (!row || !stored || !refreshToken) return done('not_connected', previousExpiresAt)
   if (reauthRequired) return done('reauth_required', previousExpiresAt)
   try {
-    await refreshOnce(store, config, userId, refreshToken, row, now)
+    if (await refreshOnce(store, config, userId, refreshToken, row, now) === null) return done('not_connected', previousExpiresAt)
   } catch (err) {
     if (err instanceof OuraReauthRequiredError) return done('refused', previousExpiresAt, 'invalid_grant')
     if (err instanceof OuraTokenSaveFailedError) return done('save_failed', previousExpiresAt, err.message)
@@ -388,13 +408,14 @@ export async function confirmOuraTokenRefused(
   const stored = decryptOuraToken(row.accessToken, userId, 'access_token')
   const refreshToken = decryptOuraToken(row.refreshToken, userId, 'refresh_token')
   if (!stored || !refreshToken) return 'reauth'
-  let fresh: string
+  let fresh: string | null
   try {
     fresh = stored !== refused ? stored : await refreshOnce(store, config, userId, refreshToken, row, now)
   } catch (err) {
     if (err instanceof OuraReauthRequiredError) return 'reauth'
     throw err
   }
+  if (fresh === null) return 'reauth'
   if (await tokenAnswers(fresh)) return 'refreshed'
   const latest = await store.getOuraCloudTokens(userId)
   if (latest && decryptOuraToken(latest.accessToken, userId, 'access_token') === fresh) {

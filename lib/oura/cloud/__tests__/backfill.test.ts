@@ -37,7 +37,7 @@ function fakeRepo(connected = true, scope: string | null = FULL_SCOPE) {
   } : null
   const repo: OuraBackfillDeps['repo'] = {
     getOuraCloudTokens: async () => row,
-    saveOuraCloudTokens: async () => {},
+    saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true,
     markOuraCloudReauthRequired: async () => { calls.push('marked'); return true },
     touchOuraCloudWebhook: async () => { calls.push('stamp:webhook') },
     touchOuraCloudData: async () => { calls.push('stamp:data') },

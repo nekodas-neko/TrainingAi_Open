@@ -31,6 +31,12 @@ function fakeStore(initial: OuraCloudTokenRow | null = null) {
         reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null,
       }
     },
+    // As the slice does: only the row read at `since`. Goes through `save`, so a test can make it fail.
+    async saveRefreshedOuraCloudTokens(userId, input, since) {
+      if (!row || row.userId !== userId || row.updatedAt.getTime() > since.getTime()) return false
+      await store.saveOuraCloudTokens(userId, input)
+      return true
+    },
     // As the slice does: only a row not saved since `since`, and an earlier mark is kept.
     async markOuraCloudReauthRequired(userId, since) {
       if (!row || row.userId !== userId || row.updatedAt.getTime() > since.getTime()) return false
