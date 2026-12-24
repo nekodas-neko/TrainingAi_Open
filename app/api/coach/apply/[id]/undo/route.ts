@@ -5,6 +5,7 @@ import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
 import { rateLimit } from '@/lib/rate-limit'
 import { undoCoachChange } from '@/lib/coach/apply'
+import { UNDO_REFUSALS } from '@/lib/coach/domains/types'
 import { errorLog } from '@trainingai/shared/logger'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 
@@ -69,8 +70,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
         // broken against this one). Nothing was undone; the same request can be sent again.
         return NextResponse.json({ error: 'Another change to this is still saving. Nothing was changed; try again in a moment.', busy: true }, { status: 409 })
       }
-      const detail = result.reason === 'invalid' ? result.detail : 'This change can no longer be undone'
-      return NextResponse.json({ error: detail }, { status: 400 })
+      if (result.reason !== 'invalid') {
+        result satisfies never
+        return NextResponse.json({ error: 'This change can no longer be undone' }, { status: 400 })
+      }
+      // #5123: one that can never work is a 409 with no `busy`, which every build closes the row on.
+      return NextResponse.json({ error: result.detail }, { status: UNDO_REFUSALS[result.refusal] === 'never' ? 409 : 400 })
     }
 
     // No cache invalidation here: the client cache groups are a no-op on the server. The client sites

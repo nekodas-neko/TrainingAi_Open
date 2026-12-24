@@ -35,11 +35,42 @@ export interface PreviewResult {
 
 export type ApplyOutcome =
   | { ok: true; changeId: string; summary: string }
-  | { ok: false; reason: 'not_found' }
+  | { ok: false; reason: 'not_found'; /** Undo only (#5122): the change's target was deleted, so there is nothing left to put back. */ targetGone?: true }
   | { ok: false; reason: 'stale'; drift: Drift[] }
   | { ok: false; reason: 'invalid'; detail: string }
   /** Gave up waiting for a lock another writer held (#4080). Nothing was written; the same request can be sent again. */
   | { ok: false; reason: 'busy'; /** What to tell the person instead of the lock-wait sentence (#4547). */ detail?: string }
+
+/**
+ * Every reason an Undo can be refused as `invalid`, each marked. `undo` can return no other (`UndoInvalid`),
+ * so a new reason is added here and marked, or it does not type-check. The Undo route answers `never` with 409,
+ * which the phone closes the row on, and the rest with 400, which keeps its button.
+ * The other refusals say this by their status: `not_found` and `stale` close, `busy` is sent again.
+ */
+export const UNDO_REFUSALS = {
+  /** The program a phase change or early deload was made on. */
+  programDeleted: 'never',
+  /** The exercise a swap or edit was made on, gone before the write. */
+  exerciseGone: 'never',
+  /** The session or program a removal came out of. */
+  removalTargetGone: 'never',
+  /** A program edit dropped the removed row, so it cannot be put back. */
+  removalOverwritten: 'never',
+  oneShotSpent: 'never',
+  /** A record this code cannot put back. */
+  unreadableChange: 'never',
+  /** Another injury holds the area: it passes once that one is recovered. */
+  injuryAreaTaken: 'later',
+  /** Already the end state asked for. Stays a 400: the phone reads that sentence as success. */
+  alreadyUndone: 'done',
+} as const satisfies Record<string, 'never' | 'later' | 'done'>
+
+export type UndoInvalid = { ok: false; reason: 'invalid'; detail: string; refusal: keyof typeof UNDO_REFUSALS }
+export type UndoRefused = Exclude<ApplyOutcome, { ok: true } | { reason: 'invalid' }> | UndoInvalid
+export type UndoOutcome = Extract<ApplyOutcome, { ok: true }> | UndoRefused
+
+export const undoRefused = (refusal: UndoInvalid['refusal'], detail: string): UndoInvalid =>
+  ({ ok: false, reason: 'invalid', refusal, detail })
 
 /**
  * One of these per writable domain.
@@ -91,7 +122,7 @@ export interface DomainHandler {
     userId: string,
     targetId: string,
     beforeState: Record<string, unknown>,
-  ): Promise<{ ok: true; /** Said to the user after the summary when the undo restored nothing. */ note?: string } | Exclude<ApplyOutcome, { ok: true }>>
+  ): Promise<{ ok: true; /** Said to the user after the summary when the undo restored nothing. */ note?: string } | UndoRefused>
   /**
    * The target's current values, keyed by patch field — what `undoCoachChange` compares against
    * the change's `to` before restoring (Q-468).

@@ -159,7 +159,7 @@ describe.skipIf(!canRun)('#5038 — switching an account off removes its invite'
         await raw('DELETE FROM users WHERE id = $1', [ME])
         await account(kind)
         // Every round starts with the account on, so whichever commits first the switch-off is a
-        // real one. Deactivate on an account that is already off changes nothing, its invite included.
+        // real one.
         await repo.addInvite(MY_EMAIL)
         const signIn = () => link().catch((e: Error) => { if (e.name !== 'IdentityConflict') throw e })
         const off = () => patch(ME, 'deactivate')
@@ -214,6 +214,59 @@ describe.skipIf(!canRun)('#5038 — switching an account off removes its invite'
     expect(await active()).toBe(true)
     expect(await liveKeys()).toBe(0)
     expect((await mobile.rotateNativeSession(phone.refreshToken)).ok).toBe(false)
+  })
+
+  const everythingButInvites = async () => ({
+    users: (await raw('SELECT * FROM users WHERE id = ANY($1::uuid[]) ORDER BY id', [IDS])).rows,
+    keys: (await raw('SELECT * FROM assistant_keys WHERE user_id = $1 ORDER BY id', [ME])).rows,
+  })
+
+  it('#5129: deactivate on an account that is already off removes its invite and changes nothing else', async () => {
+    await account('password')
+    await raw('UPDATE users SET is_active = false WHERE id = $1', [ME])
+    await raw(
+      `INSERT INTO assistant_keys (user_id, name, key_hash, last4, areas)
+       VALUES ($1, 'Desk assistant', $2, 'abcd', ARRAY['training'])`, [ME, randomBytes(32).toString('hex')])
+    await raw('INSERT INTO invited_emails (email) VALUES ($1), ($2)', ['Switch-Me-5038@Gmail.com', OTHER_EMAIL])
+    const before = await everythingButInvites()
+
+    const res = await patch(ME, 'deactivate')
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(await invites()).toEqual([OTHER_EMAIL])
+    expect(await everythingButInvites()).toEqual(before)
+  })
+
+  it('#5129: deactivate on an account that is off and has no invite answers the same and changes nothing', async () => {
+    await account('password')
+    await raw('UPDATE users SET is_active = false WHERE id = $1', [ME])
+    await repo.addInvite(OTHER_EMAIL)
+    const before = await everythingButInvites()
+
+    const res = await patch(ME, 'deactivate')
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    expect(await invites()).toEqual([OTHER_EMAIL])
+    expect(await everythingButInvites()).toEqual(before)
+  })
+
+  it('#5129: deactivate on an unknown account is not found and removes nothing', async () => {
+    await repo.addInvite(OTHER_EMAIL)
+    expect((await patch(ME, 'deactivate')).status).toBe(404)
+    expect(await invites()).toEqual([OTHER_EMAIL])
+  })
+
+  it('#5129: activate on an account that is already on changes nothing, its invite included', async () => {
+    await account('password')
+    await repo.addInvite(MY_EMAIL)
+    const before = await everythingButInvites()
+
+    expect((await patch(ME, 'activate')).status).toBe(200)
+
+    expect(await invites()).toEqual([MY_EMAIL])
+    expect(await everythingButInvites()).toEqual(before)
   })
 
   it('keeps the invite when the account was not switched off', async () => {
