@@ -133,6 +133,8 @@ type Entry = {
   hydrated: boolean;
   revision: number;
   localOnly: boolean;
+  /** A reader has asked for this view from the server: a later peek does not take it out of the refreshes. */
+  live: boolean;
   queued: boolean;
   queuedManual: boolean;
   denied: boolean;
@@ -302,6 +304,7 @@ export class WorkoutResources {
         hydrated: false,
         revision: 0,
         localOnly: false,
+        live: false,
         queued: false,
         queuedManual: false,
         denied: false,
@@ -349,6 +352,10 @@ export class WorkoutResources {
     }
     return this.holdEpoch;
   }
+  /** Every read asked of this view was a peek at the phone's copy, so nothing refreshes it. */
+  private peekedOnly(entry: Entry) {
+    return entry.localOnly && !entry.live;
+  }
   load<T>(spec: ResourceSpec<T>, manual = false, localOnly = false): Promise<void> {
     const entry = this.entry(spec);
     if (entry.request) {
@@ -359,6 +366,7 @@ export class WorkoutResources {
       return entry.request;
     }
     entry.localOnly = localOnly;
+    entry.live ||= !localOnly;
     if (!manual && entry.hydrated && !entry.policy.shouldRefresh()) {
       return Promise.resolve();
     }
@@ -1194,7 +1202,7 @@ export class WorkoutResources {
       [...this.entries.entries()]
         .filter(
           ([key, entry]) =>
-            !entry.localOnly && (includeUnmounted || (this.readers.get(key) ?? 0) > 0),
+            !this.peekedOnly(entry) && (includeUnmounted || (this.readers.get(key) ?? 0) > 0),
         )
         .map(([, entry]) => this.load(entry.spec, manual)),
     );
@@ -1208,7 +1216,7 @@ export class WorkoutResources {
   refreshScreen(force: (spec: Pick<ResourceSpec<unknown>, 'path' | 'query' | 'partition'>) => boolean) {
     return Promise.all(
       [...this.entries.entries()]
-        .filter(([key, entry]) => !entry.localOnly && (this.readers.get(key) ?? 0) > 0)
+        .filter(([key, entry]) => !this.peekedOnly(entry) && (this.readers.get(key) ?? 0) > 0)
         .map(([, entry]) => this.load(entry.spec, force(entry.spec))),
     );
   }
@@ -1229,7 +1237,7 @@ export class WorkoutResources {
       [...this.entries.entries()]
         .filter(
           ([key, entry]) =>
-            !entry.localOnly &&
+            !this.peekedOnly(entry) &&
             !entry.denied &&
             (entry.state.data
               ? entry.state.error || entry.rereading
