@@ -99,6 +99,9 @@ const localRow = z.object({
   payload: activityPayload,
   pending: z.boolean(),
   rejected: rejection.optional(),
+  // #5060: what was posted and not yet answered. The server may hold it, so before a later edit is
+  // sent the server is asked for it: that is how the phone learns the id it was filed under.
+  sent: activityPayload.optional(),
 });
 const localRun = z.object({
   date: z.string(),
@@ -159,17 +162,36 @@ const paceSchema = z.object({
 });
 // A saved row replaces any row with its id. When the one it replaces was set aside, the person is
 // told, as for every other queue (#4726).
-function replaceRow<T extends { rejected?: Rejection }>(
+function replaceRow<T extends { rejected?: Rejection; sent?: ActivityPayload }>(
   rows: T[],
   id: string,
   notices: string[],
   what: string,
-): { rows: T[]; setAside: string[] } {
+): { rows: T[]; setAside: string[]; sent?: ActivityPayload } {
   const idOf = (row: T) => (row as { payload?: { id?: unknown } }).payload?.id;
   const dropped = rows.some((row) => idOf(row) === id && deadLettered(row));
   return {
     rows: rows.filter((row) => idOf(row) !== id),
     setAside: dropped ? addNotice(notices, replacedNotice(what)) : notices,
+    sent: rows.find((row) => idOf(row) === id)?.sent,
+  };
+}
+// The row now goes by the id the server filed it under, wherever this store holds the old one. Any
+// other copy of that id is the row the server overwrote.
+function filedUnder(data: Data, from: string, to: string): Data {
+  return {
+    ...data,
+    rows: data.rows
+      .filter((row) => row.payload.id !== to)
+      .map((row) =>
+        row.payload.id === from
+          ? { ...row, payload: { ...row.payload, id: to }, sent: row.sent && { ...row.sent, id: to } }
+          : row,
+      ),
+    session: data.session?.id === from ? { ...data.session, id: to } : data.session,
+    runs: data.runs.map((run) =>
+      run.payload.activityLogId === from ? { ...run, payload: { ...run.payload, activityLogId: to } } : run,
+    ),
   };
 }
 /** A kept recording, and when it is one that was left open too long to resume (#4745). */
@@ -1045,7 +1067,7 @@ export class ActivityStore {
         session: null,
         ...(() => {
           const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
-          return { rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
+          return { rows: [...kept.rows, { payload, pending: true, sent: kept.sent }], setAside: kept.setAside };
         })(),
       };
     });
@@ -1124,7 +1146,7 @@ export class ActivityStore {
         },
         ...(() => {
           const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
-          return { rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
+          return { rows: [...kept.rows, { payload, pending: true, sent: kept.sent }], setAside: kept.setAside };
         })(),
       };
     });
@@ -1135,7 +1157,7 @@ export class ActivityStore {
     const record = activityPayload.parse(payload);
     await this.write((data) => {
       const kept = replaceRow(data.rows, record.id, data.setAside, 'activity');
-      return { ...data, rows: [...kept.rows, { payload: record, pending: true }], setAside: kept.setAside };
+      return { ...data, rows: [...kept.rows, { payload: record, pending: true, sent: kept.sent }], setAside: kept.setAside };
     });
     this.invalidate();
     void this.sync();
@@ -1154,12 +1176,12 @@ export class ActivityStore {
       const record = result.activity ? activityPayload.parse(result.activity) : null;
       const savedRow = record
         ? replaceRow(data.rows, record.id, data.setAside, 'activity')
-        : { rows: data.rows, setAside: data.setAside };
+        : { rows: data.rows, setAside: data.setAside, sent: undefined };
       const savedTest = replaceRow(data.tests, result.payload.id, savedRow.setAside, 'fitness test');
       return {
         ...data,
         session: null,
-        rows: record ? [...savedRow.rows, { payload: record, pending: true }] : data.rows,
+        rows: record ? [...savedRow.rows, { payload: record, pending: true, sent: savedRow.sent }] : data.rows,
         tests: [...savedTest.rows, { payload: result.payload, pending: true }],
         setAside: savedTest.setAside,
       };
@@ -1241,8 +1263,8 @@ export class ActivityStore {
           row.pending &&
           !deadLettered(row) &&
           (row.rejected?.retryAt === undefined || row.rejected.retryAt <= this.now());
-        const activityRow = this.current.rows.find(ready);
-        const row = activityRow ?? this.current.tests.find(ready);
+        let activityRow = this.current.rows.find(ready);
+        let row = activityRow ?? this.current.tests.find(ready);
         const domain = activityRow ? 'activity_logs' : 'fitness_tests';
         if (!row) {
           const run = this.current.runs.find((row) => ready(row) && !deferred.has(row.payload.id));
@@ -1312,17 +1334,43 @@ export class ActivityStore {
           this.confirmedInRun = true;
           continue;
         }
+        // #5060: an earlier post got no answer and the row was edited since. The server is asked for
+        // what was posted, and the row takes the id it is held under. The old version is never sent
+        // again: it may not have left the phone.
+        if (
+          activityRow?.sent &&
+          JSON.stringify(activityRow.sent) !== JSON.stringify(activityRow.payload)
+        ) {
+          const before = activityRow.sent;
+          const day = z
+            .object({ activityLogs: z.array(z.object({ id: z.string() }).passthrough()).optional() })
+            .parse(await this.connection.get('/api/day-log', { date: before.date }));
+          if (generation !== this.generation) {
+            return;
+          }
+          const held = confirmedActivity(before, day.activityLogs ?? []);
+          const from = activityRow.payload.id;
+          await this.write((data) => {
+            const asked = {
+              ...data,
+              rows: data.rows.map((item) =>
+                item.payload.id === from ? { ...item, sent: undefined } : item,
+              ),
+            };
+            return held && String(held.id) !== from ? filedUnder(asked, from, String(held.id)) : asked;
+          });
+          continue;
+        }
+        const id = row.payload.id;
+        const markSent = (sent: ActivityPayload | undefined) =>
+          this.write((data) => ({
+            ...data,
+            rows: data.rows.map((item) => (item.payload.id === id ? { ...item, sent } : item)),
+          }));
         let answer: unknown;
         try {
           answer = await this.connection.post('/api/sync/push', {
-            mutations: [
-              {
-                id: row.payload.id,
-                domain,
-                date: row.payload.date,
-                payload: row.payload,
-              },
-            ],
+            mutations: [{ id, domain, date: row.payload.date, payload: row.payload }],
           });
         } catch (failure) {
           // Our own JSON 4xx other than 429 refused the request itself, so it counts against this row, as the
@@ -1332,8 +1380,15 @@ export class ActivityStore {
             if (generation !== this.generation) {
               return;
             }
+            if (activityRow?.sent) {
+              await markSent(undefined);
+            }
             await this.reject(activityRow ? 'rows' : 'tests', row, refusal);
             continue;
+          }
+          // No answer: the server may hold it, so it is remembered for any edit made since.
+          if (activityRow && !activityRow.sent && generation === this.generation) {
+            await markSent(activityRow.payload);
           }
           throw failure;
         }
@@ -1349,25 +1404,41 @@ export class ActivityStore {
                 retryable: z.boolean().optional(),
               }),
             ),
+            filed: z.array(z.object({ id: z.string(), rowId: z.uuid() })).optional(),
           })
           .parse(answer);
         if (generation !== this.generation) {
           return;
         }
         const failure = resolveFailedOutboxIds(
-          [{ id: row.payload.id, domain, date: row.payload.date }],
+          [{ id, domain, date: row.payload.date }],
           ack.errors,
-        ).get(row.payload.id);
+        ).get(id);
         if (failure?.retryable) {
           // The server could not write (its database is down): says nothing about this row.
           throw new Error(failure.error);
         }
         if (failure) {
+          if (activityRow?.sent) {
+            await markSent(undefined);
+          }
           await this.reject(activityRow ? 'rows' : 'tests', row, failure.error);
           continue;
         }
         if (ack.processed !== 1 || ack.errors.length) {
           throw new Error('Upload not confirmed.');
+        }
+        if (activityRow) {
+          // #5060: taken on the answer itself, so a failed read-back cannot lose it.
+          const rowId = ack.filed?.find((entry) => entry.id === id)?.rowId;
+          if (activityRow.sent) {
+            await markSent(undefined);
+          }
+          if (rowId) {
+            await this.write((data) => filedUnder(data, id, rowId));
+            activityRow = { ...activityRow, payload: { ...activityRow.payload, id: rowId } };
+            row = activityRow;
+          }
         }
         const response = await this.connection.get(
           domain === 'activity_logs' ? '/api/day-log' : '/api/fitness-tests',

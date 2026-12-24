@@ -16,33 +16,48 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { mergeDraft } from '../../workouts/data/draft-rules.ts';
 import { useHealthData } from '../data/HealthDataProvider';
-import { connectivity } from '../../../core/sync/Connectivity';
-import { carriedVsNormal, checkinSpec, verdictSpec } from '../data/checkin';
+import { checkinSpec, overlayCheckin, verdictSpec } from '../data/checkin';
 import { verdictCopy, type StoredSleepVerdict } from '@trainingai/shared/health/sleep-verdict-copy';
-import { saveSleepValue } from '@trainingai/shared/checkin/save-sleep-value';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
-/** The longest Save waits for today's saved answers before it goes without them. */
-const SAVED_ANSWERS_WAIT_MS = 4_000;
 const draftSchema = z.object({
   correction: z.number().int().min(1).max(5).nullable(),
   acknowledged: z.boolean(),
   illness: z.enum(['sick', 'alcohol', 'poor_sleep']).nullable(),
   edited: z.boolean(),
+  // The answers the person tapped. Absent only on a draft kept by an earlier build.
+  tapped: z.array(z.enum(['correction', 'illness'])).optional(),
 });
-const initial: z.infer<typeof draftSchema> = {
+type Draft = z.infer<typeof draftSchema>;
+const initial: Draft = {
   correction: null,
   acknowledged: false,
   illness: null,
   edited: false,
+  tapped: [],
 };
+// An earlier build's draft has no record of taps: an answer it holds counts as one.
+const tappedIn = (value: Draft) =>
+  value.tapped ??
+  (['correction', 'illness'] as const).filter((key) => value[key] != null);
+// A tapped answer stays the person's when the saved day arrives, on the value already shown too.
+function keepTapped(seed: Draft, mine: Draft, saved: Draft): Draft {
+  const merged = mergeDraft(seed, mine, saved);
+  const tapped = tappedIn(mine);
+  return {
+    ...merged,
+    correction: tapped.includes('correction') ? mine.correction : merged.correction,
+    illness: tapped.includes('illness') ? mine.illness : merged.illness,
+    tapped,
+  };
+}
 export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
   const health = useHealthData();
   const saved = useWorkoutResource(checkinSpec(health.today));
   const announced = useWorkoutResource(verdictSpec(health.today));
-  const pending = health.operations
-    .filter((op) => op.domain === 'day_checkins' && op.date === health.today)
-    .at(-1);
-  const row = pending?.payload ?? health.checkins[health.today] ?? saved.data;
+  const pending = health.operations.filter(
+    (op) => op.domain === 'day_checkins' && op.date === health.today,
+  );
+  const row = overlayCheckin(health.checkins[health.today] ?? saved.data, pending);
   // An answer not yet edited follows the saved check-in; an edited one stands.
   const draft = useWorkoutDraft(
     `morning-checkin:${health.today}`,
@@ -54,10 +69,10 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
             row.sleepQualityFeelTouched && typeof row.sleepQualityFeel === 'number'
               ? row.sleepQualityFeel
               : null,
-          illness: (row.illnessContext as (typeof initial)['illness']) ?? null,
+          illness: (row.illnessContext as Draft['illness']) ?? null,
         }
       : initial,
-    { untouched: (value) => !value.edited, rebase: mergeDraft },
+    { untouched: (value) => !value.edited, rebase: keepTapped },
   );
   const [opened, setOpened] = useState(false);
   const [snapshot, setSnapshot] = useState<StoredSleepVerdict | null>(null);
@@ -79,35 +94,13 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
   // Only the sleep card waits for the server's reads; this phone's own night needs neither (#5089).
   const sleepShown = opened || contentReady || !!localNight;
   const copy = verdict ? verdictCopy(verdict) : null;
-  // Today's saved answers are still on their way. A save replaces the whole row, so one made now
-  // would blank the answers it has not seen (#5089).
-  const unread =
-    !pending && !health.checkins[health.today] && !saved.error && (saved.loading || saved.refreshing);
-  // What the form holds now, for a save that waited.
-  const latest = useRef({ today: health.today, value: draft.value, row });
-  latest.current = { today: health.today, value: draft.value, row };
-  const endWait = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (!unread) endWait.current?.();
-  }, [unread]);
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
     return () => {
       open.current = false;
-      endWait.current?.();
     };
   }, []);
-  const waitForSaved = () =>
-    new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        endWait.current = null;
-        resolve();
-      };
-      const timer = setTimeout(done, SAVED_ANSWERS_WAIT_MS);
-      endWait.current = done;
-    });
   // A ref, because two taps in one frame both see `saving` as false.
   const busy = useRef(false);
   async function save() {
@@ -121,32 +114,22 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
     try {
       // A reading that was not on screen at the press is neither announced nor answered.
       const announcedOnScreen = sleepShown ? verdict : null;
-      let form = latest.current;
-      if (unread && !connectivity.isOffline()) {
-        await waitForSaved();
-        if (latest.current.today === today) form = latest.current;
-      }
-      const { value, row } = form;
-      // An answer already saved for today stays as it was where the sleep card was not seen.
-      const sleep =
-        !sleepShown && value.correction == null && typeof row?.sleepQualityFeel === 'number'
-          ? { value: row.sleepQualityFeel, touched: !!row.sleepQualityFeelTouched }
-          : saveSleepValue(value.correction, announcedOnScreen);
+      const value = draft.value;
+      // Only what the person gave is sent, so an answer saved elsewhere stays, read or not (#5104).
+      // Null goes only for a saved answer they took back.
+      const tapped = tappedIn(value);
+      const sleep = tapped.includes('correction') ? value.correction : null;
+      const sleepTakenBack =
+        tapped.includes('correction') && sleep == null && !!row?.sleepQualityFeelTouched;
+      const illness =
+        tapped.includes('illness') && (value.illness != null || row?.illnessContext != null);
       await store.saveCheckin(
         today,
         {
           phase: 'morning',
-          perceivedRecovery: null,
-          perceivedRecoveryTouched: false,
-          sleepQualityFeel: sleep.value,
-          sleepQualityFeelTouched: sleep.touched,
-          illnessContext: value.illness,
-          ...carriedVsNormal(row),
-          motivation: null,
-          restingSoreness: null,
-          wakeMood: null,
-          soreMuscles: [],
-          journal: null,
+          sleepQualityFeelTouched: sleep != null,
+          ...(sleep != null || sleepTakenBack ? { sleepQualityFeel: sleep } : {}),
+          ...(illness ? { illnessContext: value.illness } : {}),
         },
         announcedOnScreen
           ? value.correction != null
@@ -160,7 +143,7 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
         draft.setValue((value) => ({ ...value, edited: false }));
         onClose();
       } else {
-        // Closed while it waited: the form is gone, so its stored draft goes here.
+        // Closed during the write: the form is gone, so its stored draft goes here.
         await draft.resources?.clearDraft(`morning-checkin:${today}`);
       }
     } catch (cause) {
@@ -170,8 +153,13 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
       setSaving(false);
     }
   }
-  const update = (patch: Partial<typeof initial>) =>
-    draft.setValue((value) => ({ ...value, ...patch, edited: true }));
+  const update = (patch: Partial<Draft>, tap?: 'correction' | 'illness') =>
+    draft.setValue((value) => ({
+      ...value,
+      ...patch,
+      tapped: tap ? [...new Set([...tappedIn(value), tap])] : value.tapped,
+      edited: true,
+    }));
   return (
     <Sheet
       visible
@@ -219,7 +207,7 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
                 value={draft.value.correction}
                 options={morningScaleOptions('sleepQualityFeel')}
                 disabled={!draft.ready}
-                onChange={(correction) => update({ correction, acknowledged: false })}
+                onChange={(correction) => update({ correction, acknowledged: false }, 'correction')}
               />
               {copy?.prominent && draft.value.correction == null && (
                 <AppButton
@@ -235,7 +223,7 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
             value={draft.value.illness}
             options={ILLNESS_CONTEXT_OPTIONS}
             disabled={!draft.ready}
-            onChange={(illness) => update({ illness })}
+            onChange={(illness) => update({ illness }, 'illness')}
           />
         </>
       ) : (

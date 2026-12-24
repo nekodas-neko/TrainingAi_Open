@@ -2,7 +2,7 @@ import { formatDayAndTime } from '@trainingai/shared/date-utils';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
-import { AppText, Badge, Card, Stack } from '../../../shared/ui';
+import { AppText, Badge, Card, Stack, DisclosureIcon } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { AdminErrorEvent } from '../data/admin-monitoring';
 
@@ -43,6 +43,7 @@ export function AdminErrorsPanel({
                   {e.userEmail ? ` · ${e.userEmail}` : ''}
                 </AppText>
               </View>
+              <DisclosureIcon expanded={expanded} />
             </Pressable>
             {expanded && (e.stack || e.url) ? (
               <Stack gap="xs">

@@ -144,7 +144,7 @@ export function EnergyDay({
             </AppText>
           </>
         )}
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Totals are the day’s figures; the shape comes from heart rate, so treat the timing as
           an estimate. No heart-rate data for {timeline.hrGapBuckets} hours.
         </AppText>

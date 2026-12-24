@@ -255,6 +255,9 @@ export const typography = {
   // trend-sparkline.tsx: chart.js y ticks at font size 8, a 14-day card's value labels.
   yAxisTick: { fontSize: 8, lineHeight: 12 },
   micro: { fontSize: 10, lineHeight: 14, fontWeight: '600' },
+  // #4349 (6A): `micro` as it was, for fine print and sentences. Only a label that carries data is drawn at
+  // 11 sp, so this one is not in DATA_TEXT.
+  finePrint: { fontSize: 10, lineHeight: 14, fontWeight: '600' },
   // day-sections.tsx Stat: text-[0.95rem] font-bold leading-none over a text-[8.5px] uppercase
   // tracking-[0.16em] label (Eaten / Burned / Net).
   figureValue: { fontSize: 15.2, lineHeight: 15.2, fontWeight: '700' },
@@ -290,6 +293,43 @@ export const typography = {
 } satisfies Record<string, TextStyle>;
 export type Space = keyof typeof spacing;
 export type TextVariant = keyof typeof typography;
+
+/** The smallest a label that carries data is drawn at, after the system font scale (#4349 choice 6). */
+export const DATA_TEXT_FLOOR = 11;
+
+/**
+ * The type tokens whose words carry data: chart keys and axis values, units, and key-and-value
+ * labels. Headings, eyebrows, the tab names and prose are not here and keep the web's sizes.
+ */
+export const DATA_TEXT = [
+  'caption', 'micro', 'calendarDay', 'listCount',
+  'statLabel', 'statUnit', 'tileLabel', 'figureLabel',
+  'axisTick', 'yAxisTick', 'gaugeLabel', 'strengthMarker',
+  'strengthRowValue', 'strengthRowDelta', 'weekTileDelta', 'factorLabel', 'factorValue',
+  'explainerFooter', 'explainerBadge', 'chipLabel',
+  'ringValue', 'ringWord', 'energyRingCaption', 'energyBand', 'macroShare', 'macroCaption',
+] as const satisfies readonly TextVariant[];
+
+/**
+ * The tokens with every data label raised far enough to draw at `DATA_TEXT_FLOOR` once `scale`
+ * is applied. Line height grows in step. A token already big enough is left as it is.
+ */
+export function floorDataText<T extends Record<TextVariant, TextStyle>>(typography: T, scale: number): T {
+  const floored: Record<TextVariant, TextStyle> = { ...typography };
+  // Rounded up to a hundredth, so the drawn size never lands a hair under the floor.
+  const smallest = Math.ceil((DATA_TEXT_FLOOR / scale) * 100) / 100;
+  for (const variant of DATA_TEXT) {
+    const token = typography[variant];
+    if (!token.fontSize || token.fontSize >= smallest) continue;
+    const grown = smallest / token.fontSize;
+    floored[variant] = {
+      ...token,
+      fontSize: smallest,
+      lineHeight: token.lineHeight && Math.ceil(token.lineHeight * grown * 100) / 100,
+    };
+  }
+  return floored as T;
+}
 // The four status colours. The first three are the current app's good / warning / bad tokens
 // (`--accent-green`, `--accent-amber`, `--destructive` in app/globals.css) as sRGB, so a band reads
 // the same in both apps (#2148). The light ones are darker steps that reach 4.5:1 for text on every
@@ -462,7 +502,8 @@ export const domainTones = {
     },
     heart: {
       foreground: '#ca3a3a',
-      background: '#fef2f2',
+      // A step lighter than the web's #fef2f2, where the Gold accent read 4.49:1 (#4349).
+      background: '#fef3f3',
       border: '#fbcece',
     },
     activity: {
@@ -568,6 +609,9 @@ export const rewardColors = {
 export const progressColors = {
   light: {
     strength: '#7e22ce',
+    // #4441: the Estimated 1RM bar at its best, in the light theme's Gold. It is measured against the bar's own
+    // track, not the card behind it.
+    strengthBest: '#8f6b00',
     trendUp: statusColors.light.success,
     trendDown: statusColors.light.danger,
     // trends-section.tsx accentCardStyle('#8b5cf6'): the Trends card's tint.
@@ -582,6 +626,7 @@ export const progressColors = {
   },
   dark: {
     strength: '#bf5fff',
+    strengthBest: '#fbbf24',
     trendUp: statusColors.dark.success,
     trendDown: statusColors.dark.danger,
     trends: '#8b5cf6',

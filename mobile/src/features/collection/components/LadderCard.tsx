@@ -11,7 +11,7 @@ export function LadderCard({ ladder }: { ladder: LadderModel }) {
         <AppText variant="subheading" style={{ flexShrink: 1 }}>
           {ladder.title}
           {ladder.provisional && (
-            <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
+            <AppText variant="finePrint" tone="muted" style={{ fontWeight: '400' }}>
               {'  '}early numbers
             </AppText>
           )}

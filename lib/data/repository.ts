@@ -724,6 +724,7 @@ export interface WorkoutRepository {
   /** Inserts or replaces the caller's tokens. Rejects with SQLSTATE 23505 when another user already
    *  holds `ouraUserId`. */
   saveOuraCloudTokens(userId: string, input: SaveOuraCloudTokensInput): Promise<void>
+  saveRefreshedOuraCloudTokens(userId: string, input: SaveOuraCloudTokensInput, unchangedSince: Date): Promise<boolean>
   /** #3204: marks the caller's grant as refused by Oura, unless the row was saved after
    *  `unchangedSince`. True when marked (or already marked); false when there is no row or it moved on. */
   markOuraCloudReauthRequired(userId: string, unchangedSince: Date): Promise<boolean>
@@ -732,7 +733,7 @@ export interface WorkoutRepository {
   /** #2861: stamps the last time Oura data was written for the user. No row, no-op. */
   touchOuraCloudData(userId: string): Promise<void>
   /** True when the caller's row existed and is deleted now. */
-  deleteOuraCloudTokens(userId: string): Promise<boolean>
+  deleteOuraCloudTokens(userId: string): Promise<string | null>
   /** #2859: the user an Oura account is connected to, for routing a webhook event. Null if none. */
   getUserIdByOuraUserId(ouraUserId: string): Promise<string | null>
   /** #2985: the local day the user switched to the Oura API, or null without a connection: the day of
@@ -1047,7 +1048,8 @@ export interface WorkoutRepository {
   bestQualifyingPersonalRecord(userId: string, exerciseName: string, opts?: { excludeSessionIds?: string[] }): Promise<{ estimated1rm: number; loggedAt: Date } | null>
   listRecentPersonalRecords(userId: string, from: Date, to: Date): Promise<{ exerciseName: string; estimated1rm: number; achievedAt: Date; exerciseType: string | null }[]>
   // All-time best estimated1rm per exercise, keyed by exercise name.
-  listPersonalRecords(userId: string): Promise<Map<string, number>>
+  /** `forPlan` (#5102) leaves out what an empty workout set: every read a planned weight comes from passes it. */
+  listPersonalRecords(userId: string, opts?: { forPlan?: boolean }): Promise<Map<string, number>>
   // LB-95: every all-time record WITH the date it was achieved, newest first — for a surface that
   // must say when each value was read. `listPersonalRecords` drops the date and keeps its callers.
   /** The last set of every lift the person has logged, one row per logged name (#5035). */
@@ -1057,7 +1059,8 @@ export interface WorkoutRepository {
   listMaxReps(userId: string): Promise<Map<string, number>>
   // Second-most-recent estimated 1RM per exercise, keyed by exercise name (for trend detection).
   /** The two most recent 1RM estimates per exercise, deloads excluded (PS-26). */
-  listRecent1rm(userId: string): Promise<Map<string, { latest: number; previous?: number }>>
+  /** `forPlan` (#5102) skips empty workouts. */
+  listRecent1rm(userId: string, opts?: { forPlan?: boolean }): Promise<Map<string, { latest: number; previous?: number }>>
   listPrevious1rm(userId: string): Promise<Map<string, number>>
 
   // ── Data Tools ─────────────────────────────────────────────────────────────
@@ -1119,7 +1122,8 @@ export interface WorkoutRepository {
   // ai_dynamic baseline auto-heal so a shared exercise name from a *different* program's
   // history can't skip a fresh cycle's AMRAP baseline week.
   getPrescriptionBasisBefore(userId: string, exerciseName: string, before: Date, excludeLogId?: string): Promise<number | null>
-  getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, ExerciseLog>>
+  /** `forPlan` (#5102) skips empty workouts: what a plan is built from, as against what was done last. */
+  getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string, opts?: { forPlan?: boolean }): Promise<Map<string, ExerciseLog>>
   /** Last non-deload 1RM per exercise — the prescription basis (Q-202). Distinct from the
    *  method above, which still returns the genuinely most recent log for display. */
   getLastRealOneRmBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, LastRealOneRm>>
@@ -1703,7 +1707,7 @@ export interface WorkoutRepository {
    *  is the value the log's plan carried (`servedSetAt`). True only for the call that cleared it. */
   consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date): Promise<boolean>
   getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
-  getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number): Promise<Record<string, { date: string; rm: number }[]>>
+  getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number, opts?: { forPlan?: boolean }): Promise<Record<string, { date: string; rm: number }[]>>
   getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string): Promise<Record<string, number>>
   /** Weighted sets per muscle over an arbitrary span, across every programme (LB-111). `to` is inclusive. */
   getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string): Promise<Record<string, number>>

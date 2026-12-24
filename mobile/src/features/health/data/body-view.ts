@@ -1,7 +1,7 @@
 import { formatFixed, formatWaterMl } from '@trainingai/shared/format/number';
 import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { formatBpm, formatBreathingRate, formatHoursMinutes, formatKg, formatMs } from '@trainingai/shared/format/units';
-import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
+import { wokeAt } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
 import { hrvBaselineBand as sharedHrvBand } from '@trainingai/shared/health/hrv-baseline';
 import type { Tone } from '../../../shared/theme/theme';
@@ -26,7 +26,7 @@ export function signedRate(value: number): string {
  * Without a hypnogram it is the recorded wake, then the raw sleepEnd.
  */
 export function sleepWokeEnd(row: SleepRow): string | null {
-  return wokeTime(row) ?? actualSleepWindow(row)?.end ?? row.sleepEnd ?? null;
+  return wokeAt(row);
 }
 
 /** The time the Sleep trend plots for a night: the raw bedtime, or the time you woke. */

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
+import { wokeAt } from '@trainingai/shared/health/actual-sleep-window';
 import { test } from 'node:test';
 import { STRIP_MIN_NIGHTS, STRIP_NIGHTS, leftOutLines, stripState, stripView } from '../src/features/trials/data/sleep-strip.ts';
 
@@ -77,4 +78,13 @@ test('a sleep starting exactly at midday is left off: the clock ends there, so i
   const view = stripView([noon, night('2026-12-15'), night('2026-12-14'), night('2026-12-13')], TODAY, BRISBANE);
   assert.ok(!view.bars.some((b) => b.date === '2026-12-16'));
   assert.equal(view.afternoon, 1);
+});
+
+test('#5113: a night that ends awake shows the wake time the Sleep card shows, in the words and the bar', () => {
+  // 30 five-minute blocks from 23:00 to 01:30, the last 6 awake: woke at 01:00, window ends at 01:30.
+  const row = { ...night('2026-12-16', '23:00', '01:30'), sleepPhase5Min: '2'.repeat(24) + '4'.repeat(6) };
+  const [bar] = stripView([row], TODAY, BRISBANE).bars;
+  assert.equal(bar.label, 'Wed, 16 Dec, fell asleep 11:00 pm, woke 1:00 am');
+  assert.ok(Math.abs(bar.width - 120 / 1080) < 1e-9);
+  assert.equal(formatTimeOfDay(wokeAt(row)!, BRISBANE), '1:00 am');
 });

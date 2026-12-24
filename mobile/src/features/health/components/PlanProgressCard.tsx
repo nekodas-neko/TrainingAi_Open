@@ -43,7 +43,7 @@ export function PlanProgressCard({ onOpen }: { onOpen: () => void }) {
               </AppText>
             </Stack>
           </Stack>
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             {row.reason}
           </AppText>
         </Stack>

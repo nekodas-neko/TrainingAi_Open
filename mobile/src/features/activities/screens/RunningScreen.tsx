@@ -317,7 +317,7 @@ export function RunningScreen({
                                   ? `Zone ${targets.zoneIds.join('–')} · ${targets.hrLowBpm}–${targets.hrHighBpm} bpm`
                                   : 'Heart-rate targets unavailable'}
                               </AppText>
-                              <AppText variant="micro" tone="muted">
+                              <AppText variant="finePrint" tone="muted">
                                 {recommended?.type === item.id ? recommended.reason : ' '}
                               </AppText>
                             </Stack>
@@ -389,7 +389,7 @@ export function RunningScreen({
                     <AppText variant="caption">{zone.minutes} min</AppText>
                   </Stack>
                 ))}
-                <AppText variant="micro" tone="muted">
+                <AppText variant="finePrint" tone="muted">
                   {data.zoneTargets.guidelineNote}
                 </AppText>
               </Card>

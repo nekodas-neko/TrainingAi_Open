@@ -113,7 +113,7 @@ export function PausedBanner({ workout }: { workout: WorkoutRecord }) {
       <AppText variant="caption" style={{ color: theme.status.warning, fontWeight: '700' }}>
         Workout paused · {formatDuration(Math.max(0, (now - workout.pausedAt) / 1000))}
       </AppText>
-      <AppText variant="micro" tone="muted">
+      <AppText variant="finePrint" tone="muted">
         Clocks are stopped. Paused time isn’t counted.
       </AppText>
     </View>
@@ -156,7 +156,7 @@ export function WarmupTimer({ workout }: { workout: WorkoutRecord }) {
         complete={done}
         color={countdown.over ? theme.status.warning : undefined}
       />
-      <AppText variant="micro" tone="muted">
+      <AppText variant="finePrint" tone="muted">
         {workout.warmupGoalSource === 'selected'
           ? 'Your selected timer duration.'
           : workout.warmupGoalSource === 'budget'

@@ -101,7 +101,7 @@ export function WalkingWeekCard({ walking }: { walking: WalkingBlock }) {
         {model.daysCaption}
       </AppText>
       {model.basisNote && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {model.basisNote}
         </AppText>
       )}

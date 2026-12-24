@@ -38,3 +38,5 @@ export const usePlatformIntegrations = () => ({
 function assert(ok: boolean) {
   if (!ok) throw new Error('The line reads the permission without asking for it.');
 }
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

@@ -4,8 +4,8 @@ import { pickerOptionRow, pickerSpokenLabel } from '../src/shared/ui/picker-spok
 
 // #4353 item 1: a picker speaks its value, and the chosen option is a state, not "check mark".
 test('a picker is spoken as its name, then its value', () => {
-  assert.equal(pickerSpokenLabel('Fitness goal', 'Not set'), 'Fitness goal: Not set');
-  assert.equal(pickerSpokenLabel('Fitness goal', undefined), 'Fitness goal: Choose');
+  assert.equal(pickerSpokenLabel('Fitness goal', 'Not set'), 'Fitness goal, Not set');
+  assert.equal(pickerSpokenLabel('Fitness goal', undefined), 'Fitness goal, Choose');
 });
 
 test('the chosen option is spoken without the tick and is marked checked', () => {

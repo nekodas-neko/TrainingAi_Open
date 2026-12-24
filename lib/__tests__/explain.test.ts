@@ -4,7 +4,7 @@ import { explainExerciseChoice } from '@trainingai/shared/ai-periodization/expla
 describe('explainExerciseChoice', () => {
   it('names the phase and its intent', () => {
     const out = explainExerciseChoice({ phase: 'accumulation', role: 'primary', rm1Trend: 'flat', rm1ChangeKg: 0 })
-    expect(out[0]).toContain('Accumulation phase')
+    expect(out[0]).toContain('Build phase')
     expect(out[0]).toContain('higher volume')
   })
 

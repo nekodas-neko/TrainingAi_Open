@@ -1,4 +1,3 @@
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import { READ } from '@trainingai/shared/health/read-names';
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -31,6 +30,7 @@ import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
 import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 import { withNoStore } from '@/lib/api/no-store'
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
 // keep resolving after the interfaces moved to lib/workout/session-data.ts.
@@ -98,7 +98,9 @@ async function handleWorkoutData(req: NextRequest) {
     isMetaRead ? repo.listExerciseEquipment() : Promise.resolve([]),
     isMetaRead ? Promise.resolve([]) : repo.listExerciseLibrary(),
   ]);
-  if (!program) return NextResponse.json({ exercises: [], sessions: [] });
+  // #5102: a phone offers an empty workout only when told this server keeps one apart from a program's.
+  // One that does not would drop the flag and count it, for good.
+  if (!program) return NextResponse.json({ exercises: [], sessions: [], emptyWorkouts: true });
   const styleById = new Map(styles.map(s => [s.id, s.sets]));
   const styleByName = new Map(styles.map(s => [s.name, s.sets]));
   const libByName = new Map(library.map(e => [e.name.toLowerCase(), e]));
@@ -177,7 +179,7 @@ async function handleWorkoutData(req: NextRequest) {
     // per-session calls the single-tab path makes — no partitioning needed (buildWorkoutExercises
     // only ever looks up its own session's exercise names).
     const unionNames = [...new Set(program.sessions.flatMap(s => s.exercises.map(ex => ex.exerciseName)))]
-    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences, , lastCompletedBySession] = await Promise.all([
+    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences, , lastCompletedBySession, planPrMap, planLogs] = await Promise.all([
       // The phases and every session's count, in one query (#4050).
       isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
       repo.listPersonalRecords(userId),
@@ -195,6 +197,9 @@ async function handleWorkoutData(req: NextRequest) {
       isAiDynamic ? repo.reconcileSessionsInPhase(userId, program.id).catch(() => {}) : Promise.resolve(),
       // #4597: when each session was last completed, by the session's own id: one read for the whole program.
       repo.getLastCompletedWorkoutBySession(userId, program.sessions.map(ps => ps.id)),
+      // #5102: planned weights come from these two; `prMap` and `lastLogs` are what is shown.
+      repo.listPersonalRecords(userId, { forPlan: true }),
+      repo.getLastExerciseLogsBatch(userId, unionNames, undefined, { forPlan: true }),
     ])
     const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]))
 
@@ -254,7 +259,7 @@ async function handleWorkoutData(req: NextRequest) {
             .filter(e => e.sessionId === programSession.id)
             .map(e => e.exerciseName),
         ),
-        shared: { lastLogs, lastRealOneRm, prMap, estimateMap, styleById, styleByName, styles, libByName, liftPreferences },
+        shared: { lastLogs, planLogs, lastRealOneRm, prMap, planPrMap, estimateMap, styleById, styleByName, styles, libByName, liftPreferences },
       })
 
       perSession[programSession.id] = {
@@ -298,7 +303,7 @@ async function handleWorkoutData(req: NextRequest) {
   const todayStr = todayInTz(tz)
 
   const reads = lostReads({ userId, route: 'workout-data', tz })
-  const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences] = await Promise.all([
+  const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences, planPrMap, planLogs] = await Promise.all([
     // The phases and every session's count, in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
     repo.getLastExerciseLogsBatch(userId, exerciseNames),
@@ -324,6 +329,8 @@ async function handleWorkoutData(req: NextRequest) {
     // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
     // week's check-in hold (#3890) in the same read.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
+    repo.listPersonalRecords(userId, { forPlan: true }),
+    repo.getLastExerciseLogsBatch(userId, exerciseNames, undefined, { forPlan: true }),
   ]);
   const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]));
 
@@ -387,7 +394,7 @@ async function handleWorkoutData(req: NextRequest) {
     const reeval = await reevaluateStoredPlanForToday({
       repo, userId, tz, todayStr, program, programSession,
       state: aiPeriodizationState, prescription: aiPrescription, programDeload, underWay,
-      liftPreferences, libByName, lastRealOneRm, estimateMap, prMap,
+      liftPreferences, libByName, lastRealOneRm, estimateMap, prMap: planPrMap,
       onError: err => reportServerError(err, { userId, url: '/api/workout-data#recost' }),
     })
     if (reeval.kind === 'regenerate') {
@@ -410,7 +417,7 @@ async function handleWorkoutData(req: NextRequest) {
   if (aiPrescriptionPending && !isPoll) {
     regeneratePrescriptionInBackground(userId, programSession.id, repo, tz)
   }
-  const aiPhaseLabel = aiPrescription ? capitalize(aiPrescription.phase) : ''
+  const aiPhaseLabel = aiPrescription ? phaseLongLabel(aiPrescription.phase) : ''
 
   // Workout Review "drop this cycle": while the overlay drives load, exercises it dropped
   // for this cycle are omitted from the session. The exercise stays in the program and
@@ -419,8 +426,10 @@ async function handleWorkoutData(req: NextRequest) {
 
   const exercises: WorkoutExercise[] = buildWorkoutExercises(programSession, {
     lastLogs,
+    planLogs,
     lastRealOneRm,
     prMap,
+    planPrMap,
     estimateMap,
     styleById,
     styleByName,

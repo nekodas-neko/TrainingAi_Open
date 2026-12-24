@@ -1,6 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { FlatList } from 'react-native';
+import { FlatList, View } from 'react-native';
 import {
   AppText,
   Card,
@@ -137,18 +137,22 @@ export function ExerciseLibraryScreen({
             <ResourceStatus state={state} refresh={state.refresh} />
             <TextField label="Search exercises" value={search} onChangeText={setSearch} />
             <Stack direction="row">
-              <Picker
-                label="Equipment"
-                value={equipment}
-                options={equipmentOptions}
-                onChange={setEquipment}
-              />
-              <Picker
-                label="Muscle"
-                value={muscle}
-                options={muscleOptions}
-                onChange={setMuscle}
-              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Picker
+                  label="Equipment"
+                  value={equipment}
+                  options={equipmentOptions}
+                  onChange={setEquipment}
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Picker
+                  label="Muscle"
+                  value={muscle}
+                  options={muscleOptions}
+                  onChange={setMuscle}
+                />
+              </View>
             </Stack>
             <AppText variant="caption" tone="muted">
               {plural(exercises.length, 'exercise', 'exercises')}

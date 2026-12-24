@@ -194,7 +194,7 @@ function ProgressLine({ marker }: { marker: MarkerAssessment }) {
       />
       <Stack gap="xxs" style={{ flex: 1 }}>
         <AppText>{marker.summary}</AppText>
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {marker.retestCadence}
         </AppText>
       </Stack>

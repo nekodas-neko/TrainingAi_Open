@@ -354,3 +354,25 @@ describe('tone foregrounds on every surface (#4353)', () => {
     });
   }
 });
+
+// #4349 choice 7: in Light, Blue and Cyan were one colour in all but name and Gold read as brown.
+test('the Blue, Cyan and Gold accents are the approved ones and read as text on every light surface', () => {
+  const approved = { blue: '#1f5fd0', cyan: '#007575', gold: '#8f6b00' } as const;
+  for (const [brand, color] of Object.entries(approved) as [Brand, string][]) {
+    const theme = createTheme('light', brand);
+    assert.equal(theme.colors.brandText, color);
+    assert.equal(theme.colors.brand, color);
+    for (const background of lightBackgrounds(brand)) {
+      const ratio = contrast(color, background);
+      assert.ok(ratio >= 4.5, `${brand} ${color} on ${background}: ${ratio.toFixed(2)}:1`);
+    }
+    assert.ok(contrast(theme.colors.onBrand, color) >= 4.5, `${brand} text on the fill`);
+  }
+});
+
+test('choice 7 leaves Dark alone', () => {
+  assert.deepEqual(
+    (['blue', 'cyan', 'gold'] as const).map((brand) => createTheme('dark', brand).colors.brandText),
+    ['#00e4ff', '#5bedff', '#f2b200'],
+  );
+});

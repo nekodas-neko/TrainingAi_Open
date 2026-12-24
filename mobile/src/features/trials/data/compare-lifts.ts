@@ -30,20 +30,22 @@ export function compareLifts(
 ): CompareLift[] {
   const pairs = liftPairs(mine, theirs, timezone);
   const byKey = new Map(pairs.map((pair) => [pair.key, pair]));
-  // A friend's lift with no library id (one they added themselves) can only be matched on its name.
+  // A lift with no library id (one added by hand) can only be matched on its name, on either side.
   const byName = new Map(liftPairs(mine, theirs.filter((record) => !record.exerciseId), timezone).map((pair) => [pair.key, pair]));
+  const byMyName = new Map(liftPairs(mine.filter((record) => !record.exerciseId), theirs, timezone).map((pair) => [pair.key, pair]));
   const first: CompareLift[] = marked.map((row) => {
     const pair = byKey.get(clean(row.exercise));
     const byId = row.friends[0]?.kg ?? null;
     const named = byId === null ? byName.get(clean(row.exercise)) : undefined;
     const theirKg = byId ?? named?.theirKg ?? null;
+    const mineNamed = row.mineKg === null ? byMyName.get(clean(row.exercise)) : undefined;
     return {
       key: `next-${clean(row.exercise)}`,
       exercise: row.exercise,
       next: true,
       exerciseType: row.exerciseType,
-      mineKg: row.mineKg,
-      mineDay: pair && pair.mineKg === row.mineKg ? pair.mineDay : '',
+      mineKg: row.mineKg ?? mineNamed?.mineKg ?? null,
+      mineDay: mineNamed?.mineDay ?? (pair && pair.mineKg === row.mineKg ? pair.mineDay : ''),
       theirKg,
       theirDay: named?.theirDay ?? (pair && pair.theirKg === theirKg ? pair.theirDay : ''),
     };

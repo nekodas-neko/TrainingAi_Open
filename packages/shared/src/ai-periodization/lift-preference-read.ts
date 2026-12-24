@@ -32,7 +32,7 @@ export async function loadLiftPreferences(
     const read = preferencesFromRows(rows, opts?.checkinWeekStart)
     out = read.prefs
     if (read.held.length > 0) {
-      const lastLogs = await repo.getLastExerciseLogsBatch(userId, read.held).catch(err => {
+      const lastLogs = await repo.getLastExerciseLogsBatch(userId, read.held, undefined, { forPlan: true }).catch(err => {
         console.error('[weekly-checkin] reading the last bar of held lifts failed; holding nothing:', err)
         return new Map()
       })
@@ -101,8 +101,8 @@ export interface RestateReads {
 export async function loadRestateReads(repo: WorkoutRepository, userId: string, exerciseNames: readonly string[]): Promise<RestateReads> {
   const names = [...new Set(exerciseNames)]
   const [lastLogs, records, lastReal, estimates] = await Promise.all([
-    repo.getLastExerciseLogsBatch(userId, names),
-    repo.listPersonalRecords(userId),
+    repo.getLastExerciseLogsBatch(userId, names, undefined, { forPlan: true }),
+    repo.listPersonalRecords(userId, { forPlan: true }),
     repo.getLastRealOneRmBatch(userId, names),
     typedEstimatesOrNone(repo, userId),
   ])

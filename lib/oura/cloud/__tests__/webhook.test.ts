@@ -96,6 +96,11 @@ describe('handleOuraWebhookEvent (#2859)', () => {
         saveOuraCloudTokens: async (_u, input) => {
           row = { ...row!, ...input, reauthRequiredAt: null, updatedAt: new Date(row!.updatedAt.getTime() + 1) }
         },
+        saveRefreshedOuraCloudTokens: async (_u, input, since) => {
+          if (!row || row.updatedAt.getTime() > since.getTime()) return false
+          row = { ...row, ...input, reauthRequiredAt: null, updatedAt: new Date(row.updatedAt.getTime() + 1) }
+          return true
+        },
         markOuraCloudReauthRequired: async (_u, since) => {
           if (!row || row.updatedAt.getTime() > since.getTime()) return false
           row = { ...row, reauthRequiredAt: row.reauthRequiredAt ?? new Date() }
@@ -103,7 +108,7 @@ describe('handleOuraWebhookEvent (#2859)', () => {
         },
         touchOuraCloudWebhook: async () => { writes.stamps.push('webhook') },
         touchOuraCloudData: async () => { writes.stamps.push('data') },
-        deleteOuraCloudTokens: async () => true,
+        deleteOuraCloudTokens: async () => null,
         upsertOuraDaily: async (_u, rows) => { writes.daily += rows.length },
         upsertBodyMetrics: async () => {},
         upsertOuraCloudSleep: async (_u, rows) => { writes.sleep += rows.length; return { written: rows.length, skippedOverlap: 0 } },
@@ -498,11 +503,11 @@ describe('catchUpOuraCloudHeartRate (#2895)', () => {
         refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
         expiresAt: new Date(Date.now() + 86_400_000), scope: 'heartrate', ouraUserId: OURA_USER, updatedAt: new Date(), reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null,
       }),
-      saveOuraCloudTokens: async () => {},
+      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true,
         markOuraCloudReauthRequired: async () => true,
       touchOuraCloudWebhook: async () => {},
       touchOuraCloudData: async () => {},
-      deleteOuraCloudTokens: async () => true,
+      deleteOuraCloudTokens: async () => null,
       upsertOuraDaily: async () => {},
       upsertBodyMetrics: async () => {},
       upsertOuraCloudSleep: async () => ({ written: 0, skippedOverlap: 0 }),
@@ -717,9 +722,9 @@ describe('catchUpOuraCloudRingBattery (#3069)', () => {
         refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
         expiresAt: tokenExpiresAt ?? new Date(Date.now() + 86_400_000), scope: 'extapi:daily', ouraUserId: OURA_USER, updatedAt: new Date(), reauthRequiredAt: null,
       }),
-      saveOuraCloudTokens: async () => {},
+      saveOuraCloudTokens: async () => {}, saveRefreshedOuraCloudTokens: async () => true,
       markOuraCloudReauthRequired: async () => true,
-      deleteOuraCloudTokens: async () => true,
+      deleteOuraCloudTokens: async () => null,
       getLatestOuraCloudBatteryAt: async () => newest,
       insertOuraCloudBatteryReadings: async (_u: string, rows: typeof stored) => { stored.push(...rows); return rows.length },
     } as unknown as OuraWebhookDeps['repo'],

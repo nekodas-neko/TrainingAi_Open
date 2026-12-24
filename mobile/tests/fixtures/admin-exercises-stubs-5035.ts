@@ -19,3 +19,5 @@ export const TextField = ({ label, onChangeText }: Props) =>
   h('button', { 'data-name': label, onClick: () => onChangeText('Test move new') });
 const none = () => null;
 export const Badge = none, ConfirmSheet = none, GifReviewSheet = none;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

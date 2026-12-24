@@ -14,6 +14,7 @@ import {
   Stack,
   StatusIndicator,
   Disclosure,
+  DisclosureIcon,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
@@ -366,11 +367,7 @@ function HomeBannersImpl({
               <AppText variant="label" style={{ flex: 1 }}>
                 {updatesStripLabel(entries)}
               </AppText>
-              <Icon
-                name={expanded ? 'expand' : 'forward'}
-                tone="muted"
-                size={theme.sizes.iconSmall}
-              />
+              <DisclosureIcon expanded={expanded} collapsed="right" />
             </Pressable>
             {/* A sibling of the toggle, and only while there is something to say: inside it the
                 indicator's own button nests a button in a button, and its 44 px box was reserved

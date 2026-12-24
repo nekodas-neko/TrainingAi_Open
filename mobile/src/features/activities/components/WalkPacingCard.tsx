@@ -75,13 +75,13 @@ export function WalkPacingCard({
           </Stack>
           <ProgressBar value={view.reading.progress} color={band} />
           {view.reading.fallbackNote ? (
-            <AppText variant="micro" tone="muted">
+            <AppText variant="finePrint" tone="muted">
               {view.reading.fallbackNote}
             </AppText>
           ) : null}
         </Stack>
       ) : (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {view.note}
         </AppText>
       )}

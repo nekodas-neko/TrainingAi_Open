@@ -96,9 +96,10 @@ async function getHandler() {
     // The phase a static program's session is in, read as /api/workout-data reads it: its phases and
     // its sessions' counts in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
-    repo.getLastExerciseLogsBatch(userId, exerciseNames),
+    repo.getLastExerciseLogsBatch(userId, exerciseNames, undefined, { forPlan: true }),
     repo.getLastRealOneRmBatch(userId, exerciseNames),
-    repo.listPersonalRecords(userId),
+    // #5102: the card shows planned weights and no record.
+    repo.listPersonalRecords(userId, { forPlan: true }),
     // #3890: in the applies-to week, the weekly check-in's shorter session (no model call).
     isAiDynamic
       ? repo.getSessionPeriodization(userId, programSession.id)

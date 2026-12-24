@@ -87,7 +87,7 @@ export function AppHandoffDebugCard() {
         onPress={() => handoff.openOverlaySettings()}
       />
       {log.map((line, index) => (
-        <AppText key={index} variant="micro" tone="muted">
+        <AppText key={index} variant="finePrint" tone="muted">
           {line}
         </AppText>
       ))}

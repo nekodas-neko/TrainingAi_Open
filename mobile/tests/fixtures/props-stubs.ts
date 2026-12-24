@@ -9,6 +9,7 @@ const shown =
     h('div', { 'data-ui': name, 'data-props': JSON.stringify(rest) }, children);
 
 export const View = shown('View');
+export const ActivityIndicator = shown('ActivityIndicator');
 export const Pressable = shown('Pressable');
 export const AppText = shown('AppText');
 export const Card = shown('Card');
@@ -40,3 +41,5 @@ export function drawn(markup: string): { ui: string; props: Record<string, unkno
 }
 export const Badge = shown('Badge');
 export const ProgressBar = shown('ProgressBar');
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

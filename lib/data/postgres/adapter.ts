@@ -15,6 +15,7 @@ import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
@@ -662,11 +663,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // `lockEveryNativeFamily`); a row registered after this read is new and inactive, and an
       // inactive account is never issued a native sign-in.
       const [prior] = user.oauthSub
-        ? await x.select({ id: s.users.id, passwordHash: s.users.passwordHash }).from(s.users)
+        ? await x.select({ id: s.users.id, passwordHash: s.users.passwordHash, oauthSub: s.users.oauthSub }).from(s.users)
           .where(eq(sql`lower(${s.users.email})`, email)).limit(1)
         : []
-      if (prior?.passwordHash) await nativeRefreshTokens.lockEveryNativeFamily(x, prior.id)
-      const [r] = await x.insert(s.users)
+      if (prior) await nativeRefreshTokens.lockEveryNativeFamily(x, prior.id)
+      let [r] = await x.insert(s.users)
         .values({ oauthSub: user.oauthSub ?? null, email, name: user.name ?? null, isActive: invited })
         .onConflictDoUpdate({
           target: s.users.email,
@@ -676,9 +677,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             passwordHash: sql`CASE WHEN ${s.users.oauthSub} IS NULL AND EXCLUDED.oauth_sub IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM auth_identities WHERE user_id = users.id)
               THEN NULL ELSE ${s.users.passwordHash} END`,
-            // #3797 item 3: linking onto an existing row activates it when the address is invited
-            // and verified, as the insert above does for a new row. It never deactivates.
-            isActive: sql`${s.users.isActive} OR (${s.users.oauthSub} IS NULL AND EXCLUDED.oauth_sub IS NOT NULL AND ${invited})`,
           },
           setWhere: or(isNull(s.users.oauthSub), eq(s.users.oauthSub, user.oauthSub ?? '')),
         })
@@ -687,7 +685,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         throw new Error('Email is already linked to another Google account')
       }
 
-      if (prior?.passwordHash && r.id === prior.id && r.passwordHash === null) {
+      // #3797 item 3: linking onto an existing row activates it when the address is invited and
+      // verified, as the insert above does for a new row. It never deactivates. #5038: the invite is
+      // read again under the row's lock, and the switch is Activate's (`switchOnByInvite`).
+      const switchedOn = invited && !r.isActive && !!user.oauthSub && !prior?.oauthSub
+        && await authData.switchOnByInvite(x, r.id)
+      if (switchedOn) {
+        ;[r] = await x.select().from(s.users).where(eq(s.users.id, r.id))
+      } else if (prior?.passwordHash && r.id === prior.id && r.passwordHash === null) {
         await nativeRefreshTokens.revokeEveryNativeSignIn(x, r.id)
         await authData.endSignInsBefore(x, r.id) // #3829: and its web sessions
         await assistantKeys.revokeEveryAssistantKey(x, r.id) // #5019: and its assistant keys
@@ -947,9 +952,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     try {
       return await authData.setAccountActive(this.db, userId, false)
     } catch (cause) {
-      const rows = await this.db.update(s.users).set({ isActive: false })
-        .where(eq(s.users.id, userId)).returning({ id: s.users.id })
-      if (rows.length === 0) return false
+      if (!await authData.switchOffOnly(this.db, userId)) return false
+      await social.leaveTeamWeeks(this.db, sql`m.user_id = ${userId}::uuid`).catch(() => {})
       throw new authData.SignInsNotEndedError(cause)
     }
   }
@@ -1055,6 +1059,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // #2858 — Oura Cloud OAuth tokens, stored encrypted.
   async getOuraCloudTokens(userId: string) { return ouraCloudTokens.getOuraCloudTokens(this.db, userId) }
   async saveOuraCloudTokens(userId: string, input: ouraCloudTokens.SaveOuraCloudTokensInput) { return ouraCloudTokens.saveOuraCloudTokens(this.db, userId, input) }
+  async saveRefreshedOuraCloudTokens(userId: string, input: ouraCloudTokens.SaveOuraCloudTokensInput, unchangedSince: Date) { return ouraCloudTokens.saveRefreshedOuraCloudTokens(this.db, userId, input, unchangedSince) }
   async markOuraCloudReauthRequired(userId: string, unchangedSince: Date) { return ouraCloudTokens.markOuraCloudReauthRequired(this.db, userId, unchangedSince) }
   async touchOuraCloudWebhook(userId: string) { return ouraCloudTokens.touchOuraCloudWebhook(this.db, userId) }
   async touchOuraCloudData(userId: string) { return ouraCloudTokens.touchOuraCloudData(this.db, userId) }
@@ -1203,14 +1208,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const rows = await x.update(s.users).set({
         oauthSub,
         passwordHash: sql`CASE WHEN EXISTS (SELECT 1 FROM auth_identities WHERE user_id = ${s.users.id}) THEN ${s.users.passwordHash} ELSE NULL END`,
-        ...(opts.activate ? { isActive: true } : {}),
       })
         .where(and(eq(s.users.id, userId), isNull(s.users.oauthSub)))
         .returning({ id: s.users.id, email: s.users.email, passwordHash: s.users.passwordHash })
       if (rows.length !== 1) {
         return false
       }
-      if (before.passwordHash !== null && rows[0].passwordHash === null) {
+      // #5038: the invite is read again under the row's lock; the switch also ends every sign-in.
+      const switchedOn = !!opts.activate && await authData.switchOnByInvite(x, userId)
+      if (!switchedOn && before.passwordHash !== null && rows[0].passwordHash === null) {
         await nativeRefreshTokens.revokeEveryNativeSignIn(x, userId)
         // #3829: and its web sessions, which are stateless cookies: refused from here on by their
         // `signedInAt`. The sign-in making this link is stamped after it and keeps its session.
@@ -2295,7 +2301,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return v != null && Number(v) > 0 ? Number(v) : null
   }
 
-  async getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, ExerciseLog>> {
+  async getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, ExerciseLog>> {
     if (!exerciseNames.length) return new Map()
 
     type SummaryRow = {
@@ -2319,6 +2325,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       WHERE ws.user_id = ${userId}
         AND el.exercise_name IN (${nameList})
         AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
+        ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
         ${programFilter}
       ORDER BY el.exercise_name, el.logged_at DESC
     `)
@@ -2474,7 +2481,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * reaching past any baseline in between. Those two are like for like by construction, because
    * dividing by the prescription is what makes an estimate phase-independent. No stored value moves.
    */
-  async listRecent1rm(userId: string): Promise<Map<string, { latest: number; previous?: number }>> {
+  async listRecent1rm(userId: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, { latest: number; previous?: number }>> {
     type Row = { exercise_name: string; estimated_1rm: number; is_baseline: boolean; rn: number; rn_kind: number }
     const result = await this.db.execute<Row>(sql`
       SELECT exercise_name, estimated_1rm, is_baseline, rn, rn_kind
@@ -2500,6 +2507,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           -- submaximal. NOT of a null-safe test, so an untagged (NULL phase_type) session stays in.
           AND ws.completed_at IS NOT NULL
           AND NOT ${period.wsIsDeloadSession}
+          -- #5102: an empty workout is no point of the trend a plan is made from.
+          ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
       ) ranked
       WHERE rn = 1 OR (NOT is_baseline AND rn_kind = 2)
     `)
@@ -2563,7 +2572,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // name as the fallback (issue 3665, `loggedAsSession`).
     // Only include sessions that have at least one logged exercise — orphaned sessions
     // (opened but no sets logged) would otherwise skew the "most overdue" calculation.
-    const recentWsWithName = await this.db.select({
+    // #5102: empty workouts are read apart, so they take none of the 30 places a program session is
+    // looked for in, and still count as days trained.
+    const recentRows = (inProgram: SQL) => this.db.select({
       startedAt:        s.workoutSessions.startedAt,
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
@@ -2574,15 +2585,22 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         eq(s.workoutSessions.userId, userId),
         isNull(s.workoutSessions.deletedAt),
         sql`EXISTS (SELECT 1 FROM ${s.exerciseLogs} WHERE ${s.exerciseLogs.workoutSessionId} = ${s.workoutSessions.id} AND ${s.exerciseLogs.deletedAt} IS NULL)`,
+        inProgram,
       ))
       .orderBy(desc(s.workoutSessions.startedAt))
       .limit(30)
+    const [programRows, emptyRows] = await Promise.all([
+      recentRows(sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`),
+      recentRows(sql`${s.workoutSessions.phaseType} = ${NO_PROGRAM_PHASE}`),
+    ])
+    const recentWsWithName = [...programRows, ...emptyRows].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
 
     const lastWs = recentWsWithName[0] ?? null
+    const lastProgramWs = programRows[0] ?? null
 
     // Always show today's actual session first — overrides rest-day rules
-    if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
-      const todaySession = programSessionFor(lastWs, sessions)
+    if (lastProgramWs && toAestDay(lastProgramWs.startedAt, timezone) === todayAest) {
+      const todaySession = programSessionFor(lastProgramWs, sessions)
       if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common }
     }
 
@@ -5423,7 +5441,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // `reconcilePersonalRecord` applies, read on its own so a report can say what reconciling would
   // do without doing it (#3801). Null when no log qualifies. `excludeSessionIds` answers as if those
   // sessions were tombstoned, so a dry run can say what a delete would do to the record (#3802).
-  async bestQualifyingPersonalRecord(userId: string, exerciseName: string, opts: { excludeSessionIds?: string[] } = {}): Promise<{ estimated1rm: number; loggedAt: Date } | null> {
+  async bestQualifyingPersonalRecord(userId: string, exerciseName: string, opts: { excludeSessionIds?: string[]; skipNoProgram?: boolean } = {}): Promise<{ estimated1rm: number; loggedAt: Date } | null> {
     const excluded = opts.excludeSessionIds ?? []
     const [best] = await this.db
       .select({ estimated1rm: s.exerciseLogs.estimated1rm, loggedAt: s.exerciseLogs.loggedAt })
@@ -5440,6 +5458,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         isNull(s.exerciseLogs.deletedAt),
         isNull(s.workoutSessions.deletedAt),
         ...(excluded.length ? [notInArray(s.workoutSessions.id, excluded)] : []),
+        ...(opts.skipNoProgram ? [sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`] : []),
         // Mirrors shouldCountTowardPr's per-exercise deload gate — unconditional, no
         // baseline exception (the exercise itself was cut, unlike a whole-session deload).
         eq(s.exerciseLogs.exerciseDeloaded, false),
@@ -5484,12 +5503,33 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(desc(s.personalRecords.achievedAt))
   }
 
-  async listPersonalRecords(userId: string): Promise<Map<string, number>> {
+  async listPersonalRecords(userId: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, number>> {
     const rows = await this.db
       .select({ exerciseName: s.personalRecords.exerciseName, estimated1rm: s.personalRecords.estimated1rm })
       .from(s.personalRecords)
       .where(eq(s.personalRecords.userId, userId))
-    return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
+    const records = new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
+    if (!opts.forPlan || records.size === 0) return records
+    // #5102: a best set in an empty workout is the record, and no planned weight comes from it. Where one
+    // holds the record, planning gets the best of the other workouts instead, or nothing.
+    const empty = await this.db.execute<{ exercise_name: string; best: number }>(sql`
+      SELECT el.exercise_name, MAX(el.estimated_1rm) AS best
+      FROM exercise_logs el
+      JOIN workout_sessions ws ON ws.id = el.workout_session_id
+      WHERE ws.user_id = ${userId} AND ws.phase_type = ${NO_PROGRAM_PHASE}
+        AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
+        AND el.exercise_deloaded = false
+        AND el.estimated_1rm > 0 AND el.estimated_1rm <= ${MAX_PLAUSIBLE_ONE_RM_KG}
+      GROUP BY el.exercise_name
+    `)
+    for (const row of empty.rows) {
+      const record = records.get(row.exercise_name)
+      if (record == null || Number(row.best) < record - 0.001) continue
+      const other = await this.bestQualifyingPersonalRecord(userId, row.exercise_name, { skipNoProgram: true })
+      if (other) records.set(row.exercise_name, other.estimated1rm)
+      else records.delete(row.exercise_name)
+    }
+    return records
   }
 
   /**
@@ -9525,7 +9565,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return took
   }
   async getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }) { return period.getSetTimingRows(this.db, userId, exerciseNames, opts) }
-  async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays) }
+  async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number, opts?: { forPlan?: boolean }) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays, opts) }
   async getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string) { return period.getWeeklySetsByMuscleGroup(this.db, userId, programId, weekStart, weekEnd, tz) }
   async getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string) { return period.getSetsByMuscleInWindow(this.db, userId, from, to, tz) }
   async getFinishedSetsByMusclePeriod(userId: string, from: string, to: string, tz: string, group: 'week' | 'month') { return period.getFinishedSetsByMusclePeriod(this.db, userId, from, to, tz, group) }

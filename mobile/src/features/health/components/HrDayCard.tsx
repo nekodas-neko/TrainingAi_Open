@@ -217,7 +217,7 @@ function HrDayCardImpl({
       />
       <Legend items={legend} />
       {!embedded && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Averaged in 10-minute buckets. Gaps mean no recording.
         </AppText>
       )}

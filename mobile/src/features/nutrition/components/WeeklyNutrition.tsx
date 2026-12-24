@@ -135,7 +135,7 @@ function WeeklyNutritionImpl({
               {percent(adherence.data.adherence28d)}
             </AppText>
           </Stack>
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             % of days every required meal ({adherence.data.requiredMealTypeCount}) was logged
           </AppText>
         </Stack>

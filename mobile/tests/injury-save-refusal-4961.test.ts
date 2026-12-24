@@ -8,6 +8,7 @@ const editor = here('../../src/features/workouts/components/InjuryEditor.tsx');
 const textField = here('../../src/shared/ui/TextField.tsx');
 const picker = here('../../src/shared/ui/Picker.tsx');
 const dateField = here('../../src/shared/ui/DateField.tsx');
+const pickerField = here('../../src/shared/ui/PickerField.tsx');
 const stubs = here('./injury-editor-stubs.ts');
 const fieldStubs = here('./textfield-stubs.ts');
 const dom = await loadDom([
@@ -34,13 +35,17 @@ const dom = await loadDom([
   { from: picker, to: fieldStubs, specifiers: ['../theme/ThemeProvider'] },
   { from: dateField, to: stubs, specifiers: ['./AppButton', './AppText', './MonthCalendar', './Sheet', './Stack'] },
   { from: dateField, to: fieldStubs, specifiers: ['../theme/ThemeProvider'] },
+  { from: pickerField, to: stubs, specifiers: ['./AppText', './Icon', './Pressable', './Stack'] },
+  { from: pickerField, to: fieldStubs, specifiers: ['../theme/ThemeProvider'] },
 ]);
 const { InjuryEditor } = await import(editor);
 const { sim } = await import('./fixtures/injury-editor-stubs.ts');
 
 const doc = () => (globalThis as unknown as { document: Document }).document;
 const button = (start: string) =>
-  [...doc().querySelectorAll('button')].find((b) => b.textContent!.startsWith(start))!;
+  [...doc().querySelectorAll('button')].find((b) =>
+    [b.getAttribute('aria-label') ?? '', b.textContent!].some((text) => text.startsWith(start)),
+  )!;
 /** The announced error line in the same field as `element`, or ''. */
 const errorBeside = (element: Element) =>
   element.closest('[data-ui=Stack]')?.querySelector('[aria-live]')?.textContent ?? '';
@@ -59,12 +64,12 @@ after(() => dom.act(async () => dom.root.render(null)));
 test('no muscle chosen: the sentence sits under the Muscle row, and choosing one clears it', async () => {
   await open({});
   await save();
-  assert.equal(errorBeside(button('Muscle:')), 'Choose which muscle is injured, then save again.');
+  assert.equal(errorBeside(button('Muscle,')), 'Choose which muscle is injured, then save again.');
   assert.equal(headerAndNotice(), '');
   assert.equal(sim.saved.length, 0);
-  await dom.act(async () => button('Muscle:').click());
+  await dom.act(async () => button('Muscle,').click());
   await dom.click('quads');
-  assert.equal(errorBeside(button('Muscle:')), '');
+  assert.equal(errorBeside(button('Muscle,')), '');
   await save();
   assert.equal(sim.saved.length, 1);
 });

@@ -26,6 +26,8 @@ export const control: {
   /** When each route's held answer was read, and how many program changes wait to upload. */
   readAt: Record<string, number>;
   pending: number;
+  /** The waiting program changes themselves, when a test needs them told apart. */
+  changes?: unknown[];
 } = { gate: 'on', catalog: null, reads: {}, asked: [], refreshed: 0, retried: [], switchRetries: 0, shared: [], copied: [], userId: 'acct-a', localIds: {}, pull: null, saved: [], save: async () => {}, readAt: {}, pending: 0 };
 export const reset = () => {
   control.gate = 'on';
@@ -44,6 +46,7 @@ export const reset = () => {
   control.save = async () => {};
   control.readAt = {};
   control.pending = 0;
+  control.changes = undefined;
 };
 
 export const AppText = ({ children, accessibilityRole }: Props) => h('p', { role: accessibilityRole }, children);
@@ -72,7 +75,7 @@ export const InlineRetry = ({ message, onRetry, what }: Props) =>
   h('div', null, h('p', null, message), h('button', { 'aria-label': what ? `Retry ${what}` : undefined, onClick: () => onRetry() }, 'Retry'));
 
 export const useAccountContext = () => ({ dataReader: { userId: control.userId } });
-export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) => control.localIds[id] ?? id, pendingFor: () => Array.from({ length: control.pending }) } });
+export const useTrainingSync = () => ({ store: { resolveProgramId: (id: string) => control.localIds[id] ?? id, pendingFor: () => control.changes ?? Array.from({ length: control.pending }, () => ({})) } });
 export const useTheme = () => ({ theme: { spacing: { md: 12, lg: 16 }, radii: { pill: 99 }, sizes: { weekVolumeChart: 100, touchTarget: 48 }, colors: { border: '#000', brand: '#00f' } } });
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane', catalog: control.catalog });
 export const useTrialGate = () => control.gate;
@@ -101,3 +104,5 @@ export const useTrialResource = (spec: { path: string; query?: Record<string, st
     },
   };
 };
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

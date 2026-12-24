@@ -202,7 +202,8 @@ describe('GET /api/workout-data — the basics', () => {
     getActiveProgram.mockResolvedValue(null)
     const res = await get('?tab=' + SESSION_ID)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ exercises: [], sessions: [] })
+    // `emptyWorkouts` (#5102) tells a phone it may offer one.
+    expect(await res.json()).toEqual({ exercises: [], sessions: [], emptyWorkouts: true })
   })
 
   // K8 — one of the two reads the whole offline architecture leans on. An uncaught throw here
@@ -503,7 +504,7 @@ describe('GET /api/workout-data — what drives the bar', () => {
     const opts = buildOptsFor()!
     expect(opts.aiDrivesLoad).toBe(true)
     expect([...(opts.droppedThisCycle as Set<string>)]).toEqual([CURL])
-    expect(opts.aiPhaseLabel).toBe('Accumulation')
+    expect(opts.aiPhaseLabel).toBe('Build')
   })
 
   // #3700: an expired plan used to be served once more while a background regeneration ran, and

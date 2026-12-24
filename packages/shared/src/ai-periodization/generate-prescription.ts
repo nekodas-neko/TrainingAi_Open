@@ -68,6 +68,7 @@ import type { PrescriptionSignals } from '@trainingai/shared/ai-periodization/si
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { createDedupCache } from '@trainingai/shared/ai-periodization/generation-dedup'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { phaseLongLabel } from './status-labels'
 
 function liftPreferenceField(applied: AppliedLiftPreference | undefined): { liftPreference?: AppliedLiftPreference } {
   return applied ? { liftPreference: applied } : {}
@@ -1016,8 +1017,8 @@ async function runPrescriptionGeneration(
     parsed.phase_action = 'stay'
     parsed.phase = state.phase as typeof parsed.phase
     parsed.reasoning = blocker
-      ? `${parsed.reasoning} The next phase has to wait: ${blocker}, so this session stays in ${state.phase} for now.`.trim()
-      : `${parsed.reasoning} The phase belongs to the whole program: it moves when at least half of this week's session types agree, so this session stays in ${state.phase} for now.`.trim()
+      ? `${parsed.reasoning} The next phase has to wait: ${blocker}, so this session stays in ${phaseLongLabel(state.phase)} for now.`.trim()
+      : `${parsed.reasoning} The phase belongs to the whole program: it moves when at least half of this week's session types agree, so this session stays in ${phaseLongLabel(state.phase)} for now.`.trim()
   }
   // OR-209. And its per-exercise numbers, copied now because the loop below overwrites
   // `parsed.exercises` in place. This is the only moment the raw answer exists.
@@ -1244,7 +1245,7 @@ async function runPrescriptionGeneration(
     // autoregulation gives, so the preference, the role cap and the hold below all work from that load.
     const cutNames = rows.filter(ex => isLoadCutNote(autoreg.notes[ex.session_exercise_id])).map(ex => ex.name)
     // A failed read costs the rounding, not the plan.
-    const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId)
+    const cutBases = cutNames.length === 0 ? new Map<string, number | null>() : await repo.listPersonalRecords(userId, { forPlan: true })
       .then(records => liftWorkingBases(repo, userId, cutNames, records))
       .catch(err => {
         console.error('[prescribe] reading the bases of cut lifts failed; leaving their loads unrounded:', err)

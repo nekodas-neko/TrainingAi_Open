@@ -42,7 +42,7 @@ import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isEarlyDeloadWeek, earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { loadTarget, type TargetRow } from './session-exercise'
-import { lockLiftWrites, withBoundedLockWait } from '../lock-wait'
+import { lockAccountRow, lockLiftWrites, withBoundedLockWait } from '../lock-wait'
 import type { Consequence, Db, DomainHandler, Drift, PreviewResult } from './types'
 import {
   DURATION_LABEL, LIFT_PREFERENCE_DURATION, REP_RANGE_DEFAULT, REP_RANGE_REQUESTS, liftPreferenceValueLabel,
@@ -265,7 +265,7 @@ export async function readBasisInputs(reads: BasisReads, userId: string, name: s
   const [lastReal, estimates, prs] = await Promise.all([
     reads.getLastRealOneRmBatch(userId, [name]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift basis:', safeErrorText(cause)); return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
-    reads.listPersonalRecords(userId),
+    reads.listPersonalRecords(userId, { forPlan: true }),
   ])
   return { lastReal, estimates, prs, estimatesLost }
 }
@@ -630,15 +630,15 @@ export async function staticNextExercise(
       ])
     : [null, false]
   let estimatesLost = false
-  const [styles, library, phaseState, lastLogs, lastReal, estimates, prMap] = await Promise.all([
+  const [styles, library, phaseState, lastLogs, lastReal, estimates, planPrMap] = await Promise.all([
     reads.listProgressionStyles(userId),
     reads.listExerciseLibrary(),
     // The phases and every session's count, in one query (#4050), as the screen and the card read them.
     isAutomatic ? reads.getProgramPhaseState(userId, program.id) : Promise.resolve(null),
-    reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
+    reads.getLastExerciseLogsBatch(userId, [target.exerciseName], undefined, { forPlan: true }),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
-    reads.listPersonalRecords(userId),
+    reads.listPersonalRecords(userId, { forPlan: true }),
   ])
 
   // The session as the screen reads it from stored state (`readSessionFromStoredState`, which the
@@ -654,7 +654,7 @@ export async function staticNextExercise(
     shared: {
       lastLogs,
       lastRealOneRm: lastReal,
-      prMap,
+      prMap: planPrMap,
       estimateMap: new Map(estimates.map(e => [e.exerciseName, e.estimated1rm])),
       styleById: new Map(styles.map(x => [x.id, x.sets])),
       styleByName: new Map(styles.map(x => [x.name, x.sets])),
@@ -872,6 +872,8 @@ export function liftPreferenceHandler(
       // #4082: before any read or write, so every writer of a person's lifts and stored plans meets the
       // same lock first (see `lockLiftWrites`). The reads below then see what the last writer committed.
       await lockLiftWrites(db, userId)
+      // #4435: then the person's row, before any of theirs: the history row written after this names them.
+      if (!await lockAccountRow(db, userId)) return { ok: false, reason: 'not_found' }
       const target = await loadTarget(db, userId, patch.targetId)
       if (!target) return { ok: false, reason: 'not_found' }
       const changes = liftChanges(accepted)
@@ -962,6 +964,7 @@ export function liftPreferenceHandler(
       // #4082: the same first lock as apply. Undo used to take the preference row and then the plan rows
       // with no advisory lock, which a check-in applying a sibling lift could meet in a cycle.
       await lockLiftWrites(db, userId)
+      if (!await lockAccountRow(db, userId)) return { ok: false, reason: 'not_found' } // #4435
       // Bounded like apply's own row lock: a preference row held past the wait is `busy`, not a wait that
       // runs into the pool's 15 s statement timeout (#4082 review).
       const row = await withBoundedLockWait(db, () => rowById(db, userId, targetId, true))

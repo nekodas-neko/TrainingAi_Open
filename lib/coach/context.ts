@@ -222,7 +222,7 @@ export async function readExerciseContext(
       const [lastReal, estimates, prs, [library]] = await Promise.all([
         repo.getLastRealOneRmBatch(userId, [name]),
         repo.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift context:', safeErrorText(cause)); return [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>> }),
-        repo.listPersonalRecords(userId),
+        repo.listPersonalRecords(userId, { forPlan: true }),
         db.select({ equipment: s.exerciseLibrary.equipment }).from(s.exerciseLibrary)
           .where(target.exerciseId ? eq(s.exerciseLibrary.id, target.exerciseId) : eq(s.exerciseLibrary.name, name))
           .limit(1),

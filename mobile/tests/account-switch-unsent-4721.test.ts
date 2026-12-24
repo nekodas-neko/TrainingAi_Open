@@ -8,7 +8,7 @@ import { HealthStore } from '../src/features/health/data/HealthStore.ts';
 import { HomeStore } from '../src/features/home/data/HomeStore.ts';
 import { HrOutbox } from '../src/features/devices/strap/HrOutbox.ts';
 import { ScaleOutbox } from '../src/features/devices/scale/ScaleOutbox.ts';
-import { countUnsentChanges } from '../src/features/settings/data/unsent-changes.ts';
+import { countUnsentChanges, unsentAcross } from '../src/features/settings/data/unsent-changes.ts';
 import { ActivityStore } from '../src/features/activities/data/ActivityStore.ts';
 import { NutritionStore } from '../src/features/nutrition/data/NutritionStore.ts';
 import { HistoryOutbox } from '../src/features/workouts/data/HistoryOutbox.ts';
@@ -16,6 +16,8 @@ import { TrainingStore } from '../src/features/workouts/data/TrainingStore.ts';
 import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
 import { exerciseId, loggingFixture, programId } from './logging-fixture.ts';
 import { sqliteFixture } from './storage-fixture.ts';
+import { defaultTrialState, TRIALS_KEY } from '../src/features/trials/data/trial-state.ts';
+import { TRIAL_IDS } from '../src/features/trials/registry.ts';
 
 const origin = 'https://example.com';
 const SESSION_KEY = 'fitnessai.session.v1';
@@ -59,7 +61,7 @@ test('the count is what the old account has queued, and counting changes nothing
   await queueOffline(scope);
   assert.deepEqual(await p.storage.accounts(), [{ origin, accountId: 'user-a' }]);
   const before = p.rows();
-  assert.equal(await countUnsentChanges(scope, origin, 'user-a'), 5);
+  assert.equal((await countUnsentChanges(scope, origin, 'user-a')).count, 5);
   await flush();
   assert.deepEqual(p.rows(), before);
 });
@@ -74,7 +76,7 @@ test('every other queue the sheet counts is counted for a signed-out account', a
     throw new Error('offline');
   };
   const connection = { ...f.connection, post: offline, put: offline, patch: offline, delete: offline };
-  const count = () => countUnsentChanges(scope, connection.origin, 'user-a');
+  const count = async () => (await countUnsentChanges(scope, connection.origin, 'user-a')).count;
   let last = 0;
   const added = async (label: string) => {
     await flush();
@@ -128,7 +130,7 @@ test('every other queue the sheet counts is counted for a signed-out account', a
 
 test('an account with nothing queued counts zero', async (t) => {
   const p = await phone(t);
-  assert.equal(await countUnsentChanges(p.storage.account(origin, 'user-a'), origin, 'user-a'), 0);
+  assert.equal((await countUnsentChanges(p.storage.account(origin, 'user-a'), origin, 'user-a')).count, 0);
 });
 
 test('a phone whose storage cannot be read does not count zero', async () => {
@@ -142,7 +144,9 @@ test('a phone whose storage cannot be read does not count zero', async () => {
 });
 
 /** A phone last used by user-a, signed out, on which user-b now signs in with Apple. */
-function signingInAsB(t: TestContext, unsent: number | (() => Promise<number>)) {
+const unsentOf = (count: number, phoneOnly: string[] = []) => ({ count, phoneOnly });
+
+function signingInAsB(t: TestContext, unsent: number | (() => Promise<{ count: number; phoneOnly: string[] }>)) {
   const record = JSON.stringify({ origin, userId: 'user-a', epoch: 0 });
   const values = new Map<string, string>([[DEVICE_RECORD_KEY, record]]);
   const calls: string[] = [];
@@ -156,7 +160,7 @@ function signingInAsB(t: TestContext, unsent: number | (() => Promise<number>)) 
     appleSignIn: async (_nonce, state) => ({ identityToken: 'made-up', state }),
     revokeSession: async () => void calls.push('revoke'),
     wipeAccountData: async (_o, userId) => void calls.push(`wipe:${userId}`),
-    unsentAccountChanges: typeof unsent === 'function' ? unsent : async () => unsent,
+    unsentAccountChanges: typeof unsent === 'function' ? unsent : async () => unsentOf(unsent),
     dismiss() {},
   };
   t.mock.method(globalThis, 'fetch', async (input: URL) => {
@@ -183,7 +187,7 @@ test('with unsent changes nothing is wiped until the person answers', async (t) 
   await f.session.initialize(null);
   const done = f.session.signInWithApple();
   await f.asked();
-  assert.equal(f.session.state.unsentSwitch, 4);
+  assert.deepEqual(f.session.state.unsentSwitch, unsentOf(4));
   assert.equal(f.session.state.status, 'checking');
   assert.equal(f.session.dataReader, null, 'no store may open while the question waits');
   assert.equal(JSON.parse(f.values.get(SESSION_KEY)!).userId, null);
@@ -232,7 +236,7 @@ test('an app closed while the question is open asks again at the next launch', a
   const next = new AccountSession(origin, f.platform);
   void next.initialize(null);
   for (let i = 0; i < 200 && !next.state.unsentSwitch; i++) await flush();
-  assert.equal(next.state.unsentSwitch, 3);
+  assert.deepEqual(next.state.unsentSwitch, unsentOf(3));
   assert.equal(next.dataReader, null);
   assert.deepEqual(f.calls, []);
 });
@@ -262,7 +266,7 @@ test('a phone with no record asks about the other accounts only, then removes on
   const asked: (string | null)[] = [];
   f.platform.holdsOtherAccountData = async () => true;
   f.platform.wipeOtherAccountData = async (_o, keep) => void f.calls.push(`wipeOthers:${keep}`);
-  f.platform.unsentAccountChanges = async (_o, keep) => (asked.push(keep), 2);
+  f.platform.unsentAccountChanges = async (_o, keep) => (asked.push(keep), unsentOf(2));
   await f.session.initialize(null);
   const done = f.session.signInWithApple();
   await f.asked();
@@ -271,4 +275,64 @@ test('a phone with no record asks about the other accounts only, then removes on
   f.session.answerAccountSwitch(true);
   await done;
   assert.deepEqual(f.calls, ['wipeOthers:user-b']);
+});
+
+// #4971: what only the phone holds is destroyed by the same wipe, so it is asked about too.
+const SETS = 'Unfinished workout: 1 set on this phone only until you finish it.';
+const NOTES = 'Trials notes on this phone only: 2.';
+
+test('the sets of an unfinished workout and the Trials notes are named, and nothing is written', async (t) => {
+  const p = await phone(t);
+  const f = loggingFixture('user-a');
+  const scope = p.storage.account(f.connection.origin, 'user-a');
+  const journal = new WorkoutJournalStore(scope, f.connection, f.uuid);
+  await journal.initialize();
+  await journal.sync();
+  const workout = (await journal.start(f.session, programId))!;
+  await journal.beginExercises(workout);
+  const set = journal.getSnapshot().data.workouts[0].exercises[0].sets[0];
+  await journal.startSet(workout, exerciseId, set.id);
+  await journal.recordSet(workout, exerciseId, set.id);
+  await flush();
+  const trials = defaultTrialState();
+  const [first, second] = TRIAL_IDS;
+  trials[first].note = 'made-up note';
+  trials[second].note = 'another';
+  await scope.set(TRIALS_KEY, JSON.stringify(trials));
+  const before = p.rows();
+  const found = unsentAcross([await countUnsentChanges(scope, f.connection.origin, 'user-a')]);
+  await flush();
+  assert.deepEqual(found.phoneOnly, [SETS, NOTES]);
+  assert.deepEqual(p.rows(), before);
+});
+
+test('phone-only things that cannot be read are named rather than removed unasked', async (t) => {
+  const p = await phone(t);
+  const scope = p.storage.account(origin, 'user-a');
+  await scope.set(TRIALS_KEY, '{not json');
+  await scope.set('workout-journal.v1', '{not json');
+  const found = unsentAcross([await countUnsentChanges(scope, origin, 'user-a')]);
+  assert.deepEqual(found, {
+    count: 0,
+    phoneOnly: ['A saved workout on this phone could not be read.', 'Trials notes on this phone could not be read.'],
+  });
+});
+
+test('with only phone-only things the switch still asks, at a cold start too, and Go back removes nothing', async (t) => {
+  const f = signingInAsB(t, async () => unsentOf(0, [NOTES]));
+  await f.session.initialize(null);
+  void f.session.signInWithApple();
+  await f.asked();
+  assert.deepEqual(f.session.state.unsentSwitch, unsentOf(0, [NOTES]));
+  assert.deepEqual(f.calls, []);
+  const next = new AccountSession(origin, f.platform);
+  const done = next.initialize(null);
+  for (let i = 0; i < 200 && !next.state.unsentSwitch; i++) await flush();
+  assert.deepEqual(next.state.unsentSwitch, unsentOf(0, [NOTES]));
+  assert.deepEqual(f.calls, []);
+  next.answerAccountSwitch(false);
+  await done;
+  assert.equal(next.state.status, 'signedOut');
+  assert.equal(f.values.get(DEVICE_RECORD_KEY), f.record);
+  assert.deepEqual(f.calls, ['revoke']);
 });

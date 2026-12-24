@@ -77,7 +77,7 @@ async function getHandler(
   // its baseline phase began, the completion endpoint was never reached (app crash / navigation
   // away). Reconstruct baseline1rm from existing PRs and advance to accumulation.
   if (state.phase === 'baseline' && !state.baselineComplete && await sessionWasInterrupted()) {
-    const allPrs = await repo.listPersonalRecords(userId)
+    const allPrs = await repo.listPersonalRecords(userId, { forPlan: true })
     const baseline1rm: Record<string, Baseline1rmEntry> = {}
     for (const ex of validSession.exercises) {
       // #4098: a measured anchor (a baseline workout's AMRAP, stored by the partial write when the completing
@@ -135,8 +135,8 @@ async function getHandler(
   // sees them. Three cheap reads instead, sharing the engine's own trend derivation so the two
   // can't disagree. The generator still uses the full aggregation.
   const [allPrs, recent1rm] = await Promise.all([
-    repo.listPersonalRecords(userId),
-    repo.listRecent1rm(userId),
+    repo.listPersonalRecords(userId, { forPlan: true }),
+    repo.listRecent1rm(userId, { forPlan: true }),
   ])
   const signals = { exercises: buildCardExerciseSignals(validSession.exercises, allPrs, recent1rm) }
 

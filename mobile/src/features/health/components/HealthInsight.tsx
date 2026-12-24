@@ -108,7 +108,7 @@ export function HealthInsight({
         </AppText>
       </StableContent>
       {error && insight && (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {error}
         </AppText>
       )}

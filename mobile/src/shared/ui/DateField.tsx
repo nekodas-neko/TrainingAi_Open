@@ -5,9 +5,8 @@ import { AppText } from './AppText';
 import { MonthCalendar } from './MonthCalendar';
 import { Sheet } from './Sheet';
 import { Stack } from './Stack';
+import { PickerField } from './PickerField';
 import { calendarMonth, dateInBounds, formatDateField, parseDateValue } from './pickerModel';
-import { fieldMessageLiveRegion } from './live-region';
-import { useTheme } from '../theme/ThemeProvider';
 
 /**
  * A date the person picks from a calendar instead of typing. It stores `YYYY-MM-DD`, as the typed
@@ -34,7 +33,6 @@ export function DateField({
   error?: string;
   disabled?: boolean;
 }) {
-  const { theme } = useTheme();
   const today = todayInTz(timezone);
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(calendarMonth(value, today));
@@ -57,28 +55,13 @@ export function DateField({
   }
   return (
     <>
-      <Stack gap="xs">
-        <AppText variant="caption" tone="muted">
-          {label}
-        </AppText>
-        <AppButton
-          title={shown ?? (value.trim() ? value : optional ? 'Not set' : 'Choose a date')}
-          accessibilityLabel={`${label}: ${shown ?? (value.trim() || 'not set')}`}
-          icon="calendar"
-          variant="surface"
-          disabled={disabled}
-          onPress={show}
-          style={{
-            minHeight: theme.sizes.touchTarget,
-            borderColor: error ? theme.colors.danger : undefined,
-          }}
-        />
-        {!!error && (
-          <AppText variant="caption" tone="danger" accessibilityLiveRegion={fieldMessageLiveRegion(true)}>
-            {error}
-          </AppText>
-        )}
-      </Stack>
+      <PickerField
+        label={label}
+        value={shown ?? (value.trim() ? value : optional ? 'Not set' : 'Choose a date')}
+        error={error}
+        disabled={disabled}
+        onPress={show}
+      />
       <Sheet
         visible={open}
         title={label}

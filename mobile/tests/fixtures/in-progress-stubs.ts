@@ -15,3 +15,5 @@ export const ConfirmationCard = ({ confirmLabel, cancelLabel, onConfirm, onCance
     h('button', { onClick: onConfirm as () => void }, confirmLabel as string),
     h('button', { onClick: onCancel as () => void }, cancelLabel as string),
   );
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

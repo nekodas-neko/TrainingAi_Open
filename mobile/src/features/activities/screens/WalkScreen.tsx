@@ -209,7 +209,7 @@ export function WalkScreen({
             onChange={(value) => edit('slowCadenceSpm', Number(value))}
           />
         </Grid>
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Targets guide the intervals. Pacing by live step rate, speed or heart rate is not
           available yet.
         </AppText>

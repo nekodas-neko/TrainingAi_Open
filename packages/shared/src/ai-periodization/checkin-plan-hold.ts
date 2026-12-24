@@ -333,7 +333,7 @@ async function loadHoldCtx(
   if (held.size === 0) return out
   const heldNames = [...held.keys()]
   const [prMap, equipment, types] = await Promise.all([
-    repo.listPersonalRecords(userId),
+    repo.listPersonalRecords(userId, { forPlan: true }),
     repo.getExerciseEquipment(heldNames),
     repo.getExerciseTypes(heldNames),
   ])

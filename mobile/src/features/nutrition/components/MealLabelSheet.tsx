@@ -138,7 +138,7 @@ export function MealLabelSheet({ meal, onClose }: { meal: SavedMeal; onClose: ()
               height: theme.sizes.mealLabel,
             }}
           />
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             Per portion · 50 × 50 mm printed label
           </AppText>
         </Stack>

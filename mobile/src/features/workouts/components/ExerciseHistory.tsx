@@ -53,7 +53,7 @@ export function ExerciseHistory({
               }))}
             />
             {unplotted && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 {`Latest session (${formatDateDisplay(state.data.entries[0].date, 'short')}) is not plotted: ${
                   unplotted === 'deload'
                     ? 'deload sessions have no 1RM estimate.'

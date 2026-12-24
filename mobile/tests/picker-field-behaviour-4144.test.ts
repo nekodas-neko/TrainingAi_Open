@@ -9,11 +9,13 @@ const stubs = here('./picker-field-stubs.ts');
 const sheetStubs = here('./sheet-dom-stubs.ts');
 const dateField = here('../../src/shared/ui/DateField.tsx');
 const timeField = here('../../src/shared/ui/TimeField.tsx');
+const pickerField = here('../../src/shared/ui/PickerField.tsx');
 const sheet = here('../../src/shared/ui/Sheet.tsx');
-const own = ['./AppButton', './AppText', './Stack', './MonthCalendar', './NumberWheel', '../theme/ThemeProvider'];
+const own = ['./AppButton', './AppText', './Icon', './Pressable', './Stack', './MonthCalendar', './NumberWheel', '../theme/ThemeProvider'];
 const dom = await loadDom([
   { from: dateField, to: stubs, specifiers: own },
   { from: timeField, to: stubs, specifiers: own },
+  { from: pickerField, to: stubs, specifiers: own },
   {
     from: sheet,
     to: sheetStubs,

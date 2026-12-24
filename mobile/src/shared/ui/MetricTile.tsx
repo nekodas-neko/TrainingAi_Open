@@ -72,14 +72,9 @@ export function MetricTile({
           backgroundColor: insetFill(theme, '66'),
         }}
       >
-        <AppText
-          variant="statLabel"
-          tone="muted"
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.8}
-          style={{ textAlign: 'center' }}
-        >
+        {/* #4349: at 11 sp "drain / day, last 30 days" needs three lines in a third of a phone, so the
+            label wraps as far as it must; growing keeps the values of a row level with each other. */}
+        <AppText variant="statLabel" tone="muted" style={{ textAlign: 'center', flexGrow: 1 }}>
           {label}
         </AppText>
         <AppText

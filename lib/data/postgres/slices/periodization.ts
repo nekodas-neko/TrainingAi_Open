@@ -1,4 +1,5 @@
 import { eq, and, inArray, asc, desc, sql, isNull, isNotNull, gte } from 'drizzle-orm'
+import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { NotFoundError, BusyError } from '@trainingai/shared/errors'
 import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites } from '../../../coach/lock-wait'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
@@ -1443,7 +1444,7 @@ export const wsIsDeloadSession = sql`(ws.phase_type IS NOT DISTINCT FROM 'deload
  * `getLastRealOneRmBatch` keeps reading baseline estimates on purpose: it is the working basis the
  * bar loads from, and straight after a rebuild the baseline is the only basis there is.
  */
-export async function getExercise1rmHistory(db: Db, userId: string, exerciseNames: string[], tz: string, windowDays = 90): Promise<Record<string, { date: string; rm: number }[]>> {
+export async function getExercise1rmHistory(db: Db, userId: string, exerciseNames: string[], tz: string, windowDays = 90, opts: { forPlan?: boolean } = {}): Promise<Record<string, { date: string; rm: number }[]>> {
   if (exerciseNames.length === 0) return {}
   type RawRow = { exercise_name: string; session_date: string; rm: number }
   const result = await db.execute<RawRow>(sql`
@@ -1466,6 +1467,7 @@ export async function getExercise1rmHistory(db: Db, userId: string, exerciseName
       -- that invariant has been violated in production in both directions.
       AND el.exercise_deloaded = false
       AND NOT (${wsIsBaselineSession})
+      ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
       AND ws.started_at >= NOW() - make_interval(days => ${windowDays}::int)
       AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
     GROUP BY el.exercise_name, session_date

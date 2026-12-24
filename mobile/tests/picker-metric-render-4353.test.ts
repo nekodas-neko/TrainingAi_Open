@@ -9,6 +9,7 @@ import { createElement, type ReactElement } from 'react';
 // what is wired to TalkBack, not just what the pure helpers return.
 (globalThis as { React?: unknown }).React = React;
 const picker = new URL('../src/shared/ui/Picker.tsx', import.meta.url).href;
+const pickerField = new URL('../src/shared/ui/PickerField.tsx', import.meta.url).href;
 const tile = new URL('../src/shared/ui/MetricTile.tsx', import.meta.url).href;
 const stubs = new URL('./fixtures/props-stubs.ts', import.meta.url).href;
 const stubbed = new Set([
@@ -21,11 +22,12 @@ const stubbed = new Set([
   './AppText',
   './Card',
   './Icon',
+  './Pressable',
   '../theme/ThemeProvider',
 ]);
 registerHooks({
   resolve(specifier, context, next) {
-    if ((context.parentURL === picker || context.parentURL === tile) && stubbed.has(specifier)) {
+    if ((context.parentURL === picker || context.parentURL === pickerField || context.parentURL === tile) && stubbed.has(specifier)) {
       return { url: stubs, shortCircuit: true };
     }
     return next(specifier, context);
@@ -45,18 +47,18 @@ const options = [
 ];
 const render = (element: ReactElement) => drawn(renderToStaticMarkup(element));
 
-test('Picker: the row speaks "label: value"', () => {
+test('Picker: the field speaks "label, value"', () => {
   const [button] = render(
     createElement(Picker, { label: 'Fitness goal', value: 'cut', options, onChange: () => {} }),
-  ).filter((e) => e.ui === 'AppButton');
-  assert.equal(button.props.accessibilityLabel, 'Fitness goal: Cut');
+  ).filter((e) => e.ui === 'Pressable');
+  assert.equal(button.props.accessibilityLabel, 'Fitness goal, Cut');
 });
 
 test('Picker: an unset value speaks "Choose"', () => {
   const [button] = render(
     createElement(Picker, { label: 'Fitness goal', value: '', options, onChange: () => {} }),
-  ).filter((e) => e.ui === 'AppButton');
-  assert.equal(button.props.accessibilityLabel, 'Fitness goal: Choose');
+  ).filter((e) => e.ui === 'Pressable');
+  assert.equal(button.props.accessibilityLabel, 'Fitness goal, Choose');
 });
 
 test('Picker: the chosen option row is checked, the others are not, and the label has no tick', () => {

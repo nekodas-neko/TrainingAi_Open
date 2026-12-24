@@ -38,29 +38,29 @@ test('the text carries the set that set the record, in kg', () => {
   assert.deepEqual(personalRecordSet(w.exercises[0]), { weightKg: 100, reps: 5 });
   assert.equal(
     personalRecordShareTexts(w, {})['Bench press'],
-    '🏆 New personal record on Bench press, 100 kg × 5! #TrainingAI',
+    '🏆 New personal record on Bench press, 100 kg × 5! #TrainingAi',
   );
 });
 
 test('a lift logged in lb shares in lb', () => {
   const w = done([['100', '5']]);
   const texts = personalRecordShareTexts(w, { [w.exercises[0].id]: 'lb' });
-  assert.equal(texts['Bench press'], '🏆 New personal record on Bench press, 220.5 lb × 5! #TrainingAI');
+  assert.equal(texts['Bench press'], '🏆 New personal record on Bench press, 220.5 lb × 5! #TrainingAi');
 });
 
 test('a record with no load falls back to today\'s text', () => {
-  assert.equal(personalRecordShareText('Bench press'), '🏆 New personal record on Bench press! #TrainingAI');
+  assert.equal(personalRecordShareText('Bench press'), '🏆 New personal record on Bench press! #TrainingAi');
   assert.equal(
     personalRecordShareText('Pull-up', { weightKg: 0, reps: 8 }),
-    '🏆 New personal record on Pull-up! #TrainingAI',
+    '🏆 New personal record on Pull-up! #TrainingAi',
   );
   const w = done([['0', '8']], { exerciseType: 'bodyweight' });
-  assert.equal(personalRecordShareTexts(w, {})['Bench press'], '🏆 New personal record on Bench press! #TrainingAI');
+  assert.equal(personalRecordShareTexts(w, {})['Bench press'], '🏆 New personal record on Bench press! #TrainingAi');
 });
 
 test('an added load on a bodyweight lift is the added load, never body weight', () => {
   const w = done([['10', '6']], { exerciseType: 'bodyweight' });
-  assert.equal(personalRecordShareTexts(w, {})['Bench press'], '🏆 New personal record on Bench press, 10 kg × 6! #TrainingAI');
+  assert.equal(personalRecordShareTexts(w, {})['Bench press'], '🏆 New personal record on Bench press, 10 kg × 6! #TrainingAi');
 });
 
 test('one text per record, none for a session that set none', () => {
@@ -74,5 +74,5 @@ test('a re-logged lift shares its record in the unit saved under the original id
   const original = '48780000-0000-4000-8000-00000000bbbb';
   w.exercises[0] = { ...w.exercises[0], relogOf: original };
   const texts = personalRecordShareTexts(w, { [original]: 'lb' });
-  assert.equal(texts['Bench press'], '🏆 New personal record on Bench press, 220.5 lb × 5! #TrainingAI');
+  assert.equal(texts['Bench press'], '🏆 New personal record on Bench press, 220.5 lb × 5! #TrainingAi');
 });

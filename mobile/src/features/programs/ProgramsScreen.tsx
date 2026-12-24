@@ -1,3 +1,4 @@
+import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { activateProgramAction } from './activation';
 import {
   INJURIES_ROW_TITLE,
@@ -258,7 +259,7 @@ export function ProgramsScreen({
               <AppText variant="heading">{phase.name}</AppText>
               <AppText variant="caption" tone="muted">
                 {phase.phases
-                  .map((item) => `${item.name} · ${item.durationCycles} cycles`)
+                  .map((item) => `${storedPhaseName(item.name)} · ${item.durationCycles} cycles`)
                   .join(' → ')}
               </AppText>
               <Stack direction="row">

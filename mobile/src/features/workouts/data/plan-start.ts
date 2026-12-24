@@ -7,7 +7,6 @@ import {
 } from '@trainingai/shared/ai-periodization/plan-note';
 import { supersetPartners } from '../logging/superset-label';
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription';
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import type { ExercisePreview } from '../catalog';
@@ -15,6 +14,7 @@ import { loadLabel, weightUnitOf } from '../logging/preferences';
 import { initialWeight, plannedKg, prescribedWeight } from '../logging/targets';
 import { intensityToggleModel } from './intensity-toggle';
 import { formatSessionLength, formatSessionLengthRange } from '@trainingai/shared/format/units';
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels';
 
 // The AI plan's pre-workout screen (#3900, mockup 1A): one card for the day's plan, one Start, and
 // Deload as a quiet second choice. This is its view model, so each state's header, button and
@@ -318,12 +318,12 @@ function suggestionOf(
   // place Accept remains.
   if (status === 'pending' && prescription.phaseAction === 'transition_recommended') {
     return {
-      title: `A move to ${capitalize(prescription.phase)} is waiting`,
+      title: `A move to ${phaseLongLabel(prescription.phase)} is waiting`,
       // A pending move still drives today's load (#4258): "your program as written" is only true when it does not.
       message: drives
         ? "Today's plan is already in the numbers above; only the move itself waits for you."
         : 'Start still works with your program as written.',
-      action: { kind: 'accept', label: `Accept move to ${capitalize(prescription.phase)}` },
+      action: { kind: 'accept', label: `Accept move to ${phaseLongLabel(prescription.phase)}` },
     };
   }
   return null;
@@ -384,7 +384,7 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
       supersetPartners: supersetPartners(exercise, input.exercises),
     };
   });
-  const phase = input.phaseDetail ?? (prescription ? capitalize(prescription.phase) : null);
+  const phase = input.phaseDetail ?? (prescription ? phaseLongLabel(prescription.phase) : null);
   const header = deloadChosen
     ? `Today's plan · Deload · ${prescribedDeload ? 'prescribed' : 'your choice'}`
     : prescribedDeload

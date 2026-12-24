@@ -76,4 +76,4 @@ export function timeClimbSummary(weeks: readonly WeekTimeClimb[]): string {
 }
 
 export const TIME_CLIMB_NOTE =
-  'Weeks run Monday to Sunday in your time zone. This week is counted so far. Time and climb are added up as each run saved them; a run that saved neither adds nothing, and the weeks say when it did not. It shows the figures and nothing more: no target, and nothing in your training changes.';
+  'Weeks run Monday to Sunday in your time zone. This week is counted so far. Time and climb are added up as each run saved them; a run that saved neither adds nothing, and the weeks say when it did not. Treadmill sessions are not counted. It shows the figures and nothing more: no target, and nothing in your training changes.';

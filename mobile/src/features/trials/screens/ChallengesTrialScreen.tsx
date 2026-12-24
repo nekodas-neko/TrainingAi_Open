@@ -111,9 +111,13 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
                   Challenge started.
                 </AppText>
               )}
-              <Disclosure title="Figures for a target">
-                <TargetFigures today={today} refreshToken={refreshToken} />
-              </Disclosure>
+              {/* These two read as soon as they are opened, so they wait for the switches: a saved list can
+                  draw this page before the Trial is known to be on (#5083). */}
+              {gate === 'on' && (
+                <Disclosure title="Figures for a target">
+                  <TargetFigures today={today} refreshToken={refreshToken} />
+                </Disclosure>
+              )}
               {finished.length > 0 && (
                 <Stack gap="md">
                   <AppText variant="eyebrow" tone="muted">Finished</AppText>
@@ -127,13 +131,15 @@ export function ChallengesTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {/* A rematch, or a new challenge that failed after its sheet was closed. */}
               {(writes.problem?.key === 'rematch' || (writes.problem?.key === 'create' && !starting)) && (
-                <AppText variant="micro" tone="danger" accessibilityRole="alert">
+                <AppText variant="finePrint" tone="danger" accessibilityRole="alert">
                   {writes.problem.text}
                 </AppText>
               )}
-              <Disclosure title="Crew totals">
-                <CrewTotalsSection refreshToken={refreshToken} />
-              </Disclosure>
+              {gate === 'on' && (
+                <Disclosure title="Crew totals">
+                  <CrewTotalsSection refreshToken={refreshToken} />
+                </Disclosure>
+              )}
               <AppText variant="caption" tone="muted">
                 Each person sees the others’ one figure for the seven days, nothing else. Leaving, declining or unfriending takes someone off the board. No score, plan or achievement is affected.
               </AppText>
