@@ -27,6 +27,9 @@ import { ActivityTrendCharts, EnergyBalanceCard, RingCards, WaterCard } from './
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
 const NO_ROWS: never[] = [];
+// Health Connect is named with the ring and strap: a watch's readings reach this chart through it.
+const NO_HEART_RATE_TODAY =
+  'No heart rate recorded yet today. Readings come from your ring, strap or Health Connect; the app cannot take one itself yet.';
 function GroupTitle({ children }: { children: string }) {
   const { theme } = useTheme();
   return (
@@ -162,15 +165,7 @@ function BodyPanelImpl({
         />
       )}
       <HeartTiles rows={rows} onOpen={setMetric} onDetails={openHeartDetail} />
-      <Card>
-        <AppText variant="eyebrow" tone="muted">
-          Measure heart rate
-        </AppText>
-        <AppText variant="caption" tone="muted">
-          You cannot measure heart rate live here yet. Recorded heart-rate history is below.
-        </AppText>
-      </Card>
-      <HrDayCard />
+      <HrDayCard emptyText={NO_HEART_RATE_TODAY} />
       <HrvBaselineCard />
       <TrainingLoadCard />
       <TimeInZoneCard />
