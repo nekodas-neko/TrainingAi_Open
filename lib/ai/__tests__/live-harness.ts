@@ -52,13 +52,13 @@ export type Gate = { open: true } | { open: false; reason: string }
  *   · the cap's store empty · the harness's own count file absent, and its folder writable.
  * The ceiling itself is held at the wire by `installWire` (live-wire.ts), not by any of these.
  */
-export function liveGate(env: Env = process.env): Gate {
+export function liveGate(env: Env = process.env, approvalIssue: string = APPROVAL_ISSUE): Gate {
   if (env.RUN_LIVE_AI_TESTS !== '1') return { open: false, reason: 'RUN_LIVE_AI_TESTS is not 1' }
   if (!env.GOOGLE_GENERATIVE_AI_API_KEY) return { open: false, reason: 'no GOOGLE_GENERATIVE_AI_API_KEY' }
   const raw = env.AI_DEV_DAILY_CALL_LIMIT?.trim()
   if (!raw || !/^\d+$/.test(raw)) return { open: false, reason: 'AI_DEV_DAILY_CALL_LIMIT is not set to a number' }
   if (devAiCallLimit(env) > MAX_CAP) return { open: false, reason: `AI_DEV_DAILY_CALL_LIMIT is above ${MAX_CAP}` }
-  if (env.LIVE_AI_APPROVED_BY_ISSUE !== APPROVAL_ISSUE) return { open: false, reason: `LIVE_AI_APPROVED_BY_ISSUE is not ${APPROVAL_ISSUE}` }
+  if (env.LIVE_AI_APPROVED_BY_ISSUE !== approvalIssue) return { open: false, reason: `LIVE_AI_APPROVED_BY_ISSUE is not ${approvalIssue}` }
   if (env.RAILWAY_ENVIRONMENT_NAME || env.RAILWAY_ENVIRONMENT_ID) return { open: false, reason: 'a Railway variable is set: this run is never made from a production shell' }
   if (env.NODE_ENV === 'production') return { open: false, reason: 'NODE_ENV is production: this run is never made from a production shell' }
   if (!devAiBudgetActive(env)) return { open: false, reason: 'the dev AI budget is not active here' }

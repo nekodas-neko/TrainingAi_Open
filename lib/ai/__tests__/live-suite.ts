@@ -48,8 +48,9 @@ export function wireMeter(wire: Wire): Meter {
  * The real run: the wire guard (installed first, before any route is imported) counts every attempt and
  * holds the ceiling; `ai_call_log` is read from the scratch database.
  */
-export async function liveDeps(env: Record<string, string | undefined> = process.env): Promise<SuiteDeps> {
-  const wire = installWire({ env, ceiling: REQUEST_CEILING })
+export async function liveDeps(env: Record<string, string | undefined> = process.env, ceiling: number = REQUEST_CEILING): Promise<SuiteDeps> {
+  // A caller may only lower the ceiling.
+  const wire = installWire({ env, ceiling: Math.min(ceiling, REQUEST_CEILING) })
   try {
     const { getDb, ensureSchema } = await import('@/lib/data/postgres/client')
     const s = await import('@/lib/data/postgres/schema')
@@ -93,14 +94,14 @@ export async function countOtherUsers(url: string): Promise<number> {
  * `liveDeps` after the scratch-database checks: the name and host first (no connection), then a bare count
  * of other users (before `ensureSchema` or any migration can touch the database), then the schema and seed.
  */
-export async function scratchLiveDeps(env: Record<string, string | undefined> = process.env): Promise<SuiteDeps> {
+export async function scratchLiveDeps(env: Record<string, string | undefined> = process.env, ceiling?: number): Promise<SuiteDeps> {
   assertScratchDatabase(env.DATABASE_URL, 0)
   const others = await countOtherUsers(env.DATABASE_URL!)
   assertScratchDatabase(env.DATABASE_URL, others + 1)
   const { ensureSchema } = await import('@/lib/data/postgres/client')
   await ensureSchema()
   await seedScratch(env.DATABASE_URL)
-  return liveDeps(env)
+  return liveDeps(env, ceiling)
 }
 
 /** #5065: vitest shows `console.info` only for a failing test, so a passing paid run ended with no counts on screen. */

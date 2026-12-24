@@ -140,7 +140,8 @@ const CEILING: Record<string, number> = {
   'scan, web page': 2_650,
   // #4757: 2,760 now; the data note and the fenced text added ~310.
   'scan, typed text': 2_775,
-  'meal plan': 2_300,
+  // #5065: 2,754 now; each meal's own targets and the fatty-cut rule added ~470.
+  'meal plan': 2_775,
   'one meal': 2_075,
   'one meal, rewrite': 2_425,
   // #4630: 1,036 now; the fence's data note and its tags added ~310 to the 7xx measured on main.

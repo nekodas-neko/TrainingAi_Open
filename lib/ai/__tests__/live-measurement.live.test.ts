@@ -15,6 +15,7 @@
 import { describe, it, vi } from 'vitest'
 import { liveGate } from './live-harness'
 import { liveCases } from './live-cases'
+import { mealDayGate, runMealDays } from './meal-day-measure'
 import { runLiveSuite, printReport } from './live-suite'
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: '00000000-0000-4000-8000-00000000a501', timezone: 'Australia/Brisbane' } })) }))
@@ -27,4 +28,15 @@ describe.skipIf(!gate.open)('live measurement, twelve cases (#4505)', () => {
   it('runs the twelve cases in their fixed order', async () => {
     await runLiveSuite(liveCases())
   }, 30 * 60_000)
+})
+
+// #5065 — the whole-day meal plan only, several times, under a ceiling of at most 6 (`meal-day-measure.ts`).
+// Its own approval (`LIVE_AI_APPROVED_BY_ISSUE=5081`), so it and the twelve cases never open together.
+const meals = mealDayGate(process.env)
+if (!meals.open) printReport(`[live] meal-day measurement skipped: ${meals.reason}`)
+
+describe.skipIf(!meals.open)('live measurement, the whole-day meal plan (#5065)', () => {
+  it('runs the plan the set number of times and writes the report', async () => {
+    await runMealDays()
+  }, 15 * 60_000)
 })

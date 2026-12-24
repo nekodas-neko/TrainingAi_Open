@@ -32,6 +32,7 @@ import { invalidBodyResponse } from '@/lib/api/route-errors'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { DraftSchema } from '@trainingai/shared/nutrition/model-output-schemas'
 import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
+import { mealTargetsText } from '@/lib/nutrition/meal-targets-text'
 
 // The schema's own caps total well under 100 KB (200 excluded foods x 80 chars is the largest
 // array). 256 KB is generous past that.
@@ -225,6 +226,10 @@ export async function POST(req: Request) {
   //
   // Kept meals take the first slots so their position is stable across a reroll of the rest.
   const generatedNeeded = Math.max(0, mealCount - kept.length - libraryPicks.length)
+  // #5065: the slots the model's meals will fill, in the order the assembly below hands them out.
+  // These are the training (or only) day's slots, so the numbers sent are the ones that variant is
+  // measured against.
+  const askedSlots = canonicalSlots.filter((_, i) => i >= kept.length && !pickBySlot.has(i))
 
   const askModel = async (): Promise<z.infer<typeof DraftSchema>> => {
     const result = await loggedGenerateObject(
@@ -267,6 +272,9 @@ export async function POST(req: Request) {
             ? `Meals they usually eat, for style — match this kind of food where it fits: ${userTextBlock(input.usualMeals)}.`
             : '',
           `Daily targets (already decided — do NOT restate or recalculate them): ${dailyCalories} kcal, ${dailyProtein}g protein, ${dailyCarbs}g carbs, ${dailyFat}g fat.`,
+          `Each meal's own targets${input.splitTrainingRest ? ' on a training day' : ''}, in the order to return the meals (already decided — do NOT restate or recalculate them). Each meal should land near its own:`,
+          ...askedSlots.map((slot, i) =>
+            `- Meal ${i + 1}, at about ${minutesToTime(slot.timeMinutes)}: ${mealTargetsText(slot)}.`),
           input.trainingTime ? `Trains at about ${input.trainingTime}.` : 'No usual training time.',
           input.stores?.length ? `Shops at: ${userTextBlock(input.stores)}. Prefer everyday items from these.` : '',
           allergies.length ? `MUST NOT CONTAIN (allergy): ${userTextBlock(allergies)}. Treat as absolute.` : '',
@@ -278,7 +286,7 @@ export async function POST(req: Request) {
           'Rules:',
           '- For each meal, list its ingredients with a weight in grams and standard per-100g values (calories, protein, carbs, fat). The per-100g figures must be honest reference values for the food — never bend them to make the sums work — and do NOT output a meal total. Totals are summed from your ingredients in code.',
           '- DO choose weights that get close to the targets. Portions are fine-tuned in code afterwards, but only within about half to double what you give, so a meal that starts far off stays off.',
-          '- Every meal needs a protein source, a carbohydrate source and a fat source (oil, butter, nuts, seeds, avocado, cheese, or a fattier cut of protein), unless its target for that macro is near zero. A meal missing one can never reach that target however the portions are resized.',
+          '- Every meal needs a protein source, a carbohydrate source and a fat source, unless its target for that macro is near zero. A meal missing one can never reach that target however the portions are resized. A fattier cut of meat or fish IS that meal\'s fat: put no oil or other added fat on top of it. A lean main still gets its own fat source (oil, butter, nuts, seeds, avocado or cheese).',
           '- Keep meals realistic and repeatable: everyday supermarket ingredients, minimal prep.',
           '- Order meals through the day, earliest first.',
           input.splitTrainingRest
