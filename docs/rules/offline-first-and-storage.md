@@ -59,9 +59,14 @@ appliers sort by leading integer). **The owner's id must not appear in the file*
 `DROP VIEW IF EXISTS claude_ro.<table>;`** (#3246). The generated view lists the column
 explicitly, so a bare `ALTER TABLE <table> DROP COLUMN <col>` fails with `view claude_ro.<table>
 depends on column <col>`, and that is the statement someone pastes during an incident. Write
-`DROP VIEW IF EXISTS claude_ro.<table>; ALTER TABLE <table> DROP COLUMN <col>;` and say the boot
-rebuild recreates the view from `claude-ro-views.sql`. Check the table against that file; tables
-with no view need no `DROP VIEW`.
+`DROP VIEW IF EXISTS claude_ro.<table>; ALTER TABLE <table> DROP COLUMN IF EXISTS <col>;` and then
+`DELETE FROM schema_migrations WHERE filename = '<this file>' OR filename LIKE 'claude-ro-views.sql@%';`
+followed by a restart. **A boot does not rebuild the view by itself** (#5155): the views file and the
+migration are both recorded as applied, so without the `DELETE` the view stays missing and the
+column never comes back. Roll the code back first, because the running release still selects the
+column. Older migrations carry the shorter note, some saying the next boot rebuilds the
+view; use these steps instead of theirs. Check the table against `claude-ro-views.sql`; tables with
+no view need no `DROP VIEW` and no second half of the `DELETE`.
 
 **A column added to `schema.ts` is load-bearing from the release that adds it** (#3435). Drizzle selects
 every column in the table's definition, so once `schema.ts` names the column, every full-row
