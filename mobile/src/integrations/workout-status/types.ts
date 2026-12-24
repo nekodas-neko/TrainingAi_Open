@@ -44,7 +44,12 @@ export type WorkoutStatusPayload = {
    * #3745, the window's copy alone, like `hr`: the answer buttons are offered until `until`, and
    * `answer` is the one the question stands on. Null when the window doesn't ask.
    */
-  effortAsk: { until: number; answer: -1 | 0 | 1 } | null;
+  effortAsk: {
+    until: number;
+    answer: -1 | 0 | 1;
+    /** The lift asked about, when it is not the one the window shows (a superset). */
+    name?: string;
+  } | null;
   /** The app's accent as `#rrggbb` for the always-dark window; the window's copy alone. */
   accent: string | null;
   /** The heart-rate red as `#rrggbb` for the window's heart; the window's copy alone. */

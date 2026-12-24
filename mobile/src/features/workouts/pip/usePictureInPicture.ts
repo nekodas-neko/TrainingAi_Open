@@ -6,6 +6,7 @@ import type { WorkoutJournalStore } from '../logging/WorkoutJournalStore';
 import type { WorkoutRecord } from '../logging/workout';
 import { workoutStatusFor } from '../status/workout-status';
 import { pipCommand, pipPhaseFor, type PipAction } from './pip';
+import { workoutFlow } from '../logging/flow';
 import { effortQuestionWindow } from '../logging/effort';
 import { pipHeartColor } from './pip-accent';
 
@@ -23,8 +24,11 @@ export function createPipReporter(
   native: Pick<PictureInPicture, 'setPhase'> | null,
   now: () => number = Date.now,
   accent: string | null = null,
-  /** #3745: the window has been sent the question about this exercise, so it is on screen. */
-  onEffortAsked: (exerciseId: string) => void = () => {},
+  /**
+   * #3745: the window has been sent the question, so it is on screen. `setId` is null for the last
+   * set's, which asks about the lift on the exercise summary.
+   */
+  onEffortAsked: (exerciseId: string, setId: string | null) => void = () => {},
 ) {
   let last: string | null = null;
   let closed = false;
@@ -36,13 +40,26 @@ export function createPipReporter(
     const phase = pipPhaseFor(workout);
     const status = workoutStatusFor(workout);
     const asked = effortQuestionWindow(workout, now());
-    if (asked && !workout.exercises.find((x) => x.id === asked.exerciseId)?.effortShown) {
-      onEffortAsked(asked.exerciseId);
+    if (asked) {
+      const exercise = workout.exercises.find((x) => x.id === asked.exerciseId);
+      const setId = workout.rest?.lastSet ? null : asked.setId;
+      const shown =
+        setId === null
+          ? exercise?.effortShown
+          : exercise?.sets.find((x) => x.id === setId)?.effortShown;
+      if (!shown) onEffortAsked(asked.exerciseId, setId);
     }
     const withHr = status && {
       ...status,
       hr,
-      effortAsk: asked && { until: asked.until, answer: asked.answer },
+      effortAsk: asked && {
+        until: asked.until,
+        answer: asked.answer,
+        // #4155: a superset's window shows the partner, so the lift asked about is named.
+        ...(asked.exerciseId === workoutFlow(workout).exerciseId
+          ? {}
+          : { name: workout.exercises.find((x) => x.id === asked.exerciseId)?.name }),
+      },
       accent,
       heartColor: pipHeartColor,
     };
@@ -100,9 +117,12 @@ export function useWorkoutPip(
   // One reporter for the workout. A new one per accent let the old one's cleanup send "idle" after
   // the new one had sent the phase, which its own unchanged key then never resent.
   const [reporter] = useState(() =>
-    createPipReporter(pictureInPicture, Date.now, accent, (exerciseId) =>
-      latest.current.controller.showEffort(latest.current.workout.id, [exerciseId]),
-    ),
+    createPipReporter(pictureInPicture, Date.now, accent, (exerciseId, setId) => {
+      const { controller: journal, workout: open } = latest.current;
+      void (setId === null
+        ? journal.showEffort(open.id, [exerciseId])
+        : journal.showSetEffort(open.id, exerciseId, setId));
+    }),
   );
   // A layout effect runs inside the commit, so a change made from a window button reaches the
   // native view without waiting on JS timers, which are paused while the app is in PiP.
@@ -129,7 +149,7 @@ export function runPipAction(
     | 'showSession'
     | 'pause'
     | 'resume'
-    | 'answerEffort'
+    | 'answerSetEffort'
   >,
   action: PipAction,
   now: number = Date.now(),
@@ -137,7 +157,12 @@ export function runPipAction(
   const command = pipCommand(workout, action, now);
   if (!command) return;
   if (command.type === 'effort') {
-    void controller.answerEffort(workout.id, command.exerciseId, command.value);
+    void controller.answerSetEffort(
+      workout.id,
+      command.exerciseId,
+      command.setId,
+      command.value,
+    );
     return;
   }
   if (command.type === 'pause') void controller.pause(workout.id);

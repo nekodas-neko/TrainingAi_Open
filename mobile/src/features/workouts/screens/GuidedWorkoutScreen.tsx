@@ -42,7 +42,12 @@ import { useWorkoutPip } from '../pip/usePictureInPicture';
 import { pipAccent } from '../pip/pip-accent';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { useOnScreen } from '../pip/useOnScreen';
-import { unseenEffortQuestions } from '../logging/effort';
+import {
+  restEffortQuestion,
+  tappedSetEffort,
+  unseenEffortQuestions,
+} from '../logging/effort';
+import { EffortQuestion } from '../components/EffortQuestion';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { hrProfileSpec } from '../../health/data/models';
 import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
@@ -86,6 +91,32 @@ function MinimizeButton({ busy, onPress }: { busy: boolean; onPress: () => void 
   );
 }
 
+// The rest screen's centred block. With something `below` it, equal spacers keep the block where
+// centring put it, until `below` needs more than the lower half of the spare room.
+function RestBlock({
+  children,
+  below,
+  belowHeight,
+}: {
+  children: ReactNode;
+  below: ReactNode;
+  belowHeight: number;
+}) {
+  const { theme } = useTheme();
+  if (!below) return <>{children}</>;
+  return (
+    <>
+      <View style={{ flexGrow: 1, flexBasis: 0 }} />
+      <View style={{ gap: theme.spacing.md }}>{children}</View>
+      <View
+        style={{ flexGrow: 1, flexBasis: 0, minHeight: belowHeight, justifyContent: 'flex-end' }}
+      >
+        {below}
+      </View>
+    </>
+  );
+}
+
 export function GuidedWorkoutScreen({
   workout,
   closeWorkout,
@@ -107,6 +138,16 @@ export function GuidedWorkoutScreen({
   useEffect(() => {
     if (onScreen && unseenEffort) void controller.showEffort(workout.id, unseenEffort.split(','));
   }, [controller, onScreen, unseenEffort, workout.id]);
+  // #4155: the same for the set a rest between sets asks about.
+  const asked = restEffortQuestion(workout);
+  const askedExerciseId = asked?.exercise.id;
+  const unseenSet = asked && !asked.set.effortShown ? asked.set.id : null;
+  useEffect(() => {
+    if (onScreen && askedExerciseId && unseenSet) {
+      void controller.showSetEffort(workout.id, askedExerciseId, unseenSet);
+    }
+  }, [askedExerciseId, controller, onScreen, unseenSet, workout.id]);
+  const [questionHeight, setQuestionHeight] = useState(0);
   // Read once for the screen, not per rest, as the current app does for its Live HR card (RV-64).
   const hrProfile = useWorkoutResource(hrProfileSpec).data;
   const zoneProfile =
@@ -415,13 +456,37 @@ export function GuidedWorkoutScreen({
             {set && <LoadSuggestion workout={workout} exercise={exercise} set={set} />}
             <View
               style={{
-                flex: 1,
-                justifyContent: resting ? 'center' : 'flex-start',
+                ...(resting && asked ? { flexGrow: 1 } : { flex: 1 }),
+                justifyContent: resting && !asked ? 'center' : 'flex-start',
                 gap: theme.spacing.md,
               }}
             >
               {resting ? (
-                <>
+                <RestBlock
+                  // #4155: the rest timer stays centred where it was; the question takes the
+                  // room below it, and only pushes it up where there is not enough.
+                  below={
+                    asked ? (
+                      <View onLayout={(e) => setQuestionHeight(e.nativeEvent.layout.height)}>
+                        <EffortQuestion
+                          // A superset rests on the partner's screen, so the set asked about is named.
+                          name={asked.exercise.id === exercise.id ? undefined : asked.exercise.name}
+                          value={tappedSetEffort(asked.exercise, asked.set)}
+                          disabled={false}
+                          onAnswer={(value) => {
+                            void controller.answerSetEffort(
+                              workout.id,
+                              asked.exercise.id,
+                              asked.set.id,
+                              value,
+                            );
+                          }}
+                        />
+                      </View>
+                    ) : null
+                  }
+                  belowHeight={questionHeight}
+                >
                   <AppText variant="label" style={{ textAlign: 'center' }}>
                     Next: {exercise.name}, set {set ? exercise.sets.indexOf(set) + 1 : ''}
                   </AppText>
@@ -452,7 +517,7 @@ export function GuidedWorkoutScreen({
                         )}
                       </AppText>
                     )}
-                </>
+                </RestBlock>
               ) : set ? (
                 <View
                   ref={setSource.ref}
@@ -623,13 +688,26 @@ export function GuidedWorkoutScreen({
             </Stack>
           </>
         ) : shownPanel === 'edit' && editSet ? (
-          <SetEntry
-            voice={false}
-            workout={workout}
-            exercise={exercise}
-            set={editSet}
-            index={exercise.sets.indexOf(editSet)}
-          />
+          <>
+            <SetEntry
+              voice={false}
+              workout={workout}
+              exercise={exercise}
+              set={editSet}
+              index={exercise.sets.indexOf(editSet)}
+            />
+            {/* #4155: a logged set can be answered or changed until its lift is done. */}
+            {editSet.completedAt !== null &&
+              exercise.sets.some((x) => x.completedAt === null) && (
+                <EffortQuestion
+                  value={tappedSetEffort(exercise, editSet)}
+                  disabled={false}
+                  onAnswer={(value) => {
+                    void controller.answerSetEffort(workout.id, exercise.id, editSet.id, value);
+                  }}
+                />
+              )}
+          </>
         ) : shownPanel === 'calculator' ? (
           <>
             <NumericStepper

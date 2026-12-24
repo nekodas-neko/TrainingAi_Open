@@ -154,6 +154,13 @@
         "vsPlan": 0,
         "source": "default"
       },
+      "setEfforts": [
+        null,
+        {
+          "vsPlan": 0,
+          "source": "default"
+        }
+      ],
       "editedAt": 1795140180000
     },
     "sets": [

@@ -6,6 +6,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { formatDuration } from '../../../shared/hooks/useClock';
 import type { WorkoutExercise } from '../logging/workout';
 import { formatSetLoad } from '../logging/targets';
+import { EFFORT_ANSWER_LABELS, tappedSetEffort } from '../logging/effort';
 
 export function SetRecapGrid({
   exercise,
@@ -53,13 +54,17 @@ export function SetRecapGrid({
         {exercise.sets.map((set, index) => {
           const done = set.completedAt !== null;
           const current = set.id === currentId;
+          // #4155: shown only once tapped, so an answer left alone adds nothing.
+          const felt = done ? tappedSetEffort(exercise, set) : null;
           return (
             <Pressable
               key={set.id}
               accessibilityRole={done ? 'button' : undefined}
               accessibilityLabel={
                 done
-                  ? `Edit recorded set ${index + 1}`
+                  ? `Edit recorded set ${index + 1}${
+                      felt === null ? '' : `, felt ${EFFORT_ANSWER_LABELS[felt].toLowerCase()}`
+                    }`
                   : `Set ${index + 1}, ${formatSetLoad(exercise, set)}${current ? (running ? ', active' : ', up next') : ''}`
               }
               onPress={done ? () => onEdit(set.id) : undefined}
@@ -104,6 +109,11 @@ export function SetRecapGrid({
                     ? formatSetLoad(exercise, set).replace(' reps', '')
                     : formatSetLoad(exercise, set)}
                 </AppText>
+                {felt !== null && (
+                  <AppText variant="caption" tone="muted" numberOfLines={1}>
+                    {EFFORT_ANSWER_LABELS[felt]}
+                  </AppText>
+                )}
               </Card>
             </Pressable>
           );

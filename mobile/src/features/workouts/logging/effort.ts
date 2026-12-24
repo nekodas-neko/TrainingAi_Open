@@ -3,7 +3,7 @@ import {
   type EffortVsPlan,
   type ExerciseEffort,
 } from '@trainingai/shared/workout/effort-vs-plan';
-import type { WorkoutExercise, WorkoutRecord } from './workout.ts';
+import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout.ts';
 
 // #3745: "how did this exercise feel?", asked once per exercise on the rest card after its last
 // set. The question starts on As expected (owner, 20 Nov), stored as `default` until a tap makes it
@@ -11,6 +11,15 @@ import type { WorkoutExercise, WorkoutRecord } from './workout.ts';
 // open, stores nothing. #4061: a tapped Easier or Harder is the plan's effort signal in place of rated
 // RPE (the set card no longer has an RPE row), read server-side when the next plan for this session
 // type is made. A default (untouched) answer is not read.
+// #4155: the question is asked after every set. A set before the last keeps its own answer on the
+// set; the last set's answer is the lift's, so the plan reads what it always did.
+
+/** The three answers as they are offered and shown back. */
+export const EFFORT_ANSWER_LABELS: Record<EffortVsPlan, string> = {
+  [-1]: 'Easier',
+  0: 'As expected',
+  1: 'Harder',
+};
 
 /** How long the picture-in-picture window offers the three answers, from the rest's start. */
 export const EFFORT_PIP_MS = 20_000;
@@ -67,12 +76,114 @@ export function answerEffort(
   if (!exercise || !finished(exercise)) {
     throw new Error('Finish the exercise before saying how it felt.');
   }
+  return replaceExercise(workout, exerciseId, (x) => ({
+    ...markSet(x, x.sets.at(-1)!.id, { effortShown: x.sets.at(-1)!.effortShown ?? 'card' }),
+    effortVsPlan: vsPlan,
+    effortSource: 'tapped' as const,
+  }));
+}
+
+/** The set whose answer is the lift's: the last one of a finished lift that was not swapped out. */
+const carriesLiftAnswer = (exercise: WorkoutExercise, setId: string) =>
+  !exercise.retired && finished(exercise) && exercise.sets.at(-1)!.id === setId;
+
+function replaceExercise(
+  workout: WorkoutRecord,
+  exerciseId: string,
+  update: (exercise: WorkoutExercise) => WorkoutExercise,
+): WorkoutRecord {
   return {
     ...workout,
-    exercises: workout.exercises.map((x) =>
-      x.id === exerciseId ? { ...x, effortVsPlan: vsPlan, effortSource: 'tapped' as const } : x,
-    ),
+    exercises: workout.exercises.map((x) => (x.id === exerciseId ? update(x) : x)),
   };
+}
+
+const markSet = (exercise: WorkoutExercise, setId: string, patch: Partial<WorkoutSet>) => ({
+  ...exercise,
+  sets: exercise.sets.map((set) => (set.id === setId ? { ...set, ...patch } : set)),
+});
+
+/** A set's answer, if the lifter tapped one. */
+export function tappedSetEffort(
+  exercise: WorkoutExercise,
+  set: WorkoutSet,
+): EffortVsPlan | null {
+  if (carriesLiftAnswer(exercise, set.id)) {
+    return exercise.effortSource === 'tapped' ? exercise.effortVsPlan : null;
+  }
+  return set.effort ?? null;
+}
+
+/**
+ * The set a rest between sets asks about: the one just recorded, which in a superset may be the
+ * partner of the exercise on screen. The last set's rest is the exercise summary, which asks itself.
+ */
+export function restEffortQuestion(
+  workout: WorkoutRecord,
+): { exercise: WorkoutExercise; set: WorkoutSet } | null {
+  const rest = workout.rest;
+  if (workout.status !== 'active' || !rest || rest.lastSet || workout.runningSet) return null;
+  if (workout.flow?.stage !== 'exercise') return null;
+  const exercise = workout.exercises.find((x) => x.id === rest.exerciseId);
+  const set = exercise?.sets.find((x) => x.id === rest.setId);
+  return exercise && set?.completedAt != null ? { exercise, set } : null;
+}
+
+/** Marks a set's question as seen on a rest between sets, or in the window over one. */
+export function showSetEffort(
+  workout: WorkoutRecord,
+  exerciseId: string,
+  setId: string,
+): WorkoutRecord {
+  const exercise = workout.exercises.find((x) => x.id === exerciseId);
+  const set = exercise?.sets.find((x) => x.id === setId);
+  if (!exercise || set?.completedAt == null || set.effortShown) return workout;
+  return replaceExercise(workout, exerciseId, (x) => {
+    const marked = markSet(x, setId, { effortShown: 'rest' });
+    // A superset lift can finish while its partner has sets left: its question is the lift's.
+    if (!carriesLiftAnswer(x, setId)) return marked;
+    return {
+      ...marked,
+      effortShown: true,
+      effortVsPlan: x.effortVsPlan ?? DEFAULT_EFFORT_VS_PLAN,
+      effortSource: x.effortSource ?? ('default' as const),
+    };
+  });
+}
+
+/** The lifter's tap for one set, open until the lift is done. */
+export function answerSetEffort(
+  workout: WorkoutRecord,
+  exerciseId: string,
+  setId: string,
+  vsPlan: EffortVsPlan,
+): WorkoutRecord {
+  if (workout.status !== 'active') {
+    throw new Error('This workout is already finished.');
+  }
+  const exercise = workout.exercises.find((x) => x.id === exerciseId);
+  const set = exercise?.sets.find((x) => x.id === setId);
+  if (!exercise || set?.completedAt == null) {
+    throw new Error('Record the set before saying how it felt.');
+  }
+  if (carriesLiftAnswer(exercise, setId)) return answerEffort(workout, exerciseId, vsPlan);
+  if (vsPlan !== -1 && vsPlan !== 0 && vsPlan !== 1) {
+    throw new Error('Choose easier, as expected or harder.');
+  }
+  if (finished(exercise)) {
+    throw new Error('This exercise is done.');
+  }
+  return replaceExercise(workout, exerciseId, (x) => markSet(x, setId, { effort: vsPlan }));
+}
+
+/** The summary's questions: not the superset partner already asked on a rest between sets. */
+export function summaryEffortQuestions(
+  workout: WorkoutRecord,
+  exerciseId: string,
+): WorkoutExercise[] {
+  return effortQuestionExercises(workout, exerciseId).filter(
+    (x) => x.id === exerciseId || x.sets.at(-1)!.effortShown !== 'rest',
+  );
 }
 
 /** The rest card's questions not yet marked seen, for the screen to mark once it is on screen. */
@@ -89,7 +200,14 @@ export function showEffort(workout: WorkoutRecord, exerciseIds: readonly string[
   if (!workout.exercises.some((x) => ids.has(x.id) && !x.effortShown)) return workout;
   return {
     ...workout,
-    exercises: workout.exercises.map((x) => (ids.has(x.id) ? { ...x, effortShown: true } : x)),
+    exercises: workout.exercises.map((x) => {
+      if (!ids.has(x.id) || x.effortShown) return x;
+      const last = x.sets.at(-1)!;
+      return {
+        ...markSet(x, last.id, { effortShown: last.effortShown ?? 'card' }),
+        effortShown: true,
+      };
+    }),
   };
 }
 
@@ -117,7 +235,16 @@ function clearDefaults(workout: WorkoutRecord, clear: (exercise: WorkoutExercise
  * moved on from, so they are dropped rather than uploaded as a default. A tap is kept.
  */
 export function dropOpenDefaults(workout: WorkoutRecord): WorkoutRecord {
-  return openDefaults(workout, () => false);
+  const rest = workout.rest;
+  if (!rest || rest.lastSet) return openDefaults(workout, () => false);
+  // A rest between sets still open: its set's untouched answer was never moved on from either.
+  const left = clearDefaults(
+    workout,
+    (x) => x.id === rest.exerciseId && carriesLiftAnswer(x, rest.setId),
+  );
+  return replaceExercise(left, rest.exerciseId, (x) =>
+    markSet(x, rest.setId, { effortShown: undefined }),
+  );
 }
 
 /**
@@ -158,23 +285,50 @@ export function effortPayload(exercise: WorkoutExercise): ExerciseEffort | undef
 }
 
 /**
- * The window's three answer buttons: for the first `EFFORT_PIP_MS` of the rest after an
- * exercise's last set, until the lifter taps one. Null otherwise.
+ * One entry per uploaded set: the tapped answer, `default` for a question left on As expected, null
+ * for a set never asked. Nothing at all for a lift with no such mark, so it uploads as before.
+ */
+export function setEffortPayload(
+  exercise: WorkoutExercise,
+  sets: readonly WorkoutSet[],
+): (ExerciseEffort | null)[] | undefined {
+  if (!sets.some((set) => set.effortShown || set.effort !== undefined)) return undefined;
+  const entries = sets.map((set): ExerciseEffort | null => {
+    if (carriesLiftAnswer(exercise, set.id)) return effortPayload(exercise) ?? null;
+    if (set.effort !== undefined) return { vsPlan: set.effort, source: 'tapped' };
+    return set.effortShown ? { vsPlan: DEFAULT_EFFORT_VS_PLAN, source: 'default' } : null;
+  });
+  return entries.some(Boolean) ? entries : undefined;
+}
+
+/**
+ * The window's three answer buttons: for the first `EFFORT_PIP_MS` of the rest after any set, until
+ * the lifter taps one. Null otherwise.
  */
 export function effortQuestionWindow(
   workout: WorkoutRecord | null,
   now: number,
-): { exerciseId: string; until: number; answer: EffortVsPlan } | null {
+): { exerciseId: string; setId: string; until: number; answer: EffortVsPlan } | null {
   if (!workout || workout.status !== 'active' || workout.pausedAt !== null) return null;
   const rest = workout.rest;
-  if (!rest?.lastSet || workout.flow?.stage !== 'summary') return null;
-  const exercise = workout.exercises.find((x) => x.id === workout.flow!.exerciseId);
-  if (!exercise || !finished(exercise) || exercise.effortSource === 'tapped') return null;
+  if (!rest) return null;
   const until = rest.startedAt + EFFORT_PIP_MS;
   if (now >= until) return null;
+  let exercise: WorkoutExercise | undefined;
+  let set: WorkoutSet | undefined;
+  if (rest.lastSet) {
+    if (workout.flow?.stage !== 'summary') return null;
+    exercise = workout.exercises.find((x) => x.id === workout.flow!.exerciseId);
+    if (!exercise || !finished(exercise)) return null;
+    set = exercise.sets.at(-1);
+  } else {
+    ({ exercise, set } = restEffortQuestion(workout) ?? {});
+  }
+  if (!exercise || !set || tappedSetEffort(exercise, set) !== null) return null;
   return {
     exerciseId: exercise.id,
+    setId: set.id,
     until,
-    answer: exercise.effortVsPlan ?? DEFAULT_EFFORT_VS_PLAN,
+    answer: DEFAULT_EFFORT_VS_PLAN,
   };
 }

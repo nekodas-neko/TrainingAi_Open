@@ -132,12 +132,14 @@ test('the window asks for the first seconds of the rest, and a tap there is the 
   await f.log(f.exercise().sets.length);
   const restStart = f.workout().rest!.startedAt;
   const asked = effortQuestionWindow(f.workout(), restStart + 1_000);
-  assert.deepEqual(asked, { exerciseId, until: restStart + EFFORT_PIP_MS, answer: 0 });
+  const setId = f.exercise().sets.at(-1)!.id;
+  assert.deepEqual(asked, { exerciseId, setId, until: restStart + EFFORT_PIP_MS, answer: 0 });
   assert.equal(effortQuestionWindow(f.workout(), restStart + EFFORT_PIP_MS), null, 'then the usual buttons');
   assert.equal(pipCommand(f.workout(), 'effortHarder', restStart + EFFORT_PIP_MS), null, 'a late tap does nothing');
   assert.deepEqual(pipCommand(f.workout(), 'effortHarder', restStart + 1_000), {
     type: 'effort',
     exerciseId,
+    setId,
     value: 1,
   });
   runPipAction(f.workout(), f.controller, 'effortEasier', restStart + 1_000);

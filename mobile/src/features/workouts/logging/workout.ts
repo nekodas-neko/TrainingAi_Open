@@ -11,7 +11,12 @@ import type { PendingWrite } from '../../../core/sync/pushMutation.ts';
 import { noticesSchema, rejectionSchema } from '../../../core/sync/set-aside.ts';
 import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catalog.ts';
 import { workoutFlow } from './flow.ts';
-import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
+import {
+  dropOpenDefaults,
+  dropUnseenDefaults,
+  effortPayload,
+  setEffortPayload,
+} from './effort.ts';
 import { measuredExerciseTiming } from './timing.ts';
 import { expectedRpe, initialWeight, prescribedWeight, uploadedPlannedWeights } from './targets.ts';
 import {
@@ -53,6 +58,12 @@ const setSchema = z.object({
   // #5031: the unit this set's weight was shown in, kept when the lift's unit changes after a set was
   // recorded. Absent: the lift's own unit.
   shownUnit: z.enum(['kg', 'lb']).optional(),
+  // #4155: how this set felt, only once the lifter has tapped an answer. The lift's last set keeps
+  // its answer on the exercise (effortVsPlan). Both absent in a workout saved before this build.
+  effort: EffortVsPlanSchema.optional(),
+  // Where its question was on screen: a rest between sets, or the last set's card or window. A set
+  // shown and never tapped uploads as left on As expected.
+  effortShown: z.enum(['rest', 'card']).optional(),
 });
 const exerciseSchema = z.object({
   id: z.uuid(),
@@ -744,6 +755,7 @@ export function mutationFor(
   const plannedWeights = uploadedPlannedWeights(exercise, sets);
   const measured = measuredExerciseTiming(workout, exercise);
   const effort = effortPayload(exercise);
+  const setEfforts = setEffortPayload(exercise, sets);
   const payload = LogExercisePayloadSchema.parse({
     ...(exercise.supersetGroup == null
       ? {
@@ -799,6 +811,7 @@ export function mutationFor(
     // #3896 step 5: which one-shot this plan carried; the server only compares it, never stores it.
     ...(exercise.liftOneShotSetAt ? { liftOneShotSetAt: exercise.liftOneShotSetAt } : {}),
     ...(effort ? { effort } : {}),
+    ...(setEfforts ? { setEfforts } : {}),
     intensityMode: workout.intensityMode,
     wasOverride: workout.wasOverride,
     // A finished workout's sets no longer change, so finishing is its edit time (issue 2721).

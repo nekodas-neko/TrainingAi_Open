@@ -89,6 +89,8 @@ data class PipStatus(
   val effortUntil: Long? = null,
   /** The answer the question stands on: -1, 0 or 1; the window shows it selected. */
   val effortAnswer: Int? = null,
+  /** #4155: the lift asked about, when the window shows another (a superset); null otherwise. */
+  val effortName: String? = null,
   /** The app's accent, `#rrggbb`, or null for the window's own green. */
   val accent: String? = null,
   /** The heart-rate red, `#rrggbb`, or null for the window's own danger red. */
@@ -185,9 +187,12 @@ object PipPresenter {
       "paused" -> paused(status, accent, nowMs)
       "set" -> lifting(status, nowMs)
       "ready" -> ready(status, nowMs)
-      "rest", "complete" ->
-        if (status.sets > 0 && status.setsDone >= status.sets) exerciseDone(status, accent, nowMs, false)
+      "rest", "complete" -> {
+        val asking = asksEffort(phase, status, nowMs)
+        if (status.sets > 0 && status.setsDone >= status.sets) exerciseDone(status, accent, nowMs, asking)
+        else if (asking) asked(resting(status, accent, nowMs), status)
         else resting(status, accent, nowMs)
+      }
       "summary" -> exerciseDone(status, accent, nowMs, asksEffort(phase, status, nowMs))
       else -> PipFrame.Placeholder(status.exerciseName, false)
     }
@@ -288,6 +293,16 @@ object PipPresenter {
     )
   }
 
+  /** The card while the window asks: the question and its answer, over the lift it is about. */
+  private fun asked(card: PipFrame.Card, status: PipStatus) = card.copy(
+    name = status.effortName ?: card.name,
+    where = if (status.effortName != null) status.sessionName.orEmpty() else card.where,
+    stateWord = ASKS_EFFORT,
+    setLine = effortLabel(status.effortAnswer),
+    load = null,
+    loadLabel = null,
+  )
+
   /**
    * `asking`: the three buttons rate the exercise just finished, so the card keeps its name and
    * place and asks the question; "Next: …" only follows once the window stops asking.
@@ -316,14 +331,7 @@ object PipPresenter {
       },
       null, null,
     )
-    if (asking) {
-      return base.copy(
-        stateWord = ASKS_EFFORT,
-        setLine = effortLabel(status.effortAnswer),
-        load = null,
-        loadLabel = null,
-      )
-    }
+    if (asking) return asked(base, status)
     // What comes next: its name, its place, its first set and its sets, all still to do.
     return if (next != null) base.copy(
       name = "Next: $next",
@@ -369,14 +377,14 @@ object PipPresenter {
     return PipHeartView(if (fresh) hr.bpm else null, hr.zoneName, hr.zoneColor, heartColor ?: HEART_COLOR)
   }
 
-  /** #3745: "how did it feel?", answered in the window for the first seconds of the last rest. */
+  /** #3745: "how did it feel?", answered in the window for the first seconds of each rest. */
   val EFFORT_BUTTONS = listOf(
     PipButton("effortEasier", "Easier", "easier"),
     PipButton("effortAsExpected", "As expected", "expected"),
     PipButton("effortHarder", "Harder", "harder"),
   )
 
-  /** The state word while the window asks about the exercise just finished. */
+  /** The state word while the window asks about the set just recorded. */
   const val ASKS_EFFORT = "HOW DID IT FEEL?"
 
   /** The answer the question stands on, as the rest card names it; As expected by default. */
@@ -398,7 +406,7 @@ object PipPresenter {
   /** Whether the window is offering the answer buttons at `nowMs`. */
   fun asksEffort(phase: String, status: PipStatus?, nowMs: Long): Boolean {
     val until = status?.effortUntil ?: return false
-    return phase == "summary" && nowMs < until
+    return (phase == "summary" || phase == "rest") && nowMs < until
   }
 
   /**
@@ -499,6 +507,7 @@ object PipPresenter {
       effortUntil = ((map["effortAsk"] as? Map<*, *>)?.get("until") as? Number)?.toLong(),
       effortAnswer = ((map["effortAsk"] as? Map<*, *>)?.get("answer") as? Number)?.toInt()
         ?.takeIf { it in -1..1 },
+      effortName = ((map["effortAsk"] as? Map<*, *>)?.get("name") as? String)?.takeIf { it.isNotBlank() },
       accent = color(map["accent"]),
       heartColor = color(map["heartColor"]),
       readyStartedAt = long("readyStartedAt"),
