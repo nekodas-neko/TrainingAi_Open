@@ -26,7 +26,8 @@
  * for is kept as it is (no second write); one it no longer calls for is undone. A lowering or accepted
  * step up that can no longer be undone (a workout started since, or the one-off was used) is kept and
  * reported, never doubled. An accepted injury or swap is never taken back by a redo: changing that
- * answer is refused until the person undoes it (`undo_first`). After an accepted swap the swapped slot
+ * answer is refused until the person undoes it (`undo_first`), unless what it wrote to has been deleted
+ * since (#5142, #5144): then the answer can change, workout or not. After an accepted swap the swapped slot
  * is compared by the slot (the swap's `coach_changes` target), not by the lift now in it.
  *
  * **An undo is remembered.** Undo steps back one level: a lowering is taken off and Heavy's own hold
@@ -61,7 +62,7 @@ import {
   claimRestDay, moveOwnedRestDay,
   type CheckinLiftRow, type CheckinRow, type ProgramLift,
 } from '@/lib/data/postgres/slices/weekly-checkin'
-import { applyCoachPatch, undoCoachChange } from '@/lib/coach/apply'
+import { applyCoachPatch, coachTargetGone, undoCoachChange } from '@/lib/coach/apply'
 import { lockAccountRow, lockLiftWrites } from '@/lib/coach/lock-wait'
 import { injuryAreaKeySql } from '@/lib/coach/domains/injury'
 import { boundedReadWrite } from '@/lib/data/postgres/slices/periodization'
@@ -397,10 +398,21 @@ async function changeLive(db: Db, userId: string, changeId: string | null): Prom
   return rec != null
 }
 
+/** Whether the thing this user's change wrote to has been deleted since. */
+async function changeTargetGone(db: Db, userId: string, changeId: string): Promise<boolean> {
+  const [rec] = await db.select({ domain: s.coachChanges.domain, targetId: s.coachChanges.targetId }).from(s.coachChanges)
+    .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId))).limit(1)
+  return rec != null && coachTargetGone(db, userId, rec.domain as CoachPatch['domain'], rec.targetId)
+}
+
 /** Undo one of this user's changes, inside the caller's transaction. False when it cannot be undone. */
 async function tryUndo(db: Db, userId: string, changeId: string): Promise<{ ok: true } | { ok: false; detail: string }> {
   if (!(await changeLive(db, userId, changeId))) return { ok: true } // already undone elsewhere (the Coach's history)
-  if (await trainedSince(db, userId, changeId)) return { ok: false, detail: "You've trained since this change, so it stays." }
+  if (await trainedSince(db, userId, changeId)) {
+    // #5142: kept because a session was shaped by it. A target deleted since leaves nothing to keep.
+    if (await changeTargetGone(db, userId, changeId)) return { ok: true }
+    return { ok: false, detail: "You've trained since this change, so it stays." }
+  }
   const res = await undoCoachChange(db, userId, changeId)
   if (res.ok) return { ok: true }
   // #4082 review: a lock timeout or deadlock in the undo is not an answer about the change. Turning it
@@ -513,8 +525,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       || (isSwappedSlot(painSlot.sessionExerciseId) && rowSwapLift != null && sameLift(rowSwapLift, rowPainLift)))
     const sameSwap = swapSlot != null && rowSwapLift != null && (sameLift(swapSlot, rowSwapLift) || isSwappedSlot(swapSlot.sessionExerciseId))
 
-    // An accepted injury or swap stays until it is undone: a redo may not silently replace it.
-    if (row.painOfferStatus === 'accepted' && rowPainLift && !samePain) {
+    // An accepted injury or swap stays until it is undone: a redo may not silently replace it. One whose
+    // target was deleted since (#5142) has nothing left to replace.
+    if (row.painOfferStatus === 'accepted' && rowPainLift && !samePain
+      && !(row.painInjuryId && await coachTargetGone(tx, ctx.userId, 'injury', row.painInjuryId))) {
       throw new CheckinRefusal(409, 'undo_first', 'Undo the logged injury before changing that answer')
     }
     if (row.swapOfferStatus === 'accepted' && rowSwapLift && !sameSwap) {

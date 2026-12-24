@@ -199,6 +199,11 @@ async function applyInTransaction(
   }
 }
 
+/** #5141: whether this person's target was deleted, as the domain that owns the row answers it (`targetGone`). */
+export async function coachTargetGone(db: Db, userId: string, domain: CoachPatchDomain, targetId: string): Promise<boolean> {
+  return await handlerFor(domain)?.targetGone?.(db, userId, targetId) ?? false
+}
+
 /**
  * Undo restores the `before_state` captured when the change was applied.
  *

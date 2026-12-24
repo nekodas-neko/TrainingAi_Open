@@ -322,6 +322,51 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect((await pool.query(`SELECT * FROM injuries WHERE user_id = $1`, [A])).rows).toEqual(before)
   })
 
+  const workoutSince = () => pool.query(
+    `INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1,'Later',now() + interval '1 minute')`, [A])
+  const injuries = async () => (await pool.query(`SELECT * FROM injuries WHERE user_id = $1`, [A])).rows
+  const acceptedPain = async (how: 'logged' | 'updated' | 'matched') => {
+    if (how !== 'logged') await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'chest',$2,$3)`, [A, how === 'matched' ? 'moderate' : 'mild', W0])
+    const { state } = await fullSave()
+    await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain', ...(how === 'updated' ? { severity: 'severe' as const } : {}) }, 'accept')
+    return state.checkin!.id
+  }
+  const painOffer = (state: Awaited<ReturnType<typeof engine.readCheckinState>>) => state.checkin!.offers.find(o => o.kind === 'pain')
+
+  it.each([['logged'], ['updated']] as const)('#5142: pain: a deleted injury (%s) is undone even after a workout', async how => {
+    const id = await acceptedPain(how)
+    await pool.query(`UPDATE injuries SET deleted_at = now(), updated_at = now() WHERE user_id = $1`, [A])
+    await workoutSince()
+    const before = await injuries()
+    const undone = await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'pain' })
+    expect(painOffer(undone)).toMatchObject({ status: 'open', injuryId: null })
+    expect(await injuries()).toEqual(before)
+  })
+
+  it.each([
+    ['logged', false], ['logged', true], ['updated', true], ['matched', true],
+  ] as const)('#5142: pain: with the injury (%s) deleted, the answer changes by saving (workout since: %s)', async (how, trained) => {
+    await acceptedPain(how)
+    await pool.query(`UPDATE injuries SET deleted_at = now(), updated_at = now() WHERE user_id = $1`, [A])
+    if (trained) await workoutSince()
+    const before = await injuries()
+    const { state } = await fullSave({ pain: false })
+    expect(state.checkin!.pain).toBe(false)
+    expect(painOffer(state)).toBeUndefined()
+    expect(await injuries()).toEqual(before)
+  })
+
+  it.each([['live'], ['recovered']])('#5142: pain: a %s injury still stays after a workout', async status => {
+    const id = await acceptedPain('logged')
+    if (status === 'recovered') await pool.query(`UPDATE injuries SET resolved_date = $2 WHERE user_id = $1`, [A, APPLIES])
+    await workoutSince()
+    const before = await injuries()
+    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'pain' }))
+      .rejects.toMatchObject({ status: 409, code: 'cannot_undo', message: "You've trained since this change, so it stays." })
+    await expect(fullSave({ pain: false })).rejects.toMatchObject({ status: 409, code: 'undo_first' })
+    expect(await injuries()).toEqual(before)
+  })
+
   it('swap: alternatives for the same muscles; accept swaps the slot through coach_changes; undo restores it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'swap')
