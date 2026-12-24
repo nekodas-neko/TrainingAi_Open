@@ -1,8 +1,9 @@
 import { healthConnectTypes } from '@trainingai/shared/validation/health-connect-import';
 
 // #4928: a later build may save types this one does not know, and the saved import is checked as a
-// whole, so one of them would stop every type. Their records and scans are kept beside the import,
-// and go back in once a build knows the type.
+// whole, so one of them would stop every type. Their records are kept beside the import, and go back
+// in once a build knows the type. A scan of one is dropped: its page token may be refused by the
+// time it would go back, and a fresh scan starts by itself.
 
 type Row = { type: string };
 type Entry = Row & Record<string, unknown>;
@@ -10,15 +11,14 @@ type Batch = { records: Entry[]; deleted: string[] };
 export type Aside = {
   records: Record<string, Entry>;
   uploads: Entry[];
-  scans: { types: string[] }[];
 };
 
 const known = (type: string) => (healthConnectTypes as readonly string[]).includes(type);
 
 /** The saved import with unknown types moved into `aside`, and known ones moved back out. */
 export function setAsideUnknownTypes(saved: any): { saved: any; changed: boolean } {
-  const kept: Aside = saved.aside ?? { records: {}, uploads: [], scans: [] };
-  const aside: Aside = { records: {}, uploads: [], scans: [] };
+  const kept: Aside = saved.aside ?? { records: {}, uploads: [] };
+  const aside: Aside = { records: {}, uploads: [] };
   let changed = false;
 
   const records: Record<string, Entry> = {};
@@ -58,15 +58,9 @@ export function setAsideUnknownTypes(saved: any): { saved: any; changed: boolean
 
   let scan = saved.scan ?? null;
   if (scan && !scan.types.every(known)) {
-    aside.scans.push(scan);
     scan = null;
     changed = true;
   }
-  for (const waiting of kept.scans)
-    if (!scan && waiting.types.every(known)) {
-      scan = waiting;
-      changed = true;
-    } else aside.scans.push(waiting);
 
   return { saved: { ...saved, records, queue, blocked, scan, aside }, changed };
 }

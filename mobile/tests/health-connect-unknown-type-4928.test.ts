@@ -58,7 +58,7 @@ async function saved(change: (disk: any) => void) {
   return { hc, open, posted, disk: disk2 };
 }
 
-test('a saved record, batch and scan of an unknown type are kept aside, and the rest syncs', async () => {
+test('a saved record and batch of an unknown type are kept aside, its scan dropped, and the rest syncs', async () => {
   const f = await saved((disk) => {
     disk.records['made-up-1'] = cached('made-up-1');
     disk.queue.push({ records: [unknown('made-up-2')], deleted: [] });
@@ -80,7 +80,8 @@ test('a saved record, batch and scan of an unknown type are kept aside, and the 
   const disk = await f.disk();
   assert.deepEqual(Object.keys(disk.aside.records), ['made-up-1']);
   assert.deepEqual(disk.aside.uploads.map((row: any) => row.id), ['made-up-2', 'made-up-3']);
-  assert.equal(disk.aside.scans[0].token, 'made-up-token');
+  assert.notEqual(disk.scan?.token, 'made-up-token');
+  assert.ok(!JSON.stringify(disk).includes('made-up-token'));
 });
 
 test('what was set aside goes back once the type is known', async () => {
@@ -88,11 +89,25 @@ test('what was set aside goes back once the type is known', async () => {
     disk.aside = {
       records: {},
       uploads: [{ ...unknown('steps-aside'), type: 'Steps' }],
-      scans: [],
     };
   });
   const store = await f.open();
   await store.run(true);
   assert.ok(f.posted.some((batch) => batch.records.some((row: any) => row.id === 'steps-aside')));
   assert.deepEqual((await f.disk()).aside.uploads, []);
+});
+
+test('a scan set aside earlier does not come back with its old page token', async () => {
+  const f = await saved((disk) => {
+    disk.aside = {
+      records: {},
+      uploads: [],
+      scans: [{
+        types: ['Steps'], index: 0, pageToken: 'made-up-page', from: at, end: at,
+        oldIds: [], seen: [], token: 'made-up-token',
+      }],
+    };
+  });
+  await f.open();
+  assert.equal((await f.disk()).scan, null);
 });
