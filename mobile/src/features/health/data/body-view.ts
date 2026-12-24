@@ -282,9 +282,11 @@ export function waterGoalText(goalMl: number | null | undefined): string | null 
   return goalMl && goalMl > 0 ? `Goal: ${formatWaterMl(goalMl)}` : null;
 }
 
-/** The training-load answer has no figure and no program still settling in: an empty card. */
-export function loadIsEmpty(load: { interpretation?: string | null; acwr?: number | null } | null): boolean {
-  if (!load || load.interpretation === 'baselining') return false;
+/** The training-load answer has no figure, no monotony or strain and no program still settling in: an empty card. */
+export function loadIsEmpty(
+  load: { interpretation?: string | null; acwr?: number | null; monotony?: number | null; strain?: number | null } | null,
+): boolean {
+  if (!load || load.interpretation === 'baselining' || load.monotony != null || load.strain != null) return false;
   return load.interpretation === 'insufficient_data' || load.acwr === null;
 }
 
