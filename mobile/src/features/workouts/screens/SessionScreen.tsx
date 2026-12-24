@@ -28,6 +28,7 @@ import { lastComparableLoads, planStartModel } from '../data/plan-start';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 import { SignInCard } from '../../account/components/SignIn';
 import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
+import { useBreakChoice } from '../../home/data/useBreakChoice';
 
 export function SessionScreen({
   sessionId,
@@ -52,13 +53,18 @@ export function SessionScreen({
     (session) => session.id === sessionId,
   );
   const program = workout.catalog?.program;
+  const breakChoice = useBreakChoice();
   const preparation = useSessionPreparation(
     original,
     program?.id,
     program?.phaseMode === 'ai_dynamic',
     initialFullOverride,
+    program?.phaseMode === 'ai_dynamic' && breakChoice.lighter,
   );
   const session = preparation.session;
+  // Every Start on this screen. A deload asked for and still loading would run the full plan under it.
+  const startDisabled =
+    preparation.action.busy || preparation.deloadLoading || !!preparation.parseError;
   const selected = session?.exercises.find((exercise) => exercise.id === selectedId);
   const today = todayInTz(workout.timezone);
   const activeWorkout = journal.data.workouts.find((workout) => workout.status === 'active');
@@ -135,7 +141,7 @@ export function SessionScreen({
               inline
               actionLabel={plan?.start.label}
               options={preparation.options}
-              disabled={preparation.action.busy || !!preparation.parseError}
+              disabled={startDisabled}
             />
             {plan?.link && (
               <AppButton
@@ -143,7 +149,10 @@ export function SessionScreen({
                 title={plan.link.label}
                 busy={plan.link.busy}
                 disabled={preparation.action.busy || plan.link.busy}
-                onPress={() => preparation.chooseDeload(plan.link?.kind === 'deload')}
+                onPress={() => {
+                  preparation.chooseDeload(plan.link?.kind === 'deload');
+                  breakChoice.change(plan.link?.kind === 'deload');
+                }}
               />
             )}
           </>
@@ -273,7 +282,7 @@ export function SessionScreen({
                     done.includes(selected.id) ? 'Re-log this exercise' : 'Start exercise'
                   }
                   options={preparation.options}
-                  disabled={preparation.action.busy || !!preparation.parseError}
+                  disabled={startDisabled}
                 />
                 <AppButton
                   title="Exercise history"
