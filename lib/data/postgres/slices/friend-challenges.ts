@@ -31,7 +31,7 @@ const MAX_ACTIVE_CREATED = 5
  *  holds accepted challenges, which are not capped; it would take about 30 accepted challenges at
  *  once for a real invite to fall off it. */
 const MAX_PENDING_INVITES = 10
-/** The same challenge to the same people inside this is one challenge sent twice (#5083). */
+/** The same still-open challenge to the same people inside this is one challenge sent twice (#5083). */
 const SAME_SEND_SECONDS = 60
 /** How many finished challenges the list keeps. */
 const FINISHED_LIMIT = 5
@@ -60,9 +60,14 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
     // made, and before the cap, so the retry of a fifth challenge is not refused.
     const sent = (await tx.execute(sql`
       SELECT c.id FROM friend_challenges c
+      JOIN users u ON u.id = c.creator_id
       WHERE c.creator_id = ${creatorId}::uuid AND c.status = 'active'
         AND c.metric = ${body.metric}::text AND c.mode = ${mode}::text AND c.target IS NOT DISTINCT FROM ${target}::int
         AND c.created_at > now() - make_interval(secs => ${SAME_SEND_SECONDS})
+        AND c.ends_on >= (now() AT TIME ZONE u.timezone)::date
+        -- Declined or left by anyone: sending it again is a new challenge.
+        AND NOT EXISTS (SELECT 1 FROM friend_challenge_members m
+             WHERE m.challenge_id = c.id AND m.state NOT IN ('invited', 'accepted'))
         AND (SELECT array_agg(m.user_id ORDER BY m.user_id) FROM friend_challenge_members m
              WHERE m.challenge_id = c.id AND m.user_id <> c.creator_id)
           = (SELECT array_agg(i ORDER BY i) FROM unnest(ARRAY[${sql.join(invitees.map(i => sql`${i}`), sql`, `)}]::uuid[]) AS i)

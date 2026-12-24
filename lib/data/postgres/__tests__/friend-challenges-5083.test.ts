@@ -83,6 +83,18 @@ describe.skipIf(!canRun)('friends’ challenges leftovers (#5083)', () => {
       expect(await made()).toBe(5)
     })
 
+    it.each([
+      ['declined', `UPDATE friend_challenge_members SET state = 'declined' WHERE challenge_id = $1 AND user_id = '${BEN}'`],
+      ['left', `UPDATE friend_challenge_members SET state = 'left' WHERE challenge_id = $1 AND user_id = '${ADA}'`],
+      ['ended', `UPDATE friend_challenges SET starts_on = starts_on - 30, ends_on = ends_on - 30 WHERE id = $1`],
+    ])('is a new challenge once the first was %s', async (_how, change) => {
+      const first = await send(body)
+      await pool.query(change, [first.id])
+      const again = await send(body)
+      expect(again.status).toBe(201)
+      expect(again.id).not.toBe(first.id)
+    })
+
     it('is not refused as one too many when it is the fifth sent again', async () => {
       for (const metric of ['sessions', 'volume']) await send({ metric, inviteeIds: [BEN] })
       for (const metric of ['sessions', 'volume']) await send({ metric, inviteeIds: [CAL] })
