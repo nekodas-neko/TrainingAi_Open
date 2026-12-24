@@ -142,7 +142,8 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     if (Array.isArray(v)) return v.map(mask)
     if (v && typeof v === 'object') {
       return Object.fromEntries(Object.entries(v as Record<string, unknown>)
-        .filter(([k]) => !/(At|expires|Expires|generated|Generated)/.test(k))
+        // #5120's `loadStepMark` is a record the note reads, added since the plan was captured; no load moves with it.
+        .filter(([k]) => k !== 'loadStepMark' && !/(At|expires|Expires|generated|Generated)/.test(k))
         .map(([k, x]) => [k, mask(x)]))
     }
     return v

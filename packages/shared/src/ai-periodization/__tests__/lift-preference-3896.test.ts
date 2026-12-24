@@ -381,7 +381,7 @@ describe('the AI path: the preference holds after the model, whatever it answere
     const p = await generate(0, withPref(SCENARIOS[0].signals, 'p', shot, 140))
     const was = prescribedBar(140, byId(base, 'p').pct, ['barbell'])!
     expect(prescribedBar(140, byId(p, 'p').pct, ['barbell'])).toBe(was - 2.5)
-    expect(byId(p, 'p').liftPreference).toEqual({ loadStep: 'lighter', oneShotSetAt: SET_AT.toISOString() })
+    expect(byId(p, 'p').liftPreference).toEqual({ loadStep: 'lighter', loadStepMark: 72.5, oneShotSetAt: SET_AT.toISOString() })
   })
 
   it('heavier next time is held to the zone top', async () => {
@@ -434,7 +434,7 @@ describe('the AI path: the preference holds after the model, whatever it answere
     expect(s.sets).toBe(byId(base, 's').sets - 1)
     const d4 = preferredPct('strength', 'accumulation', 'secondary', 12)
     expect(prescribedBar(90, s.pct, ['cable'])).toBe(prescribedBar(90, d4, ['cable'])! - 1.25)
-    expect(s.liftPreference).toEqual({ repRange: { min: 12, max: 15 }, restSec: 75, loadStep: 'lighter', setsDelta: -1, oneShotSetAt: SET_AT.toISOString() })
+    expect(s.liftPreference).toEqual({ repRange: { min: 12, max: 15 }, restSec: 75, loadStep: 'lighter', loadStepMark: 60.5, setsDelta: -1, oneShotSetAt: SET_AT.toISOString() })
   })
 
   it('D3 through generation: the same reps in a later phase, a heavier load, inside the zone', async () => {

@@ -84,7 +84,7 @@ export function restatePlanRow<R extends RestatableRow>(row: R, pref: LiftPrefer
   if (pref.repRange && (applied.repRange || (!generated && prev?.repRange))) record.repRange = pref.repRange
   if (applied.generated) record.generated = applied.generated
   if (pref.restSec != null && restSec === pref.restSec && (applied.restSec != null || prev?.restSec != null)) record.restSec = pref.restSec
-  if (applied.loadStep) record.loadStep = applied.loadStep
+  if (applied.loadStep) { record.loadStep = applied.loadStep; record.loadStepMark = applied.loadStepMark }
   if (sets !== out.sets) record.setsDelta = pref.oneShot!.setsDelta!
   if (record.loadStep || record.setsDelta) record.oneShotSetAt = pref.oneShot!.setAt.toISOString()
 

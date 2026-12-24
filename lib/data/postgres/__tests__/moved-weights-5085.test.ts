@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/types/ai-periodization'
+import { NOTE_HEAVIER, NOTE_LIGHTER, planRowNote } from '@trainingai/shared/ai-periodization/plan-note'
 import { ddlLockForTimedSteps } from './test-ddl-lock'
 
 const mocks = vi.hoisted(() => ({
@@ -397,5 +398,38 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085, #5086)', 
         expect(await after(order)).toEqual(await neverHeld(order))
       })
     }
+  })
+
+  describe('#5120: a step the role cap takes back is not named', () => {
+    const noteAfter = async (step: 'heavier' | 'lighter', pct: number, mainToo = false) => {
+      const p = await person()
+      await pool.query(
+        `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source) VALUES ($1,$2,$3,$4,now(),'coach')`,
+        [p.id, SECOND, lib[SECOND], step])
+      if (mainToo) await pool.query(
+        `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source) VALUES ($1,$2,$3,$4,now(),'coach')`,
+        [p.id, MAIN, lib[MAIN], step])
+      const answer = model(p.slot)
+      answer.exercises[1].pct = pct
+      mocks.answer = answer
+      const made = await generate(p.id, p.session, repo, TZ)
+      if (!made.ok) throw new Error(made.error)
+      const plan = await read(p)
+      const served = row(plan, p, SECOND)
+      expect(served.liftPreference?.loadStep).toBe(step)
+      return { note: planRowNote(served, plan.checkinHold).note, pct: served.pct, main: row(plan, p, MAIN).pct }
+    }
+
+    for (const step of ['heavier', 'lighter'] as const) {
+      it(`${step}: says nothing when the row ends at the main lift\u2019s load, as it would without the step`, async () => {
+        // Lighter: the main lift is taken a step down too, so the cap holds the row there with or without its own.
+        const got = await noteAfter(step, step === 'heavier' ? 75 : 92, step === 'lighter')
+        expect(got.pct).toBe(got.main)
+        expect(got.note).not.toBe(step === 'heavier' ? NOTE_HEAVIER : NOTE_LIGHTER)
+      })
+    }
+    it('a step that does move the weight is still named', async () => {
+      expect((await noteAfter('lighter', 70)).note).toBe(NOTE_LIGHTER)
+    })
   })
 })

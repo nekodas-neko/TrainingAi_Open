@@ -1296,6 +1296,7 @@ async function runPrescriptionGeneration(
           const other = applyLiftPreferenceToPlanRow({ ...planRow, pct: unrounded }, lp.preference, prefCtx).row.pct
           unroundedPctById.set(ex.session_exercise_id, other)
           ex.pct = Math.min(ex.pct, other)
+          if (applied.loadStep === 'lighter') applied.loadStepMark = ex.pct
         }
         ex.rest_sec = row.restSec
         if (Object.keys(applied).length > 0) appliedById.set(ex.session_exercise_id, applied)

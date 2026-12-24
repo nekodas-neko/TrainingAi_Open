@@ -15,6 +15,7 @@
  * The zone's % floor does not apply to a lift with a preference: 12 reps at a 72.5 % floor would be
  * near failure. The 40 % hard floor still does.
  */
+import { pctAtOrUnderBar, prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { intensityZoneForRole, phaseSetsMax } from './prompt'
 import { accessoryTargetRpe } from './goal-ranges'
 import { expectedRpe, pctForExpectedRpe } from './expected-rpe'
@@ -104,6 +105,9 @@ export function applyLiftPreferenceToPlanRow<R extends PlanRow>(
   if (shot?.loadStep && !ctx.bodyweight) {
     const stepped = pctOnePlateStep(out.pct, ctx.basisKg, ctx.equipment, shot.loadStep, roleLoadCapPct(ctx.trainingGoal, ctx.phase, ctx.role))
     if (stepped != null) {
+      applied.loadStepMark = shot.loadStep === 'heavier'
+        ? pctAtOrUnderBar(prescribedBar(ctx.basisKg, out.pct, ctx.equipment)!, ctx.basisKg!, ctx.equipment)
+        : stepped
       out = { ...out, pct: stepped }
       applied.loadStep = shot.loadStep
       applied.oneShotSetAt = shot.setAt.toISOString()

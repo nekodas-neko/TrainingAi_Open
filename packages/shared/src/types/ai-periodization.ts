@@ -85,6 +85,10 @@ export interface AppliedLiftPreference {
   repRange?: { min: number; max: number }
   restSec?: number
   loadStep?: 'lighter' | 'heavier'
+  /** #5120: what the row's `pct` must still show for the note to name the step: above this for `heavier`
+   *  (the top of the bar it had without the step), this or more for `lighter` (the stepped load itself,
+   *  which anything else lowering the row would have lowered it to anyway). Absent on earlier plans. */
+  loadStepMark?: number
   setsDelta?: -1 | 1
   /** ISO time of the one-shot this plan applied, so a later writer can tell which one it was. */
   oneShotSetAt?: string
