@@ -44,6 +44,8 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
       localDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(at)),
       workoutStartedAt: at,
       setEndTimes: [at + 60_000],
+      // A planned bar only bears on the estimate beside the style that says what share of the basis it is.
+      ...(where.plannedWeights && { progressionStyle: [{ pct: 80, reps: 5, restSec: 90, useFor1rm: true }] }),
       ...where,
     })
     await logExerciseWithRepo(repo, user, payload, TZ)
@@ -145,6 +147,8 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
     }
     const before = await saved.get(WITH)!.estimate()
     expect(before).toBe(await saved.get(WITHOUT)!.estimate())
+    // 82 kg read against the 100 kg basis the first log left, not against the empty workout's.
+    expect(before).toBe(100)
     for (const user of [WITH, WITHOUT]) await saved.get(user)!.saveAgain()
     expect(await saved.get(WITH)!.estimate()).toBe(before)
   })
