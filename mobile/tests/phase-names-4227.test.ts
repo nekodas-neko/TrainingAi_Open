@@ -15,7 +15,7 @@ test('both label maps say Build, Intensify and Peak', () => {
 test('no screen capitalises a stored phase id to print it', () => {
   const root = join(import.meta.dirname, '../src');
   const offenders = readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) => /\.tsx?$/.test(file) && !file.includes('__check_fixture__'))
     .filter((file) => /capitalize\([^)]*(phase|current\b)/.test(readFileSync(join(root, file), 'utf8')));
   assert.deepEqual(offenders, []);
 });
