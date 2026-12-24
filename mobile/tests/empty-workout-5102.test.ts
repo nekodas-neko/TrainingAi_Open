@@ -22,7 +22,15 @@ import {
   type WorkoutRecord,
 } from '../src/features/workouts/logging/workout.ts';
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
-import { effortQuestionExercises } from '../src/features/workouts/logging/effort.ts';
+import {
+  askEffort,
+  effortQuestionExercises,
+  effortQuestionWindow,
+  restEffortQuestion,
+  summaryEffortQuestions,
+  unseenEffortQuestions,
+  workoutAsksEffort,
+} from '../src/features/workouts/logging/effort.ts';
 import { exerciseRowLabel, setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
 import { buildCatalog, readSavedCatalog } from '../src/features/workouts/catalog.ts';
 import { historySchema } from '../src/features/workouts/data/models.ts';
@@ -355,4 +363,90 @@ test('a screen reader hears how many sets an empty workout’s lift has, not “
   const read = (file: string) => readFileSync(new URL(`../src/features/workouts/components/${file}.tsx`, import.meta.url), 'utf8');
   assert.match(read('SessionExerciseList'), /accessibilityLabel=\{exerciseRowLabel\([^}]*openEnded \? exercise\.setCount : null\)\}/);
   assert.match(read('EmptyWorkoutHub'), /^\s*openEnded$/m);
+});
+
+/**
+ * An empty workout with one logged set, resting, as the real store leaves it. `asProgram` is the same
+ * record with a program behind it, which shows the state is one that would be asked about.
+ */
+async function resting(t: { after(fn: () => unknown): void }) {
+  const { store, id, lift } = await emptyStore(t);
+  await store.addLift(id, row);
+  await store.chooseExercise(id, lift().id);
+  const set = lift().sets[0];
+  await store.updateSet(id, lift().id, set.id, 'weight', '40');
+  await store.updateSet(id, lift().id, set.id, 'reps', '9');
+  await store.startSet(id, lift().id, set.id);
+  await store.recordSet(id, lift().id, set.id);
+  const workout = () => store.getSnapshot().data.workouts.at(-1)!;
+  const asProgram = (value: WorkoutRecord) => ({ ...value, programId: 'program' });
+  assert.ok(workout().rest, 'resting');
+  return { store, id, lift, workout, asProgram, setId: set.id };
+}
+
+/** The same workout on the lift's summary, with only what was logged on it. */
+function onSummary(workout: WorkoutRecord): WorkoutRecord {
+  const exercise = workout.exercises[0];
+  return {
+    ...workout,
+    rest: { ...workout.rest!, lastSet: true },
+    flow: { stage: 'summary', exerciseId: exercise.id },
+    exercises: [{ ...exercise, sets: exercise.sets.filter((set) => set.completedAt !== null) }],
+  };
+}
+
+test('an empty workout’s rest screen asks nothing about how a set felt', async (t) => {
+  const { workout, asProgram } = await resting(t);
+  assert.ok(restEffortQuestion(asProgram(workout())));
+  assert.equal(restEffortQuestion(workout()), null);
+});
+
+test('its edit sheet offers no answer for a logged set', async (t) => {
+  const { workout, asProgram } = await resting(t);
+  assert.equal(workoutAsksEffort(asProgram(workout())), true);
+  assert.equal(workoutAsksEffort(workout()), false);
+  const screen = readFileSync(new URL('../src/features/workouts/screens/GuidedWorkoutScreen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /\{workoutAsksEffort\(workout\) &&\s+editSet\.completedAt !== null/);
+});
+
+test('its summary asks nothing', async (t) => {
+  const { workout, asProgram } = await resting(t);
+  const summary = onSummary(workout());
+  const id = summary.exercises[0].id;
+  assert.equal(summaryEffortQuestions(asProgram(summary), id).length, 1);
+  assert.deepEqual(summaryEffortQuestions(summary, id), []);
+  assert.deepEqual(unseenEffortQuestions(summary), []);
+  assert.equal(askEffort(summary, id), summary);
+});
+
+test('its floating window offers no answers', async (t) => {
+  const { workout, asProgram } = await resting(t);
+  for (const value of [workout(), onSummary(workout())]) {
+    assert.ok(effortQuestionWindow(asProgram(value), NOW), 'a program workout is offered them');
+    assert.equal(effortQuestionWindow(value, NOW), null);
+  }
+});
+
+test('its upload carries no effort answers', async (t) => {
+  const { store, id, lift, workout } = await resting(t);
+  // What the screen marks as it shows a question: only a question that exists is marked.
+  const asked = restEffortQuestion(workout());
+  if (asked) await store.showSetEffort(id, asked.exercise.id, asked.set.id);
+  await store.showSession(id);
+  assert.equal(await store.finish(id), true);
+  assert.equal(workout().exercises[0].id, lift().id);
+  const item = workout().pending.find((x) => x.domain === 'workout_log')!;
+  const payload = JSON.stringify(mutationFor(workout(), item).payload);
+  assert.doesNotMatch(payload, /"(effort|setEfforts|effortVsPlan)"/);
+});
+
+test('a swap in an empty workout leaves the new set blank, with no answer on it', async (t) => {
+  const { store, id, lift } = await resting(t);
+  await store.swapExercise(id, lift().id, {
+    ...row, name: 'Made-up Press', estimated1rm: 100, lastReps: [5], lastDate: '2026-12-20', lastWeights: [90],
+  });
+  assert.deepEqual(
+    lift().sets.map((set) => [set.weight, set.reps, set.effort, set.effortShown, set.completedAt]),
+    [['', '', undefined, undefined, null]],
+  );
 });
