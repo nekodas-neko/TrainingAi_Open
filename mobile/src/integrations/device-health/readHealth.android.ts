@@ -22,6 +22,8 @@ const labels = {
   ActiveCaloriesBurned: 'Active energy',
   Weight: 'Body weight',
   ExerciseSession: 'Workouts',
+  OxygenSaturation: 'Blood oxygen',
+  RespiratoryRate: 'Breathing rate',
 };
 // The profile's zone, passed by HealthProvider; DEFAULT_TZ only when there is no profile yet,
 // never the device's zone (#3117).

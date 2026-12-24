@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { HEALTH_IMPORT_MAX_INTERVAL_MS } from '../health/import-limits';
 import { validSpo2PctOrNull } from './body-metrics';
 import { BREATH_RPM_MAX } from './oura-summary';
-/** The types the phone reads and asks permission for. */
-export const healthConnectTypes = [
+/** The types every server that takes native records knows. */
+export const olderHealthConnectTypes = [
   'SleepSession',
   'HeartRate',
   'RestingHeartRate',
@@ -14,16 +14,18 @@ export const healthConnectTypes = [
   // #3044, #2843: stored as activity logs keyed on the record id, not projected into the day.
   'ExerciseSession',
 ] as const;
-export type HealthConnectType = (typeof healthConnectTypes)[number];
 /**
- * The types the server takes. #4928: ahead of the phone's list until a release with the server side is
- * out, because a server that does not know a type refuses its records.
+ * #4928: newer types. A server that does not know one refuses its records, so the phone reads and
+ * sends them only after a sync answer has named them in `acceptedTypes`.
  */
-export const acceptedHealthConnectTypes = [
-  ...healthConnectTypes,
-  'OxygenSaturation',
-  'RespiratoryRate',
-] as const;
+export const askFirstHealthConnectTypes = ['OxygenSaturation', 'RespiratoryRate'] as const;
+/** The types the phone asks permission for. */
+export const healthConnectTypes = [...olderHealthConnectTypes, ...askFirstHealthConnectTypes] as const;
+export type HealthConnectType = (typeof healthConnectTypes)[number];
+export const isAskFirstHealthConnectType = (type: string) =>
+  (askFirstHealthConnectTypes as readonly string[]).includes(type);
+/** The types the server takes. */
+export const acceptedHealthConnectTypes = healthConnectTypes;
 const at = z.string().datetime({ offset: true });
 const id = z.string().min(1).max(200);
 const maxima = {

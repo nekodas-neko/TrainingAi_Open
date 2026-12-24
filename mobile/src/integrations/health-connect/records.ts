@@ -32,7 +32,11 @@ export function normalizeHealthConnectRecord(raw: unknown, type?: HealthConnectT
             ? row.heartRateVariabilityMillis
             : kind === 'ExerciseSession'
               ? undefined
-              : row.beatsPerMinute;
+              : kind === 'OxygenSaturation'
+                ? row.percentage
+                : kind === 'RespiratoryRate'
+                  ? row.rate
+                  : row.beatsPerMinute;
   const parsed = healthConnectRecord.safeParse({
     id: metadata.id,
     type: kind,

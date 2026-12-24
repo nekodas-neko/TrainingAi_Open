@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { normalizeHealthConnectRecord } from '../src/integrations/health-connect/records.ts';
+import { newer, older, phone, reading } from './fixtures/health-connect-phone-4928.ts';
+
+// #4928: the phone reads blood oxygen and breathing rate, and only for a server that takes them.
+
+const all = [...older, ...newer];
+const isNewer = (type: string) => (newer as string[]).includes(type);
+
+/** A phone switched on with every permission, two apps' readings on one day, and one step record. */
+async function setUp(server: 'old' | 'new') {
+  const hc = phone();
+  hc.server(server);
+  hc.grant(all);
+  hc.write(reading('steps-1', 'Steps', 900));
+  hc.write(reading('oxygen-watch', 'OxygenSaturation', 96));
+  hc.write(reading('oxygen-band', 'OxygenSaturation', 95, 'com.test.band'));
+  hc.write(reading('breath-watch', 'RespiratoryRate', 14));
+  const me = hc.account();
+  const store = await me.open();
+  await store.setEnabled(true);
+  await store.run(true);
+  return { hc, me, store };
+}
+
+test('the library fields `percentage` and `rate` become the value the server takes', () => {
+  const metadata = { id: 'r', dataOrigin: 'com.test.watch', lastModifiedTime: '2026-11-20T01:00:00Z', recordingMethod: 2 };
+  const time = '2026-11-20T00:00:00Z';
+  assert.equal(normalizeHealthConnectRecord({ metadata, time, percentage: 96.5 }, 'OxygenSaturation')?.value, 96.5);
+  assert.equal(normalizeHealthConnectRecord({ metadata, time, rate: 14.2, recordType: 'RespiratoryRate' })?.value, 14.2);
+});
+
+test('an old server: the newer types are never read, queued or sent', async () => {
+  const { hc, me, store } = await setUp('old');
+  assert.deepEqual(hc.read.filter(isNewer), []);
+  assert.deepEqual([...hc.stored], ['steps-1']);
+  assert.equal(store.getSnapshot().pending, 0);
+  assert.equal(store.getSnapshot().skipped, 0);
+  assert.equal(store.getSnapshot().error, null);
+  assert.deepEqual((await me.disk()).serverTypes, []);
+});
+
+test('a new server: both apps’ readings are read once, over the days of the first read', async () => {
+  const { hc, store } = await setUp('new');
+  for (const id of ['steps-1', 'oxygen-watch', 'oxygen-band', 'breath-watch']) assert.equal(hc.times(id), 1, id);
+  hc.advance();
+  await store.run(true);
+  for (const id of ['steps-1', 'oxygen-watch', 'oxygen-band', 'breath-watch']) assert.equal(hc.times(id), 1, id);
+});
+
+test('a token made before the two types: they get their own first read, nothing is sent again', async () => {
+  const { hc, me, store } = await setUp('old');
+  const token = (await me.disk()).token;
+  hc.server('new');
+  hc.advance();
+  // Nothing new to upload: the phone has to ask to hear of the change.
+  await store.run(true);
+  for (const id of ['oxygen-watch', 'oxygen-band', 'breath-watch']) assert.equal(hc.times(id), 1, id);
+  assert.equal(hc.times('steps-1'), 1);
+  assert.equal((await me.disk()).token, token, 'the older types keep their token');
+  hc.write(reading('oxygen-later', 'OxygenSaturation', 97));
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('oxygen-later'), 1);
+});
+
+test('a restart between the answer and the next run keeps the answer, offline too', async () => {
+  const { hc, me } = await setUp('new');
+  hc.write(reading('oxygen-offline', 'OxygenSaturation', 97));
+  hc.offline(true);
+  hc.advance();
+  const restarted = await me.open();
+  await restarted.run(true);
+  assert.ok(restarted.getSnapshot().pending > 0, 'queued with no connection');
+  hc.offline(false);
+  hc.advance();
+  await (await me.open()).run(true);
+  assert.equal(hc.times('oxygen-offline'), 1);
+});
+
+test('a server that goes back: the newer types wait, everything else goes on, then they are sent once', async () => {
+  const { hc, me, store } = await setUp('new');
+  hc.server('old');
+  hc.write(reading('oxygen-rollback', 'OxygenSaturation', 94));
+  hc.write(reading('steps-2', 'Steps', 300));
+  hc.advance();
+  await store.run(true);
+  hc.write(reading('steps-3', 'Steps', 400));
+  hc.write(reading('oxygen-while-back', 'OxygenSaturation', 98));
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('steps-2'), 1);
+  assert.equal(hc.times('steps-3'), 1);
+  assert.equal(hc.times('oxygen-rollback'), 0);
+  const state = store.getSnapshot();
+  assert.equal(state.skipped, 0, 'waiting, not thrown away');
+  assert.equal(state.pending, 0, 'the queue is not stuck');
+  assert.equal(state.error, null);
+  assert.deepEqual(state.held, {}, 'nothing is reported as a permission turned off');
+  // Long past the 30 days a revoked permission is waited for.
+  hc.server('new');
+  hc.advance(40 * 86_400_000);
+  hc.write(reading('steps-4', 'Steps', 500));
+  await (await me.open()).run(true);
+  assert.equal(hc.times('oxygen-rollback'), 1);
+  assert.equal(hc.times('oxygen-while-back'), 1);
+  assert.equal(hc.times('oxygen-watch'), 1);
+});
+
+test('refusing one or both leaves the rest working, and nothing asks again by itself', async () => {
+  const hc = phone();
+  hc.server('new');
+  hc.grant([]);
+  hc.grantOnRequest([...older, 'RespiratoryRate']);
+  hc.write(reading('steps-1', 'Steps', 900));
+  hc.write(reading('oxygen-1', 'OxygenSaturation', 96));
+  hc.write(reading('breath-1', 'RespiratoryRate', 14));
+  const store = await hc.account().open();
+  await store.setEnabled(true);
+  await store.run(true);
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.asked.length, 1);
+  assert.equal(hc.times('steps-1'), 1);
+  assert.equal(hc.times('breath-1'), 1);
+  assert.equal(hc.times('oxygen-1'), 0);
+  assert.equal(store.getSnapshot().error, null);
+  assert.equal(store.getSnapshot().needsPermission, false);
+});
+
+test('someone who gave access earlier is not asked for the two, and allowing them later sends nothing twice', async () => {
+  const hc = phone();
+  hc.server('new');
+  hc.write(reading('steps-1', 'Steps', 900));
+  hc.write(reading('oxygen-1', 'OxygenSaturation', 96));
+  const store = await hc.account().open();
+  await store.setEnabled(true);
+  await store.run(true);
+  assert.deepEqual(hc.asked, []);
+  assert.equal(hc.times('oxygen-1'), 0);
+  // Turned on in Health Connect's own settings.
+  hc.grant(all);
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('oxygen-1'), 1);
+  assert.equal(hc.times('steps-1'), 1);
+});
+
+test('permission taken away later: the other types go on; given back, nothing is sent twice', async () => {
+  const { hc, store } = await setUp('new');
+  hc.grant(older);
+  hc.write(reading('steps-2', 'Steps', 300));
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('steps-2'), 1);
+  assert.equal(store.getSnapshot().error, null);
+  hc.grant(all);
+  hc.write(reading('oxygen-after', 'OxygenSaturation', 97));
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('oxygen-after'), 1);
+  assert.equal(hc.times('oxygen-watch'), 1);
+});
+
+test('a record deleted in Health Connect is deleted on the server', async () => {
+  const { hc, store } = await setUp('new');
+  assert.ok(hc.stored.has('oxygen-band'));
+  hc.delete('oxygen-band');
+  hc.advance();
+  await store.run(true);
+  assert.ok(!hc.stored.has('oxygen-band'));
+  assert.ok(hc.stored.has('oxygen-watch'));
+});
+
+test('another account hears its own answer and sends its own queue', async () => {
+  const { hc } = await setUp('new');
+  hc.write(reading('oxygen-queued', 'OxygenSaturation', 97));
+  hc.offline(true);
+  hc.advance();
+  await (await hc.account().open()).run(true);
+  hc.offline(false);
+  hc.server('old');
+  hc.read.length = 0;
+  const other = hc.account('account-two');
+  const store = await other.open();
+  await store.setEnabled(true);
+  await store.run(true);
+  assert.deepEqual(hc.read.filter(isNewer), []);
+  assert.deepEqual((await other.disk()).serverTypes, []);
+  assert.equal(hc.sent.filter((batch) => batch.user === 'account-two' && batch.ids.includes('oxygen-queued')).length, 0);
+});
