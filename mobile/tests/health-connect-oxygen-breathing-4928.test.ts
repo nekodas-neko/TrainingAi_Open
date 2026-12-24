@@ -8,6 +8,12 @@ import { newer, older, phone, reading } from './fixtures/health-connect-phone-49
 const all = [...older, ...newer];
 const isNewer = (type: string) => (newer as string[]).includes(type);
 
+/** The ids waiting in `blocked` for a server that takes their type. */
+const setAside = async (me: { disk: () => Promise<any> }) =>
+  ((await me.disk()).blocked as { batch: { records: { id: string }[] } }[])
+    .flatMap((entry) => entry.batch.records.map((row) => row.id))
+    .sort();
+
 /** A phone switched on with every permission, two apps' readings on one day, and one step record. */
 async function setUp(server: 'old' | 'new') {
   const hc = phone();
@@ -212,4 +218,36 @@ for (const [name, queuedBefore] of [['arrives after', false], ['was queued befor
     hc.advance();
     await (await me.open()).run(true);
     assert.equal(store.getSnapshot().error, null);
+    assert.deepEqual(await setAside(me), ['oxygen-rollback']);
+    assert.equal(hc.times('oxygen-rollback'), 0);
+    hc.server('new');
+    for (let run = 0; run < 2; run++) {
+      hc.advance();
+      await (await me.open()).run(true);
+    }
+    assert.equal(hc.times('oxygen-rollback'), 1);
+    assert.deepEqual(await setAside(me), []);
   });
+
+test('a second batch still queued when the rollback is heard is set aside before it is posted', async () => {
+  const { hc, me, store } = await setUp('new');
+  // More than one upload's worth, so two batches are queued.
+  const ids = Array.from({ length: 101 }, (_, i) => `oxygen-many-${String(i).padStart(3, '0')}`);
+  for (const id of ids) hc.write(reading(id, 'OxygenSaturation', 94));
+  hc.offline(true);
+  hc.advance();
+  await store.run(true);
+  hc.offline(false);
+  hc.server('old');
+  hc.advance();
+  await store.run(true);
+  assert.deepEqual(await setAside(me), ids);
+  assert.equal(store.getSnapshot().pending, 0);
+  assert.equal(store.getSnapshot().skipped, 0);
+  hc.server('new');
+  for (let run = 0; run < 2; run++) {
+    hc.advance();
+    await store.run(true);
+  }
+  assert.ok(ids.every((id) => hc.times(id) === 1));
+});
