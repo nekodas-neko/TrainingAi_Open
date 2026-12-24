@@ -331,7 +331,24 @@ export async function createMissingExercise(
   })
 }
 
+/**
+ * #5144: the slot was deleted: it is not there at all, or it is this person's and it, its session or its program
+ * is tombstoned. A slot in another account's program is not gone.
+ */
+async function slotGone(db: Db, userId: string, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ owner: s.programs.userId, slot: s.sessionExercises.deletedAt, session: s.programSessions.deletedAt, program: s.programs.deletedAt })
+    .from(s.sessionExercises)
+    .innerJoin(s.programSessions, eq(s.sessionExercises.sessionId, s.programSessions.id))
+    .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
+    .where(eq(s.sessionExercises.id, id))
+    .limit(1)
+  if (!row) return true
+  return row.owner === userId && (row.slot != null || row.session != null || row.program != null)
+}
+
 export const sessionExerciseHandler: DomainHandler = {
+  targetGone: slotGone,
   async currentState(db, userId, targetId) {
     const row = await loadTarget(db, userId, targetId)
     return row ? (row as unknown as Record<string, unknown>) : null
@@ -664,7 +681,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
 
     // Re-verify ownership on the way back: the row may have been deleted or reassigned since.
     const row = await loadTarget(db, userId, targetId)
-    if (!row) return { ok: false, reason: 'not_found' }
+    if (!row) return await slotGone(db, userId, targetId) ? { ok: false, reason: 'not_found', targetGone: true } : { ok: false, reason: 'not_found' }
     await withBoundedLockWait(db, () => lockProgramRow(db, row.programId))
 
     const set: Record<string, unknown> = { updatedAt: new Date() }
@@ -678,7 +695,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
     }
     if ('styleId' in before) set.styleId = before.styleId
     const restored = await db.update(s.sessionExercises).set(set)
-      .where(and(eq(s.sessionExercises.id, targetId), isNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
+      .where(liveSlot(userId, targetId))
       .returning({ id: s.sessionExercises.id })
     if (restored.length === 0) throw new TargetGone()
     if ('position' in before) await moveWithinSession(db, userId, row.sessionId, targetId, row.position, before.position as number)

@@ -367,6 +367,70 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(await injuries()).toEqual(before)
   })
 
+  // #5144: the ways the swapped slot can be deleted.
+  const DELETIONS: Record<string, () => Promise<unknown>> = {
+    'the slot tombstoned': () => pool.query(`UPDATE session_exercises SET deleted_at = now() WHERE id = $1`, [ids['a:bp']]),
+    'the slot removed outright': () => pool.query(`DELETE FROM session_exercises WHERE id = $1`, [ids['a:bp']]),
+    'its session deleted': () => pool.query(`UPDATE program_sessions SET deleted_at = now() WHERE id = $1`, [ids['a:session']]),
+    'its program deleted': () => pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [ids['a:program']]),
+  }
+  const acceptedSwap = async () => {
+    const { state } = await fullSave()
+    await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'swap', toExerciseId: ids[`lib:${ALT}`] }, 'accept')
+    return state.checkin!.id
+  }
+  /** Everything a swap undo could write: the slot, its session and its program. */
+  const swapRows = async () => Promise.all(([['session_exercises', 'a:bp'], ['program_sessions', 'a:session'], ['programs', 'a:program']] as const)
+    .map(async ([table, key]) => (await pool.query(`SELECT * FROM ${table} WHERE id = $1`, [ids[key]])).rows[0] ?? null))
+  const swapOfferOf = (state: Awaited<ReturnType<typeof engine.readCheckinState>>) => state.checkin!.offers.find(o => o.kind === 'swap')
+
+  it.each(Object.keys(DELETIONS).flatMap(how => [[how, false], [how, true]] as const))(
+    '#5144: swap: with %s the swap is undone, writing nothing into it (workout since: %s)', async (how, trained) => {
+      const id = await acceptedSwap()
+      await DELETIONS[how]()
+      if (trained) await workoutSince()
+      const before = await swapRows()
+      // A deleted program leaves no week to read, so the answer is checked in the row, not in the state.
+      await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'swap' })
+      expect((await pool.query(`SELECT swap_offer_status, swap_change_id FROM weekly_checkins WHERE id = $1`, [id])).rows[0])
+        .toEqual({ swap_offer_status: 'open', swap_change_id: null })
+      expect(await swapRows()).toEqual(before)
+    })
+
+  // A deleted program or session takes the other lifts with it, so only a deleted slot is saved over here.
+  it.each(['the slot tombstoned', 'the slot removed outright'].flatMap(how => [[how, false], [how, true]] as const))(
+    '#5144: swap: with %s the answer changes by saving (workout since: %s)', async (how, trained) => {
+      await acceptedSwap()
+      await DELETIONS[how]()
+      if (trained) await workoutSince()
+      const before = await swapRows()
+      const { state } = await fullSave({ lifts: [{ sessionExerciseId: ids['a:sq'], answer: 'heavy' }], pain: false, swap: null })
+      expect(state.checkin!.swap).toBeNull()
+      expect(swapOfferOf(state)).toBeUndefined()
+      expect(await swapRows()).toEqual(before)
+    })
+
+  it('#5144: swap: a slot that now belongs to another account\'s program stays refused', async () => {
+    const id = await acceptedSwap()
+    await pool.query(`UPDATE session_exercises SET session_id = $2, position = 9 WHERE id = $1`, [ids['a:bp'], ids['b:session']])
+    const before = await swapRows()
+    for (const deleted of [false, true]) {
+      if (deleted) await pool.query(`UPDATE session_exercises SET deleted_at = now() WHERE id = $1`, [ids['a:bp']])
+      await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'swap' })).rejects.toMatchObject({ status: 409, code: 'cannot_undo' })
+      await expect(fullSave({ lifts: [{ sessionExerciseId: ids['a:sq'], answer: 'heavy' }], pain: false, swap: null }))
+        .rejects.toMatchObject({ status: 409, code: 'undo_first' })
+    }
+    expect((await swapRows())[0]).toMatchObject({ session_id: before[0].session_id, exercise_name: ALT })
+  })
+
+  it('#5144: swap: a live slot still stays after a workout', async () => {
+    const id = await acceptedSwap()
+    await workoutSince()
+    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'swap' }))
+      .rejects.toMatchObject({ status: 409, code: 'cannot_undo', message: "You've trained since this change, so it stays." })
+    await expect(fullSave({ swap: null })).rejects.toMatchObject({ status: 409, code: 'undo_first' })
+  })
+
   it('swap: alternatives for the same muscles; accept swaps the slot through coach_changes; undo restores it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'swap')
