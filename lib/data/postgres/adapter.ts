@@ -2299,7 +2299,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return v != null && Number(v) > 0 ? Number(v) : null
   }
 
-  async getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, ExerciseLog>> {
+  async getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, ExerciseLog>> {
     if (!exerciseNames.length) return new Map()
 
     type SummaryRow = {
@@ -2323,6 +2323,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       WHERE ws.user_id = ${userId}
         AND el.exercise_name IN (${nameList})
         AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
+        ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
         ${programFilter}
       ORDER BY el.exercise_name, el.logged_at DESC
     `)
@@ -2504,6 +2505,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           -- submaximal. NOT of a null-safe test, so an untagged (NULL phase_type) session stays in.
           AND ws.completed_at IS NOT NULL
           AND NOT ${period.wsIsDeloadSession}
+          -- #5102: an empty workout is no point of the trend a plan is made from.
+          AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
       ) ranked
       WHERE rn = 1 OR (NOT is_baseline AND rn_kind = 2)
     `)
@@ -9551,7 +9554,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return took
   }
   async getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }) { return period.getSetTimingRows(this.db, userId, exerciseNames, opts) }
-  async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays) }
+  async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number, opts?: { forPlan?: boolean }) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays, opts) }
   async getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string) { return period.getWeeklySetsByMuscleGroup(this.db, userId, programId, weekStart, weekEnd, tz) }
   async getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string) { return period.getSetsByMuscleInWindow(this.db, userId, from, to, tz) }
   async getFinishedSetsByMusclePeriod(userId: string, from: string, to: string, tz: string, group: 'week' | 'month') { return period.getFinishedSetsByMusclePeriod(this.db, userId, from, to, tz, group) }

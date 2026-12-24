@@ -422,7 +422,7 @@ export async function aggregateSignals(
     // trains Push/Pull/Legs has their real acute:chronic load spread across all three.
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(shiftDateStr(today, -28), tz)),
     repo.getDayCheckin(userId, today, 'morning'),
-    repo.getExercise1rmHistory(userId, exerciseNames, tz),
+    repo.getExercise1rmHistory(userId, exerciseNames, tz, undefined, { forPlan: true }),
     // Learned transition (bar-load) + warmup medians across all session types — the
     // planner substitutes these for the duration-model constants once enough history
     // exists (per-exercise/class transition ≥5 samples, warmup ≥8 sessions), so faster

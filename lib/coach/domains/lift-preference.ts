@@ -635,7 +635,7 @@ export async function staticNextExercise(
     reads.listExerciseLibrary(),
     // The phases and every session's count, in one query (#4050), as the screen and the card read them.
     isAutomatic ? reads.getProgramPhaseState(userId, program.id) : Promise.resolve(null),
-    reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
+    reads.getLastExerciseLogsBatch(userId, [target.exerciseName], undefined, { forPlan: true }),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId, { forPlan: true }),

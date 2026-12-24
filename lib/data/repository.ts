@@ -1121,7 +1121,8 @@ export interface WorkoutRepository {
   // ai_dynamic baseline auto-heal so a shared exercise name from a *different* program's
   // history can't skip a fresh cycle's AMRAP baseline week.
   getPrescriptionBasisBefore(userId: string, exerciseName: string, before: Date, excludeLogId?: string): Promise<number | null>
-  getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, ExerciseLog>>
+  /** `forPlan` (#5102) skips empty workouts: what a plan is built from, as against what was done last. */
+  getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string, opts?: { forPlan?: boolean }): Promise<Map<string, ExerciseLog>>
   /** Last non-deload 1RM per exercise — the prescription basis (Q-202). Distinct from the
    *  method above, which still returns the genuinely most recent log for display. */
   getLastRealOneRmBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, LastRealOneRm>>
@@ -1705,7 +1706,7 @@ export interface WorkoutRepository {
    *  is the value the log's plan carried (`servedSetAt`). True only for the call that cleared it. */
   consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date): Promise<boolean>
   getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
-  getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number): Promise<Record<string, { date: string; rm: number }[]>>
+  getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number, opts?: { forPlan?: boolean }): Promise<Record<string, { date: string; rm: number }[]>>
   getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string): Promise<Record<string, number>>
   /** Weighted sets per muscle over an arbitrary span, across every programme (LB-111). `to` is inclusive. */
   getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string): Promise<Record<string, number>>

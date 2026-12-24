@@ -19,7 +19,7 @@ import {
 /** Everything `buildWorkoutExercises` takes that does not depend on which session is read. */
 export type SharedSessionBuildCtx = Pick<
   BuildWorkoutExercisesCtx,
-  'lastLogs' | 'lastRealOneRm' | 'prMap' | 'planPrMap' | 'estimateMap' | 'styleById' | 'styleByName' | 'styles' | 'libByName' | 'liftPreferences'
+  'lastLogs' | 'lastRealOneRm' | 'prMap' | 'planPrMap' | 'planLogs' | 'estimateMap' | 'styleById' | 'styleByName' | 'styles' | 'libByName' | 'liftPreferences'
 >
 
 /** What one read of a session, from stored state alone, needs to be told. */
