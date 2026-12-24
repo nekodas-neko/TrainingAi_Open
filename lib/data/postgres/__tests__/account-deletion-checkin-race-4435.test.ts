@@ -102,4 +102,28 @@ describe.skipIf(!canRun)('#4435 — account deletion against a weekly check-in w
       holder.release()
     }
   })
+
+  it('"Later" waiting too long on the account row answers busy, not an error', async () => {
+    const { lockWait } = await import('@/lib/coach/lock-wait')
+    const userId = randomUUID()
+    users.push(userId)
+    await pool.query(`INSERT INTO users (id, email, timezone) VALUES ($1, $2, $3)`, [userId, `q4435-${userId}@example.com`, TZ])
+    const { rows: [program] } = await pool.query(
+      `INSERT INTO programs (user_id, name, phase_mode, is_active) VALUES ($1, 'Q4435', 'automatic', true) RETURNING id`, [userId])
+    await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1, 'Day', 0)`, [program.id])
+    // Monday midday after `W0`, with nothing saved for it: that week is the one "Later" applies to.
+    const monday = new Date(`${shiftDateStr(W0, 7)}T12:00:00+10:00`)
+    const usual = lockWait.ms
+    lockWait.ms = 200
+    const holder = await pool.connect()
+    try {
+      await holder.query('BEGIN')
+      await holder.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId])
+      await expect(engine.dismissCheckin({ ...ctx(userId), now: monday }, W0)).rejects.toMatchObject({ status: 409, code: 'stale' })
+    } finally {
+      lockWait.ms = usual
+      await holder.query('ROLLBACK').catch(() => undefined)
+      holder.release()
+    }
+  })
 })

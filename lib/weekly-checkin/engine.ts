@@ -111,14 +111,19 @@ const CHECKIN_BUSY = () => new CheckinRefusal(409, 'stale', 'Another change is s
  * reaches here as the refusal, not as a database error.)
  */
 async function liftTransaction(ctx: EngineCtx, run: (tx: Db) => Promise<void>): Promise<void> {
+  await answeringBusy(ctx, () => ctx.db.transaction(async txRaw => {
+    const tx = txRaw as unknown as Db
+    await lockLiftWrites(tx, ctx.userId)
+    // #4435: before the check-in's first row, so an account deletion and this cannot deadlock.
+    if (!await lockAccountRow(tx, ctx.userId)) throw notFound()
+    await run(tx)
+  }))
+}
+
+/** A deadlock or a lock wait past the bound in `write` is reported once and answered as busy. */
+async function answeringBusy(ctx: EngineCtx, write: () => Promise<unknown>): Promise<void> {
   try {
-    await ctx.db.transaction(async txRaw => {
-      const tx = txRaw as unknown as Db
-      await lockLiftWrites(tx, ctx.userId)
-      // #4435: before the check-in's first row, so an account deletion and this cannot deadlock.
-      if (!await lockAccountRow(tx, ctx.userId)) throw notFound()
-      await run(tx)
-    })
+    await write()
   } catch (err) {
     if (isDeadlock(err) || isBoundedLockTimeout(err)) {
       reportServerError(err, { userId: ctx.userId, url: '/api/weekly-checkin' })
@@ -683,7 +688,7 @@ export async function dismissCheckin(ctx: EngineCtx, weekStart: string): Promise
   if (!review || review.weekStart !== weekStart || (!review.due && !review.row)) {
     throw new CheckinRefusal(409, 'not_open', 'That week is not open for a check-in')
   }
-  await ctx.db.transaction(async txRaw => {
+  await answeringBusy(ctx, () => ctx.db.transaction(async txRaw => {
     const tx = txRaw as unknown as Db
     if (!await lockAccountRow(tx, ctx.userId)) throw notFound() // #4435
     await tx.insert(s.weeklyCheckins)
@@ -698,7 +703,7 @@ export async function dismissCheckin(ctx: EngineCtx, weekStart: string): Promise
       .where(and(eq(s.weeklyCheckins.id, row.id), eq(s.weeklyCheckins.userId, ctx.userId), eq(s.weeklyCheckins.status, 'offered')))
       .returning({ id: s.weeklyCheckins.id })
     if (res.length !== 1) throw new CheckinRefusal(409, 'stale', 'The check-in changed; try again')
-  })
+  }))
   return readCheckinState(ctx)
 }
 
