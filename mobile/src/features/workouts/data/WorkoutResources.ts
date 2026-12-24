@@ -235,8 +235,13 @@ export class WorkoutResources {
   private publish(entry: Entry, state: ResourceState) {
     if (!entry.rereading) entry.episode = null;
     else entry.episode ??= ++episodes;
-    // A failed read says so itself, and a spinner beside it would turn for as long as it fails.
-          rereading: state.data === null || state.error ? null : entry.episode }
+    entry.state = entry.degraded
+      ? {
+          ...state,
+          goodAt: entry.goodAt,
+          // A failed read says so itself, and a spinner beside it would turn for as long as it fails.
+          rereading: state.data === null || state.error ? null : entry.episode,
+        }
       : state;
     this.listeners.forEach((listener) => listener());
   }
