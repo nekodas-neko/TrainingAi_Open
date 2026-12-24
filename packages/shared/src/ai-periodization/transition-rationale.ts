@@ -1,3 +1,4 @@
+import { phaseLongLabel } from './status-labels'
 import { intensityZone, PHASE_FLOOR_WEEKS } from '@trainingai/shared/ai-periodization/prompt'
 import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
 
@@ -81,7 +82,7 @@ export function buildTransitionRationale(
   const zone = intensityZone(trainingGoal, toPhase)
   const prevZone = intensityZone(trainingGoal, fromPhase)
 
-  const weeks = `${evidence.trainingWeeksInPhase} training week${evidence.trainingWeeksInPhase === 1 ? '' : 's'} of ${fromPhase} for the program`
+  const weeks = `${evidence.trainingWeeksInPhase} training week${evidence.trainingWeeksInPhase === 1 ? '' : 's'} of ${phaseLongLabel(fromPhase)} for the program`
   const facts: string[] = [
     floor ? `${weeks} (eligibility floor ${floor.minWeeks})` : weeks,
   ]

@@ -489,6 +489,11 @@ interface GridOut { hash: string; names: Record<string, string>; notes: Record<s
 // back in `main`'s words before hashing; every other byte is compared as before.
 const MAIN_PHASE_WORD: Record<string, string> = { Baseline: 'baseline', Build: 'accumulation', Intensify: 'intensification', Peak: 'realisation', Deload: 'deload' }
 const asMain = (text: string) => text
+  .replaceAll('of deload — recovery is done. Start a fresh Build block', 'of deload — recovery is done. Start a fresh accumulation block')
+  .replaceAll('deload sessions — recovery is done. Start a fresh Build block', 'deload sessions — recovery is done. Start a fresh accumulation block')
+  .replaceAll('the first Build block runs', 'the first accumulation block runs')
+  .replace(/of (Build|Intensify|Peak) \(cap (\d+)\) — time to move the program to (Build|Intensify|Peak|Deload)\./g, (_m, a: string, cap: string, b: string) => `of ${MAIN_PHASE_WORD[a]} (cap ${cap}) — time to move the program to ${MAIN_PHASE_WORD[b]}.`)
+  .replace(/(training weeks?) of (Build|Intensify|Peak|Deload) for the program/g, (_m, w: string, a: string) => `${w} of ${MAIN_PHASE_WORD[a]} for the program`)
   .replace(/this session stays in (Baseline|Build|Intensify|Peak|Deload) for now/g, (_m, word: string) => `this session stays in ${MAIN_PHASE_WORD[word]} for now`)
   .replaceAll('the Peak phase does not add reps', 'Realisation does not add reps')
 

@@ -61,12 +61,12 @@ export const KNOWN_STYLES: { name: string; sets: { reps: number; restSec: number
   {
     name: 'Heavy Strength',
     sets: Array(5).fill({ reps: 5, restSec: 180 }),
-    description: '5 × 5 @ 85% · 180s rest — heavy strength intensification',
+    description: '5 × 5 @ 85% · 180s rest — heavy strength',
   },
   {
     name: 'Strength Plus',
     sets: Array(4).fill({ reps: 3, restSec: 180 }),
-    description: '4 × 3 @ 87% · 180s rest — high-intensity strength intensification',
+    description: '4 × 3 @ 87% · 180s rest — high-intensity strength',
   },
   {
     name: 'Max Strength',
