@@ -30,7 +30,11 @@ const partnerId = '10000000-0000-4000-8000-000000000044';
 const tapped = (vsPlan: number) => ({ vsPlan, source: 'tapped' });
 const left = { vsPlan: 0, source: 'default' };
 
-async function setup(t: { after(fn: () => void): void }, superset = false) {
+async function setup(
+  t: { after(fn: () => void): void },
+  superset = false,
+  [setCount, partnerSets] = [3, 2],
+) {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
   const storage = await createLocalStorage(db.database);
@@ -45,11 +49,11 @@ async function setup(t: { after(fn: () => void): void }, superset = false) {
     ? {
         ...f.session,
         exercises: [
-          { ...base, supersetGroup: 7, setCount: 3 },
-          { ...base, id: partnerId, name: 'Seated row', supersetGroup: 7, setCount: 2 },
+          { ...base, supersetGroup: 7, setCount },
+          { ...base, id: partnerId, name: 'Seated row', supersetGroup: 7, setCount: partnerSets },
         ],
       }
-    : { ...f.session, exercises: [{ ...base, setCount: 3 }] };
+    : { ...f.session, exercises: [{ ...base, setCount }] };
   const id = (await controller.start(session, programId, true))!;
   await controller.beginExercises(id);
   const workout = () => controller.getSnapshot().data.workouts.find((w) => w.id === id)!;
@@ -348,4 +352,17 @@ test('the rest screen, the summary, the window and the set sheet all ask one fun
     'utf8',
   );
   assert.match(screen, /workoutAsksEffort\(workout\) &&\s+editSet\.completedAt/);
+});
+
+// #4155 review 3: a one-set lift in a superset is asked on a rest between sets; saving the workout
+// from the stale card with that rest open must not lose what was tapped there.
+test('an answer tapped on the open rest survives finishing an abandoned workout', async (t) => {
+  const f = await setup(t, true, [1, 3]);
+  const { set } = await f.record();
+  await f.onScreen();
+  assert.equal(await f.controller.answerSetEffort(f.id, exerciseId, set, 1), true);
+  const done = finishStaleWorkout(f.workout());
+  const item = done.pending.find((p) => p.exerciseId === exerciseId)!;
+  const payload = LogExerciseUploadSchema.parse(mutationFor(done, item).payload);
+  assert.deepEqual([payload.effort, payload.setEfforts], [tapped(1), [tapped(1)]]);
 });

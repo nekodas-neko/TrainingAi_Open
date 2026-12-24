@@ -158,7 +158,7 @@ const CARRIERS: Record<string, Carrier> = {
       'effortSource: l.effortSource,',
     ],
   },
-  'mobile/src/features/workouts/logging/effort.ts': { why: 'asks per set, records a tap, marks it seen, builds the upload fields', lines: 58 },
+  'mobile/src/features/workouts/logging/effort.ts': { why: 'asks per set, records a tap, marks it seen, builds the upload fields', lines: 59 },
   'mobile/src/features/workouts/logging/workout.ts': { why: 'journal schema and the upload payload', lines: 11 },
   'mobile/src/features/workouts/logging/WorkoutJournalStore.ts': { why: 'the tap and seen actions; resets on re-log and swap', lines: 24 },
   'mobile/src/features/workouts/components/EffortQuestion.tsx': { why: 'the question on the rest card', lines: 5 },

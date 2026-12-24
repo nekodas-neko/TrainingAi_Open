@@ -273,9 +273,13 @@ export function dropOpenDefaults(workout: WorkoutRecord): WorkoutRecord {
     workout,
     (x) => x.id === rest.exerciseId && carriesLiftAnswer(x, rest.setId),
   );
-  return replaceExercise(left, rest.exerciseId, (x) =>
-    markSet(x, rest.setId, { effortShown: undefined }),
-  );
+  return replaceExercise(left, rest.exerciseId, (x) => {
+    const set = x.sets.find((s) => s.id === rest.setId);
+    // A tapped answer keeps its mark: without one a lift with no other mark sends no list at all.
+    return set && tappedSetEffort(x, set) === null
+      ? markSet(x, set.id, { effortShown: undefined })
+      : x;
+  });
 }
 
 /**
