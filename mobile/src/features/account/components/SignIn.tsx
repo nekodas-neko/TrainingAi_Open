@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { AppButton, AppleSignInButton, AppText, Card, LoadingIndicator } from '../../../shared/ui';
 import { useAccountContext } from '../AccountProvider';
+import { RAN_OUT_MESSAGE } from '../session';
 
 type Account = ReturnType<typeof useAccountContext>;
 
@@ -103,7 +104,9 @@ export function SignInCard({ otherwise }: { otherwise: ReactNode }) {
     <Card>
       <AppText variant="heading">Sign in to TrainingAi</AppText>
       <AppText tone="muted">
-        Your training, health and nutrition in one place. Signing in opens your browser for a moment.
+        {account.state.ranOut
+          ? RAN_OUT_MESSAGE
+          : 'Your training, health and nutrition in one place. Signing in opens your browser for a moment.'}
       </AppText>
       {account.reason ? (
         <AppText tone="muted">{account.reason}</AppText>
@@ -115,7 +118,7 @@ export function SignInCard({ otherwise }: { otherwise: ReactNode }) {
           <SignInButtons account={account} />
           <CancelSignIn account={account} />
           <RetryClearingSignIn account={account} />
-          {status === 'signedOut' && (
+          {status === 'signedOut' && !account.state.ranOut && (
             <AppText variant="caption" tone="muted">
               New here? Your account is checked by the owner before it opens.
             </AppText>

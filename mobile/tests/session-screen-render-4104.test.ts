@@ -180,6 +180,8 @@ if (process.env.CAPTURE_MAIN) {
     assert.deepEqual(footer.map((b) => b.label), ['Start workout', 'Deload today instead']);
     assert.match(footer[1]!.attrs, /data-busy="true"/);
     assert.match(footer[1]!.attrs, /data-disabled="true"/);
+    // #5090 review: nor can Start run the full plan while a deload asked for is still out.
+    assert.match(footer[0]!.attrs, /data-disabled="true"/);
     assert.match(html, /Today&#x27;s plan · Accumulation · Session 1/);
     setup({
       phaseMode: 'ai_dynamic',

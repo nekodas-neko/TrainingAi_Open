@@ -2,7 +2,7 @@ import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { AppText, AppButton, Card, AppleSignInButton } from '../../../shared/ui';
 import { useState } from 'react';
 import { useAccountContext } from '../AccountProvider';
-import { canRetryAccountCheck } from '../session';
+import { canRetryAccountCheck, RAN_OUT_MESSAGE } from '../session';
 import { SignOutSheet } from '../../settings/components/SignOutSheet';
 import { ChangePasswordSheet } from './ChangePasswordSheet';
 import {
@@ -46,6 +46,9 @@ export function AccountPanel() {
                 </AppText>
               )}
             </>
+          )}
+          {account.state.ranOut && account.state.status === 'signedOut' && (
+            <AppText tone="muted">{RAN_OUT_MESSAGE}</AppText>
           )}
           <AccountMessage account={account} />
           <SignInButtons account={account} appleFirst />
