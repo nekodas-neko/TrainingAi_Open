@@ -14,7 +14,7 @@ import {
 import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { rescaleRemaining } from '@trainingai/shared/nutrition/plan-rescale';
 import { randomUUID } from 'expo-crypto';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import {
@@ -24,6 +24,7 @@ import {
   Card,
   Disclosure,
   Icon,
+  ListRow,
   Skeleton,
   Stack,
   StatusIndicator,
@@ -89,8 +90,11 @@ export function ActiveMealPlan({
   onStepByStep,
   onLogFood,
   estimateRequest,
+  foodsRow,
 }: {
   date: string;
+  /** The "My foods" row, which shares a card with the plan's row (#4146). */
+  foodsRow?: ReactNode;
   onManage: (plan?: MealPlan) => void;
   onSetup: (plan?: MealPlan) => void;
   /** The stepper, offered beside the coach conversation when there is no plan yet. */
@@ -188,13 +192,19 @@ export function ActiveMealPlan({
     : false;
   // The plan read is still in flight: hold the card's place rather than offer to build a plan.
   if (!plan && resourceWaiting(state)) {
-    return <PlanPlaceholder />;
+    return (
+      <>
+        {foodsRow && <Card padded={false}>{foodsRow}</Card>}
+        <PlanPlaceholder />
+      </>
+    );
   }
   if (!plan || !variant) {
-    return <BuildPlanPrompt onSetup={() => onSetup()} onStepByStep={onStepByStep} />;
+    return <BuildPlanPrompt foodsRow={foodsRow} onSetup={() => onSetup()} onStepByStep={onStepByStep} />;
   }
   return (
     <>
+      {foodsRow && <Card padded={false}>{foodsRow}</Card>}
       {overdue && (
         <Card>
           <AppText variant="heading">Time to review your meal plan</AppText>
@@ -414,42 +424,29 @@ function PlanPlaceholder() {
   );
 }
 
-/** meal-plan-section.tsx with no plan: a compact dashed card, and the stepper as an underlined link. */
+/** No plan yet: the "Meal plan" row beside "My foods", and the stepper as an underlined link. */
 function BuildPlanPrompt({
+  foodsRow,
   onSetup,
   onStepByStep,
 }: {
+  foodsRow?: ReactNode;
   onSetup: () => void;
   onStepByStep?: () => void;
 }) {
   const { theme } = useTheme();
   return (
-    <Stack gap="xs">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Build a meal plan"
-        onPress={onSetup}
-        style={{
-          minHeight: theme.sizes.touchTarget,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: theme.spacing.md,
-          padding: theme.spacing.lg,
-          borderRadius: theme.radii.card,
-          borderWidth: 1,
-          borderStyle: 'dashed',
-          borderColor: theme.colors.border,
-          backgroundColor: `${theme.colors.raised}66`,
-        }}
-      >
-        <Icon name="foods" tone="muted" size={theme.sizes.iconCompact} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText variant="subheading">Build a meal plan</AppText>
-          <AppText variant="weekTileDelta" tone="muted">
-            Talk it through with your coach — it already knows your target and when you train
-          </AppText>
-        </View>
-      </Pressable>
+    <Card padded={false}>
+      {foodsRow}
+      <View style={foodsRow ? { borderTopWidth: 1, borderColor: theme.colors.border } : undefined}>
+        <ListRow
+          title="Meal plan"
+          subtitle="Build one with your coach"
+          leading={<Icon name="foods" tone="muted" size={theme.sizes.iconCompact} />}
+          onPress={onSetup}
+          divider={false}
+        />
+      </View>
       {onStepByStep && (
         <Pressable
           accessibilityRole="button"
@@ -471,6 +468,6 @@ function BuildPlanPrompt({
           </AppText>
         </Pressable>
       )}
-    </Stack>
+    </Card>
   );
 }

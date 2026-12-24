@@ -19,12 +19,11 @@ import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppButton,
-  ActionTile,
   ActionMenu,
   AppText,
   Card,
   Disclosure,
-  Grid,
+  Icon,
   IconButton,
   ListRow,
   Notice,
@@ -48,6 +47,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { EndOfDaySheet } from '../components/EndOfDaySheet';
 import { reviewName } from '../data/day-digest';
 import { FoodLogger } from '../components/FoodLogger';
+import { WaterButton } from '../components/WaterButton';
 import type { EstimateRequest } from '../../meal-plans/data/estimated-meals';
 import { FoodLoggingComplete } from '../components/FoodLoggingComplete';
 import { MealSectionHeader } from '../components/MealSectionHeader';
@@ -398,64 +398,19 @@ function NutritionScreenImpl({
             >
               <NutritionEnergyCard date={date} onGoals={openGoals} />
               {date === n.today && (
-                <>
-                  <Grid columns={2}>
-                    <ActionTile
-                      layout="row"
-                      title="Log food"
-                      icon="plus"
-                      disabled={!chosen}
-                      onPress={() => {
-                        setLibrary(false);
-                        setLogger(chosen);
-                      }}
-                    />
-                    <ActionTile
-                      layout="row"
-                      title="Water"
-                      icon="water"
-                      caption={waterTileCaption(waterMl)}
-                      onPress={() => setModal('water')}
-                    />
-                  </Grid>
-                  <ActionTile
-                    layout="row"
-                    title="My foods"
-                    icon="foods"
+                <Stack direction="row" gap="sm">
+                  <AppButton
+                    title="Log food"
+                    icon="plus"
+                    disabled={!chosen}
                     onPress={() => {
-                      setLibrary(true);
+                      setLibrary(false);
                       setLogger(chosen);
                     }}
+                    style={{ flex: 1 }}
                   />
-                  <ActiveMealPlan
-                    date={date}
-                    estimateRequest={estimateRequest?.date === date ? estimateRequest : null}
-                    onLogFood={(mealTypeId, tab) => {
-                      setLibrary(false);
-                      setLoggerTab(tab);
-                      setLogger(mealTypeId);
-                    }}
-                    onManage={(plan) => {
-                      setPlanSeed(plan ?? null);
-                      setSetupPlan(false);
-                      setModal('plans');
-                    }}
-                    onStepByStep={() => {
-                      setPlanSeed(null);
-                      setSetupPlan(true);
-                      setModal('plans');
-                    }}
-                    onSetup={(plan) => {
-                      setPlanSeed(plan ?? null);
-                      if (openCoach) {
-                        openCoach();
-                        return;
-                      }
-                      setSetupPlan(true);
-                      setModal('plans');
-                    }}
-                  />
-                </>
+                  <WaterButton amount={waterTileCaption(waterMl)} onPress={() => setModal('water')} />
+                </Stack>
               )}
               {n.view.mealTypes.map((mt) => {
                 const rows = n.view.logs.filter((log) => log.mealTypeId === mt.id);
@@ -541,6 +496,49 @@ function NutritionScreenImpl({
                   </Card>
                 );
               })}
+              {date === n.today && (
+                <>
+                  <ActiveMealPlan
+                    date={date}
+                    foodsRow={
+                      <ListRow
+                        title="My foods"
+                        leading={<Icon name="foods" tone="muted" size={theme.sizes.iconCompact} />}
+                        onPress={() => {
+                          setLibrary(true);
+                          setLogger(chosen);
+                        }}
+                        divider={false}
+                      />
+                    }
+                    estimateRequest={estimateRequest?.date === date ? estimateRequest : null}
+                    onLogFood={(mealTypeId, tab) => {
+                      setLibrary(false);
+                      setLoggerTab(tab);
+                      setLogger(mealTypeId);
+                    }}
+                    onManage={(plan) => {
+                      setPlanSeed(plan ?? null);
+                      setSetupPlan(false);
+                      setModal('plans');
+                    }}
+                    onStepByStep={() => {
+                      setPlanSeed(null);
+                      setSetupPlan(true);
+                      setModal('plans');
+                    }}
+                    onSetup={(plan) => {
+                      setPlanSeed(plan ?? null);
+                      if (openCoach) {
+                        openCoach();
+                        return;
+                      }
+                      setSetupPlan(true);
+                      setModal('plans');
+                    }}
+                  />
+                </>
+              )}
               <FoodLoggingComplete
                 date={date}
                 isToday={date === n.today}

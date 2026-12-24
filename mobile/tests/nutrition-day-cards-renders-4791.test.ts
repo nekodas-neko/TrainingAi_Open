@@ -16,7 +16,7 @@ const screenSpecifiers = [
   '../../meal-plans/data/estimated-meals', '../../workouts/data/WorkoutDataProvider',
   '../components/EndOfDaySheet', '../components/FoodLogger', '../components/MealSectionHeader',
   '../components/NutritionElements', '../components/NutritionRecordsCard',
-  '../components/NutritionSettings', '../components/RecipesSheet', 'expo-crypto',
+  '../components/NutritionSettings', '../components/RecipesSheet', '../components/WaterButton', 'expo-crypto',
 ];
 const cardSpecifiers = [
   '../../../core/reporting/index.ts', '../../../integrations/feedback/haptics',

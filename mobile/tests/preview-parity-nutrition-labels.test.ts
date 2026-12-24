@@ -53,7 +53,8 @@ test('the Nutrition tab matches the current app (#2898)', () => {
   const energy = read('features/nutrition/components/NutritionEnergyCard.tsx');
   assert.match(energy, /variant="energyRingCaption"/, 'the ring caption is the web\'s capitals');
   const plan = read('features/meal-plans/components/PlanMeals.tsx');
-  assert.match(plan, /borderStyle: 'dashed'/);
+  // #4146 turned the dashed card into the "Meal plan" row beside "My foods".
+  assert.match(plan, /subtitle="Build one with your coach"/);
   assert.match(plan, /textDecorationLine: 'underline'/);
   assert.match(read('features/nutrition/components/FoodLoggingComplete.tsx'), /variant="neutral"/);
   const supplements = read('features/nutrition/components/SupplementsSection.tsx');
