@@ -15,6 +15,7 @@ import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
@@ -2570,7 +2571,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // name as the fallback (issue 3665, `loggedAsSession`).
     // Only include sessions that have at least one logged exercise — orphaned sessions
     // (opened but no sets logged) would otherwise skew the "most overdue" calculation.
-    const recentWsWithName = await this.db.select({
+    // #5102: empty workouts are read apart, so they take none of the 30 places a program session is
+    // looked for in, and still count as days trained.
+    const recentRows = (inProgram: SQL) => this.db.select({
       startedAt:        s.workoutSessions.startedAt,
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
@@ -2581,15 +2584,22 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         eq(s.workoutSessions.userId, userId),
         isNull(s.workoutSessions.deletedAt),
         sql`EXISTS (SELECT 1 FROM ${s.exerciseLogs} WHERE ${s.exerciseLogs.workoutSessionId} = ${s.workoutSessions.id} AND ${s.exerciseLogs.deletedAt} IS NULL)`,
+        inProgram,
       ))
       .orderBy(desc(s.workoutSessions.startedAt))
       .limit(30)
+    const [programRows, emptyRows] = await Promise.all([
+      recentRows(sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`),
+      recentRows(sql`${s.workoutSessions.phaseType} = ${NO_PROGRAM_PHASE}`),
+    ])
+    const recentWsWithName = [...programRows, ...emptyRows].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
 
     const lastWs = recentWsWithName[0] ?? null
+    const lastProgramWs = programRows[0] ?? null
 
     // Always show today's actual session first — overrides rest-day rules
-    if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
-      const todaySession = programSessionFor(lastWs, sessions)
+    if (lastProgramWs && toAestDay(lastProgramWs.startedAt, timezone) === todayAest) {
+      const todaySession = programSessionFor(lastProgramWs, sessions)
       if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common }
     }
 
