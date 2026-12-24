@@ -134,8 +134,6 @@ type Entry = {
   hydrated: boolean;
   revision: number;
   localOnly: boolean;
-  /** A reader has asked for this view from the server: a later peek does not take it out of the refreshes. */
-  live: boolean;
   queued: boolean;
   queuedManual: boolean;
   denied: boolean;
@@ -169,6 +167,7 @@ export class WorkoutResources {
   // rest stay expired and load when a reader next mounts. Kept apart from `entries` so watching a
   // view never creates an entry, and so never makes a load happen that would not have.
   private readers = new Map<string, number>();
+  private claims = new Map<string, number>();
   private listeners = new Set<() => void>();
   private invalidationListeners = new Set<(paths: string[]) => void>();
   private generation = 0;
@@ -310,7 +309,6 @@ export class WorkoutResources {
         hydrated: false,
         revision: 0,
         localOnly: false,
-        live: false,
         queued: false,
         queuedManual: false,
         denied: false,
@@ -358,9 +356,27 @@ export class WorkoutResources {
     }
     return this.holdEpoch;
   }
-  /** Every read asked of this view was a peek at the phone's copy, so nothing refreshes it. */
+  /**
+   * The last read asked of this view was a peek at the phone's copy and no mounted reader wants it from
+   * the server, so nothing refreshes it. A second reader's peek does not take it from one that does.
+   */
   private peekedOnly(entry: Entry) {
-    return entry.localOnly && !entry.live;
+    return entry.localOnly && !this.claims.get(resourceKey(entry.spec));
+  }
+  /** Registers a mounted reader that reads `spec` from the server, until the returned function is called. */
+  claim<T>(spec: Pick<ResourceSpec<T>, 'path' | 'query' | 'partition'>): () => void {
+    const key = resourceKey(spec);
+    const generation = this.generation;
+    this.claims.set(key, (this.claims.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      // As `watch`: `cancel` forgot every count.
+      if (released || generation !== this.generation) return;
+      released = true;
+      const left = (this.claims.get(key) ?? 1) - 1;
+      if (left > 0) this.claims.set(key, left);
+      else this.claims.delete(key);
+    };
   }
   load<T>(spec: ResourceSpec<T>, manual = false, localOnly = false): Promise<void> {
     const entry = this.entry(spec);
@@ -372,7 +388,6 @@ export class WorkoutResources {
       return entry.request;
     }
     entry.localOnly = localOnly;
-    entry.live ||= !localOnly;
     if (!manual && entry.hydrated && !entry.policy.shouldRefresh()) {
       return Promise.resolve();
     }
@@ -1422,6 +1437,7 @@ export class WorkoutResources {
     this.generation++;
     this.entries.clear();
     this.readers.clear();
+    this.claims.clear();
     this.mediaRequests.clear();
     this.epoch = null;
     this.changes.cancel();

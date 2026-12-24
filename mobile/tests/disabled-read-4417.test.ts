@@ -22,6 +22,8 @@ async function pulled(t: { after(fn: () => void): void }, order: ('real' | 'peek
     post: async () => ({}),
   });
   resources.watch(spec);
+  // What the hook does for a reader whose read is enabled.
+  resources.claim(spec);
   for (const kind of order) await resources.load(spec, false, kind === 'peek');
   assert.equal(reads, 1);
   await resources.refreshScreen(() => true);
@@ -32,6 +34,24 @@ for (const order of [['real', 'peek'], ['peek', 'real']] as const)
   test(`a pull reads the view again: ${order.join(' then ')}`, async (t) => {
     assert.equal(await pulled(t, [...order]), 2);
   });
+
+test('once the reader that wanted it is gone, a peek leaves the view alone again', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let reads = 0;
+  const resources = new WorkoutResources(storage, {
+    origin: 'https://example.com', userId: 'one', timezone: null,
+    get: async () => ({ n: ++reads }), post: async () => ({}),
+  });
+  resources.watch(spec);
+  const release = resources.claim(spec);
+  await resources.load(spec);
+  release();
+  await resources.load(spec, false, true);
+  await resources.refreshScreen(() => true);
+  assert.equal(reads, 1);
+});
 
 test('a view only ever peeked at is still left alone by a pull', async (t) => {
   const db = sqliteFixture();
