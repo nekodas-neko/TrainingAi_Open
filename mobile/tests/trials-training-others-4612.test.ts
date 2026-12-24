@@ -713,10 +713,6 @@ test('a tick from a person’s own button goes when that send is left (#5083)', 
   await click('Send a program');
   await click('Choose Test Base');
   assert.equal(pressed('Sam Test'), 'false');
-  // Once a program is chosen the line has been answered, and does not come back with the list.
-  await click('Back to your programs');
-  await settle();
-  assert.doesNotMatch(text(), /already has all your programs/);
 });
 
 test('“Send Sam Test a program” opens on one they do not have (#5083)', async () => {
@@ -744,4 +740,8 @@ test('when they have every program it is said, and nobody is ticked (#5083)', as
   assert.match(text(), /Sam Test already has all your programs\./);
   await click('Choose Test Base');
   assert.equal(pressed('Sam Test'), 'false');
+  // Once a program is chosen the line has been answered, and does not come back with the list.
+  await click('Back to your programs');
+  await settle();
+  assert.doesNotMatch(text(), /already has all your programs/);
 });
