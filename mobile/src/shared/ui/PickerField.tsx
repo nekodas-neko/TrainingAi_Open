@@ -1,3 +1,4 @@
+import { ActivityIndicator } from 'react-native';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { Pressable } from './Pressable';
@@ -16,12 +17,15 @@ export function PickerField({
   value,
   onPress,
   disabled = false,
+  busy = false,
   error,
 }: {
   label: string;
   value: string;
   onPress: () => void;
   disabled?: boolean;
+  /** The choices are being read: a spinner stands where the chevron was, and a press waits. */
+  busy?: boolean;
   /** Why the choice was refused, drawn under the field and announced. */
   error?: string;
 }) {
@@ -40,8 +44,8 @@ export function PickerField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={pickerSpokenLabel(label, value)}
-        accessibilityState={{ disabled }}
-        disabled={disabled}
+        accessibilityState={{ disabled: disabled || busy, busy }}
+        disabled={disabled || busy}
         onPress={onPress}
         style={{
           minHeight: theme.sizes.touchTarget,
@@ -62,7 +66,11 @@ export function PickerField({
         >
           {value}
         </AppText>
-        <Icon name="expand" tone="muted" size={theme.sizes.iconSmall} />
+        {busy ? (
+          <ActivityIndicator color={theme.colors.muted} />
+        ) : (
+          <Icon name="expand" tone="muted" size={theme.sizes.iconSmall} />
+        )}
       </Pressable>
       {!!error && (
         <AppText variant="caption" tone="danger" accessibilityLiveRegion={fieldMessageLiveRegion(true)}>

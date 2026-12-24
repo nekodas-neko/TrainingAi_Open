@@ -99,3 +99,11 @@ test('every picker draws the shared field', () => {
     assert.match(readFileSync(join(src, path), 'utf8'), /<PickerField\b/, path);
   }
 });
+
+test('a picker that is reading its choices shows a spinner, as the calendar button did', () => {
+  const field = readFileSync(new URL('../src/shared/ui/PickerField.tsx', import.meta.url), 'utf8');
+  assert.match(field, /busy \? \(\s*<ActivityIndicator/);
+  assert.match(field, /disabled: disabled \|\| busy, busy/);
+  const settings = readFileSync(new URL('../src/features/platform/components/IntegrationSettings.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /label="Workout calendar"[\s\S]{0,400}?busy=\{busy\}/);
+});

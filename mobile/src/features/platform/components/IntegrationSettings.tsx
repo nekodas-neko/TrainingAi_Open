@@ -172,7 +172,7 @@ export function IntegrationSettings() {
                   'Calendar selected')
                 : 'Not set'
             }
-            disabled={busy}
+            busy={busy}
             onPress={() =>
               void run(async () => {
                 setChoices(await calendars(true));

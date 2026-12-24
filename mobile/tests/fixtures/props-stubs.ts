@@ -9,6 +9,7 @@ const shown =
     h('div', { 'data-ui': name, 'data-props': JSON.stringify(rest) }, children);
 
 export const View = shown('View');
+export const ActivityIndicator = shown('ActivityIndicator');
 export const Pressable = shown('Pressable');
 export const AppText = shown('AppText');
 export const Card = shown('Card');
