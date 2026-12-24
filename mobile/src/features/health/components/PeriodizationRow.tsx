@@ -40,7 +40,12 @@ export function PeriodizationRow({
           direction="row"
           align="center"
           gap="md"
-          style={{ paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm }}
+          style={{
+            paddingHorizontal: theme.spacing.md,
+            paddingTop: theme.spacing.sm,
+            // With the link below, its own box supplies the space under the status.
+            paddingBottom: row.needsBaseline ? 0 : theme.spacing.sm,
+          }}
         >
           <SessionGlyph
             icon={session.icon}
@@ -64,12 +69,11 @@ export function PeriodizationRow({
         </Stack>
       </TouchSurface>
       {row.needsBaseline && (
-        // Pulled up into the padding under the status, so the row grows by about one line while the
-        // link keeps a full touch target; indented to start where the status does.
+        // Directly under the tappable part and never over it, so a tap on the status opens the
+        // session; indented to start where the status does.
         <Stack
           direction="row"
           style={{
-            marginTop: -theme.spacing.lg,
             paddingLeft: theme.spacing.md * 2 + theme.sizes.iconCompact - theme.spacing.lg,
           }}
         >
