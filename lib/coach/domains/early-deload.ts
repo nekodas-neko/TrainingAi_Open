@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
-import { DELETED_PROGRAM_UNDO, goneTargetPreview, undoRefused } from './types'
+import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { drawnForAnotherProgram } from './drawn-program'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
@@ -97,8 +97,8 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
 
     async preview(db, userId, patch): Promise<PreviewResult> {
       const state = await loadState(db, userId, today, timezone)
-      if (!state) return patch.targetId ? goneTargetPreview(patch.targetId) : { consequences: [], drift: [], target: null }
-      if (await drawnForAnotherProgram(db, userId, patch, state.programId)) return goneTargetPreview(patch.targetId)
+      // #5149: a program the card was not drawn for is not its target, the same as a deleted one.
+      if (!state || await drawnForAnotherProgram(db, userId, patch, state.programId)) return { consequences: [], drift: [], target: null }
 
       const change = patch.changes.find(c => c.field === 'deloadNow')
       const consequences: Consequence[] = []

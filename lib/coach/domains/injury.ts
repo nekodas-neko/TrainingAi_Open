@@ -6,7 +6,7 @@ import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-subst
 import { INJURY_AREA_WHITESPACE, INJURY_NOTE_MAX, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, mergeInjuryNote, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
 import { REPLACES_NOTE, type CoachPatch, type PatchChange } from '../patch'
-import { driftAgainst, goneTargetPreview, undoRefused } from './types'
+import { driftAgainst, undoRefused } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 
 /**
@@ -331,7 +331,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
   async preview(db, userId, patch): Promise<PreviewResult> {
     const muscle = patch.changes.find(c => c.field === 'muscleName')?.to as string | undefined
     const resolving = patch.changes.find(c => c.field === 'resolved')
-    if (resolving && patch.targetId && await injuryGone(db, userId, patch.targetId)) return goneTargetPreview(patch.targetId)
+    if (resolving && patch.targetId && await injuryGone(db, userId, patch.targetId)) return { consequences: [], drift: [], target: null }
     const existing = muscle ? await activeInjury(db, userId, muscle) : null
 
     const consequences: Consequence[] = []

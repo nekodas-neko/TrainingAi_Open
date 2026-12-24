@@ -5,14 +5,16 @@
  * Runs only against a real Postgres (DATABASE_URL). Made-up names only; no model is called.
  */
 import { randomUUID } from 'node:crypto'
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
-import { COACH_TARGET_GONE_TEXT } from '@trainingai/shared/coach/patch'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
 const TODAY = '2026-11-22'
 const U = randomUUID()
 const OTHER = randomUUID()
+const session = vi.hoisted(() => ({ userId: '' }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: session.userId, timezone: 'Australia/Brisbane' } }) }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () => {
   let pool: import('pg').Pool
@@ -54,12 +56,20 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
   const DELOAD = [{ id: 'd', field: 'deloadNow', from: false, to: true }]
   const look = (patch: never) => preview(db, U, patch, TODAY, TZ)
   const run = (patch: { changes: { id: string }[] }) => apply.applyCoachPatch(db, U, patch as never, patch.changes.map(c => c.id), TODAY, TZ)
-  const GONE = { drift: [], refusal: COACH_TARGET_GONE_TEXT, gone: true, consequences: [{ kind: 'warn', text: COACH_TARGET_GONE_TEXT }] }
+  // The route answers 404 for this, as it did before: an older phone build checking a lost Apply reads any 200
+  // without drift as "not applied". The cards put their own words on the 404.
+  const GONE = { consequences: [], drift: [], target: null }
+  const routeStatus = async (patch: unknown) => {
+    session.userId = U
+    const { POST } = await import('@/app/api/coach/preview/route')
+    return (await POST(new Request('http://localhost/api/coach/preview', { method: 'POST', body: JSON.stringify(patch) }))).status
+  }
   const rows = async () => (await pool.query(`SELECT * FROM programs WHERE user_id = ANY($1) ORDER BY id`, [[U, OTHER]])).rows
   const changeCount = async () => Number((await pool.query(`SELECT count(*) n FROM coach_changes WHERE user_id = $1`, [U])).rows[0].n)
 
-  it('Mark recovered on a deleted injury previews as gone; on a live one it does not', async () => {
+  it('Mark recovered on a deleted injury is not found in preview; on a live one it does not', async () => {
     expect(await look(recover(await injury(true)) )).toMatchObject(GONE)
+    expect(await routeStatus(recover(await injury(true)) )).toBe(404)
     const live = await look(recover(await injury(false)))
     expect(live.refusal).toBeUndefined()
     expect(live.target).not.toBeNull()
@@ -69,10 +79,11 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
     ['session_exercise', [{ id: 'x', field: 'exerciseName', from: 'Q5149 Fly', to: 'Q5149 Press' }]],
     ['session_exercise', [{ id: 'x', field: 'removed', from: false, to: true }]],
     ['lift_preference', [{ id: 'x', field: 'restSec', from: null, to: 90 }]],
-  ])('a %s card for a deleted program previews as gone', async (domain, changes) => {
+  ])('a %s card for a deleted program is not found in preview', async (domain, changes) => {
     const { id, slot } = await program('Q5149')
     await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
     expect(await look(patchOf(domain, slot, changes))).toMatchObject(GONE)
+    expect(await routeStatus(patchOf(domain, slot, changes))).toBe(404)
   })
 
   it('a removal whose slot is already removed still reads as holding', async () => {
@@ -117,10 +128,11 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
       return { drawn: drawn.id, next: next.id }
     }
 
-    it('drawn for another program previews as gone and is refused, writing nothing', async () => {
+    it('drawn for another program is not found in preview and is refused, writing nothing', async () => {
       const { drawn } = await swapPrograms()
       const before = await rows()
       expect(await look(patchOf(domain, drawn, [...changes]))).toMatchObject(GONE)
+      expect(await routeStatus(patchOf(domain, drawn, [...changes]))).toBe(404)
       expect(await run({ domain, targetId: drawn, changes: [...changes] } as never)).toStrictEqual({ ok: false, reason: 'not_found' })
       expect(await rows()).toEqual(before)
       expect(await changeCount()).toBe(0)
@@ -132,10 +144,11 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
       expect(await run({ domain, targetId: id, changes: [...changes] } as never)).toMatchObject({ ok: true })
     })
 
-    it('for a program deleted with none active previews as gone', async () => {
+    it('for a program deleted with none active is not found in preview', async () => {
       const { id } = await program('Q5149')
       await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
       expect(await look(patchOf(domain, id, [...changes]))).toMatchObject(GONE)
+      expect(await routeStatus(patchOf(domain, id, [...changes]))).toBe(404)
     })
 
     // A card saved without the id, by an older version: its age is read from the stored conversation.
@@ -161,6 +174,7 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
         expect(await run(patch as never)).toMatchObject({ ok: true })
       } else {
         expect(seen).toMatchObject(GONE)
+        expect(await routeStatus(patch)).toBe(404)
         expect(await run(patch as never)).toStrictEqual({ ok: false, reason: 'not_found' })
         expect(await changeCount()).toBe(0)
       }

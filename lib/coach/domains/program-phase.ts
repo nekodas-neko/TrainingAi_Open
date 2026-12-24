@@ -4,7 +4,7 @@ import * as s from '@/lib/data/postgres/schema'
 import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor, countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { FIELD_LABEL } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
-import { driftAgainst, goneTargetPreview, DELETED_PROGRAM_UNDO, undoRefused } from './types'
+import { driftAgainst, DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { drawnForAnotherProgram } from './drawn-program'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
@@ -96,8 +96,8 @@ export const programPhaseHandler: DomainHandler = {
 
   async preview(db, userId, patch): Promise<PreviewResult> {
     const state = await loadState(db, userId)
-    if (!state) return patch.targetId ? goneTargetPreview(patch.targetId) : { consequences: [], drift: [], target: null }
-    if (await drawnForAnotherProgram(db, userId, patch, state.programId)) return goneTargetPreview(patch.targetId)
+    // #5149: a program the card was not drawn for is not its target, the same as a deleted one.
+    if (!state || await drawnForAnotherProgram(db, userId, patch, state.programId)) return { consequences: [], drift: [], target: null }
 
     const drift = driftAgainst(patch.changes, state as unknown as Record<string, unknown>)
     const consequences: Consequence[] = []
