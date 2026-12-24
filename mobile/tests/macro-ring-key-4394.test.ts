@@ -15,6 +15,7 @@ test('a screen reader still hears each share, with the grams it belongs to', asy
   const { macroSpoken } = await import('../src/features/nutrition/data/energy-model.ts');
   assert.equal(macroSpoken('Protein', 40.4, 150, 0.25), 'Protein, 40 of 150 grams, 25% of calories');
   assert.equal(macroSpoken('Fat', 10, null, 0.3), 'Fat, 10 grams, 30% of calories');
-  assert.equal(macroSpoken('Carbs', null, 200, 0), 'Carbs, no figure yet');
+  assert.equal(macroSpoken('Carbs', null, 200, 0), 'Carbs, no figure yet, target 200 grams');
+  assert.equal(macroSpoken('Carbs', null, null, 0), 'Carbs, no figure yet');
   assert.match(card, /accessibilityLabel=\{macroSpoken\(/);
 });
