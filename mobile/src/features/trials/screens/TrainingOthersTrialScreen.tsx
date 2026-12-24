@@ -18,7 +18,7 @@ import { TraineeReader, type TraineeAnswer, type TraineeReport } from '../compon
 import { TrainerPeople } from '../components/TrainerPeople';
 import { TrainerReceived } from '../components/TrainerReceived';
 import { SENT_NOTE, askableTrainees, sentBlock, unreadableTraineesLine } from '../data/programs-sent';
-import { sendToSeveral, type SendResult } from '../data/send-several';
+import { locksPerson, sendToSeveral, type SendResult } from '../data/send-several';
 import { DELETE_RECORD_CONFIRM, SENT_RECORD_KEY, emptyRecord, readRecord, saveRecord } from '../data/sent-record';
 import { NOT_READ_NOTE } from '../data/stored-read';
 import { NO_PIPELINE_LINE, PIPELINE_NOTE, pipelineRow, trainerRows, waitingRequests } from '../data/trainee-pipeline';
@@ -27,7 +27,7 @@ import { assignable, ownPrograms } from '../data/trainer-assign';
 import { assignedToMeSpec, relationshipsSpec, type TrainerRelationshipRow } from '../data/trainer-models';
 import { DELETE_NOTES_CONFIRM, TRAINER_NOTES_KEY, emptyNotes, readNotes, saveNotes, withPersonNote, type NotesState, type PersonNote } from '../data/trainer-notes';
 import { onRelationshipEnded, queueStoreWork, unlessTaken } from '../data/trainer-stores';
-import { peopleGroups } from '../data/trainer-view';
+import { peopleGroups, personName } from '../data/trainer-view';
 import { askedRow, traineeListRow } from '../data/training-others';
 import { useSentRecorder } from '../data/useSentRecorder';
 import { useTrialGateWithRetry } from '../data/useTrials';
@@ -35,6 +35,9 @@ import { useTrialResource } from '../data/useTrialResource';
 import { useTrialStored } from '../data/useTrialStored';
 
 export const TRAINING_OTHERS_NAME = 'Training others';
+
+const cleanName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+const sameName = (a: string, b: string) => cleanName(a) === cleanName(b);
 
 const without = <T,>(record: Record<string, T>, key: string) => {
   const { [key]: _gone, ...rest } = record;
@@ -185,7 +188,8 @@ export function TrainingOthersTrialScreen({
         current: (id) => latest.current.find((row) => row.traineeId === id) ?? null,
         onResult: (id, result) => {
           setResults((now) => ({ ...now, [key]: { ...(now[key] ?? {}), [id]: result } }));
-          setTicked((now) => now.filter((other) => other !== id));
+          // Another program chosen meanwhile has its own ticks, which this send does not touch.
+          if (tickedFor.current === programId) setTicked((now) => now.filter((other) => other !== id));
           // It went through, or may have: what they have is read again.
           if (result.outcome === 'sent' || result.outcome === 'no-answer') trainees.refreshOne(id);
         },
@@ -196,21 +200,53 @@ export function TrainingOthersTrialScreen({
       setSending(false);
     }
   };
-  const tick = (id: string, ticking: boolean) => setTicked((now) => (ticking ? (now.includes(id) ? now : [...now, id]) : now.filter((other) => other !== id)));
-  // Ticks belong to the program they were made on; a running send keeps its own until each person has answered.
+  // A tick that came from a person's own "Send … a program" button: it goes when that send is left (#5083).
+  const fromButton = useRef<string | null>(null);
+  const [nothingToSend, setNothingToSend] = useState<string | null>(null);
+  const tick = (id: string, ticking: boolean) => {
+    if (id === fromButton.current) fromButton.current = null;
+    setTicked((now) => (ticking ? (now.includes(id) ? now : [...now, id]) : now.filter((other) => other !== id)));
+  };
+  // Ticks belong to the program they were made on, a running send's too: it was given its people when it began.
   const tickedFor = useRef<string | null>(null);
   const pickProgram = (id: string) => {
-    if (!busy.current && tickedFor.current && tickedFor.current !== id) setTicked([]);
+    if (tickedFor.current && tickedFor.current !== id) setTicked([]);
     tickedFor.current = id;
     setChosenId(id);
   };
+  /** Whether they already have this program: one of that name is in their account, or this screen sent it. */
+  const theyHave = (traineeId: string, program: SavedProgram) =>
+    (trainees.answers[traineeId]?.programs ?? []).some((sent) => sameName(sent.name, program.name)) ||
+    locksPerson(results[`${program.id}\u0000${program.name}`]?.[traineeId]);
   const startSend = (traineeId?: string | null) => {
+    setNothingToSend(null);
     // A send asked for from one person is for that person alone, whatever was ticked before.
     if (traineeId && !busy.current) {
-      setTicked([traineeId]);
-      tickedFor.current = chosenId;
+      const lacking = (mine ?? []).filter((program) => !theyHave(traineeId, program));
+      if (mine?.length && lacking.length === 0) {
+        const row = accepted.find((entry) => entry.traineeId === traineeId);
+        setNothingToSend(`${row ? personName(row.otherUser) : 'This person'} already has all your programs.`);
+        setTicked([]);
+        setChosenId(null);
+        tickedFor.current = null;
+        fromButton.current = null;
+      } else {
+        // Opened on one they do not have, when a program was already chosen and they have that one.
+        const next = chosen && theyHave(traineeId, chosen) ? ((lacking.find((program) => assignable(program).ok) ?? lacking[0])?.id ?? null) : chosenId;
+        setChosenId(next);
+        tickedFor.current = next;
+        setTicked([traineeId]);
+        fromButton.current = traineeId;
+      }
     }
     setSendOpen(true);
+  };
+  const leaveSend = () => {
+    setSendOpen(false);
+    setNothingToSend(null);
+    const own = fromButton.current;
+    fromButton.current = null;
+    if (own) setTicked((now) => now.filter((id) => id !== own));
   };
 
   const anyRefreshing = Object.values(trainees.answers).some((answer) => answer.refreshing);
@@ -236,9 +272,9 @@ export function TrainingOthersTrialScreen({
         : (trainees.answers[row.traineeId!] ?? { read: 'reading', programs: null, refreshing: false });
 
   const noteStore = notes.failed ? (
-    <StoredFailedCard onRetry={notes.retry} onStartAgain={notes.startAgain} />
+    <StoredFailedCard what="your notes" onRetry={notes.retry} onStartAgain={notes.startAgain} />
   ) : null;
-  const recordStore = record.failed ? <StoredFailedCard onRetry={record.retry} onStartAgain={record.startAgain} /> : null;
+  const recordStore = record.failed ? <StoredFailedCard what="what you sent" onRetry={record.retry} onStartAgain={record.startAgain} /> : null;
   const deletes = (
     <>
       {notes.loaded && Object.keys(notes.value).length > 0 ? (
@@ -458,7 +494,10 @@ export function TrainingOthersTrialScreen({
             onBack={() => setChosenId(null)}
           />
         ) : (
-          <PickProgram programs={mine!} onPick={pickProgram} openPrograms={openPrograms} />
+          <>
+            {nothingToSend ? <AppText accessibilityRole="alert">{nothingToSend}</AppText> : null}
+            <PickProgram programs={mine!} onPick={pickProgram} openPrograms={openPrograms} />
+          </>
         )
       }
     </Part>
@@ -468,7 +507,7 @@ export function TrainingOthersTrialScreen({
     <JoinedPage
       title={TRAINING_OTHERS_NAME}
       subtitle="Trial · trainers and trainees"
-      onBack={sendOpen ? () => setSendOpen(false) : open ? () => setOpenId(null) : onBack}
+      onBack={sendOpen ? leaveSend : open ? () => setOpenId(null) : onBack}
       gate={gate}
       retrySwitch={retrySwitch}
       reads={reads}

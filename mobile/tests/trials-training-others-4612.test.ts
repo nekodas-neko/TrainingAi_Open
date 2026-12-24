@@ -246,6 +246,8 @@ test('the send shows what changes before anything goes, to several people, with 
 
 test('closing the send while it runs and opening it again never sends twice, and an unanswered send stays locked', async () => {
   full();
+  // She does not have this one yet, or her own button would have nothing to send (#5083).
+  read(sentPath(2), { programs: [] });
   let release = () => {};
   answer.current = () => new Promise((_, reject) => (release = () => reject(new TypeError('network down'))));
   await mount();
@@ -441,7 +443,7 @@ test('a damaged or unreadable note store says so, writes nothing over it, and Re
   phone.set(TRAINER_NOTES_KEY, '{"half');
   await mount();
   await click(rowFor('Aroha Test'));
-  assert.match(text(), /Couldn’t read what you saved/);
+  assert.match(text(), /Couldn’t read your notes/);
   assert.equal(noteBox('Aroha Test'), null);
   assert.equal(phone.get(TRAINER_NOTES_KEY), '{"half');
 
@@ -450,7 +452,7 @@ test('a damaged or unreadable note store says so, writes nothing over it, and Re
   control.down = true;
   await mount();
   await click(rowFor('Aroha Test'));
-  assert.match(text(), /Couldn’t read what you saved/);
+  assert.match(text(), /Couldn’t read your notes/);
   control.down = false;
   await click('Retry');
   assert.equal(noteBox('Aroha Test').value, 'Saved words');
@@ -543,7 +545,7 @@ test('a damaged record of what was sent says so and is left alone', async () => 
   phone.set(SENT_RECORD_KEY, '{"half');
   await mount();
   await click(rowFor('Aroha Test'));
-  assert.match(text(), /Couldn’t read what you saved/);
+  assert.match(text(), /Couldn’t read what you sent/);
   assert.equal(phone.get(SENT_RECORD_KEY), '{"half');
 });
 
@@ -619,7 +621,7 @@ test('a person’s own send keeps their tick through the first program chosen', 
   assert.equal(pressed('Aroha Test'), 'false');
 });
 
-test('while a send runs, neither another person’s send nor another program changes who is ticked', async () => {
+test('while a send runs, another person’s send changes no tick, and another program starts unticked', async () => {
   twoPrograms();
   let release = () => {};
   answer.current = () => new Promise((done) => (release = () => done({ ok: true, assignmentId: 'a-1' })));
@@ -635,7 +637,8 @@ test('while a send runs, neither another person’s send nor another program cha
   assert.deepEqual([pressed('Aroha Test'), pressed('Sam Test')], ['true', 'false']);
   await click('Back to your programs');
   await click('Choose Test Peak');
-  assert.deepEqual([pressed('Aroha Test'), pressed('Sam Test')], ['true', 'false']);
+  // #5083: the tick was made for the first program.
+  assert.deepEqual([pressed('Aroha Test'), pressed('Sam Test')], ['false', 'false']);
   await dom.act(async () => release());
   await settle();
   assert.equal(writes.length, 1);
@@ -664,19 +667,19 @@ test('when the list of programs sent to you fails, the comparison says it could 
   assert.deepEqual([...refreshed].sort(), [ASSIGNED, PROGRAMS].sort());
 });
 
-for (const [what, key] of [['notes', TRAINER_NOTES_KEY], ['kept sends', SENT_RECORD_KEY]] as const) {
+for (const [what, key, title] of [['notes', TRAINER_NOTES_KEY, 'Couldn’t read your notes'], ['kept sends', SENT_RECORD_KEY, 'Couldn’t read what you sent']] as const) {
   test(`damaged ${what} can be read again or started again from the main list, with nobody accepted`, async () => {
     full();
     read(RELATIONSHIPS, { asTrainer: [], asTrainee: [] });
     phone.set(key, '{"half');
     await mount();
-    assert.match(text(), /Couldn’t read what you saved/);
+    assert.ok(text().includes(title), text());
     assert.ok(named('Retry'));
     await click('Start again');
     assert.equal(phone.get(key), '{"half', 'asked first');
     await click([...doc().querySelectorAll('[data-ui=Confirm] button')][0]!);
     assert.equal(phone.has(key), false);
-    assert.doesNotMatch(text(), /Couldn’t read what you saved/);
+    assert.ok(!text().includes(title));
   });
 
   test(`damaged ${what} are said once while a person is open`, async () => {
@@ -684,9 +687,57 @@ for (const [what, key] of [['notes', TRAINER_NOTES_KEY], ['kept sends', SENT_REC
     phone.set(key, '{"half');
     await mount();
     await click(rowFor('Aroha Test'));
-    assert.equal(text().split('Couldn’t read what you saved').length - 1, 1);
+    assert.equal(text().split(title).length - 1, 1);
     await click(rowFor('Aroha Test'));
     await click(rowFor('Kit Test'));
-    assert.equal(text().split('Couldn’t read what you saved').length - 1, 1);
+    assert.equal(text().split(title).length - 1, 1);
   });
 }
+
+test('with both damaged, each “Start again” says which it clears (#5083)', async () => {
+  full();
+  phone.set(TRAINER_NOTES_KEY, '{"half');
+  phone.set(SENT_RECORD_KEY, '{"half');
+  await mount();
+  assert.ok(named('Start again: your notes'));
+  assert.ok(named('Start again: what you sent'));
+});
+
+test('a tick from a person’s own button goes when that send is left (#5083)', async () => {
+  two();
+  await mount();
+  await click(rowFor('Sam Test'));
+  await click('Send Sam Test a program');
+  await back();
+  await settle();
+  await click('Send a program');
+  await click('Choose Test Base');
+  assert.equal(pressed('Sam Test'), 'false');
+});
+
+test('“Send Sam Test a program” opens on one they do not have (#5083)', async () => {
+  twoPrograms();
+  read(sentPath(4), { programs: [theirs('Test Base')] });
+  await mount();
+  await click('Send a program');
+  await click('Choose Test Base');
+  await back();
+  await settle();
+  await click(rowFor('Sam Test'));
+  await click('Send Sam Test a program');
+  assert.match(text(), /Test Peak/);
+  assert.equal(pressed('Sam Test'), 'true');
+  await click('Send to 1 person');
+  assert.equal((writes[0]!.body as { program: { name: string } }).program.name, 'Test Peak');
+});
+
+test('when they have every program it is said, and nobody is ticked (#5083)', async () => {
+  twoPrograms();
+  read(sentPath(4), { programs: [theirs('Test Base'), theirs('test peak')] });
+  await mount();
+  await click(rowFor('Sam Test'));
+  await click('Send Sam Test a program');
+  assert.match(text(), /Sam Test already has all your programs\./);
+  await click('Choose Test Base');
+  assert.equal(pressed('Sam Test'), 'false');
+});
