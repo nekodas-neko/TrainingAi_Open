@@ -5,8 +5,9 @@ import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { APPLY_PRIOR_DATA_LABEL, periodizationRow } from '../data/training-view';
 
 /**
- * One AI Periodization row: the tappable session card, and beside it the optional "use prior
- * data" button. The card's `flex: 1` has to reach the row through TouchSurface's wrapper (#4067).
+ * One AI Periodization row: the tappable session card and, inside it under the status, the optional
+ * "use prior data" link, so every row is the full width (#4394). The link is a sibling of the
+ * tappable part, not inside it, so a screen reader reaches both.
  */
 export function PeriodizationRow({
   session,
@@ -26,9 +27,11 @@ export function PeriodizationRow({
   const { theme } = useTheme();
   const row = periodizationRow(session);
   return (
-    <Stack direction="row" align="center" gap="sm">
+    <Stack
+      gap="none"
+      style={{ borderRadius: theme.radii.control, backgroundColor: insetFill(theme, '99') }}
+    >
       <TouchSurface
-        style={{ flex: 1, minWidth: 0 }}
         accessibilityRole="button"
         accessibilityLabel={`${session.sessionName}, ${row.label}`}
         onPress={onOpen}
@@ -38,10 +41,10 @@ export function PeriodizationRow({
           align="center"
           gap="md"
           style={{
-            borderRadius: theme.radii.control,
-            backgroundColor: insetFill(theme, '99'),
             paddingHorizontal: theme.spacing.md,
-            paddingVertical: theme.spacing.sm,
+            paddingTop: theme.spacing.sm,
+            // With the link below, its own box supplies the space under the status.
+            paddingBottom: row.needsBaseline ? 0 : theme.spacing.sm,
           }}
         >
           <SessionGlyph
@@ -66,15 +69,24 @@ export function PeriodizationRow({
         </Stack>
       </TouchSurface>
       {row.needsBaseline && (
-        <AppButton
-          title={APPLY_PRIOR_DATA_LABEL}
-          variant="ghost"
-          textVariant="finePrint"
-          busy={busy}
-          disabled={disabled}
-          accessibilityLabel={`Use prior data for ${session.sessionName}`}
-          onPress={onApplyPriorData}
-        />
+        // Directly under the tappable part and never over it, so a tap on the status opens the
+        // session; indented to start where the status does.
+        <Stack
+          direction="row"
+          style={{
+            paddingLeft: theme.spacing.md * 2 + theme.sizes.iconCompact - theme.spacing.lg,
+          }}
+        >
+          <AppButton
+            title={APPLY_PRIOR_DATA_LABEL}
+            variant="ghost"
+            textVariant="finePrint"
+            busy={busy}
+            disabled={disabled}
+            accessibilityLabel={`Use prior data for ${session.sessionName}`}
+            onPress={onApplyPriorData}
+          />
+        </Stack>
       )}
     </Stack>
   );

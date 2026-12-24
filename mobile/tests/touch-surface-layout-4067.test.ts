@@ -75,7 +75,7 @@ test('a surface with no style is content-sized: the wrapper does not grow', () =
   assert.equal(wrapper.style.flexGrow, 0);
 });
 
-test('Periodization row: the text column sits in a wrapper that takes the row width beside the button', () => {
+test('Periodization row: the card is the full width and the prior-data link sits inside it, under the status (#4394)', () => {
   const session = {
     sessionId: 's1',
     sessionName: 'Upper Body Hypertrophy',
@@ -100,17 +100,45 @@ test('Periodization row: the text column sits in a wrapper that takes the row wi
   const wrapper = chain.find((n: Node) => n.ui === 'Animated.View');
   const pressable = chain.find((n: Node) => n.ui === 'Pressable');
   assert.ok(wrapper && pressable);
-  // The wrapper is the outer row's direct child, next to the "use prior data" button.
+  // One column: the tappable card over the link, nothing beside either.
   assert.equal(wrapper.parent?.ui, 'Stack');
-  assert.equal(wrapper.parent?.direction, 'row');
+  assert.equal(wrapper.parent?.direction, 'column');
   assert.equal(byUi(wrapper.parent as Node, 'AppButton').length, 1);
-  assert.equal(wrapper.style.flexGrow, 1);
-  assert.equal(wrapper.style.flexShrink, 1);
-  assert.equal(wrapper.style.minWidth, 0);
+  assert.equal(byUi(wrapper, 'AppButton').length, 0, 'the link is not inside the pressable card');
   // Nothing between the wrapper and the text column puts a placement key on the Pressable.
   for (const key of ['flex', 'flexShrink', 'minWidth']) assert.equal(key in pressable.style, false, key);
   assert.equal(pressable.parent, wrapper);
   // The text column itself may shrink to the space it is given and truncate.
   assert.equal(name.parent?.style.flex, 1);
   assert.equal(name.parent?.style.minWidth, 0);
+});
+
+test('Periodization row: the link starts below the pressable card, never over it (#4394)', () => {
+  const draw = (baselineComplete: boolean) =>
+    render(
+      createElement(PeriodizationRow, {
+        session: {
+          sessionId: 's1',
+          sessionName: 'Upper A',
+          icon: null,
+          lastTrainedDaysAgo: 2,
+          state: { phase: 'baseline', baselineComplete, sessionsInPhase: 0 },
+        },
+        phaseColors: {},
+        busy: false,
+        disabled: false,
+        onOpen: () => {},
+        onApplyPriorData: () => {},
+      }),
+    );
+  const tree = draw(false);
+  const [button] = byUi(tree, 'AppButton');
+  for (const box of ancestors(button)) {
+    for (const [key, value] of Object.entries(box.style ?? {})) {
+      if (/^(margin|top)/.test(key)) assert.ok(!(Number(value) < 0) && !Number.isNaN(Number(value)), `${key} ${value}`);
+    }
+  }
+  const padded = (t: Node) => find(t, (n: Node) => n.ui === 'Stack' && 'paddingTop' in (n.style ?? {}))[0];
+  assert.equal(padded(tree).style.paddingBottom, 0);
+  assert.ok(Number(padded(draw(true)).style.paddingBottom) !== 0, 'a row with no link keeps its padding');
 });

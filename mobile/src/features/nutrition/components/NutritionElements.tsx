@@ -95,6 +95,26 @@ export function MacroLine({
   );
 }
 /**
+ * The line under a meal's foods: the three macros in words. No calories: the meal's header has them
+ * (#4394). Each word carries its macro's colour; the name is there, so colour is not the only sign.
+ */
+export function MealMacroLine({ value }: { value: Pick<Food, 'proteinG' | 'carbsG' | 'fatG'> }) {
+  const { theme } = useTheme();
+  const colors = [theme.macros.protein, theme.macros.carbs, theme.macros.fat];
+  return (
+    <AppText variant="micro" tone="muted">
+      {(['proteinG', 'carbsG', 'fatG'] as const).map((key, i) => (
+        <AppText key={key} variant="micro" tone="muted">
+          {i > 0 ? ' · ' : ''}
+          <AppText variant="micro" style={{ color: colors[i] }}>
+            {['Protein', 'Carbs', 'Fat'][i]} {Math.round(value[key])} g
+          </AppText>
+        </AppText>
+      ))}
+    </AppText>
+  );
+}
+/**
  * The stated calories do not match the stated macros: the current app's warning
  * (components/nutrition/macro-calorie-warning.tsx). It warns and offers the Atwater figure; the
  * calories only change on the person's tap.

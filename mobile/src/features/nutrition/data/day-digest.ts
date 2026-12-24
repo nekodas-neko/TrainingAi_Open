@@ -37,3 +37,11 @@ export const TRENDS_OFFLINE = 'You’re offline, so the comparison with the last
 export function trendsEmptyNotice(input: { hasRows: boolean; offline: boolean }): string | null {
   return !input.hasRows && input.offline ? TRENDS_OFFLINE : null;
 }
+
+/**
+ * The name of the day review, on the Nutrition button and the sheet it opens (#4394). A past day is
+ * not called today (#4595).
+ */
+export function reviewName(date: string, today: string) {
+  return date === today ? 'Review today' : 'Review this day';
+}

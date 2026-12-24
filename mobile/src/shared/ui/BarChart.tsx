@@ -72,6 +72,8 @@ export function BarChart({
     reduced?: boolean;
     annotation?: string;
     selected?: boolean;
+    /** A day still ahead: no bar and no empty-day stub, and a dimmed name (#4437). */
+    upcoming?: boolean;
   }[];
 }) {
   const { theme } = useTheme();
@@ -109,7 +111,7 @@ export function BarChart({
           <View
             key={index}
             style={{ flex: 1, minWidth: 0 }}
-            accessibilityLabel={`${bar.accessibleLabel ?? bar.label}: ${bar.spokenValue ?? `${Math.round(bar.value)} ${unit}`}${bar.annotation ? ', ' + bar.annotation : ''}`}
+            accessibilityLabel={`${bar.accessibleLabel ?? bar.label}: ${bar.upcoming ? 'still to come' : (bar.spokenValue ?? `${Math.round(bar.value)} ${unit}`)}${bar.annotation ? ', ' + bar.annotation : ''}`}
           >
             <Svg
               viewBox={`0 0 40 ${drawn}`}
@@ -139,7 +141,7 @@ export function BarChart({
                     fill={color}
                   />
                 ))
-              ) : (
+              ) : bar.upcoming ? null : (
                 <Rect x="0" y={drawn - 6} width="40" height="6" fill={theme.colors.border} />
               )}
               {bar.reduced && (
@@ -157,7 +159,7 @@ export function BarChart({
               adjustsFontSizeToFit
               minimumFontScale={0.7}
               variant={readable ? 'caption' : 'micro'}
-              tone={bar.selected ? 'brand' : readable ? 'text' : 'muted'}
+              tone={bar.selected ? 'brand' : readable && !bar.upcoming ? 'text' : 'muted'}
               style={{ textAlign: 'center', marginTop: labelGap, ...(labelWeight ? { fontWeight: labelWeight } : null) }}
             >
               {bar.label}

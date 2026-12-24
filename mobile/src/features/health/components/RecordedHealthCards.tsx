@@ -81,15 +81,10 @@ function TimeInZoneCardImpl() {
             readable
             gridlines
             yAxis
-            bars={days.map((day, index) => ({
-              // Weekday names read at a glance; a month of bars would collide, so every
-              // seventh bar carries its date and the rest stay blank.
-              label:
-                window === 'month'
-                  ? index % 7 === 0
-                    ? formatDateDisplay(day.day, 'short')
-                    : ''
-                  : formatDateDisplay(day.day, 'weekday'),
+            thinAxis={window === 'month'}
+            bars={days.map((day) => ({
+              // Weekday names read at a glance; a month is dated, and the chart thins the dates.
+              label: formatDateDisplay(day.day, window === 'month' ? 'short' : 'weekday'),
               segments: zones.map((zone, index) => ({
                 label: zone.name,
                 value: day.seconds[index] / 60,

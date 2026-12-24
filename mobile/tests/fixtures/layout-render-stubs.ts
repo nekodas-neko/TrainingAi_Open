@@ -39,7 +39,7 @@ export const useTheme = () => ({
   theme: {
     radii: { control: 8 },
     colors: { background: '#000000', muted: '#888888' },
-    spacing: { sm: 8, md: 12 },
+    spacing: { sm: 8, md: 12, lg: 16 },
     sizes: { iconCompact: 20 },
   },
 });

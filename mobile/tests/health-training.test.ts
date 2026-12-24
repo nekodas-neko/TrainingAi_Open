@@ -91,7 +91,7 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   assert.equal(periodizationRow({ state: null, lastTrainedDaysAgo: null }).label, 'Not started yet');
 });
 
-test('movement balance rounds counts to whole sets and scales bars to the biggest row', () => {
+test('movement balance rounds counts to whole sets and draws each bar at its share', () => {
   const { rows, total } = movementRows([
     { muscle: 'chest', sets: 251.5 },
     { muscle: 'lats', sets: 125.75 },
@@ -101,8 +101,8 @@ test('movement balance rounds counts to whole sets and scales bars to the bigges
   const push = rows.find((row) => row.key === 'push')!;
   assert.equal(push.sets, '252 sets');
   assert.equal(push.percent, '67%');
-  assert.equal(push.fraction, 1);
-  assert.equal(rows.find((row) => row.key === 'pull')!.fraction, 0.5);
+  assert.ok(Math.abs(push.fraction - 2 / 3) < 1e-9);
+  assert.ok(Math.abs(rows.find((row) => row.key === 'pull')!.fraction - 1 / 3) < 1e-9);
   assert.equal(rows.find((row) => row.key === 'legs')!.sets, '0 sets');
 });
 

@@ -17,6 +17,7 @@ import {
   goalPairText,
   readingCount,
   signedRate,
+  weightAxis,
   weightCaption,
   weightPaceLine,
   weightWindow,
@@ -77,7 +78,14 @@ function BodyWeightCardImpl({
     return {
       drawn,
       points,
-      chart: { readable: true, gaps: 'connect', axisLabels: endLabels(points) } as const,
+      chart: {
+        readable: true,
+        gaps: 'connect',
+        axisLabels: endLabels(points),
+        yAxis: true,
+        endGridlines: true,
+        domain: weightAxis(points.map((point) => point.value)),
+      } as const,
     };
   }, [weightSeries, rows, today]);
   const gap =
@@ -143,7 +151,14 @@ function WeightTrendCardImpl({
     return {
       drawn,
       shown: points.filter((p) => p.value !== null).length >= 2 ? points : undefined,
-      chart: { readable: true, gaps: 'connect', axisLabels: endLabels(points) } as const,
+      chart: {
+        readable: true,
+        gaps: 'connect',
+        axisLabels: endLabels(points),
+        yAxis: true,
+        endGridlines: true,
+        domain: weightAxis(points.map((point) => point.value)),
+      } as const,
     };
   }, [weightSeries, rows, today]);
   return (

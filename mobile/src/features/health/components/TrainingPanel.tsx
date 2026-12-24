@@ -63,7 +63,7 @@ function MovementCard() {
     <Card>
       <HealthResourceHeader title={'Movement balance'} state={state} refresh={state.refresh} />
       <AppText variant="caption" tone="muted">
-        Last 60 days · weighted sets
+        Last 60 days · share of your weighted sets
       </AppText>
 
       {state.data && balance.total === 0 && (
@@ -231,11 +231,11 @@ export function TrainingPanel({
         <WeeklyTrainingCard
           readable
           data={weekly.data}
-          header={<HealthResourceHeader title="Training load" state={weekly} refresh={weekly.refresh} />}
+          header={<HealthResourceHeader title="Weekly volume" state={weekly} refresh={weekly.refresh} />}
         />
       )}
       {!weekly.data && (
-        <HealthResourceHeader title="Training load" state={weekly} refresh={weekly.refresh} />
+        <HealthResourceHeader title="Weekly volume" state={weekly} refresh={weekly.refresh} />
       )}
       <Card>
         <HealthResourceHeader
