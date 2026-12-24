@@ -13,6 +13,15 @@ name: Native release build
 # ANDROID_DEBUG_KEYSTORE_B64, the legacy name of that key). Its certificate is checked against the
 # installed app's before the APK is kept.
 #
+# THREE JOBS, so that no code run by the build shares a machine with the key (#3947):
+#   build    installs, builds and checks the manifest. No secret. Hands over an APK carrying only
+#            the template's debug signature, and its SHA-256.
+#   sign     a fresh runner. Signs that exact file, reads the certificate back, and only then, with
+#            the key deleted, checks out this workflow's own commit of main to run the full check.
+#            Installs nothing. The checks stay in this job so that a signed APK is never uploaded
+#            before it has passed them.
+#   publish  as below, only when asked.
+#
 # The APK is kept as a 14-day WORKFLOW ARTIFACT. By default nothing is published, and this
 # workflow never touches `apk-latest`: lib/github-release.ts offers the first `.apk` there to the
 # installed Capacitor app as an update.
@@ -136,7 +145,7 @@ env:
 
 jobs:
   build:
-    name: Build and check the release APK
+    name: Build the release APK
     # The workflow file itself must come from main: a copy edited on another branch could be
     # dispatched to sign anything. `ref` below is only the code that gets built.
     if: github.ref == 'refs/heads/main' && github.repository == 'nekodas-neko/TrainingAi_Open'
@@ -145,6 +154,7 @@ jobs:
     outputs:
       version_code: ${{ steps.version.outputs.code }}
       version_name: ${{ steps.name.outputs.name }}
+      apk_sha256: ${{ steps.unsigned.outputs.sha256 }}
     defaults:
       run:
         working-directory: mobile
@@ -275,13 +285,68 @@ jobs:
         working-directory: mobile/android
 
       # Nothing may ship that another app can start beyond the allowlist, that is debuggable, or that
-      # has an intent filter without android:exported (#4932). Runs before the key is read.
+      # has an intent filter without android:exported (#4932).
       - name: Check the release manifest
         run: node scripts/check-merged-manifest.mjs release
         working-directory: mobile
 
-      # The key is read only from here on, after every step that runs the checked-out code's build.
-      # It goes through `env`, not into the script text, and is deleted as soon as it has signed.
+      # assembleRelease signs with the template's debug key, so this is not yet an APK that can go
+      # over the installed app. The sign job signs the file with this digest and no other.
+      - name: Record the APK's digest
+        id: unsigned
+        run: echo "sha256=$(sha256sum android/app/build/outputs/apk/release/app-release.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: trainingai-apk-not-release-signed
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  # The only job that names the signing key. Nothing from the built ref runs here: no checkout,
+  # install or project script comes before the key is deleted, and no cache is restored.
+  sign:
+    name: Sign and check the release APK
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.repository == 'nekodas-neko/TrainingAi_Open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: trainingai-apk-not-release-signed
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Check the unsigned APK and choose the build-tools
+        env:
+          EXPECTED_APK_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+        run: |
+          set -euo pipefail
+          FOUND="$(/usr/bin/sha256sum "$RUNNER_TEMP/unsigned/app-release.apk" | /usr/bin/sed 's/ .*//')"
+          if [ -z "$EXPECTED_APK_SHA256" ] || [ "$FOUND" != "$EXPECTED_APK_SHA256" ]; then
+            echo "::error::The downloaded APK is not the one the build job made (SHA-256 $FOUND, expected '$EXPECTED_APK_SHA256'). Nothing was signed."
+            exit 1
+          fi
+          BT="$ANDROID_HOME/build-tools/$(/usr/bin/find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | /usr/bin/sort -V | /usr/bin/tail -1)"
+          [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
+          echo "BT=$BT" >> "$GITHUB_ENV"
+
+      # apksigner and apkanalyzer get the Java the build used, from the runner's own copy.
+      - name: Use the runner's Java 21
+        run: |
+          set -euo pipefail
+          if [ -z "${JAVA_HOME_21_X64:-}" ]; then
+            echo "::error::JAVA_HOME_21_X64 is empty: this runner has no Java 21. Nothing was signed."
+            exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+
+      # The one step that sees the key. It goes through `env`, not into the script text; it is
+      # written to a folder only this user can open, and removed however the step ends.
       - name: Sign with the stable release key
         env:
           KEY_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
@@ -291,25 +356,48 @@ jobs:
             echo "::error::ANDROID_DEBUG_KEYSTORE_B64 is not set. Without the installed app's key this APK could not install over it."
             exit 1
           fi
-          KS="$RUNNER_TEMP/release.keystore"
-          printf '%s' "$KEY_B64" | base64 -d > "$KS"
-          if [ ! -s "$KS" ]; then
-            echo "::error::The decoded keystore is empty: the secret is set but malformed."
+          umask 077
+          KEY_DIR="$(/usr/bin/mktemp -d "$RUNNER_TEMP/key.XXXXXX")"
+          trap '/usr/bin/rm -rf "$KEY_DIR"' EXIT
+          /usr/bin/chmod 700 "$KEY_DIR"
+          KS="$KEY_DIR/release.keystore"
+          if ! printf '%s' "$KEY_B64" | /usr/bin/base64 -d > "$KS" 2> /dev/null || [ ! -s "$KS" ]; then
+            echo "::error::The keystore could not be decoded: the secret is set but malformed."
             exit 1
           fi
-          BT="$ANDROID_HOME/build-tools/$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort -V | tail -1)"
-          echo "BT=$BT" >> "$GITHUB_ENV"
+          unset KEY_B64
           # The legacy key's alias and passwords (mobile/scripts/android-signing.mjs, the same as
-          # android/app/build.gradle's debugStable). assembleRelease signs with the template's debug
-          # key; apksigner replaces that signature.
+          # android/app/build.gradle's debugStable). apksigner replaces the debug signature.
           "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --ks-key-alias androiddebugkey \
             --key-pass pass:android --out "$RUNNER_TEMP/$APK_NAME" \
-            android/app/build/outputs/apk/release/app-release.apk
-          rm -f "$KS"
+            "$RUNNER_TEMP/unsigned/app-release.apk"
+
+      # Before anything else is done with the file: exactly one signer, and the installed app's.
+      # The line format differs between build-tools versions (mobile/scripts/verify-android-upgrade.mjs).
+      - name: Check the signing certificate
+        run: |
+          set -euo pipefail
+          PRINTED="$("$BT/apksigner" verify --print-certs "$RUNNER_TEMP/$APK_NAME")"
+          FOUND="$(printf '%s\n' "$PRINTED" \
+            | /usr/bin/sed -nE 's/^[[:space:]]*(V[0-9]+(\.[0-9]+)?[[:space:]]+)?Signer([^[:alnum:]_].*)?certificate SHA-256 digest:[[:space:]]*([0-9A-Fa-f:]+)[[:space:]]*$/\4/p' \
+            | /usr/bin/tr -d ':' | /usr/bin/tr 'A-F' 'a-f' | /usr/bin/sort -u)"
+          if [ "$FOUND" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::The signed APK's certificate is '$FOUND', not $EXPECTED_CERT_SHA256. Nothing is uploaded."
+            exit 1
+          fi
+
+      # From here the key is gone from disk and from every later step's environment. The checks are
+      # this workflow's own commit of main, not the built ref's, and need no installed packages.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       # Fails the job on any mismatch, so nothing is uploaded that could not replace the real app.
       - name: Check the package, certificate, version code, backup rules and permissions
+        working-directory: mobile
         env:
+          ANDROID_VERSION_CODE: ${{ needs.build.outputs.version_code }}
           BUILT_REF: ${{ inputs.ref }}
           EMULATOR_ABI: ${{ inputs.emulator_abi }}
         run: |
@@ -347,13 +435,13 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  # #3723. The only job with a write token, and it never builds or signs: it takes the APK the build
+  # #3723. The only job with a write token, and it never builds or signs: it takes the APK the sign
   # job checked (package, certificate, version code, backup rules, permissions) and attaches it to
   # the rolling download page. It runs only with both inputs set, which the build job has already
   # refused otherwise; the condition is repeated here so neither alone can publish.
   publish:
     name: Publish to the download page
-    needs: build
+    needs: [build, sign]
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.publish && inputs.confirm_switch_done &&
       !inputs.emulator_abi && github.ref == 'refs/heads/main' &&
