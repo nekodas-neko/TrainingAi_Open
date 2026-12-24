@@ -1,4 +1,4 @@
-import type { HealthConnectRecord } from '../validation/health-connect-import';
+import type { AcceptedHealthConnectRecord } from '../validation/health-connect-import';
 import { projectDeviceHealth, type HealthInterval } from './device-health-projection';
 const kinds = {
   Steps: 'steps',
@@ -6,10 +6,12 @@ const kinds = {
   Weight: 'weight',
   RestingHeartRate: 'restingHeartRate',
   HeartRateVariabilityRmssd: 'hrvRmssd',
+  OxygenSaturation: 'oxygenSaturation',
+  RespiratoryRate: 'respiratoryRate',
 } as const;
 const stages = { asleep: 1, awake: 2, out_of_bed: 2, deep: 4, light: 3, rem: 5 } as const;
 export function healthConnectIntervals(
-  records: readonly HealthConnectRecord[],
+  records: readonly AcceptedHealthConnectRecord[],
 ): HealthInterval[] {
   return records.flatMap((row): HealthInterval[] => {
     const base = {
@@ -56,7 +58,7 @@ export function healthConnectIntervals(
   });
 }
 export function projectHealthConnect(
-  records: readonly HealthConnectRecord[],
+  records: readonly AcceptedHealthConnectRecord[],
   timezone: string,
   now = Date.now(),
 ) {

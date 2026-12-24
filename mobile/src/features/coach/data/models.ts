@@ -4,6 +4,7 @@ import type { ResourceSpec } from '../../workouts/data/WorkoutResources.ts';
 import { aiFailureText } from '../../account/api/client.ts';
 import { CoachContextSchema, type CoachContext } from '@trainingai/shared/coach/context';
 import { CoachAboutSchema, CoachIntentSchema } from '@trainingai/shared/coach/chips';
+import { COACH_TARGET_GONE_TEXT } from '@trainingai/shared/coach/patch';
 
 export const scopes = ['general', 'nutrition'] as const;
 export type CoachScope = (typeof scopes)[number];
@@ -98,6 +99,8 @@ export const previewSchema = z.object({
   consequences: z.array(z.object({ kind: z.enum(['warn', 'info', 'good']), text: z.string() })),
   // #3896 step 5: the change can't be made as asked; the card shows why and offers no Apply.
   refusal: z.string().optional(),
+  // #5149: the refusal is that the target was deleted.
+  gone: z.literal(true).optional(),
   // #3896: a relative rep request (`more_reps`) as the range the server worked out. Apply carries it
   // instead of the word, so what is stored is what the card showed.
   resolved: z.array(z.object({ changeId: z.string(), to: z.string() })).optional(),
@@ -188,8 +191,7 @@ export function coachError(error: unknown, action = 'get a reply') {
     return 'Check your sign-in and account access to use Coach.';
   if (status === 429) return 'Coach is busy. Wait a moment, then retry.';
   if (status === 400) return 'Coach could not use this suggestion. Ask for a fresh one.';
-  if (status === 404)
-    return 'What this chat was opened about is no longer in your program. Start a new conversation.';
+  if (status === 404) return COACH_TARGET_GONE_TEXT;
   return aiFailureText(error, `Could not ${action}. Check your connection and retry.`);
 }
 /**

@@ -56,6 +56,40 @@ export function sourceRank(source: string | null | undefined): number {
 }
 
 /**
+ * The aggregator tier: the sources at the bottom of the ladder, which pass on what some other app or
+ * device wrote (Health Connect, Apple Health). Derived from `SOURCE_RANK`, so every rule about the
+ * tier agrees on who is in it.
+ */
+export const AGGREGATOR_SOURCES: readonly string[] = HEALTH_SOURCES
+  .filter(s => SOURCE_RANK[s] <= SOURCE_RANK.health_connect);
+
+/** False for null: a row from before provenance was written by a device, not by an aggregator. */
+export function isAggregatorSource(source: string | null | undefined): boolean {
+  return source != null && AGGREGATOR_SOURCES.includes(source);
+}
+
+/**
+ * #4928: blood oxygen and breathing rate from the aggregator tier are stored and shown, and no score,
+ * rest check or plan reads them. Every scoring read of those two goes through here, before anything
+ * picks which device is in use. Letting them count is a tuning change of its own.
+ */
+export function scoredOxygenOrBreathing(
+  value: number | null | undefined,
+  source: string | null | undefined,
+): number | null {
+  return isAggregatorSource(source) ? null : value ?? null;
+}
+
+/** A body-metrics row holding nothing but blood oxygen that no score reads: to a score, no row. */
+export function holdsOnlyUnscoredOxygen(row: object): boolean {
+  const { spo2Pct, spo2Source } = row as { spo2Pct?: unknown; spo2Source?: string };
+  return spo2Pct != null && isAggregatorSource(spo2Source)
+    && Object.entries(row).every(([key, value]) => value == null || NOT_A_MEASUREMENT.test(key));
+}
+/** A row's identity, its blood oxygen (judged above) and its provenance. */
+const NOT_A_MEASUREMENT = /^(id|userId|date|createdAt|spo2Pct)$|(Source|Method)$/;
+
+/**
  * #3080: the ladder for a whole NIGHT rather than one field. Every device keeps its field rank, but a
  * night the user typed in ranks below every device: a device night always wins over a typed one
  * (#2338), even though a typed value outranks a device value field by field.

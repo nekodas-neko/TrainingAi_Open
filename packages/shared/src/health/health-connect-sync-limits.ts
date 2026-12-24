@@ -8,6 +8,9 @@
 // callers are unchanged.
 import { dateStrMidnightInTz, isCalendarDate, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils'
 
+/** Blood oxygen's day value is the mean of the readings before this local hour. */
+export const OVERNIGHT_END_HOUR = 8
+
 /** Days an ordinary sync reads on first install. */
 export const SYNC_DAYS_COLD = 30;  // days on first install
 

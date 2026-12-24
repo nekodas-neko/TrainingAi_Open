@@ -1,3 +1,4 @@
+import { COACH_TARGET_GONE_TEXT } from '@trainingai/shared/coach/patch';
 import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import {
@@ -96,9 +97,18 @@ export class CoachActions {
     private pending: (domain: CoachPatch['domain']) => boolean = () => false,
   ) {}
   async preview(patch: CoachPatch) {
-    return previewSchema.parse(
-      await this.resources.connection.post('/api/coach/preview', CoachPatchSchema.parse(patch)),
-    );
+    let answer: unknown;
+    try {
+      answer = await this.resources.connection.post('/api/coach/preview', CoachPatchSchema.parse(patch));
+    } catch (error) {
+      // #5149: "not found" is a target that is not there at all: the card says so and offers no Apply.
+      if ((error as { status?: number })?.status !== 404) throw error;
+      answer = {
+        consequences: [{ kind: 'warn', text: COACH_TARGET_GONE_TEXT }],
+        drift: [], refusal: COACH_TARGET_GONE_TEXT, gone: true, target: null,
+      };
+    }
+    return previewSchema.parse(answer);
   }
   async apply(patch: CoachPatch, acceptedChangeIds: string[]) {
     const valid = CoachPatchSchema.parse(patch);
@@ -178,6 +188,8 @@ export class CoachActions {
     } catch {
       throw new CoachApplyOutcomeError('unknown', UNKNOWN_TEXT);
     }
+    // #5149: a deleted target measures nothing, so it says nothing about whether the write landed.
+    if (preview.gone) throw new CoachApplyOutcomeError('unknown', UNKNOWN_TEXT);
     const accepted = patch.changes.filter((c) => acceptedChangeIds.includes(c.id));
     const decisive = accepted.filter((c) => !ADVISORY[patch.domain]?.includes(c.field));
     const verdicts = decisive.map((c) => ({ c, v: rowVerdict(patch, c, preview) }));

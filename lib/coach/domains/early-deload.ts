@@ -4,9 +4,11 @@ import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
+import { drawnForAnotherProgram } from './drawn-program'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
-import { withDomainLock } from '../lock-wait'
+import { withBoundedLockWait, withDomainLock } from '../lock-wait'
+import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
 
 /**
  * Starting (or cancelling) a deload week ahead of schedule.
@@ -95,7 +97,8 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
 
     async preview(db, userId, patch): Promise<PreviewResult> {
       const state = await loadState(db, userId, today, timezone)
-      if (!state) return { consequences: [], drift: [], target: null }
+      // #5149: a program the card was not drawn for is not its target, the same as a deleted one.
+      if (!state || await drawnForAnotherProgram(db, userId, patch, state.programId)) return { consequences: [], drift: [], target: null }
 
       const change = patch.changes.find(c => c.field === 'deloadNow')
       const consequences: Consequence[] = []
@@ -153,8 +156,14 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       // #4082: read, stale check and write under one lock per user and domain (see `withDomainLock`): a double
       // tap used to pass the `from` check twice and write twice with the same "before".
       return withDomainLock<HandlerApplyResult>(db, userId, 'early_deload', async t => {
+        const seen = await loadState(t, userId, today, timezone)
+        if (!seen) return { ok: false, reason: 'not_found' }
+        if (await drawnForAnotherProgram(t, userId, patch, seen.programId)) return { ok: false, reason: 'not_found' }
+        // #5141: deleted since that read is not found, not a change recorded against a tombstone.
+        if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, seen.programId))) return { ok: false, reason: 'not_found' }
+        // Read again under the row lock: an edit that landed while waiting for it is judged, not overwritten.
         const state = await loadState(t, userId, today, timezone)
-        if (!state) return { ok: false, reason: 'not_found' }
+        if (state?.programId !== seen.programId) return { ok: false, reason: 'not_found' }
 
         const change = accepted.find(c => c.field === 'deloadNow')
         if (!change) return { ok: false, reason: 'invalid', detail: 'Nothing to change' }

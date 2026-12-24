@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { HEALTH_IMPORT_MAX_INTERVAL_MS } from '../health/import-limits';
+import { validSpo2PctOrNull } from './body-metrics';
+import { BREATH_RPM_MAX } from './oura-summary';
+/** The types the phone reads and asks permission for. */
 export const healthConnectTypes = [
   'SleepSession',
   'HeartRate',
@@ -12,6 +15,15 @@ export const healthConnectTypes = [
   'ExerciseSession',
 ] as const;
 export type HealthConnectType = (typeof healthConnectTypes)[number];
+/**
+ * The types the server takes. #4928: ahead of the phone's list until a release with the server side is
+ * out, because a server that does not know a type refuses its records.
+ */
+export const acceptedHealthConnectTypes = [
+  ...healthConnectTypes,
+  'OxygenSaturation',
+  'RespiratoryRate',
+] as const;
 const at = z.string().datetime({ offset: true });
 const id = z.string().min(1).max(200);
 const maxima = {
@@ -20,12 +32,14 @@ const maxima = {
   Weight: 500,
   RestingHeartRate: 300,
   HeartRateVariabilityRmssd: 1000,
+  OxygenSaturation: 100,
+  RespiratoryRate: BREATH_RPM_MAX,
 } as const;
 const MAX_RECORD_VALUE = Math.max(...Object.values(maxima));
-export const healthConnectRecord = z
+const recordSchema = <const T extends readonly [string, ...string[]]>(types: T) => z
   .object({
     id,
-    type: z.enum(healthConnectTypes),
+    type: z.enum(types),
     sourcePackage: z.string().min(1).max(200),
     modifiedAt: at,
     start: at,
@@ -55,7 +69,9 @@ export const healthConnectRecord = z
       .optional(),
   })
   .strict()
-  .superRefine((row, ctx) => {
+  .superRefine((raw, ctx) => {
+    // The checks are the same whichever list `type` was held to.
+    const row = raw as typeof raw & { type: string };
     const start = Date.parse(row.start),
       end = Date.parse(row.end);
     const max = maxima[row.type as keyof typeof maxima];
@@ -65,6 +81,8 @@ export const healthConnectRecord = z
       (row.type === 'Weight' && (row.value ?? 0) <= 0) ||
       (row.type === 'RestingHeartRate' && (row.value ?? 0) < 20) ||
       (row.type === 'HeartRateVariabilityRmssd' && (row.value ?? 0) <= 0) ||
+      (row.type === 'OxygenSaturation' && validSpo2PctOrNull(row.value ?? 0) === null) ||
+      (row.type === 'RespiratoryRate' && (row.value ?? 0) <= 0) ||
       (row.type === 'Steps' && !Number.isInteger(row.value)) ||
       (row.type === 'HeartRate' && (!row.points || row.value !== undefined || row.stages)) ||
       (row.type === 'SleepSession' && (!row.stages || row.value !== undefined || row.points)) ||
@@ -83,6 +101,10 @@ export const healthConnectRecord = z
       ctx.addIssue({ code: 'custom', message: 'Invalid Health Connect measurement' });
     }
   });
+/** A record as the phone reads and queues it. */
+export const healthConnectRecord = recordSchema(healthConnectTypes);
+/** A record as the server takes it (`acceptedHealthConnectTypes`). */
+export const acceptedHealthConnectRecord = recordSchema(acceptedHealthConnectTypes);
 export const healthConnectBatch = z
   .object({
     records: z.array(healthConnectRecord).max(100),
@@ -101,6 +123,8 @@ export const healthConnectBatch = z
   });
 export type HealthConnectRecord = z.infer<typeof healthConnectRecord>;
 export type HealthConnectBatch = z.infer<typeof healthConnectBatch>;
+export type AcceptedHealthConnectRecord = z.infer<typeof acceptedHealthConnectRecord>;
+export type AcceptedHealthConnectBatch = { records: AcceptedHealthConnectRecord[]; deleted: string[] };
 
 /** The outer shape of a native batch, with each record left to be judged on its own. */
 const healthConnectEnvelope = z
@@ -114,20 +138,31 @@ export type HealthConnectRejection = { id: string | null; reason: string };
  * refused (a newer server than the phone's bundle, say) failed all of it with a 400, and the phone
  * retried that same head-of-queue batch forever. Only a body that is not a batch at all is `null`.
  * A duplicate id keeps its first copy, and a record also listed in `deleted` is refused, so what
- * comes back always passes `healthConnectBatch`.
+ * comes back is a batch that can be stored. The server passes `acceptedHealthConnectRecord`; left out,
+ * records are held to the phone's list.
  */
+type HealthConnectSplit<R> = {
+  batch: { records: R[]; deleted: string[] };
+  rejected: HealthConnectRejection[];
+} | null;
+export function splitHealthConnectBatch(body: unknown): HealthConnectSplit<HealthConnectRecord>;
+export function splitHealthConnectBatch<R extends { id: string }>(
+  body: unknown,
+  record: z.ZodType<R>,
+): HealthConnectSplit<R>;
 export function splitHealthConnectBatch(
   body: unknown,
-): { batch: HealthConnectBatch; rejected: HealthConnectRejection[] } | null {
+  record: z.ZodType<{ id: string }> = healthConnectRecord,
+): HealthConnectSplit<{ id: string }> {
   const envelope = healthConnectEnvelope.safeParse(body);
   if (!envelope.success || new Set(envelope.data.deleted).size !== envelope.data.deleted.length)
     return null;
   const deleted = new Set(envelope.data.deleted);
   const seen = new Set<string>();
-  const records: HealthConnectRecord[] = [];
+  const records: { id: string }[] = [];
   const rejected: HealthConnectRejection[] = [];
   for (const raw of envelope.data.records) {
-    const parsed = healthConnectRecord.safeParse(raw);
+    const parsed = record.safeParse(raw);
     if (!parsed.success) {
       const rawId = (raw as { id?: unknown } | null)?.id;
       rejected.push({

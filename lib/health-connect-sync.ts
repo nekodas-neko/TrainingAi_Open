@@ -14,6 +14,7 @@ import { capitalize } from '@trainingai/shared/format/capitalize';
 import { FirstHandFilter, firstHandSkipsLapsed, knownFirstHandSources, type FirstHandSources } from '@trainingai/shared/health/health-connect-origin';
 import {
   SYNC_DAYS_COLD, HR_UPLOAD_CHUNK, INTERVAL_UPLOAD_CHUNK, type ActivityInterval,
+  OVERNIGHT_END_HOUR,
 } from '@trainingai/shared/health/health-connect-sync-limits';
 // #3729: moved to the shared package so the server stops importing this Capacitor module.
 export {
@@ -823,7 +824,7 @@ export async function syncWindow(
       const overnightSpo2: Record<string, number[]> = {};
       for (const r of records as Array<{ time: string; percentage: number }>) {
         const h = hourInTz(r.time, tz);
-        if (h >= 0 && h < 8) {
+        if (h >= 0 && h < OVERNIGHT_END_HOUR) {
           const date = toLocalDate(r.time, tz);
           if (!overnightSpo2[date]) overnightSpo2[date] = [];
           overnightSpo2[date].push(r.percentage);

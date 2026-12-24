@@ -5,7 +5,9 @@ import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor
 import { FIELD_LABEL } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { driftAgainst, DELETED_PROGRAM_UNDO, undoRefused } from './types'
-import { withDomainLock } from '../lock-wait'
+import { drawnForAnotherProgram } from './drawn-program'
+import { withBoundedLockWait, withDomainLock } from '../lock-wait'
+import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
 
 /** Key in `beforeState` holding the anchor this change wrote; never a column. */
 const ANCHOR_AFTER = '_anchorAfter'
@@ -94,7 +96,8 @@ export const programPhaseHandler: DomainHandler = {
 
   async preview(db, userId, patch): Promise<PreviewResult> {
     const state = await loadState(db, userId)
-    if (!state) return { consequences: [], drift: [], target: null }
+    // #5149: a program the card was not drawn for is not its target, the same as a deleted one.
+    if (!state || await drawnForAnotherProgram(db, userId, patch, state.programId)) return { consequences: [], drift: [], target: null }
 
     const drift = driftAgainst(patch.changes, state as unknown as Record<string, unknown>)
     const consequences: Consequence[] = []
@@ -149,8 +152,14 @@ export const programPhaseHandler: DomainHandler = {
     // #4082: read, stale check and write under one lock per user and domain (see `withDomainLock`), so a
     // double tap is refused as stale instead of writing twice with the same "before".
     return withDomainLock<HandlerApplyResult>(db, userId, 'program_phase', async t => {
+      const seen = await loadState(t, userId)
+      if (!seen) return { ok: false, reason: 'not_found' }
+      if (await drawnForAnotherProgram(t, userId, patch, seen.programId)) return { ok: false, reason: 'not_found' }
+      // #5141: deleted since that read is not found, not a change recorded against a tombstone.
+      if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, seen.programId))) return { ok: false, reason: 'not_found' }
+      // Read again under the row lock: an edit that landed while waiting for it is judged, not overwritten.
       const state = await loadState(t, userId)
-      if (!state) return { ok: false, reason: 'not_found' }
+      if (state?.programId !== seen.programId) return { ok: false, reason: 'not_found' }
 
       const drift = driftAgainst(accepted, state as unknown as Record<string, unknown>)
       if (drift.length > 0) return { ok: false, reason: 'stale', drift }

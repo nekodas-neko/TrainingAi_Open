@@ -19,7 +19,7 @@ import { minutesFromNoon } from '@trainingai/shared/health/sleep-consistency'
 import { nightSessions, canonicalNightForDate, type AggregatableSleep } from '@trainingai/shared/health/sleep-night'
 import { isPartialNight, withoutPartialDuration } from '@trainingai/shared/health/partial-night'
 import { isLowWearDay, wearByDate as byDate, type WearByDate } from '@trainingai/shared/health/wear-confidence'
-import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch, scoredOxygenOrBreathing } from '@trainingai/shared/health/source-rank'
 import { hrr60Candidates, nightlyCandidates } from '@trainingai/shared/inputs/adapters'
 import { resolveSlots, type InputName } from '@trainingai/shared/inputs/cascade'
 import type { DailyTemperatureDeviation, DailyWear, DaytimeHighStress, OvernightRecoveryHours, RecoveryContributor } from '@trainingai/shared/health/readiness-signals'
@@ -240,7 +240,7 @@ export function prepareShadowHistory(raw: ShadowRawHistory): PreparedShadowHisto
   // unit's own scale, so they need no conversion and no floor override. Per date, hours replace the contributor.
   const recoverySeriesHours = new Map(compact((raw.recoveryHours ?? []).map(r => obs(r.date, r.hours, seriesHoursSource(r.source)))).map(o => [o.date, o]))
   const recoverySettling = new Map([...recoveryContributor, ...recoverySeriesHours])
-  const nightBreathing = new Map(compact(nightList.map(([d, n]) => obs(d, n.respiratoryRate, n.respiratoryRateSource ?? 'sleep_sessions'))).map(o => [o.date, o]))
+  const nightBreathing = new Map(compact(nightList.map(([d, n]) => obs(d, scoredOxygenOrBreathing(n.respiratoryRate, n.respiratoryRateSource), n.respiratoryRateSource ?? 'sleep_sessions'))).map(o => [o.date, o]))
 
   const series: PreparedShadowHistory['series'] = {
     'sleep.duration': duration,
@@ -272,7 +272,7 @@ export function prepareShadowHistory(raw: ShadowRawHistory): PreparedShadowHisto
     'activity.sleep_capacity': duration,
     'body.temperature': perInput(d => summaryByDate.get(d)?.tempDevC, sourceTemperature),
     'body.breathing_rate': perInput(d => summaryByDate.get(d)?.breathAvgRpm, nightBreathing),
-    'body.spo2': compact(metrics.map(m => obs(m.date, m.spo2Pct, m.spo2Source ?? 'body_metrics'))),
+    'body.spo2': compact(metrics.map(m => obs(m.date, scoredOxygenOrBreathing(m.spo2Pct, m.spo2Source), m.spo2Source ?? 'body_metrics'))),
     'body.daytime_stress': daytimeStressSeries(raw),
     'body.weight_vs_plan': [...raw.weightVsPlan.entries()].map(([d, v]) => ({ date: d, value: v, source: 'energy_balance', rung: null })),
   }
