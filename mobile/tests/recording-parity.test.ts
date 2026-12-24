@@ -183,9 +183,11 @@ test('a guided walk saves its avg and max HR, and each block its HR, distance, p
   assert.deepEqual([fast.kind, fast.avgHr, fast.maxHr, fast.hrAtStart], ['fast', 115, 115, 115]);
   assert.ok(s.getSnapshot().rows[0].pending, 'the fuller save uploads again');
   // The same window again changes nothing.
-  const before = JSON.stringify(s.getSnapshot().rows);
+  // The activities saved, not the upload state beside them: the failed upload settles on its own (#5060).
+  const saved = () => JSON.stringify(s.getSnapshot().rows.map(({ payload, pending }) => ({ payload, pending })));
+  const before = saved();
   await s.saveWalk(tz, hr);
-  assert.equal(JSON.stringify(s.getSnapshot().rows), before);
+  assert.equal(saved(), before);
 });
 
 test('a Cooper test saves its GPS distance and peak HR, and the activity its avg and max (#3641)', () => {

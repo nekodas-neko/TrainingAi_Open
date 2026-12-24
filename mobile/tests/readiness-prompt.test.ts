@@ -10,7 +10,7 @@ import {
   respondedToday,
   type ReadinessVerdictData,
 } from '../src/features/home/data/readiness-prompt.ts';
-import { carriedVsNormal, morningSchema } from '../src/features/health/data/checkin.ts';
+import { morningSchema } from '../src/features/health/data/checkin.ts';
 import { manualHealthWritePaths } from '../src/features/health/data/manual-write-paths.ts';
 
 const verdict = (
@@ -72,33 +72,17 @@ test('no wording calls an answer agreement with the score', () => {
   assert.doesNotMatch(copy, /validat|agree|match|confirm|accurate|correct/i);
 });
 
-test('answering keeps what the morning check-in already holds and marks the tap as real', () => {
-  const saved = feelCheckin(
-    {
-      sleepQualityFeel: 2,
-      sleepQualityFeelTouched: true,
-      soreMuscles: ['Quads'],
-      journal: 'slept badly',
-      illnessContext: 'sick',
-      vsNormal: 'same',
-      vsNormalTouched: false,
-    },
-    'worse',
-    2,
-  );
+// #5104: a save writes only what it carries, so the answer sends nothing but the comparison.
+test('answering sends the comparison alone and marks the tap as real', () => {
+  const saved = feelCheckin('worse', 2);
   assert.deepEqual(saved, {
-    sleepQualityFeel: 2,
-    sleepQualityFeelTouched: true,
     phase: 'morning',
-    soreMuscles: ['Quads'],
-    journal: 'slept badly',
-    illnessContext: 'sick',
     vsNormal: 'worse',
     vsQuestion: 2,
     vsNormalTouched: true,
   });
   assert.equal(morningSchema.safeParse(saved).success, true);
-  assert.equal(morningSchema.safeParse(feelCheckin(null, 'better', 2)).success, true);
+  assert.equal('soreMuscles' in morningSchema.parse(saved), false, 'absent stays absent');
 });
 
 test('a queued skip keeps the question away offline, before the verdict reports it', () => {
@@ -106,40 +90,6 @@ test('a queued skip keeps the question away offline, before the verdict reports 
   assert.equal(respondedToday([{ date: '2026-10-25' }], '2026-10-26'), false);
   const prompt = readinessPrompt(verdict({ verdict: 'poor', score: 47 }), true);
   assert.equal(prompt.kind, 'usual');
-});
-
-test('the morning sheet carries a Home answer through its save instead of clearing it', () => {
-  const answered = feelCheckin({ sleepQualityFeel: 4 }, 'worse', 1);
-  const carried = carriedVsNormal(answered);
-  assert.deepEqual(carried, { vsNormal: 'worse', vsQuestion: 1, vsNormalTouched: true });
-  // The sheet's save must still validate with the carried fields in it.
-  assert.ok(
-    morningSchema.safeParse({
-      phase: 'morning',
-      sleepQualityFeel: 4,
-      sleepQualityFeelTouched: false,
-      ...carried,
-      soreMuscles: [],
-    }).success,
-  );
-  // No answer on file: nothing is invented.
-  assert.deepEqual(carriedVsNormal(null), { vsNormal: null, vsNormalTouched: false });
-  assert.deepEqual(carriedVsNormal({ vsNormal: 'same' }), {
-    vsNormal: 'same',
-    vsNormalTouched: false,
-  });
-});
-
-test('the morning sheet saves through carriedVsNormal, never a cleared answer', async () => {
-  // #3334 made the sheet write vsNormal: null on every save, which wiped a Home answer the next
-  // time the sheet was saved. The helper is tested above; this pins that the sheet uses it.
-  const sheet = await readFile(
-    new URL('../src/features/health/components/MorningCheckinSheet.tsx', import.meta.url),
-    'utf8',
-  );
-  assert.match(sheet, /\.\.\.carriedVsNormal\(row\)/);
-  assert.doesNotMatch(sheet, /vsNormal:\s*null/);
-  assert.doesNotMatch(sheet, /vsNormalTouched:\s*false/);
 });
 
 test('an uploaded readiness answer expires the cached verdict, so a skip stays skipped', () => {

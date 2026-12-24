@@ -63,6 +63,9 @@ const draftSchema = z.object({
   soreMuscles: z.array(z.string()),
   journal: z.string().max(2000),
   edited: z.boolean(),
+  // What the person tapped or typed: scale keys, 'soreMuscles', 'journal'. Absent only on a draft
+  // kept by an earlier build.
+  tapped: z.array(z.string()).optional(),
 });
 const initial = {
   seeded: false,
@@ -77,23 +80,69 @@ const initial = {
   soreMuscles: [],
   journal: '',
   edited: false,
+  tapped: [] as string[],
 };
-// Over a saved day that has since loaded or changed, a tapped scale stays the person's, on the value
-// already shown too, and every other one takes the saved day's (#5044, #5088). An earlier build's
-// draft has no `answered` list: which scales it tapped cannot be known, so all five stand.
+// Over a saved day that has since loaded or changed, what was tapped stays the person's, on the value
+// already shown too, and everything else takes the saved day's (#5044, #5088). An earlier build's
+// draft has no record of taps: without an `answered` list all five scales stand, and with one a
+// re-tap of the value shown cannot be told from none.
 function keepTapped(
   seed: z.infer<typeof draftSchema>,
   mine: z.infer<typeof draftSchema>,
   saved: z.infer<typeof draftSchema>,
 ): z.infer<typeof draftSchema> {
   const merged = mergeDraft(seed, mine, saved);
-  if (!mine.answered) return { ...merged, scales: mine.scales, answered: undefined };
+  if (!mine.answered) return { ...merged, scales: mine.scales, answered: undefined, tapped: mine.tapped };
   const tapped = mine.answered.filter(
-    (key) => !seed.answered?.includes(key) || mine.scales[key] !== seed.scales[key],
+    (key) =>
+      mine.tapped?.includes(key) ||
+      !seed.answered?.includes(key) ||
+      mine.scales[key] !== seed.scales[key],
   );
   const scales = { ...saved.scales };
   for (const key of tapped) scales[key] = mine.scales[key];
-  return { ...merged, scales, answered: [...new Set([...(saved.answered ?? []), ...tapped])] };
+  return {
+    ...merged,
+    scales,
+    answered: [...new Set([...(saved.answered ?? []), ...tapped])],
+    soreMuscles: mine.tapped?.includes('soreMuscles') ? mine.soreMuscles : merged.soreMuscles,
+    journal: mine.tapped?.includes('journal') ? mine.journal : merged.journal,
+    tapped: mine.tapped,
+  };
+}
+// The taps so far, with this one. An earlier build's draft starts from the answers it holds.
+const tappedWith = (value: z.infer<typeof draftSchema>, key: string) => {
+  const before =
+    value.tapped ??
+    (value.answered ? [...value.answered, 'soreMuscles', 'journal'] : undefined);
+  return before && [...new Set([...before, key])];
+};
+// #5104. Only what the person gave is sent, so an answer saved elsewhere stays. An empty journal or
+// muscle list goes only where there was a saved one to take back. An earlier build's draft has no
+// record of taps and is sent as that build sent it.
+function givenReview(value: z.infer<typeof draftSchema>, saved: unknown) {
+  const row = (saved && typeof saved === 'object' ? saved : {}) as Record<string, unknown>;
+  const { tapped } = value;
+  const given = value.answered?.filter((key) => !tapped || tapped.includes(key));
+  const journal = value.journal.trim() || null;
+  const sore = value.soreMuscles;
+  return {
+    phase: 'evening' as const,
+    ...(given
+      ? {
+          ...Object.fromEntries(given.map((key) => [key, value.scales[key]])),
+          eveningAnswered: given,
+        }
+      : value.scales),
+    ...(!tapped ||
+    (tapped.includes('soreMuscles') &&
+      (sore.length > 0 || (Array.isArray(row.soreMuscles) && row.soreMuscles.length > 0)))
+      ? { soreMuscles: sore }
+      : {}),
+    ...(!tapped || (tapped.includes('journal') && (journal != null || !!row.journal))
+      ? { journal }
+      : {}),
+  };
 }
 export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => void }) {
   const n = useNutrition(date);
@@ -142,6 +191,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       journal: journal.success ? (journal.data.journal ?? '') : '',
       soreMuscles: journal.success ? (journal.data.soreMuscles ?? []) : [],
       edited: false,
+      tapped: [],
     };
   }
   const [index, setIndex] = useState(0);
@@ -215,13 +265,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
         {
           domain: 'day_checkins',
           date,
-          payload: {
-            phase: 'evening',
-            ...draft.value.scales,
-            ...(draft.value.answered ? { eveningAnswered: draft.value.answered } : {}),
-            soreMuscles: draft.value.soreMuscles,
-            journal: draft.value.journal.trim() || null,
-          },
+          payload: givenReview(draft.value, n.view.checkin),
         },
       ]);
       await resources?.clearDraft(`evening-checkin:${date}`);
@@ -352,6 +396,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                       scales: { ...input.scales, [scale.key]: value },
                       // A tap answers, even on the value already shown.
                       answered: input.answered && [...new Set([...input.answered, scale.key])],
+                      tapped: tappedWith(input, scale.key),
                     })
                   }
                 />
@@ -381,14 +426,26 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                 'Calves',
               ].map((value) => ({ value, label: value }))}
               onChange={(soreMuscles) =>
-                draft.setValue({ ...input, soreMuscles, edited: true })
+                draft.setValue({
+                  ...input,
+                  soreMuscles,
+                  tapped: tappedWith(input, 'soreMuscles'),
+                  edited: true,
+                })
               }
             />
             <TextField
               label="Journal (optional)"
               multiline
               value={input.journal}
-              onChangeText={(journal) => draft.setValue({ ...input, journal, edited: true })}
+              onChangeText={(journal) =>
+                draft.setValue({
+                  ...input,
+                  journal,
+                  tapped: tappedWith(input, 'journal'),
+                  edited: true,
+                })
+              }
             />
             <Card tone="recovery">
               <AppText variant="eyebrow">Connecting the dots</AppText>

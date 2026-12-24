@@ -20,7 +20,7 @@ const repo = {
   saveOuraCloudTokens: vi.fn(async (id: string, input: SaveOuraCloudTokensInput) => {
     row = { userId: id, accessToken: input.accessToken, refreshToken: input.refreshToken, expiresAt: input.expiresAt, scope: input.scope, ouraUserId: input.ouraUserId ?? null, updatedAt: new Date(), reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null }
   }),
-  deleteOuraCloudTokens: vi.fn(async (id: string) => { const had = row?.userId === id; row = null; return had }),
+  deleteOuraCloudTokens: vi.fn(async (id: string) => { const held = row?.userId === id ? row.accessToken : null; row = null; return held }),
 }
 
 vi.mock('@/auth', () => ({ auth: () => authMock() }))

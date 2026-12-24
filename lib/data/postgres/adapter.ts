@@ -661,11 +661,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // `lockEveryNativeFamily`); a row registered after this read is new and inactive, and an
       // inactive account is never issued a native sign-in.
       const [prior] = user.oauthSub
-        ? await x.select({ id: s.users.id, passwordHash: s.users.passwordHash }).from(s.users)
+        ? await x.select({ id: s.users.id, passwordHash: s.users.passwordHash, oauthSub: s.users.oauthSub }).from(s.users)
           .where(eq(sql`lower(${s.users.email})`, email)).limit(1)
         : []
-      if (prior?.passwordHash) await nativeRefreshTokens.lockEveryNativeFamily(x, prior.id)
-      const [r] = await x.insert(s.users)
+      if (prior) await nativeRefreshTokens.lockEveryNativeFamily(x, prior.id)
+      let [r] = await x.insert(s.users)
         .values({ oauthSub: user.oauthSub ?? null, email, name: user.name ?? null, isActive: invited })
         .onConflictDoUpdate({
           target: s.users.email,
@@ -675,9 +675,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             passwordHash: sql`CASE WHEN ${s.users.oauthSub} IS NULL AND EXCLUDED.oauth_sub IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM auth_identities WHERE user_id = users.id)
               THEN NULL ELSE ${s.users.passwordHash} END`,
-            // #3797 item 3: linking onto an existing row activates it when the address is invited
-            // and verified, as the insert above does for a new row. It never deactivates.
-            isActive: sql`${s.users.isActive} OR (${s.users.oauthSub} IS NULL AND EXCLUDED.oauth_sub IS NOT NULL AND ${invited})`,
           },
           setWhere: or(isNull(s.users.oauthSub), eq(s.users.oauthSub, user.oauthSub ?? '')),
         })
@@ -686,7 +683,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         throw new Error('Email is already linked to another Google account')
       }
 
-      if (prior?.passwordHash && r.id === prior.id && r.passwordHash === null) {
+      // #3797 item 3: linking onto an existing row activates it when the address is invited and
+      // verified, as the insert above does for a new row. It never deactivates. #5038: the invite is
+      // read again under the row's lock, and the switch is Activate's (`switchOnByInvite`).
+      const switchedOn = invited && !r.isActive && !!user.oauthSub && !prior?.oauthSub
+        && await authData.switchOnByInvite(x, r.id)
+      if (switchedOn) {
+        ;[r] = await x.select().from(s.users).where(eq(s.users.id, r.id))
+      } else if (prior?.passwordHash && r.id === prior.id && r.passwordHash === null) {
         await nativeRefreshTokens.revokeEveryNativeSignIn(x, r.id)
         await authData.endSignInsBefore(x, r.id) // #3829: and its web sessions
         await assistantKeys.revokeEveryAssistantKey(x, r.id) // #5019: and its assistant keys
@@ -946,9 +950,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     try {
       return await authData.setAccountActive(this.db, userId, false)
     } catch (cause) {
-      const rows = await this.db.update(s.users).set({ isActive: false })
-        .where(eq(s.users.id, userId)).returning({ id: s.users.id })
-      if (rows.length === 0) return false
+      if (!await authData.switchOffOnly(this.db, userId)) return false
       await social.leaveTeamWeeks(this.db, sql`m.user_id = ${userId}::uuid`).catch(() => {})
       throw new authData.SignInsNotEndedError(cause)
     }
@@ -1055,6 +1057,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // #2858 — Oura Cloud OAuth tokens, stored encrypted.
   async getOuraCloudTokens(userId: string) { return ouraCloudTokens.getOuraCloudTokens(this.db, userId) }
   async saveOuraCloudTokens(userId: string, input: ouraCloudTokens.SaveOuraCloudTokensInput) { return ouraCloudTokens.saveOuraCloudTokens(this.db, userId, input) }
+  async saveRefreshedOuraCloudTokens(userId: string, input: ouraCloudTokens.SaveOuraCloudTokensInput, unchangedSince: Date) { return ouraCloudTokens.saveRefreshedOuraCloudTokens(this.db, userId, input, unchangedSince) }
   async markOuraCloudReauthRequired(userId: string, unchangedSince: Date) { return ouraCloudTokens.markOuraCloudReauthRequired(this.db, userId, unchangedSince) }
   async touchOuraCloudWebhook(userId: string) { return ouraCloudTokens.touchOuraCloudWebhook(this.db, userId) }
   async touchOuraCloudData(userId: string) { return ouraCloudTokens.touchOuraCloudData(this.db, userId) }
@@ -1203,14 +1206,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const rows = await x.update(s.users).set({
         oauthSub,
         passwordHash: sql`CASE WHEN EXISTS (SELECT 1 FROM auth_identities WHERE user_id = ${s.users.id}) THEN ${s.users.passwordHash} ELSE NULL END`,
-        ...(opts.activate ? { isActive: true } : {}),
       })
         .where(and(eq(s.users.id, userId), isNull(s.users.oauthSub)))
         .returning({ id: s.users.id, email: s.users.email, passwordHash: s.users.passwordHash })
       if (rows.length !== 1) {
         return false
       }
-      if (before.passwordHash !== null && rows[0].passwordHash === null) {
+      // #5038: the invite is read again under the row's lock; the switch also ends every sign-in.
+      const switchedOn = !!opts.activate && await authData.switchOnByInvite(x, userId)
+      if (!switchedOn && before.passwordHash !== null && rows[0].passwordHash === null) {
         await nativeRefreshTokens.revokeEveryNativeSignIn(x, userId)
         // #3829: and its web sessions, which are stateless cookies: refused from here on by their
         // `signedInAt`. The sign-in making this link is stamped after it and keeps its session.
