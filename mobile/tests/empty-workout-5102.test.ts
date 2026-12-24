@@ -23,6 +23,7 @@ import {
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
 import { effortQuestionExercises } from '../src/features/workouts/logging/effort.ts';
 import { setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
+import { localRecap } from '../src/features/workouts/logging/local-recap.ts';
 
 const identity = { origin: 'https://example.test', userId: 'user-1' };
 const NOW = Date.UTC(2026, 11, 24, 2, 0, 0);
@@ -181,4 +182,14 @@ test('a history read that never answers does not hold up an added lift', async (
     lastDate: null,
     normal: null,
   });
+});
+
+test('the phone’s recap compares an empty workout with no other', () => {
+  const done = (minutes: number, daysAgo: number) => {
+    const workout = logFirstSet(addLift(createEmptyWorkout(null, NOW - daysAgo * 86_400_000, uuid), row, uuid), '40', '9');
+    return { ...workout, status: 'completed' as const, completedAt: workout.startedAt + minutes * 60_000 };
+  };
+  const current = done(90, 0);
+  const earlier = [done(20, 1), done(20, 2), done(20, 3), done(20, 4)];
+  assert.equal(localRecap(current, [current, ...earlier]), localRecap(current, [current]));
 });
