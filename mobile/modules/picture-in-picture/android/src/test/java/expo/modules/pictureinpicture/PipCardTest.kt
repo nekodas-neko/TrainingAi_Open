@@ -265,7 +265,7 @@ class PipCardTest {
     assertEquals(2, c.setsDone)
     assertNull(c.load)
     assertEquals("left of 1:30 rest", c.clockLabel)
-    assertEquals("Easier than expected", card("summary", asked.copy(effortAnswer = -1), t0 + 5_000).setLine)
+    assertEquals("Easier", card("summary", asked.copy(effortAnswer = -1), t0 + 5_000).setLine)
     // Once the window stops asking: Exercise done, and what comes next.
     val after = card("summary", asked, t0 + 20_000)
     assertEquals("EXERCISE DONE", after.stateWord)
@@ -288,6 +288,9 @@ class PipCardTest {
     val partner = card("rest", between.copy(effortName = "Cable fly"), t0 + 5_000)
     assertEquals("Cable fly", partner.name)
     assertEquals("Push A", partner.where)
+    assertEquals("How did Cable fly feel?", PipPresenter.subtitle("rest", between.copy(effortName = "Cable fly"), t0 + 5_000))
+    // In a superset the lift is named even when it is the card's own, which keeps its place.
+    assertEquals(c.where, card("rest", between.copy(effortName = "Incline press"), t0 + 5_000).where)
     assertEquals("RESTING", card("rest", between, t0 + 20_000).stateWord)
     val map = mapOf("exerciseName" to "Squat", "phase" to "resting", "effortAsk" to mapOf("until" to 1.0, "answer" to 0.0, "name" to "Cable fly"))
     assertEquals("Cable fly", PipPresenter.fromMap(map)!!.effortName)

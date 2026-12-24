@@ -296,7 +296,8 @@ object PipPresenter {
   /** The card while the window asks: the question and its answer, over the lift it is about. */
   private fun asked(card: PipFrame.Card, status: PipStatus) = card.copy(
     name = status.effortName ?: card.name,
-    where = if (status.effortName != null) status.sessionName.orEmpty() else card.where,
+    // Another lift than the card's own has another place, so only the session is left to say.
+    where = if (status.effortName != null && status.effortName != card.name) status.sessionName.orEmpty() else card.where,
     stateWord = ASKS_EFFORT,
     setLine = effortLabel(status.effortAnswer),
     load = null,
@@ -389,8 +390,8 @@ object PipPresenter {
 
   /** The answer the question stands on, as the rest card names it; As expected by default. */
   fun effortLabel(answer: Int?): String = when (answer) {
-    -1 -> "Easier than expected"
-    1 -> "Harder than expected"
+    -1 -> "Easier"
+    1 -> "Harder"
     else -> "As expected"
   }
 
@@ -447,7 +448,8 @@ object PipPresenter {
   /** The line under the title: where the set is, or that the workout is held. */
   fun subtitle(phase: String, status: PipStatus?, nowMs: Long = System.currentTimeMillis()): String? = when {
     status == null -> null
-    asksEffort(phase, status, nowMs) -> "How did it feel?"
+    asksEffort(phase, status, nowMs) ->
+      status.effortName?.let { "How did $it feel?" } ?: "How did it feel?"
     phase == "ready" -> "Ready"
     phase == "paused" -> "Paused"
     phase == "set" -> "Set ${minOf(status.setsDone + 1, maxOf(status.sets, 1))} of ${status.sets}"

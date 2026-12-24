@@ -6,7 +6,6 @@ import type { WorkoutJournalStore } from '../logging/WorkoutJournalStore';
 import type { WorkoutRecord } from '../logging/workout';
 import { workoutStatusFor } from '../status/workout-status';
 import { pipCommand, pipPhaseFor, type PipAction } from './pip';
-import { workoutFlow } from '../logging/flow';
 import { effortQuestionWindow } from '../logging/effort';
 import { pipHeartColor } from './pip-accent';
 
@@ -49,16 +48,15 @@ export function createPipReporter(
           : exercise?.sets.find((x) => x.id === setId)?.effortShown;
       if (!shown) onEffortAsked(asked.exerciseId, setId);
     }
+    const askedExercise = asked && workout.exercises.find((x) => x.id === asked.exerciseId);
     const withHr = status && {
       ...status,
       hr,
       effortAsk: asked && {
         until: asked.until,
         answer: asked.answer,
-        // #4155: a superset's window shows the partner, so the lift asked about is named.
-        ...(asked.exerciseId === workoutFlow(workout).exerciseId
-          ? {}
-          : { name: workout.exercises.find((x) => x.id === asked.exerciseId)?.name }),
+        // #4155: in a superset the window says which of the two lifts it asks about.
+        ...(askedExercise?.supersetGroup == null ? {} : { name: askedExercise.name }),
       },
       accent,
       heartColor: pipHeartColor,
@@ -138,6 +136,13 @@ export function useWorkoutPip(
   return reporter;
 }
 
+/**
+ * How long after an answer the window's other buttons do nothing: they take the answers' places at
+ * once, so a second quick tap would otherwise land on Start set.
+ */
+export const AFTER_ANSWER_MS = 1_000;
+const answeredAt = new WeakMap<object, number>();
+
 export function runPipAction(
   workout: WorkoutRecord,
   controller: Pick<
@@ -157,6 +162,7 @@ export function runPipAction(
   const command = pipCommand(workout, action, now);
   if (!command) return;
   if (command.type === 'effort') {
+    answeredAt.set(controller, now);
     void controller.answerSetEffort(
       workout.id,
       command.exerciseId,
@@ -165,6 +171,7 @@ export function runPipAction(
     );
     return;
   }
+  if (now - (answeredAt.get(controller) ?? -Infinity) < AFTER_ANSWER_MS) return;
   if (command.type === 'pause') void controller.pause(workout.id);
   else if (command.type === 'resume') void controller.resume(workout.id);
   else if (command.type === 'reps')

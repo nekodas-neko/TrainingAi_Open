@@ -21,7 +21,11 @@ import {
   unseenEffortQuestions,
 } from '../src/features/workouts/logging/effort.ts';
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
-import { createPipReporter, runPipAction } from '../src/features/workouts/pip/usePictureInPicture.ts';
+import {
+  AFTER_ANSWER_MS,
+  createPipReporter,
+  runPipAction,
+} from '../src/features/workouts/pip/usePictureInPicture.ts';
 import { LogExerciseUploadSchema } from '@trainingai/shared/workout/log-payload';
 import { sqliteFixture } from './storage-fixture.ts';
 import { loggingFixture, programId, exerciseId } from './logging-fixture.ts';
@@ -365,4 +369,35 @@ test('an answer tapped on the open rest survives finishing an abandoned workout'
   const item = done.pending.find((p) => p.exerciseId === exerciseId)!;
   const payload = LogExerciseUploadSchema.parse(mutationFor(done, item).payload);
   assert.deepEqual([payload.effort, payload.setEfforts], [tapped(1), [tapped(1)]]);
+});
+
+// #4155 review 4: the buttons under the answers take their places at once.
+test("a second quick tap after a window answer does not start the next set", async (t) => {
+  const f = await setup(t);
+  await f.record();
+  const start = f.workout().rest!.startedAt;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  runPipAction(f.workout(), f.controller, 'effortEasier', start + 2_000);
+  await settle();
+  runPipAction(f.workout(), f.controller, 'log', start + 2_200);
+  await settle();
+  assert.equal(f.workout().runningSet, null);
+  runPipAction(f.workout(), f.controller, 'log', start + 2_000 + AFTER_ANSWER_MS);
+  await settle();
+  assert.equal(f.workout().runningSet?.setId, f.sets()[1].id);
+});
+
+test("a superset's window names the lift even where it is the one on the card", async (t) => {
+  const f = await setup(t, true, [1, 3]);
+  await f.record();
+  await f.record();
+  await f.record();
+  const asked = restEffortQuestion(f.workout())!;
+  const sent: { name?: string }[] = [];
+  createPipReporter(
+    { setPhase: (_phase, status) => sent.push(status!.effortAsk!) },
+    () => f.workout().rest!.startedAt + 1_000,
+  ).update(f.workout());
+  assert.equal(workoutFlow(f.workout()).exerciseId, asked.exercise.id);
+  assert.equal(sent[0].name, asked.exercise.name);
 });
