@@ -47,7 +47,7 @@ export type OuraScope = (typeof OURA_SCOPES)[number]
  *   - sleep, resting heart rate and HRV come from `sleep` (`daily`; #3080 sets the day's resting HR
  *     and HRV from the main sleep period);
  *   - steps and active calories from `daily_activity` (`daily`);
- *   - SpO2 from `daily_spo2` (`spo2`), heart rate from the series (`heartrate`), and exercise from
+ *   - breathing rate from `sleep` (`daily`), SpO2 from `daily_spo2` (`spo2`), heart rate from the series (`heartrate`), and exercise from
  *     `workout` (`workout`).
  * A type left out (weight, body fat, nutrition, cadence, total calories) is not something Oura Cloud
  * sends us, so the Oura app's copy of it is always kept. `HEALTH_CONNECT_TYPES_OURA_CLOUD_DOES_NOT_SEND`
@@ -60,6 +60,8 @@ export const OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE: Readonly<Record<string, OuraSco
   Steps: 'daily',
   ActiveCaloriesBurned: 'daily',
   OxygenSaturation: 'spo2',
+  // #4928: the night's breathing rate comes from `sleep` (`average_breath`).
+  RespiratoryRate: 'daily',
   HeartRate: 'heartrate',
   HeartRateSeries: 'heartrate',
   ActivitySession: 'workout',
