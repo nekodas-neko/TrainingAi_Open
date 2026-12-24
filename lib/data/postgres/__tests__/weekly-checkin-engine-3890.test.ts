@@ -602,6 +602,91 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect([(await pool.query(BP_PREF, [A, BP])).rows[0], await coachChanges()]).toEqual(before)
   })
 
+  // #5163: the lift was already one step lighter, so the save wrote nothing and the row has no change id.
+  const foundLighter = async () => {
+    await pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
+       VALUES ($1,$2,$3,'lighter',now(),'coach')`, [A, SQ, ids[`lib:${SQ}`]])
+    const { state } = await fullSave()
+    expect(liftOf(state, SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: null })
+    return { id: state.checkin!.id, liftId: liftOf(state, SQ).liftId }
+  }
+  const MOVED = [...REPLACED, ['left with only a rest time', `next_load_step = NULL, one_shot_set_at = NULL, rest_sec = 200`]] as const
+
+  it.each(MOVED)('#5163: already lighter, then %s: the card says held, and the same answer writes nothing', async (_n, set) => {
+    await foundLighter()
+    await replacePref(set)
+    await planHolds() // the plan's read clears an expired one-off first, as it always has
+    const before = await prefRow()
+    const changes = await coachChanges()
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ)).toMatchObject({ effect: 'held', holdLive: true, appliedChangeId: null })
+    // Twice: the first save must not make the second one forget.
+    for (let n = 0; n < 2; n++) {
+      const saved = await fullSave()
+      expect(liftOf(saved.state, SQ)).toMatchObject({ effect: 'held', appliedChangeId: null })
+      expect([await prefRow(), await coachChanges()]).toEqual([before, changes])
+    }
+    expect(await planHolds()).toBe(true)
+  })
+
+  it.each(MOVED)('#5163: already lighter, then %s: Undo takes only the hold off', async (_n, set) => {
+    const { id, liftId } = await foundLighter()
+    await replacePref(set)
+    await planHolds() // the plan's read clears an expired one-off first, as it always has
+    const before = await prefRow()
+    const undone = await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })
+    expect(liftOf(undone, SQ)).toMatchObject({ effect: 'none', holdLive: null, appliedChangeId: null })
+    expect(await planHolds()).toBe(false)
+    expect(await prefRow()).toEqual(before)
+  })
+
+  const removed = () => replacePref('next_load_step = NULL, one_shot_set_at = NULL, deleted_at = now()')
+  const setAgain = () => replacePref(`next_load_step = 'lighter', one_shot_set_at = now(), deleted_at = NULL`)
+
+  it.each([['unchanged', async () => {}], ['removed and set again', async () => { await removed(); await setAgain() }]] as const)(
+    '#5163: already lighter, %s: still reads as lowered, and the same answer writes nothing', async (_n, change) => {
+      await foundLighter()
+      await change()
+      const before = await prefRow()
+      expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ)).toMatchObject({ effect: 'lowered_one_step' })
+      expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: null })
+      expect(await prefRow()).toEqual(before)
+      expect(await coachChanges()).toEqual([])
+    })
+
+  it('#5163: already lighter, then removed: the same answer lowers as a first save does (#5148)', async () => {
+    await foundLighter()
+    await removed()
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ)).toMatchObject({ effect: 'held' })
+    expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+    expect(await prefRow()).toMatchObject({ next_load_step: 'lighter', deleted_at: null })
+  })
+
+  it.each([...MOVED.map(([n, set]) => [n, () => replacePref(set)] as const),
+    ['unchanged', async () => {}] as const, ['removed', removed] as const])(
+    '#5163: already lighter, then %s: a changed answer writes nothing, and changing back asks again', async (_n, change) => {
+      await foundLighter()
+      await change()
+      await planHolds()
+      const before = await prefRow()
+      const changed = await resaveSquat('about_right')
+      expect(liftOf(changed.state, SQ)).toMatchObject({ effect: 'none', appliedChangeId: null })
+      expect([await prefRow(), await coachChanges()]).toEqual([before, []])
+      expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'lowered_one_step' })
+      expect(await prefRow()).toMatchObject({ next_load_step: 'lighter', deleted_at: null })
+    })
+
+  it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {
+    await pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
+       VALUES ($1,$2,$3,'heavier',now(),'coach')`, [A, BP, ids[`lib:${BP}`]])
+    const { state } = await fullSave()
+    const taken = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'step_up', liftId: liftOf(state, BP).liftId }, 'accept')
+    expect(liftOf(taken, BP)).toMatchObject({ effect: 'offered_step_up', offerStatus: 'accepted', appliedChangeId: null })
+    await replacePref(`next_load_step = 'lighter'`, BP)
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), BP)).toMatchObject({ effect: 'none', offerStatus: null })
+  })
+
   it('#5148: with the preference cleared, the same answer lowers again as a first save does, once', async () => {
     await lowered()
     const first = (await coachChanges()).length
