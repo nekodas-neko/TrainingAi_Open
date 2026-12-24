@@ -15,7 +15,6 @@ import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
@@ -2309,7 +2308,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       style_id: string | null; style_name: string | null;
       estimated_1rm: number | null; target_80: number | null;
       volume: number | null; avg_reps: number | null; time_to_complete: number | null;
-      muscle_groups: string[]; logged_at: Date;
+      muscle_groups: string[]; logged_at: Date; phase_type: string | null;
     }
     const nameList = sql.join(exerciseNames.map(n => sql`${n}`), sql`, `)
     const programFilter = programId
@@ -2319,7 +2318,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       SELECT DISTINCT ON (el.exercise_name)
         el.id, el.workout_session_id, el.exercise_name, el.style_id, el.style_name,
         el.estimated_1rm, el.target_80, el.volume, el.avg_reps, el.time_to_complete,
-        el.muscle_groups, el.logged_at
+        el.muscle_groups, el.logged_at, ws.phase_type
       FROM exercise_logs el
       JOIN workout_sessions ws ON ws.id = el.workout_session_id
       WHERE ws.user_id = ${userId}
@@ -2346,6 +2345,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         target80: r.target_80 ?? undefined, volume: r.volume ?? undefined,
         avgReps: r.avg_reps ?? undefined, timeToComplete: r.time_to_complete ?? undefined,
         muscleGroups: r.muscle_groups ?? [], loggedAt: new Date(r.logged_at),
+        ...(r.phase_type === NO_PROGRAM_PHASE ? { noProgram: true } : {}),
         sets: setRows
           .filter(ss => ss.exerciseLogId === r.id)
           .map(ss => ({
@@ -2572,9 +2572,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // name as the fallback (issue 3665, `loggedAsSession`).
     // Only include sessions that have at least one logged exercise — orphaned sessions
     // (opened but no sets logged) would otherwise skew the "most overdue" calculation.
-    // #5102: empty workouts are read apart, so they take none of the 30 places a program session is
-    // looked for in, and still count as days trained.
-    const recentRows = (inProgram: SQL) => this.db.select({
+    // #5102: an empty workout never says what is next: not as a session done, not as a day towards a
+    // rest day, and not as one of the 30 rows a session is looked for in.
+    const recentWsWithName = await this.db.select({
       startedAt:        s.workoutSessions.startedAt,
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
@@ -2585,22 +2585,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         eq(s.workoutSessions.userId, userId),
         isNull(s.workoutSessions.deletedAt),
         sql`EXISTS (SELECT 1 FROM ${s.exerciseLogs} WHERE ${s.exerciseLogs.workoutSessionId} = ${s.workoutSessions.id} AND ${s.exerciseLogs.deletedAt} IS NULL)`,
-        inProgram,
+        sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       ))
       .orderBy(desc(s.workoutSessions.startedAt))
       .limit(30)
-    const [programRows, emptyRows] = await Promise.all([
-      recentRows(sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`),
-      recentRows(sql`${s.workoutSessions.phaseType} = ${NO_PROGRAM_PHASE}`),
-    ])
-    const recentWsWithName = [...programRows, ...emptyRows].sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())
 
     const lastWs = recentWsWithName[0] ?? null
-    const lastProgramWs = programRows[0] ?? null
 
     // Always show today's actual session first — overrides rest-day rules
-    if (lastProgramWs && toAestDay(lastProgramWs.startedAt, timezone) === todayAest) {
-      const todaySession = programSessionFor(lastProgramWs, sessions)
+    if (lastWs && toAestDay(lastWs.startedAt, timezone) === todayAest) {
+      const todaySession = programSessionFor(lastWs, sessions)
       if (todaySession) return { isRestDay: false, session: todaySession, reason: `Already trained: ${todaySession.name}`, ...common }
     }
 
@@ -5504,27 +5498,34 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async listPersonalRecords(userId: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, number>> {
-    const rows = await this.db
-      .select({ exerciseName: s.personalRecords.exerciseName, estimated1rm: s.personalRecords.estimated1rm })
-      .from(s.personalRecords)
-      .where(eq(s.personalRecords.userId, userId))
-    const records = new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
-    if (!opts.forPlan || records.size === 0) return records
+    if (!opts.forPlan) {
+      const rows = await this.db
+        .select({ exerciseName: s.personalRecords.exerciseName, estimated1rm: s.personalRecords.estimated1rm })
+        .from(s.personalRecords)
+        .where(eq(s.personalRecords.userId, userId))
+      return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
+    }
     // #5102: a best set in an empty workout is the record, and no planned weight comes from it. Where one
-    // holds the record, planning gets the best of the other workouts instead, or nothing.
-    const empty = await this.db.execute<{ exercise_name: string; best: number }>(sql`
-      SELECT el.exercise_name, MAX(el.estimated_1rm) AS best
-      FROM exercise_logs el
-      JOIN workout_sessions ws ON ws.id = el.workout_session_id
-      WHERE ws.user_id = ${userId} AND ws.phase_type = ${NO_PROGRAM_PHASE}
-        AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
-        AND el.exercise_deloaded = false
-        AND el.estimated_1rm > 0 AND el.estimated_1rm <= ${MAX_PLAUSIBLE_ONE_RM_KG}
-      GROUP BY el.exercise_name
+    // holds the record, planning gets the best of the other workouts instead, or nothing. One statement
+    // for the two, so a plan read costs no more than before unless such a record is held.
+    const result = await this.db.execute<{ exercise_name: string; estimated_1rm: number; empty_best: number | null }>(sql`
+      SELECT pr.exercise_name, pr.estimated_1rm, e.best AS empty_best
+      FROM personal_records pr
+      LEFT JOIN (
+        SELECT el.exercise_name, MAX(el.estimated_1rm) AS best
+        FROM exercise_logs el
+        JOIN workout_sessions ws ON ws.id = el.workout_session_id
+        WHERE ws.user_id = ${userId} AND ws.phase_type = ${NO_PROGRAM_PHASE}
+          AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
+          AND el.exercise_deloaded = false
+          AND el.estimated_1rm > 0 AND el.estimated_1rm <= ${MAX_PLAUSIBLE_ONE_RM_KG}
+        GROUP BY el.exercise_name
+      ) e ON e.exercise_name = pr.exercise_name
+      WHERE pr.user_id = ${userId}
     `)
-    for (const row of empty.rows) {
-      const record = records.get(row.exercise_name)
-      if (record == null || Number(row.best) < record - 0.001) continue
+    const records = new Map(result.rows.map(r => [r.exercise_name, Number(r.estimated_1rm)]))
+    for (const row of result.rows) {
+      if (row.empty_best == null || Number(row.empty_best) < Number(row.estimated_1rm) - 0.001) continue
       const other = await this.bestQualifyingPersonalRecord(userId, row.exercise_name, { skipNoProgram: true })
       if (other) records.set(row.exercise_name, other.estimated1rm)
       else records.delete(row.exercise_name)

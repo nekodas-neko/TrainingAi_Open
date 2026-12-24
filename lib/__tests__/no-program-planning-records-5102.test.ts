@@ -51,11 +51,8 @@ describe('a record set in an empty workout (#5102)', () => {
     Object.defineProperties(adapter, {
       db: { value: {
         select: () => ({ from: () => ({ where: async () => rows }) }),
-        execute: async () => ({ rows: [
-          { exercise_name: 'held by empty', best: 125 },
-          { exercise_name: 'only empty', best: 90 },
-          { exercise_name: 'beaten by a program', best: 100 },
-        ] }),
+        // The plan's read: each record beside the best an empty workout set for that lift.
+        execute: async () => ({ rows: rows.map((r, i) => ({ exercise_name: r.exerciseName, estimated_1rm: r.estimated1rm, empty_best: [125, 90, 100][i] })) }),
       } },
       bestQualifyingPersonalRecord: { value: async (_u: string, name: string, opts: { skipNoProgram?: boolean }) =>
         name === 'held by empty' && opts.skipNoProgram ? { estimated1rm: 80, loggedAt: new Date(0) } : null },
