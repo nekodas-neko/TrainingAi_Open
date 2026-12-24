@@ -51,12 +51,15 @@ async function open(t: { after(fn: () => void): void }, lighter: boolean, plan?:
     },
   };
   const resources = new WorkoutResources(storage, connection);
+  // Every render's failure line, not only the one left after things settle.
+  const said: (string | null)[] = [];
   const seen: { hook: ReturnType<typeof useSessionPreparation> } = {} as never;
   function Probe() {
     seen.hook = useSessionPreparation(
       f.session, programId, !!plan, false,
       { choice: lighter ? 'lighter' : plan ? choice.now : undefined, sick: false, protectedMuscles: [] },
     );
+    said.push(seen.hook.deloadFailure);
     return null;
   }
   const settle = () => dom.act(async () => dom.wait(150));
@@ -71,7 +74,7 @@ async function open(t: { after(fn: () => void): void }, lighter: boolean, plan?:
   await settle();
   const deloaded = structuredClone(f.response) as any;
   deloaded.exercises.forEach((exercise: any) => (exercise.deloaded = true));
-  return { seen, deload, settle, deloaded };
+  return { seen, deload, settle, deloaded, said };
 }
 
 for (const [name, lighter] of [['Lighter session', true], ['Deload today instead', false]] as const) {
@@ -140,4 +143,15 @@ test('"Full session" keeps a waiting deload plan off; with no answer the plan st
   choice.now = undefined;
   const asked = await open(t, false, prescribedDeload);
   assert.equal(asked.deload.length, 1);
+});
+
+test('the earlier look at the phone\'s own copy never shows as a failed load, not for one frame', async (t) => {
+  // The screen looked at the phone's copy when it opened, before the deload was asked for.
+  const f = await open(t, false);
+  await dom.act(async () => f.seen.hook.chooseDeload(true));
+  await f.settle();
+  assert.deepEqual(f.said.filter(Boolean), []);
+  await dom.act(async () => f.deload[0].resolve(f.deloaded));
+  await f.settle();
+  assert.deepEqual(f.said.filter(Boolean), []);
 });
