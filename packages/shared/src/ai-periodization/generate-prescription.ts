@@ -58,7 +58,7 @@ import {
 } from '@trainingai/shared/ai-periodization/lift-preference-moved'
 import { capHeldFollowers, holdGeneratedRows, holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
 import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, checkinHoldBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
-import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
+import { pctAtOrUnderBar, prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import {
   applyLiftPreferenceToPlanRow, applyPlanSetsDelta, mergeApplied, secondaryTargetRpe,
 } from '@trainingai/shared/ai-periodization/lift-preference-plan'
@@ -1432,7 +1432,7 @@ async function runPrescriptionGeneration(
     if (restated) {
       autoreg.notes[ex.session_exercise_id] = restated
       // A cut from a held bar starts from the load that is that bar, so a pounds lift can restate it too (#5101).
-      const from = before === uncutBar ? uncut : Math.min(uncut, Math.round((before / basis) * 1000) / 10)
+      const from = before === uncutBar ? uncut : Math.min(uncut, pctAtOrUnderBar(before, basis, equipment))
       cutById.set(ex.session_exercise_id, { from, to: ex.pct })
     } else delete autoreg.notes[ex.session_exercise_id]
   }

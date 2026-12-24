@@ -51,6 +51,14 @@ export function prescribedBar(
   return basis ? mroundStepUp((basis * pct) / 100, weightStepFor(equipment)) : null
 }
 
+/** The highest percentage (to 0.1) that prices `bar` or less from `basis`: a stored figure for a bar
+ *  that must never read back as the plate above it. */
+export function pctAtOrUnderBar(bar: number, basis: number, equipment?: string[] | null): number {
+  let tenths = Math.floor((bar / basis) * 1000 + 1e-9)
+  while (tenths > 0 && prescribedBar(basis, tenths / 10, equipment)! > bar) tenths -= 1
+  return tenths / 10
+}
+
 export interface InitialWeightInputs {
   exerciseType?: string | null
   equipment?: string[] | null
