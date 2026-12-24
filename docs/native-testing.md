@@ -290,9 +290,11 @@ TrainingAi Preview: `expo prebuild`, Gradle `assembleRelease`, then `apksigner`.
     declare more, and the job's output lists all of it.
   The check is `mobile/scripts/verify-release-apk.mjs`. It comes from `main` while the APK may be
   an older tag, so an exclusion added to `private-backups.cjs` since that tag fails the run.
-- **Publishes nothing by default.** The build and sign jobs are read-only and keeps the APK as a 14-day
-  workflow artifact. It never touches `apk-latest` (which `lib/github-release.ts` offers to the
-  installed Capacitor app as an update). Publishing is the next section, and is off until the switch.
+- **Publishes nothing by default.** The build and sign jobs are read-only, and only `sign` keeps
+  the APK as a 14-day workflow artifact. Re-running a failed `sign` alone works for one day, while
+  the build's APK is still there; after that, re-run all jobs. It never touches `apk-latest` (which
+  `lib/github-release.ts` offers to the installed Capacitor app as an update). Publishing is the
+  next section, and is off until the switch.
 - Installing it is the owner's switch-over step (checklist above), with `adb install -r` only.
 
 ### Getting a release build to the phone after the switch (#3723)

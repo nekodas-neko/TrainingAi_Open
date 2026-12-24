@@ -334,6 +334,17 @@ jobs:
           [ -x "$BT/apksigner" ] || { echo "::error::apksigner is not on this runner."; exit 1; }
           echo "BT=$BT" >> "$GITHUB_ENV"
 
+      # apksigner and apkanalyzer get the Java the build used, from the runner's own copy.
+      - name: Use the runner's Java 21
+        run: |
+          set -euo pipefail
+          if [ -z "${JAVA_HOME_21_X64:-}" ]; then
+            echo "::error::JAVA_HOME_21_X64 is empty: this runner has no Java 21. Nothing was signed."
+            exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+
       # The one step that sees the key. It goes through `env`, not into the script text; it is
       # written to a folder only this user can open, and removed however the step ends.
       - name: Sign with the stable release key

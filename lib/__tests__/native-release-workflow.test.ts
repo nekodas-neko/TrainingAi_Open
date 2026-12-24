@@ -57,6 +57,15 @@ describe('native-release.yml', () => {
       "github.ref == 'refs/heads/main'",
     ]) expect(condition).toContain(term)
     expect(condition).not.toMatch(/\|\|/)
+    // And nothing else: a status function such as always() would publish after a failed `sign`.
+    expect(condition.split('&&').map(term => term.trim()).sort()).toEqual([
+      "!inputs.emulator_abi",
+      "github.event_name == 'workflow_dispatch'",
+      "github.ref == 'refs/heads/main'",
+      "github.repository == 'nekodas-neko/TrainingAi_Open'",
+      'inputs.confirm_switch_done',
+      'inputs.publish',
+    ])
   })
 
   it('refuses publish without confirm_switch_done before anything is built', () => {
@@ -130,6 +139,7 @@ const stepIndex = (name: string) => signSteps.findIndex(step => step.name === na
 const SIGN = 'Sign with the stable release key'
 const CERT = 'Check the signing certificate'
 const DIGEST = 'Check the unsigned APK and choose the build-tools'
+const JAVA = 'Use the runner\'s Java 21'
 const FULL_CHECK = 'Check the package, certificate, version code, backup rules and permissions'
 // Anything that would run the project's or a dependency's code.
 const RUNS_PROJECT_CODE = /\b(pnpm|npm|npx|yarn|expo|gradle|gradlew|node)\b/
@@ -160,6 +170,11 @@ describe('the signing key is kept away from the build', () => {
     expect(script).not.toMatch(/(?<![/\w])(base64|mktemp|chmod|rm|apksigner) /)
   })
 
+  it('puts the runner\'s Java 21 in place before the key is read', () => {
+    expect(stepIndex(JAVA)).toBeGreaterThan(0)
+    expect(stepIndex(JAVA)).toBeLessThan(stepIndex(SIGN))
+  })
+
   it('runs under the build job\'s conditions, on its APK, with a short timeout', () => {
     const { build, sign } = parsed.jobs
     expect(sign.if).toBe(build.if)
@@ -183,12 +198,18 @@ describe('the signing key is kept away from the build', () => {
     expect(stepIndex(FULL_CHECK)).toBeGreaterThan(stepIndex(CERT))
     expect(upload).toBeGreaterThan(stepIndex(FULL_CHECK))
     expect(upload).toBe(signSteps.length - 1)
+    // The signed file, not the one `build` handed over.
+    expect(signSteps[upload].with?.path).toBe('${{ runner.temp }}/${{ env.APK_NAME }}')
     // A check that is allowed to fail, or an upload that runs anyway, is no check.
     for (const step of signSteps) {
       expect(step['continue-on-error']).toBeUndefined()
       expect(step.if).toBeUndefined()
     }
-    expect(signSteps[stepIndex(FULL_CHECK)].run).toContain('node scripts/verify-release-apk.mjs')
+    const check = signSteps[stepIndex(FULL_CHECK)].run ?? ''
+    const command = check.indexOf('node scripts/verify-release-apk.mjs')
+    expect(command).toBeGreaterThanOrEqual(0)
+    // `|| true` would let a failed check through to the upload.
+    expect(check.slice(command)).not.toContain('||')
     expect(parsed.jobs.publish.needs).toEqual(['build', 'sign'])
   })
 
@@ -231,6 +252,7 @@ describe.runIf(process.platform === 'linux')('the signing job\'s scripts', () =>
         RUNNER_TEMP: dir,
         ANDROID_HOME: join(dir, 'sdk'),
         GITHUB_ENV: join(dir, 'github-env'),
+        GITHUB_PATH: join(dir, 'github-path'),
         BT: bin,
         APK_NAME: parsed.env.APK_NAME,
         EXPECTED_CERT_SHA256: CERT_SHA,
@@ -261,6 +283,17 @@ describe.runIf(process.platform === 'linux')('the signing job\'s scripts', () =>
     expect(result.read(parsed.env.APK_NAME)).toBeNull()
     if (secret) expect(result.output).not.toContain(secret)
     expect(result.keyLeft).toBe(false)
+  })
+
+  it('uses Java 21 from the runner, and stops when the runner has none', () => {
+    const good = run(JAVA, { JAVA_HOME_21_X64: '/opt/made-up-jdk' })
+    expect(good.status).toBe(0)
+    expect(good.read('github-env')).toBe('JAVA_HOME=/opt/made-up-jdk')
+    expect(good.read('github-path')).toBe('/opt/made-up-jdk/bin')
+    const none = run(JAVA, { JAVA_HOME_21_X64: '' })
+    expect(none.status).toBe(1)
+    expect(none.output).toContain('::error::JAVA_HOME_21_X64 is empty')
+    expect(none.read('github-env')).toBeNull()
   })
 
   it('signs only the APK the build job made', () => {
