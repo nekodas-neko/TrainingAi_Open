@@ -82,6 +82,22 @@ describe.skipIf(!canRun)('a program save made from an older version (#5099)', ()
     expect((await program(id)).name).toBe('Second')
   })
 
+  it('leaves one program active when a new one is made while another is being switched on', async () => {
+    const other = await make('Being switched on')
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query(`UPDATE programs SET is_active = true, updated_at = clock_timestamp() WHERE id = $1`, [other])
+      const made = make('Made meanwhile', true)
+      await new Promise(r => setTimeout(r, 300))
+      await client.query('COMMIT')
+      const id = await made
+      expect((await repo.listPrograms(USER)).filter(p => p.isActive).map(p => p.id)).toEqual([id])
+    } finally {
+      client.release()
+    }
+  })
+
   it('lets one of two saves racing from one version land', async () => {
     const id = await make('Made-up plan')
     const read = await version(id)

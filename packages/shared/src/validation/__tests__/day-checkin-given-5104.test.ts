@@ -1,9 +1,10 @@
-// #5104: what a queued check-in gives, how the phone lays it over the day, and what is left of an
-// older one once a newer one has gone.
+// #5104: what a check-in body gives, and which stored columns it therefore leaves alone.
 import { describe, it, expect } from 'vitest'
-import { applyDayCheckin, dayCheckinHasAnswers, remainingDayCheckin } from '../day-checkin'
+import {
+  DAY_CHECKIN_COLUMNS, applyDayCheckin, dayCheckinColumnsNotGiven, dayCheckinHasAnswers, remainingDayCheckin,
+} from '../day-checkin'
 
-describe('a check-in payload that carries only what was given', () => {
+describe('a check-in body that carries only what was given', () => {
   it('counts an untouched Save of either sheet as a check-in', () => {
     expect(dayCheckinHasAnswers({ phase: 'morning', sleepQualityFeelTouched: false })).toBe(true)
     expect(dayCheckinHasAnswers({ phase: 'evening', eveningAnswered: [] })).toBe(true)
@@ -11,6 +12,18 @@ describe('a check-in payload that carries only what was given', () => {
     expect(dayCheckinHasAnswers({ phase: 'evening' })).toBe(false)
   })
 
+  it('leaves a column alone only when its key is absent: null is a clear', () => {
+    expect(dayCheckinColumnsNotGiven({})).toHaveLength(DAY_CHECKIN_COLUMNS.length)
+    const left = dayCheckinColumnsNotGiven({ illnessContext: null, sleepQualityFeel: 2, vsYesterday: 'same' })
+    for (const column of ['illnessContext', 'sleepQualityFeel', 'sleepQualityFeelTouched', 'vsNormal', 'vsQuestion', 'vsNormalTouched']) {
+      expect(left).not.toContain(column)
+    }
+    expect(left).toContain('journal')
+    expect(left).toContain('soreMuscles')
+  })
+})
+
+describe('a queued check-in on the phone', () => {
   it('lays only its keys over the day', () => {
     const day = { sleepQualityFeel: 2, sleepQualityFeelTouched: true, illnessContext: 'sick' }
     expect(applyDayCheckin(day, { phase: 'morning', sleepQualityFeelTouched: false }))
