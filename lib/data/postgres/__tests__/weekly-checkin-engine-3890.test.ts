@@ -676,6 +676,26 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
       expect(await prefRow()).toMatchObject({ next_load_step: 'lighter', deleted_at: null })
     })
 
+  it.each(MOVED)('#5163: already lighter, lowering undone, then %s: the same answer writes nothing', async (_n, set) => {
+    const { id, liftId } = await foundLighter()
+    await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })
+    await replacePref(`${set}, updated_at = now()`) // as every writer of a preference stamps it
+    await planHolds() // the plan's read clears an expired one-off first, as it always has
+    const before = await prefRow()
+    for (let n = 0; n < 2; n++) {
+      expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'held', appliedChangeId: null })
+      expect([await prefRow(), await coachChanges()]).toEqual([before, []])
+    }
+  })
+
+  it('#5163: already lighter, lowering undone, preference unchanged: the same answer reads as before and writes nothing', async () => {
+    const { id, liftId } = await foundLighter()
+    await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })
+    const before = await prefRow()
+    expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: null })
+    expect([await prefRow(), await coachChanges()]).toEqual([before, []])
+  })
+
   it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {
     await pool.query(
       `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)

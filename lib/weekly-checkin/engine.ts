@@ -86,7 +86,7 @@ import { excludeInjuredExercises, injurySafeAlternatives } from '@trainingai/sha
 import { INJURY_AREAS } from '@trainingai/shared/injury-area'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
-import { listExercisePreferences, preferenceLoadStep, readExercisePreferenceRows } from '@/lib/data/postgres/slices/exercise-preferences'
+import { listExercisePreferences, preferenceChangedSince, preferenceLoadStep, readExercisePreferenceRows } from '@/lib/data/postgres/slices/exercise-preferences'
 
 type Db = ReturnType<typeof getDb>
 
@@ -649,9 +649,12 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         // happens only when the answer or the missed rep changed, so it never matches here.
         effect = 'held'
         notApplied.push({ exerciseName: identity.exerciseName, reason: 'undone', detail: 'You undid this lowering, so saving again does not redo it. Change the answer and back to ask for it again.' })
-      } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.effect === 'lowered_one_step'
-        && prev.appliedChangeId == null && (await liftStep(tx, ctx.userId, prev)) === 'replaced') {
-        newerChoice = true
+      } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.missedRep === true && prev.appliedChangeId == null
+        && (prev.effect === 'lowered_one_step' || prev.effect === 'held')
+        && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
+        // A held row got here by an Undo of such a lowering, so only a preference written since then is newer.
+        newerChoice = prev.effect === 'lowered_one_step'
+          || await preferenceChangedSince(tx, ctx.userId, prev.exerciseName, prev.updatedAt)
       }
 
       if (effect === 'lowered_one_step' && appliedChangeId == null && !newerChoice) {
