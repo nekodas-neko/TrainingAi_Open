@@ -15,7 +15,7 @@ class ActivityForegroundService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val title = intent?.getStringExtra(EXTRA_TITLE) ?: "TrainingAI · Activity"
+    val title = intent?.getStringExtra(EXTRA_TITLE) ?: "TrainingAi · Activity"
     val body = intent?.getStringExtra(EXTRA_BODY) ?: "Tracking your activity"
     val clock = ActivityServicePolicy.clock(
       intent?.getDoubleExtra(EXTRA_CLOCK_STARTED_AT, -1.0),

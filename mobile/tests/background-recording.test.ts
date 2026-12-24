@@ -112,7 +112,7 @@ test('the service starts with the activity, names it, and stops when it ends or 
     log = states();
   const session = store.getSnapshot().session!;
   assert.deepEqual(backgroundNotification(session), {
-    title: 'TrainingAI · Activity',
+    title: 'TrainingAi · Activity',
     body: 'Tracking your run',
   });
   assert.equal(isActivityServiceRunning(), false);
