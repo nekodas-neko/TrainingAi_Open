@@ -49,7 +49,7 @@ test('the Trends card is tinted and its chosen chip is solid', async () => {
 
 test('Nutrition: plain macro columns, a whole-track ramp on the budget bar, a shared supplement line', async () => {
   const energy = await read('features/nutrition/components/NutritionEnergyCard.tsx');
-  assert.match(energy, /variant="macroShare"/);
+  assert.match(energy, /variant="macroValue"/);
   assert.doesNotMatch(energy, /<ProgressBar[\s\S]{0,80}colors\[i\]/, 'macro tiles carry no bar of their own');
   const bar = await read('shared/ui/GradientProgressBar.tsx');
   assert.match(bar, /gradientUnits="userSpaceOnUse"/, 'the ramp spans the track, not the fill');

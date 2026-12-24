@@ -11,6 +11,7 @@ import {
   GradientProgressBar,
   Grid,
   IconButton,
+  Legend,
   MetricTile,
   ProgressBar,
   SegmentRing,
@@ -26,7 +27,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { balanceProvenance, budgetLine, earnedChipText } from '../data/budget-line';
 import { useFoodLogPending, useNutritionBase, useNutritionView } from '../data/NutritionProvider';
 import { macroShares } from '@trainingai/shared/nutrition/macro-energy';
-import { nutritionEnergyModel, remainingText } from '../data/energy-model';
+import { macroSpoken, nutritionEnergyModel, remainingText } from '../data/energy-model';
 function NutritionEnergyCardImpl({ date, onGoals }: { date: string; onGoals: () => void }) {
   const view = useNutritionView(date);
   const { today } = useNutritionBase();
@@ -110,14 +111,24 @@ function NutritionEnergyCardImpl({ date, onGoals }: { date: string; onGoals: () 
               </AppText>
             )}
           </Stack>
-          {/* Plain columns, as the current app draws them (energy-card.tsx MacroColumn): the share
-              in the macro's colour, grams over target, then the name. */}
+          {/* Plain columns, as the current app draws them (energy-card.tsx MacroColumn): grams over
+              target, then the name. The ring's share of each is named by the key under the ring and
+              spoken with the column (#4394). */}
           <Stack direction="row" gap="xs">
             {(['proteinG', 'carbsG', 'fatG'] as const).map((key, i) => (
-              <Stack key={key} gap="none" align="center" style={{ flex: 1, minWidth: 0 }}>
-                <AppText variant="macroShare" style={{ color: colors[i], fontVariant: ['tabular-nums'] }}>
-                  {total ? Math.round(Object.values(shares)[i] * 100) : 0}%
-                </AppText>
+              <Stack
+                key={key}
+                gap="none"
+                align="center"
+                style={{ flex: 1, minWidth: 0 }}
+                accessible
+                accessibilityLabel={macroSpoken(
+                  ['Protein', 'Carbs', 'Fat'][i],
+                  total ? total[key] : null,
+                  targets[key],
+                  Object.values(shares)[i],
+                )}
+              >
                 <AppText variant="macroValue" style={{ fontVariant: ['tabular-nums'] }}>
                   {total ? Math.round(total[key]) : '—'}
                   {targets[key] != null && (
@@ -138,6 +149,14 @@ function NutritionEnergyCardImpl({ date, onGoals }: { date: string; onGoals: () 
           </Stack>
         </Stack>
       </Stack>
+      <Legend
+        items={[
+          { label: 'Ring: share of calories', shape: 'text' },
+          { label: 'Protein', color: colors[0] },
+          { label: 'Carbs', color: colors[1] },
+          { label: 'Fat', color: colors[2] },
+        ]}
+      />
       <AppText variant="caption" tone="muted">
         {view.loggingComplete
           ? 'All meals recorded or skipped.'
