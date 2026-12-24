@@ -39,7 +39,7 @@ export function ResourceCard<T>({
         />
       </Stack>
       {disabled ? (
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Available after this workout uploads.
         </AppText>
       ) : state.data ? (

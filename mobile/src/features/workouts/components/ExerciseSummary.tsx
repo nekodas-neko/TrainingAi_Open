@@ -198,12 +198,12 @@ export function ExerciseSummary({
           </Stack>
         </Stack>
         {difference !== null && Math.abs(difference) <= 0.1 && (
-          <AppText variant="micro" tone="muted" style={{ textAlign: 'center' }}>
+          <AppText variant="finePrint" tone="muted" style={{ textAlign: 'center' }}>
             Consistent — solid work
           </AppText>
         )}
         {exercise.deloaded && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             Deload work · excluded from 1RM estimates
           </AppText>
         )}

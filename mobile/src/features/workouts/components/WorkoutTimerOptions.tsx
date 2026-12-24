@@ -111,7 +111,7 @@ export function WorkoutTimerControls({
         }}
       />
       <Stack gap="xs">
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           {workout.timers.setupSeconds === null
             ? 'The default setup duration is an equipment-based planning allowance.'
             : 'The setup duration is your selected guide.'}{' '}

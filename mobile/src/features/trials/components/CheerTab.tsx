@@ -126,7 +126,7 @@ export function CheerTab({
                   />
                 </Stack>
                 {queue.problem?.eventId === item.eventId && (
-                  <AppText variant="micro" tone="danger" accessibilityRole="alert">
+                  <AppText variant="finePrint" tone="danger" accessibilityRole="alert">
                     {queue.problem.text}
                   </AppText>
                 )}

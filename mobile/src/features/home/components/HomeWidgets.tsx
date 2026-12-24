@@ -580,12 +580,12 @@ function HomeWidgetBody({
               </>
             )}
             {waiting ? (
-              <AppText variant="micro" tone="muted" accessibilityRole="alert">
+              <AppText variant="finePrint" tone="muted" accessibilityRole="alert">
                 {handoffMessages[waiting]}
               </AppText>
             ) : (
               night?.sourceLabel && (
-                <AppText variant="micro" tone="muted">
+                <AppText variant="finePrint" tone="muted">
                   {night.sourceLabel}
                 </AppText>
               )
@@ -698,7 +698,7 @@ function HomeWidgetBody({
               ) : (
                 <>
                   <AppText variant="heading">How are you feeling?</AppText>
-                  <AppText variant="micro" tone="muted">
+                  <AppText variant="finePrint" tone="muted">
                     Tap to log energy & soreness
                   </AppText>
                 </>
@@ -816,7 +816,7 @@ function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
   const { line, prominent } = verdictCopy(verdict);
   return (
     <Stack gap="xxs">
-      <AppText variant={prominent ? 'caption' : 'micro'} tone={prominent ? undefined : 'muted'}>
+      <AppText variant={prominent ? 'caption' : 'finePrint'} tone={prominent ? undefined : 'muted'}>
         {line}
       </AppText>
       {/* sleep-verdict-note.tsx: a small underlined link under the line, left-aligned, muted 12 px

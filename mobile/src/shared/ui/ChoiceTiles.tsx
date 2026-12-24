@@ -51,7 +51,7 @@ export function ChoiceTiles<T extends string | number>({
             {option.glyph?.(value === option.value ? theme.colors.brand : theme.colors.muted)}
             <AppText variant="caption">{option.label}</AppText>
             {option.caption && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 {option.caption}
               </AppText>
             )}

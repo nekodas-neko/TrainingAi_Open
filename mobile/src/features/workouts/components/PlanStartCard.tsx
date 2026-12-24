@@ -88,7 +88,7 @@ export function PlanStartCard({
                 )}
                 {row.note && (
                   // Wrapped, never cut: why this lift's load moved.
-                  <AppText variant="micro" tone="muted">
+                  <AppText variant="finePrint" tone="muted">
                     {row.note}
                   </AppText>
                 )}

@@ -129,7 +129,7 @@ export function ContributorCard({
         {!!note && (
           <Stack direction="row" gap="xs" align="flex-start">
             <Icon name="info" size={14} tone="muted" />
-            <AppText variant="micro" tone="muted" style={{ flex: 1 }}>
+            <AppText variant="finePrint" tone="muted" style={{ flex: 1 }}>
               {note}
             </AppText>
           </Stack>
@@ -197,7 +197,7 @@ export function ContributorCard({
           />
         )}
         {emptyWords.size > 0 && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             {emptyWords.size > 1
               ? 'Rows without a number have no score yet. Tap one to see what it needs.'
               : emptyWords.has('learning')

@@ -160,7 +160,7 @@ function HomeRecommendationImpl({
           </AppText>
         )}
         {guidance.lowConfidence && (
-          <AppText variant="micro" tone="muted">
+          <AppText variant="finePrint" tone="muted">
             Based on limited data today.
           </AppText>
         )}

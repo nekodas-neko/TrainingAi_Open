@@ -140,7 +140,7 @@ function SupplementsSectionImpl({ date }: { date: string }) {
               }}
             >
               <Icon name="settings" tone="muted" size={12} />
-              <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
+              <AppText variant="finePrint" tone="muted" style={{ fontWeight: '400' }}>
                 Manage
               </AppText>
             </Pressable>

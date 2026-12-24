@@ -33,7 +33,7 @@ export function SleepRatingRow({ feel }: { feel: { label: string; goodness: numb
           </AppText>
         </Stack>
       </Stack>
-      <AppText variant="micro" tone="muted">
+      <AppText variant="finePrint" tone="muted">
         Your rating, not a score
       </AppText>
     </Stack>

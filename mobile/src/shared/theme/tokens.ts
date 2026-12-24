@@ -255,6 +255,9 @@ export const typography = {
   // trend-sparkline.tsx: chart.js y ticks at font size 8, a 14-day card's value labels.
   yAxisTick: { fontSize: 8, lineHeight: 12 },
   micro: { fontSize: 10, lineHeight: 14, fontWeight: '600' },
+  // #4349 (6A): `micro` as it was, for fine print and sentences. Only a label that carries data is drawn at
+  // 11 sp, so this one is not in DATA_TEXT.
+  finePrint: { fontSize: 10, lineHeight: 14, fontWeight: '600' },
   // day-sections.tsx Stat: text-[0.95rem] font-bold leading-none over a text-[8.5px] uppercase
   // tracking-[0.16em] label (Eaten / Burned / Net).
   figureValue: { fontSize: 15.2, lineHeight: 15.2, fontWeight: '700' },

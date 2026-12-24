@@ -18,12 +18,12 @@ export function NextPrescription() {
           <Stack>
             <AppText variant="label">{data.sessionName}</AppText>
             {data.source === 'pending' && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 Your next plan is made when you start.
               </AppText>
             )}
             {data.source === 'driving' && data.prescriptionSource === 'rules' && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 From your program as written: the AI coach couldn't be reached.
               </AppText>
             )}

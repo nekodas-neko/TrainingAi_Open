@@ -27,7 +27,7 @@ export function PersonalRecordBadge() {
       }}
     >
       <Icon name="trophy" size={theme.sizes.iconSmall * 0.6} color={palette.foreground} />
-      <AppText variant="micro" style={{ color: palette.foreground, fontWeight: '700' }}>
+      <AppText variant="finePrint" style={{ color: palette.foreground, fontWeight: '700' }}>
         New personal record!
       </AppText>
     </View>
