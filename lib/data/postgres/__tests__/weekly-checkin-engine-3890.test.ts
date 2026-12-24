@@ -485,6 +485,49 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(liftOf(saved.state, SQ)).toMatchObject({ effect: 'lowered_one_step' })
   })
 
+  const BP_PREF = `SELECT * FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`
+
+  it('#5148: with the preference cleared, the card shows the lowering as not applied, with nothing to undo', async () => {
+    await lowered()
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+    await clearPref()
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
+      .toMatchObject({ effect: 'none', appliedChangeId: null, offerStatus: null, holdLive: null, capped: null })
+  })
+
+  it('#5148: with the preference cleared, the same answer lowers again as a first save does, once', async () => {
+    await lowered()
+    const first = (await coachChanges()).length
+    await clearPref()
+    const again = liftOf((await fullSave()).state, SQ)
+    expect(again).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+    expect(await prefRow()).toMatchObject({ next_load_step: 'lighter', deleted_at: null })
+    expect(await coachChanges()).toHaveLength(first + 1)
+    expect(liftOf((await fullSave()).state, SQ).appliedChangeId).toBe(again.appliedChangeId)
+    expect(await coachChanges()).toHaveLength(first + 1)
+  })
+
+  it('#5148: with the preference cleared, an accepted step up is not shown as applied and is offered again', async () => {
+    const { state } = await fullSave()
+    const id = state.checkin!.id
+    const accepted = await engine.resolveOffer(ctxFor(A), id, { kind: 'step_up', liftId: liftOf(state, BP).liftId }, 'accept')
+    expect(liftOf(accepted, BP).offerStatus).toBe('accepted')
+    await pool.query(`UPDATE exercise_preferences SET next_load_step = NULL, one_shot_set_at = NULL, deleted_at = now()
+      WHERE user_id = $1 AND exercise_name = $2`, [A, BP])
+    const shown = await engine.readCheckinState(ctxFor(A))
+    expect(liftOf(shown, BP)).toMatchObject({ effect: 'none', offerStatus: null, appliedChangeId: null })
+    expect(shown.checkin!.offers.filter(o => o.kind === 'step_up')).toEqual([])
+
+    const before = await coachChanges()
+    const saved = (await fullSave()).state
+    expect(liftOf(saved, BP)).toMatchObject({ effect: 'offered_step_up', offerStatus: 'open', appliedChangeId: null })
+    expect(await coachChanges()).toEqual(before)
+    const taken = await engine.resolveOffer(ctxFor(A), id, { kind: 'step_up', liftId: liftOf(saved, BP).liftId }, 'accept')
+    expect(liftOf(taken, BP).offerStatus).toBe('accepted')
+    expect((await pool.query(BP_PREF, [A, BP])).rows[0]).toMatchObject({ next_load_step: 'heavier', deleted_at: null })
+    expect(await coachChanges()).toHaveLength(before.length + 1)
+  })
+
   it('swap: alternatives for the same muscles; accept swaps the slot through coach_changes; undo restores it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'swap')

@@ -298,7 +298,10 @@ async function liftsTheHoldCaps(
 }
 
 async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
-  const lifts = await listCheckinLifts(ctx.db, ctx.userId, row.id)
+  const stored = await listCheckinLifts(ctx.db, ctx.userId, row.id)
+  // #5148: a lowering or step up whose preference has been cleared is not in effect: no Undo, not counted.
+  const lifts = await Promise.all(stored.map(async l => await preferenceCleared(ctx.db, ctx.userId, l.appliedChangeId)
+    ? { ...l, effect: 'none' as const, offerStatus: null, appliedChangeId: null } : l))
   const offers: CheckinOffer[] = []
   if (row.status === 'saved') {
     for (const l of lifts) {
@@ -407,6 +410,13 @@ async function changeTarget(db: Db, userId: string, changeId: string): Promise<{
 }
 
 const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
+
+/** #5148: whether the lift preference this change wrote has been cleared since. */
+async function preferenceCleared(db: Db, userId: string, changeId: string | null): Promise<boolean> {
+  if (!changeId) return false
+  const target = await changeTarget(db, userId, changeId)
+  return target?.domain === 'lift_preference' && target.gone
+}
 
 /**
  * Undo one of this user's changes, inside the caller's transaction. Not ok when it cannot be undone; `gone`
@@ -564,7 +574,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       const sameAnswer = prev != null && !prev.deletedAt && prev.answer === a.answer
       const marker = changeMarker(row.id, `lift:${a.lift.sessionExerciseId}`)
 
+      // #5148: a cleared preference leaves nothing of the earlier save's to keep or take back, so this answer
+      // is saved as a first one is: the same Heavy lowers again, once, and a step up is offered again.
       const prevLive = prev && !prev.deletedAt && (await changeLive(tx, ctx.userId, prev.appliedChangeId))
+        && !(await preferenceCleared(tx, ctx.userId, prev.appliedChangeId))
       if (prev && prevLive) {
         const stillWanted = (prev.effect === 'lowered_one_step' && effect === 'lowered_one_step')
           || (prev.effect === 'offered_step_up' && prev.offerStatus === 'accepted' && effect === 'offered_step_up')
