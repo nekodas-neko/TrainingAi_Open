@@ -17,6 +17,8 @@ export function useSessionPreparation(
   programId: string | undefined,
   ai: boolean,
   initialFullOverride = false,
+  /** #5090: Home's "Lighter session" was chosen today: the Deload choice starts chosen. */
+  lighter = false,
 ) {
   const resources = useWorkoutResources();
   const [deload, setDeload] = useState(false);
@@ -48,6 +50,14 @@ export function useSessionPreparation(
     setReverted([]);
     setDeloadFailure(null);
   }, [session?.id, initialFullOverride]);
+  // After the reset above. A baseline has no lighter version.
+  const startLighter = lighter && !!session && !session.isBaseline;
+  useEffect(() => {
+    if (startLighter) {
+      chosen.current = true;
+      setDeload(true);
+    }
+  }, [session?.id, initialFullOverride, startLighter]);
   useEffect(() => {
     const raw = state.data?.state;
     setDuration(

@@ -26,6 +26,8 @@ import { hrvTrendReading, spo2TrendReading } from '@trainingai/shared/health/rec
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { FigureSignals, FigureSignalExercise } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { repCompletionFromSetLogs } from '@trainingai/shared/ai-periodization/rep-completion'
+import { breakEndedOn } from '@trainingai/shared/ai-periodization/training-break'
+import { completedDay } from '@trainingai/shared/ai-periodization/last-trained'
 import type { LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences, liftPreferenceBases } from '@trainingai/shared/ai-periodization/lift-preference-read'
 
@@ -122,6 +124,12 @@ export interface PrescriptionSignals {
   } | null
   rpeTrend: { avgActual: number; avgExpected: number; delta: number } | null
   repCompletionRate: number | null
+  /**
+   * #5090: the same two figures without the sessions from before a break of 14 days or more. Only the
+   * emergency deload reads it, and it is set only when a session was left out; loads, phase moves and
+   * the prompt keep reading `rpeTrend` and `repCompletionRate`.
+   */
+  deloadEvidence?: Pick<PrescriptionSignals, 'rpeTrend' | 'repCompletionRate'>
   weeklyTargets: Record<string, number>
   weeklyLogged: Record<string, number>
   volumeBudgetPerMuscleGroup: Record<string, number>
@@ -599,6 +607,33 @@ export async function aggregateSignals(
     perExCompletion = completion.perExercise
   }
 
+  // #5090: hard sets and missed reps from before a break no longer suggest a deload. A workout list
+  // that cannot be read leaves them counting, as they did before.
+  let deloadEvidence: PrescriptionSignals['deloadEvidence']
+  if (rpeTrend !== null || repCompletionRate !== null) {
+    const counted = last5.slice(0, 3)
+    const from = counted.reduce((a, s) => (s.startedAt < a ? s.startedAt : a), counted[0].startedAt)
+    const workouts = await (async () => repo.getBudgetWorkoutsFrom(userId, from))()
+      .catch(err => { console.error('[signals] workout days read failed, no break applied:', err); return null })
+    const breakEnd = workouts && breakEndedOn(
+      workouts.flatMap(w => completedDay(w.completedAt, tz) ?? []), today,
+    )
+    if (breakEnd) {
+      const sinceBreak = (s: { startedAt: Date; completedAt?: Date | null }) =>
+        toAestDay(s.completedAt ?? s.startedAt, tz) >= breakEnd
+      const kept = counted.filter(sinceBreak)
+      const completionKept = sinceBreak(last5[0])
+      if (kept.length < counted.length || !completionKept) {
+        deloadEvidence = {
+          rpeTrend: kept.length === counted.length ? rpeTrend
+            : kept.length === 0 ? null
+            : rpeTrendFromSets(await repo.getSetLogsForSessions(kept.map(s => s.id))),
+          repCompletionRate: completionKept ? repCompletionRate : null,
+        }
+      }
+    }
+  }
+
   // Weekly volume
   const weekStart = startOfWeekInTz(tz)
   const weekEnd = shiftDateStr(weekStart, 6)
@@ -754,6 +789,7 @@ export async function aggregateSignals(
     morningCheckin,
     rpeTrend,
     repCompletionRate,
+    ...(deloadEvidence && { deloadEvidence }),
     weeklyTargets,
     weeklyLogged,
     volumeBudgetPerMuscleGroup,

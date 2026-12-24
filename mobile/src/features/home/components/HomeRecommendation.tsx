@@ -37,6 +37,14 @@ import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { ChangeTodayButton } from './ChangeTodayButton';
 import { spokenDurations } from '@trainingai/shared/format/units';
+import {
+  BREAK_CHOICE_PREFIX,
+  breakChoiceKey,
+  breakChoiceOf,
+  breakMessage,
+  type BreakChoice,
+} from '../data/after-break';
+import { useAfterBreak } from '../data/useAfterBreak';
 
 function HomeRecommendationImpl({
   trained,
@@ -73,6 +81,13 @@ function HomeRecommendationImpl({
     today,
   });
   const strip = recommendationStrip(rec, model);
+  // #5090: asked once a day; the marker keeps the answer across a restart.
+  const breakChoice = breakChoiceOf(home.markers, today);
+  const daysAway = useAfterBreak(model, {
+    sick: !!home.mood?.bodyState.includes('sick'),
+    alreadyChanged:
+      !!strip || ['elevated', 'fever'].includes(readiness.data?.illnessFlag ?? ''),
+  });
   const withStrip = (card: React.ReactElement) =>
     strip ? (
       <Stack gap="sm">
@@ -88,6 +103,15 @@ function HomeRecommendationImpl({
       setError(null);
     } catch (failure) {
       setError(failureNotice('Could not save your rest-day choice. Try again.', failure));
+    }
+  }
+  async function choose(id: string, choice: BreakChoice) {
+    try {
+      await home.store?.markOnly(BREAK_CHOICE_PREFIX, breakChoiceKey(today, choice));
+      setError(null);
+      onStart(id);
+    } catch (failure) {
+      setError(failureNotice('Could not save your choice. Try again.', failure));
     }
   }
   if (model.kind === 'loading') {
@@ -362,6 +386,25 @@ function HomeRecommendationImpl({
             />
           </Stack>
         </>
+      ) : daysAway !== null && !breakChoice ? (
+        <>
+          <AppText variant="caption" tone="muted">
+            {breakMessage(daysAway)}
+          </AppText>
+          <Stack direction="row">
+            <AppButton
+              title="Lighter session"
+              onPress={() => void choose(session.id, 'lighter')}
+              style={{ flex: 1 }}
+            />
+            <AppButton
+              title="Full session"
+              variant="secondary"
+              onPress={() => void choose(session.id, 'full')}
+              style={{ flex: 1 }}
+            />
+          </Stack>
+        </>
       ) : (
         // #2204: Start is the one control; a swipe left reveals Rest, which a second tap takes.
         <SwipeReveal
@@ -381,7 +424,7 @@ function HomeRecommendationImpl({
           ]}
         >
           <AppButton
-            title="Start workout"
+            title={breakChoice === 'lighter' ? 'Start lighter session' : 'Start workout'}
             icon="swipeLeft"
             accessibilityHint="Swipe left to rest today instead"
             // The tray is hidden from a screen reader while closed, so Rest is also an action here.
