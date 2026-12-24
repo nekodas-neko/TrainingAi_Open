@@ -1,4 +1,5 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { PropsWithChildren, ReactNode, Ref } from 'react';
+import type { View } from 'react-native';
 import { AppText, PageLayout, Stack } from '../../../shared/ui';
 import { breakAtSeparators } from '../../../shared/ui/PageHeader';
 import { SessionTimer } from './WorkoutClocks';
@@ -21,6 +22,7 @@ export function WorkoutLayout({
   reorderable = false,
   fillBottom = false,
   scroll = true,
+  bodyRef,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -43,9 +45,11 @@ export function WorkoutLayout({
   fillBottom?: boolean;
   /** False when the children are one virtualised list that scrolls itself (#4708). */
   scroll?: boolean;
+  bodyRef?: Ref<View>;
 }>) {
   return (
     <PageLayout
+      bodyRef={bodyRef}
       title={title}
       onBack={onBack}
       onSystemBack={onSystemBack}

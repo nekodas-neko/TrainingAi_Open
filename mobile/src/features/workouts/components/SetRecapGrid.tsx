@@ -7,6 +7,7 @@ import { formatDuration } from '../../../shared/hooks/useClock';
 import type { WorkoutExercise } from '../logging/workout';
 import { formatSetLoad } from '../logging/targets';
 import { EFFORT_ANSWER_LABELS, tappedSetEffort } from '../logging/effort';
+import { chipsInOneRow } from '../logging/rest-layout';
 
 export function SetRecapGrid({
   exercise,
@@ -19,9 +20,9 @@ export function SetRecapGrid({
   running: boolean;
   onEdit: (id: string) => void;
 }) {
-  const { theme } = useTheme();
+  const { theme, textScale } = useTheme();
   const scroller = useRef<ScrollView>(null);
-  const many = exercise.sets.length > 6;
+  const many = chipsInOneRow(exercise.sets.length, textScale);
   const columns = exercise.sets.length <= 4 ? 2 : 3;
   const gap = theme.spacing.sm;
   const [layoutWidth, setLayoutWidth] = useState(0);
@@ -93,10 +94,24 @@ export function SetRecapGrid({
                     {index + 1}
                     {done ? ' ✓' : current ? (running ? ' Active' : ' Next') : ''}
                   </AppText>
-                  {done && set.startedAt !== null && (
-                    <AppText variant="caption" tone="muted">
-                      {formatDuration((set.completedAt! - set.startedAt) / 1000)}
+                  {/* #4155: a tapped answer takes the duration's place, so no line is added. */}
+                  {felt !== null ? (
+                    <AppText
+                      variant="caption"
+                      tone="muted"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      style={{ flexShrink: 1 }}
+                    >
+                      {EFFORT_ANSWER_LABELS[felt]}
                     </AppText>
+                  ) : (
+                    done &&
+                    set.startedAt !== null && (
+                      <AppText variant="caption" tone="muted">
+                        {formatDuration((set.completedAt! - set.startedAt) / 1000)}
+                      </AppText>
+                    )
                   )}
                 </Stack>
                 <AppText
@@ -109,11 +124,6 @@ export function SetRecapGrid({
                     ? formatSetLoad(exercise, set).replace(' reps', '')
                     : formatSetLoad(exercise, set)}
                 </AppText>
-                {felt !== null && (
-                  <AppText variant="caption" tone="muted" numberOfLines={1}>
-                    {EFFORT_ANSWER_LABELS[felt]}
-                  </AppText>
-                )}
               </Card>
             </Pressable>
           );

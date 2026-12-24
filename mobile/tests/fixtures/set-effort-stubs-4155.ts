@@ -12,6 +12,7 @@ export const AppText = box('span');
 export const Card = box('section');
 export const Stack = box('div');
 export const useTheme = () => ({
+  textScale: 1,
   theme: { spacing: {}, colors: {}, sizes: { setProgressCard: 110 }, anatomy: { main: '#000000' } },
 });
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };

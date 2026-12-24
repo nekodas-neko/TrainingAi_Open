@@ -250,6 +250,7 @@ test('the rest screen asks, marks what is on screen, and the set sheet can chang
   );
   assert.match(screen, /restEffortQuestion\(workout\)/);
   assert.match(screen, /controller\.showSetEffort\(workout\.id, askedExerciseId, unseenSet\)/);
+  assert.match(screen, /useSeenInView\(/);
   assert.equal(screen.match(/controller\.answerSetEffort\(/g)?.length, 2);
 });
 

@@ -47,4 +47,15 @@ test('a chip carries its answer only when the lifter tapped one', () => {
   assert.match(html, /aria-label="Edit recorded set 2"/);
   assert.equal(html.match(/>Harder</g)?.length, 1);
   assert.doesNotMatch(html, /As expected/);
+  // The word sits where the set's duration was, on the chip's first line, so a tap adds no line.
+  const timed = {
+    ...exercise,
+    sets: exercise.sets.map((set) => ({ ...set, startedAt: recorded.completedAt - 42_000 })),
+  };
+  const chips = renderToStaticMarkup(
+    createElement(SetRecapGrid, { exercise: timed, running: false, onEdit: () => {} }),
+  ).split('<button').slice(1);
+  assert.match(chips[0], /1 ✓<\/span><span>Harder<\/span><\/div>/);
+  assert.doesNotMatch(chips[0], /0:42/);
+  assert.match(chips[1], /2 ✓<\/span><span>0:42<\/span><\/div>/);
 });

@@ -4,6 +4,7 @@ import {
   type ExerciseEffort,
 } from '@trainingai/shared/workout/effort-vs-plan';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout.ts';
+import { formatSetLoad } from './targets.ts';
 
 // #3745: "how did this exercise feel?", asked once per exercise on the rest card after its last
 // set. The question starts on As expected (owner, 20 Nov), stored as `default` until a tap makes it
@@ -127,6 +128,26 @@ export function restEffortQuestion(
   const exercise = workout.exercises.find((x) => x.id === rest.exerciseId);
   const set = exercise?.sets.find((x) => x.id === rest.setId);
   return exercise && set?.completedAt != null ? { exercise, set } : null;
+}
+
+/** The rest screen's question about one set, and the line under its buttons. */
+export function restEffortCopy(exercise: WorkoutExercise, set: WorkoutSet) {
+  const number = exercise.sets.indexOf(set) + 1;
+  const of = exercise.supersetGroup == null ? '' : ` of ${exercise.name}`;
+  const load = formatSetLoad(exercise, set);
+  const weighted = exercise.exerciseType === 'weighted' || Number(set.weight) !== 0;
+  const planned = set.planned?.reps;
+  const saved = `Saved with ${weighted ? load.replace(' reps', '') : load}${
+    planned != null && planned !== Number(set.reps) ? ` (planned ${planned})` : ''
+  }.`;
+  const felt = tappedSetEffort(exercise, set);
+  return {
+    title: `How did set ${number}${of} feel`,
+    note:
+      felt === null
+        ? `Stays on ${EFFORT_ANSWER_LABELS[0]} if you do not tap. ${saved}`
+        : `You said ${EFFORT_ANSWER_LABELS[felt]}. ${saved}`,
+  };
 }
 
 /** Marks a set's question as seen on a rest between sets, or in the window over one. */

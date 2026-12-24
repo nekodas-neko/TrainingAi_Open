@@ -1,5 +1,5 @@
 import { useAndroidBack } from './useAndroidBack';
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { PropsWithChildren, ReactNode, Ref } from 'react';
 import {
   KeyboardAvoidingView,
   View,
@@ -35,6 +35,7 @@ export function PageLayout({
   landing = false,
   reorderable = false,
   fillBottom = false,
+  bodyRef,
 }: PropsWithChildren<{
   title: string;
   subtitle?: ReactNode;
@@ -57,6 +58,8 @@ export function PageLayout({
   landing?: boolean;
   reorderable?: boolean;
   fillBottom?: boolean;
+  /** The area under the header and above the footer, for a caller that measures against it. */
+  bodyRef?: Ref<View>;
 }>) {
   const { theme } = useTheme();
   const nestedScroll = useNestedScrollBoundary();
@@ -92,6 +95,8 @@ export function PageLayout({
         />
       )}
       <View
+        ref={bodyRef}
+        collapsable={false}
         style={{
           flex: 1,
           minHeight: 0,
