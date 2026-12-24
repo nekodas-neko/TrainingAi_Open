@@ -158,7 +158,12 @@ export interface BuildWorkoutExercisesCtx {
    *  actually lifted last time. Optional so a caller that has not been migrated degrades to
    *  the seed/PR fallback rather than silently prescribing from a deload. */
   lastRealOneRm?: Map<string, LastRealOneRmLike>;
+  /** The lifts' records, as shown. */
   prMap: Map<string, number>;
+  /** #5102: the records a planned weight may come from. Absent = `prMap`. */
+  planPrMap?: Map<string, number>;
+  /** #5102: the newest logs a plan may be built from. Absent = `lastLogs`. */
+  planLogs?: BuildWorkoutExercisesCtx['lastLogs'];
   /** User-entered starting 1RMs (`exercise_estimates`), keyed by exercise name. */
   estimateMap?: Map<string, number>;
   styleById: Map<string, StyleSet[]>;
@@ -245,6 +250,8 @@ export function buildWorkoutExercises(
     aiPhaseLabel, isAiDynamic, aiDeload, droppedThisCycle,
     loggedTodayInThisSession, trainingGoal, liftPreferences,
   } = ctx;
+  const planPrMap = ctx.planPrMap ?? prMap
+  const planLogs = ctx.planLogs ?? lastLogs
 
   // Early-deload style substitution (W5 §4.1) — see deloadAwareStylePhase.
   const styleResolutionPhase = deloadAwareStylePhase(currentPhase, allPhases, isDeloadActive)
@@ -253,6 +260,10 @@ export function buildWorkoutExercises(
     .filter((ex) => !droppedThisCycle.has(ex.id))
     .map((ex) => {
       const lastLog = lastLogs.get(ex.exerciseName) ?? null;
+      // #5102: everything planned about this lift is read off these two, never off `lastLog` or `prMap`.
+      const planLog = planLogs.get(ex.exerciseName) ?? null;
+      const planRecord = planPrMap.get(ex.exerciseName);
+      const planStyleName = planLog?.styleName;
 
       // Phase-aware style resolution: let the phase engine pick the style in automatic mode
       let effectiveStyleId: string | null = ex.styleId ?? null
@@ -266,7 +277,7 @@ export function buildWorkoutExercises(
 
       const resolvedStyle = effectiveStyleId
         ? (styleById.get(effectiveStyleId) ?? null)
-        : (lastLog?.styleName ? (styleByName.get(lastLog.styleName) ?? null) : null);
+        : (planStyleName ? (styleByName.get(planStyleName) ?? null) : null);
 
       const lastSetWeights = lastLog?.sets.map(s => s.weightKg) ?? [];
       const lastReps = lastLog?.sets.map(s => s.reps) ?? [];
@@ -275,7 +286,7 @@ export function buildWorkoutExercises(
       const workingBasis = resolveWorkingBasisWithSource({
         lastNonDeload1rm: lastRealOneRm?.get(ex.exerciseName)?.estimated1rm,
         seedEstimate: estimateMap?.get(ex.exerciseName),
-        allTimePr1rm: prMap.get(ex.exerciseName),
+        allTimePr1rm: planRecord,
       });
 
       // Static-style progression by default
@@ -285,7 +296,7 @@ export function buildWorkoutExercises(
         : resolvedStyle
           ? resolvedStyle.map(s => ({ pct: s.pct, reps: s.reps, restSec: s.restSec, useFor1rm: s.useFor1rm } as StyleSet))
           : null
-      let styleName = isBaselinePhase ? null : (styles.find(s => s.id === effectiveStyleId)?.name ?? lastLog?.styleName ?? null)
+      let styleName = isBaselinePhase ? null : (styles.find(s => s.id === effectiveStyleId)?.name ?? planStyleName ?? null)
 
       // AI prescription override — the phase-appropriate pct/sets/reps reach the bar.
       // Exercises absent from the prescription keep their static style.
@@ -423,7 +434,7 @@ export function buildWorkoutExercises(
         basis: resolveWorkingBasis({
           lastNonDeload1rm: lastRealOneRm?.get(ex.exerciseName)?.estimated1rm,
           seedEstimate: estimateMap?.get(ex.exerciseName),
-          allTimePr1rm: prMap.get(ex.exerciseName),
+          allTimePr1rm: planRecord,
         }) ?? 0,
       });
 
@@ -460,7 +471,8 @@ export function buildWorkoutExercises(
       return {
         name: ex.exerciseName,
         sessionExerciseId: ex.id,
-        latestWeight: lastSetWeights[0] ?? null,
+        // The load a set with no planned weight opens on, so it comes from the plan's log.
+        latestWeight: planLog?.sets[0]?.weightKg ?? null,
         lastSetWeights,
         // One resolver for every weight path (Q-5). This used to read the last log alone,
         // so a user-entered starting 1RM never reached the bar and the workout screen fell
@@ -482,7 +494,7 @@ export function buildWorkoutExercises(
         // target_80 = 0, and this field is both the displayed target and the value the weight
         // dial pre-fills to — so reading it off the last log showed "0 kg" and started every
         // set at zero for the whole session after a deload.
-        target80: lastRealOneRm?.get(ex.exerciseName)?.target80 ?? lastLog?.target80 ?? null,
+        target80: lastRealOneRm?.get(ex.exerciseName)?.target80 ?? planLog?.target80 ?? null,
         lastDate: lastLog?.loggedAt ? toAestDateStr(lastLog.loggedAt) : null,
         defaultSets,
         lastSets: lastLog?.sets.length ?? null,

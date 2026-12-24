@@ -989,8 +989,9 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
     }));
     fetch(`/api/exercise-history?name=${encodeURIComponent(alt.name)}`)
       .then(r => r.ok ? r.json() : null)
-      .then((d: { entries?: { estimated1rm: number | null }[] } | null) => {
-        const est1rm = d?.entries?.[0]?.estimated1rm ?? null;
+      .then((d: { entries?: { estimated1rm: number | null; noProgram?: boolean }[] } | null) => {
+        // #5102: the bar is not loaded from an empty workout.
+        const est1rm = d?.entries?.find(e => !e.noProgram)?.estimated1rm ?? null;
         if (est1rm == null) return;
         setExercises(prev => prev.map((ex, i) => {
           if (i !== exerciseIndex) return ex;

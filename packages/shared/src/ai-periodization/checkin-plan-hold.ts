@@ -22,6 +22,7 @@
 // (`lastSessionBarKg`). A lift lowered by the check-in gets the lower of: one step under the plan, and
 // its last bar.
 // Not in a deload or a baseline, not on a row a deload cut, not on a bodyweight lift.
+import { readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import { formatInTimeZone } from 'date-fns-tz'
 import { capLoadToAnchor, sessionAnchorRole } from '@trainingai/shared/ai-periodization/role-plausibility'
 import { weekStartForDay } from '@trainingai/shared/date-utils'
@@ -333,7 +334,7 @@ async function loadHoldCtx(
   if (held.size === 0) return out
   const heldNames = [...held.keys()]
   const [prMap, equipment, types] = await Promise.all([
-    repo.listPersonalRecords(userId),
+    readPlanningRecords(repo, userId, heldNames),
     repo.getExerciseEquipment(heldNames),
     repo.getExerciseTypes(heldNames),
   ])

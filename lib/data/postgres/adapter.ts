@@ -204,6 +204,7 @@ import { loadNightTemperature } from '@/lib/health/night-temperature'
 import { clampWindowStart } from '@trainingai/shared/workout/time-audit'
 import { computeAiDynamicNextSession, TEMP_ALERT_THRESHOLD_C, type AiDynamicInput } from '@trainingai/shared/ai-periodization/ai-dynamic'
 import { loggedAsSession, programSessionFor } from '@trainingai/shared/workout/session-identity'
+import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { computeMuscleRecovery } from '@trainingai/shared/ai-periodization/muscle-recovery'
 import { suggestedSoreMuscles } from '@trainingai/shared/checkin/suggested-soreness'
 import { resolveSelfReportedSick } from '@trainingai/shared/ai-periodization/signals'
@@ -2256,6 +2257,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         -- real rows at some point and neither is trustworthy alone — which is the argument for
         -- both predicates, independent of what the table happens to contain today.
         AND el.exercise_deloaded = false
+        -- #5102: an empty workout never sets the weight a plan loads from.
+        AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
         ${programFilter}
       ORDER BY el.exercise_name, el.logged_at DESC
     `)
@@ -2289,6 +2292,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         AND el.estimated_1rm > 0
         AND el.exercise_deloaded = false
         AND el.logged_at < ${before.toISOString()}
+        AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
         ${excludeLogId ? sql`AND el.id <> ${excludeLogId}` : sql``}
       ORDER BY el.logged_at DESC
       LIMIT 1
@@ -2297,7 +2301,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return v != null && Number(v) > 0 ? Number(v) : null
   }
 
-  async getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string): Promise<Map<string, ExerciseLog>> {
+  async getLastExerciseLogsBatch(userId: string, exerciseNames: string[], programId?: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, ExerciseLog>> {
     if (!exerciseNames.length) return new Map()
 
     type SummaryRow = {
@@ -2305,7 +2309,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       style_id: string | null; style_name: string | null;
       estimated_1rm: number | null; target_80: number | null;
       volume: number | null; avg_reps: number | null; time_to_complete: number | null;
-      muscle_groups: string[]; logged_at: Date;
+      muscle_groups: string[]; logged_at: Date; phase_type: string | null;
     }
     const nameList = sql.join(exerciseNames.map(n => sql`${n}`), sql`, `)
     const programFilter = programId
@@ -2315,12 +2319,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       SELECT DISTINCT ON (el.exercise_name)
         el.id, el.workout_session_id, el.exercise_name, el.style_id, el.style_name,
         el.estimated_1rm, el.target_80, el.volume, el.avg_reps, el.time_to_complete,
-        el.muscle_groups, el.logged_at
+        el.muscle_groups, el.logged_at, ws.phase_type
       FROM exercise_logs el
       JOIN workout_sessions ws ON ws.id = el.workout_session_id
       WHERE ws.user_id = ${userId}
         AND el.exercise_name IN (${nameList})
         AND el.deleted_at IS NULL AND ws.deleted_at IS NULL
+        ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
         ${programFilter}
       ORDER BY el.exercise_name, el.logged_at DESC
     `)
@@ -2341,6 +2346,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         target80: r.target_80 ?? undefined, volume: r.volume ?? undefined,
         avgReps: r.avg_reps ?? undefined, timeToComplete: r.time_to_complete ?? undefined,
         muscleGroups: r.muscle_groups ?? [], loggedAt: new Date(r.logged_at),
+        ...(r.phase_type === NO_PROGRAM_PHASE ? { noProgram: true } : {}),
         sets: setRows
           .filter(ss => ss.exerciseLogId === r.id)
           .map(ss => ({
@@ -2476,7 +2482,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * reaching past any baseline in between. Those two are like for like by construction, because
    * dividing by the prescription is what makes an estimate phase-independent. No stored value moves.
    */
-  async listRecent1rm(userId: string): Promise<Map<string, { latest: number; previous?: number }>> {
+  async listRecent1rm(userId: string, opts: { forPlan?: boolean } = {}): Promise<Map<string, { latest: number; previous?: number }>> {
     type Row = { exercise_name: string; estimated_1rm: number; is_baseline: boolean; rn: number; rn_kind: number }
     const result = await this.db.execute<Row>(sql`
       SELECT exercise_name, estimated_1rm, is_baseline, rn, rn_kind
@@ -2502,6 +2508,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           -- submaximal. NOT of a null-safe test, so an untagged (NULL phase_type) session stays in.
           AND ws.completed_at IS NOT NULL
           AND NOT ${period.wsIsDeloadSession}
+          -- #5102: an empty workout is no point of the trend a plan is made from.
+          ${opts.forPlan ? sql`AND ws.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}` : sql``}
       ) ranked
       WHERE rn = 1 OR (NOT is_baseline AND rn_kind = 2)
     `)
@@ -2565,16 +2573,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // name as the fallback (issue 3665, `loggedAsSession`).
     // Only include sessions that have at least one logged exercise — orphaned sessions
     // (opened but no sets logged) would otherwise skew the "most overdue" calculation.
+    // #5102: an empty workout never says what is next: not as a session done, not as a day towards a
+    // rest day, and not as one of the 30 rows a session is looked for in.
     const recentWsWithName = await this.db.select({
       startedAt:        s.workoutSessions.startedAt,
       sessionName:      s.workoutSessions.sessionName,
       programSessionId: s.workoutSessions.programSessionId,
+      phaseType:        s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       .where(and(
         eq(s.workoutSessions.userId, userId),
         isNull(s.workoutSessions.deletedAt),
         sql`EXISTS (SELECT 1 FROM ${s.exerciseLogs} WHERE ${s.exerciseLogs.workoutSessionId} = ${s.workoutSessions.id} AND ${s.exerciseLogs.deletedAt} IS NULL)`,
+        sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       ))
       .orderBy(desc(s.workoutSessions.startedAt))
       .limit(30)
@@ -2672,6 +2684,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const history: AiDynamicInput['history'] = recentWsWithName.map(w => ({
         sessionName: w.sessionName ?? '',
         programSessionId: w.programSessionId,
+        phaseType: w.phaseType,
         startedAt: w.startedAt,
         hasExercises: true,
       }))
@@ -5423,6 +5436,32 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // `reconcilePersonalRecord` applies, read on its own so a report can say what reconciling would
   // do without doing it (#3801). Null when no log qualifies. `excludeSessionIds` answers as if those
   // sessions were tombstoned, so a dry run can say what a delete would do to the record (#3802).
+  /** What a logged set must pass to hold a personal record. */
+  private recordGates() {
+    return [
+      gt(s.exerciseLogs.estimated1rm, 0),
+      // #3878: shouldCountTowardPr's plausibility gate (`oneRmImplausible`). An estimate it refused
+      // at log time is still stored on the log, and without this one edit to the exercise made it
+      // the all-time record. NaN and Infinity fail `<=` in Postgres, as they fail the function.
+      lte(s.exerciseLogs.estimated1rm, MAX_PLAUSIBLE_ONE_RM_KG),
+      isNull(s.exerciseLogs.deletedAt),
+      isNull(s.workoutSessions.deletedAt),
+      // Mirrors shouldCountTowardPr's per-exercise deload gate — unconditional, no
+      // baseline exception (the exercise itself was cut, unlike a whole-session deload).
+      eq(s.exerciseLogs.exerciseDeloaded, false),
+      // Mirrors log-exercise.ts's isAnyDeload gate exactly, including NULL phase_type
+      // (manual-mode programs never set it) counting as "not deload" — a plain `ne()`
+      // comparison against NULL is unknown in SQL and would wrongly exclude those rows.
+      or(
+        eq(s.workoutSessions.phaseType, 'baseline'),
+        and(
+          or(isNull(s.workoutSessions.phaseType), ne(s.workoutSessions.phaseType, 'deload')),
+          eq(s.workoutSessions.isEarlyDeload, false),
+        ),
+      ),
+    ]
+  }
+
   async bestQualifyingPersonalRecord(userId: string, exerciseName: string, opts: { excludeSessionIds?: string[] } = {}): Promise<{ estimated1rm: number; loggedAt: Date } | null> {
     const excluded = opts.excludeSessionIds ?? []
     const [best] = await this.db
@@ -5432,27 +5471,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .where(and(
         eq(s.workoutSessions.userId, userId),
         eq(s.exerciseLogs.exerciseName, exerciseName),
-        gt(s.exerciseLogs.estimated1rm, 0),
-        // #3878: shouldCountTowardPr's plausibility gate (`oneRmImplausible`). An estimate it refused
-        // at log time is still stored on the log, and without this one edit to the exercise made it
-        // the all-time record. NaN and Infinity fail `<=` in Postgres, as they fail the function.
-        lte(s.exerciseLogs.estimated1rm, MAX_PLAUSIBLE_ONE_RM_KG),
-        isNull(s.exerciseLogs.deletedAt),
-        isNull(s.workoutSessions.deletedAt),
         ...(excluded.length ? [notInArray(s.workoutSessions.id, excluded)] : []),
-        // Mirrors shouldCountTowardPr's per-exercise deload gate — unconditional, no
-        // baseline exception (the exercise itself was cut, unlike a whole-session deload).
-        eq(s.exerciseLogs.exerciseDeloaded, false),
-        // Mirrors log-exercise.ts's isAnyDeload gate exactly, including NULL phase_type
-        // (manual-mode programs never set it) counting as "not deload" — a plain `ne()`
-        // comparison against NULL is unknown in SQL and would wrongly exclude those rows.
-        or(
-          eq(s.workoutSessions.phaseType, 'baseline'),
-          and(
-            or(isNull(s.workoutSessions.phaseType), ne(s.workoutSessions.phaseType, 'deload')),
-            eq(s.workoutSessions.isEarlyDeload, false),
-          ),
-        ),
+        ...this.recordGates(),
       ))
       .orderBy(desc(s.exerciseLogs.estimated1rm), asc(s.exerciseLogs.loggedAt))
       .limit(1)
@@ -5484,12 +5504,47 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(desc(s.personalRecords.achievedAt))
   }
 
-  async listPersonalRecords(userId: string): Promise<Map<string, number>> {
-    const rows = await this.db
-      .select({ exerciseName: s.personalRecords.exerciseName, estimated1rm: s.personalRecords.estimated1rm })
-      .from(s.personalRecords)
-      .where(eq(s.personalRecords.userId, userId))
-    return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
+  async listPersonalRecords(userId: string, opts: { forPlan?: boolean; exerciseNames?: readonly string[] } = {}): Promise<Map<string, number>> {
+    if (!opts.forPlan) {
+      const rows = await this.db
+        .select({ exerciseName: s.personalRecords.exerciseName, estimated1rm: s.personalRecords.estimated1rm })
+        .from(s.personalRecords)
+        .where(eq(s.personalRecords.userId, userId))
+      return new Map(rows.map(r => [r.exerciseName, r.estimated1rm]))
+    }
+    // #5102: a best set in an empty workout is the record, and no planned weight comes from it. Where one
+    // holds the record, planning gets the best of the other workouts instead, or nothing. One query for
+    // every lift asked about.
+    const names = opts.exerciseNames && [...opts.exerciseNames]
+    if (names && names.length === 0) return new Map()
+    const inEmpty = sql`${s.workoutSessions.phaseType} IS NOT DISTINCT FROM ${NO_PROGRAM_PHASE}`
+    const elsewhere = sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`
+    const result = await this.db.execute<{ exercise_name: string; estimated_1rm: number; empty_best: number | null; other_best: number | null }>(sql`
+      SELECT ${s.personalRecords.exerciseName}, ${s.personalRecords.estimated1rm}, b.empty_best, b.other_best
+      FROM ${s.personalRecords}
+      LEFT JOIN (
+        SELECT ${s.exerciseLogs.exerciseName} AS name,
+          MAX(${s.exerciseLogs.estimated1rm}) FILTER (WHERE ${inEmpty}) AS empty_best,
+          MAX(${s.exerciseLogs.estimated1rm}) FILTER (WHERE ${elsewhere}) AS other_best
+        FROM ${s.exerciseLogs}
+        INNER JOIN ${s.workoutSessions} ON ${s.workoutSessions.id} = ${s.exerciseLogs.workoutSessionId}
+        WHERE ${and(
+          eq(s.workoutSessions.userId, userId),
+          ...(names ? [inArray(s.exerciseLogs.exerciseName, names)] : []),
+          ...this.recordGates(),
+        )}
+        GROUP BY ${s.exerciseLogs.exerciseName}
+      ) b ON b.name = ${s.personalRecords.exerciseName}
+      WHERE ${and(eq(s.personalRecords.userId, userId), ...(names ? [inArray(s.personalRecords.exerciseName, names)] : []))}
+    `)
+    const records = new Map<string, number>()
+    for (const row of result.rows) {
+      const record = Number(row.estimated_1rm)
+      const heldByEmpty = row.empty_best != null && Number(row.empty_best) >= record - 0.001
+      if (!heldByEmpty) records.set(row.exercise_name, record)
+      else if (row.other_best != null && !oneRmImplausible(Number(row.other_best))) records.set(row.exercise_name, Number(row.other_best))
+    }
+    return records
   }
 
   /**
@@ -9525,7 +9580,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return took
   }
   async getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }) { return period.getSetTimingRows(this.db, userId, exerciseNames, opts) }
-  async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays) }
+  async getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number, opts?: { forPlan?: boolean }) { return period.getExercise1rmHistory(this.db, userId, exerciseNames, tz, windowDays, opts) }
   async getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string) { return period.getWeeklySetsByMuscleGroup(this.db, userId, programId, weekStart, weekEnd, tz) }
   async getSetsByMuscleInWindow(userId: string, from: string, to: string, tz: string) { return period.getSetsByMuscleInWindow(this.db, userId, from, to, tz) }
   async getFinishedSetsByMusclePeriod(userId: string, from: string, to: string, tz: string, group: 'week' | 'month') { return period.getFinishedSetsByMusclePeriod(this.db, userId, from, to, tz, group) }

@@ -1,3 +1,4 @@
+import { isNoProgramRow } from '@trainingai/shared/workout/no-program'
 import { z } from 'zod'
 import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 import { plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
@@ -32,7 +33,8 @@ function summary(w: WorkoutSession, { tz }: ToolContext, isWithheld: (lift: Logg
     finished: !!w.completedAt,
     volume_kg: withheld ? null : round(w.exercises.reduce((sum, e) => sum + (e.volume ?? 0), 0)),
     session_rpe: w.sessionRpe ?? null,
-    phase: w.phaseType ?? null,
+    // #5102: the stored marker is ours, not a phase of anything.
+    phase: isNoProgramRow(w) ? 'no program' : w.phaseType ?? null,
     deload: w.isEarlyDeload || w.phaseType === 'deload' || w.intensityMode === 'deload',
   }
 }

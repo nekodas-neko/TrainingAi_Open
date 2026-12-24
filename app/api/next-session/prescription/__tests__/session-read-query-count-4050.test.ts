@@ -33,7 +33,10 @@ const CEILING: Record<'screen' | 'card' | 'coach', Record<Kind, number>> = {
   // main before #4050: screen 14 / 19 / 21, card 15 / 20 / 36, coach 15 / 20 / 11 (manual / automatic / AI-planned).
   // #4257: a stamped AI plan costs +3 more (the program read the cap refresh needs, readProgramDeloadCheck); this fixture's plan has no stamp, so the read is skipped.
   // #4291: the screen's AI cell is +3, the one program read that gives the plan card's "week 3 of 4" when the deload check skipped its own (this fixture's plan has no stamp). The card and the Coach do not send the label.
-  screen: { manual: 14, automatic: 15, ai: 24 },
+  // #5102: each screen cell is +1. It shows the record and plans from the record without empty
+  // workouts, so it reads the records both ways. The newest logs are read a second time only where one
+  // shown is from an empty workout, which this fixture has none of.
+  screen: { manual: 15, automatic: 16, ai: 25 },
   card: { manual: 15, automatic: 16, ai: 36 },
   coach: { manual: 15, automatic: 16, ai: 11 },
 }
@@ -146,4 +149,28 @@ describe.skipIf(!canRun)('what a session read costs in statements (#4050)', () =
       })
     }
   }
+
+  // #5102: a plan reads past every record an empty workout holds with one query, however many there are.
+  it('a second record held by an empty workout costs no more statements', async () => {
+    authUser.id = U.manual
+    const ws = (await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_name, phase_type, started_at) VALUES ($1,'Workout','no_program', now() - interval '1 day') RETURNING id`, [U.manual])).rows[0].id
+    const hold = async (i: number) => {
+      await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, estimated_1rm, logged_at) VALUES ($1,$2,150, now() - interval '1 day')`, [ws, [LIFT, ACC][i]])
+      await pool.query(`INSERT INTO personal_records (user_id, exercise_name, exercise_id, estimated_1rm, achieved_at) VALUES ($1,$2,$3,150, now() - interval '1 day')`, [U.manual, [LIFT, ACC][i], libIds[i]])
+    }
+    const count = async () => {
+      const out: number[] = []
+      for (const run of [() => routes.screen('manual'), () => routes.card(), () => routes.coach('manual')]) {
+        await run()
+        await new Promise(r => setTimeout(r, 300))
+        out.push(await statements(run as () => Promise<Response>))
+      }
+      return out
+    }
+    await hold(0)
+    const one = await count()
+    await hold(1)
+    expect(await count()).toEqual(one)
+  })
 })

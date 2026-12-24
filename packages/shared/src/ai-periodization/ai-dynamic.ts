@@ -18,6 +18,8 @@ export interface SessionHistory {
   sessionName: string
   /** `workout_sessions.session_id`: the identity matched first (#3665). Null on an unlinked row. */
   programSessionId?: string | null
+  /** `workout_sessions.phase_type`: marks an empty workout, which is no session's (#5102). */
+  phaseType?: string | null
   startedAt: Date
   hasExercises: boolean
 }

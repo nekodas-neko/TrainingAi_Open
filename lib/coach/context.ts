@@ -1,3 +1,4 @@
+import { readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { z } from 'zod'
@@ -222,7 +223,7 @@ export async function readExerciseContext(
       const [lastReal, estimates, prs, [library]] = await Promise.all([
         repo.getLastRealOneRmBatch(userId, [name]),
         repo.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift context:', safeErrorText(cause)); return [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>> }),
-        repo.listPersonalRecords(userId),
+        readPlanningRecords(repo, userId, [name]),
         db.select({ equipment: s.exerciseLibrary.equipment }).from(s.exerciseLibrary)
           .where(target.exerciseId ? eq(s.exerciseLibrary.id, target.exerciseId) : eq(s.exerciseLibrary.name, name))
           .limit(1),

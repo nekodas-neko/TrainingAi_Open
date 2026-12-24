@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
-import { DELETED_PROGRAM_UNDO } from './types'
+import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
 import { withDomainLock } from '../lock-wait'
@@ -213,7 +213,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       // #4145: a program deleted since the change has nothing to put back. Refused, like the phase undo.
       const [live] = await db.select({ id: s.programs.id }).from(s.programs)
         .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
-      if (!live) return { ok: false, reason: 'invalid', detail: DELETED_PROGRAM_UNDO }
+      if (!live) return undoRefused('programDeleted', DELETED_PROGRAM_UNDO)
       const sessionIds = Array.isArray(before.sessionIds) ? (before.sessionIds as string[]) : []
       const wasFlagged = before.wasFlagged === true
       // Undoing a CANCEL puts the week back. If the program was switched to manual since, a week would
@@ -236,6 +236,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
             .where(and(
               eq(s.workoutSessions.userId, userId),
               inArray(s.workoutSessions.id, sessionIds),
+              isNull(s.workoutSessions.deletedAt), // #5122: a workout deleted since is left as it is
             ))
         }
       })

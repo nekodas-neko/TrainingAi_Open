@@ -24,6 +24,7 @@
  * It refuses when the row no longer holds what this change wrote (a later change is in effect). The
  * window, "until the next workout started after the change", is the undo route's.
  */
+import { readPlanningLogs, readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { READ } from '@trainingai/shared/health/read-names'
@@ -63,6 +64,7 @@ import { listUnfinishedLoggedSessions } from '@/lib/data/postgres/slices/periodi
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { resolveWorkingBasisWithSource } from '@trainingai/shared/1rm'
 import type { AiPrescription, PeriodizationPhase, PrescriptionStatus } from '@trainingai/shared/types/ai-periodization'
+import { undoRefused } from './types'
 
 export type BasisReads = Pick<WorkoutRepository, 'getLastRealOneRmBatch' | 'getExerciseEstimates' | 'listPersonalRecords'>
 /** The two pool reads the lift's changed rows are priced from (`loadLiftFigureSignals`, #4007). */
@@ -265,7 +267,7 @@ export async function readBasisInputs(reads: BasisReads, userId: string, name: s
   const [lastReal, estimates, prs] = await Promise.all([
     reads.getLastRealOneRmBatch(userId, [name]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift basis:', safeErrorText(cause)); return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
-    reads.listPersonalRecords(userId),
+    readPlanningRecords(reads, userId, [name]),
   ])
   return { lastReal, estimates, prs, estimatesLost }
 }
@@ -630,15 +632,15 @@ export async function staticNextExercise(
       ])
     : [null, false]
   let estimatesLost = false
-  const [styles, library, phaseState, lastLogs, lastReal, estimates, prMap] = await Promise.all([
+  const [styles, library, phaseState, lastLogs, lastReal, estimates, planPrMap] = await Promise.all([
     reads.listProgressionStyles(userId),
     reads.listExerciseLibrary(),
     // The phases and every session's count, in one query (#4050), as the screen and the card read them.
     isAutomatic ? reads.getProgramPhaseState(userId, program.id) : Promise.resolve(null),
-    reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
+    readPlanningLogs(reads, userId, [target.exerciseName]),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
     reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
-    reads.listPersonalRecords(userId),
+    readPlanningRecords(reads, userId, [target.exerciseName]),
   ])
 
   // The session as the screen reads it from stored state (`readSessionFromStoredState`, which the
@@ -654,7 +656,7 @@ export async function staticNextExercise(
     shared: {
       lastLogs,
       lastRealOneRm: lastReal,
-      prMap,
+      prMap: planPrMap,
       estimateMap: new Map(estimates.map(e => [e.exerciseName, e.estimated1rm])),
       styleById: new Map(styles.map(x => [x.id, x.sets])),
       styleByName: new Map(styles.map(x => [x.name, x.sets])),
@@ -960,7 +962,7 @@ export function liftPreferenceHandler(
 
     async undo(db, userId, targetId, beforeState) {
       const state = beforeState as unknown as LiftPreferenceBefore
-      if (!state?.after || state.preferenceId !== targetId) return { ok: false, reason: 'invalid', detail: 'This change can no longer be undone' }
+      if (!state?.after || state.preferenceId !== targetId) return undoRefused('unreadableChange', 'This change can no longer be undone')
       // #4082: the same first lock as apply. Undo used to take the preference row and then the plan rows
       // with no advisory lock, which a check-in applying a sibling lift could meet in a cycle.
       await lockLiftWrites(db, userId)
@@ -974,7 +976,7 @@ export function liftPreferenceHandler(
         // is not "a later change", and there is nothing left of it to put back.
         const introducedOneShot = state.after.oneShotSetAt != null && state.before?.oneShotSetAt !== state.after.oneShotSetAt
         if (introducedOneShot && same(columnsOf(row), { ...state.after, nextLoadStep: null, setsDelta: null, oneShotSetAt: null })) {
-          return { ok: false, reason: 'invalid', detail: SPENT_ONE_SHOT }
+          return undoRefused('oneShotSpent', SPENT_ONE_SHOT)
         }
         return { ok: false, reason: 'stale', drift: [{ changeId: 'row', field: 'preference', expected: 'this change', actual: 'a later change' }] }
       }

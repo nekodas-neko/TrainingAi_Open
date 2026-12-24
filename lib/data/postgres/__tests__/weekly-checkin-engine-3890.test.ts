@@ -310,6 +310,18 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect((await coachChanges()).length).toBe(before + 1)
   })
 
+  it.each([['logged'], ['updated']])('#5122: pain: an injury Coach %s and the person then deleted does not leave the check-in stuck', async how => {
+    if (how === 'updated') await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'chest','mild',$2)`, [A, W0])
+    const { state } = await fullSave()
+    await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain', ...(how === 'updated' ? { severity: 'severe' as const } : {}) }, 'accept')
+    await pool.query(`UPDATE injuries SET deleted_at = now(), updated_at = now() WHERE user_id = $1`, [A])
+    const before = (await pool.query(`SELECT * FROM injuries WHERE user_id = $1`, [A])).rows
+    const undone = await engine.undoCheckinEffect(ctxFor(A), state.checkin!.id, { kind: 'pain' })
+    expect(undone.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'open', injuryId: null })
+    await fullSave({ pain: false })
+    expect((await pool.query(`SELECT * FROM injuries WHERE user_id = $1`, [A])).rows).toEqual(before)
+  })
+
   it('swap: alternatives for the same muscles; accept swaps the slot through coach_changes; undo restores it', async () => {
     const { state } = await fullSave()
     const offer = state.checkin!.offers.find(o => o.kind === 'swap')

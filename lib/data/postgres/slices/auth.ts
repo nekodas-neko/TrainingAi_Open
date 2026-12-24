@@ -103,7 +103,9 @@ export async function switchOffOnly(db: Db, userId: string): Promise<boolean> {
  * could not: an account switched off before this, a sign-in that was still completing while it was
  * switched off, and a switch-off whose ending failed (`SignInsNotEndedError`).
  *
- * An account already in the asked state is left as it is. Families are locked before the user row
+ * An account already in the asked state is left as it is, except that asking for off on one that is off
+ * still removes its invite (#5129): one switched off before #5038, or never switched on, could otherwise
+ * be switched on by it. Families are locked before the user row
  * (`lockEveryNativeFamily`), so a refresh in flight commits first and is ended, or waits and reads
  * the cut-off. `no key update`, because `for update` would block the foreign-key check of that
  * refresh's insert and deadlock with it. False when there is no such account.
@@ -114,7 +116,11 @@ export async function setAccountActive(db: Db, userId: string, active: boolean):
     const [user] = await x.select({ isActive: users.isActive }).from(users)
       .where(eq(users.id, userId)).for('no key update')
     if (!user) return false
-    if (user.isActive === active) return true
+    if (user.isActive === active) {
+      // Nothing else: no new cut-off, and nothing revoked again.
+      if (!active) await removeInviteOfSwitchedOff(x, userId)
+      return true
+    }
     await switchAccount(x, userId, active)
     if (!active) await removeInviteOfSwitchedOff(x, userId)
     // #5083: their share of a team week stays, as when someone leaves one.

@@ -1,3 +1,5 @@
+import { isNoProgramRow } from './no-program'
+
 /**
  * Issue 3665: whether a logged workout is an instance of a program session. Identity is the
  * database id (CLAUDE.md), so a renamed session keeps its history and two sessions that share a
@@ -11,6 +13,7 @@
 export interface LoggedSessionRef {
   programSessionId?: string | null
   sessionName: string | null
+  phaseType?: string | null
 }
 
 export function loggedAsSession(
@@ -18,6 +21,8 @@ export function loggedAsSession(
   session: { id: string; name: string },
   programSessionIds: ReadonlySet<string>,
 ): boolean {
+  // #5102: an empty workout is an instance of no session, whatever it is called.
+  if (isNoProgramRow(logged)) return false
   if (logged.programSessionId && programSessionIds.has(logged.programSessionId)) {
     return logged.programSessionId === session.id
   }

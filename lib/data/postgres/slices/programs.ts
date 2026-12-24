@@ -14,6 +14,7 @@ import { buildOwnedPhaseSetName } from '@trainingai/shared/phase-set-naming'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
+import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
 
 type Db = ReturnType<typeof getDb>
@@ -984,6 +985,7 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
     ))
   return row?.count ?? 0
@@ -1024,6 +1026,7 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
     ))
     .groupBy(s.workoutSessions.programSessionId, sessionNameLower)
@@ -1088,6 +1091,7 @@ export async function getProgramPhaseState(
            SELECT w.session_id AS sid, lower(w.session_name) AS sname, count(*)::int AS cnt
            FROM workout_sessions w, prog
            WHERE w.user_id = ${userId} AND w.is_early_deload = false AND w.deleted_at IS NULL
+             AND w.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
              AND w.started_at > coalesce(date_trunc('milliseconds', prog.cycle_anchor_at), prog.started_at::timestamptz, '-infinity'::timestamptz)
              AND EXISTS (SELECT 1 FROM ph)
            GROUP BY w.session_id, lower(w.session_name)
