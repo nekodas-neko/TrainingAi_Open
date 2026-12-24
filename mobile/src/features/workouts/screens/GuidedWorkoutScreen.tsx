@@ -39,10 +39,21 @@ import { PausedBanner, RestCard, canPauseWorkout } from '../components/WorkoutCl
 import { PipHeartRate } from '../components/PipHeartRate';
 import { LiveHrCard } from '../components/LiveHrCard';
 import { useWorkoutPip } from '../pip/usePictureInPicture';
+import { inPictureInPicture } from '../../../integrations/feedback/beep';
 import { pipAccent } from '../pip/pip-accent';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { useOnScreen } from '../pip/useOnScreen';
-import { unseenEffortQuestions } from '../logging/effort';
+import { useCovered } from '../../../shared/ui/covers';
+import { restSpacing } from '../logging/rest-layout';
+import { useSeenInView } from '../components/use-seen-in-view';
+import {
+  restEffortCopy,
+  restEffortQuestion,
+  tappedSetEffort,
+  unseenEffortQuestions,
+  workoutAsksEffort,
+} from '../logging/effort';
+import { EffortQuestion } from '../components/EffortQuestion';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { hrProfileSpec } from '../../health/data/models';
 import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
@@ -99,15 +110,31 @@ export function GuidedWorkoutScreen({
   const controller = useJournalSelector(selectController)!;
   const busy = useJournalSelector(selectBusy);
   const { theme, brand, customHue } = useTheme();
-  const pip = useWorkoutPip(workout, controller, pipAccent(brand, customHue));
+  const pip = useWorkoutPip(
+    workout,
+    controller,
+    pipAccent(brand, customHue),
+    inPictureInPicture,
+  );
   const setSource = usePipSourceRect();
   // #3745: a rest card's question counts as asked only once it is on screen, not while the app
   // sits in the window, which asks about one exercise of a superset.
   const onScreen = useOnScreen();
+  // A question behind a sheet or dialog was not seen.
+  const covered = useCovered();
   const unseenEffort = unseenEffortQuestions(workout).join(',');
   useEffect(() => {
-    if (onScreen && unseenEffort) void controller.showEffort(workout.id, unseenEffort.split(','));
-  }, [controller, onScreen, unseenEffort, workout.id]);
+    if (onScreen && !covered && unseenEffort) {
+      void controller.showEffort(workout.id, unseenEffort.split(','));
+    }
+  }, [controller, covered, onScreen, unseenEffort, workout.id]);
+  // #4155: the same for the set a rest between sets asks about.
+  const asked = restEffortQuestion(workout);
+  const askedExerciseId = asked?.exercise.id;
+  const unseenSet = asked && !asked.set.effortShown ? asked.set.id : null;
+  const askedCopy = asked && restEffortCopy(asked.exercise, asked.set);
+  const pageBody = useRef<View>(null);
+  const questionButtons = useRef<View>(null);
   // Read once for the screen, not per rest, as the current app does for its Live HR card (RV-64).
   const hrProfile = useWorkoutResource(hrProfileSpec).data;
   const zoneProfile =
@@ -122,6 +149,19 @@ export function GuidedWorkoutScreen({
     lastPanel.current = panel;
   }
   const shownPanel = panel ?? lastPanel.current;
+  // A set counts as asked only once its buttons were in view, with nothing over them.
+  useSeenInView(
+    questionButtons,
+    pageBody,
+    theme.spacing.md,
+    onScreen && !covered ? unseenSet : null,
+    () => {
+      if (askedExerciseId && unseenSet) {
+        void controller.showSetEffort(workout.id, askedExerciseId, unseenSet);
+      }
+    },
+    workout,
+  );
   const confirmation = ['finish', 'discard', 'leave', 'skip'].includes(shownPanel)
     ? (shownPanel as ConfirmationKind)
     : null;
@@ -339,6 +379,7 @@ export function GuidedWorkoutScreen({
         }
         workout={workout}
         fillBottom={flow.stage === 'exercise' && !ready && !resting}
+        bodyRef={pageBody}
         onBack={() => goBack('header')}
         onSystemBack={() => goBack('system')}
         backIcon={flow.stage === 'summary' && !last && !free ? 'forward' : 'back'}
@@ -375,7 +416,7 @@ export function GuidedWorkoutScreen({
         <WorkoutSaveNotice />
         <RestAlertLine />
         <PausedBanner workout={workout} />
-        {workout.fromSavedPlan && <Badge label="Saved session" />}
+        {workout.fromSavedPlan && !asked && <Badge label="Saved session" />}
         {flow.stage === 'warmup' ? (
           <WarmupContent workout={workout} />
         ) : flow.stage === 'summary' ? (
@@ -408,7 +449,9 @@ export function GuidedWorkoutScreen({
           <>
             <Stack direction="row" align="center" gap="sm">
               <View style={{ flex: 1, minWidth: 0 }}>
-                <AppText variant="pageTitle">{exercise.name}</AppText>
+                <AppText variant="pageTitle" numberOfLines={asked ? 1 : undefined}>
+                  {exercise.name}
+                </AppText>
                 {exercise.lastDate && exercise.lastReps.length > 0 && (
                   <AppText variant="caption" tone="muted">
                     {lastSetsLine(exercise, formatDateDisplay(exercise.lastDate, 'short'))}
@@ -441,23 +484,46 @@ export function GuidedWorkoutScreen({
               exercise={exercise}
               currentId={set?.id}
               running={!!workout.runningSet}
+              asking={!!asked}
               onEdit={openEdit}
             />
-            {set && <LoadSuggestion workout={workout} exercise={exercise} set={set} />}
+            {set && !asked && <LoadSuggestion workout={workout} exercise={exercise} set={set} />}
             <View
               style={{
-                flex: 1,
-                justifyContent: resting ? 'center' : 'flex-start',
-                gap: theme.spacing.md,
+                ...(asked ? { flexGrow: 1 } : { flex: 1 }),
+                justifyContent: resting && !asked ? 'center' : 'flex-start',
+                gap: asked ? theme.spacing[restSpacing.askingGap] : theme.spacing.md,
               }}
             >
               {resting ? (
                 <>
+                  {/* #4155: the question, the next set, then the timer, so that both the three
+                      buttons and the timer are above the fold. */}
+                  {asked && askedCopy && (
+                    <Card style={{ padding: theme.spacing[restSpacing.cardPadding] }}>
+                      <EffortQuestion
+                        title={askedCopy.title}
+                        note={askedCopy.note}
+                        buttonsRef={questionButtons}
+                        value={tappedSetEffort(asked.exercise, asked.set)}
+                        disabled={false}
+                        onAnswer={(value) => {
+                          void controller.answerSetEffort(
+                            workout.id,
+                            asked.exercise.id,
+                            asked.set.id,
+                            value,
+                          );
+                        }}
+                      />
+                    </Card>
+                  )}
                   <AppText variant="label" style={{ textAlign: 'center' }}>
                     Next: {exercise.name}, set {set ? exercise.sets.indexOf(set) + 1 : ''}
                   </AppText>
                   <RestCard
                     workout={workout}
+                    asking={!!asked}
                     onStartSet={
                       set
                         ? () => {
@@ -466,6 +532,9 @@ export function GuidedWorkoutScreen({
                         : undefined
                     }
                   />
+                  {set && asked && (
+                    <LoadSuggestion workout={workout} exercise={exercise} set={set} />
+                  )}
                   <LiveHrCard sinceMs={workout.rest?.startedAt ?? null} profile={zoneProfile} />
                   {exercise.exerciseType !== 'bodyweight' &&
                     oneRmText(exerciseResult(workout, exercise).estimate, exercise.exerciseType) !==
@@ -656,13 +725,27 @@ export function GuidedWorkoutScreen({
             </Stack>
           </>
         ) : shownPanel === 'edit' && editSet ? (
-          <SetEntry
-            voice={false}
-            workout={workout}
-            exercise={exercise}
-            set={editSet}
-            index={exercise.sets.indexOf(editSet)}
-          />
+          <>
+            <SetEntry
+              voice={false}
+              workout={workout}
+              exercise={exercise}
+              set={editSet}
+              index={exercise.sets.indexOf(editSet)}
+            />
+            {/* #4155: a logged set can be answered or changed until its lift is done. */}
+            {workoutAsksEffort(workout) &&
+              editSet.completedAt !== null &&
+              exercise.sets.some((x) => x.completedAt === null) && (
+                <EffortQuestion
+                  value={tappedSetEffort(exercise, editSet)}
+                  disabled={false}
+                  onAnswer={(value) => {
+                    void controller.answerSetEffort(workout.id, exercise.id, editSet.id, value);
+                  }}
+                />
+              )}
+          </>
         ) : shownPanel === 'calculator' ? (
           <>
             <NumericStepper

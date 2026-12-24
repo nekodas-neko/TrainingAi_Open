@@ -12,6 +12,7 @@ import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { activeElapsedMs, type WorkoutExercise, type WorkoutRecord } from '../logging/workout';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { RestRing } from './RestRing';
+import { ASKING_RING } from '../logging/rest-layout';
 import { restRingLabel } from '../logging/set-announcements';
 
 /** Whether the exercises are under way: the warm-up and the review have nothing to pause (#3255). */
@@ -218,6 +219,7 @@ export function RestCard({
   workout,
   compact = false,
   controls = true,
+  asking = false,
   onStartSet,
 }: {
   workout: WorkoutRecord;
@@ -225,6 +227,8 @@ export function RestCard({
   // Off for the last set's rest on the exercise summary, which shows only the caption and ring,
   // as the current app's LastSetRestTimer does (#3111).
   controls?: boolean;
+  /** #4155: the set is being asked about above, so the timer takes less height. */
+  asking?: boolean;
   onStartSet?: () => void;
 }) {
   const clock = useClock(workout.pausedAt === null);
@@ -274,17 +278,23 @@ export function RestCard({
       collapsable={false}
       style={{ opacity: paused ? 0.55 : 1 }}
     >
-      <RestRing elapsedSec={elapsed} targetSec={total} />
+      <RestRing
+        elapsedSec={elapsed}
+        targetSec={total}
+        size={asking ? ASKING_RING : undefined}
+      />
     </View>
   );
   const startable = onStartSet && !paused;
   return (
-    <Stack align="center" gap="md">
+    <Stack align="center" gap={asking ? 'sm' : 'md'}>
       {/* The current app's RestTimer and LastSetRestTimer: a muted label that turns red in
           overtime, the shared ring, and the hint in the label's colour at 60% (#3142). */}
-      <AppText variant="eyebrow" style={{ color: labelColor, fontWeight: '700' }}>
-        {paused ? 'REST · PAUSED' : ringOvertime ? 'OVERTIME' : onStartSet ? 'REST' : 'RESTING'}
-      </AppText>
+      {!asking && (
+        <AppText variant="eyebrow" style={{ color: labelColor, fontWeight: '700' }}>
+          {paused ? 'REST · PAUSED' : ringOvertime ? 'OVERTIME' : onStartSet ? 'REST' : 'RESTING'}
+        </AppText>
+      )}
       {startable ? (
         <Pressable
           accessibilityRole="button"

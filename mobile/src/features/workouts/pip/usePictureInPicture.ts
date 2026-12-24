@@ -23,26 +23,49 @@ export function createPipReporter(
   native: Pick<PictureInPicture, 'setPhase'> | null,
   now: () => number = Date.now,
   accent: string | null = null,
-  /** #3745: the window has been sent the question about this exercise, so it is on screen. */
-  onEffortAsked: (exerciseId: string) => void = () => {},
+  /**
+   * #3745: the window is open and showing the question. `setId` is null for the last set's, which
+   * asks about the lift on the exercise summary.
+   */
+  onEffortAsked: (exerciseId: string, setId: string | null) => void = () => {},
+  /** Whether the app is in the window already, when the reporter is made. */
+  windowOpen = false,
 ) {
   let last: string | null = null;
   let closed = false;
   let workout: WorkoutRecord | null = null;
   let hr: PipHeartRate | null = null;
   let hrSentAt = 0;
+  let markedOn: WorkoutRecord | null = null;
   function send() {
     if (closed || !native || !workout) return;
     const phase = pipPhaseFor(workout);
     const status = workoutStatusFor(workout);
     const asked = effortQuestionWindow(workout, now());
-    if (asked && !workout.exercises.find((x) => x.id === asked.exerciseId)?.effortShown) {
-      onEffortAsked(asked.exerciseId);
+    if (asked) {
+      const exercise = workout.exercises.find((x) => x.id === asked.exerciseId);
+      const setId = workout.rest?.lastSet ? null : asked.setId;
+      const shown =
+        setId === null
+          ? exercise?.effortShown
+          : exercise?.sets.find((x) => x.id === setId)?.effortShown;
+      // Sent while the app is on screen too, where only the screen knows what was in view.
+      // Once per change to the workout: a save that failed is not retried by the strap's readings.
+      if (windowOpen && !shown && markedOn !== workout) {
+        markedOn = workout;
+        onEffortAsked(asked.exerciseId, setId);
+      }
     }
+    const askedExercise = asked && workout.exercises.find((x) => x.id === asked.exerciseId);
     const withHr = status && {
       ...status,
       hr,
-      effortAsk: asked && { until: asked.until, answer: asked.answer },
+      effortAsk: asked && {
+        until: asked.until,
+        answer: asked.answer,
+        // #4155: in a superset the window says which of the two lifts it asks about.
+        ...(askedExercise?.supersetGroup == null ? {} : { name: askedExercise.name }),
+      },
       accent,
       heartColor: pipHeartColor,
     };
@@ -54,6 +77,12 @@ export function createPipReporter(
   return {
     update(next: WorkoutRecord) {
       workout = next;
+      send();
+    },
+    /** The app entered or left the window: entering it puts the question in front of the lifter. */
+    setWindowOpen(open: boolean) {
+      if (open === windowOpen) return;
+      windowOpen = open;
       send();
     },
     /** The app's accent changed: the window redraws in it, on the same reporter. */
@@ -94,14 +123,25 @@ export function useWorkoutPip(
   controller: WorkoutJournalStore,
   /** The app's accent for the always-dark window (`pipAccent`); null keeps the window's own. */
   accent: string | null = null,
+  /** Whether the app is in the window as the screen opens; `onModeChange` says so afterwards. */
+  inWindow: () => boolean = () => false,
 ) {
   const latest = useRef({ workout, controller });
   latest.current = { workout, controller };
   // One reporter for the workout. A new one per accent let the old one's cleanup send "idle" after
   // the new one had sent the phase, which its own unchanged key then never resent.
   const [reporter] = useState(() =>
-    createPipReporter(pictureInPicture, Date.now, accent, (exerciseId) =>
-      latest.current.controller.showEffort(latest.current.workout.id, [exerciseId]),
+    createPipReporter(
+      pictureInPicture,
+      Date.now,
+      accent,
+      (exerciseId, setId) => {
+        const { controller: journal, workout: open } = latest.current;
+        void (setId === null
+          ? journal.showEffort(open.id, [exerciseId])
+          : journal.showSetEffort(open.id, exerciseId, setId));
+      },
+      inWindow(),
     ),
   );
   // A layout effect runs inside the commit, so a change made from a window button reaches the
@@ -110,13 +150,26 @@ export function useWorkoutPip(
   useLayoutEffect(() => reporter.update(workout), [reporter, workout]);
   useEffect(() => () => reporter.close(), [reporter]);
   useEffect(() => {
+    const mode = pictureInPicture?.addListener('onModeChange', (event) =>
+      reporter.setWindowOpen(event.active),
+    );
     const subscription = pictureInPicture?.addListener('onAction', (event) =>
       runPipAction(latest.current.workout, latest.current.controller, event.action),
     );
-    return () => subscription?.remove();
-  }, []);
+    return () => {
+      mode?.remove();
+      subscription?.remove();
+    };
+  }, [reporter]);
   return reporter;
 }
+
+/**
+ * How long after an answer the window's other buttons do nothing: they take the answers' places at
+ * once, so a second quick tap would otherwise land on Start set.
+ */
+export const AFTER_ANSWER_MS = 1_000;
+const answeredAt = new WeakMap<object, number>();
 
 export function runPipAction(
   workout: WorkoutRecord,
@@ -129,7 +182,7 @@ export function runPipAction(
     | 'showSession'
     | 'pause'
     | 'resume'
-    | 'answerEffort'
+    | 'answerSetEffort'
   >,
   action: PipAction,
   now: number = Date.now(),
@@ -137,9 +190,16 @@ export function runPipAction(
   const command = pipCommand(workout, action, now);
   if (!command) return;
   if (command.type === 'effort') {
-    void controller.answerEffort(workout.id, command.exerciseId, command.value);
+    answeredAt.set(controller, now);
+    void controller.answerSetEffort(
+      workout.id,
+      command.exerciseId,
+      command.setId,
+      command.value,
+    );
     return;
   }
+  if (now - (answeredAt.get(controller) ?? -Infinity) < AFTER_ANSWER_MS) return;
   if (command.type === 'pause') void controller.pause(workout.id);
   else if (command.type === 'resume') void controller.resume(workout.id);
   else if (command.type === 'reps')

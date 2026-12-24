@@ -11,7 +11,11 @@ import { formatSetLoad } from '../logging/targets';
 import { loadLabel, oneRmTextIn } from '../logging/preferences';
 import { RestCard } from './WorkoutClocks';
 import { EffortQuestion } from './EffortQuestion';
-import { effortQuestionExercises } from '../logging/effort';
+import {
+  EFFORT_ANSWER_LABELS,
+  summaryEffortQuestions,
+  tappedSetEffort,
+} from '../logging/effort';
 import type { EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan';
 
 export function ExerciseSummary({
@@ -66,10 +70,11 @@ export function ExerciseSummary({
       <RestCard workout={workout} controls={false} />
       {onEffort && workout.status === 'active' && (
         <Card style={compact}>
-          {effortQuestionExercises(workout, exercise.id).map((asked) => (
+          {summaryEffortQuestions(workout, exercise.id).map((asked) => (
             <EffortQuestion
               key={asked.id}
-              exercise={asked}
+              name={asked.name}
+              value={asked.effortVsPlan}
               disabled={busy}
               onAnswer={(value) => onEffort(asked.id, value)}
             />
@@ -101,12 +106,16 @@ export function ExerciseSummary({
         <AppText variant="eyebrow" tone="muted">
           Sets
         </AppText>
-        {exercise.sets.map((set, index) =>
-          set.completedAt === null ? null : (
+        {exercise.sets.map((set, index) => {
+          if (set.completedAt === null) return null;
+          const felt = tappedSetEffort(exercise, set);
+          return (
             <Pressable
               key={set.id}
               accessibilityRole="button"
-              accessibilityLabel={`Edit recorded set ${index + 1}`}
+              accessibilityLabel={`Edit recorded set ${index + 1}${
+                felt === null ? '' : `, felt ${EFFORT_ANSWER_LABELS[felt].toLowerCase()}`
+              }`}
               onPress={() => onEdit?.(set.id)}
               disabled={!onEdit}
               style={{ minHeight: theme.sizes.touchTarget, justifyContent: 'center' }}
@@ -129,6 +138,11 @@ export function ExerciseSummary({
                 <AppText variant="label" style={{ flex: 1 }}>
                   {formatSetLoad(exercise, set)}
                 </AppText>
+                {felt !== null && (
+                  <AppText variant="caption" tone="muted">
+                    {EFFORT_ANSWER_LABELS[felt]}
+                  </AppText>
+                )}
                 {set.startedAt !== null && (
                   <AppText variant="caption" tone="muted">
                     {formatDuration((set.completedAt - set.startedAt) / 1000)}
@@ -136,8 +150,8 @@ export function ExerciseSummary({
                 )}
               </Stack>
             </Pressable>
-          ),
-        )}
+          );
+        })}
         {exercise.sets.some((set) => set.restAfterSec !== null) && (
           <Stack direction="row" justify="space-between">
             <AppText variant="micro" tone="muted">

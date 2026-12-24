@@ -25,8 +25,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 // Picture-in-picture for an active workout (#3064, #3266). JS reports the phase whenever the workout
 // screen changes it and sends "idle" when the screen closes, so leaving the app with no workout open
 // never shrinks it into a window (#2908). The window is one 3:4 card in every state (#3734, option
-// A), with each phase's own buttons, and for the first seconds of an exercise's last rest the three
-// answers to "how did it feel?" (#3745).
+// A), with each phase's own buttons, and for the first seconds of each rest the three answers to
+// "how did it feel?" (#3745, #4155).
 //
 // While a set, a rest or a pause is on, the system enters the window itself (auto-enter), shrinking
 // the screen into it from the on-screen card (the source rect JS reports). The other active phases
@@ -137,7 +137,7 @@ class PictureInPictureModule : Module() {
     }
   }
 
-  // #3745: the window offers the three answers only for the first seconds of the last rest. JS
+  // #3745: the window offers the three answers only for the first seconds of a rest. JS
   // timers stop in the window, so the main looper puts the usual buttons back when they run out.
   private val effortEnd = Runnable {
     appContext.currentActivity?.let { pushParams(it) }

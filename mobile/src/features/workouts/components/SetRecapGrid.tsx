@@ -6,23 +6,27 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { formatDuration } from '../../../shared/hooks/useClock';
 import type { WorkoutExercise } from '../logging/workout';
 import { formatSetLoad } from '../logging/targets';
+import { EFFORT_ANSWER_LABELS, tappedSetEffort } from '../logging/effort';
+import { chipLayout, restSpacing } from '../logging/rest-layout';
 
 export function SetRecapGrid({
   exercise,
   currentId,
   running,
+  asking = false,
   onEdit,
 }: {
   exercise: WorkoutExercise;
   currentId?: string;
   running: boolean;
+  /** A question about a set is on the page under the chips (#4155). */
+  asking?: boolean;
   onEdit: (id: string) => void;
 }) {
-  const { theme } = useTheme();
+  const { theme, textScale } = useTheme();
   const scroller = useRef<ScrollView>(null);
-  const many = exercise.sets.length > 6;
-  const columns = exercise.sets.length <= 4 ? 2 : 3;
-  const gap = theme.spacing.sm;
+  const { many, columns, padding } = chipLayout(exercise.sets.length, textScale, asking);
+  const gap = theme.spacing[restSpacing.chipGap];
   const [layoutWidth, setLayoutWidth] = useState(0);
   const cardWidth =
     layoutWidth > 0 ? (layoutWidth - (columns - 1) * gap) / columns : undefined;
@@ -53,13 +57,17 @@ export function SetRecapGrid({
         {exercise.sets.map((set, index) => {
           const done = set.completedAt !== null;
           const current = set.id === currentId;
+          // #4155: shown only once tapped, so an answer left alone adds nothing.
+          const felt = done ? tappedSetEffort(exercise, set) : null;
           return (
             <Pressable
               key={set.id}
               accessibilityRole={done ? 'button' : undefined}
               accessibilityLabel={
                 done
-                  ? `Edit recorded set ${index + 1}`
+                  ? `Edit recorded set ${index + 1}${
+                      felt === null ? '' : `, felt ${EFFORT_ANSWER_LABELS[felt].toLowerCase()}`
+                    }`
                   : `Set ${index + 1}, ${formatSetLoad(exercise, set)}${current ? (running ? ', active' : ', up next') : ''}`
               }
               onPress={done ? () => onEdit(set.id) : undefined}
@@ -73,8 +81,8 @@ export function SetRecapGrid({
               <Card
                 tone={done ? 'activity' : current ? 'brand' : 'neutral'}
                 style={{
-                  padding: !many && columns === 3 ? theme.spacing.sm : theme.spacing.md,
-                  gap: theme.spacing.xs,
+                  padding: theme.spacing[padding],
+                  gap: theme.spacing[restSpacing.chipLineGap],
                   ...(done
                     ? {
                         backgroundColor: `${theme.anatomy.main}12`,
@@ -88,10 +96,24 @@ export function SetRecapGrid({
                     {index + 1}
                     {done ? ' ✓' : current ? (running ? ' Active' : ' Next') : ''}
                   </AppText>
-                  {done && set.startedAt !== null && (
-                    <AppText variant="caption" tone="muted">
-                      {formatDuration((set.completedAt! - set.startedAt) / 1000)}
+                  {/* #4155: a tapped answer takes the duration's place, so no line is added. */}
+                  {felt !== null ? (
+                    <AppText
+                      variant="caption"
+                      tone="muted"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      style={{ flexShrink: 1 }}
+                    >
+                      {EFFORT_ANSWER_LABELS[felt]}
                     </AppText>
+                  ) : (
+                    done &&
+                    set.startedAt !== null && (
+                      <AppText variant="caption" tone="muted">
+                        {formatDuration((set.completedAt! - set.startedAt) / 1000)}
+                      </AppText>
+                    )
                   )}
                 </Stack>
                 <AppText

@@ -100,7 +100,7 @@ export type PipCommand =
   | { type: 'start'; exerciseId: string; setId: string }
   | { type: 'advance' }
   | { type: 'session' }
-  | { type: 'effort'; exerciseId: string; value: EffortVsPlan };
+  | { type: 'effort'; exerciseId: string; setId: string; value: EffortVsPlan };
 
 /** What a window button does, as the current app's usePipActions handlers. */
 export function pipCommand(
@@ -120,6 +120,7 @@ export function pipCommand(
       ? {
           type: 'effort',
           exerciseId: asked.exerciseId,
+          setId: asked.setId,
           value: PIP_EFFORT_ACTIONS[action as keyof typeof PIP_EFFORT_ACTIONS],
         }
       : null;

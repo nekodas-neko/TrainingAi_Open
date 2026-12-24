@@ -25,6 +25,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
+import { cover } from './covers';
 import { Stack } from './Stack';
 import { keyboardAvoidingBehavior } from './keyboard-avoid';
 import { sheetBack } from './sheetBack';
@@ -101,6 +102,7 @@ export function Sheet({
       notifyOnFinish.current = false;
     };
   }, []);
+  useEffect(() => (presented ? cover() : undefined), [presented]);
   useEffect(() => {
     if (!presented) return;
     const willShow = Keyboard.addListener('keyboardWillShow', () => {
