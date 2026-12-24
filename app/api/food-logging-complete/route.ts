@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { z } from 'zod'
 import { rateLimit } from '@/lib/rate-limit'
+import { DAY_CHECKIN_COLUMNS } from '@trainingai/shared/validation/day-checkin'
 import { DEFAULT_TZ, todayInTz, normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
@@ -52,8 +53,8 @@ export async function POST(req: NextRequest) {
   if (logDate === null) return NextResponse.json({ error: 'Invalid date' }, { status: 400 })
 
   const repo = await getRepository()
-  // Preserve whatever the evening check-in holds — this write is only about the food-log flag, and
-  // `saveDayCheckin` overwrites every column it is given a value for.
+  // This write is only about the food-log flag, so every answer is marked as not given: the values
+  // below are used on a day with no row yet, and a check-in saved meanwhile is not written over.
   const existing = await repo.getDayCheckin(userId, logDate, 'evening')
   const saved = await repo.saveDayCheckin(userId, {
     logDate,
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     soreMuscles:       existing?.soreMuscles ?? [],
     journal:           existing?.journal ?? null,
     foodLoggingCompletedAt: parsed.data.complete ? new Date() : null,
-  })
+  }, DAY_CHECKIN_COLUMNS)
 
   return NextResponse.json({
     date: logDate,
