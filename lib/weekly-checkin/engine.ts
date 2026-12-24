@@ -233,7 +233,9 @@ async function weekSummary(ctx: EngineCtx, program: NonNullable<Awaited<ReturnTy
 }
 
 async function libraryMuscles(ctx: EngineCtx, lift: LiftId, fallback: string[]) {
-  const library = await ctx.repo.listExerciseLibrary()
+  // #5165: an entry with no muscle name is skipped, so one bad row anywhere in the library stops no offer.
+  const library = (await ctx.repo.listExerciseLibrary())
+    .map(e => ({ ...e, muscles: e.muscles.filter(m => typeof m.muscle === 'string') }))
   const entry = library.find(e => (lift.exerciseId ? e.id === lift.exerciseId : false)) ?? library.find(e => e.name === lift.exerciseName)
   const main = entry ? entry.muscles.filter(m => m.role === 'main').map(m => m.muscle) : []
   return { library, entry, mainMuscles: main.length > 0 ? main : fallback }

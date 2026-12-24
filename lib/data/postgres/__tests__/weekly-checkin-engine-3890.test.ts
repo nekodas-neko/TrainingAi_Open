@@ -493,6 +493,21 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
       .toMatchObject({ effect: 'none', holdLive: null, capped: null, appliedChangeId: null })
   })
 
+  // #5165: the card reads the whole library, so one row anywhere in it with a muscle that has no name stopped it.
+  it('a library row whose muscle has no name does not stop the card from opening', async () => {
+    await fullSave()
+    const bad = 'Checkin Nameless 5165'
+    await pool.query(`INSERT INTO exercise_library (name, muscles) VALUES ($1, '[{"role":"main"},{"other":1}]'::jsonb) ON CONFLICT (name) DO NOTHING`, [bad])
+    try {
+      const offers = (await engine.readCheckinState(ctxFor(A))).checkin!.offers
+      expect(offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'open', muscles: ['chest'] })
+      const swap = offers.find(o => o.kind === 'swap')
+      expect(swap?.kind === 'swap' && swap.alternatives.map(a => a.name)).toContain(ALT)
+    } finally {
+      await pool.query(`DELETE FROM exercise_library WHERE name = $1`, [bad])
+    }
+  })
+
   const BP_PREF = `SELECT * FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`
 
   // Not gone: changed to something else, or its one-off used up (the columns emptied, the row live). #5160: the
