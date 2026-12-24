@@ -143,3 +143,29 @@ test('restored uploads are cut by size as well as count', async () => {
   for (const batch of large)
     assert.ok(Buffer.byteLength(JSON.stringify(batch.records)) <= 1.1 * 1024 * 1024);
 });
+
+test('what is set aside is written out of the old entries as the import opens', async () => {
+  const f = await saved((disk) => {
+    disk.records['made-up-1'] = cached('made-up-1');
+    disk.queue.push({ records: [unknown('made-up-2')], deleted: [] });
+  });
+  await f.open();
+  const disk = await f.disk();
+  assert.equal(disk.records['made-up-1'], undefined);
+  assert.ok(!JSON.stringify(disk.queue).includes('made-up-2'));
+  assert.deepEqual(Object.keys(disk.aside.records), ['made-up-1']);
+  assert.deepEqual(disk.aside.uploads.map((row: any) => row.id), ['made-up-2']);
+});
+
+test('a restored cached record does not write over a newer one', async () => {
+  const f = await saved((disk) => {
+    const entry = { id: 'steps-1', type: 'Steps', start: at, modifiedAt: at };
+    disk.records['steps-1'] = entry;
+    disk.aside = {
+      records: { 'steps-1': { ...entry, modifiedAt: '2020-01-01T00:00:00.000Z' } },
+      uploads: [],
+    };
+  });
+  await f.open();
+  assert.equal((await f.disk()).records['steps-1'].modifiedAt, at);
+});

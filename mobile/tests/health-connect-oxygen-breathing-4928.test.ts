@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeHealthConnectRecord } from '../src/integrations/health-connect/records.ts';
 import { newer, older, phone, reading } from './fixtures/health-connect-phone-4928.ts';
+import { RUN_STILL_READING } from '../src/features/health/data/HealthConnectImportStore.ts';
 
 // #4928: the phone reads blood oxygen and breathing rate, and only for a server that takes them.
 
@@ -317,4 +318,45 @@ test('a reading held for its permission waits for the server instead once the pe
     await store.run(true);
   }
   assert.equal(hc.times('oxygen-held'), 1);
+});
+
+test('the run limit inside a newer type ends the run there', async () => {
+  const { hc, store } = await setUp('new');
+  const changes = hc.reader.changes;
+  const tried: string[] = [];
+  hc.reader.changes = async (types, token) => {
+    tried.push(...types);
+    if (types.includes('OxygenSaturation')) throw new Error(RUN_STILL_READING);
+    return changes(types, token);
+  };
+  hc.grant(all);
+  hc.advance();
+  await store.run(true);
+  assert.equal(store.getSnapshot().error, RUN_STILL_READING);
+  assert.ok(tried.includes('OxygenSaturation'));
+  assert.ok(!tried.includes('RespiratoryRate'));
+});
+
+test('a held reading is sent in the run that releases it, even when its type cannot be read', async () => {
+  const { hc, store } = await setUp('new');
+  hc.grant([...older, 'OxygenSaturation']);
+  hc.write(reading('oxygen-released', 'OxygenSaturation', 94));
+  hc.offline(true);
+  hc.advance();
+  await store.run(true);
+  hc.server('old');
+  hc.offline(false);
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('oxygen-released'), 0);
+  // The token is lost with the read, so only the flush after the release can send it.
+  hc.reader.changes = ((changes) => async (types, token) => {
+    if (types.includes('OxygenSaturation')) throw new Error('This type cannot be read');
+    return changes(types, token);
+  })(hc.reader.changes);
+  hc.failReads('OxygenSaturation');
+  hc.server('new');
+  hc.advance();
+  await store.run(true);
+  assert.equal(hc.times('oxygen-released'), 1);
 });
