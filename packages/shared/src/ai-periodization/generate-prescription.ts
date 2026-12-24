@@ -1363,7 +1363,7 @@ async function runPrescriptionGeneration(
       }
     }
     // #5051: the role cap again, against the held load, so the stored plan is what every later read shows.
-    capHeldFollowers(rows, checkinHold, id => roleById.get(id), id => anchors.get(id)?.pct)
+    capHeldFollowers(rows, checkinHold, id => roleById.get(id), id => anchors.get(id)?.pct, id => deloaded.has(id))
     return { autoreg, appliedById, uncutPctById, checkinHold, cutBasis, preferenceFor }
   }
 

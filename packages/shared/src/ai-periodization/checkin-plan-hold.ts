@@ -74,6 +74,8 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
   record: CheckinHoldRecord | undefined,
   roleOf: (id: string) => string | undefined,
   anchorPctOf: (id: string) => number | undefined,
+  // A row being generated that soreness has lightened, where the row does not carry `deloaded` yet.
+  lightened: (id: string) => boolean = () => false,
 ): void {
   if (!record) return
   const priced = rows.flatMap(r => {
@@ -99,6 +101,9 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
     // Only as far as a held load: a lift above another, unheld main lift is not the hold's doing.
     const by = held.find(p => p.pct === next)?.id
     if (next == null || next >= row.pct || !by) continue
+    // A sore-day load is never recorded as the lift's own (`record.capped` gives that back as its Full
+    // load): the row is capped, and its own load stays in `preDeload`.
+    if (lightened(id)) { row.pct = next; continue }
     const anchors = priced.filter(p => p.role === anchor && p.id !== by).map(p => p.id)
     record.capped = { ...record.capped, [id]: { pct: row.pct, heldPct: next, by, ...(anchors.length > 0 && { anchors }) } }
     row.pct = next
@@ -173,7 +178,9 @@ export function holdStoredPrescription(
       return ex
     }
     const c = marker?.capped?.[ex.sessionExerciseId]
-    const uncapped = c && ex.pct === c.heldPct ? c.pct : ex.pct
+    // A lightened row's own record comes first: a plan stored earlier can hold its sore-day load as `capped`.
+    const own = full.has(ex.sessionExerciseId) && m && m.pct > m.heldPct && ex.pct === m.heldPct
+    const uncapped = !own && c && ex.pct === c.heldPct ? c.pct : ex.pct
     const base = m && uncapped === m.heldPct ? m.pct : uncapped
     const ctx = stored.deload ? undefined : ctxFor(ex)
     const bar = ctx ? checkinHoldBar(ctx.preference, ctx) : null
@@ -213,7 +220,9 @@ export function holdStoredPrescription(
     // preference raised it), the row goes back to its own load and the reader's role cap has the say.
     if (exercises.some(e => c.anchors?.includes(e.sessionExerciseId) && e.pct > c.heldPct)) continue
     // The load it has of its own as it now stands: its own hold may have gone while the cap stays.
-    capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct } : c
+    const recordedOwn = full.has(id) ? recorded[id]?.pct : undefined
+    capped[id] = exercises[i].pct > c.heldPct ? { ...c, pct: exercises[i].pct }
+      : recordedOwn != null && recordedOwn > c.heldPct ? { ...c, pct: recordedOwn } : c
     if (exercises[i].pct > c.heldPct) exercises[i] = { ...exercises[i], pct: c.heldPct }
   }
   if (roleOf && !stored.deload) {

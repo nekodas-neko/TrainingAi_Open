@@ -26,6 +26,7 @@ const TZ = 'Australia/Brisbane'
 const MAIN = 'R5085 Squat'
 const SECOND = 'R5085 Row'
 const CURL = 'R5085 Curl'
+const ELSEWHERE = 'row in the other session'
 const NAMES = [MAIN, SECOND, CURL]
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (day: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, day), TZ).getTime() + hour * 3_600_000)
@@ -306,5 +307,95 @@ describe.skipIf(!canRun)('a moved weight lands where it should (#5085, #5086)', 
       expect(back.deloaded).toBe(false)
       expect(back.pct).toBe(sore.freshDay!.pct)
     })
+  })
+
+  describe('#5085: a lift both held and sore keeps a record of its own load only', () => {
+    /** `person`, with the row also the main lift of a second session, so the check-in can ask about it. */
+    const twoMains = async () => {
+      const p = await person()
+      const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) SELECT program_id,'Pull 5085',1 FROM program_sessions WHERE id = $1 RETURNING id`, [p.session])).rows[0].id
+      p.slot[ELSEWHERE] = (await pool.query(
+        `INSERT INTO session_exercises (session_id, exercise_name, exercise_id, position, exercise_role, muscle_groups) VALUES ($1,$2,$3,0,'primary','{back}') RETURNING id`,
+        [session, SECOND, lib[SECOND]])).rows[0].id
+      return p
+    }
+    const soreBack = (p: Person) => pool.query(
+      `INSERT INTO mood_logs (user_id, log_date, energy_level, sleep_quality, body_state, sore_muscles) VALUES ($1,$2,'normal','good','{sore_muscles}','{Back}')`,
+      [p.id, todayInTz(TZ)])
+    const heavyBoth = (p: Person) => engine.saveCheckin(ctxFor(p), {
+      weekStart: W0, lifts: [MAIN, ELSEWHERE].map(n => ({ sessionExerciseId: p.slot[n], answer: 'heavy' as const })), pain: null, swap: null, daysOff: null, shorterSessionMin: null,
+    })
+    const undoLift = async (p: Person, name: string) => {
+      const c = (await pool.query(`SELECT c.id AS checkin, e.id AS lift FROM weekly_checkins c JOIN weekly_checkin_exercises e ON e.checkin_id = c.id WHERE c.user_id = $1 AND e.exercise_name = $2`, [p.id, name])).rows[0]
+      await engine.undoCheckinEffect(ctxFor(p), c.checkin, { kind: 'lift', liftId: c.lift })
+    }
+    /** The workout screen's re-evaluation, with the back sore or clear, stored as the screen stores it. */
+    const reeval = async (p: Person, sore: boolean) => {
+      const plan = await read(p)
+      const exercises = NAMES.map(name => ({ sessionExerciseId: p.slot[name], name, muscleAssignments: [{ muscle: name === SECOND ? 'back' : 'quadriceps', role: 'main' as const }] }))
+      const out = reevaluate(plan, {
+        soreMusclesInSession: sore ? ['Back'] : [], hoursSinceLastSession: 72, activeInjuredMusclesInSession: [], trainingGoal: 'strength',
+        exercises, illnessFlag: null, selfReportedSick: false,
+      }, { phase: 'accumulation', prescription: plan, prescriptionStatus: 'auto_applied', prescriptionExpiresAt: null })
+      await repo.updatePrescriptionExercisesCache(p.id, p.session, out.prescription)
+    }
+    const clear = async (p: Person) => {
+      await pool.query(`DELETE FROM mood_logs WHERE user_id = $1`, [p.id])
+      await reeval(p, false)
+    }
+    type Step = 'heavy' | 'sore' | 'generate' | 'screen' | 'undoMain' | 'undoSecond' | 'clear'
+    /** Runs the steps in order for a new person and returns what each lift is then served at. */
+    const after = async (order: readonly Step[], tamper?: (p: Person) => Promise<void>) => {
+      const p = await twoMains()
+      let generated = false
+      for (const step of order) {
+        if (step === 'heavy') await heavyBoth(p)
+        else if (step === 'sore') { await soreBack(p); if (generated) await reeval(p, true) }
+        else if (step === 'generate') { await generateFor(p); generated = true; await tamper?.(p) }
+        else if (step === 'screen') await screen(p)
+        else if (step === 'undoMain') await undoLift(p, MAIN)
+        else if (step === 'undoSecond') await undoLift(p, SECOND)
+        else await clear(p)
+      }
+      return pcts(await read(p), p)
+    }
+    /** The same order with no check-in at all: what each lift is at when nothing was ever held. */
+    const neverHeld = (order: readonly Step[]) => after(order.filter(s => s !== 'heavy' && s !== 'undoMain' && s !== 'undoSecond'))
+    const OWNER: Step[] = ['heavy', 'sore', 'generate', 'screen', 'undoMain', 'undoSecond', 'screen', 'clear']
+
+    it('records no sore-day load as the lift\u2019s own', async () => {
+      const p = await twoMains()
+      await heavyBoth(p)
+      await soreBack(p)
+      await generateFor(p)
+      expect((await stored(p)).checkinHold?.capped?.[p.slot[SECOND]]).toBeUndefined()
+    })
+
+    it('a plan the released server stored with the light load under `capped` gives the own load back', async () => {
+      const got = await after(OWNER, async p => {
+        const plan = await stored(p)
+        const held = row(plan, p, MAIN).pct
+        plan.checkinHold!.capped = { ...plan.checkinHold!.capped, [p.slot[SECOND]]: { pct: row(plan, p, SECOND).pct, heldPct: held, by: p.slot[MAIN] } }
+        await pool.query(`UPDATE session_periodization SET prescription = $3 WHERE user_id = $1 AND program_session_id = $2`, [p.id, p.session, plan])
+      })
+      expect(got).toEqual(await neverHeld(OWNER))
+    })
+
+    // Whatever the order: once every hold is undone and the soreness is gone, each lift is at its own.
+    const ORDERS: Step[][] = [
+      OWNER,
+      ['heavy', 'sore', 'generate', 'screen', 'undoSecond', 'screen', 'undoMain', 'clear'],
+      ['heavy', 'sore', 'generate', 'screen', 'clear', 'screen', 'undoMain', 'undoSecond'],
+      ['sore', 'generate', 'heavy', 'screen', 'undoMain', 'undoSecond', 'clear'],
+      ['sore', 'generate', 'heavy', 'screen', 'clear', 'screen', 'undoSecond', 'undoMain'],
+      ['generate', 'heavy', 'screen', 'sore', 'screen', 'undoMain', 'undoSecond', 'clear'],
+      ['generate', 'heavy', 'sore', 'undoSecond', 'clear', 'screen', 'undoMain'],
+      ['heavy', 'generate', 'screen', 'sore', 'clear', 'undoMain', 'undoSecond'],
+    ]
+    for (const order of ORDERS) {
+      it(`own loads after ${order.join(', ')}`, async () => {
+        expect(await after(order)).toEqual(await neverHeld(order))
+      })
+    }
   })
 })

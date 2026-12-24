@@ -114,8 +114,10 @@ function loadBackFromSoreness(ex: AiPrescriptionExercise, hold: AiPrescription['
   // The written load as it was before any hold or cap on it.
   const id = ex.sessionExerciseId
   const c = hold?.capped?.[id]
-  const uncapped = c && written.pct === c.heldPct ? c.pct : written.pct
   const m = hold?.rows[id]
+  // The row's own record comes first: a plan stored earlier can hold its sore-day load as `capped`.
+  const ownRecord = m != null && m.pct > m.heldPct && written.pct === m.heldPct
+  const uncapped = !ownRecord && c && written.pct === c.heldPct ? c.pct : written.pct
   const own = m && uncapped === m.heldPct ? m.pct : uncapped
   // More reps than written only with the lighter bar a rep range gives them.
   const moreReps = fresh.liftPreference?.repRange != null && fresh.pct < own
