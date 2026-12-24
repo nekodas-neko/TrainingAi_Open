@@ -103,6 +103,7 @@ describe.skipIf(!canRun)('#3797 — linking Google ends the cleared password\'s 
 
     await clean()
     await passwordAccount(ME, EMAIL, false)
+    await repo.addInvite(EMAIL) // #5038: the invite is read again when it switches the account on
     await repo.linkOAuthAccount(ME, SUB, { activate: true })
     expect((await repo.getUserById(ME))?.isActive).toBe(true)
 
@@ -119,6 +120,7 @@ describe.skipIf(!canRun)('#3797 — linking Google ends the cleared password\'s 
     await token(ME)
     await raw(`UPDATE users SET is_active = false WHERE id = $1`, [ME])
     await token(OTHER)
+    await repo.addInvite(EMAIL)
 
     const linked = await repo.upsertUser({ email: EMAIL, oauthSub: SUB, timezone: 'Australia/Brisbane' }, true)
     expect(linked.id).toBe(ME)
@@ -157,6 +159,7 @@ describe.skipIf(!canRun)('#3797 — linking Google ends the cleared password\'s 
 
     await raw(`DELETE FROM users WHERE id = $1`, [ME])
     await passwordAccount(ME, EMAIL, false)
+    await repo.addInvite(EMAIL)
     const active = await repo.createProviderUser('apple', 'apple-sub-3830b', EMAIL, undefined, { activate: true })
     expect(active.id).toBe(ME)
     expect(active.isActive).toBe(true)

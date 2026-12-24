@@ -8,6 +8,7 @@ import { failureNotice } from '../../../core/reporting/index.ts';
 import {
   actionFailure,
   adminPendingPath,
+  adminInvitesSpec,
   adminUsersSpec,
   partitionUsers,
   performWipe,
@@ -57,7 +58,8 @@ export function AdminUsersPanel({
     setBusy(`${action}:${user.id}`);
     setNotice(null);
     try {
-      const invalidate = [adminUsersSpec.path, adminPendingPath];
+      // #5038: switching off removes the account's invite, so the invite list changes with it.
+      const invalidate = [adminUsersSpec.path, adminPendingPath, adminInvitesSpec.path];
       if (action === 'delete')
         await resources.write('DELETE', '/api/admin/users', { userId: user.id }, invalidate);
       else await resources.write('PATCH', '/api/admin/users', { userId: user.id, action }, invalidate);

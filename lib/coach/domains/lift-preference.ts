@@ -42,7 +42,7 @@ import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isEarlyDeloadWeek, earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { loadTarget, type TargetRow } from './session-exercise'
-import { lockLiftWrites, withBoundedLockWait } from '../lock-wait'
+import { lockAccountRow, lockLiftWrites, withBoundedLockWait } from '../lock-wait'
 import type { Consequence, Db, DomainHandler, Drift, PreviewResult } from './types'
 import {
   DURATION_LABEL, LIFT_PREFERENCE_DURATION, REP_RANGE_DEFAULT, REP_RANGE_REQUESTS, liftPreferenceValueLabel,
@@ -872,6 +872,8 @@ export function liftPreferenceHandler(
       // #4082: before any read or write, so every writer of a person's lifts and stored plans meets the
       // same lock first (see `lockLiftWrites`). The reads below then see what the last writer committed.
       await lockLiftWrites(db, userId)
+      // #4435: then the person's row, before any of theirs: the history row written after this names them.
+      if (!await lockAccountRow(db, userId)) return { ok: false, reason: 'not_found' }
       const target = await loadTarget(db, userId, patch.targetId)
       if (!target) return { ok: false, reason: 'not_found' }
       const changes = liftChanges(accepted)
@@ -962,6 +964,7 @@ export function liftPreferenceHandler(
       // #4082: the same first lock as apply. Undo used to take the preference row and then the plan rows
       // with no advisory lock, which a check-in applying a sibling lift could meet in a cycle.
       await lockLiftWrites(db, userId)
+      if (!await lockAccountRow(db, userId)) return { ok: false, reason: 'not_found' } // #4435
       // Bounded like apply's own row lock: a preference row held past the wait is `busy`, not a wait that
       // runs into the pool's 15 s statement timeout (#4082 review).
       const row = await withBoundedLockWait(db, () => rowById(db, userId, targetId, true))

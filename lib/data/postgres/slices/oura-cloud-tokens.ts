@@ -61,23 +61,46 @@ export async function getOuraCloudTokens(db: Db, userId: string): Promise<OuraCl
   }
 }
 
+const tokenValues = (input: SaveOuraCloudTokensInput) => ({
+  accessToken: input.accessToken,
+  refreshToken: input.refreshToken,
+  expiresAt: input.expiresAt,
+  scope: input.scope,
+  reauthRequiredAt: null,
+  updatedAt: sql`now()`,
+  ...(input.ouraUserId !== undefined ? { ouraUserId: input.ouraUserId } : {}),
+})
+
+/** The caller's row, only while its tokens have not been saved since `since` (a `JS Date` read from it).
+ *  Postgres keeps microseconds and a JS `Date` milliseconds, so "not saved since" is "before the next
+ *  millisecond". */
+const notSavedSince = (userId: string, since: Date) =>
+  and(eq(t.userId, userId), sql`${t.updatedAt} < ${since.toISOString()}::timestamptz + interval '1 millisecond'`)
+
 /**
  * Inserts or replaces the caller's tokens. A unique violation on `oura_user_id` propagates (23505).
  * Clears `reauth_required_at` (#3204): Oura has just issued these tokens, on a connect or a refresh,
  * so the grant is alive again.
  */
 export async function saveOuraCloudTokens(db: Db, userId: string, input: SaveOuraCloudTokensInput): Promise<void> {
-  const values = {
-    accessToken: input.accessToken,
-    refreshToken: input.refreshToken,
-    expiresAt: input.expiresAt,
-    scope: input.scope,
-    reauthRequiredAt: null,
-    updatedAt: sql`now()`,
-    ...(input.ouraUserId !== undefined ? { ouraUserId: input.ouraUserId } : {}),
-  }
+  const values = tokenValues(input)
   await db.insert(t).values({ userId, ...values }).onConflictDoUpdate({ target: t.userId, set: values })
   dropOuraCloudSwitchDay(userId)
+}
+
+/**
+ * #4314: stores a refresh's answer on the row its refresh token came from, and only there. It never
+ * inserts: a refresh in flight during a disconnect would otherwise bring the connection back. False,
+ * with nothing written, when the row is gone or has been saved since `unchangedSince`.
+ */
+export async function saveRefreshedOuraCloudTokens(
+  db: Db, userId: string, input: SaveOuraCloudTokensInput, unchangedSince: Date,
+): Promise<boolean> {
+  const saved = await db.update(t).set(tokenValues(input))
+    .where(notSavedSince(userId, unchangedSince))
+    .returning({ userId: t.userId })
+  dropOuraCloudSwitchDay(userId)
+  return saved.length > 0
 }
 
 /**
@@ -87,14 +110,13 @@ export async function saveOuraCloudTokens(db: Db, userId: string, input: SaveOur
  * earlier mark is kept, so the time says when the feed stopped. `updated_at` is left alone: it is
  * when tokens were last saved, and the guard above reads it.
  *
- * True when the row was marked (or already was); false when there is no row, or it moved on.
- * Postgres keeps microseconds and a JS `Date` milliseconds, so "not saved since" is "before the next
- * millisecond".
+ * True when the row was marked (or already was); false when there is no row, or it moved on
+ * (`notSavedSince`).
  */
 export async function markOuraCloudReauthRequired(db: Db, userId: string, unchangedSince: Date): Promise<boolean> {
   const marked = await db.update(t)
     .set({ reauthRequiredAt: sql`COALESCE(${t.reauthRequiredAt}, now())` })
-    .where(and(eq(t.userId, userId), sql`${t.updatedAt} < ${unchangedSince.toISOString()}::timestamptz + interval '1 millisecond'`))
+    .where(notSavedSince(userId, unchangedSince))
     .returning({ userId: t.userId })
   return marked.length > 0
 }
@@ -113,10 +135,10 @@ export async function touchOuraCloudData(db: Db, userId: string): Promise<void> 
 }
 
 /** True when the caller had a row and it is gone now. */
-export async function deleteOuraCloudTokens(db: Db, userId: string): Promise<boolean> {
-  const deleted = await db.delete(t).where(eq(t.userId, userId)).returning({ userId: t.userId })
+export async function deleteOuraCloudTokens(db: Db, userId: string): Promise<string | null> {
+  const [deleted] = await db.delete(t).where(eq(t.userId, userId)).returning({ accessToken: t.accessToken })
   dropOuraCloudSwitchDay(userId)
-  return deleted.length > 0
+  return deleted?.accessToken ?? null
 }
 
 /**

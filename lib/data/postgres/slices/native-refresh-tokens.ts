@@ -17,6 +17,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
+import { issuedBeforeSignInCutoff } from '@/lib/auth/session-cutoff'
 import type { RefreshTokenHash } from '@/lib/auth/refresh-token-hash'
 
 type Db = ReturnType<typeof getDb>
@@ -399,10 +400,16 @@ export interface NativeDevice {
   lastUsedAt: Date
 }
 
-/** The caller's signed-in devices, newest sign-in first: one per family that still has a live token.
- *  Carries no token id and no hash. */
+/** The caller's signed-in devices, newest sign-in first: one per family that still has a live token
+ *  that can be used. Carries no token id and no hash.
+ *
+ *  #3948: a sign-out on the web moves the account's sign-in cut-off without revoking the phones' rows,
+ *  so a family whose live token the cut-off already refuses (`issuedBeforeSignInCutoff`, the rule
+ *  `rotateNativeSession` applies) is left out. Nothing is revoked or deleted here. */
 export async function listNativeDevices(db: Db, userId: string): Promise<NativeDevice[]> {
-  const live = await listActiveNativeRefreshTokens(db, userId)
+  const [account] = await db.select({ validFrom: s.users.signInsValidFrom }).from(s.users).where(eq(s.users.id, userId))
+  const live = (await listActiveNativeRefreshTokens(db, userId))
+    .filter(r => !issuedBeforeSignInCutoff(r.createdAt, account?.validFrom))
   if (live.length === 0) return []
   const rows = await db.select({ familyId: t.familyId, signedInAt: sql<Date>`min(${t.createdAt})` })
     .from(t)

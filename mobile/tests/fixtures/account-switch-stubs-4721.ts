@@ -7,7 +7,7 @@ export const Sheet = ({ title, onClose, children }: P) =>
 export { ConfirmationCard } from './scale-card-stubs-4565.ts';
 export const answers: boolean[] = [];
 export const account = {
-  state: { unsentSwitch: null as number | null },
+  state: { unsentSwitch: null as { count: number; phoneOnly: string[] } | null },
   answerAccountSwitch: (proceed: boolean) => void answers.push(proceed),
 };
 export const useAccountContext = () => account;

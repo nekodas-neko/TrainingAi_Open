@@ -22,7 +22,7 @@ const repo = {
   saveOuraCloudTokens: vi.fn(async () => {}),
   touchOuraCloudWebhook: vi.fn(async () => {}),
   touchOuraCloudData: vi.fn(async () => {}),
-  deleteOuraCloudTokens: vi.fn(async () => true),
+  deleteOuraCloudTokens: vi.fn(async () => null),
   upsertOuraDaily: vi.fn(async (_u: string, rows: { date: string }[]) => { written.push(...rows.map(r => `daily:${r.date}`)) }),
   upsertBodyMetrics: vi.fn(async () => {}),
   upsertOuraCloudSleep: vi.fn(async () => ({ written: 0, skippedOverlap: 0 })),

@@ -1,7 +1,7 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import type { getDb } from '../client'
-import { authIdentities, appleAuthAttempts, users } from '../schema'
+import { authIdentities, appleAuthAttempts, invitedEmails, users } from '../schema'
 import { IdentityConflict } from '@/lib/auth/identity'
 import { lockEveryNativeFamily, revokeEveryNativeSignIn } from './native-refresh-tokens'
 import { revokeEveryAssistantKey } from './assistant-keys'
@@ -41,6 +41,61 @@ export async function endSignInsBefore(tx: Tx | Db, userId: string): Promise<Dat
   return new Date(rows[0].at)
 }
 
+/** The invite of an address, matched as sign-in matches it (`isInvited`). */
+const inviteFor = (email: string) => eq(sql`lower(${invitedEmails.email})`, normalizeEmail(email))
+
+/** The switch itself, inside a transaction that already holds the account's families and user row. */
+async function switchAccount(tx: Tx, userId: string, active: boolean): Promise<void> {
+  const rows = await tx.update(users).set({ isActive: active }).where(eq(users.id, userId)).returning({ id: users.id })
+  if (rows.length !== 1) throw new Error('account was not switched')
+  await revokeEveryNativeSignIn(tx, userId, 'account_deactivated')
+  await endSignInsBefore(tx, userId)
+  // #5019: its assistant keys end for good as well, in the same two cases.
+  await revokeEveryAssistantKey(tx, userId)
+}
+
+/**
+ * #5038: switching an account off removes the invite of its address, in the switch-off's own
+ * transaction, so the invite cannot switch it back on. An invite sent afterwards is a new row and
+ * still works. Kept when another account that is on has the same address in another case.
+ */
+async function removeInviteOfSwitchedOff(tx: Tx, userId: string): Promise<void> {
+  const [user] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId))
+  if (!user) return
+  await tx.delete(invitedEmails).where(and(
+    inviteFor(user.email),
+    sql`NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = ${normalizeEmail(user.email)}
+      AND u.is_active AND u.id <> ${userId})`,
+  ))
+}
+
+/**
+ * #5038: the one way an invite switches an existing account on. The invite is read again here, after
+ * the caller locked the user row, so a switch-off that committed since sign-in first read it has
+ * already removed it and the account stays off. The switch is Activate's own, so no sign-in or
+ * assistant key from before comes back. False when nothing was switched.
+ */
+export async function switchOnByInvite(tx: Tx, userId: string): Promise<boolean> {
+  const [user] = await tx.select({ email: users.email, isActive: users.isActive }).from(users)
+    .where(eq(users.id, userId))
+  if (!user || user.isActive) return false
+  const [invite] = await tx.select({ email: invitedEmails.email }).from(invitedEmails)
+    .where(inviteFor(user.email)).limit(1)
+  if (!invite) return false
+  await switchAccount(tx, userId, true)
+  return true
+}
+
+/** The switch-off alone, for when the sign-ins cannot be ended. The invite still goes with it. */
+export async function switchOffOnly(db: Db, userId: string): Promise<boolean> {
+  return db.transaction(async x => {
+    const rows = await x.update(users).set({ isActive: false }).where(eq(users.id, userId)).returning({ id: users.id })
+    if (rows.length === 0) return false
+    await removeInviteOfSwitchedOff(x, userId)
+    return true
+  })
+}
+
 /**
  * #4990: switch an account on or off and, in the same transaction, end every sign-in it has, native
  * and web, and every assistant key. Switching off ends them for good. Switching on ends them too, for what switching off
@@ -59,12 +114,8 @@ export async function setAccountActive(db: Db, userId: string, active: boolean):
       .where(eq(users.id, userId)).for('no key update')
     if (!user) return false
     if (user.isActive === active) return true
-    const rows = await x.update(users).set({ isActive: active }).where(eq(users.id, userId)).returning({ id: users.id })
-    if (rows.length !== 1) throw new Error('account was not switched')
-    await revokeEveryNativeSignIn(x, userId, 'account_deactivated')
-    await endSignInsBefore(x, userId)
-    // #5019: its assistant keys end for good as well, in the same two cases.
-    await revokeEveryAssistantKey(x, userId)
+    await switchAccount(x, userId, active)
+    if (!active) await removeInviteOfSwitchedOff(x, userId)
     return true
   })
 }
@@ -139,6 +190,10 @@ export async function createProviderUser(db: Db, provider: AuthProvider, subject
     if (linked) {
       return linked.user
     }
+    // Families before the user row (`lockEveryNativeFamily`), for the switch-on below. Read without
+    // a lock to find whose; a row registered after this read is new and has none.
+    const [prior] = await x.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, normalized)).limit(1)
+    if (prior) await lockEveryNativeFamily(x, prior.id)
     let [user] = await x.select().from(users).where(eq(sql`lower(${users.email})`, normalized)).for('update')
     const [inserted] = user ? [] : await x.insert(users).values({ email: normalized, name: name ?? null, isActive }).onConflictDoNothing().returning()
     if (inserted) {
@@ -158,19 +213,19 @@ export async function createProviderUser(db: Db, provider: AuthProvider, subject
         throw new IdentityConflict()
       }
       const hadPassword = user.passwordHash !== null
-      // #3830: the link applies the invite as Google's does (`linkOAuthAccount`): `isActive` is the
-      // caller's verdict (an authoritative, invited address), and it only ever activates.
-      const updated = await x.update(users).set({ passwordHash: null, ...(isActive ? { isActive: true } : {}) })
+      const updated = await x.update(users).set({ passwordHash: null })
         .where(eq(users.id, user.id)).returning()
       if (updated.length !== 1) {
         throw new IdentityConflict()
       }
       ;[user] = updated
-      // #3797: a cleared password ends that password's native sign-ins, as a Google link does
-      // (`linkOAuthAccount`). Only an inactive account reaches here, and an inactive account is not
-      // issued or rotated native sign-ins, so the user row is locked before the families without
-      // the deadlock the Google link orders against.
-      if (hadPassword) {
+      // #3830: the link applies the invite as Google's does (`linkOAuthAccount`): `isActive` is the
+      // caller's verdict (an authoritative, invited address), and it only ever activates.
+      if (isActive && await switchOnByInvite(x, user.id)) {
+        ;[user] = await x.select().from(users).where(eq(users.id, user.id))
+      } else if (hadPassword) {
+        // #3797: a cleared password ends that password's native sign-ins, as a Google link does
+        // (`linkOAuthAccount`).
         await revokeEveryNativeSignIn(x, user.id)
         await endSignInsBefore(x, user.id) // #3829: and its web sessions
         await revokeEveryAssistantKey(x, user.id) // #5019
