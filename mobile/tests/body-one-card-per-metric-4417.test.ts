@@ -89,6 +89,18 @@ test('only the change takes the good or bad colour; the rest of the line stays m
   assert.deepEqual(coloured.map((node) => node.textContent), ['▼ 500 steps vs last week']);
 });
 
+test('a first load holds the chart’s place, without hiding the figure or the plus', async () => {
+  world.trends = null;
+  world.loading = true;
+  for (const [card, props] of [[StepsCard, { steps: 6240 }], [WaterCard, { waterMl: 1250, goalMl: 2500 }]] as const) {
+    const lines = await show(card, props);
+    assert.ok(lines.includes('place held: true'));
+    assert.ok(lines.some((line) => line?.startsWith('Log ')));
+    assert.ok(lines.some((line) => line?.endsWith(' today')));
+  }
+  world.loading = false;
+});
+
 test('with no readings the figure and its actions stay, and no chart is promised', async () => {
   world.trends = null;
   assert.deepEqual(await show(StepsCard, { steps: null }), [

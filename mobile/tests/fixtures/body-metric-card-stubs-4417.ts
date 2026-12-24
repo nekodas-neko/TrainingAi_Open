@@ -27,26 +27,28 @@ export const MetricCard = (p: P) =>
   );
 export const LineChart = ({ label }: P) => h('figure', null, `chart of ${label}`);
 export const AppText = ({ children }: P) => h('p', null, children);
-export const StableContent = ({ children }: P) => h('div', null, children);
+export const StableContent = ({ children, loading, minHeight }: P) =>
+  h('div', null, loading ? h('p', null, `place held: ${(minHeight as number) > 0}`) : null, children);
 export const ProgressBar = () => h('p', null, 'goal bar');
 export const AppButton = () => null;
-export const Card = StableContent;
+export const Card = ({ children }: P) => h('div', null, children);
 export const Disclosure = () => null;
 export const GradientProgressBar = () => null;
-export const Grid = StableContent;
+export const Grid = Card;
 export const MetricTile = () => null;
-export const Stack = StableContent;
+export const Stack = Card;
 export const useTheme = () => ({
   theme: {
-    colors: {}, status: {}, spacing: {}, sizes: {}, anatomy: {},
+    colors: {}, status: {}, spacing: {}, sizes: { chartHeight: 96 }, anatomy: {},
+    typography: { caption: { lineHeight: 16 } },
     tones: { activity: {}, recovery: {} },
   },
 });
 export const bandColor = () => '';
-export const world = { trends: null as unknown };
+export const world = { trends: null as unknown, loading: false };
 export const useWorkoutResource = (spec: { name?: string }) => ({
   data: spec.name === 'trends' ? world.trends : null,
-  loading: false,
+  loading: world.loading,
   error: null,
   refresh() {},
 });

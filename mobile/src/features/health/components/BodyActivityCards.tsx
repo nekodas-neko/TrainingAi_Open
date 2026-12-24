@@ -210,6 +210,8 @@ function useTrendChart(key: keyof typeof TRENDS) {
     ...def,
     state,
     change,
+    /** Nothing to draw yet and the read is on its way. */
+    loading: state.data === null && state.loading,
     changeColor:
       change && change.direction !== 'same'
         ? cueColor(change.direction === 'up' ? 'good' : 'bad')
@@ -261,6 +263,7 @@ function StepsCardImpl({
       onLog={onLog}
       points={trend.points}
       chart={trend.chart}
+      chartLoading={trend.loading}
       status={trend.status}
     />
   );
@@ -298,6 +301,7 @@ function WaterCardImpl({
       onLog={onLog}
       points={trend.points}
       chart={trend.chart}
+      chartLoading={trend.loading}
       status={trend.status}
     >
       {waterMl !== null && goal > 0 && <ProgressBar value={waterMl / goal} />}
@@ -315,7 +319,7 @@ function ProteinCardImpl() {
   const trend = useTrendChart('proteinPerKg');
   const { change } = trend;
   return (
-    <StableContent loading={trend.state.data === null && trend.state.loading}>
+    <StableContent loading={trend.loading}>
       {trend.points && (
         <HealthMetricCard
           title={trend.title}

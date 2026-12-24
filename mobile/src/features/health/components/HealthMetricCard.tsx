@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { MetricCard, LineChart } from '../../../shared/ui';
+import { MetricCard, LineChart, StableContent } from '../../../shared/ui';
 import type { Tone } from '../../../shared/theme/theme';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { metricValue } from '../data/models';
@@ -30,6 +30,7 @@ export function HealthMetricCard({
   children,
   status,
   compactChart = false,
+  chartLoading = false,
 }: {
   title: string;
   /** Set after the title in its own case (a metric's missing days). */
@@ -55,6 +56,8 @@ export function HealthMetricCard({
   compact?: boolean;
   status?: ReactNode;
   compactChart?: boolean;
+  /** The chart's read is on its way: its place is held, so the page below does not move when it lands. */
+  chartLoading?: boolean;
 }) {
   const { theme } = useTheme();
   return (
@@ -73,15 +76,25 @@ export function HealthMetricCard({
       onLog={onLog}
       status={status}
     >
-      {points && (
-        <LineChart
-          points={points}
-          label={title}
-          tone={tone}
-          height={compactChart ? theme.sizes.miniChart : undefined}
-          showLabels={!compactChart}
-          {...chart}
-        />
+      {chartLoading ? (
+        <StableContent
+          loading
+          // The chart, plus the lines that arrive with it: its caption above and its day labels below.
+          minHeight={theme.sizes.chartHeight + 2 * theme.typography.caption.lineHeight!}
+        >
+          {null}
+        </StableContent>
+      ) : (
+        points && (
+          <LineChart
+            points={points}
+            label={title}
+            tone={tone}
+            height={compactChart ? theme.sizes.miniChart : undefined}
+            showLabels={!compactChart}
+            {...chart}
+          />
+        )
       )}
       {children}
     </MetricCard>
