@@ -5,7 +5,7 @@ import {
   prescribedDeloadDefault,
 } from '@trainingai/shared/ai-periodization/prescription-expiry';
 import { readSessionResponse, type SessionPreview } from '../catalog';
-import { DELOAD_FAILED, deloadChoice } from './deload-choice';
+import { DELOAD_FAILED, deloadChoice, homeFullSession, type HomeBreakAnswer } from './deload-choice';
 import { prepareSession, type SessionStartOptions } from '../logging/session-options';
 import { useWorkoutResource, useWorkoutResources } from './WorkoutDataProvider';
 import { periodizationSpec, sessionPreparationSpec } from './models';
@@ -17,12 +17,14 @@ export function useSessionPreparation(
   programId: string | undefined,
   ai: boolean,
   initialFullOverride = false,
-  /** #5090: Home's answer today: "Lighter session" chooses the deload, "Full session" turns it off. */
-  breakChoice?: 'lighter' | 'full',
+  /** #5090: Home's answer today, and what the phone knows that an answer must not undo. */
+  home?: HomeBreakAnswer,
 ) {
   const resources = useWorkoutResources();
   const [deload, setDeload] = useState(false);
   const chosen = useRef(false);
+  // The screen's own Deload control, once tapped: it wins over the plan and over Home's answer.
+  const [tap, setTap] = useState<boolean>();
   const [duration, setDuration] = useState<DurationPreset | undefined>();
   const [reverted, setReverted] = useState<string[]>([]);
   // Which ask for the deload has had its read finish; `ask` moves on each tap, so a second tap waits too.
@@ -38,40 +40,12 @@ export function useSessionPreparation(
   const fullSpec = sessionPreparationSpec(session?.id ?? 'missing');
   const deloadSpec = sessionPreparationSpec(session?.id ?? 'missing', true);
   const current = useWorkoutResource(fullSpec, !!session);
-  const deloadCurrent = useWorkoutResource(deloadSpec, !!session && deload);
   // #3716: an aged-out prescription is not the plan. It is never the card, the Deload default or
   // something to Accept; opening the session (the workout-data read above) regenerates it. Read
   // from the expiry too, because production does not send `prescriptionAgedOut` and a saved
   // response can outlive the prescription it holds.
   const stored = state.data?.state;
   const prescribedState = stored ? hidePrescriptionAgedOutOnScreen(stored) : stored;
-  useEffect(() => {
-    chosen.current = initialFullOverride;
-    setDeload(false);
-    setDuration(undefined);
-    setReverted([]);
-  }, [session?.id, initialFullOverride]);
-  // After the reset above. A baseline has no lighter version.
-  const answered = !!session && !session.isBaseline ? breakChoice : undefined;
-  useEffect(() => {
-    if (answered) {
-      chosen.current = true;
-      setDeload(answered === 'lighter');
-    }
-  }, [session?.id, initialFullOverride, answered]);
-  useEffect(() => {
-    const raw = state.data?.state;
-    setDuration(
-      readDurationPreset(
-        (raw ? hidePrescriptionAgedOutOnScreen(raw) : raw)?.prescription?.durationPreset,
-      ),
-    );
-    // Yesterday's illness deload is not pre-selected once it has aged out (#3716).
-    const adopted = prescribedDeloadDefault(raw);
-    if (!chosen.current && adopted !== undefined) {
-      setDeload(adopted);
-    }
-  }, [state.data]);
   let parseError: string | null = null;
   const read = (data: typeof current.data) => {
     if (!session || !programId || !data || !resources) {
@@ -92,8 +66,39 @@ export function useSessionPreparation(
     }
   };
   const fullRead = read(current.data);
-  const deloadRead = deload ? read(deloadCurrent.data) : undefined;
   const prescribed = prescribedState?.prescription;
+  // "Lighter session" is the deload. "Full session" says only "not that, and not a whole-session
+  // deload already waiting": never a lift eased for soreness or injury, and nothing on a sick day.
+  const answer = session && !session.isBaseline && tap === undefined ? home?.choice : undefined;
+  const { turnOff, restore } = homeFullSession(
+    answer === 'full' && !!prescribed?.deload && !home?.sick,
+    (fullRead ?? session)?.exercises ?? [],
+    prescribed?.exercises ?? [],
+    home?.protectedMuscles ?? [],
+  );
+  const requested = tap ?? (answer === 'lighter' ? true : turnOff ? false : deload);
+  const deloadCurrent = useWorkoutResource(deloadSpec, !!session && requested);
+  useEffect(() => {
+    chosen.current = initialFullOverride;
+    setTap(undefined);
+    setDeload(false);
+    setDuration(undefined);
+    setReverted([]);
+  }, [session?.id, initialFullOverride]);
+  useEffect(() => {
+    const raw = state.data?.state;
+    setDuration(
+      readDurationPreset(
+        (raw ? hidePrescriptionAgedOutOnScreen(raw) : raw)?.prescription?.durationPreset,
+      ),
+    );
+    // Yesterday's illness deload is not pre-selected once it has aged out (#3716).
+    const adopted = prescribedDeloadDefault(raw);
+    if (!chosen.current && adopted !== undefined) {
+      setDeload(adopted);
+    }
+  }, [state.data]);
+  const deloadRead = requested ? read(deloadCurrent.data) : undefined;
   // A prescribed deload already arrives deloaded on the full read; a deload the lifter picks needs
   // its own read. Either way it is the lifter's deload only once its rows are deloaded.
   const deloadSource = deloadRead ?? (prescribed?.deload ? fullRead : undefined);
@@ -101,7 +106,7 @@ export function useSessionPreparation(
   // own copy (nothing there, nothing loading), which is not a failure.
   const asking = `${session?.id}:${ask}`;
   useEffect(() => {
-    if (!deload) {
+    if (!requested) {
       setSettled('');
       return;
     }
@@ -113,9 +118,9 @@ export function useSessionPreparation(
     return () => {
       live = false;
     };
-  }, [resources, session?.id, asking, deload]);
+  }, [resources, session?.id, asking, requested]);
   const choice = deloadChoice({
-    requested: deload,
+    requested,
     prescribedDeload: !!prescribed?.deload,
     deloadRows: deloadRead?.exercises,
     fullRows: fullRead?.exercises,
@@ -134,7 +139,7 @@ export function useSessionPreparation(
       (initialFullOverride ||
         (chosen.current &&
           !!(prescribed?.deload || prepared?.exercises.some((exercise) => exercise.deloaded)))),
-    revertedExerciseIds: reverted,
+    revertedExerciseIds: restore.length ? [...new Set([...reverted, ...restore])] : reverted,
     durationPreset: duration,
   };
   // #3330: the list as the server sent it, before Full puts weights back.
@@ -158,7 +163,7 @@ export function useSessionPreparation(
     );
     await Promise.all([
       resources.load(fullSpec, true),
-      deload ? resources.load(deloadSpec, true) : Promise.resolve(),
+      requested ? resources.load(deloadSpec, true) : Promise.resolve(),
       resources.load(periodizationSpec(session.id), true),
     ]);
   }
@@ -191,6 +196,7 @@ export function useSessionPreparation(
         }
         setAsk((count) => count + 1);
       }
+      setTap(value);
       setDeload(value);
     },
     setDuration: async (value: DurationPreset) => {
@@ -209,7 +215,7 @@ export function useSessionPreparation(
       ),
     refresh: () => {
       current.refresh();
-      if (deload) {
+      if (requested) {
         deloadCurrent.refresh();
       }
       state.refresh();

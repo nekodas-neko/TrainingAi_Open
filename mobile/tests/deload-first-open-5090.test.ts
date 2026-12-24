@@ -54,7 +54,8 @@ async function open(t: { after(fn: () => void): void }, lighter: boolean, plan?:
   const seen: { hook: ReturnType<typeof useSessionPreparation> } = {} as never;
   function Probe() {
     seen.hook = useSessionPreparation(
-      f.session, programId, !!plan, false, lighter ? 'lighter' : plan ? choice.now : undefined,
+      f.session, programId, !!plan, false,
+      { choice: lighter ? 'lighter' : plan ? choice.now : undefined, sick: false, protectedMuscles: [] },
     );
     return null;
   }
@@ -133,7 +134,7 @@ test('"Full session" keeps a waiting deload plan off; with no answer the plan st
   assert.equal(full.seen.hook.deload, false);
   assert.equal(full.seen.hook.deloadLoading, false);
   assert.equal(full.seen.hook.options.aiDeload, false);
-  assert.equal(full.seen.hook.options.fullOverride, true);
+  assert.equal(full.seen.hook.options.fullOverride, false, 'never the whole-screen override');
   assert.equal(full.deload.length, 0, 'no deload was asked for');
 
   choice.now = undefined;

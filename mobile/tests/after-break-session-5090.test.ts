@@ -17,7 +17,7 @@ const deloadAsked = async (choice?: 'lighter' | 'full', isBaseline = false) => {
   function Probe() {
     useSessionPreparation(
       { id: 'session-one', name: 'Made-up session', exercises: [], isBaseline } as never,
-      'program-one', true, false, choice,
+      'program-one', true, false, { choice, sick: false, protectedMuscles: [] },
     );
     return null;
   }
