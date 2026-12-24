@@ -23,11 +23,11 @@ export async function undoFromRow(
     // `false` is the actions' own "a write is in flight": nothing was sent.
     return (await actions.undo(changeId)) ? { kind: 'done' } : { kind: 'busy', text: WRITE_BUSY_TEXT };
   } catch (error) {
-    // The one place a refusal is read by its status. A 404 (the change or what it changed is gone) and a 409
-    // that is not busy (it has moved on, #4084) can never succeed. Everything else can be tried again: busy,
+    // The one place a refusal is read by its status. A 404 the server wrote (the change or what it changed is
+    // gone; a proxy's or a deploy's 404 says neither) and a 409 that is not busy (moved on, #4084) cannot succeed. Everything else can be tried again: busy,
     // offline, timed out, a server error, too many requests, and a 400 whose reason may pass.
-    const { status, busy } = (error ?? {}) as { status?: number; busy?: boolean };
-    const moved = status === 404 || (status === 409 && busy !== true);
+    const { status, busy, validation } = (error ?? {}) as { status?: number; busy?: boolean; validation?: boolean };
+    const moved = (status === 404 && validation === true) || (status === 409 && busy !== true);
     return moved
       ? { kind: 'moved', text: MOVED_ON_TEXT }
       : { kind: 'failed', text: undoError(error) };

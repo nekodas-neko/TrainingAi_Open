@@ -27,8 +27,10 @@ const { CoachMessage } = await import(message);
 const { answer, change } = await import(stubs);
 
 const refused = (status: number, over: Partial<ApiError> = {}) => Object.assign(new ApiError(status), over);
+const gone = () => refused(404, { validation: true, serverMessage: 'Not found' });
 const ANSWERS: [string, unknown, 'moved' | 'failed'][] = [
-  ['404', refused(404), 'moved'],
+  ['404 the server wrote', gone(), 'moved'],
+  ['404 from a proxy', refused(404), 'failed'],
   ['409', refused(409), 'moved'],
   ['409 busy', refused(409, { busy: true }), 'failed'],
   ['offline', new TypeError('Network request failed'), 'failed'],
@@ -84,7 +86,7 @@ async function pressUndo(element: unknown, error: unknown) {
 
 test('History: no button after a 404, “Retry undo” after an answer that can pass', async () => {
   const view = () => dom.h(CoachHistory, { key: ++n, onOpen: () => {}, onNew: () => {}, opening: false });
-  await pressUndo(view(), refused(404));
+  await pressUndo(view(), gone());
   assert.deepEqual(buttons(), ['New conversation']);
   assert.ok(page().textContent.includes(MOVED_ON_TEXT));
   await pressUndo(view(), refused(429));
@@ -108,7 +110,7 @@ test('the row in the chat: no button after a 404, a button after an answer that 
       onReview: () => {},
       onNavigate: () => {},
     });
-  await pressUndo(row(), refused(404));
+  await pressUndo(row(), gone());
   assert.deepEqual(buttons(), []);
   assert.ok(page().textContent.includes(MOVED_ON_TEXT));
   await pressUndo(row(), refused(429));
