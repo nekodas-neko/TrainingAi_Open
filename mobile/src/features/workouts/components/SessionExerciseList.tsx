@@ -19,6 +19,7 @@ export function SessionExerciseList({
   completedIds = [],
   injuredMuscles = [],
   trailing,
+  zeroSetsLabel,
 }: {
   exercises: readonly ExercisePreview[];
   onSelect?: (exercise: ExercisePreview) => void;
@@ -26,6 +27,8 @@ export function SessionExerciseList({
   injuredMuscles?: readonly string[];
   /** A control at the row's end, such as the lift's "…" Coach menu (#3896 step 7). */
   trailing?: (exercise: ExercisePreview) => ReactNode;
+  /** Said in place of “0 sets”, where `setCount` is what has been logged (#5102). */
+  zeroSetsLabel?: string;
 }) {
   const { theme } = useTheme();
   const units = useWeightUnits();
@@ -64,7 +67,7 @@ export function SessionExerciseList({
                     {onSelect ? (
                       <>
                         <AppText variant="micro" tone="brand">
-                          {plural(exercise.setCount, 'set', 'sets')}{exercise.style ? ` · ${exercise.style}` : ''}
+                          {exercise.setCount === 0 && zeroSetsLabel ? zeroSetsLabel : plural(exercise.setCount, 'set', 'sets')}{exercise.style ? ` · ${exercise.style}` : ''}
                         </AppText>
                         <AppText variant="caption" tone="muted">
                           {exercise.lastReps?.length

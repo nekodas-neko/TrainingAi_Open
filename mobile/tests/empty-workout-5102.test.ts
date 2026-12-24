@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
@@ -247,4 +248,10 @@ test('a lift kept in pounds is in pounds on the list too', async (t) => {
   assert.equal(added().weightUnit, 'lb');
   // The list and the history sheet look the unit up by the lift's id.
   assert.equal(weightUnitOf(store.getSnapshot().data.preferences.units, added().id), 'lb');
+});
+
+test('a lift with nothing logged says so, not “0 sets”', () => {
+  const read = (file: string) => readFileSync(new URL(`../src/features/workouts/components/${file}.tsx`, import.meta.url), 'utf8');
+  assert.match(read('EmptyWorkoutHub'), /zeroSetsLabel="Nothing logged yet"/);
+  assert.match(read('SessionExerciseList'), /exercise\.setCount === 0 && zeroSetsLabel/);
 });
