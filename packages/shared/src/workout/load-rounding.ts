@@ -35,6 +35,17 @@ export function mroundStepDown(value: number, step: number): number {
   return Math.max(MIN_BAR_KG, Math.min(MAX_BAR_KG, Math.floor(value / step + 1e-9) * step))
 }
 
+/** The empty barbell. */
+const EMPTY_BARBELL_KG = 20
+
+/** #5040: a suggested cut on its plate step, rounded down, except that rounding down never takes a
+ *  barbell under the empty bar: there the nearest step stands, as before. */
+export function mroundCut(value: number, equipment?: string[] | null): number {
+  const step = weightStepFor(equipment)
+  const down = mroundStepDown(value, step)
+  return equipment?.includes('barbell') && down < EMPTY_BARBELL_KG ? mroundStep(value, step) : down
+}
+
 /** #2762: true when `mroundStepUp` would cut this prescription down to MAX_BAR_KG, so the screen
  *  can say the bar is capped instead of showing 250 as if it were the real figure. */
 export function barIsCapped(value: number | null | undefined): boolean {

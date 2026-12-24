@@ -107,4 +107,17 @@ describe('#5040 — the suggested cut rounds down', () => {
   it('offers nothing where the bar is already the smallest', () => {
     expect(rpeLoadSuggestion(OWNER_SET, 5, DUMBBELL)).toBeNull()
   })
+
+  it('never adds a barbell suggestion under the empty bar', () => {
+    // Rounding down adds a cut the nearest step hid. On a 20 kg bar that would be 17.5 kg.
+    let hidden = 0
+    for (const prescribedReps of [5, 6, 7, 8, 10, 12, 15, 20]) {
+      const set = { ...OWNER_SET, prescribedReps, repsDone: prescribedReps - 1 }
+      const got = rpeLoadSuggestion(set, 20, { equipment: ['barbell'] })
+      if (!got) { hidden += 1; continue }
+      // Offered only where the nearest step was already under the bar.
+      expect(got.weightKg).toBe(17.5)
+    }
+    expect(hidden).toBeGreaterThan(0)
+  })
 })

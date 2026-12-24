@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lbsToKg } from '@trainingai/shared/workout/units';
-import { droppedLoad, mroundStep, weightStepFor } from '@trainingai/shared/workout/load-rounding';
+import { droppedLoad, mroundCut, mroundStep, weightStepFor } from '@trainingai/shared/workout/load-rounding';
 import { computeRpeAdjustment } from '@trainingai/shared/ai-periodization/autoregulation';
 import { createWorkout } from '../src/features/workouts/logging/workout.ts';
 import { droppedKg, loadSuggestion } from '../src/features/workouts/logging/targets.ts';
@@ -75,3 +75,14 @@ test('a kg drop rounds down to the plate step', () => {
 test('a kg drop never goes under the smallest bar', () => {
   assert.equal(suggestion(5, 'kg'), null);
 });
+
+test('rounding down never adds a barbell cut under the empty bar', () => {
+  // 19 kg is nearest to the 20 kg bar, so there was nothing to suggest, and there still is not.
+  assert.equal(mroundCut(19, ['barbell']), 20);
+  // A cut the nearest step already took under the bar stays as it was.
+  assert.equal(mroundCut(18.6, ['barbell']), 17.5);
+  // Above the bar, and off the barbell, a cut still rounds down.
+  assert.equal(mroundCut(24, ['barbell']), 22.5);
+  assert.equal(mroundCut(19, ['dumbbell']), 18.75);
+});
+
