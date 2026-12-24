@@ -23,7 +23,8 @@ export const DayCheckinScalesSchema = z.object({
 // (SYNC-P4) so an outbox payload can't write an unbounded journal string or
 // non-string soreMuscles entries straight through unvalidated.
 export const DayCheckinExtrasSchema = z.object({
-  soreMuscles: z.array(z.string()).default([]),
+  // Absent = not given, and the stored list stays (#5104). `[]` clears it.
+  soreMuscles: z.array(z.string()).optional(),
   journal: z.string().max(2000).nullable().optional(),
   // Q-113: replaces `motivation`; touched flags distinguish a genuine self-report from an
   // accepted score-derived prefill on perceivedRecovery/sleepQualityFeel.
@@ -110,6 +111,11 @@ export function dayCheckinHasAnswers(body: {
   vsYesterday?: string | null
   [key: string]: unknown
 }): boolean {
+  // #5104. A sheet now sends only what the person gave, so an untouched Save carries no value. What it
+  // does carry says the sheet was submitted: the morning one its sleep flag, the evening one its list
+  // of tapped scales. Both builds before this send numbers, so neither line changes what they get.
+  if (body.phase === 'morning' && body.sleepQualityFeelTouched === false && body.sleepQualityFeel == null) return true
+  if (body.phase === 'evening' && Array.isArray(body.eveningAnswered)) return true
   if (ANSWER_SCALES.some(k => typeof body[k] === 'number')) return true
   // TN-58 (LB-124). It counts, and this line is load-bearing: the comparative control REPLACES the
   // absolute scale rather than joining it, so a morning check-in whose only answer is this one is
@@ -120,4 +126,33 @@ export function dayCheckinHasAnswers(body: {
   if (typeof body.journal === 'string' && body.journal.trim().length > 0) return true
   if (Array.isArray(body.soreMuscles) && body.soreMuscles.length > 0) return true
   return false
+}
+
+// ── #5104: what a save gives, and what it leaves alone ──────────────────────
+// Three states per answer: the key absent (not given, the stored value stays), `null` (cleared), a
+// value. Older clients send whole rows with `null` meaning clear, which reads the same way here.
+
+const OWN_COLUMNS = [...ANSWER_SCALES.filter(k => k !== 'perceivedRecovery' && k !== 'sleepQualityFeel'),
+  'illnessContext', 'soreMuscles', 'journal'] as const
+/** A column, and the flag that only travels with it. */
+const FLAGGED = [['perceivedRecovery', 'perceivedRecoveryTouched'], ['sleepQualityFeel', 'sleepQualityFeelTouched']] as const
+const VS_COLUMNS = ['vsNormal', 'vsQuestion', 'vsNormalTouched'] as const
+
+export type DayCheckinColumn =
+  | (typeof OWN_COLUMNS)[number] | (typeof FLAGGED)[number][number] | (typeof VS_COLUMNS)[number]
+
+/** Every column a check-in answers, for a write that is about something else on the row. */
+export const DAY_CHECKIN_COLUMNS: readonly DayCheckinColumn[] = [...OWN_COLUMNS, ...FLAGGED.flat(), ...VS_COLUMNS]
+
+type Body = Record<string, unknown>
+const gave = (body: Body, key: string) => body[key] !== undefined
+const gaveVs = (body: Body) => gave(body, 'vsNormal') || gave(body, 'vsYesterday')
+
+/** The stored columns this body says nothing about. Both server write paths leave those as they are. */
+export function dayCheckinColumnsNotGiven(body: Body): DayCheckinColumn[] {
+  return [
+    ...OWN_COLUMNS.filter(key => !gave(body, key)),
+    ...FLAGGED.filter(([key]) => !gave(body, key)).flat(),
+    ...(gaveVs(body) ? [] : VS_COLUMNS),
+  ]
 }

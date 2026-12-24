@@ -398,6 +398,12 @@ export interface PushResult {
    * these without quarantining anything.
    */
   warnings?: Array<{ id?: string; domain: string; date: string; warning: string }>;
+  /**
+   * #5060 — activities filed under a row the server already had (an import taken over, or a deleted
+   * one revived) rather than the id sent: `id` is the mutation, `rowId` the row. A client that
+   * ignores it behaves as before.
+   */
+  filed?: Array<{ id: string; rowId: string }>;
 }
 
 export interface UserGoals {
@@ -762,7 +768,7 @@ export interface WorkoutRepository {
   // ── Programs ───────────────────────────────────────────────────────────────
   getActiveProgram(userId: string): Promise<Program | null>
   listPrograms(userId: string): Promise<Program[]>
-  saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program>
+  saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean; editedFrom?: string }): Promise<Program>
   deleteProgram(userId: string, programId: string): Promise<void>
   /** #4145: undo of `deleteProgram`: clears the tombstone. 404 when the program is not this person's or not deleted. */
   restoreProgram(userId: string, programId: string): Promise<Program>
@@ -1169,7 +1175,7 @@ export interface WorkoutRepository {
   /** Q-387 — `foodLoggingCompletedAt` is optional and LEFT ALONE when omitted: finishing a food log
    *  and filling in the evening check-in are separate acts on the same row, and this upsert
    *  overwrites every column it names. Pass `null` to undo; omit to preserve. */
-  saveDayCheckin(userId: string, checkin: Omit<import('@trainingai/shared/types/day-checkin').DayCheckin, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'foodLoggingCompletedAt'> & { foodLoggingCompletedAt?: Date | null }): Promise<import('@trainingai/shared/types/day-checkin').DayCheckin>
+  saveDayCheckin(userId: string, checkin: Omit<import('@trainingai/shared/types/day-checkin').DayCheckin, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'foodLoggingCompletedAt'> & { foodLoggingCompletedAt?: Date | null }, notGiven?: readonly import('@trainingai/shared/validation/day-checkin').DayCheckinColumn[]): Promise<import('@trainingai/shared/types/day-checkin').DayCheckin>
 
   // ── Blood panels ───────────────────────────────────────────────────────────
   /**

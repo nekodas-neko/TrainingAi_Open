@@ -6,6 +6,7 @@ import { computeDefaultVolumeTargets } from "@trainingai/shared/ai-periodization
 import type { Program } from "@trainingai/shared/types";
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { isProgramChangedError } from '@trainingai/shared/errors'
 import { WorkoutTemplateWriteRequestSchema } from '@trainingai/shared/validation/program-write-request'
 import { logError } from '@/lib/observability/log-error'
 import { rateLimit } from '@/lib/rate-limit';
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
   // permanently coupled to `listPrograms`' mapper.
   const parsed = WorkoutTemplateWriteRequestSchema.safeParse(read.body ?? {});
   if (!parsed.success) return invalidBodyResponse(parsed.error);
-  const body = parsed.data as { program?: Program; linkPhaseSetOwnership?: boolean; recalibrateCycleAnchor?: boolean; programId?: string };
+  const body = parsed.data as { program?: Program; linkPhaseSetOwnership?: boolean; recalibrateCycleAnchor?: boolean; programId?: string; editedFrom?: string };
 
   const repo = await getRepository();
 
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest) {
       id: body.program.id ?? '',
       createdAt: body.program.createdAt ?? new Date(),
       updatedAt: new Date(),
-    }, { voidPrescriptions: true });
+    }, { voidPrescriptions: true, editedFrom: body.editedFrom });
 
     // Only update phase settings when the caller explicitly sets phaseSetId or sessionsPerCycle.
     // Simple activation calls (spreading the existing program) must not touch phase_set_id so
@@ -153,6 +154,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, program: saved });
   } catch (e) {
+    // #5099: the phone reads the code and merges its edit onto the program as it now is.
+    if (isProgramChangedError(e)) {
+      const current = (await repo.listPrograms(userId)).find(p => p.id === body.program!.id)
+      return NextResponse.json({ error: 'program_changed', program: current }, { status: 409 })
+    }
     // Past a refusal only — a name clash is a user action, not a server fault.
     if (!isRefusal(e)) {
       reportServerError(e, { userId, url: '/api/workout-templates' })

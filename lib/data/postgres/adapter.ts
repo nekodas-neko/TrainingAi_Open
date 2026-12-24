@@ -57,7 +57,7 @@ import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-rada
 import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readiness'
 import { extractNightlyTrainingSamples, fitDaytimeHrvModel, MIN_TRAINING_SAMPLES } from '@trainingai/shared/health/daytime-hrv-model'
 import { restTrendsFromRows } from '@trainingai/shared/ai-periodization/daily-rest-inputs'
-import { DayCheckinScalesSchema, DayCheckinExtrasSchema, dayCheckinHasAnswers, resolveVsAnswer } from '@trainingai/shared/validation/day-checkin'
+import { DayCheckinScalesSchema, DayCheckinExtrasSchema, dayCheckinHasAnswers, resolveVsAnswer, dayCheckinColumnsNotGiven, type DayCheckinColumn } from '@trainingai/shared/validation/day-checkin'
 import { answeredEveningScales, answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { MoodFieldsSchema } from '@trainingai/shared/validation/mood-log'
 import { FoodItemPushSchema } from '@trainingai/shared/validation/food-item'
@@ -1263,7 +1263,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // ── Programs ──────────────────────────────────────────────────────────────
   async getActiveProgram(userId: string): Promise<Program | null> { return prog.getActiveProgram(this.db, userId) }
   async listPrograms(userId: string): Promise<Program[]> { return prog.listPrograms(this.db, userId) }
-  async saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program> { return prog.saveProgram(this.db, userId, program, opts) }
+  async saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean; editedFrom?: string }): Promise<Program> { return prog.saveProgram(this.db, userId, program, opts) }
   async deleteProgram(userId: string, programId: string): Promise<void> { return prog.deleteProgram(this.db, userId, programId) }
   async restoreProgram(userId: string, programId: string): Promise<Program> { return prog.restoreProgram(this.db, userId, programId) }
   async removeSessionExercise(userId: string, sessionExerciseId: string): Promise<boolean> { return prog.removeSessionExercise(this.db, userId, sessionExerciseId) }
@@ -5078,7 +5078,31 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * would clear the flag every time the check-in was saved or edited. Pass `null` explicitly to
    * undo; pass nothing to leave it as it is.
    */
-  async saveDayCheckin(userId: string, checkin: Omit<import('@trainingai/shared/types/day-checkin').DayCheckin, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'foodLoggingCompletedAt'> & { foodLoggingCompletedAt?: Date | null }): Promise<import('@trainingai/shared/types/day-checkin').DayCheckin> {
+  async saveDayCheckin(userId: string, checkin: Omit<import('@trainingai/shared/types/day-checkin').DayCheckin, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'foodLoggingCompletedAt'> & { foodLoggingCompletedAt?: Date | null }, notGiven: readonly DayCheckinColumn[] = []): Promise<import('@trainingai/shared/types/day-checkin').DayCheckin> {
+    // #5104. `notGiven` columns are still written on the day's first save; after that they keep what
+    // is stored.
+    const update = {
+          physicalTiredness: sql`EXCLUDED.physical_tiredness`,
+          mentalDrain:       sql`EXCLUDED.mental_drain`,
+          barelyMoved:       sql`EXCLUDED.barely_moved`,
+          hydration:         sql`EXCLUDED.hydration`,
+          lateHeavyMeal:     sql`EXCLUDED.late_heavy_meal`,
+          wakeMood:          sql`EXCLUDED.wake_mood`,
+          perceivedRecovery: sql`EXCLUDED.perceived_recovery`,
+          motivation:        sql`EXCLUDED.motivation`,
+          sleepQualityFeel:  sql`EXCLUDED.sleep_quality_feel`,
+          restingSoreness:   sql`EXCLUDED.resting_soreness`,
+          illnessContext:            sql`EXCLUDED.illness_context`,
+          perceivedRecoveryTouched:  sql`EXCLUDED.perceived_recovery_touched`,
+          sleepQualityFeelTouched:   sql`EXCLUDED.sleep_quality_feel_touched`,
+          vsNormal:               sql`EXCLUDED.vs_normal`,
+          vsQuestion:             sql`EXCLUDED.vs_question`,
+          vsNormalTouched:        sql`EXCLUDED.vs_normal_touched`,
+          soreMuscles:       sql`EXCLUDED.sore_muscles`,
+          journal:           sql`EXCLUDED.journal`,
+    }
+    const given: Partial<typeof update> = { ...update }
+    for (const column of notGiven) delete given[column]
     const [r] = await this.db.insert(s.dayCheckins)
       .values({
         userId,
@@ -5108,24 +5132,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .onConflictDoUpdate({
         target: [s.dayCheckins.userId, s.dayCheckins.logDate, s.dayCheckins.phase],
         set: {
-          physicalTiredness: sql`EXCLUDED.physical_tiredness`,
-          mentalDrain:       sql`EXCLUDED.mental_drain`,
-          barelyMoved:       sql`EXCLUDED.barely_moved`,
-          hydration:         sql`EXCLUDED.hydration`,
-          lateHeavyMeal:     sql`EXCLUDED.late_heavy_meal`,
-          wakeMood:          sql`EXCLUDED.wake_mood`,
-          perceivedRecovery: sql`EXCLUDED.perceived_recovery`,
-          motivation:        sql`EXCLUDED.motivation`,
-          sleepQualityFeel:  sql`EXCLUDED.sleep_quality_feel`,
-          restingSoreness:   sql`EXCLUDED.resting_soreness`,
-          illnessContext:            sql`EXCLUDED.illness_context`,
-          perceivedRecoveryTouched:  sql`EXCLUDED.perceived_recovery_touched`,
-          sleepQualityFeelTouched:   sql`EXCLUDED.sleep_quality_feel_touched`,
-          vsNormal:               sql`EXCLUDED.vs_normal`,
-          vsQuestion:             sql`EXCLUDED.vs_question`,
-          vsNormalTouched:        sql`EXCLUDED.vs_normal_touched`,
-          soreMuscles:       sql`EXCLUDED.sore_muscles`,
-          journal:           sql`EXCLUDED.journal`,
+          ...given,
           // Only when the caller supplied one — otherwise keep whatever is stored (see the note
           // above; an unconditional EXCLUDED here clears the flag on every check-in save).
           ...(checkin.foodLoggingCompletedAt !== undefined
@@ -6648,6 +6655,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // `errors` on purpose — an error dead-letters the mutation, and a discarded field is not a
     // reason to throw away the fields that landed.
     const warnings: NonNullable<PushResult['warnings']> = []
+    const filed: NonNullable<PushResult['filed']> = []
 
     // Resolve the user's timezone once — used by the workout_log branch.
     // Non-fatal: a transient DB error here must not 500 the whole batch
@@ -6890,9 +6898,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             perceivedRecoveryTouched:  extrasCheck.data.perceivedRecoveryTouched ?? false,
             sleepQualityFeelTouched:   extrasCheck.data.sleepQualityFeelTouched ?? false,
             ...resolveVsAnswer(extrasCheck.data),
-            soreMuscles:       extrasCheck.data.soreMuscles,
+            soreMuscles:       extrasCheck.data.soreMuscles ?? [],
             journal:           extrasCheck.data.journal ?? null,
-          })
+          }, dayCheckinColumnsNotGiven(p))
           processed++
         } else if (mut.domain === 'food_items') {
           // Q-24 §5: this branch previously had NO schema — `id`/`name` were type-checked and
@@ -7143,11 +7151,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             continue
           }
           const { startTime, durationMin, endTime: providedEndTime } = parsed.data
-          await this.saveActivityLog(userId, {
+          const saved = await this.saveActivityLog(userId, {
             ...parsed.data,
             id: p.id,
             endTime: deriveEndTime(startTime, durationMin, providedEndTime),
           }, { overwrite: true })
+          // #5060: a retry of a save whose answer was lost is matched to the same row by
+          // `sameActivity`, so it is told the same id as the first time.
+          if (saved.id !== p.id && mut.id) filed.push({ id: mut.id, rowId: saved.id })
           processed++
         } else if (mut.domain === 'fitness_tests') {
           const p = clean as Record<string, unknown>
@@ -7684,7 +7695,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
     }
 
-    return warnings.length > 0 ? { processed, errors, warnings } : { processed, errors }
+    return { processed, errors, ...(warnings.length && { warnings }), ...(filed.length && { filed }) }
   }
 
   private rowToInjury(r: typeof s.injuries.$inferSelect): Injury {
