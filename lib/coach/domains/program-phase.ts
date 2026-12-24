@@ -152,11 +152,14 @@ export const programPhaseHandler: DomainHandler = {
     // #4082: read, stale check and write under one lock per user and domain (see `withDomainLock`), so a
     // double tap is refused as stale instead of writing twice with the same "before".
     return withDomainLock<HandlerApplyResult>(db, userId, 'program_phase', async t => {
-      const state = await loadState(t, userId)
-      if (!state) return { ok: false, reason: 'not_found' }
-      if (await drawnForAnotherProgram(t, userId, patch, state.programId)) return { ok: false, reason: 'not_found' }
+      const seen = await loadState(t, userId)
+      if (!seen) return { ok: false, reason: 'not_found' }
+      if (await drawnForAnotherProgram(t, userId, patch, seen.programId)) return { ok: false, reason: 'not_found' }
       // #5141: deleted since that read is not found, not a change recorded against a tombstone.
-      if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, state.programId))) return { ok: false, reason: 'not_found' }
+      if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, seen.programId))) return { ok: false, reason: 'not_found' }
+      // Read again under the row lock: an edit that landed while waiting for it is judged, not overwritten.
+      const state = await loadState(t, userId)
+      if (state?.programId !== seen.programId) return { ok: false, reason: 'not_found' }
 
       const drift = driftAgainst(accepted, state as unknown as Record<string, unknown>)
       if (drift.length > 0) return { ok: false, reason: 'stale', drift }

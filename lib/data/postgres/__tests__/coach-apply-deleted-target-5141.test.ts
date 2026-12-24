@@ -70,7 +70,7 @@ describe.skipIf(!canRun)('Coach apply on a target deleted since (#5141)', () => 
 
   // The delete by hand holds the row, uncommitted, while the apply arrives: the apply reads it as live, waits
   // on its own write, and then has to see the delete.
-  const racing = async (sql: string, params: unknown[], start: () => Promise<unknown>, table: string, id: string) => {
+  const racing = async (sql: string, params: unknown[], start: () => Promise<unknown>, table: string, id: string, expected: object = NOT_FOUND) => {
     const other = await pool.connect()
     try {
       await other.query('BEGIN')
@@ -85,7 +85,7 @@ describe.skipIf(!canRun)('Coach apply on a target deleted since (#5141)', () => 
         await new Promise(r => setTimeout(r, 5))
       }
       await other.query('COMMIT')
-      expect(await pending).toStrictEqual(NOT_FOUND)
+      expect(await pending).toMatchObject(expected)
       expect(await row(table, id)).toEqual(deleted)
       expect(await changeCount()).toBe(0)
     } finally {
@@ -135,5 +135,14 @@ describe.skipIf(!canRun)('Coach apply on a target deleted since (#5141)', () => 
     const before = await row('workout_sessions', workout)
     await racing(tombstone('programs'), [id], () => run('early_deload', id, [{ id: 'd', field: 'deloadNow', from: false, to: true }]), 'programs', id)
     expect(await row('workout_sessions', workout)).toEqual(before)
+  })
+
+  // Review of #5153: an edit that lands between the apply's read and its row lock is refused, not overwritten.
+  it.each([
+    ['program_phase', `sessions_per_cycle = 5`, [{ id: 'c', field: 'sessionsPerCycle', from: null, to: 4 }]],
+    ['early_deload', `early_deload_week_start = '2026-11-16'`, [{ id: 'd', field: 'deloadNow', from: false, to: true }]],
+  ] as const)('a %s apply behind an edit of the same value is refused as out of date', async (domain, set, changes) => {
+    const { id } = await program('automatic')
+    await racing(`UPDATE programs SET ${set} WHERE id = $1`, [id], () => run(domain, id, [...changes]), 'programs', id, { ok: false, reason: 'stale' })
   })
 })

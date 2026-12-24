@@ -156,11 +156,14 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       // #4082: read, stale check and write under one lock per user and domain (see `withDomainLock`): a double
       // tap used to pass the `from` check twice and write twice with the same "before".
       return withDomainLock<HandlerApplyResult>(db, userId, 'early_deload', async t => {
-        const state = await loadState(t, userId, today, timezone)
-        if (!state) return { ok: false, reason: 'not_found' }
-        if (await drawnForAnotherProgram(t, userId, patch, state.programId)) return { ok: false, reason: 'not_found' }
+        const seen = await loadState(t, userId, today, timezone)
+        if (!seen) return { ok: false, reason: 'not_found' }
+        if (await drawnForAnotherProgram(t, userId, patch, seen.programId)) return { ok: false, reason: 'not_found' }
         // #5141: deleted since that read is not found, not a change recorded against a tombstone.
-        if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, state.programId))) return { ok: false, reason: 'not_found' }
+        if (!await withBoundedLockWait(t, () => lockLiveProgramRow(t, userId, seen.programId))) return { ok: false, reason: 'not_found' }
+        // Read again under the row lock: an edit that landed while waiting for it is judged, not overwritten.
+        const state = await loadState(t, userId, today, timezone)
+        if (state?.programId !== seen.programId) return { ok: false, reason: 'not_found' }
 
         const change = accepted.find(c => c.field === 'deloadNow')
         if (!change) return { ok: false, reason: 'invalid', detail: 'Nothing to change' }
