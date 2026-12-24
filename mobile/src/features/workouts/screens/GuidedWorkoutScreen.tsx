@@ -43,6 +43,7 @@ import { inPictureInPicture } from '../../../integrations/feedback/beep';
 import { pipAccent } from '../pip/pip-accent';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { useOnScreen } from '../pip/useOnScreen';
+import { useCovered } from '../../../shared/ui/covers';
 import { useSeenInView } from '../components/use-seen-in-view';
 import {
   restEffortCopy,
@@ -117,10 +118,14 @@ export function GuidedWorkoutScreen({
   // #3745: a rest card's question counts as asked only once it is on screen, not while the app
   // sits in the window, which asks about one exercise of a superset.
   const onScreen = useOnScreen();
+  // A question behind a sheet or dialog was not seen.
+  const covered = useCovered();
   const unseenEffort = unseenEffortQuestions(workout).join(',');
   useEffect(() => {
-    if (onScreen && unseenEffort) void controller.showEffort(workout.id, unseenEffort.split(','));
-  }, [controller, onScreen, unseenEffort, workout.id]);
+    if (onScreen && !covered && unseenEffort) {
+      void controller.showEffort(workout.id, unseenEffort.split(','));
+    }
+  }, [controller, covered, onScreen, unseenEffort, workout.id]);
   // #4155: the same for the set a rest between sets asks about.
   const asked = restEffortQuestion(workout);
   const askedExerciseId = asked?.exercise.id;
@@ -147,7 +152,7 @@ export function GuidedWorkoutScreen({
     questionButtons,
     pageBody,
     theme.spacing.md,
-    onScreen && panel === null ? unseenSet : null,
+    onScreen && !covered ? unseenSet : null,
     () => {
       if (askedExerciseId && unseenSet) {
         void controller.showSetEffort(workout.id, askedExerciseId, unseenSet);

@@ -9,6 +9,7 @@ import {
   checkInView,
   chipsInOneRow,
 } from '../src/features/workouts/logging/rest-layout.ts';
+import { cover, isCovered, subscribeCovers } from '../src/shared/ui/covers.ts';
 import { restEffortCopy } from '../src/features/workouts/logging/effort.ts';
 import { createWorkout } from '../src/features/workouts/logging/workout.ts';
 import { sizes, spacing, typography } from '../src/shared/theme/tokens.ts';
@@ -79,7 +80,7 @@ test('a set counts as asked only with all three buttons inside the page', () => 
   assert.equal(seen(at(300, 0)), 0, 'not laid out');
   assert.equal(seen(null), 0);
   const screen = source('screens/GuidedWorkoutScreen.tsx');
-  assert.match(screen, /onScreen && panel === null \? unseenSet : null/);
+  assert.match(screen, /onScreen && !covered \? unseenSet : null/);
   assert.equal(screen.match(/showSetEffort\(/g)?.length, 1);
 });
 
@@ -99,4 +100,25 @@ test('the card names the set, says what is saved, and then what was said', () =>
     title: `How did set 1 of ${exercise.name} feel`,
     note: `You said Harder. Saved with 72.5 kg × ${planned.reps - 1} (planned ${planned.reps}).`,
   });
+});
+
+// #4155 review 2.2: the injury swap sheet is opened inside InjuryControls, so every sheet says it is
+// up, not only the screen's own.
+test('a question behind any sheet or dialog is not in view', () => {
+  let heard = 0;
+  const stop = subscribeCovers(() => heard++);
+  const swap = cover();
+  const details = cover();
+  swap();
+  swap();
+  assert.equal(isCovered(), true, 'one sheet is still up');
+  details();
+  assert.equal(isCovered(), false);
+  stop();
+  assert.equal(heard, 4);
+  const shared = readFileSync(new URL('../src/shared/ui/Sheet.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /presented \? cover\(\) : undefined/);
+  const screen = source('screens/GuidedWorkoutScreen.tsx');
+  assert.match(screen, /onScreen && !covered && unseenEffort/);
+  assert.match(source('components/InjuryControls.tsx'), /<Sheet\b/);
 });
