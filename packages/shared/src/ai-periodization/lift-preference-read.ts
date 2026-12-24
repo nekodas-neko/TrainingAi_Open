@@ -6,6 +6,7 @@
  * A failed read is a plan as written: the preference is the person's choice, not a safety bound, so
  * losing it for one plan is the smaller harm than losing the plan. It is logged, not swallowed.
  */
+import { readPlanningLogs, readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import { lastSessionBarKg, liftPreferenceFromRow, type LiftPreference, type LiftPreferenceRow } from './lift-preference'
 import { resolveWorkingBasisWithSource } from '../1rm'
 import type { WorkoutRepository } from '@/lib/data/repository'
@@ -32,7 +33,7 @@ export async function loadLiftPreferences(
     const read = preferencesFromRows(rows, opts?.checkinWeekStart)
     out = read.prefs
     if (read.held.length > 0) {
-      const lastLogs = await repo.getLastExerciseLogsBatch(userId, read.held).catch(err => {
+      const lastLogs = await readPlanningLogs(repo, userId, read.held).catch(err => {
         console.error('[weekly-checkin] reading the last bar of held lifts failed; holding nothing:', err)
         return new Map()
       })
@@ -101,8 +102,8 @@ export interface RestateReads {
 export async function loadRestateReads(repo: WorkoutRepository, userId: string, exerciseNames: readonly string[]): Promise<RestateReads> {
   const names = [...new Set(exerciseNames)]
   const [lastLogs, records, lastReal, estimates] = await Promise.all([
-    repo.getLastExerciseLogsBatch(userId, names),
-    repo.listPersonalRecords(userId),
+    readPlanningLogs(repo, userId, names),
+    readPlanningRecords(repo, userId, names),
     repo.getLastRealOneRmBatch(userId, names),
     typedEstimatesOrNone(repo, userId),
   ])

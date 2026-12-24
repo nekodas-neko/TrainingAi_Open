@@ -1,3 +1,4 @@
+import { isNoProgramRow } from '@trainingai/shared/workout/no-program'
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
@@ -25,6 +26,8 @@ export interface ExerciseHistoryEntry {
   estimated1rm: number | null;
   volume: number | null;
   isDeload: boolean;
+  /** #5102: from an empty workout. Shown as done, and no planned weight is taken from it. */
+  noProgram?: boolean;
   // avg (actual RPE − expected RPE) across this entry's rated sets; null when
   // fewer than 3 sets logged both an RPE and an intensity% that day.
   rpeDelta: number | null;
@@ -67,6 +70,7 @@ async function getHandler(req: NextRequest) {
     estimated1rm: row.estimated1rm ?? null,
     volume: row.volume ?? null,
     isDeload: isDeloadRow(row),
+    noProgram: isNoProgramRow(row),
     rpeDelta: rpeTrendFromSets(row.sets.map(s => ({ rpe: s.rpe ?? null, rpeSource: s.rpeSource ?? null, intensityPct: s.intensityPct ?? null, reps: s.reps })))?.delta ?? null,
   }));
 

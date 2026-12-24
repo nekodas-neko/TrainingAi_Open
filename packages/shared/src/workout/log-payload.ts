@@ -43,6 +43,8 @@ export const LogExercisePayloadSchema = z.object({
   rpeValues:            z.array(z.number().int().min(5).max(10)).optional(),
   rpeSources:           z.array(z.enum(RPE_SOURCES).nullable()).max(20).optional(),
   intensityMode:        z.enum(['full', 'deload']).optional(),
+  // #5102: an empty workout, started with no program (`workout/no-program.ts`).
+  noProgram:            z.boolean().optional(),
   wasOverride:          z.boolean().optional(),
   exerciseDeloaded:     z.boolean().optional(),
   // #3745: "how did this exercise feel?", answered after its last set. Optional: an older build

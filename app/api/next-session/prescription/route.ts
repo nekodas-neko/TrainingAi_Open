@@ -1,3 +1,4 @@
+import { readPlanningLogs, readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
 import { NextResponse } from "next/server";
 import { READ } from '@trainingai/shared/health/read-names';
 import { auth } from "@/auth";
@@ -96,9 +97,10 @@ async function getHandler() {
     // The phase a static program's session is in, read as /api/workout-data reads it: its phases and
     // its sessions' counts in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
-    repo.getLastExerciseLogsBatch(userId, exerciseNames),
+    readPlanningLogs(repo, userId, exerciseNames),
     repo.getLastRealOneRmBatch(userId, exerciseNames),
-    repo.listPersonalRecords(userId),
+    // #5102: the card shows planned weights and no record.
+    readPlanningRecords(repo, userId, exerciseNames),
     // #3890: in the applies-to week, the weekly check-in's shorter session (no model call).
     isAiDynamic
       ? repo.getSessionPeriodization(userId, programSession.id)
