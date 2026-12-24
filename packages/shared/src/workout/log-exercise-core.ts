@@ -3,6 +3,7 @@
 // data layer reaching a module that reaches back into `@/lib/data` is the cycle that broke
 // `/api/readiness-score` on the dev bundler (#3911), and
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
+import { isNoProgramRow, NO_PROGRAM_PHASE } from './no-program'
 import { isDeloadedForEstimate } from '../1rm';
 import { oneRmImplausible } from '@trainingai/shared/validation/plausibility'
 import { aestMidnight, todayInTz, normalizeDateParam } from '@trainingai/shared/date-utils';
@@ -73,6 +74,7 @@ export async function logExerciseWithRepo(
     setStartTimes, setEndTimes, interExerciseRestSec, prepTimeSec,
     progressionStyle, plannedWeights, prescriptionBasisKg, styleName, styleId, muscleGroups, workoutStartedAt, warmupEndedAtMs,
     rpeValues, rpeSources, intensityMode, wasOverride, exerciseDeloaded, effort, setEfforts,
+    noProgram,
   } = payload;
 
   // Issue 2721: a stale copy is decided before anything is written, so a superseded push leaves the
@@ -91,7 +93,7 @@ export async function logExerciseWithRepo(
   // outbox pushes too, and a refusal would quarantine a whole logged workout over one link column.
   // #4581: the same ownership check, which also says what kind of program the session belongs to and whether
   // this workout's row is already stored. Both decide below whether the periodization read is made at all.
-  const sessionContext = payloadSessionId
+  const sessionContext = payloadSessionId && !noProgram
     ? await repo.getProgramSessionContext(userId, payloadSessionId, workoutSessionId)
     : null;
   const sessionId = payloadSessionId && sessionContext ? payloadSessionId : undefined;
@@ -109,9 +111,12 @@ export async function logExerciseWithRepo(
   let currentPhaseType: ProgramPhaseType | undefined;
   let sessionIsEarlyDeload = false;
 
-  const programWithPhases = await repo.getActiveProgramWithPhases(userId);
-  const activeProgram = programWithPhases?.program ?? await repo.getActiveProgram(userId);
-  if (programWithPhases) {
+  // #5102: an empty workout takes nothing from a program, even one active by the time it uploads.
+  const programWithPhases = noProgram ? null : await repo.getActiveProgramWithPhases(userId);
+  const activeProgram = noProgram ? null : programWithPhases?.program ?? await repo.getActiveProgram(userId);
+  if (noProgram) {
+    currentPhaseType = NO_PROGRAM_PHASE as ProgramPhaseType;
+  } else if (programWithPhases) {
     const { program: activeProg, phases: phaseList } = programWithPhases;
     const todayStr = todayInTz(tz);
     if (phaseList.length > 0) {
@@ -156,7 +161,7 @@ export async function logExerciseWithRepo(
     let storedRowDecides = workoutSessionId ? sessionContext.workoutSessionExists : false;
     if (!workoutSessionId) {
       todaySessions = await repo.getDayLog(userId, rawDate, tz);
-      storedRowDecides = todaySessions.some(ws => ws.sessionName === sessionName && !ws.completedAt);
+      storedRowDecides = todaySessions.some(ws => ws.sessionName === sessionName && !ws.completedAt && !isNoProgramRow(ws));
     }
     if (intensityMode !== 'deload' && !storedRowDecides) {
       try {
@@ -273,7 +278,8 @@ export async function logExerciseWithRepo(
     }
   } else {
     todaySessions ??= await repo.getDayLog(userId, rawDate, tz);
-    const existing = todaySessions.find(ws => ws.sessionName === sessionName && !ws.completedAt);
+    const existing = todaySessions.find(ws => ws.sessionName === sessionName && !ws.completedAt
+      && isNoProgramRow(ws) === !!noProgram);
     if (existing) {
       wsId = existing.id;
       currentPhaseId = existing.phaseId;
