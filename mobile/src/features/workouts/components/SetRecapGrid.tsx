@@ -7,24 +7,26 @@ import { formatDuration } from '../../../shared/hooks/useClock';
 import type { WorkoutExercise } from '../logging/workout';
 import { formatSetLoad } from '../logging/targets';
 import { EFFORT_ANSWER_LABELS, tappedSetEffort } from '../logging/effort';
-import { chipsInOneRow } from '../logging/rest-layout';
+import { chipLayout, restSpacing } from '../logging/rest-layout';
 
 export function SetRecapGrid({
   exercise,
   currentId,
   running,
+  asking = false,
   onEdit,
 }: {
   exercise: WorkoutExercise;
   currentId?: string;
   running: boolean;
+  /** A question about a set is on the page under the chips (#4155). */
+  asking?: boolean;
   onEdit: (id: string) => void;
 }) {
   const { theme, textScale } = useTheme();
   const scroller = useRef<ScrollView>(null);
-  const many = chipsInOneRow(exercise.sets.length, textScale);
-  const columns = exercise.sets.length <= 4 ? 2 : 3;
-  const gap = theme.spacing.sm;
+  const { many, columns, padding } = chipLayout(exercise.sets.length, textScale, asking);
+  const gap = theme.spacing[restSpacing.chipGap];
   const [layoutWidth, setLayoutWidth] = useState(0);
   const cardWidth =
     layoutWidth > 0 ? (layoutWidth - (columns - 1) * gap) / columns : undefined;
@@ -79,8 +81,8 @@ export function SetRecapGrid({
               <Card
                 tone={done ? 'activity' : current ? 'brand' : 'neutral'}
                 style={{
-                  padding: !many && columns === 3 ? theme.spacing.sm : theme.spacing.md,
-                  gap: theme.spacing.xs,
+                  padding: theme.spacing[padding],
+                  gap: theme.spacing[restSpacing.chipLineGap],
                   ...(done
                     ? {
                         backgroundColor: `${theme.anatomy.main}12`,

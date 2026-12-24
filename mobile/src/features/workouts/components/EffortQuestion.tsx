@@ -4,6 +4,7 @@ import {
   EFFORT_VS_PLAN_VALUES,
   type EffortVsPlan,
 } from '@trainingai/shared/workout/effort-vs-plan';
+import { restSpacing } from '../logging/rest-layout';
 import { AppText, ChoiceScale, Stack } from '../../../shared/ui';
 import { EFFORT_ANSWER_LABELS } from '../logging/effort';
 
@@ -43,7 +44,7 @@ export function EffortQuestion({
 }) {
   const question = title ?? (name ? `How did ${name} feel` : 'How did it feel');
   return (
-    <Stack gap="xs">
+    <Stack gap={restSpacing.cardLineGap}>
       <AppText variant="label">{question}?</AppText>
       <View ref={buttonsRef} collapsable={false}>
         <ChoiceScale

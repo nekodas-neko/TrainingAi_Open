@@ -7,13 +7,16 @@ import { test } from 'node:test';
 import {
   ASKING_RING,
   checkInView,
+  chipLayout,
   chipsInOneRow,
+  restSpacing,
   watchUntilSeen,
 } from '../src/features/workouts/logging/rest-layout.ts';
 import { cover, isCovered, subscribeCovers } from '../src/shared/ui/covers.ts';
 import { restEffortCopy } from '../src/features/workouts/logging/effort.ts';
 import { createWorkout } from '../src/features/workouts/logging/workout.ts';
 import { sizes, spacing, typography } from '../src/shared/theme/tokens.ts';
+import { headerMetrics, pageSpacing } from '../src/shared/ui/headerMetrics.ts';
 import { loggingFixture, programId } from './logging-fixture.ts';
 
 const source = (file: string) =>
@@ -24,23 +27,32 @@ const HEIGHT = 776;
 
 function fold(sets: number, fontScale: number) {
   const line = (variant: keyof typeof typography) => typography[variant].lineHeight! * fontScale;
+  const page = spacing[pageSpacing.gap];
   // The header: the title over its subtitle, never less than the Back control. The footer: one button.
-  const header = 2 * spacing.md + Math.max(sizes.touchTarget, line('pageTitle') + line('body')) + 1;
-  const footer = 2 * spacing.lg + Math.max(sizes.button, line('button') + 2 * spacing.md) + 1;
-  const viewport = HEIGHT - header - footer - 2 * spacing.md;
+  const header =
+    2 * headerMetrics.barPaddingVertical +
+    Math.max(headerMetrics.back.height, line('pageTitle') + line('body')) +
+    1;
+  const footer =
+    2 * spacing[pageSpacing.footer] +
+    Math.max(sizes.button, line('button') + 2 * spacing.md) +
+    1;
+  const viewport = HEIGHT - header - footer - 2 * page;
   const name = line('pageTitle') + 2 * line('caption');
-  const oneRow = chipsInOneRow(sets, fontScale);
-  const columns = sets <= 4 ? 2 : 3;
-  const rows = oneRow ? 1 : Math.ceil(sets / columns);
-  const padding = !oneRow && columns === 3 ? spacing.sm : spacing.md;
-  const chip = 2 + 2 * padding + line('label') + spacing.xs + line('body');
-  const chips = rows * chip + (rows - 1) * spacing.sm;
-  const top = name + spacing.md + chips + spacing.md;
+  const { many, columns, padding } = chipLayout(sets, fontScale, true);
+  const rows = many ? 1 : Math.ceil(sets / columns);
+  const chip =
+    2 + 2 * spacing[padding] + line('label') + spacing[restSpacing.chipLineGap] + line('body');
+  const chips = rows * chip + (rows - 1) * spacing[restSpacing.chipGap];
+  const top = name + page + chips + page;
   // The card: title (two lines in a superset with a long name), buttons (two lines of text at most).
+  const inset = spacing[restSpacing.cardPadding] + 1;
+  const lines = spacing[restSpacing.cardLineGap];
   const buttons = Math.max(sizes.touchTarget, 2 * line('label'));
-  const buttonsBottom = top + 1 + spacing.md + line('label') + spacing.xs + buttons;
-  const card = buttonsBottom - top + spacing.xs + 2 * line('caption') + spacing.md + 1;
-  const timerBottom = top + card + spacing.sm + line('label') + spacing.sm + ASKING_RING;
+  const buttonsBottom = top + inset + line('label') + lines + buttons;
+  const card = buttonsBottom - top + lines + 2 * line('caption') + inset;
+  const gap = spacing[restSpacing.askingGap];
+  const timerBottom = top + card + gap + line('label') + gap + ASKING_RING;
   return { viewport, buttonsBottom, timerBottom };
 }
 
@@ -145,4 +157,26 @@ test('once found, the question is not looked for again until something changes',
   stop();
   assert.match(source('components/use-seen-in-view.ts'), /return watchUntilSeen\(/);
   assert.match(source('screens/GuidedWorkoutScreen.tsx'), /\},\s+workout,\s+\);/);
+});
+
+test('without a question the chips keep their rows at any text size', () => {
+  for (const sets of [1, 3, 5, 6]) assert.equal(chipsInOneRow(sets, 1.3, false), false, `${sets}`);
+  assert.equal(chipsInOneRow(7, 1, false), true, 'as before #4155');
+  assert.equal(chipsInOneRow(3, 1.3, true), true);
+  assert.match(source('screens/GuidedWorkoutScreen.tsx'), /asking=\{!!asked\}\s+onEdit/);
+});
+
+// #4155 review 2.5: a size changed on the screen changes the sum above with it.
+test('the screen and the fold sum read the same sizes', () => {
+  const chips = source('components/SetRecapGrid.tsx');
+  assert.match(chips, /chipLayout\(exercise\.sets\.length, textScale, asking\)/);
+  assert.match(chips, /theme\.spacing\[restSpacing\.chipGap\]/);
+  assert.match(chips, /theme\.spacing\[restSpacing\.chipLineGap\]/);
+  const screen = source('screens/GuidedWorkoutScreen.tsx');
+  assert.match(screen, /theme\.spacing\[restSpacing\.cardPadding\]/);
+  assert.match(screen, /theme\.spacing\[restSpacing\.askingGap\]/);
+  assert.match(source('components/EffortQuestion.tsx'), /gap=\{restSpacing\.cardLineGap\}/);
+  const page = readFileSync(new URL('../src/shared/ui/PageLayout.tsx', import.meta.url), 'utf8');
+  assert.match(page, /pageSpacing\.gap/);
+  assert.match(page, /pageSpacing\.footer/);
 });

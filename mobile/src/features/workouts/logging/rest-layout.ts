@@ -8,9 +8,29 @@ export const ASKING_RING = 140;
 /** Above this text size two rows of set chips push the timer off the screen. */
 const ONE_ROW_TEXT_SCALE = 1.15;
 
-/** Decided by the sets and the text size alone, so a tap never changes the row's shape. */
-export const chipsInOneRow = (sets: number, fontScale: number) =>
-  sets > 6 || textScale(fontScale) > ONE_ROW_TEXT_SCALE;
+/**
+ * Large text takes the one row only while a question is on the page. Decided by that, the sets and the
+ * text size alone, so a tap never changes the row's shape.
+ */
+export const chipsInOneRow = (sets: number, fontScale: number, asking: boolean) =>
+  sets > 6 || (asking && textScale(fontScale) > ONE_ROW_TEXT_SCALE);
+
+/** The spacing of the chips and the question card, as steps of the theme's scale. */
+export const restSpacing = {
+  chipGap: 'sm',
+  chipLineGap: 'xs',
+  cardPadding: 'md',
+  cardLineGap: 'xs',
+  /** Between the card, the next set and the timer. */
+  askingGap: 'sm',
+} as const;
+
+/** How the set chips are laid out: how many across, or one row, and each chip's padding. */
+export function chipLayout(sets: number, fontScale: number, asking: boolean) {
+  const many = chipsInOneRow(sets, fontScale, asking);
+  const columns = sets <= 4 ? 2 : 3;
+  return { many, columns, padding: !many && columns === 3 ? ('sm' as const) : ('md' as const) };
+}
 
 type Measurable = {
   measureInWindow: (done: (x: number, y: number, width: number, height: number) => void) => void;

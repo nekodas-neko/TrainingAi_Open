@@ -44,6 +44,7 @@ import { pipAccent } from '../pip/pip-accent';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { useOnScreen } from '../pip/useOnScreen';
 import { useCovered } from '../../../shared/ui/covers';
+import { restSpacing } from '../logging/rest-layout';
 import { useSeenInView } from '../components/use-seen-in-view';
 import {
   restEffortCopy,
@@ -452,6 +453,7 @@ export function GuidedWorkoutScreen({
               exercise={exercise}
               currentId={set?.id}
               running={!!workout.runningSet}
+              asking={!!asked}
               onEdit={openEdit}
             />
             {set && !asked && <LoadSuggestion workout={workout} exercise={exercise} set={set} />}
@@ -459,7 +461,7 @@ export function GuidedWorkoutScreen({
               style={{
                 ...(asked ? { flexGrow: 1 } : { flex: 1 }),
                 justifyContent: resting && !asked ? 'center' : 'flex-start',
-                gap: asked ? theme.spacing.sm : theme.spacing.md,
+                gap: asked ? theme.spacing[restSpacing.askingGap] : theme.spacing.md,
               }}
             >
               {resting ? (
@@ -467,7 +469,7 @@ export function GuidedWorkoutScreen({
                   {/* #4155: the question, the next set, then the timer, so that both the three
                       buttons and the timer are above the fold. */}
                   {asked && askedCopy && (
-                    <Card style={{ padding: theme.spacing.md }}>
+                    <Card style={{ padding: theme.spacing[restSpacing.cardPadding] }}>
                       <EffortQuestion
                         title={askedCopy.title}
                         note={askedCopy.note}
