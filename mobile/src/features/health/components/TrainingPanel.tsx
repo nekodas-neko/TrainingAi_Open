@@ -63,7 +63,7 @@ function MovementCard() {
     <Card>
       <HealthResourceHeader title={'Movement balance'} state={state} refresh={state.refresh} />
       <AppText variant="caption" tone="muted">
-        Last 60 days · weighted sets
+        Last 60 days · share of your weighted sets
       </AppText>
 
       {state.data && balance.total === 0 && (
