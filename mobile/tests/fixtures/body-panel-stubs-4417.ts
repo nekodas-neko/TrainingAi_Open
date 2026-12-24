@@ -6,7 +6,6 @@ type P = Record<string, unknown> & { children?: ReactNode };
 export const AppText = ({ children, accessibilityRole }: P) =>
   h('p', null, accessibilityRole === 'header' ? '# ' : null, children);
 export const Disclosure = () => null;
-export const Grid = ({ children }: P) => h('div', null, children);
 export const FeatureRow = ({ title }: P) => h('p', null, title as string);
 export const useTheme = () => ({ theme: { spacing: {} } });
 export const bodyCardColors = {};

@@ -340,7 +340,7 @@ function ProteinCardImpl() {
 }
 
 /**
- * The Ring group: battery and time worn, the wear-time chart with its change since last week, and
+ * The ring's card: battery and time worn, the wear-time chart with its change since last week, and
  * the two contributors links. Shown only once the ring has produced data, as in the current app.
  */
 function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
@@ -375,9 +375,6 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
   });
   return (
     <>
-      <AppText variant="groupTitle" tone="muted" accessibilityRole="header" style={{ marginTop: theme.spacing.sm }}>
-        Ring
-      </AppText>
       <Card>
         <AppText variant="eyebrow" tone="muted">
           Ring status

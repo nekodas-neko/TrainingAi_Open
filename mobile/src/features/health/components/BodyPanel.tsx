@@ -3,7 +3,7 @@ import { latestDisplayedBodyFat } from '@trainingai/shared/health/body-fat-displ
 import { bmiClassification } from '@trainingai/shared/health/bmi';
 import { computeWeightRateKgPerWeek } from '@trainingai/shared/health/long-term-goal-progress';
 import { toAestDay } from '@trainingai/shared/date-utils';
-import { AppText, Disclosure, FeatureRow, Grid } from '../../../shared/ui';
+import { AppText, Disclosure, FeatureRow } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bodyCardColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -89,6 +89,7 @@ function BodyPanelImpl({
   const targetBfPct = goals.data?.targetBfPct ?? null;
   return (
     <>
+      <GroupTitle>Training</GroupTitle>
       <MuscleStatusCard />
       <PlanProgressEntry onOpen={openPlanProgress} />
       <GroupTitle>Body</GroupTitle>
@@ -126,39 +127,26 @@ function BodyPanelImpl({
       />
       <LeanMassCard rows={rows} />
       <ScaleCompositionCard rows={rows} today={day} />
-      <Grid columns={2}>
-        <HealthMetricCard
-          compact
-          title="Active burn"
-          value={
-            body?.activeEnergyKcalToday == null
-              ? null
-              : Math.round(body.activeEnergyKcalToday)
-          }
-          unit="kcal"
-          accent={bodyCardColors.burned}
-          caption="From cardio today"
-        />
-        <HealthMetricCard compact title="BMI" value={bmi} decimals={1} accent={bodyCardColors.bmi}>
-          {bmiLabel && (
-            <AppText variant="caption" tone="muted">
-              {bmiLabel}
-              {fat != null
-                ? ` · via body fat %${fatCorrected ? ' (DEXA-calibrated)' : ''}`
-                : ''}
-            </AppText>
-          )}
-          <Disclosure title="About BMI">
-            <AppText variant="caption" tone="muted">
-              {fat != null
-                ? `Category is based on your body fat %, which is more accurate for muscular builds. Standard BMI categories assume average body composition and classify muscle as excess weight.${fatCorrected ? ' That reading is your scale’s, corrected to your DEXA scan before the category is chosen.' : ''}`
-                : 'Weight ÷ height². Standard categories assume average body composition. Log body fat % to get a category adjusted for muscle mass.'}
-            </AppText>
-          </Disclosure>
-        </HealthMetricCard>
-      </Grid>
+      <HealthMetricCard compact title="BMI" value={bmi} decimals={1} accent={bodyCardColors.bmi}>
+        {bmiLabel && (
+          <AppText variant="caption" tone="muted">
+            {bmiLabel}
+            {fat != null
+              ? ` · via body fat %${fatCorrected ? ' (DEXA-calibrated)' : ''}`
+              : ''}
+          </AppText>
+        )}
+        <Disclosure title="About BMI">
+          <AppText variant="caption" tone="muted">
+            {fat != null
+              ? `Category is based on your body fat %, which is more accurate for muscular builds. Standard BMI categories assume average body composition and classify muscle as excess weight.${fatCorrected ? ' That reading is your scale’s, corrected to your DEXA scan before the category is chosen.' : ''}`
+              : 'Weight ÷ height². Standard categories assume average body composition. Log body fat % to get a category adjusted for muscle mass.'}
+          </AppText>
+        </Disclosure>
+      </HealthMetricCard>
       <GroupTitle>Sleep</GroupTitle>
       <BodySleepCard openDetail={openDetail} />
+      <SleepPerformanceCard />
       <GroupTitle>Heart & recovery</GroupTitle>
       {imported.completed?.hrv && (
         <HealthMetricCard
@@ -180,10 +168,21 @@ function BodyPanelImpl({
       <HrvBaselineCard />
       <TrainingLoadCard hideEmpty={noSource} />
       {!noSource && <TimeInZoneCard />}
-      <SleepPerformanceCard />
       <HrRecoveryProfileCard />
-      <GroupTitle>Activity & intake</GroupTitle>
+      <GroupTitle>Activity</GroupTitle>
       <EnergyBalanceCard />
+      <HealthMetricCard
+        compact
+        title="Active burn"
+        value={
+          body?.activeEnergyKcalToday == null
+            ? null
+            : Math.round(body.activeEnergyKcalToday)
+        }
+        unit="kcal"
+        accent={bodyCardColors.burned}
+        caption="From cardio today"
+      />
       <StepsCard
         steps={today?.steps ?? null}
         answered={body !== null}
@@ -202,6 +201,7 @@ function BodyPanelImpl({
         openLabel="View steps history"
         caption="Today"
       />
+      <GroupTitle>Intake</GroupTitle>
       <WaterCard
         waterMl={today?.waterMl ?? null}
         answered={body !== null}
@@ -210,6 +210,7 @@ function BodyPanelImpl({
         onLog={logWater}
       />
       <ProteinCard />
+      <GroupTitle>Devices</GroupTitle>
       <RingCards openDetail={openDetail} />
       <FeatureRow
         title="Connected devices"
