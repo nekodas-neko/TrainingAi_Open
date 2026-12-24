@@ -120,6 +120,18 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
       }
     })
 
+  it.each([
+    ['there is no active program', async () => null],
+    ['the program cannot be read', async () => { throw new Error('made-up read failure') }],
+  ])('a proposal is saved with no program id when %s, whatever the model named', async (_n, getActiveProgram) => {
+    const { buildWidgetTools } = await import('@/lib/coach/tools')
+    const { COACH_SCOPES } = await import('@/lib/coach/scopes')
+    const tools = buildWidgetTools({ getActiveProgram } as never, U, COACH_SCOPES.general, TZ)
+    const schema = tools.proposeChange!.inputSchema as import('zod').ZodType<{ patch: { targetId: string | null } }>
+    const out = await schema.safeParseAsync({ kind: 'change_preview', title: 'x', patch: { domain: 'early_deload', targetId: randomUUID(), changes: DELOAD } })
+    expect(out.data?.patch.targetId).toBeNull()
+  })
+
   describe.each([['program_phase', PHASE], ['early_deload', DELOAD]] as const)('a %s card', (domain, changes) => {
     const swapPrograms = async () => {
       const drawn = await program('Q5149 drawn')

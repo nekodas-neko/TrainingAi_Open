@@ -50,12 +50,14 @@ function scopedSchemas(scope: CoachScope, activeProgramId: () => Promise<string 
   // no exercise, deload or injury variant), the dial only the numeric ones.
   // #5149: a phase or early-deload proposal names the program it was drawn for. The server fills it in as
   // the proposal is read, so the card is saved with it whatever the model said. The tool JSON is unchanged.
-  // Not `async`: every other proposal passes straight through, with no read and nothing to await. A failed
-  // read costs the stamp, not the reply: an unstamped card is checked against its own age when it is applied.
+  // Not `async`: every other proposal passes straight through, with no read and nothing to await. With no
+  // active program, or a failed read, the id is left empty (never the one the model wrote): an unstamped card
+  // is checked against its own age when it is applied.
   const stampProgram = (patch: unknown) => {
     const domain = (patch as { domain?: unknown } | null)?.domain
     if (domain !== 'program_phase' && domain !== 'early_deload') return patch
-    return activeProgramId().then(id => (id ? { ...(patch as object), targetId: id } : patch), () => patch)
+    const stamped = (targetId: string | null) => ({ ...(patch as object), targetId })
+    return activeProgramId().then(stamped, () => stamped(null))
   }
   const patchFor = (numericOnly: boolean) =>
     z.preprocess(stampProgram, CoachPatchSchema.omit({ updatesShown: true }).extend({
