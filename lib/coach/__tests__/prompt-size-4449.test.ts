@@ -38,10 +38,11 @@ function modelSees(scopeId: 'general' | 'nutrition', declared?: Declared) {
 // `proposeChange` by 100: how a note correction is marked.
 // #4451 raised the system ceilings by 100: the sentence says what the data shows, two charts share its turn.
 // #5063 raised them: how two muscles or lifts share a chart, in the Charts section and the tool.
+// #4227 raised the system and total ceilings by 100: the Coach is told the phase names the app shows.
 const CEILING = {
-  general: { system: 11_600, tools: 37_100, total: 48_700 },
-  'general + lift_preference': { system: 11_600, tools: 39_900, total: 51_500 },
-  nutrition: { system: 8_600, tools: 21_800, total: 30_300 },
+  general: { system: 11_700, tools: 37_100, total: 48_800 },
+  'general + lift_preference': { system: 11_700, tools: 39_900, total: 51_600 },
+  nutrition: { system: 8_700, tools: 21_800, total: 30_400 },
 } as const
 const MEASURED: Array<[keyof typeof CEILING, ReturnType<typeof modelSees>]> = [
   ['general', modelSees('general')],

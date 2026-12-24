@@ -485,6 +485,13 @@ for (const echo of ['recased', 'padded', 'unnamed', 'other-lift'] as const)
 const gridKey = (c: GridCase) => Object.values(c).join('/')
 
 interface GridOut { hash: string; names: Record<string, string>; notes: Record<string, { a?: string; d?: string; m?: true }> }
+// #4227 renamed the phases in the sentences a plan stores. The golden is `main`'s, so those sentences are read
+// back in `main`'s words before hashing; every other byte is compared as before.
+const MAIN_PHASE_WORD: Record<string, string> = { Baseline: 'baseline', Build: 'accumulation', Intensify: 'intensification', Peak: 'realisation', Deload: 'deload' }
+const asMain = (text: string) => text
+  .replace(/this session stays in (Baseline|Build|Intensify|Peak|Deload) for now/g, (_m, word: string) => `this session stays in ${MAIN_PHASE_WORD[word]} for now`)
+  .replaceAll('the Peak phase does not add reps', 'Realisation does not add reps')
+
 async function runCase(c: GridCase): Promise<GridOut> {
   mocks.signals = gridSignals(c)
   mocks.answer = gridAnswer(c)
@@ -505,11 +512,11 @@ async function runCase(c: GridCase): Promise<GridOut> {
       const { liftPreference: lp, ...restNoLp } = restWithRecord
       const rest = lp === undefined ? restNoLp : (() => { const { generated: _g, ...lpRest } = lp; return { ...restNoLp, liftPreference: lpRest } })()
       // `m` (a deload the model wrote) is read from the plan, not part of the golden `main` recorded.
-      if (autoregNote !== undefined || deloadNote !== undefined) notes[e.sessionExerciseId] = { ...(autoregNote !== undefined && { a: autoregNote }), ...(deloadNote !== undefined && { d: deloadNote }), ...(e.modelDeload && { m: true as const }) }
+      if (autoregNote !== undefined || deloadNote !== undefined) notes[e.sessionExerciseId] = { ...(autoregNote !== undefined && { a: asMain(autoregNote) }), ...(deloadNote !== undefined && { d: asMain(deloadNote) }), ...(e.modelDeload && { m: true as const }) }
       return rest
     }),
   }
-  const hash = createHash('sha256').update(JSON.stringify({ ok: r.ok, status: r.ok ? r.prescriptionStatus : null, stored: stripped }, null, 2)).digest('hex')
+  const hash = createHash('sha256').update(asMain(JSON.stringify({ ok: r.ok, status: r.ok ? r.prescriptionStatus : null, stored: stripped }, null, 2))).digest('hex')
   return { hash, names, notes }
 }
 

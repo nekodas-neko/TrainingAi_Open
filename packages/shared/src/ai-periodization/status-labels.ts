@@ -7,18 +7,19 @@ import type { PeriodizationPhase } from '../types/ai-periodization'
 
 export const PHASE_LABELS: Record<PeriodizationPhase, string> = {
   baseline: 'Baseline',
-  accumulation: 'Accum.',
-  intensification: 'Intens.',
-  realisation: 'Realise',
+  accumulation: 'Build',
+  intensification: 'Intensify',
+  realisation: 'Peak',
   deload: 'Deload',
 }
 
-/** The same phases written out, for a surface wide enough to hold them (#4436). */
+/** The long form of the same names (#4436). The plain words are already short, so the two maps
+ *  agree; the ids they are keyed by are the stored values and do not change (#4227). */
 export const PHASE_LONG_LABELS: Record<PeriodizationPhase, string> = {
   baseline: 'Baseline',
-  accumulation: 'Accumulation',
-  intensification: 'Intensification',
-  realisation: 'Realisation',
+  accumulation: 'Build',
+  intensification: 'Intensify',
+  realisation: 'Peak',
   deload: 'Deload',
 }
 

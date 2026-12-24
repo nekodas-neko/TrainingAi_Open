@@ -36,20 +36,20 @@ const MAX_RPE_DELTA: Record<string, number> = { intensification: 0.3, realisatio
 // block bought and what the next one converts it into.
 const MECHANISM: Record<string, string> = {
   intensification:
-    'Accumulation builds work capacity and muscle cross-sectional area through volume at ' +
+    'The Build phase builds work capacity and muscle cross-sectional area through volume at ' +
     'submaximal loads. Once strength is still climbing while perceived effort holds steady or ' +
     'falls, that stimulus has stopped being maximally productive — the tissue has adapted to it. ' +
-    'Intensification raises load and cuts reps to convert accumulated size and work capacity ' +
+    'Intensify raises load and cuts reps to convert accumulated size and work capacity ' +
     'into force production (neural drive, rate coding, intermuscular coordination), with volume ' +
     'reduced so the higher intensity does not outrun recovery.',
   realisation:
-    'Intensification has built the ability to express force at heavy loads. Realisation drops ' +
+    'The Intensify phase has built the ability to express force at heavy loads. Peak drops ' +
     'volume further and pushes intensity to near-maximal singles and doubles, letting accumulated ' +
     'fatigue dissipate while the strength built underneath it surfaces — the peaking half of the ' +
     'fitness-fatigue model, where preparedness rises as fatigue falls faster than fitness.',
   accumulation:
     'The deload has dissipated accumulated fatigue while the strength built through the block ' +
-    'remains. Returning to accumulation restarts the cycle at a higher baseline: volume at ' +
+    'remains. Returning to Build restarts the cycle at a higher baseline: volume at ' +
     'submaximal loads to drive the next round of hypertrophy and work capacity.',
 }
 

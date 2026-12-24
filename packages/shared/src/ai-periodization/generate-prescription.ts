@@ -68,6 +68,7 @@ import type { PrescriptionSignals } from '@trainingai/shared/ai-periodization/si
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { createDedupCache } from '@trainingai/shared/ai-periodization/generation-dedup'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { phaseLongLabel } from './status-labels'
 
 function liftPreferenceField(applied: AppliedLiftPreference | undefined): { liftPreference?: AppliedLiftPreference } {
   return applied ? { liftPreference: applied } : {}
@@ -1016,8 +1017,8 @@ async function runPrescriptionGeneration(
     parsed.phase_action = 'stay'
     parsed.phase = state.phase as typeof parsed.phase
     parsed.reasoning = blocker
-      ? `${parsed.reasoning} The next phase has to wait: ${blocker}, so this session stays in ${state.phase} for now.`.trim()
-      : `${parsed.reasoning} The phase belongs to the whole program: it moves when at least half of this week's session types agree, so this session stays in ${state.phase} for now.`.trim()
+      ? `${parsed.reasoning} The next phase has to wait: ${blocker}, so this session stays in ${phaseLongLabel(state.phase)} for now.`.trim()
+      : `${parsed.reasoning} The phase belongs to the whole program: it moves when at least half of this week's session types agree, so this session stays in ${phaseLongLabel(state.phase)} for now.`.trim()
   }
   // OR-209. And its per-exercise numbers, copied now because the loop below overwrites
   // `parsed.exercises` in place. This is the only moment the raw answer exists.

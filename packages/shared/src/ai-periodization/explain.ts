@@ -1,15 +1,15 @@
-import { capitalize } from '@trainingai/shared/format/capitalize'
 import { isBodyweightType } from '@trainingai/shared/1rm'
 import { knownExerciseRoleLabel } from '@trainingai/shared/workout/role-labels'
+import { phaseLongLabel } from './status-labels'
 // Plain-English rationale for why an exercise got its prescribed sets/reps/load.
 // The exact numbers come from the AI within the goal's phase zone; these are the factors
 // that shaped them — surfaced so a prescription isn't a black box.
 
 const PHASE_INTENT: Record<string, string> = {
   baseline: 'finding your starting 1RM',
-  accumulation: 'higher volume at moderate load to build',
+  accumulation: 'higher volume at moderate load',
   intensification: 'heavier load, fewer reps',
-  realisation: 'peak strength — heaviest load, lowest reps',
+  realisation: 'top strength — heaviest load, lowest reps',
   deload: 'light recovery work',
 }
 
@@ -25,7 +25,7 @@ export interface ExerciseChoiceInput {
 
 export function explainExerciseChoice(i: ExerciseChoiceInput): string[] {
   const out: string[] = []
-  const phaseLabel = capitalize(i.phase)
+  const phaseLabel = phaseLongLabel(i.phase)
   out.push(`${phaseLabel} phase — ${PHASE_INTENT[i.phase] ?? 'progressing load'} (sets the rep/intensity range)`)
 
   // Named with the shared role words (#2240) — this used to call both primary and secondary a

@@ -39,7 +39,7 @@ describe('the sentences (#4079)', () => {
     expect(note(tap(-1, { repCompletionRate: null }))).toBe(`You said it felt easier. The app could not compare your reps with the plan, ${TAIL}`)
   })
   it('Easier in a realisation phase (no rep pushes in a peak block)', () => {
-    expect(note(tap(-1), ctxOf('realisation'))).toBe(`You said it felt easier. Realisation does not add reps, ${TAIL}`)
+    expect(note(tap(-1), ctxOf('realisation'))).toBe(`You said it felt easier. the Peak phase does not add reps, ${TAIL}`)
   })
   it('Easier on a compound at the top of its rep range', () => {
     expect(note(tap(-1), ctxOf('accumulation', 10))).toBe(`You said it felt easier. You are at the top of the rep range, ${TAIL}`)

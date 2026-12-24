@@ -284,6 +284,18 @@ async function runCase(c: Case) {
   }
 }
 
+// #4227 renamed the phases in the sentences a plan stores. The golden is `main`'s, so those sentences are read
+// back in `main`'s words before hashing; every other byte is compared as before.
+const MAIN_PHASE_WORD: Record<string, string> = { Baseline: 'baseline', Build: 'accumulation', Intensify: 'intensification', Peak: 'realisation', Deload: 'deload' }
+const asMain = (text: string) => text
+  .replace(/this session stays in (Baseline|Build|Intensify|Peak|Deload) for now/g, (_m, word: string) => `this session stays in ${MAIN_PHASE_WORD[word]} for now`)
+  .replaceAll('The Build phase builds work', 'Accumulation builds work')
+  .replaceAll('Intensify raises load', 'Intensification raises load')
+  .replaceAll('The Intensify phase has built', 'Intensification has built')
+  .replaceAll('Peak drops ', 'Realisation drops ')
+  .replaceAll('Returning to Build restarts', 'Returning to accumulation restarts')
+  .replaceAll('the Peak phase does not add reps', 'Realisation does not add reps')
+
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
 describe('#3900: plans, statuses, moves and prompts outside the AI plan are byte-identical to main', () => {
@@ -299,7 +311,7 @@ describe('#3900: plans, statuses, moves and prompts outside the AI plan are byte
     for (const c of cases) {
       vi.setSystemTime(NOW)
       const out = await runCase(c)
-      byGroup.set(c.group, [...(byGroup.get(c.group) ?? []), `${c.key}\n${JSON.stringify(out)}`])
+      byGroup.set(c.group, [...(byGroup.get(c.group) ?? []), `${c.key}\n${asMain(JSON.stringify(out))}`])
     }
     const hashes = Object.fromEntries([...byGroup].map(([g, outs]) => [g, sha(outs.join('\n'))]))
     if (RECORD) {

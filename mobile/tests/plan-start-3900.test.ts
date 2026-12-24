@@ -185,7 +185,7 @@ test('a move still waiting for the switch-over keeps Accept, and only that does'
   )!;
   assert.deepEqual(waiting.suggestion?.action, {
     kind: 'accept',
-    label: 'Accept move to Intensification',
+    label: 'Accept move to Intensify',
   });
   assert.equal(waiting.start.label, 'Start workout');
   // An old cached stay or deload offer that is still `pending`: no Accept, Start is not stranded.

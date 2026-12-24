@@ -209,7 +209,7 @@ export function unactedEffortNote(sig: AutoregSignal, ctx: AutoregContext): stri
   if (rate == null) return `${lead} The app could not compare your reps with the plan, ${tail}`
   if (rate < 1) return `${butLead} but your logged reps fell short of your target, ${tail}`
   if (sig.rm1Trend === 'down') return `${butLead} but your 1RM slipped, ${tail}`
-  if (ctx.phase === 'realisation') return `${lead} Realisation does not add reps, ${tail}`
+  if (ctx.phase === 'realisation') return `${lead} the Peak phase does not add reps, ${tail}`
   // Every condition met and still no change: a compound at the top of its rep band.
   return `${lead} You are at the top of the rep range, ${tail}`
 }
