@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import {
   AppText,
+  DisclosureIcon,
   Legend,
   LineChart,
   MuscleMap,
@@ -74,53 +75,58 @@ export function MuscleVolumeFigure({
             accessibilityLabel={`${capitalize(row.muscle)}, ${muscleSetsLabel(row.sets, row.target)}`}
             onPress={() => setExpanded(expanded === row.muscle ? null : row.muscle)}
           >
-          <Stack gap="xxs" style={{ minHeight: theme.sizes.touchTarget }}>
-            <Stack direction="row" justify="space-between" align="center">
-              <AppText variant="calendarDay" style={{ flex: 1 }}>
-                {capitalize(row.muscle)}
-              </AppText>
-              <AppText
-                variant="caption"
-                style={{ color: row.color, fontWeight: '600', fontVariant: ['tabular-nums'] }}
-              >
-                {muscleSetsLabel(row.sets, row.target)}
-              </AppText>
-            </Stack>
-            <ProgressBar
-              value={row.sets / scale}
-              color={row.color}
-              target={(row.target ?? GENERIC_TARGET) / scale}
-            />
-            {expanded === row.muscle && (
-              <Stack direction="row" align="center" gap="sm">
-                {muscleTonnageValues(trend.data, row.muscle) ? (
-                  <>
-                    <View style={{ width: theme.sizes.weightSparkline }}>
-                      <LineChart
-                        label={`${capitalize(row.muscle)} weekly tonnage, last 6 weeks`}
-                        unit="kg"
-                        height={theme.sizes.trendSparkline}
-                        showLabels={false}
-                        stretch
-                        dots="none"
-                        color={row.color}
-                        points={muscleTonnageValues(trend.data, row.muscle)!.map((value, index) => ({
-                          label: String(index + 1),
-                          value,
-                        }))}
-                      />
-                    </View>
-                    <AppText variant="finePrint" tone="muted">
-                      {TONNAGE_TREND_CAPTION}
-                    </AppText>
-                  </>
-                ) : (
-                  <AppText variant="finePrint" tone="muted">
-                    {trend.data ? 'Not enough weeks yet' : 'Loading trend…'}
-                  </AppText>
-                )}
+          {/* The chevron says the row opens its trend (#4437). It is a picture only: the button's
+              expanded state is what a screen reader is told. */}
+          <Stack direction="row" align="flex-start" gap="sm" style={{ minHeight: theme.sizes.touchTarget }}>
+            <Stack gap="xxs" style={{ flex: 1, minWidth: 0 }}>
+              <Stack direction="row" justify="space-between" align="center">
+                <AppText variant="calendarDay" style={{ flex: 1 }}>
+                  {capitalize(row.muscle)}
+                </AppText>
+                <AppText
+                  variant="caption"
+                  style={{ color: row.color, fontWeight: '600', fontVariant: ['tabular-nums'] }}
+                >
+                  {muscleSetsLabel(row.sets, row.target)}
+                </AppText>
               </Stack>
-            )}
+              <ProgressBar
+                value={row.sets / scale}
+                color={row.color}
+                target={(row.target ?? GENERIC_TARGET) / scale}
+              />
+              {expanded === row.muscle && (
+                <Stack direction="row" align="center" gap="sm">
+                  {muscleTonnageValues(trend.data, row.muscle) ? (
+                    <>
+                      <View style={{ width: theme.sizes.weightSparkline }}>
+                        <LineChart
+                          label={`${capitalize(row.muscle)} weekly tonnage, last 6 weeks`}
+                          unit="kg"
+                          height={theme.sizes.trendSparkline}
+                          showLabels={false}
+                          stretch
+                          dots="none"
+                          color={row.color}
+                          points={muscleTonnageValues(trend.data, row.muscle)!.map((value, index) => ({
+                            label: String(index + 1),
+                            value,
+                          }))}
+                        />
+                      </View>
+                      <AppText variant="finePrint" tone="muted">
+                        {TONNAGE_TREND_CAPTION}
+                      </AppText>
+                    </>
+                  ) : (
+                    <AppText variant="finePrint" tone="muted">
+                      {trend.data ? 'Not enough weeks yet' : 'Loading trend…'}
+                    </AppText>
+                  )}
+                </Stack>
+              )}
+            </Stack>
+            <DisclosureIcon expanded={expanded === row.muscle} />
           </Stack>
           </TouchSurface>
         ))}
