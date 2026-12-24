@@ -99,8 +99,8 @@ const localRow = z.object({
   payload: activityPayload,
   pending: z.boolean(),
   rejected: rejection.optional(),
-  // #5060: what was posted and not yet answered. The server may hold it, so it goes again before a
-  // later edit: that is how the phone learns the id it was filed under.
+  // #5060: what was posted and not yet answered. The server may hold it, so before a later edit is
+  // sent the server is asked for it: that is how the phone learns the id it was filed under.
   sent: activityPayload.optional(),
 });
 const localRun = z.object({
@@ -1334,13 +1334,33 @@ export class ActivityStore {
           this.confirmedInRun = true;
           continue;
         }
-        // #5060: a post that was never answered goes again before the edit made since, so the server
-        // can match it to the row it filed it under.
-        const earlier =
-          activityRow?.sent && JSON.stringify(activityRow.sent) !== JSON.stringify(activityRow.payload)
-            ? activityRow.sent
-            : null;
-        const posted = earlier ?? row.payload;
+        // #5060: an earlier post got no answer and the row was edited since. The server is asked for
+        // what was posted, and the row takes the id it is held under. The old version is never sent
+        // again: it may not have left the phone.
+        if (
+          activityRow?.sent &&
+          JSON.stringify(activityRow.sent) !== JSON.stringify(activityRow.payload)
+        ) {
+          const before = activityRow.sent;
+          const day = z
+            .object({ activityLogs: z.array(z.object({ id: z.string() }).passthrough()).optional() })
+            .parse(await this.connection.get('/api/day-log', { date: before.date }));
+          if (generation !== this.generation) {
+            return;
+          }
+          const held = confirmedActivity(before, day.activityLogs ?? []);
+          const from = activityRow.payload.id;
+          await this.write((data) => {
+            const asked = {
+              ...data,
+              rows: data.rows.map((item) =>
+                item.payload.id === from ? { ...item, sent: undefined } : item,
+              ),
+            };
+            return held && String(held.id) !== from ? filedUnder(asked, from, String(held.id)) : asked;
+          });
+          continue;
+        }
         const id = row.payload.id;
         const markSent = (sent: ActivityPayload | undefined) =>
           this.write((data) => ({
@@ -1350,7 +1370,7 @@ export class ActivityStore {
         let answer: unknown;
         try {
           answer = await this.connection.post('/api/sync/push', {
-            mutations: [{ id, domain, date: posted.date, payload: posted }],
+            mutations: [{ id, domain, date: row.payload.date, payload: row.payload }],
           });
         } catch (failure) {
           // Our own JSON 4xx other than 429 refused the request itself, so it counts against this row, as the
@@ -1363,13 +1383,10 @@ export class ActivityStore {
             if (activityRow?.sent) {
               await markSent(undefined);
             }
-            // A refused earlier post stored nothing: the newer one is judged on its own.
-            if (!earlier) {
-              await this.reject(activityRow ? 'rows' : 'tests', row, refusal);
-            }
+            await this.reject(activityRow ? 'rows' : 'tests', row, refusal);
             continue;
           }
-          // No answer: the server may hold it, so it is kept to go again before any edit.
+          // No answer: the server may hold it, so it is remembered for any edit made since.
           if (activityRow && !activityRow.sent && generation === this.generation) {
             await markSent(activityRow.payload);
           }
@@ -1394,7 +1411,7 @@ export class ActivityStore {
           return;
         }
         const failure = resolveFailedOutboxIds(
-          [{ id, domain, date: posted.date }],
+          [{ id, domain, date: row.payload.date }],
           ack.errors,
         ).get(id);
         if (failure?.retryable) {
@@ -1405,9 +1422,7 @@ export class ActivityStore {
           if (activityRow?.sent) {
             await markSent(undefined);
           }
-          if (!earlier) {
-            await this.reject(activityRow ? 'rows' : 'tests', row, failure.error);
-          }
+          await this.reject(activityRow ? 'rows' : 'tests', row, failure.error);
           continue;
         }
         if (ack.processed !== 1 || ack.errors.length) {
@@ -1423,9 +1438,6 @@ export class ActivityStore {
             await this.write((data) => filedUnder(data, id, rowId));
             activityRow = { ...activityRow, payload: { ...activityRow.payload, id: rowId } };
             row = activityRow;
-          }
-          if (earlier) {
-            continue;
           }
         }
         const response = await this.connection.get(

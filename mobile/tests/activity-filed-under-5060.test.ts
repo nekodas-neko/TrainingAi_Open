@@ -121,6 +121,19 @@ test('a save that never reached the server, then edited, still lands once', asyn
   assert.equal(store.getSnapshot().rows[0].pending, false);
 });
 
+test('a mistake saved with no connection is never sent, so it cannot take over an import', async () => {
+  const f = fixture();
+  const store = f.create();
+  await store.initialize();
+  f.lose.request = 1;
+  await store.saveRecord(record(mine, 'Mistake'));
+  await store.sync();
+  await store.saveRecord({ ...record(mine, 'Corrected'), startTime: '18:00' });
+  await settle(store);
+  assert.ok(f.sent.every((payload) => payload.title !== 'Mistake'));
+  assert.deepEqual([...f.rows.values()].map((r) => r.title).sort(), ['Corrected', 'Imported']);
+});
+
 test('a different activity at that minute is still refused', async () => {
   const f = fixture();
   f.rows.set(theirs, record(theirs, 'Logged in the app'));
