@@ -46,7 +46,8 @@ function fixture() {
   const sent: Sent[] = [];
   const taken = new Set<string>();
   let lose = 0;
-  const resources = new WorkoutResources(
+  let kill = false;
+  const make = () => new WorkoutResources(
     {
       get: async (key: string) => disk.get(key) ?? null,
       set: async (key: string, value: string) => void disk.set(key, value),
@@ -68,7 +69,11 @@ function fixture() {
         if (request.editedFrom && request.editedFrom !== server.updatedAt) {
           throw new ApiError(409, 'program_changed');
         }
-        server = { ...request.program, userId: 'one', updatedAt: stamp(++version) };
+        server = { ...stored(request.program), userId: 'one', updatedAt: stamp(++version) };
+        if (kill) {
+          kill = false;
+          await new Promise(() => {});
+        }
         if (lose > 0) {
           lose--;
           throw new Error('The request timed out.');
@@ -79,9 +84,12 @@ function fixture() {
     () => 1000,
     () => id(sequence++),
   );
+  let resources = make();
   const changes = () => resources.changes;
   return {
-    resources,
+    get resources() {
+      return resources;
+    },
     sent,
     server: () => server,
     /** A change made somewhere this phone has not read. */
@@ -95,6 +103,15 @@ function fixture() {
     taken,
     loseAnswers: (count: number) => {
       lose = count;
+    },
+    /** The next save is stored, and its answer never comes: the app is closed over it. */
+    killDuringUpload: () => {
+      kill = true;
+    },
+    reopen: async () => {
+      resources.changes.cancel();
+      resources = make();
+      await resources.changes.initialize();
     },
     hold: () => {
       let release = () => {};
@@ -342,3 +359,42 @@ test('Discard puts the server’s program back on the phone', async () => {
   assert.equal(shown(f).name, 'Made-up plan');
   assert.equal(shown(f).updatedAt, stamp(1));
 });
+
+/** A schedule as the server hands it back: its own defaults filled in, a null cycle left out. */
+function stored(program: any) {
+  if (!program.schedule) return program;
+  const { restAfterN, days, ...schedule } = program.schedule;
+  return {
+    ...program,
+    schedule: {
+      reminderEnabled: false,
+      reminderTime: null,
+      ...schedule,
+      id: id(90),
+      programId: program.id,
+      ...(restAfterN == null ? {} : { restAfterN }),
+      days: (days ?? []).map((day: any) => ({
+        dayOfWeek: day.dayOfWeek,
+        ...(day.sessionId ? { sessionId: day.sessionId } : {}),
+      })),
+    },
+  };
+}
+
+for (const syncs of [2, 3, 4, 6]) {
+  test(`a lost answer is still recognised after ${syncs} failed syncs of a later edit`, async () => {
+    const f = fixture();
+    await f.open();
+    f.loseAnswers(1);
+    await f.save(edit(shown(f), (p) => (p.name = 'A')));
+    await settle();
+    f.offline(true);
+    await f.save(edit(shown(f), (p) => (p.name = 'B')));
+    await settle();
+    for (let i = 0; i < syncs; i++) await f.resources.changes.sync();
+    f.offline(false);
+    await flush(f);
+    assert.equal(f.server().name, 'B');
+    assert.equal(f.resources.changes.failed().length, 0);
+  });
+}

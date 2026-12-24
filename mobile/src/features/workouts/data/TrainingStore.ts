@@ -877,7 +877,11 @@ export class TrainingStore {
       } catch (failure) {
         if (id && unanswered(failure)) {
           const sent = { posted: programBody.parse(posted), from: command.program };
-          await this.updateCommand(command.id, { sent: [...(command.sent ?? []), sent].slice(-3) });
+          // Every different post is kept: any one of them may be the one the server took.
+          const others = (command.sent ?? []).filter(
+            (other) => JSON.stringify(other) !== JSON.stringify(sent),
+          );
+          await this.updateCommand(command.id, { sent: [...others, sent] });
         }
         throw failure;
       }

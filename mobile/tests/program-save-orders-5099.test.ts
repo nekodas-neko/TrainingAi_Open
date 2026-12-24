@@ -7,6 +7,7 @@ import test from 'node:test';
 import { ApiError } from '../src/features/account/api/client.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { programSpec } from '../src/features/workouts/data/models.ts';
+import { PROGRAM_CHANGED_ELSEWHERE } from '../src/features/workouts/data/program-merge.ts';
 
 const id = (value: number) => `10000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const stamp = (n: number) => new Date(Date.UTC(2030, 0, 1) + n * 1000).toISOString();
@@ -127,7 +128,7 @@ async function run(seed: number, fields: Mine) {
   const actions = [
     ...Array(5).fill('save'),
     'elsewhere', 'elsewhere', 'offline', 'online', 'online', 'refuse', 'accept', 'lose', 'restart',
-    'sync', 'sync', 'refresh', 'retry', 'discard',
+    'sync', 'sync', 'refresh', 'retry', 'discard', 'stuck', 'stuck',
   ];
   for (let step = 0; step < 4 + random(14); step++) {
     const action = pick(actions);
@@ -149,6 +150,13 @@ async function run(seed: number, fields: Mine) {
       resources = open();
       await resources.changes.initialize();
     } else if (action === 'sync') await changes().sync();
+    else if (action === 'stuck') {
+      // No connection: the last thing typed is typed again, and the upload fails over and over.
+      offline = true;
+      const last = [...person.keys()].pop();
+      if (last) await save(last);
+      for (let i = 2 + random(5); i > 0; i--) await changes().sync();
+    }
     else if (action === 'refresh') await refresh();
     else {
       const [failed] = changes().failed();
@@ -185,7 +193,16 @@ async function run(seed: number, fields: Mine) {
       lost.push(`${theirs}, made elsewhere, was overwritten unseen by ${now}`);
     }
   }
-  return { lost, changedSentences, elsewhere: elsewhere.size, trail: trail.join(' ') };
+  // Set aside as changed elsewhere counts as being told, wherever it is read.
+  const refusals = changes()
+    .failed()
+    .filter((failed: any) => failed.error === PROGRAM_CHANGED_ELSEWHERE).length;
+  return {
+    lost,
+    changedSentences: changedSentences + refusals,
+    elsewhere: elsewhere.size,
+    trail: trail.join(' '),
+  };
 }
 
 async function many(count: number, fields: Mine) {
