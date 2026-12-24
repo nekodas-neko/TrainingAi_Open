@@ -132,6 +132,37 @@ describe.skipIf(!canRun)('Coach cards and a target deleted since (#5149)', () =>
     expect(out.data?.patch.targetId).toBeNull()
   })
 
+  // A phone build from before this settles a lost Apply with a preview it takes as it comes. This drives its
+  // `check` against the real route: a 200 with no drift would read as "not applied, tap Apply to try again".
+  it('an older phone build checking a lost Apply on a gone target says it could not tell', async () => {
+    // Loaded by a path built at run time, so this suite's type check does not take in the phone app's sources.
+    const phone = (file: string) => import(/* @vite-ignore */ `../../../../mobile/src/features/${file}.ts`)
+    const { CoachActions } = await phone('coach/data/CoachActions')
+    const { previewSchema } = await phone('coach/data/models')
+    const { ApiError } = await phone('account/api/client')
+    const { POST } = await import('@/app/api/coach/preview/route')
+    const post = async (path: string, body: unknown) => {
+      const res = await POST(new Request(`http://localhost${path}`, { method: 'POST', body: JSON.stringify(body) }))
+      if (!res.ok) throw new ApiError(res.status)
+      return res.json()
+    }
+    class OlderBuild extends CoachActions {
+      // `preview` as it is on `main`, whose schema has no `gone` and so drops it; `check` is otherwise unchanged.
+      async preview(patch: unknown) {
+        const read = previewSchema.parse(await post('/api/coach/preview', patch))
+        delete read.gone
+        return read
+      }
+    }
+    const Build = OlderBuild as unknown as new (resources: unknown, onChanged: () => void) => { check: (p: unknown, ids: string[]) => Promise<unknown> }
+    const build = new Build({ connection: { post }, invalidate: () => {}, refreshVisible: async () => {} }, () => {})
+    const { id } = await program('Q5149')
+    await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
+    session.userId = U
+    await expect(build.check({ domain: 'early_deload', targetId: id, changes: DELOAD }, ['d']))
+      .rejects.toMatchObject({ outcome: 'unknown' })
+  })
+
   describe.each([['program_phase', PHASE], ['early_deload', DELOAD]] as const)('a %s card', (domain, changes) => {
     const swapPrograms = async () => {
       const drawn = await program('Q5149 drawn')
