@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
+import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
+import { workoutStatusFor } from '../src/features/workouts/status/workout-status.ts';
+import { loadLiftHistory } from '../src/features/workouts/data/lift-history.ts';
+import { sqliteFixture } from './storage-fixture.ts';
+import { loggingFixture } from './logging-fixture.ts';
 import { CompleteWorkoutPayloadSchema } from '@trainingai/shared/workout/complete-payload';
 import { LogExercisePayloadSchema } from '@trainingai/shared/workout/log-payload';
 import {
@@ -122,4 +128,57 @@ test('a workout with a program still needs its session and at least one exercise
     assert.equal(journal.workouts.length, 0);
     assert.equal(journal.setAside.length, 1);
   }
+});
+
+test('the phone starts one, stays on its list as lifts are added, logs a set and finishes', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const f = loggingFixture();
+  f.connection.post = async () => {
+    throw new Error('offline');
+  };
+  const scope = storage.account(f.connection.origin, f.connection.userId);
+  let now = NOW;
+  const store = new WorkoutJournalStore(scope, f.connection, f.uuid, () => now);
+  await store.initialize();
+  const id = (await store.startEmpty())!;
+  assert.equal(await store.startEmpty(), id);
+  const active = () => store.getSnapshot().data.workouts[0];
+  const lift = row;
+  await store.addLift(id, lift);
+  await store.addLift(id, { ...lift, name: 'Made-up Curl' });
+  assert.equal(workoutFlow(active()).stage, 'review');
+  assert.equal(workoutStatusFor(active())?.label, 'Pick a lift');
+  const [first, second] = active().exercises;
+  await store.chooseExercise(id, first.id);
+  assert.equal(active().warmupEndedAt, null);
+  assert.equal(workoutFlow(active()).stage, 'exercise');
+  const set = active().exercises[0].sets[0];
+  await store.updateSet(id, first.id, set.id, 'weight', '40');
+  await store.updateSet(id, first.id, set.id, 'reps', '9');
+  await store.startSet(id, first.id, set.id);
+  now += 30_000;
+  await store.recordSet(id, first.id, set.id);
+  assert.equal(active().exercises[0].sets.length, 2);
+  await store.showSession(id);
+  await store.removeLift(id, second.id);
+  assert.equal(active().exercises.length, 1);
+  assert.equal(await store.finish(id), true);
+  assert.equal(active().status, 'completed');
+  assert.deepEqual(active().pending.map((item) => item.domain), ['workout_log', 'complete_workout']);
+});
+
+test('a history read that never answers does not hold up an added lift', async () => {
+  const resources = {
+    load: () => new Promise<void>(() => {}),
+    state: () => ({ data: null }),
+  } as unknown as NonNullable<Parameters<typeof loadLiftHistory>[0]>;
+  assert.deepEqual(await loadLiftHistory(resources, row.name, 5), {
+    estimated1rm: null,
+    lastReps: [],
+    lastWeights: [],
+    lastDate: null,
+    normal: null,
+  });
 });

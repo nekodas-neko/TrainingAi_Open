@@ -118,12 +118,24 @@ function WorkoutScreenImpl({
           ) : (
             <StateCard
               title="No program yet"
-              message="Create one to get a session to start."
+              message={
+                catalog.program
+                  ? 'Create one to get a session to start.'
+                  : 'Build a program, or just log what you do today.'
+              }
               action="Create a program"
               onAction={openPrograms}
+              // #5102: only with no program; one with no sessions keeps the card as it was.
+              secondaryAction={catalog.program ? undefined : 'Start an empty workout'}
+              onSecondaryAction={() => {
+                void journal.controller?.startEmpty().then((id) => {
+                  if (id) openWorkout(id);
+                });
+              }}
               loading={refreshingManually}
             />
           )}
+          {journal.message && !catalog?.program && <Notice title="Workout" message={journal.message} />}
         </View>
       )}
       {(sync.operations.some((operation) => operation.kind.startsWith('program_')) ||

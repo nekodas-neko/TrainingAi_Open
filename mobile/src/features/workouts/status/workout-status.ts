@@ -8,7 +8,7 @@ import { shownPlannedKg } from '../logging/targets.ts';
 import { pipPhaseFor, workoutPhaseOf } from '../pip/pip.ts';
 import { nextExerciseFlow, workoutFlow } from '../logging/flow.ts';
 import { readyTimer } from '../logging/ready-timer.ts';
-import type { WorkoutExercise, WorkoutRecord } from '../logging/workout.ts';
+import { isNoProgram, type WorkoutExercise, type WorkoutRecord } from '../logging/workout.ts';
 
 // The Android ongoing notification / Live Update (#3249): a view of the active workout, derived
 // from the durable journal every time it changes. Nothing here is stored; after a process kill the
@@ -79,7 +79,10 @@ function statusWhileRunning(workout: WorkoutRecord | null): WorkoutStatusPayload
   };
   if (phase === 'idle') return null;
   if (phase === 'pre') return { ...base, phase: 'ready', label: 'Warm-up' };
-  if (phase === 'done') return { ...base, phase: 'ready', label: 'Finishing up' };
+  if (phase === 'done') {
+    // An empty workout's list is where it waits for the next lift, not where it ends.
+    return { ...base, phase: 'ready', label: isNoProgram(workout) ? 'Pick a lift' : 'Finishing up' };
+  }
   const flow = workoutFlow(workout);
   const exercise = workout.exercises.find((x) => x.id === flow.exerciseId);
   if (!exercise) return { ...base, phase: 'ready' };

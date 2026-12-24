@@ -32,7 +32,7 @@ import {
 } from '../logging/journal-selectors';
 import { workoutFlow } from '../logging/flow';
 import { workoutBack } from '../logging/back';
-import { recordedSets, type WorkoutRecord } from '../logging/workout';
+import { isNoProgram, recordedSets, type WorkoutRecord } from '../logging/workout';
 import { SetEntry, SetActions } from '../components/SetEntry';
 import { useSettledPress } from '../components/use-settled-press';
 import { PausedBanner, RestCard, canPauseWorkout } from '../components/WorkoutClocks';
@@ -57,6 +57,7 @@ import { WarmupContent } from '../components/WarmupContent';
 import { WorkoutLayout } from '../components/WorkoutLayout';
 import { SetRecapGrid } from '../components/SetRecapGrid';
 import { WorkoutSessionHub } from '../components/WorkoutSessionHub';
+import { EmptyWorkoutHub } from '../components/EmptyWorkoutHub';
 import { WorkoutTimerControls } from '../components/WorkoutTimerOptions';
 import { ExerciseDetails } from '../components/ExerciseDetails';
 import { ExerciseHistory } from '../components/ExerciseHistory';
@@ -137,6 +138,8 @@ export function GuidedWorkoutScreen({
   }
   const [calcWeight, setCalcWeight] = useState('60');
   const [calcReps, setCalcReps] = useState('8');
+  // #5102: an empty workout has a list you add to, and no order to move through.
+  const free = isNoProgram(workout);
   const flow = workoutFlow(workout);
   const index = workout.exercises.findIndex(
     (exercise) => exercise.id === flow.exerciseId,
@@ -191,7 +194,7 @@ export function GuidedWorkoutScreen({
   const last = !nextExercise;
   const editSet = exercise.sets.find((set) => set.id === editing);
   async function next() {
-    if (workout.soloExerciseId) {
+    if (free || workout.soloExerciseId) {
       await controller.showSession(workout.id);
     } else if (last) {
       await controller.finish(workout.id);
@@ -200,7 +203,7 @@ export function GuidedWorkoutScreen({
     }
   }
   function goBack(source: 'header' | 'system') {
-    const action = workoutBack(flow.stage, ready, source, last);
+    const action = free ? 'session' : workoutBack(flow.stage, ready, source, last);
     if (action === 'next') {
       void next();
     } else if (action === 'session') {
@@ -249,7 +252,7 @@ export function GuidedWorkoutScreen({
   ) : flow.stage === 'summary' ? (
       <AppButton
         title={
-          workout.soloExerciseId
+          free || workout.soloExerciseId
             ? 'Back to session'
             : last
               ? 'Complete workout'
@@ -262,14 +265,26 @@ export function GuidedWorkoutScreen({
       />
     ) : (
       <Stack direction="row" gap="md">
-        <AppButton
-          title="Skip exercise"
-          icon="skip"
-          variant="surface"
-          accessibilityLabel={`Skip ${exercise.name}`}
-          disabled={busy}
-          onPress={settled(() => setPanel('skip'))}
-        />
+        {free ? (
+          <AppButton
+            title="All lifts"
+            icon="back"
+            variant="surface"
+            disabled={busy}
+            onPress={settled(() => {
+              void controller.showSession(workout.id);
+            })}
+          />
+        ) : (
+          <AppButton
+            title="Skip exercise"
+            icon="skip"
+            variant="surface"
+            accessibilityLabel={`Skip ${exercise.name}`}
+            disabled={busy}
+            onPress={settled(() => setPanel('skip'))}
+          />
+        )}
         <View style={{ flex: 1 }}>
           {set ? (
             <SetActions
@@ -283,8 +298,22 @@ export function GuidedWorkoutScreen({
         </View>
       </Stack>
     );
+  // In an empty workout nothing is skipped: leaving the lift goes back to the list.
+  function skip() {
+    if (free) void controller.showSession(workout.id);
+    else setPanel('skip');
+  }
   let screen: ReactNode;
-  if (flow.stage === 'review') {
+  if (flow.stage === 'review' && free) {
+    screen = (
+      <EmptyWorkoutHub
+        workout={workout}
+        onLeave={() => setPanel('leave')}
+        onOptions={() => setPanel('options')}
+        onMinimize={closeWorkout}
+      />
+    );
+  } else if (flow.stage === 'review') {
     screen = (
       <WorkoutSessionHub
         workout={workout}
@@ -312,9 +341,11 @@ export function GuidedWorkoutScreen({
         fillBottom={flow.stage === 'exercise' && !ready && !resting}
         onBack={() => goBack('header')}
         onSystemBack={() => goBack('system')}
-        backIcon={flow.stage === 'summary' && !last ? 'forward' : 'back'}
+        backIcon={flow.stage === 'summary' && !last && !free ? 'forward' : 'back'}
         backLabel={
-          flow.stage === 'summary' && !last ? 'Continue to next exercise' : 'Back to session'
+          flow.stage === 'summary' && !last && !free
+            ? 'Continue to next exercise'
+            : 'Back to session'
         }
         actions={
           <Stack direction="row" gap="sm">
@@ -369,7 +400,7 @@ export function GuidedWorkoutScreen({
               workout={workout}
               exercise={exercise}
               set={set}
-              onSkip={() => setPanel('skip')}
+              onSkip={skip}
               onDetails={() => setPanel('details')}
             />
           </>
@@ -404,7 +435,7 @@ export function GuidedWorkoutScreen({
               workout={workout}
               exercise={exercise}
               compact
-              onSkip={() => setPanel('skip')}
+              onSkip={skip}
             />
             <SetRecapGrid
               exercise={exercise}
@@ -572,6 +603,8 @@ export function GuidedWorkoutScreen({
             <AppButton
               title="Finish early"
               variant={setsRemain(workout) ? 'surface' : 'primary'}
+              // With no plan there is nothing to be early for (#5102).
+              {...(free && { title: 'Finish workout' })}
               disabled={count === 0 || !!workout.runningSet}
               onPress={() => setPanel('finish')}
             />

@@ -649,7 +649,12 @@ export function addLift(
     lastWeights: lift.lastWeights ?? [],
     sets: [openSet(uuid(), lift.exerciseType === 'bodyweight' ? '0' : '')],
   });
-  return { ...workout, exercises: [...workout.exercises, exercise] };
+  return {
+    ...workout,
+    exercises: [...workout.exercises, exercise],
+    // The person stays on the list: without a flow, the first lift would open its own logger.
+    flow: workout.flow ?? { stage: 'review', exerciseId: exercise.id },
+  };
 }
 
 /** A lift can be taken off the list until it has a logged set. */

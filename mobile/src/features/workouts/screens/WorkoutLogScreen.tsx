@@ -31,6 +31,7 @@ import {
 import { PersonalRecords } from '../components/PersonalRecords';
 import { activeElapsedMs } from '../logging/workout';
 import { WorkoutLayout } from '../components/WorkoutLayout';
+import { EmptyWorkoutStart } from '../components/EmptyWorkoutStart';
 import { PlanProgressCard } from '../../health/components/PlanProgressCard';
 import { RecapCard } from '../components/RecapCard';
 import { localRecap } from '../logging/local-recap';
@@ -113,6 +114,15 @@ export function WorkoutLogScreen({
         />
         <WorkoutSaveNotice />
       </WorkoutLayout>
+    );
+  }
+  if (controller && ready && workout?.status === 'active' && !workout.exercises.length) {
+    return (
+      <EmptyWorkoutStart
+        workout={workout}
+        closeWorkout={closeWorkout}
+        minimizeWorkout={minimizeWorkout}
+      />
     );
   }
   if (controller && ready && workout?.status === 'active') {

@@ -51,6 +51,7 @@ import {
   endRest,
   finishStaleWorkout,
   finishWorkout,
+  isNoProgram,
   isStaleWorkout,
   mutationFor,
   pauseWorkout,
@@ -1166,7 +1167,8 @@ export class WorkoutJournalStore {
         const rested = endRest(running(workout), now);
         return {
           ...rested,
-          warmupEndedAt: workout.warmupEndedAt ?? now,
+          // An empty workout has no warm-up to measure (#5102).
+          warmupEndedAt: isNoProgram(workout) ? workout.warmupEndedAt : (workout.warmupEndedAt ?? now),
           soloExerciseId: solo ? exerciseId : null,
           exercises: rested.exercises.map((item) =>
             item.id === exerciseId

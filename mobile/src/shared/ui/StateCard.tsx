@@ -11,6 +11,8 @@ export function StateCard({
   action,
   actionLabel,
   onAction,
+  secondaryAction,
+  onSecondaryAction,
 }: {
   title: string;
   message: string;
@@ -20,6 +22,9 @@ export function StateCard({
   /** What a screen reader says for the action button when the visible word alone would not say whose it is. */
   actionLabel?: string;
   onAction?: () => void;
+  /** A second, quieter choice under the first. */
+  secondaryAction?: string;
+  onSecondaryAction?: () => void;
 }) {
   return (
     <Card
@@ -31,6 +36,7 @@ export function StateCard({
       <AppText variant="heading">{title}</AppText>
       <AppText tone="muted">{message}</AppText>
       {action && <AppButton title={action} accessibilityLabel={actionLabel} onPress={onAction} busy={loading} />}
+      {secondaryAction && <AppButton title={secondaryAction} variant="surface" onPress={onSecondaryAction} />}
     </Card>
   );
 }
