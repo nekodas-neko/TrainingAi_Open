@@ -519,20 +519,23 @@ const weightedMean = (
 }
 
 /**
- * A reassembled night's breathing rate. A device's windows win over an aggregator's (#4928): averaged
- * together, the value would carry the first window's source and could be scored as that device's.
- * With only aggregator readings, the night says so. A night with no aggregator reading is untouched.
+ * A reassembled night's breathing rate, under the source of a window that has one: the first window
+ * may have none. A device's windows win over an aggregator's (#4928), since averaged together the
+ * value could be scored as that device's. With only aggregator readings, the night says so.
  */
 function nightBreathing<T extends AggregatableSleep & { respiratoryRateSource?: string | null }>(
   windows: T[],
   weighted: (pick: (x: T) => number | null | undefined) => number | null,
 ): { respiratoryRate: number | null; respiratoryRateSource?: string | null } {
-  const aggregator = windows.find(x => x.respiratoryRate != null && isAggregatorSource(x.respiratoryRateSource))
-  if (!aggregator) return { respiratoryRate: weighted(x => x.respiratoryRate) }
-  const device = windows.find(x => x.respiratoryRate != null && !isAggregatorSource(x.respiratoryRateSource))
-  return device
-    ? { respiratoryRate: weighted(x => scoredOxygenOrBreathing(x.respiratoryRate, x.respiratoryRateSource)), respiratoryRateSource: device.respiratoryRateSource }
-    : { respiratoryRate: weighted(x => x.respiratoryRate), respiratoryRateSource: aggregator.respiratoryRateSource }
+  const rated = windows.filter(x => x.respiratoryRate != null)
+  if (!rated.length) return { respiratoryRate: null }
+  const device = rated.find(x => !isAggregatorSource(x.respiratoryRateSource))
+  return {
+    respiratoryRate: device
+      ? weighted(x => scoredOxygenOrBreathing(x.respiratoryRate, x.respiratoryRateSource))
+      : weighted(x => x.respiratoryRate),
+    respiratoryRateSource: (device ?? rated[0]).respiratoryRateSource,
+  }
 }
 
 /**

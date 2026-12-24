@@ -107,6 +107,12 @@ describe('a ring or Oura user', () => {
       const [merged] = canonicalNightsByDate(nightSessions(windows, TZ), TZ)
       expect(merged).toMatchObject({ respiratoryRate: 14, respiratoryRateSource: 'oura_cloud' })
     }
+    // The source is the window the rate came from, not the first window's, which may have no rate.
+    for (const source of ['health_connect_native', 'oura_cloud']) {
+      const bare = { ...early, respiratoryRate: null, respiratoryRateSource: source }
+      const [later] = nightSessions([bare, { ...late, respiratoryRate: 14, respiratoryRateSource: 'oura_ble' }], TZ)
+      expect(later).toMatchObject({ respiratoryRate: 14, respiratoryRateSource: 'oura_ble' })
+    }
     // Alone, it is still shown, under its own name.
     const [alone] = nightSessions([early, { ...late, ...hc }], TZ)
     expect(alone).toMatchObject(hc)
