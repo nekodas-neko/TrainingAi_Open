@@ -23,6 +23,7 @@ import {
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
 import { effortQuestionExercises } from '../src/features/workouts/logging/effort.ts';
 import { setsRemain } from '../src/features/workouts/logging/logger-copy.ts';
+import { buildCatalog, readSavedCatalog } from '../src/features/workouts/catalog.ts';
 import { localRecap } from '../src/features/workouts/logging/local-recap.ts';
 
 const identity = { origin: 'https://example.test', userId: 'user-1' };
@@ -192,4 +193,16 @@ test('the phone’s recap compares an empty workout with no other', () => {
   const current = done(90, 0);
   const earlier = [done(20, 1), done(20, 2), done(20, 3), done(20, 4)];
   assert.equal(localRecap(current, [current, ...earlier]), localRecap(current, [current]));
+});
+
+test('a phone offers an empty workout only once a server has said it keeps one apart', () => {
+  const next = { isRestDay: false, reason: 'No active program configured' };
+  const build = (meta: object) => buildCatalog(meta, next, {}, identity, NOW);
+  const none = { exercises: [], sessions: [] };
+  assert.equal(build(none).emptyWorkouts, undefined);
+  const told = build({ ...none, emptyWorkouts: true });
+  assert.equal(told.emptyWorkouts, true);
+  // Remembered for offline use.
+  assert.equal(readSavedCatalog(JSON.stringify(told), identity)?.emptyWorkouts, true);
+  assert.equal(readSavedCatalog(JSON.stringify({ ...told, emptyWorkouts: 'yes' }), identity)?.emptyWorkouts, undefined);
 });
