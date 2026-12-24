@@ -299,9 +299,14 @@ async function liftsTheHoldCaps(
 
 async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
   const stored = await listCheckinLifts(ctx.db, ctx.userId, row.id)
-  // #5148: a lowering or step up whose preference has been cleared is not in effect: no Undo, not counted.
-  const lifts = await Promise.all(stored.map(async l => await preferenceCleared(ctx.db, ctx.userId, l.appliedChangeId)
-    ? { ...l, effect: 'none' as const, offerStatus: null, appliedChangeId: null } : l))
+  // #5148: a lowering or step up whose preference has been cleared is no longer applied. The plan's hold reads
+  // the stored row, though (`checkinHeldCondition`), so a cleared lowering is still a held lift.
+  const cleared = new Set<string>()
+  const lifts = await Promise.all(stored.map(async l => {
+    if (!await preferenceCleared(ctx.db, ctx.userId, l.appliedChangeId)) return l
+    cleared.add(l.id)
+    return { ...l, effect: l.effect === 'lowered_one_step' ? 'held' as const : 'none' as const, offerStatus: null, appliedChangeId: null }
+  }))
   const offers: CheckinOffer[] = []
   if (row.status === 'saved') {
     for (const l of lifts) {
@@ -333,12 +338,17 @@ async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
     savedAt: row.savedAt?.toISOString() ?? null,
     dismissedAt: row.dismissedAt?.toISOString() ?? null,
     // Annotated, so a field returned here that the shared shape lacks is a compile error.
-    lifts: lifts.map((l): CheckinView['lifts'][number] => ({
-      liftId: l.id, exerciseName: l.exerciseName, exerciseId: l.exerciseId, answer: l.answer, missedRep: l.missedRep,
-      effect: l.effect, offerStatus: l.offerStatus, appliedChangeId: l.appliedChangeId,
-      holdLive: l.effect === 'held' ? CHECKIN_HOLD_LIVE && capped.has(l.exerciseName) : null,
-      capped: l.effect === 'held' || l.effect === 'lowered_one_step' ? CHECKIN_HOLD_LIVE && capped.has(l.exerciseName) : null,
-    })),
+    lifts: lifts.map((l): CheckinView['lifts'][number] => {
+      const caps = CHECKIN_HOLD_LIVE && capped.has(l.exerciseName)
+      // A cleared lowering the plan does not hold either leaves nothing to report.
+      const effect = cleared.has(l.id) && l.effect === 'held' && !caps ? 'none' : l.effect
+      return {
+        liftId: l.id, exerciseName: l.exerciseName, exerciseId: l.exerciseId, answer: l.answer, missedRep: l.missedRep,
+        effect, offerStatus: l.offerStatus, appliedChangeId: l.appliedChangeId,
+        holdLive: effect === 'held' ? caps : null,
+        capped: effect === 'held' || effect === 'lowered_one_step' ? caps : null,
+      }
+    }),
     daysOff: row.daysOffWeekdays ?? null,
     daysOffWritten: row.daysOffWritten ?? null,
     shorterSessionMin: row.shorterSessionMin ?? null,
@@ -919,14 +929,16 @@ export async function undoCheckinEffect(ctx: EngineCtx, checkinId: string, targe
         if (lift.effect !== 'held' && lift.effect !== 'lowered_one_step' && !acceptedStepUp) {
           throw new CheckinRefusal(409, 'nothing_to_undo', 'Nothing to undo for that lift')
         }
-        await undoChange(lift.appliedChangeId)
+        // #5148: a cleared lowering reads as a hold, so this Undo takes the hold off. Its preference is gone already.
+        const clearedLowering = lift.effect === 'lowered_one_step' && await preferenceCleared(tx, ctx.userId, lift.appliedChangeId)
+        if (!clearedLowering) await undoChange(lift.appliedChangeId)
         // One step back per undo: a lowering is taken off and the Heavy answer's own hold stays,
         // so a later save with the same answer neither lowers again nor drops the hold the person kept;
         // undoing the hold clears the lift. An undone step up is an open offer again (a tap re-applies it).
         const res = await tx.update(s.weeklyCheckinExercises)
           .set(acceptedStepUp
             ? { offerStatus: 'open', appliedChangeId: null, updatedAt: new Date() }
-            : lift.effect === 'lowered_one_step'
+            : lift.effect === 'lowered_one_step' && !clearedLowering
               ? { effect: 'held', offerStatus: null, appliedChangeId: null, updatedAt: new Date() }
               : { effect: 'none', offerStatus: null, appliedChangeId: null, updatedAt: new Date() })
           .where(and(eq(s.weeklyCheckinExercises.id, lift.id), eq(s.weeklyCheckinExercises.userId, ctx.userId)))

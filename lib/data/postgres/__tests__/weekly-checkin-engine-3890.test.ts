@@ -459,16 +459,38 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
       expect(await prefRow()).toEqual(before)
     })
 
-  it.each([[false], [true]])('#5148: with the preference cleared, Undo says it is not in effect and writes nothing (workout since: %s)', async trained => {
+  /** What the plan is told about the lift for the week the check-in applies to. */
+  const planHolds = async () => {
+    const week = (await pool.query(`SELECT to_char(applies_week_start, 'YYYY-MM-DD') AS d FROM weekly_checkins WHERE user_id = $1`, [A])).rows[0].d
+    return (await ctxFor(A).repo.listExercisePreferences(A, [SQ], { checkinWeekStart: week })).get(SQ)?.checkinHeld === true
+  }
+
+  it.each([[false], [true]])('#5148: with the preference cleared, the card says the lift is held, as the plan holds it, and Undo takes the hold off (workout since: %s)', async trained => {
     const { id, liftId } = await lowered()
     await clearPref()
     if (trained) await workoutSince()
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
+      .toMatchObject({ effect: 'held', holdLive: true, capped: true, appliedChangeId: null, offerStatus: null })
+    expect(await planHolds()).toBe(true)
+
     const before = await prefRow()
     const changes = await coachChanges()
-    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId }))
-      .rejects.toMatchObject({ status: 409, code: 'cannot_undo', message: NOT_IN_EFFECT })
+    const undone = await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId })
+    expect(liftOf(undone, SQ)).toMatchObject({ effect: 'none', holdLive: null, appliedChangeId: null })
+    expect(await planHolds()).toBe(false)
     expect(await prefRow()).toEqual(before)
     expect(await coachChanges()).toEqual(changes)
+    // The same answer again does not bring back what was just taken off.
+    expect(liftOf((await fullSave()).state, SQ)).toMatchObject({ effect: 'none', appliedChangeId: null })
+    expect(await planHolds()).toBe(false)
+  })
+
+  it('#5148: a cleared lowering of a lift the plan does not hold reads as not applied', async () => {
+    await lowered()
+    await clearPref()
+    await pool.query(`UPDATE workout_sessions SET deleted_at = now() WHERE user_id = $1`, [A])
+    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
+      .toMatchObject({ effect: 'none', holdLive: null, capped: null, appliedChangeId: null })
   })
 
   // Not gone: changed to something else, or its one-off used up (the columns emptied, the row live).
@@ -486,14 +508,6 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
   })
 
   const BP_PREF = `SELECT * FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`
-
-  it('#5148: with the preference cleared, the card shows the lowering as not applied, with nothing to undo', async () => {
-    await lowered()
-    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
-    await clearPref()
-    expect(liftOf(await engine.readCheckinState(ctxFor(A)), SQ))
-      .toMatchObject({ effect: 'none', appliedChangeId: null, offerStatus: null, holdLive: null, capped: null })
-  })
 
   it('#5148: with the preference cleared, the same answer lowers again as a first save does, once', async () => {
     await lowered()
@@ -517,6 +531,9 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     const shown = await engine.readCheckinState(ctxFor(A))
     expect(liftOf(shown, BP)).toMatchObject({ effect: 'none', offerStatus: null, appliedChangeId: null })
     expect(shown.checkin!.offers.filter(o => o.kind === 'step_up')).toEqual([])
+
+    await expect(engine.undoCheckinEffect(ctxFor(A), id, { kind: 'lift', liftId: liftOf(shown, BP).liftId }))
+      .rejects.toMatchObject({ status: 409, code: 'cannot_undo', message: NOT_IN_EFFECT })
 
     const before = await coachChanges()
     const saved = (await fullSave()).state
