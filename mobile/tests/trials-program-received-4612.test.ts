@@ -324,7 +324,9 @@ test('saved list on and newer than the phone’s copy: it reads switched on and 
   disagree();
   readAt(2000, 1000);
   await render();
-  assert.match(text(), /Switched on/);
+  // #5083: one statement, not "Switched on" beside a "Switch it on" button.
+  assert.match(text(), /Switched off on this phone/);
+  assert.doesNotMatch(text(), /Switched on/);
   await press('Switch on Test Base 1');
   assert.equal(control.saved[0].id, 'p1');
   assert.equal(control.saved[0].isActive, true);
@@ -336,4 +338,13 @@ test('an exercise match that could not be made is spoken without an empty count'
   await render();
   const spoken = stops().find((s) => s.startsWith('New exercises'))!;
   assert.equal(spoken, 'New exercises: 3 exercises in it. Which are in your active program: not on this phone yet.');
+});
+
+test('a set-aside edit of a program the list says is on leaves the card on (#5083)', async () => {
+  full();
+  read(PROGRAMS, { programs: [{ ...sent, isActive: true }, { ...mine, isActive: false }] });
+  control.changes = [{ kind: 'program_save', targetId: 'p1', program: { isActive: true }, rejected: { attempts: 99 } }];
+  await render();
+  assert.match(text(), /Switched on/);
+  assert.ok(!named('Switch on Test Base 1'));
 });

@@ -45,19 +45,19 @@ test('an automatic program: where it is, the phases at this pace, the 8 weeks an
   const view = deloadPreview(PROGRAM, [SET], reads, TODAY, INTENSIFICATION);
   assert.equal(view.kind, 'ready');
   if (view.kind !== 'ready') return;
-  assert.equal(view.now, 'Now: cycle 1 of 2 of Intensification.');
+  assert.equal(view.now, 'Now: cycle 1 of 2 of Intensify.');
   assert.equal(view.deload, 'The deload phase starts in up to about 2 weeks, after up to about 6 more sessions at 3 a week.');
   assert.equal(view.pace, 'Pace: 3 sessions a week (your last 4 weeks).');
   assert.deepEqual(
     view.phases.map((row) => row.text),
-    ['Accumulation: 4 cycles, about 4 weeks', 'Intensification: 2 cycles, about 2 weeks (now)', 'Deload: 1 cycle, about 1 week'],
+    ['Build: 4 cycles, about 4 weeks', 'Intensify: 2 cycles, about 2 weeks (now)', 'Deload: 1 cycle, about 1 week'],
   );
   assert.equal(view.weeks.length, 8);
-  assert.equal(view.weeks[0].text, 'Week 1, from 16 Dec: Intensification');
+  assert.equal(view.weeks[0].text, 'Week 1, from 16 Dec: Intensify');
   assert.equal(view.weeks[2].phase, 'Deload');
   assert.equal(view.weeks[3].text, 'Week 4, from 6 Jan: Deload (last phase finished)');
   assert.equal(view.early, null);
-  assert.match(view.label, /Upper Lower Now: cycle 1 of 2 of Intensification\./, 'TalkBack hears the figures together with their labels');
+  assert.match(view.label, /Upper Lower Now: cycle 1 of 2 of Intensify./, 'TalkBack hears the figures together with their labels');
   assert.doesNotMatch(JSON.stringify(view).toLowerCase(), /should|try to|recommend|aim for|you need/, 'no advice');
 });
 
@@ -66,9 +66,9 @@ test('an anchored program shows the app’s own position, not a count of session
   // later, so the app says cycle 1 of the block, in Accumulation.
   const anchored = weekAt(1, 'Accumulation');
   const view = deloadPreview(PROGRAM, [SET], reads, TODAY, anchored);
-  assert.equal(view.kind === 'ready' && view.now, 'Now: cycle 1 of 4 of Accumulation.');
+  assert.equal(view.kind === 'ready' && view.now, 'Now: cycle 1 of 4 of Build.');
   const week = (view.kind === 'ready' ? view.weeks[0] : null)!;
-  assert.equal(week.phase, 'Accumulation');
+  assert.equal(week.phase, 'Build');
   assert.equal(view.kind === 'ready' && view.phases[0].current, true);
 });
 
@@ -76,8 +76,8 @@ test('early-deload sessions do not move the position: it is whatever the program
   const extra = [...reads, read('2026-12-10'), read('2026-12-11'), read('2026-12-12')]; // finished sessions the server leaves out of the count
   const a = deloadPreview(PROGRAM, [SET], reads, TODAY, INTENSIFICATION);
   const b = deloadPreview(PROGRAM, [SET], extra, TODAY, INTENSIFICATION);
-  assert.equal(a.kind === 'ready' && a.now, 'Now: cycle 1 of 2 of Intensification.');
-  assert.equal(b.kind === 'ready' && b.now, 'Now: cycle 1 of 2 of Intensification.');
+  assert.equal(a.kind === 'ready' && a.now, 'Now: cycle 1 of 2 of Intensify.');
+  assert.equal(b.kind === 'ready' && b.now, 'Now: cycle 1 of 2 of Intensify.');
 });
 
 test('the screen reads the position from the program-week read and shows a failed read when it is missing', () => {
@@ -95,7 +95,7 @@ test('a program at its last phase has no later deload; one that has run all its 
   assert.equal(inDeload.kind === 'ready' && inDeload.deload, 'A deload phase is running now (Deload).');
   const noDeloadSet: PreviewPhaseSet = { id: 'set1', phases: SET.phases.slice(0, 2) };
   const atLast = deloadPreview(PROGRAM, [noDeloadSet], reads, TODAY, weekAt(5, 'Intensification', false, 6));
-  assert.equal(atLast.kind === 'ready' && atLast.now, 'Now: cycle 1 of 2 of Intensification.');
+  assert.equal(atLast.kind === 'ready' && atLast.now, 'Now: cycle 1 of 2 of Intensify.');
   assert.equal(atLast.kind === 'ready' && atLast.deload, 'No deload phase starts in the next 8 weeks at this pace.');
   const finished = deloadPreview(PROGRAM, [SET], [...lastPhase, ...Array.from({ length: 4 }, (_, i) => read(shiftDateStr('2026-12-05', i)))], TODAY, weekAt(7, 'Deload', true));
   assert.equal(finished.kind === 'ready' && finished.now, 'Now: the last phase, Deload, has run its 1 cycle.');

@@ -43,3 +43,5 @@ export function useTrialResource(spec: { path: string; query?: Record<string, st
     resources: { connection: { userId: userId.current } },
   };
 }
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

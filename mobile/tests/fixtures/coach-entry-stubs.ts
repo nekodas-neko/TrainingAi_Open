@@ -58,3 +58,5 @@ export const ResourceCard = ({ children }: Props) =>
   (children as unknown as (data: unknown) => ReactNode)(resource.data);
 export const formatSetLoad = () => '';
 export const formatLastSets = () => '';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

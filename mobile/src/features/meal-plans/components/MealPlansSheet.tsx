@@ -465,36 +465,34 @@ export function MealPlansSheet({
               <>
                 <AppText tone="muted">Allergies and foods to avoid</AppText>
                 {dietary.data?.catalogue.map((item) => (
-                  <Stack key={item.id} direction="row" align="center">
-                    <AppText style={{ flex: 1 }}>{item.label}</AppText>
-                    <Picker
-                      label={item.label + ' restriction'}
-                      value={
-                        f.restrictions.find((x) => x.restrictionId === item.id)?.severity ??
-                        'none'
-                      }
-                      options={[
-                        { value: 'none', label: 'No restriction' },
-                        { value: 'avoid', label: 'Avoid' },
-                        { value: 'allergy', label: 'Allergy' },
-                      ]}
-                      onChange={(severity) =>
-                        set({
-                          restrictions: [
-                            ...f.restrictions.filter((x) => x.restrictionId !== item.id),
-                            ...(severity === 'none'
-                              ? []
-                              : [
-                                  {
-                                    restrictionId: item.id,
-                                    severity: severity as 'avoid' | 'allergy',
-                                  },
-                                ]),
-                          ],
-                        })
-                      }
-                    />
-                  </Stack>
+                  <Picker
+                    key={item.id}
+                    label={item.label + ' restriction'}
+                    value={
+                      f.restrictions.find((x) => x.restrictionId === item.id)?.severity ??
+                      'none'
+                    }
+                    options={[
+                      { value: 'none', label: 'No restriction' },
+                      { value: 'avoid', label: 'Avoid' },
+                      { value: 'allergy', label: 'Allergy' },
+                    ]}
+                    onChange={(severity) =>
+                      set({
+                        restrictions: [
+                          ...f.restrictions.filter((x) => x.restrictionId !== item.id),
+                          ...(severity === 'none'
+                            ? []
+                            : [
+                                {
+                                  restrictionId: item.id,
+                                  severity: severity as 'avoid' | 'allergy',
+                                },
+                              ]),
+                        ],
+                      })
+                    }
+                  />
                 ))}
               </>
             ) : f.step === 2 ? (

@@ -277,7 +277,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
               openData={navigation.openData}
             />
             {scores?.illnessAdvisory && scores.illnessFlag === 'watch' && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 {scores.illnessAdvisory}
               </AppText>
             )}

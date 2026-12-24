@@ -73,7 +73,7 @@ export function HubCard({
                 )}
               </Stack>
               {!onPress && (
-                <AppText variant="micro" tone="muted">
+                <AppText variant="finePrint" tone="muted">
                   Coming soon
                 </AppText>
               )}

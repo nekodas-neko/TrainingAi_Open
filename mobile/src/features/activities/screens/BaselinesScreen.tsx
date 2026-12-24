@@ -132,6 +132,8 @@ export function BaselinesScreen({
                     return;
                   }
                   starting.current = false;
+                  // A start that failed belongs to the sheet it was pressed on.
+                  action.clear();
                   setChosen(protocol);
                   setOpen(true);
                 }}

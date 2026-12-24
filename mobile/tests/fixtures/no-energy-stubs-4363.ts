@@ -61,3 +61,5 @@ export const BodyBatteryDetails = () => null;
 export const EnergyGauge = ({ children }: P) => h('div', null, children);
 export const HomeScores = () => h('div', null, 'scores');
 export const deviceHealthName = 'Health Connect';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

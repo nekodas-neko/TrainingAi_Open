@@ -17,10 +17,26 @@ export function useCheerBatch(gate: TrialGate) {
   const resources = useWorkoutResources();
   const actions = useMemo(() => (resources ? new FriendReactionActions(resources) : null), [resources]);
   const [batch, setBatch] = useState<{ running: boolean; summary: string | null }>({ running: false, summary: null });
+  // What this screen's batches have dealt with, so the tab's count falls while another tab is open (#5083).
+  const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
   const all = useRef<CheerAll | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
-    const run = actions ? new CheerAll((kind, id) => actions.add(kind, id)) : null;
+    const done = (key: string) => {
+      if (mounted.current) setSent((held) => new Set(held).add(key));
+    };
+    const run = actions
+      ? new CheerAll(async (kind, id) => {
+          try {
+            await actions.add(kind, id);
+          } catch (error) {
+            // Gone from the friend's activity: the batch skips it, and it is no longer waiting.
+            if ((error as { status?: number } | null)?.status === 404) done(`${kind}:${id}`);
+            throw error;
+          }
+          done(`${kind}:${id}`);
+        })
+      : null;
     all.current = run;
     mounted.current = true;
     // Leaving the screen stops a running batch before its next cheer, and nothing is set after (#4798).
@@ -34,6 +50,7 @@ export function useCheerBatch(gate: TrialGate) {
     if (gate !== 'on') {
       all.current?.cancel();
       setBatch({ running: false, summary: null });
+      setSent(new Set());
     }
   }, [gate]);
   const send = useCallback(async (items: readonly QueueItem[]) => {
@@ -44,7 +61,7 @@ export function useCheerBatch(gate: TrialGate) {
     if (!mounted.current) return;
     setBatch({ running: false, summary: result && !result.stopped ? cheerAllSummary(result) : null });
   }, []);
-  return useMemo(() => ({ batch, send }), [batch, send]);
+  return useMemo(() => ({ batch, send, sent }), [batch, send, sent]);
 }
 export type CheerBatch = ReturnType<typeof useCheerBatch>;
 

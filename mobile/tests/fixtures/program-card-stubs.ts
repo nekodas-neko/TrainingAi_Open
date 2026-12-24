@@ -11,3 +11,5 @@ export const IconButton = ({ icon, label }: Props) => h('i', { 'data-icon': icon
 export const AppButton = ({ title, onPress, accessibilityLabel }: Props) =>
   h('button', { onClick: () => onPress?.(), 'aria-label': accessibilityLabel }, title);
 export const useTheme = () => ({ theme: { spacing: { sm: 8 } } });
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

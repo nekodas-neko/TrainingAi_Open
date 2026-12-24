@@ -138,3 +138,15 @@ test('a team week down to two says each can work out the other’s total, and wi
   await render();
   assert.doesNotMatch(text(), /With two of you/);
 });
+
+test('a saved list draws the page while the switches are read, but Figures and Crew totals wait (#5083)', async () => {
+  shared.gate = 'loading';
+  control.reads['/api/friends/challenges'] = list();
+  await render();
+  assert.match(text(), /No challenges yet/);
+  assert.doesNotMatch(text(), /Figures for a target|Crew totals/);
+  shared.gate = 'on';
+  await render();
+  assert.match(text(), /Figures for a target/);
+  assert.match(text(), /Crew totals/);
+});

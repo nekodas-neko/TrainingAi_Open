@@ -557,7 +557,7 @@ function VialResponses({
             ))}
           </Stack>
         ))}
-        <AppText variant="micro" tone="muted">
+        <AppText variant="finePrint" tone="muted">
           Middle of your doses; dashed lines show the middle half. Training, sleep and stress
           aren’t controlled. This shows a pattern, not proof.
         </AppText>

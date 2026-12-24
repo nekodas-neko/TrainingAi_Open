@@ -129,7 +129,7 @@ export function CompareLiftsTab({ friendId, friendName, refreshToken }: { friend
               return (
                 <Stack key={lift.key} gap="xs" accessible accessibilityLabel={spokenCard(lift.exercise, lift.next && 'On your next session', you, them)}>
                   <AppText variant="label">{lift.exercise}</AppText>
-                  {lift.next ? <AppText variant="micro" tone="brand">On your next session</AppText> : null}
+                  {lift.next ? <AppText variant="finePrint" tone="brand">On your next session</AppText> : null}
                   <AppText variant="caption" style={{ fontVariant: ['tabular-nums'] }}>{you}</AppText>
                   <AppText variant="caption" style={{ fontVariant: ['tabular-nums'] }}>{them}</AppText>
                 </Stack>

@@ -504,7 +504,7 @@ describe('GET /api/workout-data — what drives the bar', () => {
     const opts = buildOptsFor()!
     expect(opts.aiDrivesLoad).toBe(true)
     expect([...(opts.droppedThisCycle as Set<string>)]).toEqual([CURL])
-    expect(opts.aiPhaseLabel).toBe('Accumulation')
+    expect(opts.aiPhaseLabel).toBe('Build')
   })
 
   // #3700: an expired plan used to be served once more while a background regeneration ran, and

@@ -12,6 +12,7 @@ import {
   StatusIndicator,
   TabPanel,
   TextField,
+  ExpanderRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { librarySpec, recordsSpec } from '../../workouts/data/models';
@@ -194,10 +195,9 @@ export function PlatesAndWarmUpTrialScreen({ onBack }: { onBack: () => void }) {
                       ))}
                     </>
                   )}
-                  <AppButton
+                  <ExpanderRow
                     title={editing ? 'Done' : 'Change the ladder'}
-                    variant="surface"
-                    accessibilityState={{ expanded: editing }}
+                    expanded={editing}
                     onPress={() => setEditing(!editing)}
                   />
                   {editing ? <LadderEditor steps={stored.value} onChange={stored.change} /> : null}

@@ -269,7 +269,7 @@ function ManualActivityScreen({
           </AppText>
           <LiveStrapBpm cadence={wantsLiveCadence(session)} />
           {gps.notice && (
-            <AppText variant="micro" tone="muted">
+            <AppText variant="finePrint" tone="muted">
               {gps.notice}
             </AppText>
           )}
@@ -321,7 +321,7 @@ function ManualActivityScreen({
                 {session.target.hrLow}–{session.target.hrHigh} bpm target
               </AppText>
               {strapHint && (
-                <AppText variant="micro" tone="muted">
+                <AppText variant="finePrint" tone="muted">
                   {strapHint}
                 </AppText>
               )}

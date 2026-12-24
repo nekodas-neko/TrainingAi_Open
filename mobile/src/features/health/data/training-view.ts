@@ -182,7 +182,8 @@ export const TREND_UNITS = {
   density: { caption: 'Kg lifted per active minute', spoken: 'kg per active minute' },
 } as const;
 
-// A 14-day trend as a chart wants it: leading empty days trimmed, a three-letter weekday per day,
+// A 14-day trend as a chart wants it: leading empty days trimmed, a three-letter weekday on every other
+// day counting back from the newest (fourteen do not fit side by side at 11 sp),
 // and the "3 days missing" note when some of the days drawn have no reading.
 export function trendSeries<T extends { date: string }>(
   days: readonly T[] | undefined,
@@ -195,7 +196,9 @@ export function trendSeries<T extends { date: string }>(
   }
   return {
     points: shown.map((row) => ({ label: row.date, value: row.value })),
-    axisLabels: shown.map((row) => formatDateDisplay(row.date, 'weekday')),
+    axisLabels: shown.map((row, index) =>
+      (shown.length - 1 - index) % 2 === 0 ? formatDateDisplay(row.date, 'weekday') : '',
+    ),
     missing: seriesShape(shown.map((row) => row.value)).coverage,
     // Over every day fetched, as the current app's chip is, not only the days drawn.
     change: weekOverWeekChange(rows.map((row) => row.value)),

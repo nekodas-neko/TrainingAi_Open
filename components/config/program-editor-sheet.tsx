@@ -594,7 +594,7 @@ export function ProgramEditorSheet({
                     </select>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Block periodization — cycles through accumulation, intensification, peak, and deload phases.
+                    Block periodization — cycles through Build, Intensify, Peak, and Deload phases.
                   </p>
                 </div>
               )}

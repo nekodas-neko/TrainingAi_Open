@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { updateTrial } from '../src/features/trials/data/trial-state.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -228,6 +229,7 @@ test('turning the trial off forgets the list and every saved scoreboard, and lea
     post: async () => ({}),
     put: async () => ({}),
   };
+  await updateTrial(storage, 'challenges', { on: true });
   const resources = new WorkoutResources(storage, connection);
   t.after(() => resources.cancel());
   const { feedSpec } = await import('../src/features/social/data/models.ts');

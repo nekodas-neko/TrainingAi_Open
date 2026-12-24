@@ -18,6 +18,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 // the half-written row until the bytes are in. Below 10 it reports unavailable rather than asking
 // for WRITE_EXTERNAL_STORAGE, as the current app does.
 class MediaSaveModule : Module() {
+  // The app is spelled "TrainingAi" everywhere else (#5115). This stays as it was: a new folder name would
+  // start a second gallery album and split the pictures already saved.
   private val albumDir = "TrainingAI"
   private val code = "ERR_MEDIA_SAVE"
 

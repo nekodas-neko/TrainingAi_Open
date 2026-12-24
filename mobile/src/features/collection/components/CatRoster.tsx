@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
-import { AppText, Stack } from '../../../shared/ui';
+import { AppText, Stack, DisclosureIcon } from '../../../shared/ui';
 import { layoutMotion } from '../../../shared/ui/layoutMotion';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -52,7 +52,9 @@ export function CatRoster({
           onPress={toggle}
           style={{
             minHeight: theme.sizes.touchTarget,
-            justifyContent: 'center',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: theme.spacing.xs,
             paddingHorizontal: theme.spacing.md,
             borderRadius: theme.radii.pill,
             backgroundColor: theme.colors.raised,
@@ -61,6 +63,7 @@ export function CatRoster({
           <AppText variant="caption" style={{ fontWeight: '600' }}>
             {open ? 'Hide' : `Show all ${total}`}
           </AppText>
+          <DisclosureIcon expanded={open} size={theme.sizes.iconCompact} />
         </Pressable>
         )}
         {note && (

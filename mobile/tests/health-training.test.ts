@@ -67,7 +67,7 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   const state = { phase: 'accumulation', sessionsInPhase: 1, baselineComplete: true };
   assert.deepEqual(periodizationRow({ state, lastTrainedDaysAgo: 1 }), {
     phase: 'accumulation',
-    label: 'Accumulation · 1 session',
+    label: 'Build · 1 session',
     needsBaseline: false,
     recency: 'Yesterday',
   });
@@ -115,7 +115,7 @@ test('a 14-day trend trims leading gaps, labels weekdays and counts the missing 
   ];
   const series = trendSeries(days, (day) => day.v)!;
   assert.equal(series.points.length, 3);
-  assert.deepEqual(series.axisLabels, ['Tue', 'Wed', 'Thu']);
+  assert.deepEqual(series.axisLabels, ['Tue', '', 'Thu']);
   assert.equal(series.missing, '1 day missing');
   assert.equal(
     trendSeries(days, () => null),
@@ -218,9 +218,9 @@ test('AI Periodization says what a baseline is, writes phases out and asks befor
     (phase) => periodizationRow({ state: { phase, sessionsInPhase: 2, baselineComplete: true }, lastTrainedDaysAgo: 1 }).label,
   );
   assert.deepEqual(labels, [
-    'Accumulation · 2 sessions',
-    'Intensification · 2 sessions',
-    'Realisation · 2 sessions',
+    'Build · 2 sessions',
+    'Intensify · 2 sessions',
+    'Peak · 2 sessions',
     'Deload · 2 sessions',
   ]);
 });
@@ -232,7 +232,7 @@ test('the Muscle Volume card names a phase that moves its target, and stays quie
   );
   assert.equal(
     muscleVolumePhaseLine({ scale: 0.8, dominant: 'intensification' }),
-    'Targets are lower this week for your Intensification sessions.',
+    'Targets are lower this week for your Intensify sessions.',
   );
   // Three accumulation sessions and two deload ones: scaled, though accumulation is the most common.
   assert.equal(

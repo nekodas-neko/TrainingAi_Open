@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { TRIALS_KEY } from '../src/features/trials/data/trial-state.ts';
 import assert from 'node:assert/strict';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { FriendMealLibraries, friendMealLibraries } from '../src/features/social/data/FriendMealLibraries.ts';
@@ -329,6 +330,8 @@ test('removing a friend drops the saved reactions list even when nothing is load
 test('removing a friend drops the saved challenge list and every saved scoreboard from the disk copy (#4694)', async () => {
   const f = fixture(),
     accepted = { ...incoming, status: 'accepted' as const };
+  // A copy of the list is kept only while the Trial is on (#5083).
+  f.values.set(TRIALS_KEY, JSON.stringify({ 'challenges': { on: true, lastOpened: null, verdict: null, note: '' } }));
   await f.resources.replace(friendsSpec, { friendships: [accepted] });
   const challenge = {
     id: id(60), metric: 'sessions' as const, mode: 'compete' as const, target: null, startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted' as const,

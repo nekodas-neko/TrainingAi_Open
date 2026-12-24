@@ -61,7 +61,7 @@ test('a session beating the all-time record says so, and lists it on the done sc
   assert.equal(newPersonalRecord(w, w.exercises[0]), true);
   assert.deepEqual(personalRecordNames(w), ['Bench press']);
   assert.equal(personalRecordsLine(['Bench press']), '🏆 New PRs: Bench press');
-  assert.equal(personalRecordShareText('Bench press'), '🏆 New personal record on Bench press! #TrainingAI');
+  assert.equal(personalRecordShareText('Bench press'), '🏆 New personal record on Bench press! #TrainingAi');
 });
 
 test('beating last session but not the all-time record is no record (E1-7)', () => {

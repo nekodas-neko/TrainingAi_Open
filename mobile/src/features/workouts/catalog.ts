@@ -1,3 +1,4 @@
+import { storedPhaseName } from '@trainingai/shared/ai-periodization/status-labels';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { daysBetweenDateStrs, isCalendarDate, toAestDay } from '@trainingai/shared/date-utils';
 import type { DeloadReasonInput, DeloadStrength } from '@trainingai/shared/ai-periodization/deload-reasons';
@@ -430,7 +431,7 @@ export function buildCatalog(
       }
       unique(exercises.map((value) => value.id));
       const phase =
-        data.phaseStatus == null ? null : text(object(object(data.phaseStatus).phase).name);
+        data.phaseStatus == null ? null : storedPhaseName(text(object(object(data.phaseStatus).phase).name));
       const phaseStatus = data.phaseStatus == null ? null : object(data.phaseStatus);
       const phaseDetail = !phaseStatus
         ? null

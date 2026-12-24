@@ -110,12 +110,12 @@ export function MuscleVolumeFigure({
                         }))}
                       />
                     </View>
-                    <AppText variant="micro" tone="muted">
+                    <AppText variant="finePrint" tone="muted">
                       {TONNAGE_TREND_CAPTION}
                     </AppText>
                   </>
                 ) : (
-                  <AppText variant="micro" tone="muted">
+                  <AppText variant="finePrint" tone="muted">
                     {trend.data ? 'Not enough weeks yet' : 'Loading trend…'}
                   </AppText>
                 )}
@@ -125,7 +125,7 @@ export function MuscleVolumeFigure({
           </TouchSurface>
         ))}
       </Stack>
-      <AppText variant="micro" tone="muted">
+      <AppText variant="finePrint" tone="muted">
         {hasTargets
           ? TARGET_BARS_CAPTION
           : GENERIC_BARS_CAPTION}

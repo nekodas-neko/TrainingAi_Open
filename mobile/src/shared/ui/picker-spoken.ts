@@ -1,6 +1,11 @@
-/** What a screen reader says for a picker row: its name, then what is chosen ("Fitness goal: Not set"). */
+/** What a screen reader says for a picker: its name, then what is chosen ("Fitness goal, Not set"). */
 export function pickerSpokenLabel(label: string, chosen: string | undefined): string {
-  return `${label}: ${chosen?.trim() || 'Choose'}`;
+  return `${label}, ${chosen?.trim() || 'Choose'}`;
+}
+
+/** A field that holds nothing yet ("Not set", "Choose a date") is drawn muted. */
+export function isUnset(shown: string): boolean {
+  return shown === 'Not set' || /^Choose\b/.test(shown);
 }
 
 /**

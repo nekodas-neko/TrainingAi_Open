@@ -17,3 +17,5 @@ export const NutritionFieldsForm = () => null;
 export const macroKeys: string[] = [];
 export const useFoodSearch = () => ({ busy: false, error: null, saved: null, database: null });
 export const randomUUID = () => 'id';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

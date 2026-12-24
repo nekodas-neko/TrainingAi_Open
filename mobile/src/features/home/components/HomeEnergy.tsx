@@ -118,7 +118,7 @@ function HomeEnergyImpl({
         {sub}
       </AppText>
       {waiting && (
-        <AppText variant="micro" tone="muted" style={{ textAlign: 'center' }}>
+        <AppText variant="finePrint" tone="muted" style={{ textAlign: 'center' }}>
           {ENERGY_WAITING_CAPTION}
         </AppText>
       )}
@@ -181,7 +181,7 @@ function HomeEnergyImpl({
     onPress: toggle,
   };
   const limited = hero.hasData && hero.limited && (
-    <AppText variant="micro" tone="muted">
+    <AppText variant="finePrint" tone="muted">
       Limited data
     </AppText>
   );
@@ -192,7 +192,7 @@ function HomeEnergyImpl({
           <Stack direction="row" align="center" justify="space-between" style={{ alignSelf: 'stretch' }}>
             {eyebrow}
             {hero.hasData && (
-              <AppText variant="micro" tone="muted">
+              <AppText variant="finePrint" tone="muted">
                 {hero.origin}
               </AppText>
             )}

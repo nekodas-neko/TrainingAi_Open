@@ -24,3 +24,5 @@ export const account = {
   },
 };
 export const useAccountContext = () => account;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

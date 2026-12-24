@@ -15,3 +15,5 @@ export const HubCard = ({ title, onPress }: P) =>
 export const ChoiceTiles = ({ label }: P) => h('div', null, label as string);
 // The real tiles draw their own error; the sheet must not rely on that.
 export const ActivityTypeTiles = () => h('div', null, 'activity tiles');
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

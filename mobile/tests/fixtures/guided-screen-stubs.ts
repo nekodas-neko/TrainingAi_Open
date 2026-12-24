@@ -103,3 +103,5 @@ export function useActivities() {
   );
   return { session, store, route: [], syncing: false, error: null };
 }
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

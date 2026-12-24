@@ -77,3 +77,5 @@ export const SinceSection = () => null;
 export const MilestonesSection = () => null;
 export const Avatar = () => null;
 export const TouchSurface = ({ children, onPress, accessibilityLabel }: Props) => h('button', { 'aria-label': accessibilityLabel, onClick: () => onPress?.() }, children);
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

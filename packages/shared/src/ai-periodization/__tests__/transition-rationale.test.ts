@@ -11,7 +11,7 @@ describe('buildTransitionRationale', () => {
 
   it('quotes the eligibility floor the engine actually gates on', () => {
     const text = buildTransitionRationale('accumulation', 'intensification', 'powerbuilding', evidence)!
-    expect(text).toContain('5 training weeks of accumulation for the program')
+    expect(text).toContain('5 training weeks of Build for the program')
     expect(text).toContain('eligibility floor 4')
     expect(text).toContain('threshold ≤ +0.3')
   })
@@ -61,7 +61,7 @@ describe('buildTransitionRationale', () => {
     })!
     expect(text).not.toContain('1RM trending')
     expect(text).not.toContain('RPE running')
-    expect(text).toContain('4 training weeks of accumulation for the program')
+    expect(text).toContain('4 training weeks of Build for the program')
   })
 
   it('never claims a direction the lifts do not support', () => {

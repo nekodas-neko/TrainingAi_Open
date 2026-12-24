@@ -72,7 +72,7 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
               Recorded cardiovascular observations. They do not establish muscular
               readiness or when you should start.
             </AppText>
-            <AppText variant="micro" tone="muted">
+            <AppText variant="finePrint" tone="muted">
               Source: {data.summary?.source ?? 'not supplied'} ·{' '}
               {data.summary?.fromSnapshot
                 ? 'saved summary; full trace unavailable'
@@ -128,7 +128,7 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
                     </AppText>
                   )}
                   {line.kind === 'figures' && x.hrr1 === null && (
-                    <AppText variant="micro" tone="muted">
+                    <AppText variant="finePrint" tone="muted">
                       {REST_NOT_MEASURED}
                     </AppText>
                   )}

@@ -72,3 +72,5 @@ export const useWorkoutJournalOptional = useWorkoutJournal;
 
 // The history screen reads the latest weigh-in to price bodyweight volume (#4255); none here.
 export const useLatestBodyweightKg = () => null;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

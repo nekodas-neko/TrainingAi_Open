@@ -43,3 +43,5 @@ export const useHome = (select: (home: unknown) => any) => {
 };
 export const reportError = (error: unknown) => void world.reported.push(error);
 export const failureNotice = (message: string) => message;
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

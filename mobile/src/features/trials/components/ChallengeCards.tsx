@@ -37,7 +37,7 @@ type Controls = {
 
 function Problem({ controls, id }: { controls: Controls; id: string }) {
   return controls.problem?.key === id ? (
-    <AppText variant="micro" tone="danger" accessibilityRole="alert">
+    <AppText variant="finePrint" tone="danger" accessibilityRole="alert">
       {controls.problem.text}
     </AppText>
   ) : null;

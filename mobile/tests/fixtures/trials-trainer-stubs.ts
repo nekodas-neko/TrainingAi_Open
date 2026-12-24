@@ -130,3 +130,5 @@ const listedResources = {
 export const hostResources: { current: unknown } = { current: null };
 export const useWorkoutResources = () => hostResources.current ?? listedResources;
 export const IconButton = ({ label, onPress, disabled }: Props) => h('button', { 'aria-label': label, disabled, onClick: () => onPress?.() });
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

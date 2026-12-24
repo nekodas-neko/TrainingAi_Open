@@ -184,7 +184,7 @@ export function personalRecordShareText(
     lift && lift.weightKg > 0 && lift.reps > 0
       ? `, ${loadLabel(lift.weightKg, lift.unit ?? 'kg')} × ${lift.reps}`
       : '';
-  return `🏆 New personal record on ${name}${figure}! #TrainingAI`;
+  return `🏆 New personal record on ${name}${figure}! #TrainingAi`;
 }
 
 /** The recorded set with the best estimate: the one that set this exercise's record, or null. */

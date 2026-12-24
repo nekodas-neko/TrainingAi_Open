@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mileageSummary, weekRow, weeklyMileage, MILEAGE_WEEKS } from '../src/features/trials/data/run-mileage.ts';
+import { MILEAGE_NOTE } from '../src/features/trials/data/run-mileage.ts';
 
 // 2026-12-16 is a Wednesday; its week starts Monday 14 Dec.
 const TODAY = '2026-12-16';
@@ -63,4 +64,8 @@ test('the difference is plain words, with nothing about percent or advice', () =
 test('each row reads whole for TalkBack', () => {
   const weeks = weeklyMileage([run('2026-12-14', 10.2)], TODAY);
   assert.match(weekRow(weeks[0], true).label, /^This week, from 14 Dec: 10\.2 km in 1 run, longest 10\.2 km, 10\.2 km more than the week before$/);
+});
+
+test('#5113: the note says treadmill sessions are left out', () => {
+  assert.match(MILEAGE_NOTE, /Treadmill sessions are not counted\./);
 });

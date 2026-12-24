@@ -26,6 +26,11 @@ export type ResourceSpec<T> = {
   sweep?: Pick<ResourceSpec<unknown>, 'path' | 'query'>[];
   cache?: (data: T) => boolean;
   /**
+   * Asked before a copy is saved, for a view the app also reads when the screen that keeps it is off (#5083).
+   * False saves nothing and removes the copy the phone holds; a throw leaves the phone as it was.
+   */
+  keep?: (account: KeptAccount) => Promise<boolean>;
+  /**
    * True for an answer the server marked as missing a part of itself (#4497). Such an answer never
    * replaces, or is saved over, a good copy of the same view held for the same day. With no good copy
    * held, it is shown and saved as before. Either way the view is read again soon through its own
@@ -47,6 +52,7 @@ export type ResourceSpec<T> = {
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
   deniedMessage?: string;
 };
+export type KeptAccount = { storage: ScopedStorage; origin: string; userId: string };
 export type ResourceState<T = unknown> = {
   data: T | null;
   loading: boolean;
@@ -88,6 +94,7 @@ export const emptyResource = <T>(): ResourceState<T> => empty as ResourceState<T
 type Entry = {
   spec: Omit<ResourceSpec<unknown>, 'cache'>;
   cache?: (data: unknown) => boolean;
+  keep?: ResourceSpec<unknown>['keep'];
   degraded?: (data: unknown) => boolean;
   holdWithinDay?: boolean;
   writeEndsHold?: boolean;
@@ -264,6 +271,7 @@ export class WorkoutResources {
         },
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
         degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
+        keep: spec.keep,
         holdWithinDay: spec.holdWithinDay,
         writeEndsHold: spec.writeEndsHold,
         rereading: false,
@@ -285,6 +293,8 @@ export class WorkoutResources {
       };
       this.entries.set(key, entry);
     }
+    // An entry made to forget a view carries no rule of its own; the next reader's spec gives it one.
+    entry.keep ??= spec.keep;
     return entry;
   }
   private readEpoch(): Promise<number> {
@@ -533,7 +543,12 @@ export class WorkoutResources {
         const view = datedView(entry.spec);
         const latest = view && this.latestSwept.get(view.view);
         const late = !!latest && latest.date > view.date && latest.count > sweptAtStart;
-        if (!late && (!entry.cache || entry.cache(data))) {
+        const kept = !entry.keep || (await this.isKept(entry.keep));
+        // Switching a screen off while that was asked has forgotten the view: do not write it back.
+        if (generation !== this.generation || revision !== entry.revision) return;
+        if (!kept) {
+          await this.storage.remove(key);
+        } else if (!late && (!entry.cache || entry.cache(data))) {
           await this.storage.set(
             key,
             JSON.stringify({
@@ -625,6 +640,10 @@ export class WorkoutResources {
     if (entry.cache && !entry.cache(data)) {
       return;
     }
+    if (entry.keep && !(await this.isKept(entry.keep))) {
+      await this.storage.remove(`workout-resource.v1:${resourceKey(spec)}`);
+      return;
+    }
     await this.invalidationWrites;
     if (generation !== this.generation) {
       return;
@@ -644,6 +663,9 @@ export class WorkoutResources {
         data,
       }),
     );
+  }
+  private isKept(keep: NonNullable<ResourceSpec<unknown>['keep']>) {
+    return keep({ storage: this.storage, origin: this.connection.origin, userId: this.connection.userId });
   }
   private sweeps = new Set<Promise<void>>();
   private retired = false;

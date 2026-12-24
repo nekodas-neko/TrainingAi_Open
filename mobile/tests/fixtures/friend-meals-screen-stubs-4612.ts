@@ -21,3 +21,5 @@ export const friends = { friendships: [] as unknown[] };
 export const useWorkoutResource = () => ({ data: friends, loading: false, error: null, refresh: () => {} });
 export const feedback = () => {};
 export const randomUUID = () => 'id';
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

@@ -31,6 +31,8 @@ const MAX_ACTIVE_CREATED = 5
  *  holds accepted challenges, which are not capped; it would take about 30 accepted challenges at
  *  once for a real invite to fall off it. */
 const MAX_PENDING_INVITES = 10
+/** The same still-open challenge to the same people inside this is one challenge sent twice (#5083). */
+const SAME_SEND_SECONDS = 60
 /** How many finished challenges the list keeps. */
 const FINISHED_LIMIT = 5
 
@@ -52,6 +54,26 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
     for (const invitee of [...invitees].sort()) {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('friend_challenges:invitee:' || ${invitee}, 0))`)
     }
+    const mode = body.mode === 'team' ? 'team' : 'versus'
+    const target = body.mode === 'team' ? body.target ?? null : null
+    // A send whose answer never reached the phone is often sent again. Answered with the one already
+    // made, and before the cap, so the retry of a fifth challenge is not refused.
+    const sent = (await tx.execute(sql`
+      SELECT c.id FROM friend_challenges c
+      JOIN users u ON u.id = c.creator_id
+      WHERE c.creator_id = ${creatorId}::uuid AND c.status = 'active'
+        AND c.metric = ${body.metric}::text AND c.mode = ${mode}::text AND c.target IS NOT DISTINCT FROM ${target}::int
+        AND c.created_at > now() - make_interval(secs => ${SAME_SEND_SECONDS})
+        AND c.ends_on >= (now() AT TIME ZONE u.timezone)::date
+        -- Declined or left by anyone: sending it again is a new challenge.
+        AND NOT EXISTS (SELECT 1 FROM friend_challenge_members m
+             WHERE m.challenge_id = c.id AND m.state NOT IN ('invited', 'accepted'))
+        AND (SELECT array_agg(m.user_id ORDER BY m.user_id) FROM friend_challenge_members m
+             WHERE m.challenge_id = c.id AND m.user_id <> c.creator_id)
+          = (SELECT array_agg(i ORDER BY i) FROM unnest(ARRAY[${sql.join(invitees.map(i => sql`${i}`), sql`, `)}]::uuid[]) AS i)
+      ORDER BY c.created_at DESC LIMIT 1
+    `)).rows as Row[]
+    if (sent.length > 0) return { id: sent[0].id as string }
     const active = (await tx.execute(sql`
       SELECT count(*)::int AS n FROM friend_challenges c
       JOIN users u ON u.id = c.creator_id
@@ -63,7 +85,7 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
     }
     const made = (await tx.execute(sql`
       INSERT INTO friend_challenges (creator_id, metric, mode, target, starts_on, ends_on)
-      SELECT u.id, ${body.metric}::text, ${body.mode === 'team' ? 'team' : 'versus'}::text, ${body.mode === 'team' ? body.target ?? null : null}::int,
+      SELECT u.id, ${body.metric}::text, ${mode}::text, ${target}::int,
              (now() AT TIME ZONE u.timezone)::date,
              (now() AT TIME ZONE u.timezone)::date + ${CHALLENGE_DAYS - 1}::int
       FROM users u WHERE u.id = ${creatorId}::uuid
@@ -260,8 +282,9 @@ const memberScore = (metric: 'sessions' | 'volume', team = false) => {
 
 /** A team week's answer: the group total against the target, days left and head count, and no row
  *  for any person. The total sums the creator and every member who accepted (accepted, or left,
- *  whose share stays), whatever the friendship is now, but never a deactivated account's share (#4942): an unfriend is a leave (removeFriend), so it
- *  cannot move the total. Friendship decides only who may view. Each viewer sees the same bar; the query returns one
+ *  whose share stays), whatever the friendship is now. An unfriend (removeFriend) and a switched-off
+ *  account (setAccountActive, #5083) are both a leave, so neither moves the total; a member still marked
+ *  accepted whose account is off is not counted (#4942). Friendship decides only who may view. Each viewer sees the same bar; the query returns one
  *  aggregate row, so no per-person figure is returned. In a team of two the total still gives the
  *  other person's figure away (a viewer subtracts their own), which is why the invite and the create
  *  sheet say so (#4744). */
@@ -271,8 +294,8 @@ async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: Friend
            (count(*) FILTER (WHERE m.state = 'accepted'))::int AS members
     FROM friend_challenge_members m
     JOIN friend_challenges c ON c.id = m.challenge_id
-    JOIN users mu ON mu.id = m.user_id AND mu.is_active
-    WHERE m.challenge_id = ${challengeId}::uuid AND m.state IN ('accepted', 'left')
+    JOIN users mu ON mu.id = m.user_id
+    WHERE m.challenge_id = ${challengeId}::uuid AND (m.state = 'left' OR (m.state = 'accepted' AND mu.is_active))
   `)).rows as Row[]
   const left = (await db.execute(sql`
     SELECT LEAST(${CHALLENGE_DAYS}::int, GREATEST(0, c.ends_on - (now() AT TIME ZONE vu.timezone)::date + 1))::int AS days_left

@@ -71,3 +71,5 @@ export function parse(markup: string): Node {
 export const find = (node: Node, test: (n: Node) => boolean): Node[] =>
   [...(test(node) ? [node] : []), ...node.children.flatMap((child) => find(child, test))];
 export const ancestors = (node: Node): Node[] => (node.parent ? [node.parent, ...ancestors(node.parent)] : []);
+export const ExpanderRow = ({ expanded, ...props }: Record<string, unknown>) =>
+  (AppButton as (p: Record<string, unknown>) => unknown)({ ...props, accessibilityState: { expanded } });

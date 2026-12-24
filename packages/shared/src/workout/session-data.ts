@@ -1,4 +1,3 @@
-import { capitalize } from '@trainingai/shared/format/capitalize';
 import type { StyleSet, ProgressionStyle } from "@trainingai/shared/types/progression";
 import type { ProgramPhase, ProgramSession, ExerciseLibraryEntry, ExerciseType } from "@trainingai/shared/types/program";
 import type { ExerciseLog } from "@trainingai/shared/types/log";
@@ -13,6 +12,7 @@ import { toAestDateStr } from "@trainingai/shared/date-utils";
 import { UNCLASSIFIED_EXERCISE_ROLE } from './exercise-role';
 import { applyLiftPreferenceToStyle, checkinHoldBar, pctUnderBar, type LiftPreference } from "@trainingai/shared/ai-periodization/lift-preference";
 import type { AppliedLiftPreference } from "@trainingai/shared/types/ai-periodization";
+import { phaseLongLabel } from '@trainingai/shared/ai-periodization/status-labels'
 
 export interface PerSessionPhaseStatus {
   sessionId: string
@@ -63,7 +63,7 @@ export function aiDynamicFallbackPhaseStatus(
   return {
     phase: {
       id: '', phaseSetId: '', position: 0,
-      name: capitalize(state.phase),
+      name: phaseLongLabel(state.phase),
       durationCycles: 1,
       phaseType: isDeload ? 'deload' : 'normal',
     } as ProgramPhase,
