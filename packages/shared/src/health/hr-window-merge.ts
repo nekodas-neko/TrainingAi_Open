@@ -9,7 +9,7 @@
 //  2. Where the chest strap (1 Hz, beat-accurate) and the ring (5-min binned) both cover a 10 s
 //     bucket, the strap's rows win and the ring's are dropped. Buckets with only one source pass
 //     through untouched — the strap never thins its own dense stream.
-import { HEALTH_SOURCES, SOURCE_RANK } from './source-rank'
+import { AGGREGATOR_SOURCES, isAggregatorSource } from './source-rank'
 
 export interface HrRow { timestamp: Date; bpm: number; source: string | null }
 
@@ -26,21 +26,16 @@ export function preferStrapBuckets(rows: HrRow[]): HrRow[] {
 }
 
 /**
- * The sources that rank at the bottom of the health-source ladder — Health Connect and Apple
- * Health. Derived from `SOURCE_RANK` rather than listed, so the HR table and the per-field merge
- * cannot disagree about who is the aggregator tier.
+ * The aggregator tier as it appears in `oura_heartrate.source`.
  *
- * Every other value `oura_heartrate.source` holds is a device the app reads itself: `ble` (the
- * ring, `oura_ble` on the ladder), `chest_strap`, and the retired Oura Cloud feed's tiers. A NULL
- * source is a pre-provenance ring row — no aggregator wrote this table before #2168 — so it counts
- * as a device row here, not as the ladder's rank-0 "unknown".
+ * Every other value that column holds is a device the app reads itself: `ble` (the ring, `oura_ble`
+ * on the ladder), `chest_strap`, and the retired Oura Cloud feed's tiers. A NULL source is a
+ * pre-provenance ring row — no aggregator wrote this table before #2168 — so it counts as a device
+ * row here, not as the ladder's rank-0 "unknown".
  */
-export const AGGREGATOR_HR_SOURCES: readonly string[] = HEALTH_SOURCES
-  .filter(s => SOURCE_RANK[s] <= SOURCE_RANK.health_connect)
+export const AGGREGATOR_HR_SOURCES = AGGREGATOR_SOURCES
 
-export function isAggregatorHrSource(source: string | null): boolean {
-  return source != null && AGGREGATOR_HR_SOURCES.includes(source)
-}
+export const isAggregatorHrSource = isAggregatorSource
 
 /**
  * How near a device row has to be for an aggregator row to yield to it, either side, inclusive.

@@ -6,6 +6,7 @@
 // the HRV trend had drifted from this one (it kept low-wear days in the baseline).
 import type { BodyMetrics } from '@trainingai/shared/types/body'
 import { rowsOfDeviceInUse, nightAlgorithmVersion } from './per-device-normal'
+import { scoredOxygenOrBreathing } from './source-rank'
 import { excludeLowWearDays, type WearByDate } from './wear-confidence'
 import type { TrendReading } from './sleep-trend'
 
@@ -41,7 +42,8 @@ export function hrvTrendReading(rows: readonly BodyMetrics[], nights: readonly N
   return trendOf(rows, nights, m => m.hrvMs, m => m.hrvSource, older => excludeLowWearDays(older, wear))
 }
 
-/** Blood-oxygen trend, the same comparison. Null for a user whose devices send no blood oxygen. */
+/** Blood-oxygen trend, the same comparison. Null for a user whose devices send no blood oxygen.
+ *  Aggregator readings are left out before the device in use is picked (#4928). */
 export function spo2TrendReading(rows: readonly BodyMetrics[], nights: readonly Night[]): TrendReading | null {
-  return trendOf(rows, nights, m => m.spo2Pct, m => m.spo2Source, older => older)
+  return trendOf(rows, nights, m => scoredOxygenOrBreathing(m.spo2Pct, m.spo2Source), m => m.spo2Source, older => older)
 }
