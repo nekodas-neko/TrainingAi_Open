@@ -24,7 +24,7 @@ import { getCurrentPhase } from '@trainingai/shared/phase-engine'
 import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
 import { scoreBand } from '@trainingai/shared/health/score-band'
 import { isCurrentNightDate } from '@trainingai/shared/health/sleep-card-night'
-import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch, holdsOnlyUnscoredOxygen } from '@trainingai/shared/health/source-rank'
 import { latestRestingHrRow } from '@trainingai/shared/health/latest-resting-hr'
 import { rowsOfDeviceInUse, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
 import { sleepComponentsToContributors } from '@trainingai/shared/health/sleep-score'
@@ -790,7 +790,7 @@ export async function buildReadinessPayload(
     source = 'custom'
   } else {
     score  = sleepComponent + hrvScore + rhrScore + loadScore
-    source = bodyMetrics.length > 0 ? 'custom' : 'none'
+    source = bodyMetrics.some(m => !holdsOnlyUnscoredOxygen(m)) ? 'custom' : 'none'
   }
 
   // Illness overrides an otherwise-OK readiness: subtract the bounded suppression (0 unless the
