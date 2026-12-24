@@ -74,3 +74,11 @@ describe('no sentence says a stored phase id', () => {
     }
   })
 })
+
+// The reworded no-push sentence follows a full stop, so it starts with a capital.
+describe('the Peak sentence after "You said it felt easier."', () => {
+  it('starts with a capital', () => {
+    const source = readFileSync(join(root, 'packages/shared/src/ai-periodization/autoregulation.ts'), 'utf8')
+    expect(source).toContain('`${lead} The Peak phase does not add reps, ${tail}`')
+  })
+})

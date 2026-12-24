@@ -299,7 +299,7 @@ const asMain = (text: string) => text
   .replaceAll('The Intensify phase has built', 'Intensification has built')
   .replaceAll('Peak drops ', 'Realisation drops ')
   .replaceAll('Returning to Build restarts', 'Returning to accumulation restarts')
-  .replaceAll('the Peak phase does not add reps', 'Realisation does not add reps')
+  .replaceAll('The Peak phase does not add reps', 'Realisation does not add reps')
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
