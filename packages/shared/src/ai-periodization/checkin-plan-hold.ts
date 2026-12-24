@@ -93,14 +93,22 @@ export function capHeldFollowers<R extends { session_exercise_id: string; pct: n
   })
   if (held.length === 0) return
   const capped = new Map(capLoadToAnchor(priced).map(p => [p.id, p.pct]))
+  // The cap as it would be with nothing held, and the held main lift that would set it.
+  const unheld = priced.filter(p => p.role === anchor).map(p => {
+    const m = held.some(h => h.id === p.id) ? record.rows[p.id] : undefined
+    return { id: p.id, held: m != null, pct: (m && (p.anchorPct != null ? m.soreFrom : m.pct)) ?? p.anchorPct ?? p.pct }
+  }).sort((a, b) => b.pct - a.pct)
+  const heaviestHeld = unheld.find(p => p.held)!
   for (const row of rows) {
     const id = row.session_exercise_id
     // A lift lightened for soreness has its own numbers: recorded here it would stay capped after the hold.
     if (row.deloaded) continue
     const next = capped.get(id)
-    // Only as far as a held load: a lift above another, unheld main lift is not the hold's doing.
-    const by = held.find(p => p.pct === next)?.id
-    if (next == null || next >= row.pct || !by) continue
+    if (next == null || next >= row.pct) continue
+    // The hold's doing when the cap is a held load, or (two main lifts) when without the hold the cap
+    // would be higher: then it is the other main lift's load the row stops at.
+    const by = held.find(p => p.pct === next)?.id ?? (unheld[0].pct > next && heaviestHeld.pct === unheld[0].pct ? heaviestHeld.id : undefined)
+    if (!by) continue
     // A sore-day load is never recorded as the lift's own (`record.capped` gives that back as its Full
     // load): the row is capped, and its own load stays in `preDeload`.
     if (lightened(id)) { row.pct = next; continue }
