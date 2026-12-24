@@ -23,7 +23,7 @@ import { BodySleepCard } from './BodySleepCard';
 import { BodyFatCard, BodyWeightCard, WeightTrendCard } from './BodyWeightCards';
 import { LeanMassCard, ScaleCompositionCard } from './BodyCompositionCards';
 import { HeartTiles, HrvBaselineCard, TrainingLoadCard } from './BodyHeartCards';
-import { ActivityTrendCharts, EnergyBalanceCard, RingCards, WaterCard } from './BodyActivityCards';
+import { EnergyBalanceCard, ProteinCard, RingCards, StepsCard, WaterCard } from './BodyActivityCards';
 import { logSeedReading } from '@trainingai/shared/health/activity-steps';
 
 const NO_ROWS: never[] = [];
@@ -64,6 +64,8 @@ function BodyPanelImpl({
   const openBodyFat = useCallback(() => setMetric('bodyFat'), []);
   const openWater = useCallback(() => setMetric('waterMl'), []);
   const logWater = useCallback(() => setLog('waterMl'), []);
+  const openSteps = useCallback(() => setMetric('steps'), []);
+  const logSteps = useCallback(() => setLog('steps'), []);
   const openHeartDetail = useCallback(() => openDetail('heart-rate'), [openDetail]);
   const rows = body?.recent ?? NO_ROWS;
   const today = body?.today;
@@ -173,31 +175,24 @@ function BodyPanelImpl({
       <HrRecoveryProfileCard />
       <GroupTitle>Activity & intake</GroupTitle>
       <EnergyBalanceCard />
-      <Grid columns={2}>
-        <HealthMetricCard
-          compact
-          title="Steps"
-          value={today?.steps ?? null}
-          answered={body !== null}
-          unit="steps"
-          tone="activity"
-          onOpen={() => setMetric('steps')}
-          onLog={() => setLog('steps')}
-          caption="Today"
-        />
-        <HealthMetricCard
-          compact
-          title="Distance"
-          value={today?.distanceKm ?? null}
-          answered={body !== null}
-          unit="km"
-          decimals={1}
-          tone="activity"
-          onOpen={() => setMetric('steps')}
-          openLabel="View steps history"
-          caption="Today"
-        />
-      </Grid>
+      <StepsCard
+        steps={today?.steps ?? null}
+        answered={body !== null}
+        onOpen={openSteps}
+        onLog={logSteps}
+      />
+      <HealthMetricCard
+        compact
+        title="Distance"
+        value={today?.distanceKm ?? null}
+        answered={body !== null}
+        unit="km"
+        decimals={1}
+        tone="activity"
+        onOpen={openSteps}
+        openLabel="View steps history"
+        caption="Today"
+      />
       <WaterCard
         waterMl={today?.waterMl ?? null}
         answered={body !== null}
@@ -205,7 +200,7 @@ function BodyPanelImpl({
         onOpen={openWater}
         onLog={logWater}
       />
-      <ActivityTrendCharts />
+      <ProteinCard />
       <RingCards openDetail={openDetail} />
       <FeatureRow
         title="Connected devices"

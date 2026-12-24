@@ -20,6 +20,7 @@ export function MetricCard({
   value,
   unit,
   caption,
+  captionColor,
   icon,
   tone = 'neutral',
   accent,
@@ -38,6 +39,8 @@ export function MetricCard({
   value?: string | null;
   unit?: string;
   caption?: string;
+  /** A cue colour for a caption that says good or bad news; muted without it. */
+  captionColor?: string;
   icon?: IconName;
   tone?: Tone;
   accent?: string;
@@ -196,7 +199,7 @@ export function MetricCard({
             <AppText
               variant="caption"
               tone="muted"
-              style={{ textAlign: centered ? 'center' : 'left' }}
+              style={{ textAlign: centered ? 'center' : 'left', ...(captionColor && { color: captionColor }) }}
             >
               {caption}
             </AppText>

@@ -20,6 +20,7 @@ export function HealthMetricCard({
   tone = 'neutral',
   accent,
   caption,
+  captionColor,
   points,
   chart,
   onOpen,
@@ -41,6 +42,7 @@ export function HealthMetricCard({
   tone?: Tone;
   accent?: string;
   caption?: string;
+  captionColor?: string;
   points?: readonly { label: string; value: number | null; x?: number }[];
   chart?: CardChartOptions;
   onOpen?: () => void;
@@ -64,6 +66,7 @@ export function HealthMetricCard({
       tone={tone}
       accent={accent}
       caption={caption}
+      captionColor={captionColor}
       onOpen={onOpen}
       openLabel={openLabel}
       answered={answered}
