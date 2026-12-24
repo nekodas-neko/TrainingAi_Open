@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { keptWhileOn } from './kept-while-on.ts';
 
 /**
  * What `/api/trainer/**` sends (#2300). The trainer role is a relationship between two accounts; the
@@ -25,6 +26,8 @@ export type TrainerRelationshipRow = z.infer<typeof trainerRelationshipSchema>;
 export const relationshipsSpec = {
   path: '/api/trainer/relationships',
   ttl: 60_000,
+  // Waiting for you and Who sees what read this with Training others off; only that Trial keeps a copy.
+  keep: keptWhileOn('people-training'),
   schema: z.object({
     asTrainer: z.array(trainerRelationshipSchema),
     asTrainee: z.array(trainerRelationshipSchema),

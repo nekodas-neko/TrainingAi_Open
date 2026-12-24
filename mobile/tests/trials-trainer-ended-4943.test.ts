@@ -1,5 +1,6 @@
 // #4943 item 2: a relationship the other person ended takes its notes and kept sends off the phone, on the server's
 // explicit answer and on nothing else. The real pruner, the real reader and its real saved copies; made-up people.
+import { TRIALS_KEY } from '../src/features/trials/data/trial-state.ts';
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, mock, test } from 'node:test';
 import { TRAINER_NOTES_KEY } from '../src/features/trials/data/trainer-notes.ts';
@@ -114,6 +115,8 @@ const kept = (ids: string[]) => {
 /** Both people accepted and listed, a note and a send kept for each. */
 async function start() {
   server.list = [rel(R1, SAM), rel(R2, ARO)];
+  // The list is saved on the phone only while Training others is on (#5083).
+  phone.set(TRIALS_KEY, JSON.stringify({ 'people-training': { on: true, lastOpened: null, verdict: null, note: '' } }));
   await launch();
   await read();
   write([R1, R2]);
