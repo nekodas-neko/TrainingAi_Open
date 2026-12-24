@@ -1,5 +1,6 @@
 import { useAndroidBack } from './useAndroidBack';
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { PropsWithChildren, ReactNode, Ref } from 'react';
+import { pageSpacing } from './headerMetrics';
 import {
   KeyboardAvoidingView,
   View,
@@ -35,6 +36,7 @@ export function PageLayout({
   landing = false,
   reorderable = false,
   fillBottom = false,
+  bodyRef,
 }: PropsWithChildren<{
   title: string;
   subtitle?: ReactNode;
@@ -57,6 +59,8 @@ export function PageLayout({
   landing?: boolean;
   reorderable?: boolean;
   fillBottom?: boolean;
+  /** The area under the header and above the footer, for a caller that measures against it. */
+  bodyRef?: Ref<View>;
 }>) {
   const { theme } = useTheme();
   const nestedScroll = useNestedScrollBoundary();
@@ -92,12 +96,14 @@ export function PageLayout({
         />
       )}
       <View
+        ref={bodyRef}
+        collapsable={false}
         style={{
           flex: 1,
           minHeight: 0,
-          paddingTop: theme.spacing.md,
-          paddingBottom: landing || fillBottom ? 0 : theme.spacing.md,
-          gap: theme.spacing.md,
+          paddingTop: theme.spacing[pageSpacing.gap],
+          paddingBottom: landing || fillBottom ? 0 : theme.spacing[pageSpacing.gap],
+          gap: theme.spacing[pageSpacing.gap],
         }}
       >
         {scroll ? (
@@ -112,8 +118,8 @@ export function PageLayout({
                 {
                   flexGrow: 1,
                   paddingHorizontal: theme.spacing.lg,
-                  paddingBottom: fillBottom ? 0 : theme.spacing.md,
-                  gap: theme.spacing.md,
+                  paddingBottom: fillBottom ? 0 : theme.spacing[pageSpacing.gap],
+                  gap: theme.spacing[pageSpacing.gap],
                 },
                 contentStyle,
               ]}
@@ -128,7 +134,7 @@ export function PageLayout({
       {footer && (
         <Stack
           style={{
-            padding: theme.spacing.lg,
+            padding: theme.spacing[pageSpacing.footer],
             borderTopWidth: 1,
             borderTopColor: theme.colors.border,
           }}

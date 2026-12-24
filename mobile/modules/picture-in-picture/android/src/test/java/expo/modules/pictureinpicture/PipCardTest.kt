@@ -226,7 +226,7 @@ class PipCardTest {
     assertEquals(PipFrame.Placeholder("", false), PipPresenter.present("rest", null, t0))
   }
 
-  @Test fun `for the first seconds after the last set the buttons answer how it felt, then go back`() {
+  @Test fun `for the first seconds after a set the buttons answer how it felt, then go back`() {
     val asked = base.copy(phase = "resting", setsDone = 2, restStartedAt = t0, restEndsAt = t0 + 90_000, effortUntil = t0 + 20_000)
     fun actions(phase: String, now: Long) = PipPresenter.buttons(phase, asked, now).map { it.action }
     assertEquals(listOf("effortEasier", "effortAsExpected", "effortHarder"), actions("summary", t0 + 1_000))
@@ -241,8 +241,11 @@ class PipCardTest {
     // Then the usual Next.
     assertEquals(listOf("log"), actions("summary", t0 + 20_000))
     assertNull(PipPresenter.subtitle("summary", asked, t0 + 20_000))
-    // Only after the last set: no other phase asks, whatever the payload says.
-    assertEquals(listOf("log", "pause"), actions("rest", t0 + 1_000))
+    // #4155: a rest between sets asks too, then gives its own buttons back; no other phase asks.
+    assertEquals(listOf("effortEasier", "effortAsExpected", "effortHarder"), actions("rest", t0 + 1_000))
+    assertEquals("How did it feel?", PipPresenter.subtitle("rest", asked, t0 + 1_000))
+    assertEquals(listOf("log", "pause"), actions("rest", t0 + 20_000))
+    assertEquals(listOf("repsDown", "log", "repsUp"), actions("set", t0 + 1_000))
     assertEquals(listOf("log"), PipPresenter.buttons("summary", asked.copy(effortUntil = null), t0).map { it.action })
     assertTrue(PipPresenter.EFFORT_BUTTONS.size <= PipPolicy.MAX_ACTIONS)
   }
@@ -262,12 +265,34 @@ class PipCardTest {
     assertEquals(2, c.setsDone)
     assertNull(c.load)
     assertEquals("left of 1:30 rest", c.clockLabel)
-    assertEquals("Easier than expected", card("summary", asked.copy(effortAnswer = -1), t0 + 5_000).setLine)
+    assertEquals("Easier", card("summary", asked.copy(effortAnswer = -1), t0 + 5_000).setLine)
     // Once the window stops asking: Exercise done, and what comes next.
     val after = card("summary", asked, t0 + 20_000)
     assertEquals("EXERCISE DONE", after.stateWord)
     assertEquals("", after.setLine)
     assertEquals("Next: Cable fly", after.name)
     assertEquals("Exercise 3 of 5 · Push A", after.where)
+  }
+
+  @Test fun `between sets the card asks over the rest clock, and names a superset partner`() {
+    val between = base.copy(
+      phase = "resting", setsDone = 1, restStartedAt = t0, restEndsAt = t0 + 90_000,
+      effortUntil = t0 + 20_000, effortAnswer = 0,
+    )
+    val c = card("rest", between, t0 + 5_000)
+    assertEquals("HOW DID IT FEEL?", c.stateWord)
+    assertEquals("As expected", c.setLine)
+    assertEquals("Incline press", c.name)
+    assertEquals("left of 1:30 rest", c.clockLabel)
+    assertNull(c.load)
+    val partner = card("rest", between.copy(effortName = "Cable fly"), t0 + 5_000)
+    assertEquals("Cable fly", partner.name)
+    assertEquals("Push A", partner.where)
+    assertEquals("How did Cable fly feel?", PipPresenter.subtitle("rest", between.copy(effortName = "Cable fly"), t0 + 5_000))
+    // In a superset the lift is named even when it is the card's own, which keeps its place.
+    assertEquals(c.where, card("rest", between.copy(effortName = "Incline press"), t0 + 5_000).where)
+    assertEquals("RESTING", card("rest", between, t0 + 20_000).stateWord)
+    val map = mapOf("exerciseName" to "Squat", "phase" to "resting", "effortAsk" to mapOf("until" to 1.0, "answer" to 0.0, "name" to "Cable fly"))
+    assertEquals("Cable fly", PipPresenter.fromMap(map)!!.effortName)
   }
 }

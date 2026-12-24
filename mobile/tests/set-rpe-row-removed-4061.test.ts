@@ -61,8 +61,10 @@ test('a tapped answer changes only the effort field, never the per-set RPE', asy
   const plain = await untouchedUpload(t, 'shown');
   const harder = await untouchedUpload(t, 'harder');
   assert.deepEqual(harder.payload.effort, { vsPlan: 1, source: 'tapped' });
-  const { effort: _a, ...rest } = harder.payload as Record<string, unknown>;
-  const { effort: _b, ...base } = plain.payload as Record<string, unknown>;
+  // #4155: the last set's per-set entry is the same answer.
+  assert.deepEqual((harder.payload as { setEfforts?: unknown[] }).setEfforts?.at(-1), { vsPlan: 1, source: 'tapped' });
+  const { effort: _a, setEfforts: _c, ...rest } = harder.payload as Record<string, unknown>;
+  const { effort: _b, setEfforts: _d, ...base } = plain.payload as Record<string, unknown>;
   assert.deepEqual(rest, base);
   assert.deepEqual(harder.sets, plain.sets);
 });
