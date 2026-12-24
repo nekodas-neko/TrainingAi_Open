@@ -3,7 +3,7 @@ import { latestDisplayedBodyFat } from '@trainingai/shared/health/body-fat-displ
 import { bmiClassification } from '@trainingai/shared/health/bmi';
 import { computeWeightRateKgPerWeek } from '@trainingai/shared/health/long-term-goal-progress';
 import { toAestDay } from '@trainingai/shared/date-utils';
-import { AppText, Card, Disclosure, FeatureRow, Grid } from '../../../shared/ui';
+import { AppText, Disclosure, FeatureRow, Grid } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bodyCardColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';

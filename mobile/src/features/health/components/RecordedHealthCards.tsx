@@ -82,7 +82,7 @@ function TimeInZoneCardImpl() {
             gridlines
             yAxis
             thinAxis={window === 'month'}
-            bars={days.map((day, index) => ({
+            bars={days.map((day) => ({
               // Weekday names read at a glance; a month is dated, and the chart thins the dates.
               label: formatDateDisplay(day.day, window === 'month' ? 'short' : 'weekday'),
               segments: zones.map((zone, index) => ({
