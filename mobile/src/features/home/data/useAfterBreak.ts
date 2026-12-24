@@ -1,9 +1,11 @@
+import { toAestDay } from '@trainingai/shared/date-utils';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { injurySpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import { selectWorkouts } from '../../workouts/logging/journal-selectors';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
+import type { ResourceSpec, WorkoutResources } from '../../workouts/data/WorkoutResources';
 import { breakDays, lastCompletedDay } from './after-break';
 import type { RecommendationModel } from './recommendation-model';
 import { trainingDaySpecs } from './training-days';
@@ -21,11 +23,25 @@ export function useAfterBreak(
   const streak = useWorkoutResource(specs.streak);
   const injuries = useWorkoutResource(injurySpec);
   const workouts = useJournalSelector(selectWorkouts);
+  // A copy saved on an earlier day, or one whose re-read failed, cannot know about training done since
+  // on the web or another phone, so it names no break. This phone's own workouts only add to it.
+  const answeredToday = <T>(
+    state: { data: T | null; error: string | null; resources: WorkoutResources | null },
+    spec: ResourceSpec<T>,
+  ) => {
+    const at = state.resources?.readAt(spec);
+    return !state.error && at != null && toAestDay(new Date(at), timezone) === today
+      ? state.data
+      : undefined;
+  };
   const lastDay = lastCompletedDay({
     today,
     timezone,
-    calendars: [calendar.data?.completedDays, lastCalendar.data?.completedDays],
-    startedDays: streak.data?.trainedDays,
+    calendars: [
+      answeredToday(calendar, specs.calendar)?.completedDays,
+      answeredToday(lastCalendar, specs.lastCalendar)?.completedDays,
+    ],
+    startedDays: answeredToday(streak, specs.streak)?.trainedDays,
     sessionDays: catalog?.program?.sessions.map((session) => session.lastTrained) ?? [],
     workouts,
   });
