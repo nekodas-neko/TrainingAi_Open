@@ -11,8 +11,9 @@ import * as s from '../schema';
 
 type Db = ReturnType<typeof getDb>;
 export type NativeHealthSource = 'apple_health' | 'health_connect_native';
-/** `unscored`: a reading no score takes (#4928), so it alone gives a day nothing to rescore. */
-type Interval = { start: string; end: string; sleep?: boolean; unscored?: boolean };
+/** `unscored`: a reading no score takes (#4928), so it alone gives a day nothing to rescore.
+ *  `nextDay`: a reading that may belong to the night ending the following day, which is dated then. */
+type Interval = { start: string; end: string; sleep?: boolean; unscored?: boolean; nextDay?: boolean };
 const columns: SourceColumn[] = [
   ['weightKg', 'weight_kg'],
   ['restingHeartRate', 'resting_heart_rate'],
@@ -60,6 +61,7 @@ export async function queueHealthDays(
       day = shiftDateStr(day, 1), count++
     )
       add(day);
+    if (row.nextDay) add(shiftDateStr(last, 1));
     if (row.sleep) {
       const periods = groupSleepPeriods([{ sleepStart: new Date(row.start), sleepEnd: new Date(row.end),
         durationHours: (Date.parse(row.end) - Date.parse(row.start)) / 3600000 }], timezone);

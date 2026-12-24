@@ -174,3 +174,30 @@ describe.skipIf(!canRun)('storing them', () => {
     expect({ oxygen: await oxygenDays(user), nights: await nights(user) }).toEqual(first)
   })
 })
+
+describe.skipIf(!canRun)('breathing recorded before local midnight', () => {
+  const sleptOnly = sleep('night', at('2026-10-11', '22:00'), at('2026-10-12', '06:00'))
+  const evening = breaths('evening', at('2026-10-11', '23:00'), 13)
+  const rate = async (user: string) => (await nights(user))[0].respiratory_rate
+
+  it('reaches its night when it arrives after the sleep, and leaves with its record', async () => {
+    const user = await person()
+    await send(user, [sleptOnly])
+    await send(user, [evening])
+    expect(await rate(user)).toBe(13)
+    await send(user, [], ['evening'])
+    expect(await rate(user)).toBeNull()
+  })
+
+  it('rebuilds to what a first import gives', async () => {
+    const late = await person()
+    await send(late, [sleptOnly])
+    await send(late, [evening])
+    const atOnce = await person()
+    await send(atOnce, [sleptOnly, evening])
+    expect(await nights(late)).toEqual(await nights(atOnce))
+    await getPool().query('UPDATE native_health_projection_days SET pending=true WHERE user_id=$1', [late])
+    await rebuild(late)
+    expect(await nights(late)).toEqual(await nights(atOnce))
+  })
+})
