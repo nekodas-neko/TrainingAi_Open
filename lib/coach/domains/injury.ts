@@ -6,7 +6,7 @@ import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-subst
 import { INJURY_AREA_WHITESPACE, INJURY_NOTE_MAX, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, mergeInjuryNote, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
 import { REPLACES_NOTE, type CoachPatch, type PatchChange } from '../patch'
-import { driftAgainst } from './types'
+import { driftAgainst, undoRefused } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 
 /**
@@ -582,7 +582,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
         .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt))).limit(1)
       if (row && row.resolvedDate != null) {
         const other = await otherActiveInjury(db, userId, row.muscleName, targetId)
-        if (other) return { ok: false, reason: 'invalid', detail: injuryAreaTakenMessage(other.muscleName) }
+        if (other) return undoRefused('injuryAreaTaken', injuryAreaTakenMessage(other.muscleName))
       }
     }
 

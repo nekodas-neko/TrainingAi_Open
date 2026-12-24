@@ -14,6 +14,7 @@ import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult 
 import { driftAgainst } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockProgramRow, lockProgramOfSession } from '@/lib/data/postgres/program-row-lock'
+import { undoRefused } from './types'
 
 export interface TargetRow {
   id: string
@@ -619,7 +620,7 @@ export const sessionExerciseHandler: DomainHandler = {
     try {
       return await undoSessionExercise(db, userId, targetId, before)
     } catch (err) {
-      if (err instanceof TargetGone) return { ok: false, reason: 'invalid', detail: UNDO_GONE_MESSAGE }
+      if (err instanceof TargetGone) return undoRefused('exerciseGone', UNDO_GONE_MESSAGE)
       throw err
     }
   },
@@ -643,7 +644,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
       // The program save hard-deletes the rows of a session it replaces, tombstones included. With the
       // tombstone gone the original row, and its history, cannot come back, and a fresh row under a new id
       // would be a different exercise. Refuse instead (#4329).
-      if (!tomb) return { ok: false, reason: 'invalid', detail: 'The program has been edited since, so this removal can no longer be undone' }
+      if (!tomb) return undoRefused('removalOverwritten', 'The program has been edited since, so this removal can no longer be undone')
       await makeRoomAt(db, userId, r.sessionId as string, tomb.position)
       const lifted = await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
@@ -651,7 +652,7 @@ async function undoSessionExercise(db: Db, userId: string, targetId: string, bef
         .returning({ id: s.sessionExercises.id })
       // #4620 review: the session left this account after the tombstone was read. Refused, and the caller
       // rolls back the room made above.
-      if (lifted.length === 0) return { ok: false, reason: 'invalid', detail: 'This exercise is no longer in your program, so the removal cannot be undone' }
+      if (lifted.length === 0) return undoRefused('removalTargetGone', 'This exercise is no longer in your program, so the removal cannot be undone')
       await bumpProgramOfSession(db, userId, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }
