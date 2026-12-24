@@ -58,9 +58,9 @@ import {
 } from '@trainingai/shared/ai-periodization/lift-preference-moved'
 import { capHeldFollowers, holdGeneratedRows, holdPlanRows } from '@trainingai/shared/ai-periodization/checkin-plan-hold'
 import { clampReps, preferenceAppliesIn, appliedAfterBudgetRest, lastSessionBarKg, checkinHoldBar, type LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
-import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
+import { pctAtOrUnderBar, prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import {
-  applyLiftPreferenceToPlanRow, applyPlanSetsDelta, mergeApplied, secondaryTargetRpe,
+  applyLiftPreferenceToPlanRow, applyPlanSetsDelta, markUnseenSteps, mergeApplied, secondaryTargetRpe,
 } from '@trainingai/shared/ai-periodization/lift-preference-plan'
 import type { AppliedLiftPreference } from '@trainingai/shared/types/ai-periodization'
 import type { AiPrescription, AiPrescriptionExercise, PeriodizationPhase, PrescriptionGeneratedFor } from '@trainingai/shared/types/ai-periodization'
@@ -376,6 +376,22 @@ export function buildProgramAsWrittenPrescription(
     if (Object.keys(applied).length > 0) appliedById.set(p.ex.sessionExerciseId, applied)
     return row
   })
+  // #5120: the reader caps these rows by role, so a step is judged with that cap.
+  markUnseenSteps(
+    planned.map(p => ({ id: p.ex.sessionExerciseId, role: p.ex.role, pct: p.pct })),
+    appliedById,
+    id => {
+      const i = asWritten.findIndex(p => p.ex.sessionExerciseId === id)
+      const ex = asWritten[i]?.ex
+      const lp = ex?.liftPreference
+      if (!ex || !lp) return undefined
+      const bodyweight = ex.exerciseType === 'bodyweight'
+      const without = applyLiftPreferenceToPlanRow(asWritten[i], { ...lp.preference, oneShot: null }, {
+        trainingGoal: signals.trainingGoal, phase: signals.phase, role: ex.role, bodyweight, basisKg: lp.basisKg, equipment: ex.equipment,
+      }).row.pct
+      return { without, basisKg: lp.basisKg, equipment: ex.equipment, holdBar: checkinHoldBar(lp.preference, { bodyweight }) }
+    },
+  )
   // #3890: the week's check-in hold, as after the model: a ceiling on a held lift's bar, last on the load.
   const held = holdPlanRows(
     planned.map(p => ({ id: p.ex.sessionExerciseId, pct: p.pct })),
@@ -1128,7 +1144,9 @@ async function runPrescriptionGeneration(
   const roleById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
   // #4130: the anchor of a lift lightened for a sore muscle: the load it would have had after these same
   // steps with nothing sore, and the same for the row #4128 records and for its load without the cut.
-  type Anchor = { pct: number; generatedPct: number; uncutPct: number }
+  // `unheldPct`, where the check-in holds that lift: the same load before the hold, so the other lifts are
+  // capped as for any held main lift and keep a record of their own loads (#5085).
+  type Anchor = { pct: number; generatedPct: number; uncutPct: number; unheldPct?: number }
   // Every step on the load, over `rows` (rewritten in place), with `deloaded` the rows left out of the
   // steps a lightened lift takes no part in.
   const settleLoads = async (rows: typeof parsed.exercises, deloaded: Set<string>, anchors: Map<string, Anchor>) => {
@@ -1212,6 +1230,8 @@ async function runPrescriptionGeneration(
         return { reps: a.reps, pct: clampPrescribedPct(a.pct, exZone) }
       }
     }
+    // #5120: each stepped lift's load from the same rules without its step.
+    const noStepById = new Map<string, number>()
     // #4128: one lift's autoregulation as it would run with no rep range, from the model's own reps, sets and load.
     const noRangeAutoreg = (id: string, sets: number, pct: number) =>
       applyAutoregulation(
@@ -1294,8 +1314,11 @@ async function runPrescriptionGeneration(
           const other = applyLiftPreferenceToPlanRow({ ...planRow, pct: unrounded }, lp.preference, prefCtx).row.pct
           unroundedPctById.set(ex.session_exercise_id, other)
           ex.pct = Math.min(ex.pct, other)
+          if (applied.loadStep === 'lighter') applied.loadStepMark = ex.pct
         }
         ex.rest_sec = row.restSec
+        if (applied.loadStep) noStepById.set(ex.session_exercise_id,
+          applyLiftPreferenceToPlanRow(planRow, { ...lp.preference, oneShot: null }, prefCtx).row.pct)
         if (Object.keys(applied).length > 0) appliedById.set(ex.session_exercise_id, applied)
       }
     }
@@ -1312,7 +1335,7 @@ async function runPrescriptionGeneration(
         rows.flatMap(ex => {
           const role = roleById.get(ex.session_exercise_id)
           return role
-            ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: anchors.get(ex.session_exercise_id)?.pct }]
+            ? [{ id: ex.session_exercise_id, role, pct: ex.pct, anchorPct: anchors.get(ex.session_exercise_id)?.unheldPct ?? anchors.get(ex.session_exercise_id)?.pct }]
             : []
         }),
       ).map(e => [e.id, e.pct]),
@@ -1337,6 +1360,20 @@ async function runPrescriptionGeneration(
       ex.pct = cappedPct.get(ex.session_exercise_id) ?? ex.pct
     }
 
+    // #5120: before the hold, which an undo takes back off both loads alike.
+    markUnseenSteps(
+      rows.map(ex => ({ id: ex.session_exercise_id, role: roleById.get(ex.session_exercise_id), pct: ex.pct,
+        anchorPct: anchors.get(ex.session_exercise_id)?.unheldPct ?? anchors.get(ex.session_exercise_id)?.pct })),
+      appliedById,
+      id => {
+        const lp = preferenceFor(id)
+        const sig = signalById.get(id)
+        const without = noStepById.get(id)
+        return lp && sig && without != null ? { without, basisKg: lp.basisKg, equipment: sig.equipment,
+          holdBar: checkinHoldBar(lp.preference, { bodyweight: sig.exerciseType === 'bodyweight' }) } : undefined
+      },
+    )
+
     // #3890: the week's check-in hold ("Heavy"), last on the load and enforced in code: a held lift's bar
     // is no heavier than the bar the person last used for it. A ceiling only, after every rule above
     // (the model, autoregulation, the preference, the anchor cap), and before the time budget so the plan
@@ -1348,15 +1385,28 @@ async function runPrescriptionGeneration(
       return lp && sig ? { preference: lp.preference, basisKg: lp.basisKg, equipment: sig.equipment, bodyweight: sig.exerciseType === 'bodyweight' } : undefined
     }
     // A cut rounded onto the held bar takes the pct the hold gives without the rounding, when that is lower.
-    const checkinHold = holdGeneratedRows(rows, unroundedPctById, holdCtx)
+    let checkinHold = holdGeneratedRows(rows, unroundedPctById, holdCtx)
+    // #5085: a held lift that is also lightened for soreness holds the others at its fresh-day load.
+    for (const ex of rows) {
+      const id = ex.session_exercise_id
+      const sore = deloaded.has(id) ? anchors.get(id) : undefined
+      const full = preDeloadById.get(id)
+      if (sore?.unheldPct == null || !full) continue
+      checkinHold = {
+        weekStart: checkinHold?.weekStart ?? checkinWeekStart,
+        rows: { ...checkinHold?.rows, [id]: { pct: full.pct, heldPct: full.pct, soreFrom: sore.unheldPct, soreHeld: sore.pct } },
+      }
+    }
     // #5051: the role cap again, against the held load, so the stored plan is what every later read shows.
-    capHeldFollowers(rows, checkinHold, id => roleById.get(id), id => anchors.get(id)?.pct)
+    capHeldFollowers(rows, checkinHold, id => roleById.get(id), id => anchors.get(id)?.pct, id => deloaded.has(id))
     return { autoreg, appliedById, uncutPctById, checkinHold, cutBasis, preferenceFor }
   }
 
   // A sore day is first worked out as a fresh one, from the numbers each lightened lift had before, so
   // no lift is capped higher than it would be then.
   const anchors = new Map<string, Anchor>()
+  // #5050: and that fresh row itself, which the lift comes back with when the soreness clears.
+  const freshDayById = new Map<string, NonNullable<AiPrescriptionExercise['freshDay']>>()
   if (deloadedIds.size > 0) {
     const fresh = parsed.exercises.map(ex => {
       const full = deloadedIds.has(ex.session_exercise_id) ? preDeloadById.get(ex.session_exercise_id) : undefined
@@ -1373,6 +1423,19 @@ async function runPrescriptionGeneration(
         pct: ex.pct,
         generatedPct: settled.appliedById.get(id)?.generated?.pct ?? ex.pct,
         uncutPct: settled.uncutPctById.get(id) ?? ex.pct,
+        ...((settled.checkinHold?.rows[id]?.pct ?? ex.pct) > ex.pct && { unheldPct: settled.checkinHold!.rows[id].pct }),
+      })
+      const lp = settled.preferenceFor(id)
+      const sets = applyPlanSetsDelta(ex.sets, lp?.preference,
+        { trainingGoal: signals.trainingGoal, phase: loadPhase, role: roleById.get(id) ?? UNCLASSIFIED_EXERCISE_ROLE })
+      const applied = appliedAfterBudgetRest(sets == null ? settled.appliedById.get(id) : mergeApplied(settled.appliedById.get(id), {
+        setsDelta: lp!.preference.oneShot!.setsDelta!, oneShotSetAt: lp!.preference.oneShot!.setAt.toISOString(),
+      }), ex.rest_sec)
+      freshDayById.set(id, {
+        sets: sets ?? ex.sets, reps: ex.reps, restSec: ex.rest_sec,
+        // Before the hold: it is applied when the soreness clears, as it stands then.
+        pct: settled.checkinHold?.rows[id]?.pct ?? settled.checkinHold?.capped?.[id]?.pct ?? ex.pct,
+        ...liftPreferenceField(applied),
       })
     }
   }
@@ -1386,7 +1449,7 @@ async function runPrescriptionGeneration(
     .filter(ex => roleById.get(ex.session_exercise_id) === anchor)
     // A held main lift caps at its held load with or without the cut.
     .map(ex => Math.min(anchors.get(ex.session_exercise_id)?.uncutPct ?? uncutPctById.get(ex.session_exercise_id) ?? ex.pct,
-      checkinHold?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
+      checkinHold?.rows[ex.session_exercise_id]?.soreHeld ?? checkinHold?.rows[ex.session_exercise_id]?.heldPct ?? Infinity)))
   const cutById = new Map<string, { from: number; to: number }>()
   for (const ex of parsed.exercises) {
     const note = autoreg.notes[ex.session_exercise_id]
@@ -1403,8 +1466,9 @@ async function runPrescriptionGeneration(
     const restated = restateCutNote(note, before, prescribedBar(basis, ex.pct, equipment)!)
     if (restated) {
       autoreg.notes[ex.session_exercise_id] = restated
-      // A cut from a held bar has no percentage of its own to start from: the note stands as it is.
-      if (before === uncutBar) cutById.set(ex.session_exercise_id, { from: uncut, to: ex.pct })
+      // A cut from a held bar starts from the load that is that bar, so a pounds lift can restate it too (#5101).
+      const from = before === uncutBar ? uncut : Math.min(uncut, pctAtOrUnderBar(before, basis, equipment))
+      cutById.set(ex.session_exercise_id, { from, to: ex.pct })
     } else delete autoreg.notes[ex.session_exercise_id]
   }
 
@@ -1514,6 +1578,7 @@ async function runPrescriptionGeneration(
         preDeload: preDeloadById.get(ex.session_exercise_id),
         // #4130: the load a later read or restate caps the other lifts at (`applyStoredRoleCaps`).
         soreFromPct: anchors.get(ex.session_exercise_id)?.pct,
+        freshDay: freshDayById.get(ex.session_exercise_id),
       }),
     })),
     estimatedSessionDurationMin,

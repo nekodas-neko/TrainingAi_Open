@@ -84,7 +84,7 @@ export function restatePlanRow<R extends RestatableRow>(row: R, pref: LiftPrefer
   if (pref.repRange && (applied.repRange || (!generated && prev?.repRange))) record.repRange = pref.repRange
   if (applied.generated) record.generated = applied.generated
   if (pref.restSec != null && restSec === pref.restSec && (applied.restSec != null || prev?.restSec != null)) record.restSec = pref.restSec
-  if (applied.loadStep) record.loadStep = applied.loadStep
+  if (applied.loadStep) { record.loadStep = applied.loadStep; record.loadStepMark = applied.loadStepMark }
   if (sets !== out.sets) record.setsDelta = pref.oneShot!.setsDelta!
   if (record.loadStep || record.setsDelta) record.oneShotSetAt = pref.oneShot!.setAt.toISOString()
 
@@ -118,6 +118,13 @@ export interface RestateInputs {
   equipment: string[] | null
 }
 
+/** The fresh-day record of a lightened row under `pref`. Its load only ever lowers what caps the other lifts. */
+function restateFreshDay<R extends AiPrescription['exercises'][number]>(ex: R, pref: LiftPreference | null, ctx: RestateCtx): R {
+  const freshDay = restatePlanRow(ex.freshDay!, pref, ctx)
+  if (freshDay === ex.freshDay) return ex
+  return { ...ex, freshDay, ...(ex.soreFromPct != null && { soreFromPct: Math.min(ex.soreFromPct, freshDay.pct) }) }
+}
+
 /**
  * The plan as generation would store it with `pref`, or the same object when nothing changes. The one
  * function that restates a whole stored plan for ONE lift's changed preference: the Coach's preview and
@@ -135,7 +142,16 @@ export function restatePlan(ctx: RestateInputs, plan: { programSessionId: string
   const cappedRows: NonNullable<NonNullable<AiPrescription['checkinHold']>['capped']> = { ...hold?.capped }
   const exercises = plan.prescription.exercises.map(ex => {
     const role = slotIds.get(ex.sessionExerciseId)
-    // A deloaded row is not restated, and keeps its record for a revert and the week's end.
+    // A deloaded row is not restated, and keeps its record for a revert and the week's end. What a row
+    // lightened for soreness would have on a fresh day is restated, as a fresh day's row is (#5050).
+    if (role && ex.deloaded && ex.freshDay) {
+      const fresh = restateFreshDay(ex, pref, {
+        trainingGoal: ctx.trainingGoal, phase: plan.prescription.phase, role,
+        bodyweight: ctx.bodyweight, basisKg: ctx.basisKg, equipment: ctx.equipment, budgetHeldRest: false,
+      })
+      if (fresh !== ex) changed = true
+      return fresh
+    }
     if (!role || ex.deloaded) return ex
     const { row: out, held, capped } = rewriteHeldRow(ex, hold, row => restatePlanRow(row, pref, {
       trainingGoal: ctx.trainingGoal, phase: plan.prescription.phase, role,

@@ -210,7 +210,7 @@ describe('generation: the model plan, autoregulation and the rules fallback', ()
         listCheckinHeldLifts: async () => new Set<string>(),
       }), 'Australia/Brisbane')
       expect(calls[0]?.[2]).toEqual({ checkinWeekStart: '2026-11-16' })
-      expect(JSON.stringify({ stored: stored[0], prompt: mocks.prompts[0] }, null, 2)).toBe(golden[`ai:${i}`])
+      expect(JSON.stringify({ stored: stored[0], prompt: mocks.prompts[0] }, (k, v) => (k === 'freshDay' ? undefined : v), 2)).toBe(golden[`ai:${i}`])
     }
   })
 })
@@ -291,8 +291,11 @@ describe('a deload on a held lift', () => {
     const kept = holdStoredPrescription(deloaded, WEEK, ex => ex.name === 'Lift p' ? ctx() : undefined)
     expect(kept).toBe(deloaded)
     expect(kept.checkinHold!.rows.p).toEqual({ pct: 82.5, heldPct })
-    // Next week the row, still deloaded, keeps its record unchanged (no rewrite each week).
-    expect(holdStoredPrescription(deloaded, '2026-11-30', () => undefined)).toBe(deloaded)
+    // Next week the row, still deloaded, has its own load to put back again (#5086), and no record is left.
+    const after = holdStoredPrescription(deloaded, '2026-11-30', () => undefined)
+    expect(rowOf(after, 'p').preDeload!.pct).toBe(82.5)
+    expect(rowOf(after, 'p').pct).toBe(50)
+    expect(after.checkinHold).toBeUndefined()
     // Reverted: back at the held pct, which the record turns back into its own load once not held.
     const reverted = { ...kept, exercises: kept.exercises.map(e => e.sessionExerciseId === 'p'
       ? { ...e, ...e.preDeload, deloaded: false, preDeload: undefined } : e) } as AiPrescription

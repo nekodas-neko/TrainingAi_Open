@@ -30,6 +30,22 @@ export function mroundStepUp(value: number, step: number): number {
   return Math.max(MIN_BAR_KG, Math.min(MAX_BAR_KG, Math.ceil(value / step) * step))
 }
 
+/** #5040: a CUT load on its plate step: the step at or below it, so the cut always shows on the bar. */
+export function mroundStepDown(value: number, step: number): number {
+  return Math.max(MIN_BAR_KG, Math.min(MAX_BAR_KG, Math.floor(value / step + 1e-9) * step))
+}
+
+/** The empty barbell. */
+const EMPTY_BARBELL_KG = 20
+
+/** #5040: a suggested cut on its plate step, rounded down, except that rounding down never takes a
+ *  barbell under the empty bar: there the nearest step stands, as before. */
+export function mroundCut(value: number, equipment?: string[] | null): number {
+  const step = weightStepFor(equipment)
+  const down = mroundStepDown(value, step)
+  return equipment?.includes('barbell') && down < EMPTY_BARBELL_KG ? mroundStep(value, step) : down
+}
+
 /** #2762: true when `mroundStepUp` would cut this prescription down to MAX_BAR_KG, so the screen
  *  can say the bar is capped instead of showing 250 as if it were the real figure. */
 export function barIsCapped(value: number | null | undefined): boolean {
@@ -44,6 +60,14 @@ export function prescribedBar(
   equipment?: string[] | null,
 ): number | null {
   return basis ? mroundStepUp((basis * pct) / 100, weightStepFor(equipment)) : null
+}
+
+/** The highest percentage (to 0.1) that prices `bar` or less from `basis`: a stored figure for a bar
+ *  that must never read back as the plate above it. */
+export function pctAtOrUnderBar(bar: number, basis: number, equipment?: string[] | null): number {
+  let tenths = Math.floor((bar / basis) * 1000 + 1e-9)
+  while (tenths > 0 && prescribedBar(basis, tenths / 10, equipment)! > bar) tenths -= 1
+  return tenths / 10
 }
 
 export interface InitialWeightInputs {
