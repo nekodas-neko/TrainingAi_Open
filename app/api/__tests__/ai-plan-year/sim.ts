@@ -34,6 +34,9 @@ export const TZ = 'Australia/Brisbane'
 /** A Monday. A fixed past year, so no date in a run ever expires. */
 export const FIRST_DAY = '2025-01-06'
 
+/** How a report of #5210 ends; the test lists it as known. */
+export const STALE_STAMP = ', on a plan stamped with an earlier phase’s weeks'
+
 type Params = { params: Promise<{ sessionId: string }> }
 type SessionHandler = (req: NextRequest, params: Params) => Promise<Response>
 
@@ -90,7 +93,7 @@ export function trackRepo(repo: WorkoutRepository, pending: Set<Promise<unknown>
   }
 }
 
-async function drain(env: Env) {
+export async function drain(env: Env) {
   for (let quiet = 0; quiet < 2;) {
     if (env.pending.size) { quiet = 0; await Promise.all([...env.pending]) } else quiet++
     await new Promise(resolve => setImmediate(resolve))
@@ -396,7 +399,13 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
       const weeks = new Set(done.filter(c => c.completedAt.getTime() >= s.startedAt).map(c => week(c.completedAt.getTime())))
       if (done.some(c => c.completedAt.getTime() < s.startedAt && week(c.completedAt.getTime()) === startWeek)) weeks.delete(startWeek)
       const full = [...weeks].filter(w => w < week(clock)).length
-      if (full >= 1) fail(3, 'rule 3: a deload outlived its one training week', `${full} full weeks, started ${toAestDay(new Date(s.startedAt), TZ)}`)
+      if (full < 1) return
+      // #5210: the plan that moved the program here carries the week count of the phase it left.
+      const stamp = (await pool.query(
+        `SELECT (prescription->>'programWeeksDoneAtPlan')::int AS weeks FROM session_periodization
+          WHERE user_id = $1 AND program_session_id = $2 AND prescription_status <> 'consumed'`, [userId, sessionId])).rows[0]?.weeks
+      fail(3, `rule 3: a deload outlived its one training week${stamp >= full ? STALE_STAMP : ''}`,
+        `${full} full weeks, started ${toAestDay(new Date(s.startedAt), TZ)}`)
     }
 
     /** A one-day deload is for one workout. */

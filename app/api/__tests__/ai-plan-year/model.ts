@@ -6,7 +6,7 @@ import { NoObjectGeneratedError } from 'ai'
 import { PrescriptionSchema } from '@trainingai/shared/ai-periodization/prescription-schema'
 import { rng } from '../two-phone/rng'
 
-export type ModelMood = 'normal' | 'deload-happy' | 'move-happy' | 'broken'
+export type ModelMood = 'normal' | 'deload-happy' | 'move-happy' | 'broken' | 'calm'
 
 const PHASES = ['accumulation', 'intensification', 'realisation', 'deload'] as const
 type Phase = (typeof PHASES)[number]
@@ -35,7 +35,9 @@ export function makeModel(seed: number) {
     if (!current || !lifts.length) throw new Error('the stand-in could not read the prompt')
 
     const roll = r.next()
-    const [stay, move, deload, swap, refusal, broken] = mood === 'deload-happy' ? [0.2, 0.05, 0.6, 0.05, 0.05, 0.05]
+    // `calm` always says stay: the scripted sequences use it.
+    const [stay, move, deload, swap, refusal, broken] = mood === 'calm' ? [1, 0, 0, 0, 0, 0]
+      : mood === 'deload-happy' ? [0.2, 0.05, 0.6, 0.05, 0.05, 0.05]
       : mood === 'move-happy' ? [0.15, 0.7, 0.05, 0.02, 0.04, 0.04]
       : mood === 'broken' ? [0.1, 0.1, 0.05, 0.05, 0.25, 0.45]
       : [0.55, 0.18, 0.07, 0.05, 0.05, 0.07]
