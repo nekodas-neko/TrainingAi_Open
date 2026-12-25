@@ -74,13 +74,13 @@ test('today: energy, log food and water, meals, My foods and the plan, then the 
   ]);
 });
 
-test('the water button says 0 ml with nothing logged, then the amount, and opens the water sheet', async () => {
-  for (const [ml, amount] of [[null, '0 ml'], [0, '0 ml'], [750, '750 ml'], [1250, '1.3 L']] as const) {
+test('the water button says Water with no known total, 0 ml with nothing logged, then the amount, and opens the water sheet', async () => {
+  for (const [ml, amount] of [[null, 'Water'], [0, '0 ml'], [750, '750 ml'], [1250, '1.3 L']] as const) {
     state.waterMl = ml;
     await show();
     const water = document.querySelector('[data-mark="water"]')!;
     assert.equal(water.textContent, amount);
-    assert.equal(water.getAttribute('aria-label'), `Water, ${amount}`);
+    assert.equal(water.getAttribute('aria-label'), ml === null ? 'Water' : `Water, ${amount}`);
   }
   await tap('water');
   assert.match(document.body.textContent!, /water sheet/);

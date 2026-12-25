@@ -11,7 +11,8 @@ export const WeeklyNutrition = mark('week');
 export const SupplementsSection = mark('supplements');
 export const NutritionStatus = () => null;
 export const MealSectionHeader = ({ name }: P) => h('div', { 'data-mark': `meal ${name as string}` });
-export const ActiveMealPlan = ({ foodsRow }: P) => h('div', { 'data-mark': 'plan' }, foodsRow as ReactNode);
+export const ActiveMealPlan = ({ foodsRow, children }: P) =>
+  h('div', null, children, h('div', { 'data-mark': 'plan' }, foodsRow as ReactNode));
 export const AppButton = ({ title, onPress, disabled }: P) =>
   h('button', { 'data-mark': title, onClick: onPress as () => void, disabled: !!disabled }, title as string);
 export const ListRow = ({ title, onPress }: P) =>

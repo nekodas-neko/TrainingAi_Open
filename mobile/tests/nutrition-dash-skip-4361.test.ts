@@ -8,9 +8,9 @@ import { waterTileCaption } from '../src/features/health/data/water-entry.ts';
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
-// #4146 replaced the "Not logged" tile with a button that says "0 ml".
+// #4146 replaced the "Not logged" tile with a button; with no known total it draws no figure.
 test('the water button says 0 ml when nothing is logged', () => {
-  assert.equal(waterTileCaption(null), '0 ml');
+  assert.equal(waterTileCaption(null), null);
   assert.equal(waterTileCaption(0), '0 ml');
   assert.equal(waterTileCaption(750), '750 ml');
   assert.match(read('features/nutrition/screens/NutritionScreen.tsx'), /waterTileCaption\(/);
@@ -21,6 +21,7 @@ test('the meal header skip control is the word Skip, not a bare icon', () => {
   assert.match(header, /title="Skip"/);
   // #4146: bordered and drawn small, with the hit area kept at the 48 dp touch target.
   assert.match(header, /title="Skip"\s*variant="surface"/);
-  assert.match(header, /hitSlop=\{slopTo\(theme\.sizes\.touchTarget, theme\.sizes\.control\)\}/);
+  // Up and down only: sideways it would run into the plus.
+  assert.match(header, /hitSlop=\{\{\s*top: slopTo\([^)]*\),\s*bottom: slopTo\([^)]*\),\s*\}\}/);
   assert.doesNotMatch(header, /icon=\{status === 'skipped' \? 'undo' : 'skip'\}/);
 });

@@ -26,7 +26,7 @@ const show = async () => {
   await dom.act(async () =>
     dom.root.render(
       dom.h(ActiveMealPlan, {
-        key: Math.random(), date: '2026-10-11',
+        key: Math.random(), date: '2026-10-11', onLogFood: () => {},
         foodsRow: dom.h(ListRow as never, { title: 'My foods', onPress: () => calls.push('foods') }),
         onManage: () => calls.push('manage'), onSetup: () => calls.push('setup'),
         onStepByStep: () => calls.push('steps'),
@@ -70,4 +70,26 @@ test('while the plan is being read My foods is already there', async () => {
   assert.deepEqual(buttons(), ['My foods']);
   assert.ok(document.querySelector('progress'));
   state.loading = false;
+});
+
+test('the estimated meals stand above the day’s meals, the review card below with the plan', async () => {
+  const variant = { dayType: 'all', meals: [], targetCalories: 2000, targetProteinG: 1, targetCarbsG: 1, targetFatG: 1 };
+  state.loading = false;
+  state.plans = {
+    activePlanId: 'p1',
+    plans: [{ id: 'p1', name: 'Made-up plan', variants: [variant], lastReviewedAt: '2020-01-01T00:00:00Z' }],
+  };
+  await dom.act(async () =>
+    dom.root.render(
+      dom.h(ActiveMealPlan, {
+        key: Math.random(), date: '2026-10-11', onLogFood: () => {}, onManage: () => {}, onSetup: () => {},
+        foodsRow: dom.h(ListRow as never, { title: 'My foods', onPress: () => {} }),
+      }, dom.h('p', null, 'the meals')),
+    ),
+  );
+  const text = document.getElementById('root')!.textContent!;
+  const at = ['estimated meals', 'the meals', 'My foods', 'Time to review your meal plan', 'Made-up plan'].map((part) =>
+    text.indexOf(part),
+  );
+  assert.ok(at.every((position, i) => position >= 0 && (i === 0 || position > at[i - 1])), `${at}`);
 });

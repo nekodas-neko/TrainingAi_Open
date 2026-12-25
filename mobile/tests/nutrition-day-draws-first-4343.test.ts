@@ -60,7 +60,7 @@ test('the energy card reserves its budget block only while that read is pending'
 test("the plan card holds its place instead of offering 'build a plan' while plans load", () => {
   const plan = src('features/meal-plans/components/PlanMeals.tsx');
   assert.ok(plan.indexOf('resourceWaiting(state)') > 0);
-  assert.ok(plan.indexOf('resourceWaiting(state)') < plan.indexOf('return <BuildPlanPrompt'));
+  assert.ok(plan.indexOf('resourceWaiting(state)') < plan.indexOf('below = <BuildPlanPrompt'));
 });
 
 const theme = {

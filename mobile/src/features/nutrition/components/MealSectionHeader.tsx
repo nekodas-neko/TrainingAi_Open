@@ -102,12 +102,16 @@ export function MealSectionHeader({
             onPress={() => void skip()}
           />
         ) : status !== 'recorded' ? (
-          // Drawn smaller than a button, with its hit area kept at 48 dp (#4146).
+          // Drawn smaller than a button, with its hit area kept at 48 dp (#4146): grown up and down only,
+          // so it does not run into the plus beside it.
           <AppButton
             title="Skip"
             variant="surface"
             textVariant="caption"
-            hitSlop={slopTo(theme.sizes.touchTarget, theme.sizes.control)}
+            hitSlop={{
+              top: slopTo(theme.sizes.touchTarget, theme.sizes.control),
+              bottom: slopTo(theme.sizes.touchTarget, theme.sizes.control),
+            }}
             style={{
               minHeight: theme.sizes.control,
               minWidth: theme.sizes.touchTarget,

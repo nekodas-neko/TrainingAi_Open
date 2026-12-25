@@ -5,6 +5,8 @@ import {
   validWaterMlDeltaOrNull,
   WATER_ML_DELTA_MAX,
 } from '@trainingai/shared/validation/body-metrics';
+import { toAestDay } from '@trainingai/shared/date-utils';
+import { overlayBody, type HealthState } from './HealthStore.ts';
 
 /**
  * A typed water amount, judged the way the current app's Log button does: nothing to log until
@@ -26,9 +28,35 @@ export function waterTodayLine(totalMl: number | null | undefined): string {
   return `Today so far: ${totalMl ? formatWaterMl(totalMl) : 'none yet'}`;
 }
 
-/** The water button's amount: the total, "0 ml" with nothing logged, never a dash that reads as a minus (#4361, #4146). */
-export function waterTileCaption(totalMl: number | null | undefined): string {
-  return formatWaterMl(totalMl ?? 0);
+/**
+ * Today's water as this phone knows it, or null when it does not (#4146). A saved answer read today
+ * settles it, "nothing" included; without one, only water logged on this phone and still waiting is
+ * known.
+ */
+export function knownWaterMl(
+  state: Pick<HealthState, 'body' | 'bodyAt' | 'operations' | 'denied'>,
+  { today, timezone }: { today: string; timezone: string },
+): number | null {
+  if (state.denied) return null;
+  const body = overlayBody(state.body, state.operations, today);
+  const row = body?.today?.date === today ? body.today : body?.recent.find((r) => r.date === today);
+  if (state.body) {
+    if (row?.waterMl != null) return row.waterMl;
+    if (state.bodyAt && toAestDay(new Date(state.bodyAt), timezone) === today) return 0;
+  }
+  const waiting = state.operations.reduce(
+    (sum, op) =>
+      op.date === today && 'waterMlDelta' in op.payload && typeof op.payload.waterMlDelta === 'number'
+        ? sum + op.payload.waterMlDelta
+        : sum,
+    0,
+  );
+  return waiting > 0 ? waiting : null;
+}
+
+/** The water button's amount, never a dash that reads as a minus (#4361). Null draws no figure. */
+export function waterTileCaption(totalMl: number | null): string | null {
+  return totalMl === null ? null : formatWaterMl(totalMl);
 }
 
 /**
