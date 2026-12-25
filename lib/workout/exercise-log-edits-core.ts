@@ -81,6 +81,8 @@ export async function editExerciseLogWithRepo(
      WHERE el.id = $1 AND el.deleted_at IS NULL`,
     [exerciseLogId],
   )
+  // #5173: deleted, or its account, since the ownership read above.
+  if (ctxRows.length === 0) return { found: false, superseded: false }
   const exerciseName = ctxRows[0].exercise_name
   const exerciseType = await repo.getExerciseType(exerciseName)
   const styles = await repo.listProgressionStyles(userId)

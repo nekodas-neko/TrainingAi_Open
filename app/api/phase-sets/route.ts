@@ -4,7 +4,7 @@ import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PhaseSetWriteBody } from '@trainingai/shared/validation/phase-set'
 import { rateLimit } from '@/lib/rate-limit'
-import { tooManyRequests } from '@/lib/api/route-errors'
+import { tooManyRequests, withRouteErrors } from '@/lib/api/route-errors'
 import { withNoStore } from '@/lib/api/no-store'
 
 // A phase set: a name and its phases.
@@ -51,19 +51,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid styleId' }, { status: 400 })
   }
 
-  const phaseSet = await repo.createPhaseSet(
-    userId,
-    body.name,
-    phasesIn.map((p, i) => ({
-      position: i,
-      name: p.name,
-      durationCycles: p.durationCycles,
-      phaseType: p.phaseType,
-      primaryStyleId: p.primaryStyleId,
-      secondaryStyleId: p.secondaryStyleId,
-    })),
-  )
-  return NextResponse.json({ phaseSet })
+  // #5172: a name already in use answers 409 in words.
+  return withRouteErrors(async () => {
+    const phaseSet = await repo.createPhaseSet(
+      userId,
+      body.name,
+      phasesIn.map((p, i) => ({
+        position: i,
+        name: p.name,
+        durationCycles: p.durationCycles,
+        phaseType: p.phaseType,
+        primaryStyleId: p.primaryStyleId,
+        secondaryStyleId: p.secondaryStyleId,
+      })),
+    )
+    return NextResponse.json({ phaseSet })
+  })
 }
 
 export const GET = withNoStore(getHandler)

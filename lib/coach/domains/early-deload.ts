@@ -119,6 +119,35 @@ async function markedByAnotherDeload(db: Db, userId: string, programId: string, 
     .map(w => w.id))
 }
 
+/**
+ * #5184: of these workouts, the deload-phase ones already marked that no other week accounts for. They were
+ * marked by the logging that #5186 changed, so Undo of the start must leave them marked.
+ */
+async function markedBeforeStart(db: Db, userId: string, programId: string, sessionIds: string[]): Promise<string[]> {
+  if (sessionIds.length === 0) return []
+  const rows = await db.select({ id: s.workoutSessions.id }).from(s.workoutSessions)
+    .where(and(
+      eq(s.workoutSessions.userId, userId), inArray(s.workoutSessions.id, sessionIds),
+      eq(s.workoutSessions.phaseType, 'deload'), eq(s.workoutSessions.isEarlyDeload, true),
+    ))
+  const ids = rows.map(r => r.id)
+  const other = await markedByAnotherDeload(db, userId, programId, ids)
+  return ids.filter(id => !other.has(id))
+}
+
+/** #5184: the workouts an Undo of a start leaves marked. A record with no list was written before #5186,
+ *  when every deload-phase workout was marked as it was logged. */
+async function keptByUndo(db: Db, userId: string, keepMarked: unknown, sessionIds: string[]): Promise<Set<string>> {
+  if (Array.isArray(keepMarked)) return new Set(keepMarked as string[])
+  if (sessionIds.length === 0) return new Set()
+  const rows = await db.select({ id: s.workoutSessions.id }).from(s.workoutSessions)
+    .where(and(
+      eq(s.workoutSessions.userId, userId), inArray(s.workoutSessions.id, sessionIds),
+      eq(s.workoutSessions.phaseType, 'deload'),
+    ))
+  return new Set(rows.map(r => r.id))
+}
+
 const UNDO_NOT_APPLICABLE_NOTE = 'The program is now run by hand, so the deload week was not put back.'
 
 export function earlyDeloadHandler(today: string, timezone: string): DomainHandler {
@@ -223,7 +252,9 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         if (starting && !earlyDeloadApplies(state.phaseMode)) {
           return { ok: false, reason: 'invalid', detail: EARLY_DELOAD_MANUAL_REFUSAL }
         }
+        let keepMarked: string[] = []
         await t.transaction(async tx => {
+          if (starting) keepMarked = await markedBeforeStart(tx as unknown as Db, userId, state.programId, state.todaySessionIds)
           await tx.update(s.programs)
             .set({ earlyDeloadWeekStart: starting ? today : null })
             .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
@@ -250,6 +281,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
             earlyDeloadWeekStart: state.earlyDeloadWeekStart,
             sessionIds: state.todaySessionIds,
             wasFlagged: !starting,
+            ...(starting ? { keepMarked } : {}),
           },
           targetId: state.programId,
         }
@@ -281,6 +313,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
           .set({ earlyDeloadWeekStart: (before.earlyDeloadWeekStart as string | null) ?? null })
           .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
         const held = wasFlagged ? new Set<string>() : await markedByAnotherDeload(tx as unknown as Db, userId, targetId, sessionIds)
+        if (!wasFlagged) for (const id of await keptByUndo(tx as unknown as Db, userId, before.keepMarked, sessionIds)) held.add(id)
         const marked = sessionIds.filter(id => !held.has(id))
         if (marked.length > 0) {
           await tx.update(s.workoutSessions)

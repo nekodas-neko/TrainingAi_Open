@@ -68,7 +68,7 @@ import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health
 import { activityHrWindows } from '@trainingai/shared/health/activity-hr-windows'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { logError } from '@/lib/observability/log-error'
-import { lockAccountRow } from '@/lib/coach/lock-wait'
+import { lockAccountRow, lockAccountRowForReplace, withBoundedLockWait } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -2854,10 +2854,13 @@ export async function freezeWorkoutHrDensity(tx: Db | Tx, cutoff: SQL): Promise<
     ))
   // #5124: the account rows before the first verdict is written, in id order. The prune then deletes heart
   // rate, which an account deletion's cascade may already hold while it waits for these verdict rows.
+  // Bounded like every other writer's: past `lockWait` this pass fails and the next interval runs it again.
   if (rows.length > 0) {
-    await tx.select({ id: s.users.id }).from(s.users)
-      .where(inArray(s.users.id, [...new Set(rows.map(r => r.userId))]))
-      .orderBy(s.users.id).for('key share')
+    await withBoundedLockWait(tx as Db, async () => {
+      await tx.select({ id: s.users.id }).from(s.users)
+        .where(inArray(s.users.id, [...new Set(rows.map(r => r.userId))]))
+        .orderBy(s.users.id).for('key share')
+    })
   }
   let stored = 0
   for (const verdict of [true, false]) {
@@ -3447,7 +3450,7 @@ export async function replaceOuraDailySummary(db: Db, userId: string, rows: Oura
   if (rows.length === 0) return
   const values = collapseOnConflict(rows.map(r => summaryRowValues(userId, r)), r => r.date)
   await db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     await tx.delete(s.ouraDailySummary).where(eq(s.ouraDailySummary.userId, userId))
     await tx.insert(s.ouraDailySummary).values(values)
   })

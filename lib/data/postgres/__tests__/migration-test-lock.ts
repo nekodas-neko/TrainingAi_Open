@@ -58,8 +58,8 @@ export function lockPidsStillHeld(): number[] {
 export const LOCK_PG_LOCKS_OBJID = MIGRATION_TEST_LOCK_KEY
 
 /**
- * Runs a whole migration file the way `ensureSchema` does — one multi-statement simple query, so
- * Postgres wraps it in a single implicit transaction — with one statement prepended.
+ * Runs a whole migration file the way `ensureSchema` does — one multi-statement simple query in one
+ * transaction — after taking `users` and every user row.
  *
  * **DV-3.** The advisory lock above stops two *migrations* running at once. It does nothing about
  * the other 162 test files that create a user and `DELETE FROM users` in `afterAll`, and migrations
@@ -71,24 +71,62 @@ export const LOCK_PG_LOCKS_OBJID = MIGRATION_TEST_LOCK_KEY
  * `exercise_estimates_user_id_fkey` the moment the delete commits. That is the CI failure DV-3
  * saw on PR #1419 — one red run out of 997 files, green on re-run.
  *
- * Reproduced deterministically rather than inferred: hold an uncommitted `DELETE FROM users` on a
- * second connection, start the migration, wait for it to block, commit the delete. Without this
- * lock that is `23503 exercise_estimates_user_id_fkey`, three times out of three; with it, green,
- * three times out of three. `migration-test-lock.test.ts` runs exactly that sequence.
+ * `SHARE` on `users` is the weakest mode that conflicts with the `ROW EXCLUSIVE` a `DELETE` takes,
+ * and it is self-compatible, so the migration tests do not block each other on it.
  *
- * `SHARE` is the weakest mode that conflicts with the `ROW EXCLUSIVE` a `DELETE` takes, and it is
- * self-compatible, so the migration tests do not block each other on it. Taking it FIRST, before
- * the migration touches anything else, is what keeps it deadlock-free against the ordinary tests:
- * they hold only their own short `DELETE FROM users` lock and never wait on a table this
- * transaction already holds. A test that deleted a user *and* wrote a migration-touched table
- * inside one explicit transaction could still deadlock; none does today, and Postgres would
- * detect it rather than hang.
+ * **#5188 — the user rows too.** `deleteAccount` locks the person's row and reads tables
+ * (`ai_call_log`, `error_events`, `exercise_library`, more for an admin wipe) before its `DELETE`.
+ * `SHARE` does not wait for that row lock, so a replay that then altered one of those tables waited
+ * for the deletion while the deletion's `DELETE` waited for the replay. Holding every user row waits
+ * such a deletion out, and one that starts later stops at its first statement. `FOR NO KEY UPDATE`
+ * does not conflict with the `FOR KEY SHARE` of a foreign-key check, so other tests' inserts carry on.
  *
- * Not a retry, deliberately — Q-171 says so, and a flaky red is how a real regression gets waved
- * through.
+ * **Never wait while holding.** Waiting for either lock with the other already held deadlocks against
+ * a plain `DELETE FROM users` that arrives in between. So both are asked for with `NOWAIT`, and when
+ * one is taken everything is let go and asked for again after a pause, up to `timeoutMs`. Only the
+ * two lock statements are tried again: the migration runs once, when both are held, and a failure in
+ * it fails the test at once. That is polling for a lock, as `acquire` below does, not a retry of the
+ * thing under test (Q-171).
+ *
+ * What is left: the migration itself may wait, holding these locks, for a transaction that wrote a
+ * table it touches and only then asks for a user row or deletes one. No test does that today, and
+ * Postgres would detect it rather than hang.
  */
-export function runMigrationSql(pool: Pool, sql: string) {
-  return pool.query(`LOCK TABLE users IN SHARE MODE;\n${sql}`)
+export async function runMigrationSql(
+  pool: Pool,
+  sql: string,
+  { onBusy, timeoutMs = 20_000 }: { onBusy?: () => void; timeoutMs?: number } = {},
+) {
+  const client = await pool.connect()
+  try {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      await client.query('BEGIN')
+      try {
+        // Table first: with it held no row can appear or be deleted, so the rows asked for are all of them.
+        await client.query('LOCK TABLE users IN SHARE MODE NOWAIT;\nSELECT 1 FROM users FOR NO KEY UPDATE NOWAIT')
+        break
+      } catch (e) {
+        await client.query('ROLLBACK')
+        if ((e as { code?: string }).code !== '55P03') throw e
+        if (Date.now() > deadline) {
+          throw new Error(`runMigrationSql: users was never free for ${timeoutMs} ms, so the migration did not run`, { cause: e })
+        }
+        onBusy?.()
+        await new Promise(r => setTimeout(r, 20 + Math.random() * 30))
+      }
+    }
+    try {
+      const result = await client.query(sql)
+      await client.query('COMMIT')
+      return result
+    } catch (e) {
+      await client.query('ROLLBACK')
+      throw e
+    }
+  } finally {
+    client.release()
+  }
 }
 
 export interface MigrationLock {

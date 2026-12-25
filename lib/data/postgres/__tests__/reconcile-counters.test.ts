@@ -4,7 +4,7 @@
 // set DATABASE_URL, so these run there; to reproduce CI locally you must set it too,
 // otherwise vitest silently skips ~49 tests and a green local run means little.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { migrationTestLock } from './migration-test-lock'
+import { migrationTestLock, runMigrationSql } from './migration-test-lock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -392,7 +392,7 @@ describe.skipIf(!canRun)('reconcileUserStats counts completed workouts only (Q-8
 
     const sqlText = readFileSync(
       join(process.cwd(), 'lib/data/postgres/migrations/146_backfill_completed_workouts.sql'), 'utf8')
-    await pool.query(sqlText)
+    await runMigrationSql(pool, sqlText)
 
     const rows = (await pool.query(
       `SELECT id, completed_at FROM workout_sessions WHERE id = ANY($1)`, [[finisher, abandon]])).rows
@@ -402,7 +402,7 @@ describe.skipIf(!canRun)('reconcileUserStats counts completed workouts only (Q-8
 
     // Re-running must be a no-op, not a re-stamp — it only ever touches NULLs.
     const before = byId.get(finisher)
-    await pool.query(sqlText)
+    await runMigrationSql(pool, sqlText)
     const after = (await pool.query(`SELECT completed_at FROM workout_sessions WHERE id = $1`, [finisher])).rows[0]
     expect(new Date(after.completed_at).getTime()).toBe(new Date(before).getTime())
 

@@ -53,7 +53,7 @@
  * owner, and never put in a prompt here. An accepted pain offer that logs a new injury writes it as that
  * injury's note (#4452), where the side or the detail belongs; a note already logged is left alone.
  */
-import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql, ne } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import type { getDb } from '@/lib/data/postgres/client'
 import type { WorkoutRepository } from '@/lib/data/repository'
@@ -776,15 +776,37 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
   return { state: await readCheckinState(ctx), kept, notApplied }
 }
 
+/** #5183: moves a row off the name a newly answered lift has now, to its own lift's present name. */
+async function releaseLiftName(tx: Db, userId: string, holder: CheckinLiftRow): Promise<void> {
+  const present = await liftNameNow(tx, holder)
+  const taken = await tx.select({ id: s.weeklyCheckinExercises.id }).from(s.weeklyCheckinExercises)
+    .where(and(eq(s.weeklyCheckinExercises.checkinId, holder.checkinId), eq(s.weeklyCheckinExercises.exerciseName, present)))
+    .limit(1)
+  const res = await tx.update(s.weeklyCheckinExercises)
+    .set({ exerciseName: taken.length ? `${holder.exerciseName} ${holder.id.slice(0, 8)}` : present, updatedAt: new Date() })
+    .where(and(eq(s.weeklyCheckinExercises.id, holder.id), eq(s.weeklyCheckinExercises.userId, userId)))
+    .returning({ id: s.weeklyCheckinExercises.id })
+  if (res.length !== 1) throw new Error('weekly check-in lift rename wrote no row')
+}
+
 /** Insert or update one lift row. Returns its id. Every column named; values from code. */
 async function upsertLiftRow(
   tx: Db, userId: string, checkinId: string, rowId: string | null, lift: LiftId, answer: CheckinAnswer,
   missedRep: boolean | null, effect: CheckinEffect, offerStatus: 'open' | 'accepted' | 'declined' | null, appliedChangeId: string | null,
 ): Promise<string> {
+  // #5183: a name is unique within one check-in, and library names move between lifts.
+  const [holder] = await tx.select().from(s.weeklyCheckinExercises)
+    .where(and(
+      eq(s.weeklyCheckinExercises.userId, userId), eq(s.weeklyCheckinExercises.checkinId, checkinId),
+      eq(s.weeklyCheckinExercises.exerciseName, lift.exerciseName),
+      ...(rowId ? [ne(s.weeklyCheckinExercises.id, rowId)] : []),
+    ))
+    .limit(1)
   if (rowId) {
     const res = await tx.update(s.weeklyCheckinExercises)
       .set({
-        exerciseName: lift.exerciseName, exerciseId: lift.exerciseId, answer, missedRep, effect, offerStatus, appliedChangeId,
+        // Another row has the present name: this one keeps the name it was saved under.
+        ...(holder ? {} : { exerciseName: lift.exerciseName }), exerciseId: lift.exerciseId, answer, missedRep, effect, offerStatus, appliedChangeId,
         deletedAt: null, updatedAt: new Date(),
       })
       .where(and(eq(s.weeklyCheckinExercises.id, rowId), eq(s.weeklyCheckinExercises.userId, userId), eq(s.weeklyCheckinExercises.checkinId, checkinId)))
@@ -792,6 +814,7 @@ async function upsertLiftRow(
     if (res.length !== 1) throw new Error('weekly check-in lift update wrote no row')
     return res[0].id
   }
+  if (holder) await releaseLiftName(tx, userId, holder)
   const res = await tx.insert(s.weeklyCheckinExercises)
     .values({ userId, checkinId, exerciseName: lift.exerciseName, exerciseId: lift.exerciseId, answer, missedRep, effect, offerStatus, appliedChangeId })
     .returning({ id: s.weeklyCheckinExercises.id })

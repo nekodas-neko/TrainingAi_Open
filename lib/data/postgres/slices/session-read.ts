@@ -28,6 +28,7 @@ export async function getSessionReadLogs(db: Db, userId: string, from: Date, to:
       wasOverride: s.workoutSessions.wasOverride,
       intensityMode: s.workoutSessions.intensityMode,
       phaseType: s.workoutSessions.phaseType,
+      phaseId: s.workoutSessions.phaseId,
       hrDense: s.workoutHrStats.hrDense,
     })
     .from(s.exerciseLogs)
@@ -107,6 +108,7 @@ export async function getSessionReadLogs(db: Db, userId: string, from: Date, to:
       wasOverride: l.wasOverride,
       intensityMode: l.intensityMode,
       phaseType: l.phaseType,
+      phaseId: l.phaseId,
       hrDense: l.hrDense ?? null,
     },
     effortVsPlan: l.effortVsPlan,

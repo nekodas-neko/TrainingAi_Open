@@ -370,6 +370,8 @@ export interface SessionReadLog {
     wasOverride: boolean
     intensityMode: string | null
     phaseType: string | null
+    /** The automatic program's phase the workout was logged in; absent on an AI-planned or manual one. */
+    phaseId?: string | null
     hrDense: boolean | null
   }
   effortVsPlan: number | null

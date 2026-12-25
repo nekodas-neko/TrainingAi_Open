@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
+import { runMigrationSql } from './migration-test-lock'
 
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-000000177b01'
@@ -44,7 +45,7 @@ describe.skipIf(!canRun)('LA-177 backfill of styleless slots', () => {
   const styleOf = async (key: string) => (await pool.query(`SELECT style_id FROM session_exercises WHERE id = $1`, [ids[key]])).rows[0].style_id
 
   it('fills by role within the program, breaks a tie by name, and leaves the rest alone', async () => {
-    await pool.query(SQL)
+    await runMigrationSql(pool, SQL)
     expect(await styleOf('accNull')).toBe(ids.B)       // the role's majority
     expect(await styleOf('priNull')).toBe(ids.A)       // tie → 'LA177 Alpha' before 'LA177 Power'
     expect(await styleOf('secNull')).toBeNull()        // no styled secondary to learn from: not guessed
@@ -53,7 +54,7 @@ describe.skipIf(!canRun)('LA-177 backfill of styleless slots', () => {
   })
 
   it('is a no-op on a second run', async () => {
-    await expect(pool.query(SQL)).resolves.toBeDefined()
+    await expect(runMigrationSql(pool, SQL)).resolves.toBeDefined()
     expect(await styleOf('accNull')).toBe(ids.B)
   })
 })

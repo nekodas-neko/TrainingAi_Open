@@ -1,5 +1,5 @@
 // LA-174 — a migration test that runs its SQL with a bare `pool.query` skips `runMigrationSql`'s
-// `LOCK TABLE users IN SHARE MODE`, which is what keeps a table-wide data migration from interleaving
+// locks on `users`, which are what keep a table-wide data migration from interleaving
 // with the rest of the suite's user deletes (DV-3). `planned-pct-bodyweight-migration.test.ts` did
 // exactly that and deadlocked under the full suite on 2026-09-28, passing alone; eight files had the
 // same bare call. The advisory lock those files take serialises migrations against EACH OTHER only.
