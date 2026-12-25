@@ -3,6 +3,7 @@
 // data layer reaching a module that reaches back into `@/lib/data` is the cycle that broke
 // `/api/readiness-score` on the dev bundler (#3911), and
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
+import { isEarlyDeloadWeek } from '@trainingai/shared/phase-engine'
 import { isNoProgramRow, NO_PROGRAM_PHASE } from './no-program'
 import { isDeloadedForEstimate } from '../1rm';
 import { oneRmImplausible } from '@trainingai/shared/validation/plausibility'
@@ -127,15 +128,17 @@ export async function logExerciseWithRepo(
       const resolvedSessionId = sessionId
         ?? activeProg.sessions.find(x => x.name.toLowerCase() === sessionName.toLowerCase())?.id;
       const thisSessionCount = resolvedSessionId ? (sessionCounts.get(resolvedSessionId) ?? 0) : 0;
-      // The one phase resolution the screen, the card and the Coach share (#4114): the phase, its type
-      // and whether a deload (the phase's own or a confirmed early week) is active.
+      // The one phase resolution the screen, the card and the Coach share (#4114): the phase and its type.
       const { phaseStatus } = resolveSessionPhase({
         program: activeProg, todayStr, allPhases: phaseList, thisSessionCount, periodization: null,
       });
       if (phaseStatus) {
         currentPhaseId = phaseStatus.phase.id;
         currentPhaseType = phaseStatus.phase.phaseType;
-        sessionIsEarlyDeload = phaseStatus.isDeloadActive;
+        // #5186: only a confirmed early week. `isDeloadActive` is also true for the phase's own deload, and a
+        // workout marked early is left out of the cycle count, so the program never left that phase. The
+        // phase's own deload is stored as `phaseType`.
+        sessionIsEarlyDeload = isEarlyDeloadWeek(activeProg, todayStr);
       }
     }
   } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {

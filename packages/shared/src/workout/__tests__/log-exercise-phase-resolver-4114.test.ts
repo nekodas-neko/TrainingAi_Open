@@ -5,7 +5,7 @@
 // compares what it hands the repository (the workout's phase id, phase type and early-deload flag) with
 // the steps it used to run inline, written out below as the oracle. Made-up names and numbers.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getCurrentPhase, isDeloadActive } from '@trainingai/shared/phase-engine'
+import { getCurrentPhase, isEarlyDeloadWeek } from '@trainingai/shared/phase-engine'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const resolver = vi.hoisted(() => ({ phase: 0, baseline: 0 }))
@@ -77,9 +77,10 @@ describe('an automatic program: the phase recorded is the one the old inline ste
 
           await logExerciseFromPayload('u1', { ...base, intensityMode: up.intensityMode as never, wasOverride: up.wasOverride }, TZ)
 
-          // The oracle: what the function did before it called the resolver.
+          // The oracle: what the function did before it called the resolver, except that since #5186 the
+          // early mark is the confirmed week alone, not also the phase's own deload.
           const { phase } = getCurrentPhase(PHASES as never, 1, count)
-          const expected = [phase.id, phase.phaseType, isDeloadActive(phase, { earlyDeloadWeekStart }, today), up.intensityMode ?? null, up.wasOverride ?? false]
+          const expected = [phase.id, phase.phaseType, isEarlyDeloadWeek({ earlyDeloadWeekStart }, today), up.intensityMode ?? null, up.wasOverride ?? false]
           tally.automatic++
           if (JSON.stringify(recorded()) !== JSON.stringify(expected)) tally.differences++
           expect(recorded()).toEqual(expected)

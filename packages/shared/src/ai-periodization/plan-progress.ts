@@ -251,7 +251,11 @@ function logWeek(log: SessionReadLog, tz: string): string {
 }
 
 function inPhase(log: SessionReadLog, since: Date): boolean {
-  return log.loggedAt.getTime() >= since.getTime() && log.session.completed && !log.session.isEarlyDeload
+  const s = log.session
+  // #5186: an automatic program's scheduled deload is left out as an early week is. An AI-planned deload has
+  // a `phaseType` and no `phaseId`, and belongs to its own block.
+  const scheduledDeload = s.phaseType === 'deload' && s.phaseId != null
+  return log.loggedAt.getTime() >= since.getTime() && s.completed && !s.isEarlyDeload && !scheduledDeload
 }
 
 interface SessionKey { id: string; programSessionId: string | null; week: string }
