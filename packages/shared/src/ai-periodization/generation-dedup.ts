@@ -13,7 +13,9 @@ export interface DedupCache<T> {
       // Only successful results are worth reusing; a failure should be immediately retryable.
       cacheable: (result: T) => boolean
     },
-    fn: () => Promise<T>,
+    // `alsoAs` files this run under one more key, for a run that changes what its own key was made
+    // from: a caller arriving with the new key then joins it, or is answered by its result.
+    fn: (alsoAs: (key: string) => void) => Promise<T>,
   ): Promise<T>
 }
 
@@ -37,18 +39,23 @@ export function createDedupCache<T>(cooldownMs: number): DedupCache<T> {
       const inflight = inFlight.get(key)
       if (inflight) return inflight
 
-      const promise = fn()
-      inFlight.set(key, promise)
+      const keys = new Set([key])
+      let promise: Promise<T> | undefined = undefined
+      promise = fn(other => {
+        keys.add(other)
+        if (promise) inFlight.set(other, promise)
+      })
+      for (const k of keys) inFlight.set(k, promise)
       try {
         const result = await promise
         if (opts.cacheable(result)) {
           const now = Date.now()
           pruneExpired(now)
-          recent.set(key, { at: now, result })
+          for (const k of keys) recent.set(k, { at: now, result })
         }
         return result
       } finally {
-        inFlight.delete(key)
+        for (const k of keys) if (inFlight.get(k) === promise) inFlight.delete(k)
       }
     },
   }

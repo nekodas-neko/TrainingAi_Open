@@ -101,6 +101,8 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
         warm: (await import('@/app/api/ai-periodization/session/[sessionId]/warm/route')).POST,
         transition: (await import('@/app/api/ai-periodization/session/[sessionId]/transition/route')).POST,
         respond: (await import('@/app/api/ai-periodization/session/[sessionId]/respond/route')).POST,
+        prescribe: (await import('@/app/api/ai-periodization/session/[sessionId]/prescribe/route')).POST,
+        coachApply: (await import('@/app/api/coach/apply/route')).POST,
         workoutData: (await import('@/app/api/workout-data/route')).GET as never,
         nextSession: (await import('@/app/api/next-session/route')).GET as never,
         nextPrescription: (await import('@/app/api/next-session/prescription/route')).GET as never,
@@ -183,5 +185,69 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
     expect(out.tap).toBe(200)
     expect(out.after).toEqual({ phase: 'intensification', planned: null, weeks: null })
     expect(out.replanned).toEqual({ phase: 'intensification', planned: 'intensification', weeks: 0 })
+  })
+
+  // #5219. The card asks for a plan straight after its move, inside the 30-second cooldown.
+  it('plans a phase move at once, and asks the model once for it', async () => {
+    const { afterAQuickMove } = await import('./ai-plan-year/shortest')
+    const moved = { phase: 'intensification', planned: 'intensification', weeks: 0 }
+    expect(await afterAQuickMove(env)).toEqual({
+      move: { status: 200, modelCalls: 1, slot: moved },
+      secondTap: { status: 200, modelCalls: 0, slot: moved },
+      reopened: { modelCalls: 0, slot: moved },
+      // Day B's plan was voided by the same move, so it costs its own one, and only one.
+      otherType: { modelCalls: 1, slot: moved },
+      otherTypeAgain: { modelCalls: 0, slot: moved },
+    })
+    expect(hoisted.reached).toEqual([])
+  })
+
+  it('plans a tapped move while the plan for the phase left is still being made', async () => {
+    const { moveWhileAPlanIsBeingMade } = await import('./ai-plan-year/shortest')
+    expect(await moveWhileAPlanIsBeingMade(env)).toEqual({
+      tap: 200,
+      early: 409,
+      late: 200,
+      slot: { phase: 'intensification', planned: 'intensification', weeks: 0 },
+      modelCalls: 2,
+    })
+    expect(hoisted.reached).toEqual([])
+  })
+
+  it('asks the model once when the second trigger arrives after the plan has ended the deload itself', async () => {
+    const { secondTriggerDuringADeloadExit } = await import('./ai-plan-year/shortest')
+    expect(await secondTriggerDuringADeloadExit(env)).toEqual({
+      early: 200,
+      late: 200,
+      again: 200,
+      slot: { phase: 'accumulation', planned: 'accumulation', weeks: 0 },
+      modelCalls: 1,
+    })
+    expect(hoisted.reached).toEqual([])
+  })
+
+  it('asks no second time after a plan that moved the program itself', async () => {
+    const { repeatAfterAPlanMovedThePhase } = await import('./ai-plan-year/shortest')
+    expect(await repeatAfterAPlanMovedThePhase(env)).toEqual({
+      slot: { phase: 'intensification', planned: 'intensification', weeks: 0 },
+      repeat: 200,
+      modelCalls: 0,
+    })
+    expect(hoisted.reached).toEqual([])
+  })
+
+  // #5219. The other ways a plan goes stale inside the cooldown.
+  it('keeps one model call for each way a plan is spent or voided inside the cooldown, and none for an answer', async () => {
+    const { otherStaleness } = await import('./ai-plan-year/shortest')
+    const planned = { phase: 'accumulation', planned: 'accumulation', weeks: 2 }
+    expect(await otherStaleness(env)).toEqual({
+      accepted: { modelCalls: 0, slot: planned, status: 'accepted' },
+      dismissed: { modelCalls: 0, slot: planned, status: 'dismissed' },
+      liftPreferenceApplied: 200,
+      liftPreference: { modelCalls: 0, slot: planned, status: 'auto_applied' },
+      finished: { modelCalls: 1, slot: planned, status: 'auto_applied' },
+      voided: { modelCalls: 1, slot: planned, status: 'auto_applied' },
+    })
+    expect(hoisted.reached).toEqual([])
   })
 })

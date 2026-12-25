@@ -473,6 +473,9 @@ export function buildProgramAsWrittenPrescription(
 // session sitting in the chip-less 'consumed' gap until the next open. Purely server-side
 // and request-free (auth + rate-limit stay in the route); the caller passes userId, the
 // program session id, a repository, and the user's timezone.
+/** What of a session type's periodization slot says which phase it is in, and since when. */
+type PhaseSlot = { phase: string; phaseStartedAt: Date }
+
 // Public entry point — dedups concurrent/rapid-repeat generations for the same
 // (user, session, day) before delegating to the real generation below (see the
 // dedup notes above the maps). Keeps the same signature so callers are unchanged.
@@ -510,15 +513,24 @@ export async function generatePrescriptionForSession(
   // 30 s cooldown generates for the session as it is now, rather than being answered with the plan made
   // before the change.
   const key = `${userId}:${programSessionId}:${todayInTz(tz)}:${excludeSessionId ?? ''}:${durationPreset ?? 'standard'}:${configuredBudget}:${structure}${checkinBudgetMin != null ? `:checkin${checkinBudgetMin}` : ''}`
+  // #5219: and the phase and its start, so a call after a phase move is not answered with the plan made
+  // before it, and does not join a generation still running for the phase left.
+  const slotKey = (slot: PhaseSlot | null) => `${key}:${slot ? `${slot.phase}@${slot.phaseStartedAt?.getTime()}` : ''}`
+  const slot = await repo.getSessionPeriodization(userId, programSessionId)
   return prescriptionDedup.run(
-    key,
+    slotKey(slot),
     // An explicit preset choice is a user action asking for a different plan — it must
     // never be answered from the read-through cooldown.
-    { skipCooldown: Boolean(excludeSessionId) || durationPreset != null, cacheable: r => r.ok },
+    // #5219: nor is a slot whose plan has been spent or voided since (a finished workout, a change
+    // undone): the cooldown stores nothing, so that slot would be left without a plan.
+    { skipCooldown: Boolean(excludeSessionId) || durationPreset != null || slot?.prescriptionStatus === 'consumed', cacheable: r => r.ok },
     // #4082 review: a program move that gave up waiting for a person's other write (a check-in, a Coach
     // apply) wrote nothing: answered as "busy, try again", never cached (`cacheable` is ok only) and never
     // a 500. The move's lock is taken inside the repository call, after the model call has returned.
-    () => runPrescriptionGeneration(userId, programSessionId, repo, tz, activeProgram, structure, excludeSessionId, durationPreset, checkinBudgetMin, finishMarker)
+    alsoAs => runPrescriptionGeneration(userId, programSessionId, repo, tz, activeProgram, structure, excludeSessionId, durationPreset, checkinBudgetMin, finishMarker,
+      // A phase this generation moved itself (a deload ending, an applied transition) is still this
+      // generation's: a second trigger must not ask the model again for it.
+      moved => alsoAs(slotKey(moved)))
       .catch((err): GeneratePrescriptionResult => {
         if (isBusyError(err)) return { ok: false, error: err.message, status: 409 }
         throw err
@@ -557,6 +569,8 @@ async function runPrescriptionGeneration(
   checkinBudgetMin?: number | null,
   // #4113: the session type's latest finished workout when this generation started; see `PrescriptionGeneratedFor`.
   finishMarker?: string | null,
+  // #5219: told the phase and start the slot is planned in, and again if the plan moves them.
+  onSlot?: (slot: PhaseSlot) => void,
 ): Promise<GeneratePrescriptionResult> {
   // A one-day prescription ends at the midnight that closes the day it was asked for. Read from the
   // start, not the store: a generation that straddles midnight would otherwise live all of the next
@@ -619,6 +633,7 @@ async function runPrescriptionGeneration(
     programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
     state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   }
+  onSlot?.(state)
   // The program's week count this plan was made at, stored on it: a read regenerates a plan only when it
   // was stamped below the count (`deloadEndDue`), so a plan made after this exit check does not ask for
   // another generation on every read. #5210: a plan that moves the program sets it to the new phase's.
@@ -1699,6 +1714,7 @@ async function runPrescriptionGeneration(
       const moved = await repo.advanceProgramPhase(userId, programSessionId, prescription.phase, generatedFor)
       if (moved?.phaseMoveRefused) phaseMoveRefused = true
       storeFor = { phase: prescription.phase, phaseStartedAt: moved?.phaseStartedAt ?? generatedFor.phaseStartedAt, structure, ...(finishMarker !== undefined && { finishMarker }) }
+      onSlot?.(storeFor)
       // #5210: the plan is stored under the phase it moved to, which has no training week done yet. The
       // count of the phase left is at or above the new one's cap, so it would never come due again. A
       // move that gave up (below) moved nothing and keeps its stamp.

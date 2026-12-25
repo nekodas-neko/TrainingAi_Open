@@ -43,6 +43,9 @@ export interface Routes {
   warm: SessionHandler
   transition: SessionHandler
   respond: SessionHandler
+  /** Only the scripted sequences drive it (`shortest.ts`). */
+  prescribe?: SessionHandler
+  coachApply?: (req: Request) => Promise<Response>
   workoutData: (req: NextRequest) => Promise<Response>
   nextSession: () => Promise<Response>
   nextPrescription: () => Promise<Response>
