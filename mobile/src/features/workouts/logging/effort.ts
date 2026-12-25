@@ -4,6 +4,7 @@ import {
   type ExerciseEffort,
 } from '@trainingai/shared/workout/effort-vs-plan';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout.ts';
+import { isNoProgram } from './workout.ts';
 import { formatSetLoad } from './targets.ts';
 
 // #3745: "how did this exercise feel?", asked once per exercise on the rest card after its last
@@ -33,8 +34,9 @@ const finished = (exercise: WorkoutExercise) =>
  * summary, the window and the set sheet: a workout that should not be asked (an empty one, #5102)
  * says no here.
  */
-export function workoutAsksEffort(_workout: WorkoutRecord): boolean {
-  return true;
+export function workoutAsksEffort(workout: WorkoutRecord): boolean {
+  // #5102: "easier or harder than planned" has no meaning with no plan.
+  return !isNoProgram(workout);
 }
 
 /** The exercises one rest card asks about: the exercise, and its finished superset partners. */

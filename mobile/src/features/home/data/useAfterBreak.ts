@@ -77,7 +77,7 @@ export function useAfterBreak(
   // Today's plan as this phone already has it: the session screen's own read, from its saved copy
   // only. A deload already waiting there, applied or not, is not asked about twice.
   const periodization = useWorkoutResource(
-    periodizationSpec(model.kind === 'session' ? model.session.id : 'missing'),
+    periodizationSpec((model.kind === 'session' && model.session?.id) || 'missing'),
     false,
   );
   const stored = periodization.data?.state;

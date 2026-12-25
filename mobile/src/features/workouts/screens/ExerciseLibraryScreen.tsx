@@ -45,7 +45,14 @@ const ExerciseRow = memo(function ExerciseRow({
 });
 const keyOf = (exercise: LibraryExercise) => exercise.id;
 
-export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
+export function ExerciseLibraryScreen({
+  onBack,
+  onPick,
+}: {
+  onBack: () => void;
+  /** #5102: the library as a picker: a row adds that lift, in place of opening its details. */
+  onPick?: (exercise: LibraryExercise) => void;
+}) {
   const state = useWorkoutResource(librarySpec);
   const { theme } = useTheme();
   const [search, setSearch] = useState('');
@@ -77,7 +84,14 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
     [library],
   );
   const byId = useMemo(() => new Map(library?.map((exercise) => [exercise.id, exercise])), [library]);
-  const open = useCallback((id: string) => setSelected(byId.get(id) ?? null), [byId]);
+  const open = useCallback(
+    (id: string) => {
+      const exercise = byId.get(id);
+      if (exercise && onPick) onPick(exercise);
+      else setSelected(exercise ?? null);
+    },
+    [byId, onPick],
+  );
   const renderRow = useCallback(
     ({ item }: { item: LibraryExercise }) => <ExerciseRow exercise={item} last={lineFor(item)} onOpen={open} />,
     [open, lineFor],
@@ -91,7 +105,7 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   );
   return (
     <WorkoutLayout
-      title="Exercise library"
+      title={onPick ? 'Add a lift' : 'Exercise library'}
       onBack={onBack}
       scroll={false}
       actions={

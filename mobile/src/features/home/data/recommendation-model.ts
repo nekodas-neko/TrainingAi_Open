@@ -26,7 +26,8 @@ export type RecommendationModel =
   | { kind: 'none' }
   | {
       kind: 'session';
-      session: SessionPreview;
+      /** Null for a workout under way that no program session stands behind (#5102, an empty one). */
+      session: SessionPreview | null;
       state: 'active' | 'done' | 'recommended';
       eyebrow: string;
       name: string;
@@ -48,14 +49,15 @@ export function homeRecommendationModel(input: RecommendationInput): Recommendat
   }
   if (!input.mood) return { kind: 'checkin', session };
   if (resting && !done && !active) return { kind: 'rest', reason: rec?.reason ?? 'A day to recover.' };
-  if (!session) return { kind: 'none' };
+  if (!session && !active) return { kind: 'none' };
+  const state = active ? 'active' : done ? 'done' : 'recommended';
   return {
     kind: 'session',
-    session,
-    state: active ? 'active' : done ? 'done' : 'recommended',
+    session: session ?? null,
+    state,
     eyebrow: active ? 'Workout in progress' : done ? 'Trained today' : 'Recommended today',
-    name: active?.sessionName ?? session.name,
-    facts: sessionFacts(session, today),
+    name: active?.sessionName ?? session!.name,
+    facts: session ? sessionFacts(session, today) : [],
     action: active ? 'resume' : done ? 'completed' : rec?.deloadOrRestRecommended ? 'deload' : 'start',
     activeId: active?.id ?? null,
   };

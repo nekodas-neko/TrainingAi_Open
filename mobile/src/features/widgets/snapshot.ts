@@ -198,7 +198,7 @@ function next(model: RecommendationModel): WidgetNext | null {
         eyebrow: model.eyebrow,
         name: model.name,
         meta: model.facts.map((fact) => fact.text).join(' · '),
-        sessionId: model.session.id,
+        sessionId: model.session?.id ?? null,
         startable: model.action === 'start' || model.action === 'deload',
         restDay: false,
       };

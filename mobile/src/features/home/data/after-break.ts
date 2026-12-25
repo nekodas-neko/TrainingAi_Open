@@ -130,7 +130,7 @@ function lightAlready(session: SessionPreview) {
 /** The days to name on the card, or null when the card says nothing about a break. */
 export function breakDays(input: BreakPromptInput): number | null {
   const { model, lastDay, injuries } = input;
-  if (model.kind !== 'session' || model.action !== 'start' || !lastDay || !injuries) {
+  if (model.kind !== 'session' || model.action !== 'start' || !model.session || !lastDay || !injuries) {
     return null;
   }
   const { session } = model;

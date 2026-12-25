@@ -5,7 +5,6 @@ import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { AppButton, AppText, Card, ListRow, Notice, Sheet } from '../../../shared/ui';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import {
-  exerciseHistorySpec,
   injurySpec,
   librarySpec,
   type LibraryExercise,
@@ -13,8 +12,8 @@ import {
 import { useJournalSelector } from '../logging/WorkoutJournalProvider';
 import { selectController } from '../logging/journal-selectors';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
-import { lastNormalSession, type NormalSession } from '../logging/swap-plan';
 import { useWorkoutAction } from '../data/useWorkoutAction';
+import { loadLiftHistory } from '../data/lift-history';
 import { ResourceStatus } from './ResourceStatus';
 
 export function InjuryControls({
@@ -60,24 +59,7 @@ export function InjuryControls({
   );
   async function swap(alternative: LibraryExercise) {
     await action.run(async () => {
-      let estimated1rm: number | null = null;
-      let lastReps: number[] = [];
-      let lastWeights: number[] = [];
-      let lastDate: string | null = null;
-      let normal: NormalSession | null = null;
-      if (library.resources) {
-        const spec = exerciseHistorySpec(alternative.name);
-        await library.resources.load(spec);
-        const history = library.resources.state(spec).data;
-        const latest = history?.entries[0];
-        normal = history ? lastNormalSession(history.entries) : null;
-        if (latest) {
-          estimated1rm = latest.estimated1rm;
-          lastReps = latest.reps;
-          lastWeights = latest.weightKg;
-          lastDate = latest.date.split(' ')[0].replace(/\//g, '-');
-        }
-      }
+      const { normal, ...done } = await loadLiftHistory(library.resources, alternative.name);
       const saved = await controller?.swapExercise(workout.id, exercise.id, {
         name: alternative.name,
         muscles: alternative.muscles.map((muscle) => muscle.muscle),
@@ -90,10 +72,7 @@ export function InjuryControls({
         equipment: alternative.equipment,
         instructions: alternative.instructions ?? null,
         exerciseType: alternative.exerciseType,
-        estimated1rm,
-        lastReps,
-        lastWeights,
-        lastDate,
+        ...done,
       }, normal);
       if (!saved) {
         throw new Error(
