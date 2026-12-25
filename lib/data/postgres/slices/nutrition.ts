@@ -448,6 +448,15 @@ export async function getFoodItemById(db: Db, userId: string, id: string): Promi
   return row ? rowToFoodItem(row) : null
 }
 
+/** #4429. The pictures of the user's foods by id, retired foods included, as a read by id. */
+export async function listFoodItemPhotos(
+  db: Db, userId: string, ids: readonly string[],
+): Promise<{ id: string; imageDataUri: string | null }[]> {
+  if (ids.length === 0) return []
+  return db.select({ id: s.foodItems.id, imageDataUri: s.foodItems.imageDataUri }).from(s.foodItems)
+    .where(and(eq(s.foodItems.userId, userId), inArray(s.foodItems.id, [...ids])))
+}
+
 /**
  * #3476. The ids of the user's live foods that share a look-alike key with any of `retired`: the
  * keepers the look-alike merge (#2417) re-pointed those rows to. The merge fills a keeper's missing

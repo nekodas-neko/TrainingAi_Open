@@ -6,6 +6,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { wantsPhotoVersions, withPhotoVersion } from '@trainingai/shared/nutrition/food-photo'
 import { rateLimit } from '@/lib/rate-limit'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -42,7 +43,8 @@ async function getHandler(req: Request) {
   const items = barcode !== null
     ? await repo.findFoodItemsByBarcode(userId, barcode)
     : await repo.searchFoodItems(userId, q)
-  return NextResponse.json(items, { headers: { "Cache-Control": "private, no-store" } })
+  const body = wantsPhotoVersions(req) ? items.map(withPhotoVersion) : items
+  return NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } })
 }
 
 export async function POST(req: Request) {
