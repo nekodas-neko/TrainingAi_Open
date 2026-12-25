@@ -440,6 +440,15 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
       return [u, () => edits.editExerciseLogWithRepo(repo, u, { exerciseLogId: f.logs[0], weights: [90, 90], reps: [5, 5] })]
     }
     NAMES.push('editing an exercise log')
+    on('the heart-rate prune', async (u) => {
+      // A workout old enough to be pruned, with a density verdict still to be stored before its readings go.
+      const start = new Date(Date.now() - 500 * 86_400_000)
+      const w = (await insert('workout_sessions', { user_id: u, session_name: 'old', started_at: start, completed_at: new Date(+start + 3_600_000) })).id as string
+      await insert('workout_hr_stats', { workout_session_id: w, user_id: u })
+      for (let m = 0; m < 5; m++) await insert('oura_heartrate', { user_id: u, timestamp: new Date(+start + m * 60_000), bpm: 90, source: 'ble' })
+      const { pruneHeartrate } = await import('@/lib/data/postgres/slices/oura')
+      return () => pruneHeartrate(db)
+    })
     on('deleting a workout', async (u, f) => {
       const { deleteWorkoutSession } = await import('@/lib/workout/delete-session')
       return () => deleteWorkoutSession(u, f.workouts[0])

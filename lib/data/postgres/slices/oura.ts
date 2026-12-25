@@ -2841,7 +2841,7 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  *  would judge only what is left. Returns how many verdicts it stored. */
 export async function freezeWorkoutHrDensity(tx: Db | Tx, cutoff: SQL): Promise<number> {
   const rows = await tx
-    .select({ id: s.workoutHrStats.workoutSessionId, span: workoutHrSpanSql(s.workoutSessions.userId) })
+    .select({ id: s.workoutHrStats.workoutSessionId, userId: s.workoutSessions.userId, span: workoutHrSpanSql(s.workoutSessions.userId) })
     .from(s.workoutHrStats)
     .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.workoutHrStats.workoutSessionId))
     .where(and(
@@ -2852,6 +2852,13 @@ export async function freezeWorkoutHrDensity(tx: Db | Tx, cutoff: SQL): Promise<
             AND r.timestamp >= ${s.workoutSessions.startedAt} AND r.timestamp <= ${s.workoutSessions.completedAt}
             AND r.timestamp < ${cutoff})`,
     ))
+  // #5124: the account rows before the first verdict is written, in id order. The prune then deletes heart
+  // rate, which an account deletion's cascade may already hold while it waits for these verdict rows.
+  if (rows.length > 0) {
+    await tx.select({ id: s.users.id }).from(s.users)
+      .where(inArray(s.users.id, [...new Set(rows.map(r => r.userId))]))
+      .orderBy(s.users.id).for('key share')
+  }
   let stored = 0
   for (const verdict of [true, false]) {
     const ids = rows.filter(r => workoutHrSpanVerdict(r.span) === verdict).map(r => r.id)

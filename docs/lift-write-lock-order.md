@@ -16,9 +16,10 @@ Code: `lib/coach/lock-wait.ts` (`lockLiftWrites`, `tryLiftWrites`, `withDomainLo
   `lockWait` (4 s) and then answers busy. The statements that take it are two, so the worst wait is
   about 8 s.
 - **Domain lock**: `withDomainLock`, per user and Coach domain, same bound.
-- **Program lock**: `withProgramWriteLock`: lift lock, then `lock_timeout` of 4 s for the row waits.
+- **Program lock**: `withProgramWriteLock`: lift lock, then the person's `users` row `FOR KEY SHARE` (#5124, so every
+  row below that says "program lock" holds it too), then `lock_timeout` of 4 s for the row waits.
   `{ read: true }` (#4098) is for a repair made on a READ path: the lift lock is only *tried*, the row
-  waits are `readLockWait` (300 ms), and a miss is a `BusyError` the caller skips; the next read
+  waits (the account row's included) are `readLockWait` (300 ms), and a miss is a `BusyError` the caller skips; the next read
   repairs. Never used by a write.
 
 ## The table
@@ -74,12 +75,16 @@ write that loses to a deletion goes on and ends as it did before. It waits at mo
 a real `deleteAccount` ran, and once with the deletion holding the `users` row first
 (`account-deletion-writers-lock-order-5124.test.ts`).
 
+**The account in that test holds what a used one does** (a program with linked workouts, plan rows, a record, a
+preference, meals, a night). Against a bare account `saveProgram`, the phase moves and the record step showed no
+cycle: they had no row the cascade could meet. Test a new writer against a filled account.
+
 | Writer | Order now | Result |
 |---|---|---|
 | `logExerciseAndSets` | account → workout, exercise log, sets | cycle (new log) |
 | `saveActivityLog`, overwrite | account → tombstone → activity row | cycle (a move onto a deleted row's minute) |
 | `renameExercise`, `adminUpdateExercise` | lift locks → every account involved (creator and each holder of either name), id order → programs → the rest (`lockRenameAccounts`) | cycle, including with the deletion of someone other than the caller |
-| `applyLbsToKgFix` | account → sets, logs, records | cycle (a new record) |
+| `applyLbsToKgFix` | account → sets, logs, records | cycle (a new record). A preference save waits behind the whole fix, which for a very large history is long; left, it is a one-off |
 | `createMealPlan`, `setMealPlanActive` (activate), `replaceMealPlanStructure`, `replaceUserDietaryRestrictions` | account → the plan's rows | cycle |
 | `reassignAndDeleteMealType`, `reorderMealTypes`, `createSavedMeal`, `updateSavedMeal` | account → meal types, saved meal | cycle (`createSavedMeal` alone inserts first and did not) |
 | `createPhaseSet`, `createOwnedPhaseSetClone`, `updatePhaseSet` | account → phase set, phases | cycle |
@@ -99,7 +104,14 @@ a real `deleteAccount` ran, and once with the deletion holding the `users` row f
 | `saveBloodPanel`, `saveDexaScan` | the panel or scan → its own values | no cycle: the cascade's own order |
 | `deleteSavedMeal` | saved meal → meal plans | no cycle: the cascade's own order |
 | `ensureMealLoggingDay`, `setMealLoggingStatus` | day's status rows | no cycle reproduced |
-| `saveProgram`, `confirmEarlyDeload` | program row first, or a new row first | no cycle |
+| `pruneHeartrate` | the account rows of the workouts it freezes, id order → their verdict rows → the old heart rate | cycle: it held a verdict row and then deleted heart rate the cascade had already reached |
+| `saveProgram` of an existing program | lift lock → account → program → sessions, exercises, plan rows | cycle, once the program has one linked workout or plan row |
+| `saveProgram` of a new program | its first insert names the user → the rest | no cycle |
+| `setProgramPhase`, `realignProgramPhase` (and `advanceProgramPhase`, which calls the first) | lift lock → account → plan rows, some written twice | cycle |
+| the other program-lock writers (`setProgramPendingTransition`, `clearProgramPrescriptions`, the baseline writes, `deleteProgram`, the generation's store) | lift lock → account → their rows | no cycle reproduced before; take the account through `withProgramWriteLock` |
+| `upsertPersonalRecordIfBetter` | account → exercise log `FOR SHARE` → record | cycle |
+| `confirmEarlyDeload` | program row first | no cycle |
+| `sendFriendRequest`, `declineFriendRequest`, `removeFriend` | both people's `users` rows, id order (`lockUserRows`) → pair lock → rows | no cycle |
 | `createFriendChallenge`, `acceptFriendChallenge` | new rows only, or one row | no cycle (friend deletion is #4957) |
 | `requestTrainee` | one insert naming both users, or one row | no cycle |
 | `skipSupersededExerciseLogPush`, `editExerciseLog`, `deleteWorkoutSession`, `saveProgressionStyle` | workout or style rows | no cycle reproduced |
