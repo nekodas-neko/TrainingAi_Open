@@ -48,7 +48,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
 import { PHOTO_VERSIONS_QUERY } from '@trainingai/shared/nutrition/food-photo';
-import { carriesFoods, fillPhotos, holdsAPhoto } from './food-photos.ts';
+import { carriesFoods, fillPhotos, holdsAPhoto, type PhotoKind } from './food-photos.ts';
 import { isConnectionFailure } from '../../../core/sync/Connectivity.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { validFood, type FoodEntry } from './food-values.ts';
@@ -1116,12 +1116,13 @@ export class NutritionStore {
                       schema: z.object({ answers: z.array(answerSchema) }),
                     }
                   : coreSpecs[kind];
-        const response = await this.readAnswer(
-          kind,
-          spec,
-          'query' in spec ? spec.query : undefined,
-          generation,
-        );
+        const query = 'query' in spec ? spec.query : undefined;
+        // #4429. Food rows are asked for without their pictures once the phone holds any. Every
+        // other read goes straight to the server, with no step in between.
+        const response =
+          carriesFoods(kind) && holdsAPhoto(this.current)
+            ? await this.readWithoutPhotos(kind, spec, query, generation)
+            : spec.schema.parse(await this.connection.get(spec.path, query));
         // #3476. With the food list only: what a look-alike merge retired, and its keepers.
         const retired = kind === 'foods' ? await this.retiredFoods() : null;
         if (generation !== this.generation || revision !== this.revision) {
@@ -1234,21 +1235,18 @@ export class NutritionStore {
     return work;
   }
   /**
-   * One view's answer. #4429: food rows are asked for without their pictures once the phone holds
-   * any, and filled here. A picture that cannot be filled (the photo read fails, or leaves a food
-   * out) must not stop the view for good, so the whole answer is then read as it always was.
+   * #4429. A read of food rows asked for without their pictures, filled here. A picture that cannot
+   * be filled (the photo read fails, or leaves a food out) must not stop the view for good, so the
+   * whole answer is then read as it always was.
    */
-  private async readAnswer(
-    kind: string,
+  private async readWithoutPhotos(
+    kind: PhotoKind,
     spec: { path: string; schema: z.ZodType },
     query: Record<string, string> | undefined,
     generation: number,
   ): Promise<unknown> {
     const read = async (asked?: Record<string, string>): Promise<unknown> =>
       spec.schema.parse(await this.connection.get(spec.path, asked));
-    if (!carriesFoods(kind) || !holdsAPhoto(this.current)) {
-      return read(query);
-    }
     const short = await read({ ...query, ...PHOTO_VERSIONS_QUERY });
     if (generation !== this.generation) {
       return short;
