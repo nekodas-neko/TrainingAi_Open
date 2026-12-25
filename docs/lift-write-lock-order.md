@@ -252,8 +252,9 @@ inside one locked transaction, so the loop was deleted rather than patched: one 
   stored plan by a consume that failed.
 - **The cost of this store, and why no statement was cut (#4007).** After the model call a generation on the AI plan runs the
   four reads of `loadRestateReads` (five statements: the last logs and their sets, the records, the last real 1RMs, the typed
-  estimates) and a nine-statement transaction (begin, five statements to take the lift lock under its bound, the re-read, the
-  UPDATE, commit), against the plain store's one UPDATE: 13 more. Counted on this head with the model mocked, 20 runs: 92 to 97 statements per
+  estimates) and a thirteen-statement transaction (begin, five statements to take the lift lock under its bound, four to take
+  the account row under the same bound (#5124), the re-read, the UPDATE, commit), against the plain store's one UPDATE:
+  17 more. Counted before #5124 added those four with the model mocked, 20 runs: 92 to 97 statements per
   generation (median 97), 45 ms median. Nothing was cut. The reads must be fresh and made before the lock for every lift (which
   lifts moved is only known under it), so skipping them when "nothing moved" needs a second path that retries when a change lands
   between the check and the lock, the thing this design removed. The lock's statements are `lockLiftWrites`, shared by every
