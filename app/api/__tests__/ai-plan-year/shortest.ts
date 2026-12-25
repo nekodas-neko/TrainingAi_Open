@@ -15,7 +15,7 @@ import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodizati
 import type { ProgramSession } from '@trainingai/shared/types/program'
 
 interface Program {
-  a: { id: string }
+  a: ProgramSession
   b: ProgramSession
   onDay: (n: number, hour: number) => void
   warm: (sessionId: string) => Promise<string>
@@ -24,6 +24,15 @@ interface Program {
   tap: (sessionId: string, newPhase: PeriodizationPhase) => Promise<number>
   plan: (sessionId?: string) => Promise<{ phase: string; planned: string | null; weeks: number | null }>
   modelCalls: () => number
+  /** What the plan card does: the tap with no `force`, and a plan asked for with no body. */
+  prescribe: (sessionId: string) => Promise<number>
+  status: (sessionId: string) => Promise<string>
+  respond: (sessionId: string, action: 'accept' | 'dismiss') => Promise<void>
+  /** Holds the stand-in's next answer back; `asked` resolves once the model has been called. */
+  holdNextAnswer: () => { asked: Promise<void>; release: () => void }
+  userId: string
+  /** A lasting rest change for Day A's lift, through the Coach's own apply route. */
+  changeLiftPreference: () => Promise<number>
 }
 /**
  * Two session types on one phase since the first Monday, its training weeks done (Day A in week 1,
@@ -36,7 +45,20 @@ async function onTwoWeeksOf(env: Env, start: PeriodizationPhase, windows: number
   model.setMood('calm')
   const userId = crypto.randomUUID()
   env.signInAs(userId)
-  env.useModel(model.answer)
+  let held: { asked: () => void; until: Promise<void> } | null = null
+  env.useModel(prompt => {
+    const hold = held
+    held = null
+    if (!hold) return model.answer(prompt)
+    hold.asked()
+    return hold.until.then(() => model.answer(prompt))
+  })
+  const holdNextAnswer = () => {
+    let asked!: () => void, release!: () => void
+    const called = new Promise<void>(resolve => { asked = resolve })
+    held = { asked, until: new Promise<void>(resolve => { release = resolve }) }
+    return { asked: called, release }
+  }
 
   /** `n` days after the first Monday, at `hour`. */
   const at = (n: number, hour: number) => dateStrMidnightInTz(shiftDateStr(FIRST_DAY, n), TZ).getTime() + hour * 3600_000
@@ -110,7 +132,28 @@ async function onTwoWeeksOf(env: Env, start: PeriodizationPhase, windows: number
          FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`, [userId, sessionId])).rows[0]
     const onDay = (n: number, hour: number) => vi.setSystemTime(at(n, hour))
 
-    await steps({ a, b, onDay, warm, screen, train, tap, plan, modelCalls: () => model.stats.calls })
+    const prescribe = async (sessionId: string) => {
+      const res = await routes.prescribe!(
+        new NextRequest(`http://localhost/api/ai-periodization/session/${sessionId}/prescribe`, { method: 'POST' }), params(sessionId))
+      return res.status
+    }
+    const status = async (sessionId: string) => (await pool.query(
+      `SELECT prescription_status AS status FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`,
+      [userId, sessionId])).rows[0].status as string
+    const respond = async (sessionId: string, action: 'accept' | 'dismiss') => {
+      await routes.respond(req(`/api/ai-periodization/session/${sessionId}/respond`, { action }), params(sessionId))
+      await drain(env)
+    }
+
+    const changeLiftPreference = async () => {
+      const res = await routes.coachApply!(req('/api/coach/apply', {
+        patch: { domain: 'lift_preference', targetId: a.exercises[0].id, changes: [{ id: 'r', field: 'restSec', from: null, to: 90 }] },
+        acceptedChangeIds: ['r'],
+      }))
+      await drain(env)
+      return res.status
+    }
+    await steps({ a, b, onDay, warm, screen, train, tap, plan, modelCalls: () => model.stats.calls, prescribe, status, respond, holdNextAnswer, changeLiftPreference, userId })
   } finally {
     await drain(env)
     await pool.query(`DELETE FROM ai_call_log WHERE user_id = $1`, [userId])
@@ -160,5 +203,117 @@ export async function planAfterATappedMove(env: Env) {
     await p.warm(p.a.id)
     out.replanned = await p.plan()
   })
+  return out
+}
+
+/** #5219: the plan is made, then the person moves within 30 seconds of it. */
+export async function afterAQuickMove(env: Env) {
+  const out: Record<string, unknown> = {}
+  await onTwoWeeksOf(env, 'accumulation', null, async p => {
+    p.onDay(14, 8)
+    await p.prescribe(p.a.id)
+    await p.prescribe(p.b.id)
+    const counted = async (sessionId: string, step: () => Promise<unknown>) => {
+      const before = p.modelCalls()
+      await step()
+      return { modelCalls: p.modelCalls() - before, slot: await p.plan(sessionId) }
+    }
+    const moveAndPlan = async () => {
+      let status = 0
+      const after = await counted(p.a.id, async () => {
+        status = await p.tap(p.a.id, 'intensification')
+        await p.prescribe(p.a.id)
+      })
+      return { status, ...after }
+    }
+    out.move = await moveAndPlan()
+    out.secondTap = await moveAndPlan()
+    out.reopened = await counted(p.a.id, async () => {
+      await p.warm(p.a.id)
+      await p.screen(p.a.id)
+      await p.prescribe(p.a.id)
+    })
+    out.otherType = await counted(p.b.id, () => p.prescribe(p.b.id))
+    out.otherTypeAgain = await counted(p.b.id, () => p.prescribe(p.b.id))
+  })
+  return out
+}
+
+export async function moveWhileAPlanIsBeingMade(env: Env) {
+  const out: Record<string, unknown> = {}
+  await onTwoWeeksOf(env, 'accumulation', null, async p => {
+    p.onDay(14, 8)
+    const hold = p.holdNextAnswer()
+    const early = p.prescribe(p.a.id)
+    await hold.asked
+    out.tap = await p.tap(p.a.id, 'intensification')
+    const late = p.prescribe(p.a.id)
+    // The late call is answered while the first is still held: it did not join it.
+    out.late = await Promise.race([late, new Promise(resolve => setTimeout(() => resolve('joined'), 5_000))])
+    hold.release()
+    out.early = await early
+    await late
+    out.slot = await p.plan()
+    out.modelCalls = p.modelCalls()
+  })
+  return out
+}
+
+/** Both of an open's triggers, the second arriving once the first has moved the program out of its deload. */
+export async function secondTriggerDuringADeloadExit(env: Env) {
+  const out: Record<string, unknown> = {}
+  await onTwoWeeksOf(env, 'deload', null, async p => {
+    p.onDay(14, 8)
+    const before = p.modelCalls()
+    const hold = p.holdNextAnswer()
+    const early = p.prescribe(p.a.id)
+    await hold.asked
+    const late = p.prescribe(p.a.id)
+    await new Promise(resolve => setTimeout(resolve, 500))
+    hold.release()
+    out.early = await early
+    out.late = await late
+    out.again = await p.prescribe(p.a.id)
+    out.slot = await p.plan()
+    out.modelCalls = p.modelCalls() - before
+  })
+  return out
+}
+
+/** The plan itself moves the program (the window is up), and is asked for again. */
+export async function repeatAfterAPlanMovedThePhase(env: Env) {
+  const out: Record<string, unknown> = {}
+  await onTwoWeeksOf(env, 'accumulation', [2, 1], async p => {
+    p.onDay(14, 8)
+    await p.prescribe(p.a.id)
+    out.slot = await p.plan()
+    const before = p.modelCalls()
+    out.repeat = await p.prescribe(p.a.id)
+    out.modelCalls = p.modelCalls() - before
+  })
+  return out
+}
+
+/** Each step is taken within 30 seconds of the plan, then a plan is asked for again. */
+export async function otherStaleness(env: Env) {
+  const out: Record<string, unknown> = {}
+  const steps: Record<string, (p: Program) => Promise<unknown>> = {
+    accepted: p => p.respond(p.a.id, 'accept'),
+    dismissed: p => p.respond(p.a.id, 'dismiss'),
+    liftPreference: async p => { out.liftPreferenceApplied = await p.changeLiftPreference() },
+    finished: p => p.train(p.a, 14),
+    // A change to the session and its undo, or an editor save: the slot is voided, the session reads the same.
+    voided: p => env.repo.voidSessionPrescription(p.userId, p.a.id),
+  }
+  for (const [name, step] of Object.entries(steps)) {
+    await onTwoWeeksOf(env, 'accumulation', null, async p => {
+      p.onDay(14, 17)
+      await p.prescribe(p.a.id)
+      await step(p)
+      const before = p.modelCalls()
+      await p.prescribe(p.a.id)
+      out[name] = { modelCalls: p.modelCalls() - before, slot: await p.plan(), status: await p.status(p.a.id) }
+    })
+  }
   return out
 }

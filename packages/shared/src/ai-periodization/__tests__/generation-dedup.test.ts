@@ -96,3 +96,18 @@ describe('createDedupCache — bounded memory', () => {
     expect(await cache.run('k0', ok, fn)).toBe(51)
   })
 })
+
+describe('createDedupCache — a run filed under a second key', () => {
+  it('is joined while running, and answers afterwards, under that key too', async () => {
+    const cache = createDedupCache<number>(30_000)
+    let runs = 0
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const first = cache.run('before', ok, async alsoAs => { await Promise.resolve(); alsoAs('after'); await gate; return ++runs })
+    await Promise.resolve()
+    await Promise.resolve()
+    const joined = cache.run('after', ok, async () => ++runs)
+    release()
+    expect([await first, await joined, await cache.run('after', ok, async () => ++runs)]).toEqual([1, 1, 1])
+  })
+})
