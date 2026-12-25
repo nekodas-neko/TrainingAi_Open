@@ -109,7 +109,7 @@ export function lastTrainedSession(
 
 export type GoalKey = 'Steps' | 'Calories' | 'Water' | 'Sleep' | 'Workouts';
 
-/** The goals a person sets themselves, under More. Calories and Workouts come from the plan. */
+/** The goals a person sets themselves, under More → My goals. Calories and Workouts come from the plan. */
 const SETTABLE_GOALS: readonly GoalKey[] = ['Steps', 'Water', 'Sleep'];
 
 /**
@@ -129,7 +129,7 @@ export function goalsHint(missing: readonly GoalKey[]): string | null {
   const names = SETTABLE_GOALS.filter((key) => missing.includes(key)).map((key) => key.toLowerCase());
   if (!names.length) return null;
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-  return `Your ${list} ${names.length === 1 ? 'goal shows' : 'goals show'} here once set. Set ${names.length === 1 ? 'it' : 'them'} in More, under Goals.`;
+  return `Your ${list} ${names.length === 1 ? 'goal shows' : 'goals show'} here once set. Set ${names.length === 1 ? 'it' : 'them'} in More → My goals.`;
 }
 
 /** The unit each goal's figures are counted in, one table beside the row model. */

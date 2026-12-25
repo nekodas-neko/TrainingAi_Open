@@ -196,7 +196,7 @@ export function streakChips(input: {
     });
     chips.push(streakFrom('steps', 'Steps goal', `A day with ${formatCount(Math.round(goal))} steps or more.`, hits, today));
   } else {
-    missing.push({ key: 'steps', label: 'Steps goal', reason: 'No steps goal is set. Set one in More → Goals and this streak appears.' });
+    missing.push({ key: 'steps', label: 'Steps goal', reason: 'No steps goal is set. Set one in More → My goals and this streak appears.' });
   }
 
   const order: StreakKey[] = ['protein', 'sleep', 'steps'];
