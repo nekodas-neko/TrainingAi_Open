@@ -50,7 +50,8 @@ function dayBounds(today: string, timezone: string): { start: Date; end: Date } 
   return { start: aestMidnight(y, m, d, timezone), end: aestMidnight(y, m, d + 1, timezone) }
 }
 
-async function loadState(db: Db, userId: string, today: string, timezone: string): Promise<DeloadState | null> {
+// With `programId`, that program rather than the active one (#5164), as in `program-phase`.
+async function loadState(db: Db, userId: string, today: string, timezone: string, programId?: string): Promise<DeloadState | null> {
   const [program] = await db
     .select({
       id: s.programs.id,
@@ -60,7 +61,10 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
       sessionsPerCycle: s.programs.sessionsPerCycle,
     })
     .from(s.programs)
-    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
+    .where(and(
+      eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
+      programId ? eq(s.programs.id, programId) : eq(s.programs.isActive, true),
+    ))
     .limit(1)
   if (!program) return null
 
@@ -91,8 +95,8 @@ const UNDO_NOT_APPLICABLE_NOTE = 'The program is now run by hand, so the deload 
 
 export function earlyDeloadHandler(today: string, timezone: string): DomainHandler {
   return {
-    async currentState(db, userId) {
-      const state = await loadState(db, userId, today, timezone)
+    async currentState(db, userId, targetId) {
+      const state = await loadState(db, userId, today, timezone, targetId)
       return state ? { deloadNow: state.deloadNow } : null
     },
 

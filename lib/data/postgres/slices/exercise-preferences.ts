@@ -207,3 +207,18 @@ export async function preferenceLoadStep(db: Db, userId: string, preferenceId: s
        AND COALESCE(one_shot_set_at >= now() - make_interval(days => ${ONE_SHOT_TTL_DAYS}), true)`)
   return (res.rows[0] as { next_load_step: string | null } | undefined)?.next_load_step ?? null
 }
+
+/** #5163: whether this person's live preference for the lift (id match first, as the reads do) was written after `since`. */
+export async function preferenceChangedSince(db: Db, userId: string, exerciseName: string, since: Date): Promise<boolean> {
+  const res = await db.execute(sql`
+    SELECT p.updated_at > ${since.toISOString()}::timestamptz AS changed
+      FROM exercise_preferences p
+      LEFT JOIN exercise_library l ON l.name = ${exerciseName}
+     WHERE p.user_id = ${userId}
+       AND p.deleted_at IS NULL
+       AND ((l.id IS NOT NULL AND p.exercise_id = l.id)
+            OR (p.exercise_name = ${exerciseName} AND (p.exercise_id IS NULL OR l.id IS NULL OR p.exercise_id = l.id)))
+     ORDER BY COALESCE(l.id IS NOT NULL AND p.exercise_id = l.id, false) DESC
+     LIMIT 1`)
+  return (res.rows[0] as { changed: boolean } | undefined)?.changed === true
+}

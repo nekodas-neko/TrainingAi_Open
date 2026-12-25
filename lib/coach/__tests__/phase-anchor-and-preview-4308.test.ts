@@ -112,7 +112,7 @@ describe.skipIf(!canRun)('Coach periodisation change (#4308)', () => {
       await add(13, 'is_early_deload=true'); await add(14, 'is_early_deload=true')
       for (const d of [20, 21, 22]) await q(`INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1, 'Pull', $2)`, USER, new Date(Date.UTC(2026, 8, d, 2)))   // before the anchor
 
-      const state = await h.currentState(tx, USER, '')
+      const state = await h.currentState(tx, USER, PROGRAM)
       expect(state?.loggedSessions).toBe(6)
 
       const changes = [change('sessionsPerCycle', 4, 8)]

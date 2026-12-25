@@ -86,7 +86,7 @@ import { excludeInjuredExercises, injurySafeAlternatives } from '@trainingai/sha
 import { INJURY_AREAS } from '@trainingai/shared/injury-area'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
-import { listExercisePreferences, preferenceLoadStep } from '@/lib/data/postgres/slices/exercise-preferences'
+import { listExercisePreferences, preferenceChangedSince, preferenceLoadStep, readExercisePreferenceRows } from '@/lib/data/postgres/slices/exercise-preferences'
 
 type Db = ReturnType<typeof getDb>
 
@@ -305,7 +305,7 @@ async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
   // the stored row, though (`checkinHeldCondition`), so such a lowering is still a held lift.
   const dropped = new Set<string>()
   const lifts = await Promise.all(stored.map(async l => {
-    if (await liftStep(ctx.db, ctx.userId, l.appliedChangeId) === 'set') return l
+    if (await liftStep(ctx.db, ctx.userId, l) === 'set') return l
     dropped.add(l.id)
     return { ...l, effect: l.effect === 'lowered_one_step' ? 'held' as const : 'none' as const, offerStatus: null, appliedChangeId: null }
   }))
@@ -423,14 +423,42 @@ async function changeTarget(db: Db, userId: string, changeId: string): Promise<{
 
 const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
 
+type AppliedStep = Pick<CheckinLiftRow, 'effect' | 'offerStatus' | 'appliedChangeId' | 'exerciseName' | 'exerciseId'>
+
+/**
+ * The lift's name in the library now. A check-in row keeps the name it was answered under, while a rename moves
+ * the preference to the new one, so a preference is looked up by the row's library id first.
+ */
+async function liftNameNow(db: Db, lift: LiftId): Promise<string> {
+  if (!lift.exerciseId) return lift.exerciseName
+  const [entry] = await db.select({ name: s.exerciseLibrary.name }).from(s.exerciseLibrary)
+    .where(eq(s.exerciseLibrary.id, lift.exerciseId)).limit(1)
+  return entry?.name ?? lift.exerciseName
+}
+
+/**
+ * #5163: a lowering or accepted step up with no change id wrote nothing, because the preference already held
+ * that step. So the preference held it at that save, and anything else it holds now was changed since.
+ */
+async function unwrittenStep(db: Db, userId: string, row: AppliedStep): Promise<'set' | 'cleared' | 'replaced'> {
+  const step = row.effect === 'lowered_one_step' ? 'lighter'
+    : row.effect === 'offered_step_up' && row.offerStatus === 'accepted' ? 'heavier' : null
+  if (!step) return 'set'
+  const name = await liftNameNow(db, row)
+  const pref = (await readExercisePreferenceRows(db, userId, [name])).get(name)
+  if (!pref) return 'cleared'
+  return pref.nextLoadStep === step ? 'set' : 'replaced'
+}
+
 /**
  * #5148, #5160: what has become of the step a lift change wrote. `set`: the preference still holds it.
  * `cleared`: the whole preference was cleared. `replaced`: it was changed to something else, or its one-off
  * was used up or expired. Neither of the last two is claimed as applied; only `cleared` lets a save apply
  * the step again, since a `replaced` preference is newer than the answer and is not written over.
  */
-async function liftStep(db: Db, userId: string, changeId: string | null): Promise<'set' | 'cleared' | 'replaced'> {
-  if (!changeId) return 'set'
+async function liftStep(db: Db, userId: string, row: AppliedStep): Promise<'set' | 'cleared' | 'replaced'> {
+  const changeId = row.appliedChangeId
+  if (!changeId) return unwrittenStep(db, userId, row)
   const [rec] = await db.select({
     domain: s.coachChanges.domain, targetId: s.coachChanges.targetId,
     wrote: sql<string>`${s.coachChanges.patch}->'changes'->0->>'to'`,
@@ -595,12 +623,15 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       let offerStatus: 'open' | 'accepted' | 'declined' | null = effect === 'offered_step_up' ? 'open' : null
       let appliedChangeId: string | null = null
       const sameAnswer = prev != null && !prev.deletedAt && prev.answer === a.answer
+      // #5163: the same answer on a lowering that wrote nothing, with the preference changed since. The later
+      // choice stays; the row stays a lowering, so it reads as one again only if the preference does.
+      let newerChoice = false
       const marker = changeMarker(row.id, `lift:${a.lift.sessionExerciseId}`)
 
       // #5148: a cleared preference leaves nothing of the earlier save's to keep or take back, so this answer
       // is saved as a first one is: the same Heavy lowers again, once, and a step up is offered again.
       const prevLive = prev && !prev.deletedAt && (await changeLive(tx, ctx.userId, prev.appliedChangeId))
-        && (await liftStep(tx, ctx.userId, prev.appliedChangeId)) !== 'cleared'
+        && (await liftStep(tx, ctx.userId, prev)) !== 'cleared'
       if (prev && prevLive) {
         const stillWanted = (prev.effect === 'lowered_one_step' && effect === 'lowered_one_step')
           || (prev.effect === 'offered_step_up' && prev.offerStatus === 'accepted' && effect === 'offered_step_up')
@@ -630,9 +661,25 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         // happens only when the answer or the missed rep changed, so it never matches here.
         effect = 'held'
         notApplied.push({ exerciseName: identity.exerciseName, reason: 'undone', detail: 'You undid this lowering, so saving again does not redo it. Change the answer and back to ask for it again.' })
+      } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.appliedChangeId == null
+        && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
+        const name = await liftNameNow(tx, prev)
+        if (prev.effect === 'lowered_one_step') {
+          newerChoice = true
+        } else if (prev.missedRep === true) {
+          // Held with a miss and no change id: an Undo of such a lowering, a swapped slot or a refused write. A
+          // preference written since this lift was first answered is the later choice.
+          newerChoice = await preferenceChangedSince(tx, ctx.userId, name, prev.createdAt)
+        } else {
+          // Never lowered: only a live one-off set since then (a "heavier" or a sets change, a "lighter" never
+          // gets here) is a newer choice. A rest time, a rep range or a spent one-off does not cancel the
+          // lowering asked for.
+          const p = (await readExercisePreferenceRows(tx, ctx.userId, [name])).get(name)
+          newerChoice = p?.oneShotSetAt != null && p.oneShotSetAt > prev.createdAt
+        }
       }
 
-      if (effect === 'lowered_one_step' && appliedChangeId == null) {
+      if (effect === 'lowered_one_step' && appliedChangeId == null && !newerChoice) {
         if (viaSwap) {
           notApplied.push({ exerciseName: identity.exerciseName, reason: 'swapped', detail: 'That slot now holds the swapped-in lift, so nothing was lowered.' })
           effect = 'held'
@@ -944,7 +991,7 @@ export async function undoCheckinEffect(ctx: EngineCtx, checkinId: string, targe
         }
         // #5148, #5160: a lowering no longer set reads as a hold, so this Undo takes the hold off and leaves the
         // preference, cleared or newer, as it is.
-        const droppedLowering = lift.effect === 'lowered_one_step' && await liftStep(tx, ctx.userId, lift.appliedChangeId) !== 'set'
+        const droppedLowering = lift.effect === 'lowered_one_step' && await liftStep(tx, ctx.userId, lift) !== 'set'
         if (!droppedLowering) await undoChange(lift.appliedChangeId)
         // One step back per undo: a lowering is taken off and the Heavy answer's own hold stays,
         // so a later save with the same answer neither lowers again nor drops the hold the person kept;
