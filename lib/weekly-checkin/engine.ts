@@ -663,10 +663,20 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         notApplied.push({ exerciseName: identity.exerciseName, reason: 'undone', detail: 'You undid this lowering, so saving again does not redo it. Change the answer and back to ask for it again.' })
       } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.appliedChangeId == null
         && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
-        // A held row here can be a hold whose miss turned up since, an Undo of such a lowering, a swapped slot
-        // or a refused write. In each, a preference written since this lift was first answered is the later choice.
-        newerChoice = prev.effect === 'lowered_one_step'
-          || await preferenceChangedSince(tx, ctx.userId, await liftNameNow(tx, prev), prev.createdAt)
+        const name = await liftNameNow(tx, prev)
+        if (prev.effect === 'lowered_one_step') {
+          newerChoice = true
+        } else if (prev.missedRep === true) {
+          // Held with a miss and no change id: an Undo of such a lowering, a swapped slot or a refused write. A
+          // preference written since this lift was first answered is the later choice.
+          newerChoice = await preferenceChangedSince(tx, ctx.userId, name, prev.createdAt)
+        } else {
+          // Never lowered: only a live one-off set since then (a "heavier" or a sets change, a "lighter" never
+          // gets here) is a newer choice. A rest time, a rep range or a spent one-off does not cancel the
+          // lowering asked for.
+          const p = (await readExercisePreferenceRows(tx, ctx.userId, [name])).get(name)
+          newerChoice = p?.oneShotSetAt != null && p.oneShotSetAt > prev.createdAt
+        }
       }
 
       if (effect === 'lowered_one_step' && appliedChangeId == null && !newerChoice) {

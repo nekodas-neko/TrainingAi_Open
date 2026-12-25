@@ -789,18 +789,72 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(await changed(hourAgo)).toBe(false)
   })
 
-  it('#5163: a miss that turns up after the preference was changed does not write over it', async () => {
+  /** A Heavy with no miss, so a hold and no lowering; `missNow` then makes the last session fall short. */
+  const heldPress = async () => {
     const save = () => fullSave({ lifts: [{ sessionExerciseId: ids['a:bp'], answer: 'heavy' }] })
-    expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'held', missedRep: false })
-    await pool.query(
-      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
-       VALUES ($1,$2,$3,'heavier',now(),'coach')`, [A, BP, ids[`lib:${BP}`]])
-    await pool.query(
+    const missNow = () => pool.query(
       `UPDATE set_logs SET reps = 3 WHERE set_number = 2 AND exercise_log_id IN (
          SELECT el.id FROM exercise_logs el JOIN workout_sessions w ON w.id = el.workout_session_id
           WHERE w.user_id = $1 AND el.exercise_name = $2)`, [A, BP])
+    return { save, missNow }
+  }
+  const addPref = (cols: string, values: string) => pool.query(
+    `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, source, ${cols}) VALUES ($1,$2,$3,'coach',${values})`,
+    [A, BP, ids[`lib:${BP}`]])
+  const bpRow = async () => (await pool.query(BP_PREF, [A, BP])).rows[0]
+  const firstAnswered = async () => {
+    const { save, missNow } = await heldPress()
+    expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'held', missedRep: false })
+    return { save, missNow }
+  }
+
+  it.each([
+    ['the rest time changed', 'rest_sec', '200', null],
+    ['the rep range changed', 'rep_min, rep_max', '8, 10', null],
+    ['a one-off set and used up', 'rest_sec, next_load_step, one_shot_set_at', `200, 'heavier', now()`, `next_load_step = NULL, one_shot_set_at = NULL, updated_at = now()`],
+    ['a one-off set and expired', 'rest_sec, next_load_step, one_shot_set_at', `200, 'heavier', now() - interval '30 days'`, null],
+  ])('#5163: a hold, then %s, then a miss: the same Heavy lowers, and the other settings stay', async (_n, cols, values, then) => {
+    const { save, missNow } = await firstAnswered()
+    await addPref(cols, values)
+    if (then) await replacePref(then, BP)
+    const before = await bpRow()
+    await missNow()
+    expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+    expect(await bpRow()).toMatchObject({ next_load_step: 'lighter', rest_sec: before.rest_sec, rep_min: before.rep_min, rep_max: before.rep_max })
+  })
+
+  it.each([
+    ['a "heavier"', 'next_load_step, one_shot_set_at', `'heavier', now()`],
+    ['a sets change', 'sets_delta, one_shot_set_at', `1, now()`],
+  ])('#5163: a hold, then %s set, then a miss: the same Heavy leaves it', async (_n, cols, values) => {
+    const { save, missNow } = await firstAnswered()
+    await addPref(cols, values)
+    const before = await bpRow()
+    await missNow()
     expect(liftOf((await save()).state, BP)).toMatchObject({ missedRep: true, appliedChangeId: null })
-    expect(await pref(BP)).toMatchObject({ next_load_step: 'heavier' })
+    expect([await bpRow(), await coachChanges()]).toEqual([before, []])
+  })
+
+  it('#5163: a "heavier" set before the first answer: a miss that turns up lowers, as before', async () => {
+    const { save, missNow } = await heldPress()
+    await addPref('next_load_step, one_shot_set_at', `'heavier', now()`)
+    await save()
+    await missNow()
+    expect(liftOf((await save()).state, BP)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: expect.any(String) })
+    expect(await bpRow()).toMatchObject({ next_load_step: 'lighter' })
+  })
+
+  // A rename onto a name that already has this person's preference: the rename keeps that one.
+  it('#5163: already lighter, renamed onto a name with its own preference: that preference stays', async () => {
+    await foundLighter()
+    await pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, rest_sec, source) VALUES ($1,$2,200,'coach')`, [A, RENAMED])
+    await renamed()
+    const before = await pref(RENAMED)
+    await fullSave()
+    expect(await pref(RENAMED)).toEqual(before)
+    expect((await pool.query(`SELECT next_load_step, rest_sec FROM exercise_preferences WHERE user_id = $1 AND exercise_name = $2`, [A, RENAMED])).rows[0])
+      .toEqual({ next_load_step: null, rest_sec: 200 })
     expect(await coachChanges()).toEqual([])
   })
 
