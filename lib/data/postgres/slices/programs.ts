@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import { earlyDeloadApplies, EarlyDeloadNotAvailableError } from '@trainingai/shared/phase-engine'
 import { NotFoundError, ProgramChangedError, UserFacingError } from '@trainingai/shared/errors'
-import { eq, and, inArray, gte, lt, asc, desc, sql, isNull, isNotNull } from 'drizzle-orm'
+import { eq, and, inArray, gte, lt, asc, desc, sql, isNull, isNotNull, ne } from 'drizzle-orm'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
@@ -16,7 +16,7 @@ import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
-import { lockAccountRow, lockAccountRowForReplace } from '@/lib/coach/lock-wait'
+import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -807,10 +807,11 @@ async function stripDeletedSuffixFromOwnPhaseSets(db: Db, userId: string, progra
   }
 }
 
-/** #5172: `(user_id, name)` is unique. A second save of one name is answered in words, not by the index. */
-async function refuseTakenPhaseSetName(db: Db, userId: string, name: string): Promise<void> {
+/** #5172: `(user_id, name)` is unique. A second save of one name is answered in words, not by the index.
+ *  `ownId` is the set being renamed, which may keep its name (#5191). */
+async function refuseTakenPhaseSetName(db: Db, userId: string, name: string, ownId?: string): Promise<void> {
   const [taken] = await db.select({ id: s.phaseSets.id }).from(s.phaseSets)
-    .where(and(eq(s.phaseSets.userId, userId), eq(s.phaseSets.name, name))).limit(1)
+    .where(and(eq(s.phaseSets.userId, userId), eq(s.phaseSets.name, name), ownId ? ne(s.phaseSets.id, ownId) : undefined)).limit(1)
   if (taken) throw new UserFacingError(`A phase set named "${name}" already exists`, 409)
 }
 
@@ -890,8 +891,9 @@ export async function updatePhaseSet(
   if (existing.isDefault) throw new UserFacingError('Default phase set cannot be modified', 403)
 
   return db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
+    await refuseTakenPhaseSetName(tx as never, userId, name, phaseSetId)
     // #4601: the owner is in the write; no row means the set changed hands since the read, and the
     // throw rolls the transaction back before its phases are replaced.
     const renamed = await tx.update(s.phaseSets).set({ name })

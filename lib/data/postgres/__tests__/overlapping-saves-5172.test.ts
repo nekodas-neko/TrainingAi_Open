@@ -149,6 +149,26 @@ describe.skipIf(!canRun)('two saves at the same moment (#5172)', () => {
     expect(seen.length).toBeGreaterThan(0)
   }, 60_000)
 
+  // #5191: renaming onto another set's name reached the unique index and answered 500.
+  it('renaming a phase set onto a taken name is refused in words, and its own name is not', async () => {
+    const u = await account()
+    await repo.createPhaseSet(u, 'Made-up set', phases)
+    const other = await repo.createPhaseSet(u, 'Made-up other', phases)
+    await expect(repo.updatePhaseSet(other.id, u, 'Made-up set', [])).rejects.toMatchObject({ name: 'UserFacingError', status: 409 })
+    // The refusal rolled the whole save back, phases included.
+    expect((await one(`SELECT count(*)::int n FROM program_phases WHERE phase_set_id = $1`, [other.id])).n).toBe(1)
+    await expect(repo.updatePhaseSet(other.id, u, 'Made-up other', phases)).resolves.toMatchObject({ name: 'Made-up other' })
+  })
+
+  it('a rename against a new set taking that name: the second is refused in words', async () => {
+    const seen = await everyMeeting(async u => {
+      const set = await repo.createPhaseSet(u, 'Made-up old', phases)
+      return [() => repo.updatePhaseSet(set.id, u, 'Made-up set', phases), () => repo.createPhaseSet(u, 'Made-up set', phases)]
+    })
+    for (const pair of distinct(seen)) expect(['UserFacingError + ok', 'ok + UserFacingError']).toContain(pair)
+    expect(seen.length).toBeGreaterThan(0)
+  }, 60_000)
+
   it('two replacements of a program’s volume targets', async () => {
     const seen = await everyMeeting(async u => {
       const p = (await one(`INSERT INTO programs (user_id, name, phase_mode) VALUES ($1,'Made-up','manual') RETURNING id`, [u])).id as string
