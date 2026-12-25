@@ -57,6 +57,9 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
   let repo: import('@/lib/data/repository').WorkoutRepository
   let watch: Client
   const users: string[] = []
+  const full = new Map<string, { lift: string; styleId: string; programId: string; sessions: string[]; workouts: string[]; logs: string[]; mealTypeId: string }>()
+  const plan = () => ({ phase: 'accumulation', phaseAction: 'stay', reasoning: 'r', confidence: 0.9, deload: false,
+    estimatedSessionDurationMin: 40, weeklyVolumeContribution: {}, exercises: [{ sessionExerciseId: randomUUID(), name: 'Q5124 Full Lift', sets: 3, reps: 5, pct: 71, restSec: 180 }] })
   const libraryIds: string[] = []
   const cases: Record<string, Case> = {}
 
@@ -72,7 +75,43 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     const id = randomUUID()
     users.push(id)
     await rows(`INSERT INTO users (id, email, timezone, is_active) VALUES ($1,$2,$3,true)`, [id, `q5124-${id}@example.com`, TZ])
+    full.set(id, await fill(id))
     return id
+  }
+  /** What an account in use holds. A bare one hides a cycle: the writer then has no row the cascade can meet. */
+  const fill = async (userId: string) => {
+    const lift = 'Q5124 Full Lift'
+    const styleId = (await insert('progression_styles', { user_id: userId, name: 'Q5124 full' })).id as string
+    const programId = (await insert('programs', { user_id: userId, name: 'Q5124 full', phase_mode: 'automatic', is_active: true, started_at: new Date() })).id as string
+    const sessions: string[] = [], logs: string[] = [], workouts: string[] = []
+    const schedule = await insert('schedules', { program_id: programId, type: 'weekly' })
+    for (const position of [0, 1]) {
+      const ses = (await insert('program_sessions', { program_id: programId, name: `Day ${position}`, position })).id as string
+      sessions.push(ses)
+      await insert('session_exercises', { session_id: ses, exercise_name: lift, position: 0, style_id: styleId })
+      await insert('schedule_days', { schedule_id: schedule.id, day_of_week: position, session_id: ses })
+      await insert('session_periodization', { user_id: userId, program_session_id: ses, phase: 'accumulation', phase_started_at: hoursAgo(72),
+        sessions_in_phase: 5, baseline_complete: true, prescription: JSON.stringify(plan()), prescription_status: 'auto_applied',
+        prescription_generated_at: new Date(), prescription_expires_at: tomorrow() })
+      const w = (await insert('workout_sessions', { user_id: userId, session_id: ses, session_name: 'Day', started_at: hoursAgo(2), completed_at: hoursAgo(1) })).id as string
+      workouts.push(w)
+      const l = (await insert('exercise_logs', { workout_session_id: w, exercise_name: lift, logged_at: hoursAgo(1), muscle_groups: [], estimated_1rm: 100 })).id as string
+      logs.push(l)
+      const set = (await insert('set_logs', { exercise_log_id: l, set_number: 1, weight_kg: 100, reps: 5 })).id as string
+      await insert('workout_hr_stats', { workout_session_id: w, user_id: userId })
+      await insert('set_hr_stats', { set_log_id: set, user_id: userId, workout_session_id: w, exercise_name: lift, set_number: 1 })
+    }
+    await insert('personal_records', { user_id: userId, exercise_name: lift, estimated_1rm: 100 })
+    await insert('exercise_estimates', { user_id: userId, exercise_name: lift, estimated_1rm: 100 })
+    await insert('exercise_preferences', { user_id: userId, exercise_name: lift, source: 'coach', next_load_step: 'lighter', one_shot_set_at: hoursAgo(24 * 30) })
+    await insert('program_volume_targets', { program_id: programId, muscle_group: 'chest', target_sets_per_week: 1 })
+    const mt = await mealType(userId, 'full', 9)
+    await insert('food_logs', { user_id: userId, date: TODAY, meal_type_id: mt, food_item_id: await food(userId, 'Q5124 Full Food') })
+    await insert('activity_logs', { user_id: userId, date: TODAY, title: 'full', start_time: '05:00', activity_type: 'run' })
+    await insert('sleep_sessions', { user_id: userId, date: '2020-01-01', sleep_start: new Date('2020-01-01T00:00:00Z'), sleep_end: new Date('2020-01-01T07:00:00Z') })
+    await insert('body_metrics', { user_id: userId, date: TODAY })
+    await insert('oura_daily_derived', { user_id: userId, day: TODAY })
+    return { lift, styleId, programId, sessions, workouts, logs, mealTypeId: mt }
   }
   const liftName = async (creator: string) => {
     const name = `Q5124 Lift ${randomUUID().slice(0, 8)}`
@@ -295,6 +334,118 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     }
   }
 
+  /** The writers the first round left out or ran against a bare account, each on a filled one. */
+  function defineFullCases() {
+    const on = (name: string, make: (u: string, f: NonNullable<ReturnType<typeof full.get>>) => Writer | Promise<Writer>) => {
+      cases[name] = async () => { const u = await account(); return [u, await make(u, full.get(u)!)] }
+      NAMES.push(name)
+    }
+    const current = async (u: string) => (await repo.listPrograms(u))[0]
+    const expires = () => new Date(Date.now() + 86_400_000)
+    const moved = () => ({ phase: 'intensification' as const, phaseStartedAt: new Date(), pendingTransition: { programPhase: true } as never })
+    const baseline = async (u: string) => { await rows(`UPDATE session_periodization SET phase = 'baseline', baseline_complete = false WHERE user_id = $1`, [u]) }
+
+    on('saving an existing program', async (u) => { const p = await current(u); return () => repo.saveProgram(u, p) })
+    on('saving an existing program and voiding its plans', async (u) => { const p = await current(u); return () => repo.saveProgram(u, { ...p, name: 'Q5124 renamed' }, { voidPrescriptions: true }) })
+    on('saving a new active program', async (u) => {
+      const { id: _id, ...p } = await current(u)
+      return () => repo.saveProgram(u, { ...p, id: '', name: 'Q5124 second', phaseSetId: undefined, sessions: [], schedule: undefined } as never)
+    })
+    on('a program phase move', (u, f) => () => repo.setProgramPhase(u, f.programId, 'deload', new Date(), null))
+    on('a program phase move on a read', (u, f) => () => repo.setProgramPhase(u, f.programId, 'deload', new Date(), null, { read: true }))
+    on('a program phase realignment', (u, f) => () => repo.realignProgramPhase(u, f.programId, moved))
+    on('a program phase realignment on a read', (u, f) => () => repo.realignProgramPhase(u, f.programId, moved, { read: true }))
+    on('a scheduled program move', (u, f) => () => repo.setProgramPendingTransition(u, f.programId, () => ({ programPhase: true }) as never))
+    on('a phase move from one session', (u, f) => () => repo.advanceProgramPhase(u, f.sessions[0], 'intensification'))
+    on('clearing a program’s plans', (u, f) => () => repo.clearProgramPrescriptions(u, f.programId))
+    on('completing a baseline', async (u, f) => { await baseline(u); return () => repo.setBaselineComplete(u, f.sessions[0], {}) })
+    on('recording all baseline anchors', async (u, f) => { await baseline(u); return () => repo.recordBaselineAnchors(u, f.sessions[0], {}, true) })
+    on('recording some baseline anchors', async (u, f) => { await baseline(u); return () => repo.recordBaselineAnchors(u, f.sessions[0], {}, false) })
+    on('reverting an adopted baseline', (u, f) => () => repo.revertAutoAdoptedBaseline(u, f.sessions[0]))
+    on('deleting a program', (u, f) => () => repo.deleteProgram(u, f.programId))
+    on('restoring a program', async (u, f) => { await repo.deleteProgram(u, f.programId); return () => repo.restoreProgram(u, f.programId) })
+    on('repairing the phase counts', (u, f) => () => repo.reconcileSessionsInPhase(u, f.programId))
+    on('a preference read that clears a spent one-shot', (u, f) => () => repo.listExercisePreferences!(u, [f.lift]))
+    on('using up a lift’s one-shot', async (u, f) => {
+      const at = new Date()
+      await rows(`UPDATE exercise_preferences SET one_shot_set_at = $2 WHERE user_id = $1`, [u, at])
+      return () => repo.consumeLiftOneShot(u, f.lift, at)
+    })
+    on('voiding one plan', (u, f) => () => repo.voidSessionPrescription(u, f.sessions[0]))
+    on('storing a plan', (u, f) => () => repo.storePrescription(u, f.sessions[0], plan() as never, expires(), 'auto_applied'))
+    on('storing a generated plan', (u, f) => () => repo.storePrescriptionForCurrentPreferences!(u, f.sessions[0], plan() as never, expires(), 'auto_applied', undefined,
+      { names: [f.lift], weekStart: TODAY, stamp: 'moved', finalize: p => p, restate: () => plan() as never }))
+    on('leaving a deload', async (u, f) => {
+      await rows(`UPDATE session_periodization SET phase = 'deload' WHERE user_id = $1`, [u])
+      return () => repo.exitDeload(u, f.sessions[0], 'accumulation', new Date())
+    })
+    on('advancing one session’s phase', (u, f) => () => repo.advancePhase(u, f.sessions[0], 'intensification'))
+    on('storing a pending move', (u, f) => () => repo.storePendingTransition(u, f.sessions[0], null))
+    on('counting a finished workout', (u, f) => () => repo.incrementSessionsInPhase(u, f.sessions[0], f.workouts[0]))
+    on('the last-session flag', (u, f) => () => repo.setLastSessionRanPrescription(u, f.sessions[0], true, new Date()))
+    on('a plan’s status', (u, f) => () => repo.updatePrescriptionStatus(u, f.sessions[0], 'consumed'))
+    on('a plan’s cached exercises', (u, f) => () => repo.updatePrescriptionExercisesCache(u, f.sessions[0], plan() as never))
+    on('replacing an unchanged plan', async (u, f) => {
+      const before = (await rows(`SELECT prescription FROM session_periodization WHERE program_session_id = $1`, [f.sessions[0]]))[0].prescription
+      return () => repo.replacePrescriptionIfUnchanged!(u, f.sessions[0], before, plan() as never)
+    })
+    on('a program’s phase settings', (u, f) => () => repo.updateProgramPhaseSettings(f.programId, u, { phaseMode: 'automatic', sessionsPerCycle: 4 }))
+    on('recalibrating the cycle anchor', (u, f) => () => repo.autoRecalibrateCycleAnchor(u, f.programId))
+    on('confirming an early deload', (u, f) => () => repo.confirmEarlyDeload(u, f.programId, TODAY, TZ))
+    on('a new personal record', (u, f) => () => repo.upsertPersonalRecordIfBetter(u, f.lift, 200, new Date(), f.logs[0]))
+    on('a first personal record', (u, f) => () => repo.upsertPersonalRecordIfBetter(u, 'Q5124 other', 50, new Date()))
+    on('a friend request', async (u) => { const other = await account(); return () => repo.sendFriendRequest(u, `q5124-${other}@example.com`) })
+    cases['a friend request to the account being deleted'] = async () => {
+      const u = await account(); const other = await account()
+      return [u, () => repo.sendFriendRequest(other, `q5124-${u}@example.com`)]
+    }
+    NAMES.push('a friend request to the account being deleted')
+    on('declining a friend request', async (u) => {
+      const other = await account(); const r = await insert('friendships', { requester_id: other, addressee_id: u, status: 'pending' })
+      return () => repo.declineFriendRequest(r.id, u)
+    })
+    on('removing a friend', async (u) => {
+      const other = await account(); const r = await insert('friendships', { requester_id: other, addressee_id: u, status: 'accepted' })
+      return () => repo.removeFriend(r.id, u)
+    })
+    on('a trainee request', async (u) => { const other = await account(); return () => repo.requestTrainee(u, `q5124-${other}@example.com`) })
+    on('a partial night', async (u) => {
+      const id = (await rows(`SELECT id FROM sleep_sessions WHERE user_id = $1`, [u]))[0].id as string
+      return () => repo.setPartialNight(u, id, new Date('2020-01-01T03:00:00Z'))
+    })
+    on('deleting a manual night', async (u) => {
+      const id = (await rows(`UPDATE sleep_sessions SET manual_entry = true WHERE user_id = $1 RETURNING id`, [u]))[0].id as string
+      return () => repo.deleteManualSleepNight(u, id)
+    })
+    on('a water log', (u) => () => repo.incrementWaterLogOnce(u, TODAY, 250, randomUUID()))
+    on('a preference save', (u) => () => repo.updateUserPreferences(u, { restTimerSound: false }))
+    const panel = { collectedOn: TODAY, datePrecision: 'day', labName: null, source: 'manual', analytes: [{ analyteKey: 'q', label: 'Q', unit: 'u', valueNum: 1, valueOperator: null, refLow: null, refHigh: null, flagText: null }] }
+    on('a new blood panel', (u) => () => repo.saveBloodPanel(u, panel as never))
+    on('an existing blood panel', async (u) => { const p = await repo.saveBloodPanel(u, panel as never); return () => repo.saveBloodPanel(u, { ...panel, id: p.id } as never) })
+    const dexa = { scannedOn: TODAY, providerScanId: 'q5124', regions: [] }
+    on('a repeated DEXA scan', async (u) => { await repo.saveDexaScan(u, dexa as never); return () => repo.saveDexaScan(u, dexa as never) })
+    on('deleting a saved meal', async (u) => {
+      const meal = await repo.createSavedMeal(u, 'm', [{ foodItemId: await food(u), quantityMultiplier: 1 }])
+      return () => repo.deleteSavedMeal(meal.id, u)
+    })
+    on('setting a meal’s status', async (u) => { const empty = await mealType(u, 'empty', 8); return () => repo.setMealLoggingStatus(u, TODAY, empty, true, randomUUID()) })
+    on('opening a day’s meal statuses', (u) => () => repo.ensureMealLoggingDay(u, TODAY))
+    on('saving a progression style', async (u, f) => {
+      const style = (await repo.listProgressionStyles(u)).find(x => x.id === f.styleId)!
+      return () => repo.saveProgressionStyle(u, style)
+    })
+    cases['editing an exercise log'] = async () => {
+      const u = await account(); const f = full.get(u)!
+      const edits = await import('@/lib/workout/exercise-log-edits-core')
+      return [u, () => edits.editExerciseLogWithRepo(repo, u, { exerciseLogId: f.logs[0], weights: [90, 90], reps: [5, 5] })]
+    }
+    NAMES.push('editing an exercise log')
+    on('deleting a workout', async (u, f) => {
+      const { deleteWorkoutSession } = await import('@/lib/workout/delete-session')
+      return () => deleteWorkoutSession(u, f.workouts[0])
+    })
+  }
+
   const NAMES = [
     'a workout log upload', 'an activity edit onto a deleted minute', 'a rename by the exercise’s creator',
     'an admin rename, deleting someone who holds the name', 'the lbs-to-kg fix', 'a new active meal plan',
@@ -307,6 +458,11 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     'a sign-in token regrant', 'Oura Cloud sleep periods', 'a day of daytime stress', 'the ring daily summary rebuild',
     'per-set heart rate recovery', 'deleting an exercise log', 'the styleless 1RM rewrite', 'merging look-alike foods',
   ]
+  defineFullCases()
+
+  it('has a case for every name listed', () => {
+    expect(Object.keys(cases).sort()).toEqual([...NAMES].sort())
+  })
 
   /** Waits until some statement on this database is queued on a lock, or `done` says there is no need. */
   async function untilBlocked(done: () => boolean) {
@@ -357,10 +513,6 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     for (const id of users) await repo.deleteAccount(id)
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[])`, [libraryIds])
   }, 60_000)
-
-  it('has a case for every name listed', () => {
-    expect(Object.keys(cases).sort()).toEqual([...NAMES].sort())
-  })
 
   it.each(NAMES)('%s never deadlocks with the deletion, which succeeds', async name => {
     const failures: string[] = []

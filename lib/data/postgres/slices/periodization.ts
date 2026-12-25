@@ -179,9 +179,14 @@ export async function withProgramWriteLock<T>(db: Db, userId: string, run: (tx: 
         // it is the expected answer while a check-in or a Coach apply holds the lock, and nothing failed.
         if (!(await tryLiftWrites(tx as never, userId))) throw new BusyError()
         await tx.execute(sql`SELECT set_config('lock_timeout', ${`${readLockWait.ms}ms`}, true)`)
+        // #5124: the account row, as below, but under the read's short bound.
+        await tx.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
         return run(tx)
       }
       await lockLiftWrites(tx as never, userId)
+      // #5124: then the account row, before any program or plan row. An account deletion holds it and then takes
+      // those rows; a writer here reaches it again through a foreign key when it writes one row twice.
+      await lockAccountRow(tx as never, userId)
       // #4082 review 2: the row waits after the lift lock are bounded too, by the same `lockWait`, set LOCAL
       // (it ends with this transaction). Without it they ran to the pool's 15 s `statement_timeout`: past the
       // lift lock only a lock-free single-statement writer, or a writer on another table's cascade, can hold

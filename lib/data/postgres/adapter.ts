@@ -5391,6 +5391,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // lock. A log that cannot be found for this user (deleted, not theirs) keeps the caller's name.
   async upsertPersonalRecordIfBetter(userId: string, exerciseName: string, estimated1rm: number, achievedAt: Date = new Date(), exerciseLogId?: string): Promise<boolean> {
     return this.db.transaction(async tx => {
+      await lockAccountRow(tx as never, userId) // #5124: before the log row this holds
       let name = exerciseName
       if (exerciseLogId) {
         const [current] = await tx
