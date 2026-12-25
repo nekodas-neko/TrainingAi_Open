@@ -2,7 +2,8 @@ import { feedback } from '../../../integrations/feedback/haptics';
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload';
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
-import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
+import { heldIngredientsSchema, withWeight } from '../data/estimated-ingredient';
+import { IngredientName } from './IngredientName';
 import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
@@ -87,7 +88,7 @@ const draftSchema = z.object({
   source: z.string(),
   barcode: z.string().nullable(),
   imageDataUri: z.string().nullable(),
-  ingredients: NutritionIngredientsSchema,
+  ingredients: heldIngredientsSchema,
   quantity: z.string(),
   mealTypeId: z.string(),
   text: z.string(),
@@ -862,7 +863,7 @@ export function FoodLogger({
               <Disclosure title="Ingredients" defaultOpen>
                 {d.ingredients.map((ingredient, index) => (
                   <Stack key={index}>
-                    <AppText variant="label">{ingredient.name}</AppText>
+                    <IngredientName variant="label" text={ingredient.name} estimated={ingredient.estimated} />
                     <NumericStepper
                       label={`${ingredient.name} grams`}
                       value={String(ingredient.weightG)}
@@ -873,7 +874,7 @@ export function FoodLogger({
                         flushTyped();
                         const cur = latestDraft.current.value;
                         const ingredients = cur.ingredients.map((item, i) =>
-                          i === index ? { ...item, weightG: Number(weight) } : item,
+                          i === index ? withWeight(item, Number(weight)) : item,
                         );
                         const computed = sumIngredients(ingredients);
                         update({

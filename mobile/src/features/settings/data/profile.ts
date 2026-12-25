@@ -216,7 +216,7 @@ export function programTile(
 export const moreCopy = {
   goals: { title: 'Goals', subtitle: 'Activity level, targets & AI recommendations' },
   year: { title: 'Your year', action: 'View →' },
-  actions: { report: 'Report an issue', signOut: 'Sign out' },
+  actions: { report: 'Report an issue' },
 } as const;
 
 /** The "Best streak" tile: days, with the unit, as a friend's profile writes it (#4347). */

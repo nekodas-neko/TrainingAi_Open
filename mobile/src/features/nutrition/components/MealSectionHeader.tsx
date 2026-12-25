@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppButton, AppText, DisclosureIcon, IconButton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { slopTo } from '../../../shared/ui/touchSlop';
 import { mealStatusLabels } from './MealLoggingStatus';
 
 export function MealSectionHeader({
@@ -101,9 +102,22 @@ export function MealSectionHeader({
             onPress={() => void skip()}
           />
         ) : status !== 'recorded' ? (
+          // Drawn smaller than a button, with its hit area kept at 48 dp (#4146): grown up and down only,
+          // so it does not run into the plus beside it.
           <AppButton
             title="Skip"
-            variant="ghost"
+            variant="surface"
+            textVariant="caption"
+            hitSlop={{
+              top: slopTo(theme.sizes.touchTarget, theme.sizes.control),
+              bottom: slopTo(theme.sizes.touchTarget, theme.sizes.control),
+            }}
+            style={{
+              minHeight: theme.sizes.control,
+              minWidth: theme.sizes.touchTarget,
+              paddingHorizontal: theme.spacing.md,
+              paddingVertical: theme.spacing.xs,
+            }}
             accessibilityLabel={`Skip ${name}`}
             accessibilityHint="I did not eat this meal"
             busy={busy}

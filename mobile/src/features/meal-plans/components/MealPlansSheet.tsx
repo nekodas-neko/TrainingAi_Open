@@ -10,7 +10,8 @@ import {
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients';
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
-import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
+import { heldIngredientsSchema, withWeight } from '../../nutrition/data/estimated-ingredient';
+import { IngredientName } from '../../nutrition/components/IngredientName';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
@@ -69,7 +70,7 @@ const configSchema = z.object({
       z.object({
         text: z.string(),
         keep: z.boolean(),
-        ingredients: NutritionIngredientsSchema,
+        ingredients: heldIngredientsSchema,
       }),
     )
     .default([]),
@@ -380,7 +381,7 @@ export function MealPlansSheet({
         .object({
           name: z.string(),
           notes: z.string().nullable(),
-          ingredients: NutritionIngredientsSchema,
+          ingredients: heldIngredientsSchema,
         })
         .parse(
           await resources.connection.post('/api/nutrition/meal-plans/generate/meal', {
@@ -700,9 +701,13 @@ export function MealPlansSheet({
                             </AppText>
                           )}
                           {m.ingredients.map((i, index) => (
-                            <AppText key={index} variant="caption" tone="muted">
-                              {i.name} · {Math.round(i.weightG)} g
-                            </AppText>
+                            <IngredientName
+                              key={index}
+                              variant="caption"
+                              tone="muted"
+                              text={`${i.name} · ${Math.round(i.weightG)} g`}
+                              estimated={i.estimated}
+                            />
                           ))}
                           <Disclosure title="Edit ingredients">
                             {m.ingredients.map((ing, index) => (
@@ -724,9 +729,7 @@ export function MealPlansSheet({
                                           return meal;
                                         }
                                         const ingredients = meal.ingredients.map((item, i) =>
-                                          i === index
-                                            ? { ...item, weightG: weight }
-                                            : item,
+                                          i === index ? withWeight(item, weight) : item,
                                         );
                                         return {
                                           ...meal,
@@ -1130,26 +1133,29 @@ export function MealPlansSheet({
               }
             />
             {edit.meal.ingredients.map((ing, index) => (
-              <DecimalStepper
-                key={index}
-                label={ing.name + ' (g)'}
-                value={ing.weightG}
-                min={0.1}
-                max={5000}
-                step={5}
-                onValue={(weight) =>
-                  weight != null &&
-                  setEdit({
-                    ...edit,
-                    meal: {
-                      ...edit.meal,
-                      ingredients: edit.meal.ingredients.map((x, i) =>
-                        i === index ? { ...x, weightG: weight } : x,
-                      ),
-                    },
-                  })
-                }
-              />
+              <Stack key={index} gap="xs">
+                {/* The stepper names the ingredient; this line is only for one that is an estimate. */}
+                {ing.estimated && <IngredientName variant="caption" text={ing.name} estimated />}
+                <DecimalStepper
+                  label={ing.name + ' (g)'}
+                  value={ing.weightG}
+                  min={0.1}
+                  max={5000}
+                  step={5}
+                  onValue={(weight) =>
+                    weight != null &&
+                    setEdit({
+                      ...edit,
+                      meal: {
+                        ...edit.meal,
+                        ingredients: edit.meal.ingredients.map((x, i) =>
+                          i === index ? withWeight(x, weight) : x,
+                        ),
+                      },
+                    })
+                  }
+                />
+              </Stack>
             ))}
             <AppButton
               title="Save changes"
@@ -1210,7 +1216,7 @@ export function MealPlansSheet({
                   const replacement = z
                     .object({
                       name: z.string(),
-                      ingredients: NutritionIngredientsSchema,
+                      ingredients: heldIngredientsSchema,
                       notes: z.string().nullable(),
                     })
                     .parse(

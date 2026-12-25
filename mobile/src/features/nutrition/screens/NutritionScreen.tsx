@@ -1,4 +1,4 @@
-import { waterTileCaption } from '../../health/data/water-entry';
+import { knownWaterMl, waterTileCaption } from '../../health/data/water-entry';
 import { NutritionRecordsCard } from '../components/NutritionRecordsCard';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
@@ -19,12 +19,11 @@ import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppButton,
-  ActionTile,
   ActionMenu,
   AppText,
   Card,
   Disclosure,
-  Grid,
+  Icon,
   IconButton,
   ListRow,
   Notice,
@@ -41,13 +40,13 @@ import {
 } from '../../../shared/ui';
 import { MetricLogSheet } from '../../health/components/MetricLogSheet';
 import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
-import { overlayBody } from '../../health/data/HealthStore';
 import { energySpec } from '../../health/data/models';
 import { ActiveMealPlan, MealPlansSheet } from '../../meal-plans/components/MealPlansSheet';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { EndOfDaySheet } from '../components/EndOfDaySheet';
 import { reviewName } from '../data/day-digest';
 import { FoodLogger } from '../components/FoodLogger';
+import { WaterButton } from '../components/WaterButton';
 import type { EstimateRequest } from '../../meal-plans/data/estimated-meals';
 import { FoodLoggingComplete } from '../components/FoodLoggingComplete';
 import { MealSectionHeader } from '../components/MealSectionHeader';
@@ -133,9 +132,7 @@ function NutritionScreenImpl({
   // The store handle and today's water alone: a health publish of anything else leaves the Nutrition
   // day alone (#4952). The water is a number, so it re-renders only when the figure changes.
   const { store: healthStore } = useHealthClock();
-  const waterMl = useHealthSelector((state, clock) =>
-    state.denied ? null : (overlayBody(state.body, state.operations, clock.today)?.today?.waterMl ?? null),
-  );
+  const waterMl = useHealthSelector(knownWaterMl);
   const { theme } = useTheme();
   const [planSeed, setPlanSeed] = useState<MealPlan | null>(null);
   const [setupPlan, setSetupPlan] = useState(false);
@@ -305,6 +302,90 @@ function NutritionScreenImpl({
       </SwipeDelete>
     );
   }
+  const mealCards = n.view.mealTypes.map((mt) => {
+    const rows = n.view.logs.filter((log) => log.mealTypeId === mt.id);
+    const grouped = new Map<string, FoodLog[]>();
+    for (const row of rows) {
+      const key = row.mealGroupId ?? row.id;
+      grouped.set(key, [...(grouped.get(key) ?? []), row]);
+    }
+    return (
+      <Card key={mt.id} padded={false}>
+        <MealSectionHeader
+          name={mt.name}
+          status={n.view.mealStatuses[mt.id] ?? 'not_recorded'}
+          calories={rows.length ? totals(rows).calories : undefined}
+          expanded={!collapsed.includes(mt.id)}
+          onToggle={
+            rows.length
+              ? () => {
+                  layoutMotion(reduced);
+                  setCollapsed((previous) =>
+                    previous.includes(mt.id)
+                      ? previous.filter((id) => id !== mt.id)
+                      : [...previous, mt.id],
+                  );
+                }
+              : undefined
+          }
+          onAdd={() => {
+            layoutMotion(reduced);
+            setCollapsed((previous) => previous.filter((id) => id !== mt.id));
+            setLibrary(false);
+            setLogger(mt.id);
+          }}
+          onSkip={(skipped) =>
+            change(`meal:${mt.id}`, () => n.store!.setMealSkipped(mt.id, date, skipped))
+          }
+        />
+        <Stack
+          gap="none"
+          style={{
+            borderTopWidth: rows.length && !collapsed.includes(mt.id) ? 1 : 0,
+            borderTopColor: theme.colors.border,
+          }}
+        >
+          {!collapsed.includes(mt.id) && rows.length > 0
+            ? [...grouped.entries()].map(([key, logs]) =>
+                logs.length > 1 && logs[0].mealGroupId ? (
+                  <Disclosure
+                    key={key}
+                    title={
+                      n.view.meals.find((m) => m.id === logs[0].savedMealId)
+                        ?.name ??
+                      logs[0].mealGroupName ??
+                      'Meal'
+                    }
+                  >
+                    <Stack>
+                      <AppButton
+                        title="Edit meal portion"
+                        variant="ghost"
+                        onPress={() => {
+                          setGroupEdit(logs);
+                          setGroupScale('1');
+                          setBucket(logs[0].mealTypeId);
+                        }}
+                      />
+                      {logs.map(foodRow)}
+                      {/* A group that is the whole meal is the line below it. */}
+                      {grouped.size > 1 && <MacroLine value={totals(logs)} />}
+                    </Stack>
+                  </Disclosure>
+                ) : (
+                  foodRow(logs[0])
+                ),
+              )
+            : null}
+        </Stack>
+        {rows.length > 1 && !collapsed.includes(mt.id) && (
+          <Stack style={{ padding: theme.spacing.md }}>
+            <MealMacroLine value={totals(rows)} />
+          </Stack>
+        )}
+      </Card>
+    );
+  });
   return (
     <PageLayout
       fillBottom
@@ -398,37 +479,34 @@ function NutritionScreenImpl({
             >
               <NutritionEnergyCard date={date} onGoals={openGoals} />
               {date === n.today && (
-                <>
-                  <Grid columns={2}>
-                    <ActionTile
-                      layout="row"
-                      title="Log food"
-                      icon="plus"
-                      disabled={!chosen}
-                      onPress={() => {
-                        setLibrary(false);
-                        setLogger(chosen);
-                      }}
-                    />
-                    <ActionTile
-                      layout="row"
-                      title="Water"
-                      icon="water"
-                      caption={waterTileCaption(waterMl)}
-                      onPress={() => setModal('water')}
-                    />
-                  </Grid>
-                  <ActionTile
-                    layout="row"
-                    title="My foods"
-                    icon="foods"
+                <Stack direction="row" gap="sm">
+                  <AppButton
+                    title="Log food"
+                    icon="plus"
+                    disabled={!chosen}
                     onPress={() => {
-                      setLibrary(true);
+                      setLibrary(false);
                       setLogger(chosen);
                     }}
+                    style={{ flex: 1 }}
                   />
+                  <WaterButton amount={waterTileCaption(waterMl)} onPress={() => setModal('water')} />
+                </Stack>
+              )}
+              {date === n.today ? (
                   <ActiveMealPlan
                     date={date}
+                    foodsRow={
+                      <ListRow
+                        title="My foods"
+                        leading={<Icon name="foods" tone="muted" size={theme.sizes.iconCompact} />}
+                        onPress={() => {
+                          setLibrary(true);
+                          setLogger(chosen);
+                        }}
+                        divider={false}
+                      />
+                    }
                     estimateRequest={estimateRequest?.date === date ? estimateRequest : null}
                     onLogFood={(mealTypeId, tab) => {
                       setLibrary(false);
@@ -454,93 +532,12 @@ function NutritionScreenImpl({
                       setSetupPlan(true);
                       setModal('plans');
                     }}
-                  />
-                </>
+                  >
+                    {mealCards}
+                  </ActiveMealPlan>
+              ) : (
+                mealCards
               )}
-              {n.view.mealTypes.map((mt) => {
-                const rows = n.view.logs.filter((log) => log.mealTypeId === mt.id);
-                const grouped = new Map<string, FoodLog[]>();
-                for (const row of rows) {
-                  const key = row.mealGroupId ?? row.id;
-                  grouped.set(key, [...(grouped.get(key) ?? []), row]);
-                }
-                return (
-                  <Card key={mt.id} padded={false}>
-                    <MealSectionHeader
-                      name={mt.name}
-                      status={n.view.mealStatuses[mt.id] ?? 'not_recorded'}
-                      calories={rows.length ? totals(rows).calories : undefined}
-                      expanded={!collapsed.includes(mt.id)}
-                      onToggle={
-                        rows.length
-                          ? () => {
-                              layoutMotion(reduced);
-                              setCollapsed((previous) =>
-                                previous.includes(mt.id)
-                                  ? previous.filter((id) => id !== mt.id)
-                                  : [...previous, mt.id],
-                              );
-                            }
-                          : undefined
-                      }
-                      onAdd={() => {
-                        layoutMotion(reduced);
-                        setCollapsed((previous) => previous.filter((id) => id !== mt.id));
-                        setLibrary(false);
-                        setLogger(mt.id);
-                      }}
-                      onSkip={(skipped) =>
-                        change(`meal:${mt.id}`, () => n.store!.setMealSkipped(mt.id, date, skipped))
-                      }
-                    />
-                    <Stack
-                      gap="none"
-                      style={{
-                        borderTopWidth: rows.length && !collapsed.includes(mt.id) ? 1 : 0,
-                        borderTopColor: theme.colors.border,
-                      }}
-                    >
-                      {!collapsed.includes(mt.id) && rows.length > 0
-                        ? [...grouped.entries()].map(([key, logs]) =>
-                            logs.length > 1 && logs[0].mealGroupId ? (
-                              <Disclosure
-                                key={key}
-                                title={
-                                  n.view.meals.find((m) => m.id === logs[0].savedMealId)
-                                    ?.name ??
-                                  logs[0].mealGroupName ??
-                                  'Meal'
-                                }
-                              >
-                                <Stack>
-                                  <AppButton
-                                    title="Edit meal portion"
-                                    variant="ghost"
-                                    onPress={() => {
-                                      setGroupEdit(logs);
-                                      setGroupScale('1');
-                                      setBucket(logs[0].mealTypeId);
-                                    }}
-                                  />
-                                  {logs.map(foodRow)}
-                                  {/* A group that is the whole meal is the line below it. */}
-                                  {grouped.size > 1 && <MacroLine value={totals(logs)} />}
-                                </Stack>
-                              </Disclosure>
-                            ) : (
-                              foodRow(logs[0])
-                            ),
-                          )
-                        : null}
-                    </Stack>
-                    {rows.length > 1 && !collapsed.includes(mt.id) && (
-                      <Stack style={{ padding: theme.spacing.md }}>
-                        <MealMacroLine value={totals(rows)} />
-                      </Stack>
-                    )}
-                  </Card>
-                );
-              })}
               <FoodLoggingComplete
                 date={date}
                 isToday={date === n.today}

@@ -67,8 +67,6 @@ test('More words its rows and actions as the current app does (#2902)', () => {
   assert.equal(moreCopy.goals.title, 'Goals');
   assert.equal(moreCopy.goals.subtitle, 'Activity level, targets & AI recommendations');
   assert.equal(moreCopy.year.action, 'View →');
-  assert.deepEqual(moreCopy.actions, {
-    report: 'Report an issue',
-    signOut: 'Sign out',
-  });
+  // Sign out moved to the Account screen (#4146), so More no longer words it.
+  assert.deepEqual(moreCopy.actions, { report: 'Report an issue' });
 });

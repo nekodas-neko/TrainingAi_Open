@@ -26,7 +26,7 @@ export const ActionMenu = none, ActionTile = none, AppButton = none, AppText = n
   ReadyContent = wrap, RecipesSheet = none, SegmentRing = none, SegmentedControl = none, Sheet = none,
   Skeleton = none, SortableStack = none, StableContent = wrap, Stack = wrap, StackedBarChart = none,
   StatusIndicator = none, SwipeDelete = wrap, SwitchRow = none, TabPanel = wrap, TextField = none,
-  Thumbnail = none, TimeField = none, VialSheet = none;
+  Thumbnail = none, TimeField = none, VialSheet = none, WaterButton = none;
 export const bandColor = () => '#000';
 export const failureNotice = () => {};
 export const feedback = { tap: () => {}, success: () => {}, warning: () => {} };

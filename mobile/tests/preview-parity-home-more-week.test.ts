@@ -41,10 +41,10 @@ test('Achievements uses the right-pointing chevron that turns down when open (#2
   assert.match(icon, /'forward'/);
 });
 
-test('the device health row is single-line; Devices & connections keeps its caption (#3074)', () => {
+test('the device health row is single-line; Devices names what it holds (#3074, #4146)', () => {
   const more = read('features/settings/screens/MoreScreen.tsx');
   assert.doesNotMatch(more, /subtitle="Connection, permissions/);
-  assert.match(more, /subtitle="Oura account, heart-rate strap"/);
+  assert.match(more, /subtitle="Oura, heart-rate strap, scale"/);
 });
 
 test('the Home heart-rate line is neutral unless the card has a colour (#2903)', () => {

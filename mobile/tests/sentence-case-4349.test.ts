@@ -18,7 +18,7 @@ const NAMES = [
   // Screens, sections and controls named inside another label.
   'My foods', 'Pending weigh-ins', 'Back to More', 'Back to Health', 'Back to Cardio', 'Back to Workout',
   'Open Friends', 'Open Nutrition', 'Open Programs', 'Open in Programs', 'Open Trials', 'Open Training others',
-  'View Nutrition', 'Refresh Health', 'Refresh Home', 'Search Trials', 'Show weather on Home',
+  'View Nutrition', 'Refresh Health', 'Refresh Home', 'Search Trials', 'Show weather on Home', 'Home layout',
   'under More, Trials', 'as Share program sheet', 'Health › Body', 'see Energy', 'in Profile', 'in More', 'under Goals', 'under More', 'on Friends', 'from Trials',
   'these Trials', 'No Trial', 'No Trials', 'Trial switches', 'the Protein sort', 'Training tab', 'Movement balance card',
   'Opens Friends', 'Open Level and XP', 'to Level', 'Keep, Drop', 'tap Retry', 'and Leave',
@@ -100,7 +100,8 @@ test('the Workout tab opens a session; Start workout is the one that starts', ()
 
 test('Sign out is neutral on More, Account and About, and Edit Profile is gone', () => {
   const more = read('features/settings/screens/MoreScreen.tsx');
-  assert.match(more, /icon="signOut"\s*variant="surface"/);
+  // More has one way to signing out, through the Account row (#4146).
+  assert.doesNotMatch(more, /signOut/);
   assert.match(read('features/account/components/AccountPanel.tsx'), /title="Sign out" variant="surface"/);
   assert.match(read('features/settings/screens/AboutScreen.tsx'), /title="Sign out"\s*variant="surface"/);
   assert.match(more, /title="Profile details"/);

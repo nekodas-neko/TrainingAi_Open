@@ -13,7 +13,13 @@ export function asSharedMeal(meal: SavedMeal): SharedSavedMeal {
 }
 /** A sub-gram amount sits on a 10 g serving so it keeps a quantity the store accepts. */
 const servingFor = (grams: number) => (grams < 1 ? 10 : 100);
-export type RecipeItem = { foodItemId: string; quantityMultiplier: number; food?: Food | null };
+export type RecipeItem = {
+  foodItemId: string;
+  quantityMultiplier: number;
+  food?: Food | null;
+  /** An imported ingredient whose numbers are the model's guess (#3999). Never sent to the server. */
+  estimated?: boolean;
+};
 /** The ingredients `ingredientItems` leaves out for being too small to log (#4319). */
 export function tooSmallToLog(ingredients: NutritionIngredient[], servings = 1): string[] {
   return ingredients
@@ -23,7 +29,7 @@ export function tooSmallToLog(ingredients: NutritionIngredient[], servings = 1):
 const loggableAt = (i: NutritionIngredient, servings: number) =>
   ingredientIsLoggable(i.weightG * servings, servingFor(i.weightG * servings));
 export function ingredientItems(
-  ingredients: NutritionIngredient[],
+  ingredients: (NutritionIngredient & { estimated?: boolean })[],
   servings = 1,
   uuid: () => string = () => crypto.randomUUID(),
 ): RecipeItem[] {
@@ -36,6 +42,7 @@ export function ingredientItems(
       return {
         foodItemId: id,
         quantityMultiplier: (i.weightG * servings) / serving,
+        ...(i.estimated ? { estimated: true } : {}),
         food: foodSchema.parse({
           source: 'text',
           ...normaliseFood(
