@@ -9633,6 +9633,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * `sleep_sessions.average_hrv_ms` beside it. A period with no usable series keeps Oura's average
    * rather than losing the night. Resting HR is still Oura's (a later stage).
    *
+   * #3374: the series median is also stored on the main period's row (`overnight_hrv_ms`), which the
+   * Sleep Score reads. No usable series leaves it empty, and the score falls back to the average there.
+   *
    * #3376: the series-or-average choice is the generic `chooseNightHrv`, and the row is marked with the
    * method it took (`stampNightHrvMethod`), so a normal can tell the two rulers apart.
    */
@@ -9649,6 +9652,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const hrv = chooseNightHrv(m?.overnightHrvMs, m?.averageHrvMs)
       const hrvMs = hrv?.hrvMs ?? null
       if (hrv) methods.push({ date, method: hrv.method })
+      // #3374: on the night's own row only the series figure; the source's average is already beside it.
+      await oura.setOvernightHrv(this.db, userId, date, m ?? null)
       const restingHeartRate = m?.lowestHeartRate ?? null
       if (hrvMs != null || restingHeartRate != null) {
         values.push({ date, ...(hrvMs != null ? { hrvMs } : {}), ...(restingHeartRate != null ? { restingHeartRate } : {}) })
