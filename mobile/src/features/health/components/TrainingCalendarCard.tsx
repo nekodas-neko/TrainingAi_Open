@@ -29,6 +29,8 @@ export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => v
     // #4610: completed workouts only. A view saved before `completedDays` shows what it has until
     // it reloads.
     trainedDays: state.data?.completedDays ?? state.data?.trainedDays ?? {},
+    emptyOnlyDays: state.data?.completedDays ? state.data.emptyOnlyCompletedDays : state.data?.emptyOnlyDays,
+    emptyColor: theme.colors.muted,
     activityDays: state.data?.activityDays ?? {},
     activities: activities.rows.map((row) => row.payload),
     // Only the phone's workouts the server doesn't list yet (#3880).

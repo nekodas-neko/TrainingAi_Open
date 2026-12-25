@@ -1,8 +1,9 @@
 import { readPlanningRecords } from '@trainingai/shared/workout/planning-reads'
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { z } from 'zod'
 import * as s from '@/lib/data/postgres/schema'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { getSessionPeriodization } from '@/lib/data/postgres/slices/periodization'
 import { loadTarget } from './domains/session-exercise'
@@ -403,6 +404,7 @@ export async function resolveCoachContext(
         isNull(s.workoutSessions.deletedAt),
         gte(s.workoutSessions.startedAt, dateStrMidnightInTz(day, tz)),
         lt(s.workoutSessions.startedAt, dateStrMidnightInTz(shiftDateStr(day, 1), tz)),
+        sql.raw(notEmptiedWorkoutSql()), // #5206
       ))
       .orderBy(asc(s.workoutSessions.startedAt))
       .limit(MAX_LISTED)

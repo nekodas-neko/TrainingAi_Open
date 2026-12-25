@@ -40,7 +40,7 @@ const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Row)
 // #2362 — the card's duration estimate reads the program's styles and the exercises' equipment.
 const listProgressionStyles = vi.fn(async (_u: string) => [] as Row[])
 const getExerciseEquipment = vi.fn(async (_n: string[]) => ({}) as Row)
-const getRecentTrainedDays = vi.fn(async (_u: string, _d: number, _tz?: string) => ({}) as Row)
+const getRecentTrainedDays = vi.fn(async (_u: string, _d: number, _tz?: string) => ({ trainedDays: {} }) as Row)
 const getWorkoutSessionsFrom = vi.fn(async (_u: string, _from: Date) => [] as Row[])
 const getDayExerciseNames = vi.fn(async (_u: string, _d: string, _tz?: string) => [] as Row[])
 const getBodyMetricsBaseline = vi.fn(async (_u: string) => ({ weightKg: 80, bodyFatPct: 18 }))
@@ -95,7 +95,7 @@ beforeEach(() => {
   getNextSession.mockResolvedValue({ session: null, isRestDay: false })
   getSessionPeriodization.mockResolvedValue(null)
   getExerciseMuscleAssignments.mockResolvedValue({})
-  getRecentTrainedDays.mockResolvedValue({})
+  getRecentTrainedDays.mockResolvedValue({ trainedDays: {} })
   getWorkoutSessionsFrom.mockResolvedValue([])
   getDayExerciseNames.mockResolvedValue([])
   getBodyMetricsBaseline.mockResolvedValue({ weightKg: 80, bodyFatPct: 18 })
@@ -488,7 +488,7 @@ describe('/api/streak-data', () => {
   })
 
   it('returns the days under a key rather than as a bare value', async () => {
-    getRecentTrainedDays.mockResolvedValue({ '2026-09-01': ['Upper'] })
+    getRecentTrainedDays.mockResolvedValue({ trainedDays: { '2026-09-01': ['Upper'] } })
     expect(await (await getStreak()).json()).toEqual({ trainedDays: { '2026-09-01': ['Upper'] } })
   })
 })

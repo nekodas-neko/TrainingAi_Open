@@ -61,6 +61,11 @@ export async function completeWorkoutWithRepo(
 
   const existing = await repo.getWorkoutSessionById(userId, workoutSessionId)
   if (!existing) {
+    // #5206: removed as empty by an earlier finish (or deleted while unfinished): there is nothing left to
+    // finish, so a second send is done rather than set aside on the phone. Nothing is written.
+    if (await repo.isDeletedUnfinishedWorkout(userId, workoutSessionId)) {
+      return { alreadyCompleted: true, programSessionId: null }
+    }
     throw new NotFoundError('Workout session')
   }
 

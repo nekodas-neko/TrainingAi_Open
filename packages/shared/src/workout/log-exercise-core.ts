@@ -129,8 +129,16 @@ export async function logExerciseWithRepo(
   let sessionIsEarlyDeload = false;
 
   // #5102: an empty workout takes nothing from a program, even one active by the time it uploads.
-  const programWithPhases = noProgram ? null : await repo.getActiveProgramWithPhases(userId);
-  const activeProgram = noProgram ? null : programWithPhases?.program ?? await repo.getActiveProgram(userId);
+  const activeWithPhases = noProgram ? null : await repo.getActiveProgramWithPhases(userId);
+  const activeProgram = noProgram ? null : activeWithPhases?.program ?? await repo.getActiveProgram(userId);
+  // #5202: a workout held on the phone can arrive after its program was deleted or another one switched on.
+  // Its phase and early week come from its own program, never from the one in use at upload time.
+  const ownProgramId = sessionContext?.programId;
+  const late = ownProgramId && ownProgramId !== activeProgram?.id
+    ? await repo.getProgramForLateLog(userId, ownProgramId) : null;
+  const program = late?.program ?? activeProgram;
+  const programWithPhases = !late ? activeWithPhases
+    : late.program.phaseMode === 'automatic' && late.program.startedAt ? late : null;
   if (noProgram) {
     currentPhaseType = NO_PROGRAM_PHASE as ProgramPhaseType;
   } else if (programWithPhases) {
@@ -139,7 +147,7 @@ export async function logExerciseWithRepo(
     // the program stands in its phases is counted from the workouts stored now; that has no date to read.
     const workoutDay = trainedDay(payload, tz);
     if (phaseList.length > 0) {
-      const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id);
+      const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id, late ? { includeDeleted: true } : undefined);
       // Keyed by program-session id (WK-15). Prefer the payload's program-session id; fall
       // back to resolving the session name against the active program for older clients that
       // send only a name.
@@ -163,7 +171,7 @@ export async function logExerciseWithRepo(
       // from the phase's style, not from a per-exercise deload), so it must not undo the phase or the week.
       if (intensityMode === 'deload') currentPhaseType = 'deload';
     }
-  } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {
+  } else if (program?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {
     // getActiveProgramWithPhases only resolves for 'automatic' programs, so it's always null
     // here for ai_dynamic — their deload state lives in session_periodization instead. Without
     // this, a card-initiated deload session never sets currentPhaseType, so

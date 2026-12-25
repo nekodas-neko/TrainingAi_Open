@@ -92,18 +92,60 @@ export async function lockAccountRowForReplace(db: Db, userId: string): Promise<
   return there
 }
 
+type PlainClient = { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> }
+
+/** `withBoundedLockWait` for a transaction run with plain queries on a `pg` client. */
+async function withBoundedLockWaitOn<T>(client: PlainClient, take: () => Promise<T>): Promise<T> {
+  const { rows: [prev] } = await client.query(`SELECT current_setting('lock_timeout') AS v`)
+  await client.query(`SELECT set_config('lock_timeout', $1, true)`, [`${lockWait.ms}ms`])
+  const out = await take()
+  await client.query(`SELECT set_config('lock_timeout', $1, true)`, [(prev as { v: string }).v])
+  return out
+}
+
+const accountRowOn = (client: PlainClient, userId: string) =>
+  client.query(`SELECT id FROM users WHERE id = $1 FOR KEY SHARE`, [userId])
+
 /**
  * #5124: `lockAccountRow` for a transaction run with plain queries on a `pg` client. Same row, same lock
  * mode, same bound.
  */
-export async function lockAccountRowOn(
-  client: { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> }, userId: string,
-): Promise<boolean> {
-  const { rows: [prev] } = await client.query(`SELECT current_setting('lock_timeout') AS v`)
-  await client.query(`SELECT set_config('lock_timeout', $1, true)`, [`${lockWait.ms}ms`])
-  const { rows } = await client.query(`SELECT id FROM users WHERE id = $1 FOR KEY SHARE`, [userId])
-  await client.query(`SELECT set_config('lock_timeout', $1, true)`, [(prev as { v: string }).v])
-  return rows.length > 0
+export async function lockAccountRowOn(client: PlainClient, userId: string): Promise<boolean> {
+  return withBoundedLockWaitOn(client, async () => (await accountRowOn(client, userId)).rows.length > 0)
+}
+
+/**
+ * #5206: the account row, then one workout row `FOR UPDATE`, for the two writers that decide what a
+ * workout is from its exercises: its finish and the delete of one of them. `FOR UPDATE` is the mode that
+ * conflicts with the `FOR KEY SHARE` a set upload takes (`lockAccountThenWorkout`), so the three wait for
+ * one another, and a later statement reads what the one before committed. `workout` is the SELECT that
+ * takes the row, without its locking clause; its rows are returned. A wait past `lockWait` throws 55P03,
+ * which every caller answers as retryable.
+ */
+export async function lockAccountThenWorkoutForUpdateOn<R>(
+  client: PlainClient, userId: string, workout: string, values: unknown[],
+): Promise<R[]> {
+  return withBoundedLockWaitOn(client, async () => {
+    await accountRowOn(client, userId)
+    return (await client.query(`${workout} FOR UPDATE`, values)).rows as R[]
+  })
+}
+
+/**
+ * #5206: what a set upload holds before its first row: the account row, then the workout it files under,
+ * `FOR KEY SHARE`, so it cannot be written while that workout is being finished, removed or deleted.
+ * Uploads do not wait for each other here. False when the workout is not this user's or is deleted, read
+ * again after any wait.
+ */
+export async function lockAccountThenWorkout(db: Db, userId: string, workoutSessionId: string): Promise<boolean> {
+  let there = false
+  await withBoundedLockWait(db, async () => {
+    await db.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
+    const { rows } = await db.execute(sql`SELECT id FROM workout_sessions
+      WHERE id = ${workoutSessionId} AND user_id = ${userId} AND deleted_at IS NULL FOR KEY SHARE`)
+    there = rows.length > 0
+  })
+  return there
 }
 
 /** #4098: take the lift-write lock only if it is free right now, never waiting. Inside a transaction. */

@@ -348,3 +348,12 @@ test('a set-aside edit of a program the list says is on leaves the card on (#508
   assert.match(text(), /Switched on/);
   assert.ok(!named('Switch on Test Base 1'));
 });
+
+test('a sent copy in use after your active program was deleted reads as active and can still be switched on (#5199)', async () => {
+  full();
+  read(PROGRAMS, { programs: [sent] });
+  await render();
+  assert.match(text(), /Test Base 1From Sam Test · sent 6 days agoActive/);
+  assert.match(text(), /This is your active program\./);
+  assert.ok(named('Switch on Test Base 1'));
+});

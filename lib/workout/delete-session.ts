@@ -1,6 +1,8 @@
 import type { PoolClient } from 'pg'
 import { getPool } from '@/lib/data/postgres/client'
 import { DECREMENT_SESSIONS_IN_PHASE_SQL } from '@/lib/data/postgres/slices/periodization'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
+import { lockAccountThenWorkoutForUpdateOn } from '@/lib/coach/lock-wait'
 
 /**
  * Soft-deletes a whole workout session and its exercise_logs + set_logs
@@ -26,6 +28,49 @@ export async function deleteWorkoutSession(
     }
     await client.query('COMMIT')
     return { deleted: true, exerciseNames: done.exerciseNames }
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * Stamps a workout finished, or, for one whose every exercise was deleted (#5206), deletes it as a
+ * session delete does, so no empty workout reaches history or a counter. True only when it was stamped.
+ * False writes nothing else: finished already, deleted, or not this user's.
+ *
+ * One transaction: the account row, the workout row `FOR UPDATE`, then every read in a later statement,
+ * so a set upload or an exercise delete of this workout has committed before it is judged, or waits.
+ * `plan_phase` already stored is never replaced, and an absent pause total leaves the column NULL.
+ */
+export async function finishWorkoutSessionRow(
+  userId: string, workoutSessionId: string, completedAt: Date, pausedSec?: number, planPhase?: string,
+): Promise<boolean> {
+  const client = await getPool().connect()
+  try {
+    await client.query('BEGIN')
+    const [row] = await lockAccountThenWorkoutForUpdateOn<{ completed_at: Date | null; deleted_at: Date | null }>(
+      client, userId,
+      `SELECT completed_at, deleted_at FROM workout_sessions WHERE id = $1 AND user_id = $2`,
+      [workoutSessionId, userId],
+    )
+    let stamped = false
+    if (row && row.deleted_at == null && row.completed_at == null) {
+      const done = await client.query(
+        `UPDATE workout_sessions SET completed_at = $3, paused_sec = COALESCE($4, paused_sec), plan_phase = COALESCE(plan_phase, $5)
+         WHERE id = $1 AND user_id = $2 AND ${notEmptiedWorkoutSql()}`,
+        [workoutSessionId, userId, completedAt, pausedSec ?? null, planPhase ?? null],
+      )
+      stamped = done.rowCount === 1
+      // Open, not deleted, and not stamped under the lock: it is emptied. Children keep their `deleted_at`.
+      if (!stamped) {
+        await tombstoneWorkoutSessionInTx(client, userId, workoutSessionId, new Date().toISOString(), { liveChildrenOnly: true })
+      }
+    }
+    await client.query('COMMIT')
+    return stamped
   } catch (e) {
     await client.query('ROLLBACK')
     throw e
@@ -79,7 +124,9 @@ export async function tombstoneWorkoutSessionInTx(
 ): Promise<TombstonedSession | null> {
   const liveOnly = opts.liveChildrenOnly ? ' AND deleted_at IS NULL' : ''
   const { rows: owned } = await client.query(
-    `SELECT 1 FROM workout_sessions WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL`,
+    // #5206: `FOR UPDATE`, so a set upload of this workout has committed before its logs are tombstoned,
+    // or waits and then finds the workout deleted.
+    `SELECT 1 FROM workout_sessions WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR UPDATE`,
     [workoutSessionId, userId],
   )
   if (owned.length === 0) return null

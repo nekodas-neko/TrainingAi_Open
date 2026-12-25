@@ -39,6 +39,8 @@ function lastSessionDay(
 interface RecommendationCardProps {
   recommendation: NextSessionRecommendation | null;
   todaySessionName: string | null;
+  /** #5150: the first of today's names that a program workout gave; null when only an empty workout did. */
+  todayProgramName: string | null;
   activeSessions: ProgramSession[];
   moodLog: MoodLog | null | undefined;
   phaseStatus: PhaseStatus | null;
@@ -62,6 +64,7 @@ interface RecommendationCardProps {
 function RecommendationCardComponent({
   recommendation,
   todaySessionName,
+  todayProgramName,
   activeSessions,
   moodLog,
   phaseStatus,
@@ -76,8 +79,8 @@ function RecommendationCardComponent({
   onLogMood,
   onColorChange,
 }: RecommendationCardProps) {
-  const todaySessionObj = todaySessionName
-    ? activeSessions.find(s => s.name === todaySessionName)
+  const todaySessionObj = todayProgramName
+    ? activeSessions.find(s => s.name === todayProgramName)
     : null;
   const displaySession = todaySessionObj ?? recommendation?.session;
   const displaySessionPhase = displaySession

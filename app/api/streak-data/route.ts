@@ -14,9 +14,9 @@ async function getHandler() {
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const trainedDays = await (await getRepository()).getRecentTrainedDays(userId, WINDOW_DAYS, session.user?.timezone)
+  const trained = await (await getRepository()).getRecentTrainedDays(userId, WINDOW_DAYS, session.user?.timezone)
   return NextResponse.json(
-    { trainedDays },
+    trained,
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
 }

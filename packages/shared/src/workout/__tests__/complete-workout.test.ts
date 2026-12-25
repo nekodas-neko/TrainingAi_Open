@@ -4,6 +4,7 @@ const getWorkoutSessionById         = vi.fn()
 // Q-473: the real implementation returns whether *this* call stamped `completed_at` — the guarded
 // UPDATE's affected-row count. The mock must honour that, because it is now what decides
 // idempotence; a mock returning undefined would make every completion look like a replay.
+const isDeletedUnfinishedWorkout    = vi.fn(async () => false)
 const completeWorkoutSession        = vi.fn<(id: string, userId: string, at: Date, pausedSec?: number) => Promise<boolean>>(async () => true)
 const getWorkoutSessionProgramSessionId = vi.fn()
 const updatePrescriptionStatus      = vi.fn(async () => {})
@@ -15,6 +16,7 @@ const setLastSessionRanPrescription = vi.fn(async () => {})
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     getWorkoutSessionById,
+    isDeletedUnfinishedWorkout,
     completeWorkoutSession,
     getWorkoutSessionProgramSessionId,
     updatePrescriptionStatus,

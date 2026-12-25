@@ -217,6 +217,8 @@ type CalendarDays = Record<string, readonly string[]>;
 export function calendarMarks(input: {
   month: string;
   trainedDays: CalendarDays;
+  /** #5150: names in `trainedDays` that only empty workouts gave that day. */
+  emptyOnlyDays?: CalendarDays | undefined;
   activityDays: CalendarDays;
   activities: readonly { date: string; title: string }[];
   workouts: readonly {
@@ -224,10 +226,14 @@ export function calendarMarks(input: {
     status: string;
     sessionName: string;
     completedAt?: number | null;
+    /** null: started without a program. */
+    programId?: string | null;
   }[];
   timezone: string;
   sessionColor: (name: string) => string;
   activityColor: string;
+  /** #5150: the dot of a name only an empty workout gave, which may not take a program session's colour. */
+  emptyColor?: string;
 }) {
   const trained: Record<string, string[]> = {};
   const active: Record<string, string[]> = {};
@@ -235,7 +241,15 @@ export function calendarMarks(input: {
     const day = date.replace(/\//g, '-');
     into[day] = [...new Set([...(into[day] ?? []), ...names])];
   };
-  for (const [date, names] of Object.entries(input.trainedDays)) add(trained, date, names);
+  // #5150: which of a day's names a program workout gave, and which only an empty one did.
+  const program: Record<string, string[]> = {};
+  const empty: Record<string, string[]> = {};
+  for (const [date, names] of Object.entries(input.trainedDays)) {
+    add(trained, date, names);
+    const only = input.emptyOnlyDays?.[date] ?? [];
+    add(program, date, names.filter((name) => !only.includes(name)));
+    add(empty, date, only);
+  }
   for (const [date, names] of Object.entries(input.activityDays)) add(active, date, names);
   for (const row of input.activities) {
     if (row.date.startsWith(input.month)) add(active, row.date, [row.title]);
@@ -246,14 +260,20 @@ export function calendarMarks(input: {
     const day = workout.completedAt
       ? toAestDateStr(new Date(workout.completedAt), input.timezone).replace(/\//g, '-')
       : workout.date;
-    if (day.startsWith(input.month)) add(trained, day, [workout.sessionName]);
+    if (!day.startsWith(input.month)) continue;
+    add(trained, day, [workout.sessionName]);
+    add(workout.programId === null ? empty : program, day, [workout.sessionName]);
   }
   const markers: Record<string, string[]> = {};
   const dots: Record<string, string[]> = {};
   for (const date of new Set([...Object.keys(trained), ...Object.keys(active)])) {
     markers[date] = [...(trained[date] ?? []), ...(active[date] ?? [])];
     dots[date] = [
-      ...(trained[date] ?? []).map(input.sessionColor),
+      ...(trained[date] ?? []).map((name) =>
+        input.emptyColor && empty[date]?.includes(name) && !program[date]?.includes(name)
+          ? input.emptyColor
+          : input.sessionColor(name),
+      ),
       ...(active[date] ? [input.activityColor] : []),
     ];
   }

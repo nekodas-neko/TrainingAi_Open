@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { getPool } from '@/lib/data/postgres/client'
 import { dropSessionHrr } from '@/lib/data/postgres/session-hrr-memo'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
 import { DECREMENT_SESSIONS_IN_PHASE_SQL } from '@/lib/data/postgres/slices/periodization'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { estimateOneRm, isDeloadedForEstimate, BW_REF, withPrescribedBars, type OneRmSetInput, type RMStyleSet } from '@trainingai/shared/1rm'
@@ -14,7 +15,7 @@ import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume'
 import { toAestDateStr } from '@trainingai/shared/date-utils'
 import { PushedEditedAtSchema, isSupersededEdit, type EditStamp } from '@trainingai/shared/sync/edited-at'
 import { loggedStyleFromSetRows } from '@trainingai/shared/workout/logged-style'
-import { lockAccountRowOn } from '@/lib/coach/lock-wait'
+import { lockAccountThenWorkoutForUpdateOn } from '@/lib/coach/lock-wait'
 
 /**
  * Editing and deleting a logged exercise — the ONE implementation both write paths call (RV-175).
@@ -294,8 +295,9 @@ export async function deleteExerciseLogWithRepo(
     // as absent, but the personal record and the session's zone minutes may still stand. Both steps
     // are idempotent; the name and session come from the tombstoned row, and a session that is itself
     // tombstoned has its window dropped.
-    const { rows: gone } = await getPool().query<{ exercise_name: string; workout_session_id: string; session_deleted: boolean }>(
-      `SELECT el.exercise_name, el.workout_session_id, (ws.deleted_at IS NOT NULL) AS session_deleted
+    const { rows: gone } = await getPool().query<{ exercise_name: string; workout_session_id: string; session_deleted: boolean; session_emptied: boolean }>(
+      `SELECT el.exercise_name, el.workout_session_id, (ws.deleted_at IS NOT NULL) AS session_deleted,
+              (ws.deleted_at IS NULL AND NOT ${notEmptiedWorkoutSql('ws')}) AS session_emptied
        FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
        WHERE el.id = $1 AND ws.user_id = $2 AND el.deleted_at IS NOT NULL`,
       [exerciseLogId, userId],
@@ -303,6 +305,7 @@ export async function deleteExerciseLogWithRepo(
     if (gone.length > 0) {
       dropSessionHrr(userId)   // #4338: the tombstone is committed, so the workout's set times changed
       if (gone[0].session_deleted) await repo.dropZoneMinutesForWorkoutSessions(userId, [gone[0].workout_session_id])
+      if (gone[0].session_emptied) await repo.reconcileUserStats(userId)
       await repo.reconcilePersonalRecord(userId, gone[0].exercise_name)
     }
     return { found: false, sessionDeleted: false }
@@ -313,9 +316,16 @@ export async function deleteExerciseLogWithRepo(
   let workoutSessionId: string | null = null
   let exerciseName: string | null = null
   let sessionDeleted = false
+  let sessionEmptied = false
   try {
     await client.query('BEGIN')
-    await lockAccountRowOn(client, userId) // #5124: before the first row
+    // #5124 and #5206: the account row, then the workout row, before the log is touched
+    // (docs/lift-write-lock-order.md). A finish or a set upload of this workout waits for this delete.
+    await lockAccountThenWorkoutForUpdateOn(
+      client, userId,
+      `SELECT id FROM workout_sessions WHERE user_id = $1 AND id = (SELECT workout_session_id FROM exercise_logs WHERE id = $2)`,
+      [userId, exerciseLogId],
+    )
 
     // Capture the parent session (and exercise name, for PR reconcile below) before
     // deleting so we can remove it if this was its last exercise — otherwise a phantom
@@ -364,25 +374,30 @@ export async function deleteExerciseLogWithRepo(
         const completedAt = wsRows[0]?.completed_at ?? null
         const planPhase = wsRows[0]?.plan_phase ?? null
 
-        const sessionTombstoned = await client.query('UPDATE workout_sessions SET deleted_at = $2, updated_at = $2 WHERE id = $1 AND user_id = $3', [workoutSessionId, now, userId])
-        // #4637 review: the session is no longer this user's, so the log's delete does not stand either.
-        if (sessionTombstoned.rowCount !== 1) {
-          await client.query('ROLLBACK')
-          return { found: false, sessionDeleted: false }
-        }
-        sessionDeleted = true
+        // #5206: a workout not finished keeps its row, so its next exercise can still be stored.
+        // Until then every reader leaves it out (`notEmptiedWorkoutSql`), and a finish removes it.
+        if (!completedAt) {
+          sessionEmptied = true
+        } else {
+          const sessionTombstoned = await client.query('UPDATE workout_sessions SET deleted_at = $2, updated_at = $2 WHERE id = $1 AND user_id = $3', [workoutSessionId, now, userId])
+          // #4637 review: the session is no longer this user's, so the log's delete does not stand either.
+          if (sessionTombstoned.rowCount !== 1) {
+            await client.query('ROLLBACK')
+            return { found: false, sessionDeleted: false }
+          }
+          sessionDeleted = true
 
-        // Completing a session increments sessions_in_phase, so deleting one must decrement
-        // it — but only when the deleted session falls inside the current phase window
-        // (the one rule in the canonical definition above `reconcileSessionsInPhase`) AND was actually completed (canonical definition,
-        // AI-5) — an abandoned session that never completed was never counted. A session from
-        // a prior phase was already excluded from the current count, so decrementing for it
-        // would under-count. Floor at 0.
-        if (programSessionId && completedAt) {
-          await client.query(
-            DECREMENT_SESSIONS_IN_PHASE_SQL,
-            [userId, programSessionId, completedAt, planPhase],
-          )
+          // Completing a session increments sessions_in_phase, so deleting one must decrement
+          // it — but only when the deleted session falls inside the current phase window
+          // (the one rule in the canonical definition above `reconcileSessionsInPhase`) AND was actually completed (canonical definition,
+          // AI-5). A session from a prior phase was already excluded from the current count, so
+          // decrementing for it would under-count. Floor at 0.
+          if (programSessionId) {
+            await client.query(
+              DECREMENT_SESSIONS_IN_PHASE_SQL,
+              [userId, programSessionId, completedAt, planPhase],
+            )
+          }
         }
       }
     }
@@ -399,6 +414,9 @@ export async function deleteExerciseLogWithRepo(
   dropSessionHrr(userId)
   // #3850: deleting the last exercise tombstones the session, which takes its window off its days.
   if (sessionDeleted && workoutSessionId) await repo.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
+  // #5206: the workout's next exercise finds no live one and counts the workout again, so the totals
+  // are re-derived here (finished workouts only) rather than left holding it once already.
+  if (sessionEmptied) await repo.reconcileUserStats(userId)
   if (exerciseName) await repo.reconcilePersonalRecord(userId, exerciseName)
   return { found: true, sessionDeleted }
 }

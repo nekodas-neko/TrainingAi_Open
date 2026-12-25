@@ -1,6 +1,7 @@
 import { formatInTimeZone } from 'date-fns-tz'
 import { getLocalStore } from '@/lib/local-store'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { programMatchNames } from '@trainingai/shared/workout/no-program'
 
 /** The shape `/api/calendar-data` returns: `YYYY/MM/DD` → the names/types on that day. */
 export interface CalendarData {
@@ -8,6 +9,9 @@ export interface CalendarData {
   /** #4610: completed workouts by the day they finished. Absent from a payload cached before it. */
   completedDays?: Record<string, string[]>
   activityDays: Record<string, string[]>
+  /** #5150: the names in the two lists above that only empty workouts gave that day. */
+  emptyOnlyDays?: Record<string, string[]>
+  emptyOnlyCompletedDays?: Record<string, string[]>
 }
 
 /** An empty overlay — what web and a cold local store both produce. */
@@ -33,7 +37,11 @@ export function mergeCalendarOverlay(server: CalendarData | null, overlay: Calen
     return out
   }
   const base = server ?? EMPTY_OVERLAY
+  // A workout still waiting to upload is a program one here (this app starts no empty workout), so its
+  // name counts for a program session again.
   return {
+    ...(base.emptyOnlyDays && { emptyOnlyDays: programMatchNames(base.emptyOnlyDays, overlay.trainedDays) }),
+    ...(base.emptyOnlyCompletedDays && { emptyOnlyCompletedDays: programMatchNames(base.emptyOnlyCompletedDays, overlay.completedDays) }),
     trainedDays: merge(base.trainedDays, overlay.trainedDays),
     // Only onto a payload that has them: merged onto one without, the overlay's few days would stand
     // in for the whole month.

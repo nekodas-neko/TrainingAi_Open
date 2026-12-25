@@ -1112,6 +1112,40 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect((await coachChanges()).filter(c => !c.undone_at)).toHaveLength(0)
   })
 
+  /** A second program, switched off, that takes over while the first is deleted. */
+  const spareProgram = async () => {
+    const id = (await pool.query(
+      `INSERT INTO programs (user_id, name, phase_mode, is_active, training_goal) VALUES ($1,'Spare 5203','ai_dynamic',false,'strength') RETURNING id`, [A])).rows[0].id
+    const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Spare day',0) RETURNING id`, [id])).rows[0].id
+    const slot = (await pool.query(
+      `INSERT INTO session_exercises (session_id, exercise_name, position, exercise_role, muscle_groups) VALUES ($1,$2,0,'primary','{biceps}') RETURNING id`,
+      [session, ACC])).rows[0].id as string
+    return { slot }
+  }
+  const swappedSlotName = async () => (await pool.query(`SELECT exercise_name FROM session_exercises WHERE id = $1`, [ids['a:bp']])).rows[0].exercise_name
+
+  it('#5203: a swap can still be undone after its program is deleted, the check-in saved on another, and the delete undone', async () => {
+    const id = await acceptedSwap()
+    const spare = await spareProgram()
+    await ctxFor(A).repo.deleteProgram(A, ids['a:program'])
+    await fullSave({ lifts: [{ sessionExerciseId: spare.slot, answer: 'about_right' }], pain: false, swap: null, daysOff: null, shorterSessionMin: null })
+    await ctxFor(A).repo.restoreProgram(A, ids['a:program'])
+
+    const state = await engine.readCheckinState(ctxFor(A))
+    expect(swapOfferOf(state)).toMatchObject({ status: 'accepted', exerciseName: BP })
+    await engine.undoCheckinEffect(ctxFor(A), id, { kind: 'swap' })
+    expect(await swappedSlotName()).toBe(BP)
+  })
+
+  it('#5203: a due card is due again when the delete of its program is undone', async () => {
+    await spareProgram()
+    expect((await engine.readCheckinState(ctxFor(A))).due).toBe(true)
+    await ctxFor(A).repo.deleteProgram(A, ids['a:program'])
+    expect((await engine.readCheckinState(ctxFor(A))).due).toBe(false)
+    await ctxFor(A).repo.restoreProgram(A, ids['a:program'])
+    expect((await engine.readCheckinState(ctxFor(A))).due).toBe(true)
+  })
+
   it('B1: a miss loaded heavier than planned is not a missed rep; GET and the save agree, and Heavy is held', async () => {
     await setSqMiss('weight_kg = 82.5')
     const state = await engine.readCheckinState(ctxFor(A))

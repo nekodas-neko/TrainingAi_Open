@@ -19,7 +19,7 @@ import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
 import { withUserLock } from './user-lock'
-import { withBoundedLockWait, lockLiftWrites, lockAccountRow } from '../../coach/lock-wait'
+import { withBoundedLockWait, lockLiftWrites, lockAccountRow, lockAccountThenWorkout } from '../../coach/lock-wait'
 import { estWorkoutKcal, plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy'
 import { ageFromDob } from '@trainingai/shared/date-utils'
@@ -204,7 +204,7 @@ import { loadNightTemperature } from '@/lib/health/night-temperature'
 import { clampWindowStart } from '@trainingai/shared/workout/time-audit'
 import { computeAiDynamicNextSession, TEMP_ALERT_THRESHOLD_C, type AiDynamicInput } from '@trainingai/shared/ai-periodization/ai-dynamic'
 import { loggedAsSession, programSessionFor } from '@trainingai/shared/workout/session-identity'
-import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
+import { NO_PROGRAM_PHASE, collectDayNames } from '@trainingai/shared/workout/no-program'
 import { computeMuscleRecovery } from '@trainingai/shared/ai-periodization/muscle-recovery'
 import { suggestedSoreMuscles } from '@trainingai/shared/checkin/suggested-soreness'
 import { resolveSelfReportedSick } from '@trainingai/shared/ai-periodization/signals'
@@ -218,6 +218,8 @@ import {
 // number on the client and a second copy is how two implementations of one metric begin.
 import { LBS_TO_KG } from '@trainingai/shared/workout/units'
 import { logError, logWarn } from '@/lib/observability/log-error'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
+import { finishWorkoutSessionRow } from '@/lib/workout/delete-session'
 
 /** #3044. How long a Health Connect session is safe from a window sweep after it is stored. */
 const SWEEP_MIN_AGE_MS = 15 * 60_000
@@ -1286,7 +1288,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async deletePhaseSet(phaseSetId: string, userId: string): Promise<void> { return prog.deletePhaseSet(this.db, phaseSetId, userId) }
   async updateProgramPhaseSettings(programId: string, userId: string, settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null }): Promise<void> { return prog.updateProgramPhaseSettings(this.db, programId, userId, settings) }
   async countSessionsSinceStart(userId: string, programId: string): Promise<number> { return prog.countSessionsSinceStart(this.db, userId, programId) }
-  async countAllSessionsSinceStart(userId: string, programId: string): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId) }
+  async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
+  async getProgramForLateLog(userId: string, programId: string) { return prog.getProgramForLateLog(this.db, userId, programId) }
   async autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void> { return prog.autoRecalibrateCycleAnchor(this.db, userId, programId) }
   async getActiveProgramWithPhases(userId: string) { return prog.getActiveProgramWithPhases(this.db, userId) }
   async confirmEarlyDeload(userId: string, programId: string, today: string, timezone = DEFAULT_TZ): Promise<void> { return prog.confirmEarlyDeload(this.db, userId, programId, today, timezone) }
@@ -1380,29 +1383,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * there first", which is the normal idempotent path.
    */
   async completeWorkoutSession(workoutSessionId: string, userId: string, completedAt: Date, pausedSec?: number, planPhase?: PeriodizationPhase): Promise<boolean> {
-    const rows = await this.db.update(s.workoutSessions)
-      // #3266: only a build that can pause sends it; an older one leaves the column NULL (never paused).
-      // #4119: `plan_phase` is stamped in this same statement, before any counter runs, so every counter reads
-      // the row as stored. The guard above makes it a one-time write (a repeated finish matches no row), and
-      // COALESCE means a value already stored is never replaced and an absent one leaves NULL.
-      .set({
-        completedAt,
-        ...(pausedSec === undefined ? {} : { pausedSec }),
-        ...(planPhase === undefined ? {} : { planPhase: sql`COALESCE(${s.workoutSessions.planPhase}, ${planPhase})` }),
-      })
-      .where(and(
-        eq(s.workoutSessions.id, workoutSessionId),
-        eq(s.workoutSessions.userId, userId),
-        isNull(s.workoutSessions.completedAt),
-      ))
-      .returning({ id: s.workoutSessions.id })
+    // #5206: decided and written in one transaction holding the workout row (`finishWorkoutSessionRow`),
+    // so a set upload or an exercise delete of this workout waits for it, or it waits for them.
+    const stamped = await finishWorkoutSessionRow(userId, workoutSessionId, completedAt, pausedSec, planPhase)
     // #3850: completing is what gives the session its heart-rate window, so a past day it falls on
     // (a workout finished offline and synced later) recomputes its zone minutes.
-    if (rows.length > 0) {
+    if (stamped) {
       dropSessionHrr(userId)   // #4338: completing a session is what gives it a recovery to derive
       await this.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
     }
-    return rows.length > 0
+    return stamped
   }
 
   /**
@@ -1463,7 +1453,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     stamp: EditStamp = { kind: 'server' },
   ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean; deleted?: true }> {
     const written = await this.db.transaction(async tx => {
-      await lockAccountRow(tx as never, userId) // #5124: before the first row
+      // #5124 and #5206: the account row, then the workout row, before the first row (docs/lift-write-lock-order.md).
+      const sessionOwned = await lockAccountThenWorkout(tx as never, userId, log.workoutSessionId)
       // Resolve exercise_id from library (best-effort; NULL for custom exercises)
       const [libRow] = await tx.select({ id: s.exerciseLibrary.id })
         .from(s.exerciseLibrary)
@@ -1485,14 +1476,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // data layer refuses it on its own. One statement, as the replay read alone was.
       const probeRes = await tx.execute(sql`SELECT
           (SELECT ws.user_id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id WHERE el.id = ${clientExerciseLogId} LIMIT 1) AS owner_id,
-          EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed,
-          EXISTS (SELECT 1 FROM workout_sessions WHERE id = ${log.workoutSessionId} AND user_id = ${userId} AND deleted_at IS NULL) AS session_owned`)
-      const probe = (probeRes.rows as { owner_id: string | null; existed: boolean; session_owned: boolean }[])[0]
+          EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed`)
+      const probe = (probeRes.rows as { owner_id: string | null; existed: boolean }[])[0]
       const existing = probe.existed ? { ownerId: probe.owner_id } : undefined
       if (existing && existing.ownerId !== userId) {
         throw new NotFoundError('Exercise log')
       }
-      if (!probe.session_owned) throw new NotFoundError('Workout session')
+      if (!sessionOwned) throw new NotFoundError('Workout session')
       const seenBefore = !!existing
 
       // Issue 2721: a push stamped older than the row's last decided edit is a stale copy — a phone
@@ -1774,7 +1764,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   // ── Queries ───────────────────────────────────────────────────────────────
-  async getCalendarData(userId: string, year: number, month: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }> {
+  async getCalendarData(userId: string, year: number, month: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]>; emptyOnlyCompletedDays?: Record<string, string[]> }> {
     // Boundaries are local midnight in the user's own zone, so a session logged in the evening
     // doesn't land on the next calendar day. `aestMidnight` normalises month overflow, so
     // `month + 1` rolls December → January safely (the hand-rolled `Date.UTC(...) - 10h` this
@@ -1785,6 +1775,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       dateKey: sql<string>`to_char(${s.workoutSessions.startedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
       // Use current program session name (via FK) so renames are reflected; fall back to stored name
       sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+      phaseType: s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       // The current name is taken only from a session in one of the caller's own programs; a link
@@ -1803,11 +1794,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         isNull(s.exerciseLogs.deletedAt),
       ))
 
-    const trainedDays: Record<string, string[]> = {}
-    for (const r of rows) {
-      if (!trainedDays[r.dateKey]) trainedDays[r.dateKey] = []
-      if (!trainedDays[r.dateKey].includes(r.sessionName)) trainedDays[r.dateKey].push(r.sessionName)
-    }
+    const { days: trainedDays, emptyOnly: emptyOnlyDays } = collectDayNames(rows)
 
     // #4610: what the Training calendar dots. "Trained" is a completed workout on the local day it was
     // completed, as the "last done" cards read it: a workout never finished has no day, and one that
@@ -1816,6 +1803,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const completedRows = await this.db.select({
       dateKey: sql<string>`to_char(${s.workoutSessions.completedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
       sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+      phaseType: s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       .leftJoin(s.programSessions, and(
@@ -1830,11 +1818,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       ))
       .orderBy(asc(s.workoutSessions.completedAt))
 
-    const completedDays: Record<string, string[]> = {}
-    for (const r of completedRows) {
-      if (!completedDays[r.dateKey]) completedDays[r.dateKey] = []
-      if (!completedDays[r.dateKey].includes(r.sessionName)) completedDays[r.dateKey].push(r.sessionName)
-    }
+    const { days: completedDays, emptyOnly: emptyOnlyCompletedDays } = collectDayNames(completedRows)
 
     // activity_logs.date is a plain 'YYYY-MM-DD' already in the user's local day
     const nextMonth = month === 12 ? 1 : month + 1
@@ -1860,10 +1844,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (!activityDays[dateKey].includes(r.activityType)) activityDays[dateKey].push(r.activityType)
     }
 
-    return { trainedDays, completedDays, activityDays }
+    return {
+      trainedDays, completedDays, activityDays,
+      // #5150: sent only when there is something in them, so the answer otherwise reads as it did.
+      ...(Object.keys(emptyOnlyDays).length > 0 && { emptyOnlyDays }),
+      ...(Object.keys(emptyOnlyCompletedDays).length > 0 && { emptyOnlyCompletedDays }),
+    }
   }
 
-  async getRecentTrainedDays(userId: string, days: number, timezone: string = DEFAULT_TZ): Promise<Record<string, string[]>> {
+  async getRecentTrainedDays(userId: string, days: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> }> {
     // Shifted on the date string (which normalises month ends) and turned back into the local
     // midnight instant, so a clock change inside the window does not move either edge (#3222).
     const todayStr = todayInTz(timezone)
@@ -1873,6 +1862,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const rows = await this.db.select({
       dateKey: sql<string>`to_char(${s.workoutSessions.startedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
       sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+      phaseType: s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       .leftJoin(s.programSessions, eq(s.workoutSessions.programSessionId, s.programSessions.id))
@@ -1885,12 +1875,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         isNull(s.exerciseLogs.deletedAt),
       ))
 
-    const trainedDays: Record<string, string[]> = {}
-    for (const r of rows) {
-      if (!trainedDays[r.dateKey]) trainedDays[r.dateKey] = []
-      if (!trainedDays[r.dateKey].includes(r.sessionName)) trainedDays[r.dateKey].push(r.sessionName)
-    }
-    return trainedDays
+    const { days: trainedDays, emptyOnly: emptyOnlyDays } = collectDayNames(rows)
+    return { trainedDays, ...(Object.keys(emptyOnlyDays).length > 0 && { emptyOnlyDays }) }
   }
 
   async listTrainedDayKeys(userId: string, timezone: string = DEFAULT_TZ): Promise<string[]> {
@@ -1994,6 +1980,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         gte(s.workoutSessions.startedAt, from),
         lt(s.workoutSessions.startedAt, to),
         isNull(s.workoutSessions.deletedAt),
+        sql.raw(notEmptiedWorkoutSql()),
       ))
       .orderBy(asc(s.workoutSessions.startedAt))
     return this.buildWorkoutSessions(wsRows)
@@ -2045,7 +2032,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async programExerciseIds(userId: string, programId: string) { return prog.programExerciseIds(this.db, userId, programId) }
   async getWorkoutSessionsFrom(userId: string, from: Date, to?: Date): Promise<WorkoutSession[]> {
     const wsRows = await this.db.select().from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
       .orderBy(asc(s.workoutSessions.startedAt))
     return this.buildWorkoutSessions(wsRows)
   }
@@ -2069,7 +2056,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
   async getWorkoutSessionDetail(userId: string, id: string): Promise<WorkoutSession | null> {
     const wsRows = await this.db.select().from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.id, id), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.id, id), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
     const sessions = await this.buildWorkoutSessions(wsRows)
     return sessions[0] ?? null
   }
@@ -2084,7 +2071,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
       .groupBy(s.workoutSessions.id)
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
@@ -2109,7 +2096,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
       .groupBy(s.workoutSessions.id)
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
@@ -4701,7 +4688,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         pausedSec: s.workoutSessions.pausedSec,
       })
       .from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, since), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, since), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
     const wsIds = wsRows.map(r => r.id)
     if (wsIds.length === 0) return { sets: [], exercises: [], sessions: [] }
 
@@ -5325,6 +5312,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           eq(s.workoutSessions.userId, userId),
           inArray(s.workoutSessions.programSessionId, programSessionIds),
           isNull(s.workoutSessions.deletedAt),
+          sql.raw(notEmptiedWorkoutSql()),
         )
       )
       .orderBy(asc(s.workoutSessions.startedAt))
@@ -9734,6 +9722,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getUnsyncedHrSessionsForDay(userId: string, day: string, timezone = DEFAULT_TZ) { return oura.getUnsyncedHrSessionsForDay(this.db, userId, day, timezone) }
   async getUnsyncedHrSessions(userId: string, from: Date, to: Date) { return oura.getUnsyncedHrSessions(this.db, userId, from, to) }
   async getWorkoutSessionById(userId: string, id: string) { return oura.getWorkoutSessionById(this.db, userId, id) }
+  async isDeletedUnfinishedWorkout(userId: string, id: string) { return oura.isDeletedUnfinishedWorkout(this.db, userId, id) }
   async replaceOuraDailySummary(userId: string, rows: import('../repository').OuraDailySummaryRow[]) { return oura.replaceOuraDailySummary(this.db, userId, rows) }
   async upsertOuraDailySummary(userId: string, rows: import('../repository').OuraDailySummaryRow[]) { return oura.upsertOuraDailySummary(this.db, userId, rows) }
   async getOuraDailySummary(userId: string, from: string, to: string) { return oura.getOuraDailySummary(this.db, userId, from, to) }

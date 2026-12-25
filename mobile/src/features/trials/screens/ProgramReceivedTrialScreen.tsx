@@ -162,7 +162,7 @@ function ProgramCard({
 }) {
   const from = `From ${receivedFrom(assignment)} · sent ${sentWhen(assignedDay(assignment.assignedAt, timezone), today)}`;
   // One statement: a newer saved list can say on while this phone's own copy, which training uses, is still off.
-  const state = !follow.active ? 'Switched off' : offHere ? 'Switched off on this phone' : 'Switched on';
+  const state = !follow.active ? 'Switched off' : follow.inUseOnly ? 'Active' : offHere ? 'Switched off on this phone' : 'Switched on';
   return (
     <Card>
       <Stack gap="md">

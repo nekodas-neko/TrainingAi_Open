@@ -88,7 +88,7 @@ describe.skipIf(!canRun)('calendar and streak bucket by the user\'s own timezone
 
   it('keys the streak window by the user\'s timezone too', async () => {
     // 90 days matches the real caller's window and comfortably contains a 2-day-old fixture.
-    const trainedDays = await repo.getRecentTrainedDays(NY_USER_ID, 90, NY_TZ)
+    const { trainedDays } = await repo.getRecentTrainedDays(NY_USER_ID, 90, NY_TZ)
     expect(Object.keys(trainedDays)).toContain(expectedNyKey)
     expect(Object.keys(trainedDays)).not.toContain(expectedBneKey)
   })

@@ -793,7 +793,7 @@ export interface WorkoutRepository {
    * the caller's own programs (or is malformed), exactly where `programSessionIdOwned` is false.
    * `workoutFinishedInBaseline`: that workout is this session's, already finished and stored as a baseline one.
    */
-  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline?: boolean } | null>
+  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ programId?: string; phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline?: boolean } | null>
   /** True when `id` is empty or names one of the caller's own phase sets. A malformed id is false. */
   phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean>
   /** True when every id supplied belongs to `userId` (RV-32). A malformed id is false, not a throw. */
@@ -819,7 +819,9 @@ export interface WorkoutRepository {
   }): Promise<void>
   countSessionsSinceStart(userId: string, programId: string): Promise<number>
   // Map is keyed by program-session id (workout_sessions.session_id), not session name (WK-15).
-  countAllSessionsSinceStart(userId: string, programId: string): Promise<Map<string, number>>
+  countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean }): Promise<Map<string, number>>
+  /** #5202: a program by id with its phases, deleted or not, for a log that arrives late. */
+  getProgramForLateLog(userId: string, programId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void>
   getActiveProgramWithPhases(userId: string): Promise<{ program: Program; phases: ProgramPhase[] } | null>
   confirmEarlyDeload(userId: string, programId: string, today: string, timezone?: string): Promise<void>
@@ -1079,10 +1081,10 @@ export interface WorkoutRepository {
 
   // ── Queries ────────────────────────────────────────────────────────────────
   getFirstWorkoutDateForProgram(userId: string, programSessionIds: string[]): Promise<Date | null>
-  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>
+  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]>; emptyOnlyCompletedDays?: Record<string, string[]> }>
   // Rolling-window trained-day map (not month-aligned) for streak/week-strip
   // widgets that must not lose data at calendar-month boundaries.
-  getRecentTrainedDays(userId: string, days: number, timezone?: string): Promise<Record<string, string[]>>
+  getRecentTrainedDays(userId: string, days: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> }>
   /** Every local day the user trained, all history, `YYYY-MM-DD` ascending. Distinct days only —
    *  the collection fold (LB-60) spawns once per day and does not care which session it was, and a
    *  windowed read would replay a partial history into a wrong answer. */
@@ -1921,6 +1923,8 @@ export interface WorkoutRepository {
   getUnsyncedHrSessionsForDay(userId: string, day: string, timezone?: string): Promise<{ id: string; startedAt: Date; completedAt: Date | null }[]>
   getUnsyncedHrSessions(userId: string, from: Date, to: Date): Promise<{ id: string; startedAt: Date; completedAt: Date | null }[]>
   getWorkoutSessionById(userId: string, id: string): Promise<{ id: string; startedAt: Date; completedAt: Date | null } | null>
+  /** #5206: true for this user's workout that is deleted and was never finished. */
+  isDeletedUnfinishedWorkout(userId: string, id: string): Promise<boolean>
   // Full session detail (exercises + sets) for a single workout session — used by the
   // post-session recap, which needs the same hydrated shape as getWorkoutSessionsFrom
   // but scoped to one id instead of a whole window.

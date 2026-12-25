@@ -1,3 +1,4 @@
+import { programMatchNames } from '@trainingai/shared/workout/no-program';
 import { z } from 'zod';
 import { MoodFieldsSchema } from '@trainingai/shared/validation/mood-log';
 import { UserPreferencesSchema } from '@trainingai/shared/user/preferences';
@@ -185,6 +186,12 @@ export function trainingDays(
     }
   }
   return days;
+}
+/** #5150: one calendar or streak answer's days, without the names only empty workouts gave. */
+export function programCalendar(
+  answer: { trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> } | null | undefined,
+) {
+  return answer ? programMatchNames(answer.trainedDays, answer.emptyOnlyDays) : undefined;
 }
 /**
  * The days' names as they may be matched to a program session (#5102). An empty workout is a day of

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchExercises, newsRows, type NewsProgram } from '../src/features/trials/data/whats-new.ts';
+import { idReadTargets, matchExercises, newsRows, type NewsProgram } from '../src/features/trials/data/whats-new.ts';
 import { withExerciseIds } from '../src/features/trials/data/program-exercise-ids.ts';
 import type { ReceivedAssignment } from '../src/features/trials/data/trainer-models.ts';
 
@@ -75,10 +75,11 @@ test('while the exercise ids are still being read, the line says so and offers n
   assert.equal(failed.matchMissing, true);
 });
 
-test('no active program: its own figures and no comparison; the active one being the received one says so', () => {
+test('the oldest program left is the active one, so a sent copy that is the only one says so', () => {
   const sent = program('p1', 3, withIds([['Test row', 'x1']]));
+  // #5199: nothing switched on no longer means no active program; the app loads the oldest left.
   const [row] = newsRows([assignment(1)], [sent], USER);
-  assert.deepEqual(row.lines, ['3 sessions a week in this program.', 'You have no active program, so there is nothing to set it beside.']);
+  assert.deepEqual(row.lines, ['3 sessions a week.', 'This is your active program.']);
   const [on] = newsRows([assignment(1)], [{ ...sent, isActive: true }], USER);
   assert.deepEqual(on.lines, ['3 sessions a week.', 'This is your active program.']);
 });
@@ -90,6 +91,14 @@ test('a program that has not reached the phone says so, and a schedule that is n
   const loose = program('p1', 3, [], { schedule: null });
   const [row] = newsRows([assignment(1)], [loose, program('mine', 4, [], { isActive: true })], USER);
   assert.match(row.lines[0], /^No days a week set against 4 sessions a week/);
+});
+
+test('with the active program deleted, the oldest one left is what the sent one is set beside', () => {
+  const sent = program('p1', 3, withIds([['Test row', 'x1']]), { createdAt: '2026-12-01T00:00:00.000Z' });
+  const mine = program('mine', 4, withIds([['Test row', 'x1']]), { createdAt: '2026-01-01T00:00:00.000Z' });
+  const [row] = newsRows([assignment(1)], [sent, mine], USER);
+  assert.equal(row.lines[0], '3 sessions a week against 4 sessions a week in your active program.');
+  assert.deepEqual(idReadTargets([assignment(1)], [sent, mine], USER), ['mine', 'p1']);
 });
 
 test('no programs received: nothing to list, and another account’s copy is not read as the received one', () => {

@@ -19,6 +19,7 @@ import { withProgramWriteLock, voidProgramPrescriptionsIn, busyProgramWrite } fr
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 import { activeProgramIdSql } from './active-program'
+import { notEmptiedWorkoutSql } from '../emptied-workout'
 
 type Db = ReturnType<typeof getDb>
 
@@ -46,6 +47,7 @@ async function anchorForMostRecentSessions(db: Db, userId: string, n: number): P
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
     .limit(n + 1)
@@ -67,7 +69,7 @@ async function cycleAnchorFromHistory(db: Db, userId: string, phaseSetId: string
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(s.workoutSessions)
-    .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.isEarlyDeload, false), isNull(s.workoutSessions.deletedAt)))
+    .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.isEarlyDeload, false), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
 
   const n = (row?.count ?? 0) % blockLength
   return anchorForMostRecentSessions(db, userId, n)
@@ -642,14 +644,16 @@ export async function removeSessionExercise(db: Db, userId: string, sessionExerc
 
 // ── Block Periodization ───────────────────────────────────────────────────────
 
-export async function listProgramPhases(db: Db, userId: string, programId: string): Promise<ProgramPhase[]> {
+export async function listProgramPhases(
+  db: Db, userId: string, programId: string, { includeDeleted = false } = {},
+): Promise<ProgramPhase[]> {
   // Scoped to the caller: the program's phase_set_id is a client-writable FK, so resolving it
   // unscoped let another user's phase names, types, durations and cycle structure render on this
   // user's workout screen (Q-129). The join is the same shape removeSessionExercise uses.
   const [prog] = await db
     .select({ phaseSetId: s.programs.phaseSetId })
     .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), includeDeleted ? undefined : isNull(s.programs.deletedAt)))
     .limit(1)
   if (!prog?.phaseSetId) return []
 
@@ -708,10 +712,11 @@ export async function programSessionIdOwned(db: Db, userId: string, id: string):
  */
 export async function getProgramSessionContext(
   db: Db, userId: string, id: string, workoutSessionId?: string,
-): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline: boolean } | null> {
+): Promise<{ programId: string; phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline: boolean } | null> {
   if (!isUuid(id)) return null
   const wsId = workoutSessionId && isUuid(workoutSessionId) ? workoutSessionId : null
   const [row] = await db.select({
+    programId: s.programs.id,
     phaseMode: s.programs.phaseMode,
     workoutSessionExists: wsId
       ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL)`
@@ -731,7 +736,7 @@ export async function getProgramSessionContext(
     .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId)))
     .limit(1)
   if (!row) return null
-  return { phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true, workoutFinishedInBaseline: row.workoutFinishedInBaseline === true }
+  return { programId: row.programId, phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true, workoutFinishedInBaseline: row.workoutFinishedInBaseline === true }
 }
 
 export async function listPhaseSets(db: Db, userId: string): Promise<PhaseSetWithPhases[]> {
@@ -1020,6 +1025,7 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
     ))
@@ -1034,11 +1040,13 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
 // to their current program-session by matching `session_name` within THIS program. Rows that
 // match no current session (a renamed-away or deleted session) are omitted: no caller ever
 // looks them up (callers only query current sessions, all of which resolve to an id).
-export async function countAllSessionsSinceStart(db: Db, userId: string, programId: string): Promise<Map<string, number>> {
+export async function countAllSessionsSinceStart(
+  db: Db, userId: string, programId: string, { includeDeleted = false } = {},
+): Promise<Map<string, number>> {
   const [prog] = await db
     .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
     .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), includeDeleted ? undefined : isNull(s.programs.deletedAt)))
 
   // name → current program-session id, for attributing legacy null-`session_id` rows.
   // Duplicate names collapse last-wins (same as the old name-keyed count could not
@@ -1061,6 +1069,7 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
     ))
@@ -1126,6 +1135,7 @@ export async function getProgramPhaseState(
            SELECT w.session_id AS sid, lower(w.session_name) AS sname, count(*)::int AS cnt
            FROM workout_sessions w, prog
            WHERE w.user_id = ${userId} AND w.is_early_deload = false AND w.deleted_at IS NULL
+             AND ${sql.raw(notEmptiedWorkoutSql('w'))}
              AND w.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
              AND w.started_at > coalesce(date_trunc('milliseconds', prog.cycle_anchor_at), prog.started_at::timestamptz, '-infinity'::timestamptz)
              AND EXISTS (SELECT 1 FROM ph)
@@ -1172,6 +1182,19 @@ export async function getActiveProgramWithPhases(db: Db, userId: string) {
   if (!prog || prog.phaseMode !== 'automatic' || !prog.startedAt) return null
   const phases = await listProgramPhases(db, userId, prog.id)
   return { program: prog, phases }
+}
+
+/**
+ * #5202: the program a workout was trained on, with its phases, whether it is still the active one or has
+ * been deleted since. For a log that arrives after that changed; everything else reads the live programs.
+ */
+export async function getProgramForLateLog(
+  db: Db, userId: string, programId: string,
+): Promise<{ program: Program; phases: ProgramPhase[] } | null> {
+  const [program] = await programsWithChildren(db, await db.select().from(s.programs)
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId))))
+  if (!program) return null
+  return { program, phases: await listProgramPhases(db, userId, programId, { includeDeleted: true }) }
 }
 
 export async function confirmEarlyDeload(db: Db, userId: string, programId: string, today: string, timezone = DEFAULT_TZ): Promise<void> {
