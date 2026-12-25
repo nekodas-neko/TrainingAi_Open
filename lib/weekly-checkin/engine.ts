@@ -283,18 +283,21 @@ async function painMuscles(ctx: EngineCtx, lift: LiftId): Promise<string[]> {
  * here, for the check-in's own view, and only when some lift is held or lowered.
  */
 async function liftsTheHoldCaps(
-  ctx: EngineCtx, appliesWeekStart: string, lifts: readonly { exerciseName: string; effect: CheckinEffect }[],
+  ctx: EngineCtx, appliesWeekStart: string, lifts: readonly { exerciseName: string; exerciseId: string | null; effect: CheckinEffect }[],
 ): Promise<Set<string>> {
-  const names = [...new Set(lifts.filter(l => l.effect === 'held' || l.effect === 'lowered_one_step').map(l => l.exerciseName))]
+  // #5171: read by the name each lift has now, answered under the name its check-in row kept.
+  const nameNow = new Map(await Promise.all(lifts.filter(l => l.effect === 'held' || l.effect === 'lowered_one_step')
+    .map(async l => [l.exerciseName, await liftNameNow(ctx.db, l)] as const)))
+  const names = [...new Set(nameNow.values())]
   const out = new Set<string>()
   if (names.length === 0) return out
   const [prefs, types] = await Promise.all([
     loadLiftPreferences(ctx.repo, ctx.userId, names, { checkinWeekStart: appliesWeekStart }),
     ctx.repo.getExerciseTypes(names).catch(() => null),
   ])
-  for (const name of names) {
+  for (const [saved, name] of nameNow) {
     // A failed type read claims nothing: the card says "noted" rather than "held" it cannot vouch for.
-    if (types && checkinHoldBar(prefs.get(name), { bodyweight: types[name] === 'bodyweight' }) != null) out.add(name)
+    if (types && checkinHoldBar(prefs.get(name), { bodyweight: types[name] === 'bodyweight' }) != null) out.add(saved)
   }
   return out
 }
@@ -317,14 +320,14 @@ async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
       }
     }
     if (row.painExerciseName && row.painOfferStatus) {
-      const lift = { exerciseId: row.painExerciseId, exerciseName: row.painExerciseName }
+      const lift = await asNamedNow(ctx.db, { exerciseId: row.painExerciseId, exerciseName: row.painExerciseName })
       offers.push({
         kind: 'pain', exerciseName: row.painExerciseName, where: row.painWhere, status: row.painOfferStatus, injuryId: row.painInjuryId,
         muscles: row.painOfferStatus === 'open' ? await painMuscles(ctx, lift) : [],
       })
     }
     if (row.swapExerciseName && row.swapOfferStatus) {
-      const lift = { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName }
+      const lift = await asNamedNow(ctx.db, { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName })
       offers.push({
         kind: 'swap', exerciseName: row.swapExerciseName, status: row.swapOfferStatus, changeId: row.swapChangeId,
         alternatives: row.swapOfferStatus === 'open' ? await swapAlternatives(ctx, lift) : [],
@@ -434,6 +437,11 @@ async function liftNameNow(db: Db, lift: LiftId): Promise<string> {
   const [entry] = await db.select({ name: s.exerciseLibrary.name }).from(s.exerciseLibrary)
     .where(eq(s.exerciseLibrary.id, lift.exerciseId)).limit(1)
   return entry?.name ?? lift.exerciseName
+}
+
+/** A lift off a stored check-in row, under its present name, for anything that looks it up. */
+async function asNamedNow(db: Db, lift: LiftId): Promise<LiftId> {
+  return { exerciseId: lift.exerciseId, exerciseName: await liftNameNow(db, lift) }
 }
 
 /**
@@ -854,9 +862,9 @@ export async function resolveOffer(
   const pre = await getCheckinById(ctx.db, ctx.userId, checkinId)
   if (!pre) throw notFound()
   const painChoices = offer.kind === 'pain' && decision === 'accept' && pre.painExerciseName
-    ? await painMuscles(ctx, { exerciseId: pre.painExerciseId, exerciseName: pre.painExerciseName }) : []
+    ? await painMuscles(ctx, await asNamedNow(ctx.db, { exerciseId: pre.painExerciseId, exerciseName: pre.painExerciseName })) : []
   const swapChoices = offer.kind === 'swap' && decision === 'accept' && pre.swapExerciseName
-    ? await swapAlternatives(ctx, { exerciseId: pre.swapExerciseId, exerciseName: pre.swapExerciseName }) : []
+    ? await swapAlternatives(ctx, await asNamedNow(ctx.db, { exerciseId: pre.swapExerciseId, exerciseName: pre.swapExerciseName })) : []
 
   await liftTransaction(ctx, async tx => {
     const row = await savedCheckin(tx, ctx.userId, checkinId)
@@ -866,9 +874,10 @@ export async function resolveOffer(
       if (lift.effect !== 'offered_step_up' || lift.offerStatus !== 'open') throw new CheckinRefusal(409, 'not_open', 'That offer is not open')
       let changeId: string | null = null
       if (decision === 'accept') {
-        const slot = await slotFor(tx, ctx.userId, lift)
+        const named = await asNamedNow(tx, lift)
+        const slot = await slotFor(tx, ctx.userId, named)
         if (!slot) throw new CheckinRefusal(409, 'lift_gone', 'That lift is no longer in your program')
-        const step = await applyLoadStep(tx, ctx, lift, slot.sessionExerciseId, 'heavier', changeMarker(row.id, `lift:${slot.sessionExerciseId}`), today)
+        const step = await applyLoadStep(tx, ctx, named, slot.sessionExerciseId, 'heavier', changeMarker(row.id, `lift:${slot.sessionExerciseId}`), today)
         if (!step.ok) throw new CheckinRefusal(409, 'refused', step.detail)
         changeId = step.changeId
       }
@@ -933,7 +942,7 @@ export async function resolveOffer(
     if (decision === 'accept') {
       const alt = swapChoices.find(a => a.exerciseId === offer.toExerciseId)
       if (!alt) throw new CheckinRefusal(400, 'alternative', 'Pick one of the offered alternatives')
-      const slot = await slotFor(tx, ctx.userId, { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName })
+      const slot = await slotFor(tx, ctx.userId, await asNamedNow(tx, { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName }))
       if (!slot) throw new CheckinRefusal(409, 'lift_gone', 'That lift is no longer in your program')
       const marker = changeMarker(row.id, 'swap')
       const patch = coachPatch('session_exercise', slot.sessionExerciseId, [
