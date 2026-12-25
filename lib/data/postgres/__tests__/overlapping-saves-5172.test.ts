@@ -10,17 +10,20 @@ import { randomUUID } from 'node:crypto'
 import { Client } from 'pg'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { todayInTz } from '@trainingai/shared/date-utils'
+import { waitUntilBlockedBy } from '@/lib/__tests__/helpers/lock-wait'
 
 const canRun = !!process.env.DATABASE_URL
 const TODAY = todayInTz('Australia/Brisbane')
 
 /** Counts the statements the first writer sends, and holds it before the `at`th. */
-type Gate = { n: number; at: number; reached: () => void; release: Promise<void> }
+type Gate = { n: number; at: number; pid: number; reached: () => void; release: Promise<void> }
 const gate = new AsyncLocalStorage<Gate>()
 const send = Client.prototype.query as unknown as (...args: unknown[]) => unknown
 function gatedQuery(this: Client, ...args: unknown[]): unknown {
   const g = gate.getStore()
   if (!g || ++g.n !== g.at) return send.apply(this, args)
+  // The connection the writer is held on: the one carrying whatever locks it has taken.
+  g.pid = (this as unknown as { processID: number }).processID
   g.reached()
   if (typeof args[args.length - 1] === 'function') { void g.release.then(() => send.apply(this, args)); return }
   return g.release.then(() => send.apply(this, args))
@@ -69,16 +72,20 @@ describe.skipIf(!canRun)('two saves at the same moment (#5172)', () => {
   async function meet(first: Writer, at: number, second: Writer) {
     let reached!: () => void, release!: () => void
     const atGate = new Promise<true>(r => { reached = () => r(true) })
-    const g: Gate = { n: 0, at, reached: () => reached(), release: new Promise<void>(r => { release = r }) }
+    const g: Gate = { n: 0, at, pid: 0, reached: () => reached(), release: new Promise<void>(r => { release = r }) }
     const a = gate.run(g, first).then(() => 'ok', outcome)
     if (!await Promise.race([atGate, a.then(() => false)])) return null
     let settled = false
     const b = second().then(() => 'ok', outcome).finally(() => { settled = true })
-    for (let i = 0; i < 100 && !settled; i++) {
-      const { rows: [r] } = await watch.query(
-        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
-      if (r.n > 0) break
-      await new Promise(done => setTimeout(done, 10))
+    // Until the second has finished or is waiting on the first. Another worker's lock wait is neither.
+    const deadline = Date.now() + 10_000
+    while (!settled) {
+      try {
+        await waitUntilBlockedBy(watch, g.pid, { tries: 1, everyMs: 10 })
+        break
+      } catch (e) {
+        if (Date.now() > deadline) throw e
+      }
     }
     release()
     return Promise.all([a, b])

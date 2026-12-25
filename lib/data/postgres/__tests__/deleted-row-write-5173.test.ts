@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { isNotFoundError } from '@trainingai/shared/errors'
+import { clientBackendPid, waitUntilBlockedBy } from '@/lib/__tests__/helpers/lock-wait'
 
 const canRun = !!process.env.DATABASE_URL
 const U = randomUUID()
@@ -73,10 +74,7 @@ describe.skipIf(!canRun)('a write whose row was deleted meanwhile answers not fo
       if (sql.includes('FROM users')) await deletion.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [id])
       await deletion.query(sql, [id])
       const saved = save().then(() => null, (e: unknown) => e)
-      await vi.waitFor(async () => {
-        const { rows: [r] } = await pool.query(`SELECT count(*)::int n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
-        expect(r.n).toBeGreaterThan(0)
-      })
+      await waitUntilBlockedBy(pool, await clientBackendPid(deletion))
       await deletion.query('COMMIT')
       return await saved
     } finally {
