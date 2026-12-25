@@ -101,7 +101,8 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 | `deleteManualSleepNight` | sleep row → derived day | no cycle: the cascade's own order |
 | `incrementWaterLogOnce` | its first insert locks the account | no cycle |
 | `updateUserPreferences` | `users` `FOR UPDATE` first, and nothing else | no cycle |
-| `saveBloodPanel`, `saveDexaScan` | the panel or scan → its own values | no cycle: the cascade's own order |
+| `saveBloodPanel` | account (#5173, so a deleted account answers not found) → the panel → its own values | no cycle |
+| `saveDexaScan` | the scan → its own values | no cycle: the cascade's own order |
 | `deleteSavedMeal` | saved meal → meal plans | no cycle: the cascade's own order |
 | `ensureMealLoggingDay`, `setMealLoggingStatus` | day's status rows | no cycle reproduced |
 | `pruneHeartrate` | the account rows of the workouts it freezes, id order → their verdict rows → the old heart rate | cycle: it held a verdict row and then deleted heart rate the cascade had already reached |

@@ -7,6 +7,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { normalizeDateParamIso } from '@trainingai/shared/date-utils'
 import { analyteKey } from '@trainingai/shared/health/analyte-keys'
 import { withNoStore } from '@/lib/api/no-store'
+import { isNotFoundError } from '@trainingai/shared/errors'
 
 /**
  * BF-1 — storing a blood panel, de-identified.
@@ -83,14 +84,20 @@ export async function POST(req: Request) {
   if (dupe) return NextResponse.json({ error: `Two results normalise to the same analyte: ${dupe}` }, { status: 400 })
 
   const repo = await getRepository()
-  const saved = await repo.saveBloodPanel(userId, {
-    collectedOn,
-    datePrecision: parsed.data.datePrecision,
-    labName: parsed.data.labName ?? null,
-    source: parsed.data.source,
-    analytes,
-  })
-  return NextResponse.json(saved, { headers: { 'Cache-Control': 'private, no-store' } })
+  try {
+    const saved = await repo.saveBloodPanel(userId, {
+      collectedOn,
+      datePrecision: parsed.data.datePrecision,
+      labName: parsed.data.labName ?? null,
+      source: parsed.data.source,
+      analytes,
+    })
+    return NextResponse.json(saved, { headers: { 'Cache-Control': 'private, no-store' } })
+  } catch (err) {
+    // #5173: the account or the panel was deleted while this save was arriving.
+    if (isNotFoundError(err)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    throw err
+  }
 }
 
 async function getHandler() {

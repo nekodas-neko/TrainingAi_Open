@@ -5193,6 +5193,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    */
   async saveBloodPanel(userId: string, panel: BloodPanelInput): Promise<BloodPanel> {
     return await this.db.transaction(async tx => {
+      // #5173: an account deleted meanwhile is "not found", not a foreign-key failure or a missing row.
+      if (!await lockAccountRow(tx as never, userId)) throw new NotFoundError('Account')
       // Look up, then update or insert. The unique index is on `COALESCE(lab_name, '')` — a
       // FUNCTIONAL index, which `onConflictDoUpdate` cannot name as a target — and reaching for raw
       // SQL to express it would put the ownership scope in a string. Inside this transaction the
@@ -5221,6 +5223,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             })
             .returning()
 
+      if (!row) throw new NotFoundError('Blood panel') // #5173: deleted since the look-up
       await tx.delete(s.bloodAnalytes).where(eq(s.bloodAnalytes.panelId, row.id))
       if (panel.analytes.length > 0) {
         await tx.insert(s.bloodAnalytes).values(panel.analytes.map((a: BloodAnalyte) => ({
