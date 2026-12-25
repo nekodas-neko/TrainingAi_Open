@@ -27,6 +27,7 @@ import {
 } from './review-model';
 import { failureNotice } from '../../core/reporting/index.ts';
 import { formatSessionLength, spokenDurations } from '@trainingai/shared/format/units';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
 
 export function WorkoutReviewSheet({
   sessionId,
@@ -39,7 +40,7 @@ export function WorkoutReviewSheet({
   const sync = useTrainingSync();
   const programs = useWorkoutResource(programSpec);
   const currentBasis = JSON.stringify(
-    programs.data?.programs.find((x) => x.isActive)?.sessions.find((x) => x.id === sessionId) ??
+    resolveActiveProgram(programs.data?.programs ?? [])?.sessions.find((x) => x.id === sessionId) ??
       null,
   );
   const [basis, setBasis] = useState('');

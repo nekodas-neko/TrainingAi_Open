@@ -20,6 +20,7 @@ import { WorkoutReviewSheet } from "@/components/workout/review/workout-review-s
 import { PhaseSetEditorSheet } from "@/components/config/phase-set-editor-sheet";
 import { ProgramEditorSheet, type EditableSession } from "@/components/config/program-editor-sheet";
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program'
 
 interface EditableSet { key: string; pct: number; reps: number; restSec?: number; useFor1rm?: boolean }
 
@@ -82,6 +83,8 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
   const [phaseSetSaving, setPhaseSetSaving] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [reviewSessionId, setReviewSessionId] = useState<string | null>(null);
+  // The card marked Active: the program in use, switched on or not (#5194).
+  const activeId = resolveActiveProgram(programs)?.id;
   // Set by BuilderWizard — invoked when the sheet is dismissed so it can confirm before
   // discarding a generated program. Defaults to a plain close.
   const builderCloseGuardRef = useRef<() => void>(() => setBuilderOpen(false));
@@ -660,7 +663,7 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {[...programs].sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0)).map(program => {
+                      {[...programs].sort((a, b) => (b.id === activeId ? 1 : 0) - (a.id === activeId ? 1 : 0)).map(program => {
                         const isExpanded = expandedProgramIds.has(program.id);
                         const sess = program.sessions.filter(s => s.exercises.length > 0);
                         return (
@@ -668,7 +671,7 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
                           key={program.id}
                           className={cn(
                             "rounded-xl border-l-4 border px-4 py-3",
-                            program.isActive
+                            program.id === activeId
                               ? "border-l-brand border-brand/30 bg-brand/10"
                               : "border-l-transparent border-transparent bg-muted"
                           )}
@@ -677,7 +680,7 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <p className="font-semibold text-sm">{program.name}</p>
-                                {program.isActive && (
+                                {program.id === activeId && (
                                   <span className="text-[10px] font-bold uppercase tracking-wide text-brand-foreground bg-brand px-2 py-0.5 rounded-full">
                                     Active
                                   </span>
@@ -706,7 +709,7 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
                                         <span className="truncate">{s.name}</span>
                                         <div className="flex items-center gap-1.5 flex-none">
                                           <span className="font-medium">{s.exercises.length} ex</span>
-                                          {program.isActive && (
+                                          {program.id === activeId && (
                                             <button
                                               onClick={() => setReviewSessionId(s.id)}
                                               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand/10 transition min-h-[36px]"

@@ -15,6 +15,7 @@ import { E1RM_GLOSS, HRV_GLOSS } from '../data/terms';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
 
 /**
  * Trial: the next deload and the next 8 weeks of the active program's own phases at the pace you have trained,
@@ -35,7 +36,7 @@ export function DeloadTrialScreen({ onBack }: { onBack: () => void }) {
   const unitOfLift = useWeightUnitsByName();
   // The position is the app's own program-week read: without it there is nothing to lay out, so it is a failed read, never a guess.
   const ready = !!programs.data && !!phaseSets.data && !!lifts.data && week.data !== undefined && week.data !== null;
-  const active = programs.data?.programs.find((program) => program.isActive) ?? null;
+  const active = resolveActiveProgram(programs.data?.programs ?? []);
   const view = ready ? deloadPreview(active, phaseSets.data!.phaseSets, lifts.data!.sessions, today, week.data!) : null;
   const rows = body.data?.measuredOverview;
   const result = sessions.data && rows ? lookback(sessions.data, rows, today) : null;

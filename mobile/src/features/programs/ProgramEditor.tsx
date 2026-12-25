@@ -28,10 +28,13 @@ import { ProgramPhaseRow } from './ProgramPhaseRow';
 
 export function ProgramEditor({
   program,
+  active = false,
   initial,
   onClose,
 }: {
   program?: SavedProgram;
+  /** Whether this is the program in use (#5194). */
+  active?: boolean;
   initial?: ReturnType<typeof programDraft>;
   onClose: () => void;
 }) {
@@ -216,7 +219,7 @@ export function ProgramEditor({
                 onChange={(trainingGoal) => draft.setValue({ ...value, trainingGoal })}
               />
               {/* No auto-apply switch: an AI-planned program applies every plan itself (#4088). */}
-              {program?.isActive && program.phaseMode === 'ai_dynamic' && (
+              {active && program?.phaseMode === 'ai_dynamic' && (
                 <ProgramPhaseRow program={program} />
               )}
             </Card>
