@@ -185,8 +185,8 @@ export function WalkScreen({
           {(
             [
               ['sets', 'Sets', 1, 12, 1],
-              ['fastSec', 'Fast (min)', 0, 10, 60],
-              ['slowSec', 'Slow (min)', 0, 10, 60],
+              ['fastSec', 'Fast (min)', 0, 30, 60],
+              ['slowSec', 'Slow (min)', 0, 30, 60],
               ['warmupSec', 'Warm-up (min)', 0, 10, 60],
               ['cooldownSec', 'Cool-down (min)', 0, 10, 60],
             ] as const
