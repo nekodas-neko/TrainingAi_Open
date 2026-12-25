@@ -127,6 +127,20 @@ statement. The one deadlock that lock order explains was two `reorderMealTypes` 
 it now locks the meal type rows in id order before writing. The preference save, the only common write that
 waits on `FOR KEY SHARE`, succeeds against every writer above at every pause point.
 
+### A row written twice in one transaction
+
+The second update of a row takes its foreign key checks again, `users` included, so such a writer needs the account
+row first. Found by logging, over the whole test suite, every update of a row its own transaction had already
+written. The app writers among them, all of which take the account row first:
+
+- program writes under the program lock (`saveProgram`, the phase moves, the generated plan's store)
+- the weekly check-in's save, offer answer, undo and dismiss
+- coach threads, and coach apply and undo of a program's lifts
+- `logExerciseAndSets`, the exercise rename, refresh-token rotation, the Oura Cloud sleep periods
+
+The rest were single statements on their own (a second write only inside a test's transaction), migrations, or the
+deletion's own cascade. A path no test runs is not in that log.
+
 ## What a busy answer is, and who may wait
 
 - A write that gives up on a lock rolls back whole and answers **`BusyError`**: a 409 with
