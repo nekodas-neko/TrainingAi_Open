@@ -21,6 +21,7 @@ import { PhaseSetEditorSheet } from "@/components/config/phase-set-editor-sheet"
 import { ProgramEditorSheet, type EditableSession } from "@/components/config/program-editor-sheet";
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role';
 import { resolveActiveProgram } from '@trainingai/shared/programs/active-program'
+import { activateProgramOptimistically } from '@/components/config/activate-program';
 
 interface EditableSet { key: string; pct: number; reps: number; restSec?: number; useFor1rm?: boolean }
 
@@ -542,29 +543,7 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
     }
   };
 
-  const activateProgram = async (program: Program) => {
-    // Optimistic update — flip active state immediately so there's no visible lag
-    const switchedOn = new Set(programs.filter(p => p.isActive).map(p => p.id));
-    setPrograms(prev => prev.map(p => ({ ...p, isActive: p.id === program.id })));
-    setDeleting(`activate:${program.id}`);
-    try {
-      const res = await fetch("/api/workout-templates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ program: { ...program, isActive: true } }),
-      });
-      if (!res.ok) throw new Error();
-      await invalidateProgramStructure();
-      toast.success(`"${program.name}" activated`);
-      load(); // background refresh — don't await
-    } catch {
-      // Revert optimistic update: what was switched on before, or the mark would fall to the oldest (#5194).
-      setPrograms(prev => prev.map(p => ({ ...p, isActive: switchedOn.has(p.id) })));
-      toast.error("Failed to activate");
-    } finally {
-      setDeleting(null);
-    }
-  };
+  const activateProgram = (program: Program) => activateProgramOptimistically(program, { programs, setPrograms, setBusy: setDeleting, reload: load });
 
   const deleteProgramById = async (program: Program) => {
     setDeleting(`program:${program.id}`);
