@@ -320,6 +320,7 @@ describe('/api/nutrition/recent-for-meal', () => {
 })
 
 describe('/api/nutrition/saved-meals', () => {
+  const listRequest = () => new Request('http://localhost/api/nutrition/saved-meals')
   const meal = (over: Row = {}) => ({
     name: 'Post-workout shake',
     items: [{ foodItemId: ITEM, quantityMultiplier: 1 }],
@@ -328,12 +329,12 @@ describe('/api/nutrition/saved-meals', () => {
 
   it('refuses both verbs without a session', async () => {
     sessionUser = null
-    expect((await getSaved()).status).toBe(401)
+    expect((await getSaved(listRequest())).status).toBe(401)
     expect((await savedMeal(meal())).status).toBe(401)
   })
 
   it('lists only the caller\'s own, uncacheable', async () => {
-    const res = await getSaved()
+    const res = await getSaved(listRequest())
     expect(listSavedMeals).toHaveBeenCalledWith(sessionUser!.id)
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })

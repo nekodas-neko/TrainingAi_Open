@@ -15,14 +15,14 @@ import { wantsPhotoVersions, withPhotoVersion } from '@trainingai/shared/nutriti
 // max-size image with a 413 that looked like a bug in the upload.
 const MAX_BODY_BYTES = 64 * 1024
 
-async function getHandler(req?: Request) {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const repo = await getRepository()
   const meals = await repo.listSavedMeals(userId)
   // #4429. The ingredients are food rows; the meal's own picture is not one and is sent as it is.
-  const body = req && wantsPhotoVersions(req)
+  const body = wantsPhotoVersions(req)
     ? meals.map((meal) => ({
         ...meal,
         items: meal.items.map((item) => ({ ...item, foodItem: item.foodItem && withPhotoVersion(item.foodItem) })),
