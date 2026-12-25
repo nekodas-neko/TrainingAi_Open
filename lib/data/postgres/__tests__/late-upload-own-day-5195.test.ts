@@ -71,7 +71,17 @@ describe.skipIf(!canRun)('a late upload is judged by its own day (#5195)', () =>
     expect(await upload(today, today, { intensityMode: 'full', wasOverride: false })).toMatchObject({ early: true })
   })
 
+  // The web app sends a date with a time, and its replay of a stranded set an ISO stamp; the date parser
+  // takes neither.
+  it.each([
+    ['date and time', `${yesterday.replace(/-/g, '/')} 12:05`],
+    ['ISO stamp', `${yesterday}T02:05:00.000Z`],
+  ])('the web app’s %s is read as its own day, with or without the workout’s start', async (_n, localDate) => {
+    expect(await upload(yesterday, shiftDateStr(today, -7), { localDate })).toMatchObject({ early: true })
+    expect(await upload(yesterday, shiftDateStr(today, -7), { localDate, workoutStartedAt: undefined })).toMatchObject({ early: true })
+  })
+
   it('a workout with no local date is judged by today, as before', async () => {
-    expect(await upload(today, today, { localDate: undefined })).toMatchObject({ early: true })
+    expect(await upload(today, today, { localDate: undefined, workoutStartedAt: undefined })).toMatchObject({ early: true })
   })
 })

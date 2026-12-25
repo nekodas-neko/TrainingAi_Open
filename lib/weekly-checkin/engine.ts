@@ -1085,10 +1085,11 @@ export async function undoCheckinEffect(ctx: EngineCtx, checkinId: string, targe
 /**
  * How many of this check-in's load steps (`lighter` or `heavier`) for a lift are undone: the changes this
  * user's check-in wrote under the lift's markers (`weekly-checkin:<checkinId>:lift:<slot>`, any slot of
- * the lift in the active program), found in `coach_changes` scoped to the user.
+ * the lift in any program of theirs: an Undo still counts after the program in use changes, #5194), found
+ * in `coach_changes` scoped to the user.
  */
 async function undoneLoadSteps(tx: Db, userId: string, checkinId: string, lift: LiftId, step: 'lighter' | 'heavier'): Promise<number> {
-  const markers = (await listProgramLifts(tx, userId)).filter(l => sameLift(l, lift)).map(l => changeMarker(checkinId, `lift:${l.sessionExerciseId}`))
+  const markers = (await listProgramLifts(tx, userId, { anyProgram: true })).filter(l => sameLift(l, lift)).map(l => changeMarker(checkinId, `lift:${l.sessionExerciseId}`))
   if (markers.length === 0) return 0
   const rows = await tx.select({ id: s.coachChanges.id }).from(s.coachChanges)
     .where(and(

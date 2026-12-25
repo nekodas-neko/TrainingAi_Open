@@ -1092,6 +1092,26 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
   const heavyOnly = { lifts: [{ sessionExerciseId: ids['a:sq'] ?? '', answer: 'heavy' as const }], pain: null, swap: null, daysOff: null, shorterSessionMin: null }
   const heavySq = () => fullSave({ ...heavyOnly, lifts: [{ sessionExerciseId: ids['a:sq'], answer: 'heavy' }] })
 
+  // #5194: deleting the program moves the check-in to the oldest one left, which holds the same lift in
+  // another slot. A lowering the person undid must still read as undone there.
+  it('#5194: an undone lowering is not re-applied after the program it was made in is deleted', async () => {
+    const first = await heavySq()
+    await engine.undoCheckinEffect(ctxFor(A), first.state.checkin!.id, { kind: 'lift', liftId: liftOf(first.state, SQ).liftId })
+    const old = (await pool.query(
+      `INSERT INTO programs (user_id, name, phase_mode, is_active, training_goal, created_at)
+       VALUES ($1,'Spare 5194','ai_dynamic',false,'strength', now() - interval '200 days') RETURNING id`, [A])).rows[0].id
+    const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Spare day',0) RETURNING id`, [old])).rows[0].id
+    const slot = (await pool.query(
+      `INSERT INTO session_exercises (session_id, exercise_name, exercise_id, position, exercise_role, muscle_groups)
+       SELECT $1, exercise_name, exercise_id, 0, exercise_role, muscle_groups FROM session_exercises WHERE id = $2 RETURNING id`,
+      [session, ids['a:sq']])).rows[0].id
+    const { rows } = await pool.query(`SELECT program_id FROM program_sessions WHERE id = (SELECT session_id FROM session_exercises WHERE id = $1)`, [ids['a:sq']])
+    await (await import('@/lib/data')).getRepositoryAsync().then(r => r.deleteProgram(A, rows[0].program_id))
+    const again = await fullSave({ ...heavyOnly, lifts: [{ sessionExerciseId: slot, answer: 'heavy' }] })
+    expect(again.notApplied.map(n => n.reason)).toEqual(['undone'])
+    expect((await coachChanges()).filter(c => !c.undone_at)).toHaveLength(0)
+  })
+
   it('B1: a miss loaded heavier than planned is not a missed rep; GET and the save agree, and Heavy is held', async () => {
     await setSqMiss('weight_kg = 82.5')
     const state = await engine.readCheckinState(ctxFor(A))

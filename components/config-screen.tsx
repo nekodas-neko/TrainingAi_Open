@@ -544,6 +544,7 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
 
   const activateProgram = async (program: Program) => {
     // Optimistic update — flip active state immediately so there's no visible lag
+    const switchedOn = new Set(programs.filter(p => p.isActive).map(p => p.id));
     setPrograms(prev => prev.map(p => ({ ...p, isActive: p.id === program.id })));
     setDeleting(`activate:${program.id}`);
     try {
@@ -557,8 +558,8 @@ export default function ConfigScreen({ userId, openNewProgram }: { userId?: stri
       toast.success(`"${program.name}" activated`);
       load(); // background refresh — don't await
     } catch {
-      // Revert optimistic update
-      setPrograms(prev => prev.map(p => ({ ...p, isActive: p.id === program.id ? false : p.isActive })));
+      // Revert optimistic update: what was switched on before, or the mark would fall to the oldest (#5194).
+      setPrograms(prev => prev.map(p => ({ ...p, isActive: switchedOn.has(p.id) })));
       toast.error("Failed to activate");
     } finally {
       setDeleting(null);

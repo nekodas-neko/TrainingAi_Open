@@ -157,15 +157,18 @@ export interface ProgramLift {
  * main lifts (the program's own `exercise_role = 'primary'`, the role the time budget, the prompt and
  * the session read already treat as the main lift). `sessionExerciseId` narrows to one slot, so a
  * client-supplied id is ownership-checked by the same query that reads it.
+ * `anyProgram` takes the slots of every program of theirs, deleted ones too: what was recorded against a
+ * slot stays true after the program in use changes.
  */
 export async function listProgramLifts(
-  db: Db, userId: string, opts: { primaryOnly?: boolean; sessionExerciseId?: string } = {},
+  db: Db, userId: string, opts: { primaryOnly?: boolean; sessionExerciseId?: string; anyProgram?: boolean } = {},
 ): Promise<ProgramLift[]> {
   const res = await db.execute(sql`
     SELECT se.id, se.exercise_name, COALESCE(se.exercise_id, l.id) AS exercise_id, se.exercise_role, se.muscle_groups
       FROM session_exercises se
       JOIN program_sessions ps ON ps.id = se.session_id AND ps.deleted_at IS NULL
-      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId} AND p.id = ${activeProgramIdSql(userId)}
+      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId}
+        ${opts.anyProgram ? sql`` : sql`AND p.id = ${activeProgramIdSql(userId)} AND p.deleted_at IS NULL`}
       LEFT JOIN exercise_library l ON l.name = se.exercise_name
      WHERE se.deleted_at IS NULL
        ${opts.primaryOnly ? sql`AND se.exercise_role = 'primary'` : sql``}

@@ -334,7 +334,7 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
       FROM programs p
       JOIN schedules sc ON sc.program_id = p.id
       LEFT JOIN schedule_days sd ON sd.schedule_id = sc.id
-      WHERE p.id = ${activeProgramIdSql(userId)}
+      WHERE p.id = ${activeProgramIdSql(userId)} AND p.deleted_at IS NULL
       GROUP BY sc.type, sc.rest_after_n
       LIMIT 1
     `),

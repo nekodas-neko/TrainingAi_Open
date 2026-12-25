@@ -7,7 +7,7 @@ import { isEarlyDeloadWeek } from '@trainingai/shared/phase-engine'
 import { isNoProgramRow, NO_PROGRAM_PHASE } from './no-program'
 import { isDeloadedForEstimate } from '../1rm';
 import { oneRmImplausible } from '@trainingai/shared/validation/plausibility'
-import { aestMidnight, todayInTz, normalizeDateParam } from '@trainingai/shared/date-utils';
+import { aestMidnight, toAestDay, todayInTz, normalizeDateParam, normalizeDateParamIso } from '@trainingai/shared/date-utils';
 import { resolveSessionPhase, isStoredBaseline } from '@trainingai/shared/workout/read-session';
 import { estimateOneRm, BW_REF, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
@@ -29,6 +29,21 @@ export type { LogExercisePayload } from './log-payload';
 // never enter personal_records. Whole-session deloads were already excluded;
 // a per-exercise deload excludes just that exercise — and unlike the session
 // flag it has no baseline exception, since the exercise itself was cut.
+/**
+ * The day a workout was trained, `yyyy-MM-dd` (#5195). A bare `localDate` says it (the native app). The web
+ * app sends the date with a time, and its replay of a stranded set an ISO stamp, so there the workout's own
+ * start is read in the person's timezone first. With none of those, today.
+ */
+function trainedDay(p: { localDate?: string; workoutStartedAt?: number; setStartTimes?: (number | null)[] }, tz: string): string {
+  const bare = p.localDate ? normalizeDateParamIso(p.localDate) : null;
+  if (bare) return bare;
+  const startedAt = p.workoutStartedAt ?? p.setStartTimes?.find((t): t is number => typeof t === 'number');
+  if (startedAt != null) return toAestDay(new Date(startedAt), tz);
+  const stamp = p.localDate?.includes('T') ? new Date(p.localDate) : null;
+  if (stamp && !Number.isNaN(stamp.getTime())) return toAestDay(stamp, tz);
+  return normalizeDateParamIso(p.localDate?.slice(0, 10) ?? '') ?? todayInTz(tz);
+}
+
 export function shouldCountTowardPr(args: {
   estimated1rm: number
   isAnyDeload: boolean
@@ -121,7 +136,7 @@ export async function logExerciseWithRepo(
     const { program: activeProg, phases: phaseList } = programWithPhases;
     // #5195: the day the workout was trained, not the day it arrived (a held upload crosses midnight). Where
     // the program stands in its phases is counted from the workouts stored now; that has no date to read.
-    const workoutDay = rawDate.replace(/\//g, '-');
+    const workoutDay = trainedDay(payload, tz);
     if (phaseList.length > 0) {
       const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id);
       // Keyed by program-session id (WK-15). Prefer the payload's program-session id; fall
