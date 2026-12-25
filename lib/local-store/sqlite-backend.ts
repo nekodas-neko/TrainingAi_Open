@@ -237,11 +237,13 @@ export class SQLiteLocalStore implements LocalStore {
 
   async getWorkoutSessions(cutoffDate: string): Promise<LocalWorkoutSession[]> {
     const rows = await querySQL<Record<string, unknown>>(
-      // #5206: a workout not finished with no exercise left (all deleted) is not a workout to show. The
-      // server keeps its row for the next exercise, and a pull removes the deleted logs themselves.
+      // #5206: a workout not finished whose every exercise was deleted is not a workout to show; the server
+      // keeps its row for the next exercise. The server's rule (`notEmptiedWorkoutSql`), so one that never
+      // had an exercise still shows. `applyDelta` keeps a pulled deletion as a tombstone for this.
       `SELECT * FROM workout_sessions ws WHERE started_at >= ? AND deleted_at IS NULL
          AND (completed_at IS NOT NULL
-              OR EXISTS (SELECT 1 FROM exercise_logs el WHERE el.workout_session_id = ws.id AND el.deleted_at IS NULL))
+              OR EXISTS (SELECT 1 FROM exercise_logs el WHERE el.workout_session_id = ws.id AND el.deleted_at IS NULL)
+              OR NOT EXISTS (SELECT 1 FROM exercise_logs gone WHERE gone.workout_session_id = ws.id AND gone.deleted_at IS NOT NULL))
        ORDER BY started_at`,
       [cutoffDate],
     );
@@ -1855,7 +1857,16 @@ export class SQLiteLocalStore implements LocalStore {
 
     for (const r of delta.exerciseLogs ?? []) {
       if (r.deletedAt) {
-        await tx.run(`DELETE FROM exercise_logs WHERE id = ? AND sync_status='synced'`, [r.id]);
+        // #5206: kept as a tombstone, never removed: it is how `getWorkoutSessions` tells a workout whose
+        // exercises were all deleted from one that never had any, on a phone that never held this log too.
+        await tx.run(
+          `INSERT INTO exercise_logs
+             (id, workout_session_id, exercise_name, muscle_groups, logged_at, updated_at, deleted_at, synced, sync_status)
+           VALUES (?,?,?,?,?,?,?,1,'synced')
+           ON CONFLICT(id) DO UPDATE SET deleted_at=excluded.deleted_at, updated_at=excluded.updated_at
+           WHERE exercise_logs.sync_status='synced'`,
+          [r.id, r.workoutSessionId, r.exerciseName, JSON.stringify(r.muscleGroups ?? []), r.loggedAt, r.updatedAt, r.deletedAt],
+        );
       } else {
         await tx.run(
           `INSERT INTO exercise_logs
