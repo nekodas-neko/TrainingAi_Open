@@ -194,6 +194,8 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     })),
   }
   const write = async (tx: Tx): Promise<Program> => {
+    // #5198: before any row, as the other phase-set saves do: a rename below picks a free phase-set name.
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     const [nameClash] = await tx.select({ id: s.programs.id })
       .from(s.programs)
       .where(and(
@@ -269,9 +271,10 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       .from(s.phaseSets)
       .where(and(eq(s.phaseSets.ownerProgramId, programId), eq(s.phaseSets.userId, userId)))
     if (ownedPhaseSet?.templateBaseName) {
-      const renamedTo = buildOwnedPhaseSetName(ownedPhaseSet.templateBaseName, program.name)
+      const wanted = buildOwnedPhaseSetName(ownedPhaseSet.templateBaseName, program.name)
+      if (wanted !== ownedPhaseSet.name) await freePhaseSetNameFromDeletedPrograms(tx, userId, wanted)
+      const renamedTo = wanted === ownedPhaseSet.name ? wanted : await freePhaseSetName(tx, userId, wanted, ownedPhaseSet.id)
       if (renamedTo !== ownedPhaseSet.name) {
-        await freePhaseSetNameFromDeletedPrograms(tx, userId, renamedTo)
         await tx.update(s.phaseSets).set({ name: renamedTo }).where(eq(s.phaseSets.id, ownedPhaseSet.id))
       }
     }
@@ -803,6 +806,18 @@ async function stripDeletedSuffixFromOwnPhaseSets(db: Db, userId: string, progra
     // A set took the name between the check and the update: the suffix stays, the restore still stands.
     if ((e as { code?: string }).code !== '23505') throw e
   }
+}
+
+/**
+ * #5198: the first of `wanted`, `wanted (2)`, … that no other set of this person's has. For a set renamed
+ * along with its program: nobody typed this name, so there is nothing to refuse.
+ */
+async function freePhaseSetName(tx: Tx, userId: string, wanted: string, ownId: string): Promise<string> {
+  const taken = new Set((await tx.select({ name: s.phaseSets.name }).from(s.phaseSets)
+    .where(and(eq(s.phaseSets.userId, userId), ne(s.phaseSets.id, ownId)))).map(r => r.name))
+  let name = wanted
+  for (let n = 2; taken.has(name); n++) name = `${wanted} (${n})`
+  return name
 }
 
 /** #5172: `(user_id, name)` is unique. A second save of one name is answered in words, not by the index.

@@ -124,7 +124,8 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 Not traced: single statements outside a transaction.
 
 **Saves that replace a row there is one of (#5172).** `createMealPlan`, `setMealPlanActive` (activate),
-`createPhaseSet`, `createOwnedPhaseSetClone`, `updatePhaseSet`, `replaceVolumeTargets` and `replaceOuraDailySummary` take the
+`createPhaseSet`, `createOwnedPhaseSetClone`, `updatePhaseSet`, `replaceVolumeTargets`, `replaceOuraDailySummary` and
+`saveProgram` (which renames its phase set, #5198; after its lift lock, before any row) take the
 account row `FOR NO KEY UPDATE` (`lockAccountRowForReplace`), not `FOR KEY SHARE`. That mode conflicts with
 itself, so two of these for one person run one after the other; it does not conflict with `FOR KEY SHARE`,
 so writers holding `FOR KEY SHARE` neither wait on them nor make them wait (`overlapping-saves-5172.test.ts`).
