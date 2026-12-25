@@ -21,7 +21,7 @@ vi.mock('@trainingai/shared/workout/day-streak', async importOriginal => {
   return {
     ...real,
     streakRestGapFor: (s: Parameters<typeof real.streakRestGapFor>[0]) => {
-      if (s) schedules.days.push(s.days.length)
+      if (s) schedules.days.push(s.days?.length ?? 0)
       return real.streakRestGapFor(s)
     },
   }

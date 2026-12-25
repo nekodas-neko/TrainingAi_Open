@@ -78,9 +78,11 @@ describe('an automatic program: the phase recorded is the one the old inline ste
           await logExerciseFromPayload('u1', { ...base, intensityMode: up.intensityMode as never, wasOverride: up.wasOverride }, TZ)
 
           // The oracle: what the function did before it called the resolver, except that since #5186 the
-          // early mark is the confirmed week alone, not also the phase's own deload.
+          // early mark is the confirmed week alone, not also the phase's own deload; and since #5195 an upload
+          // that says it was trained as a deload is stored as one.
           const { phase } = getCurrentPhase(PHASES as never, 1, count)
-          const expected = [phase.id, phase.phaseType, isEarlyDeloadWeek({ earlyDeloadWeekStart }, today), up.intensityMode ?? null, up.wasOverride ?? false]
+          const type = up.intensityMode === 'deload' ? 'deload' : phase.phaseType
+          const expected = [phase.id, type, isEarlyDeloadWeek({ earlyDeloadWeekStart }, today), up.intensityMode ?? null, up.wasOverride ?? false]
           tally.automatic++
           if (JSON.stringify(recorded()) !== JSON.stringify(expected)) tally.differences++
           expect(recorded()).toEqual(expected)

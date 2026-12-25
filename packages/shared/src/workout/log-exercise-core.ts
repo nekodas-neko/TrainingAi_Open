@@ -119,7 +119,9 @@ export async function logExerciseWithRepo(
     currentPhaseType = NO_PROGRAM_PHASE as ProgramPhaseType;
   } else if (programWithPhases) {
     const { program: activeProg, phases: phaseList } = programWithPhases;
-    const todayStr = todayInTz(tz);
+    // #5195: the day the workout was trained, not the day it arrived (a held upload crosses midnight). Where
+    // the program stands in its phases is counted from the workouts stored now; that has no date to read.
+    const workoutDay = rawDate.replace(/\//g, '-');
     if (phaseList.length > 0) {
       const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id);
       // Keyed by program-session id (WK-15). Prefer the payload's program-session id; fall
@@ -130,7 +132,7 @@ export async function logExerciseWithRepo(
       const thisSessionCount = resolvedSessionId ? (sessionCounts.get(resolvedSessionId) ?? 0) : 0;
       // The one phase resolution the screen, the card and the Coach share (#4114): the phase and its type.
       const { phaseStatus } = resolveSessionPhase({
-        program: activeProg, todayStr, allPhases: phaseList, thisSessionCount, periodization: null,
+        program: activeProg, todayStr: workoutDay, allPhases: phaseList, thisSessionCount, periodization: null,
       });
       if (phaseStatus) {
         currentPhaseId = phaseStatus.phase.id;
@@ -138,8 +140,12 @@ export async function logExerciseWithRepo(
         // #5186: only a confirmed early week. `isDeloadActive` is also true for the phase's own deload, and a
         // workout marked early is left out of the cycle count, so the program never left that phase. The
         // phase's own deload is stored as `phaseType`.
-        sessionIsEarlyDeload = isEarlyDeloadWeek(activeProg, todayStr);
+        sessionIsEarlyDeload = isEarlyDeloadWeek(activeProg, workoutDay);
       }
+      // #4097's rule for what was trained, one way only: 'deload' is the person's own choice. 'full' says
+      // nothing here, because the native app sends it for an automatic program's lighter rows too (they come
+      // from the phase's style, not from a per-exercise deload), so it must not undo the phase or the week.
+      if (intensityMode === 'deload') currentPhaseType = 'deload';
     }
   } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {
     // getActiveProgramWithPhases only resolves for 'automatic' programs, so it's always null
