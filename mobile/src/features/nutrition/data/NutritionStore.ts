@@ -48,7 +48,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
 import { PHOTO_VERSIONS_QUERY } from '@trainingai/shared/nutrition/food-photo';
-import { carriesFoods, fillPhotos, heldPhotos } from './food-photos.ts';
+import { carriesFoods, fillPhotos, holdsAPhoto } from './food-photos.ts';
 import { isConnectionFailure } from '../../../core/sync/Connectivity.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { validFood, type FoodEntry } from './food-values.ts';
@@ -1246,7 +1246,7 @@ export class NutritionStore {
   ): Promise<unknown> {
     const read = async (asked?: Record<string, string>): Promise<unknown> =>
       spec.schema.parse(await this.connection.get(spec.path, asked));
-    if (!carriesFoods(kind) || heldPhotos(this.current).size === 0) {
+    if (!carriesFoods(kind) || !holdsAPhoto(this.current)) {
       return read(query);
     }
     const short = await read({ ...query, ...PHOTO_VERSIONS_QUERY });
@@ -1257,7 +1257,7 @@ export class NutritionStore {
       return await fillPhotos(
         kind,
         short,
-        heldPhotos(this.current),
+        this.current,
         this.photoVersions,
         (path, body) => this.connection.post(path, body),
       );

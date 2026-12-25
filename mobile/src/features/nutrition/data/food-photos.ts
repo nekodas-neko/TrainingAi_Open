@@ -20,26 +20,33 @@ const photosSchema = z.object({
   photos: z.array(z.object({ id: z.string(), imageDataUri: z.string().nullable() })),
 });
 
-/** Every picture the phone holds, by food: saved days, the library, saved meals and the queue. */
-export function heldPhotos({ data, operations }: Pick<NutritionState, 'data' | 'operations'>) {
-  const held = new Map<string, Set<string>>();
-  const hold = (id: unknown, uri: unknown) => {
-    if (typeof id !== 'string' || typeof uri !== 'string' || !uri) return;
-    const pictures = held.get(id);
-    if (pictures) pictures.add(uri);
-    else held.set(id, new Set([uri]));
-  };
-  for (const logs of Object.values(data.days)) {
-    for (const log of logs) hold(log.foodItem.id, log.foodItem.imageDataUri);
-  }
-  for (const food of data.foods) hold(food.id, food.imageDataUri);
+type Held = Pick<NutritionState, 'data' | 'operations'>;
+type Copy = { id?: unknown; imageDataUri?: unknown };
+
+/**
+ * Each food row the phone holds, the library first: it has one row per food, so most searches end
+ * there. The saved days hold a copy of the picture's text in every row, so nothing here may gather
+ * or hash them all (both happen on the thread that draws).
+ */
+function* copies({ data, operations }: Held): Generator<Copy> {
+  yield* data.foods;
   for (const meal of data.meals) {
-    for (const item of meal.items) hold(item.foodItem.id, item.foodItem.imageDataUri);
+    for (const item of meal.items) yield item.foodItem;
   }
   for (const op of operations) {
-    if (op.domain === 'food_items') hold(op.payload.id, op.payload.imageDataUri);
+    if (op.domain === 'food_items') yield op.payload as Copy;
   }
-  return held;
+  for (const date in data.days) {
+    for (const log of data.days[date]!) yield log.foodItem;
+  }
+}
+
+/** Whether the phone holds any picture at all, so a read may leave them out. */
+export function holdsAPhoto(state: Held) {
+  for (const { imageDataUri } of copies(state)) {
+    if (typeof imageDataUri === 'string' && imageDataUri) return true;
+  }
+  return false;
 }
 
 const foodsOf = (kind: PhotoKind, answer: unknown): Food[] =>
@@ -53,7 +60,7 @@ const foodsOf = (kind: PhotoKind, answer: unknown): Food[] =>
 export async function fillPhotos(
   kind: PhotoKind,
   answer: unknown,
-  held: Map<string, Set<string>>,
+  state: Held,
   /** Versions already worked out, by picture. */
   versions: Map<string, string>,
   post: (path: string, body: unknown) => Promise<unknown>,
@@ -66,14 +73,21 @@ export async function fillPhotos(
   const left = foodsOf(kind, answer).filter((food) => typeof food.photoVersion === 'string');
   if (!left.length) return answer;
   const found = new Map<string, string | null>();
-  const wanted = new Set<string>();
-  for (const food of left) {
-    const match = [...(held.get(food.id) ?? [])].find((uri) => versionOf(uri) === food.photoVersion);
-    if (match) found.set(food.id, match);
-    else wanted.add(food.id);
+  /** The version still being looked for, by food. */
+  const wanted = new Map(left.map((food) => [food.id, food.photoVersion as string]));
+  for (const { id, imageDataUri: uri } of copies(state)) {
+    if (typeof id !== 'string' || typeof uri !== 'string') continue;
+    const version = wanted.get(id);
+    // A version starts with its picture's length, so another length is not worth hashing.
+    if (version?.startsWith(`${uri.length}-`) && versionOf(uri) === version) {
+      found.set(id, uri);
+      wanted.delete(id);
+      // Before the next copy is touched.
+      if (!wanted.size) break;
+    }
   }
   if (wanted.size) {
-    const { photos } = photosSchema.parse(await post(FOOD_PHOTOS_PATH, { ids: [...wanted] }));
+    const { photos } = photosSchema.parse(await post(FOOD_PHOTOS_PATH, { ids: [...wanted.keys()] }));
     for (const photo of photos) found.set(photo.id, photo.imageDataUri);
   }
   const fill = (food: Food): Food => {
