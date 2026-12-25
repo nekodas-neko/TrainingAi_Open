@@ -426,6 +426,20 @@ async function changeTarget(db: Db, userId: string, changeId: string): Promise<{
 
 const NOT_IN_EFFECT = 'This change is no longer the one in effect.'
 
+/** #5203: a slot of this user's that is hidden only because its program is deleted, so an undo of that
+ *  delete brings it back as it was. */
+async function onlyProgramDeleted(db: Db, userId: string, slotId: string): Promise<boolean> {
+  const [row] = await db.select({ id: s.sessionExercises.id }).from(s.sessionExercises)
+    .innerJoin(s.programSessions, eq(s.programSessions.id, s.sessionExercises.sessionId))
+    .innerJoin(s.programs, eq(s.programs.id, s.programSessions.programId))
+    .where(and(
+      eq(s.sessionExercises.id, slotId), eq(s.programs.userId, userId), isNotNull(s.programs.deletedAt),
+      isNull(s.sessionExercises.deletedAt), isNull(s.programSessions.deletedAt),
+    ))
+    .limit(1)
+  return row != null
+}
+
 type AppliedStep = Pick<CheckinLiftRow, 'effect' | 'offerStatus' | 'appliedChangeId' | 'exerciseName' | 'exerciseId'>
 
 /**
@@ -751,6 +765,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
     const painKeep = samePain && row.painOfferStatus != null && row.painOfferStatus !== 'open'
     const swapLift = swapSlot ? (sameSwap ? rowSwapLift! : { exerciseName: swapSlot.exerciseName, exerciseId: swapSlot.exerciseId }) : null
     const swapKeep = sameSwap && row.swapOfferStatus != null && row.swapOfferStatus !== 'open'
+    // #5203: a redo made on another program, with no swap of its own, keeps the record of a swap in a deleted
+    // one. Cleared, the undo of the delete would bring the swapped slot back with nothing to undo it with.
+    const parkedSlotId = swapSlot == null && swapChange ? (await changeTarget(tx, ctx.userId, swapChange))?.id ?? null : null
+    const swapParked = parkedSlotId != null && await onlyProgramDeleted(tx, ctx.userId, parkedSlotId)
 
     const saved = await tx.update(s.weeklyCheckins)
       .set({
@@ -767,10 +785,10 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         painWhere: input.pain ? input.pain.where : null,
         painOfferStatus: painLift ? (painKeep ? row.painOfferStatus : 'open') : null,
         painInjuryId: painKeep ? row.painInjuryId : null,
-        swapExerciseName: swapLift?.exerciseName ?? null,
-        swapExerciseId: swapLift?.exerciseId ?? null,
-        swapOfferStatus: swapLift ? (swapKeep ? row.swapOfferStatus : 'open') : null,
-        swapChangeId: swapKeep ? row.swapChangeId : null,
+        swapExerciseName: swapParked ? row.swapExerciseName : swapLift?.exerciseName ?? null,
+        swapExerciseId: swapParked ? row.swapExerciseId : swapLift?.exerciseId ?? null,
+        swapOfferStatus: swapParked ? 'accepted' : swapLift ? (swapKeep ? row.swapOfferStatus : 'open') : null,
+        swapChangeId: swapParked ? swapChange : swapKeep ? row.swapChangeId : null,
         updatedAt: new Date(),
       })
       .where(and(eq(s.weeklyCheckins.id, row.id), eq(s.weeklyCheckins.userId, ctx.userId)))
