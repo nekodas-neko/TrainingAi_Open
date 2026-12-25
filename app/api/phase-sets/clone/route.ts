@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isRefusal, refusalResponse } from '@/lib/api/route-errors'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { reportServerError } from '@/lib/observability'
@@ -55,6 +56,8 @@ export async function POST(req: NextRequest) {
     const cloned = await repo.createOwnedPhaseSetClone(userId, templateBaseName, body.programName.trim(), clonedPhases)
     return NextResponse.json({ id: cloned.id, name: cloned.name })
   } catch (err) {
+    // #5172: a name already in use is a refusal, not a fault.
+    if (isRefusal(err)) return refusalResponse(err, 'Failed to create phase set')
     reportServerError(err, { userId, url: '/api/phase-sets/clone' })
     logError('[phase-sets/clone] createOwnedPhaseSetClone failed:', err)
     return NextResponse.json({ error: 'Failed to create phase set' }, { status: 500 })

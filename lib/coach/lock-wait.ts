@@ -77,6 +77,22 @@ export async function lockAccountRow(db: Db, userId: string): Promise<boolean> {
 }
 
 /**
+ * #5172: `lockAccountRow` for a save that replaces something there is one of (the active meal plan, a named
+ * phase set, a program's volume targets, the ring's daily summary), taken before its first row. `FOR NO KEY
+ * UPDATE` conflicts with itself, so a second such save waits for the first and then reads what it wrote,
+ * where both used to insert and one failed on the unique key. It does not conflict with `FOR KEY SHARE`, so
+ * no other writer waits on it; an account deletion does, as before.
+ */
+export async function lockAccountRowForReplace(db: Db, userId: string): Promise<boolean> {
+  let there = false
+  await withBoundedLockWait(db, async () => {
+    const { rows } = await db.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`)
+    there = rows.length > 0
+  })
+  return there
+}
+
+/**
  * #5124: `lockAccountRow` for a transaction run with plain queries on a `pg` client. Same row, same lock
  * mode, same bound.
  */

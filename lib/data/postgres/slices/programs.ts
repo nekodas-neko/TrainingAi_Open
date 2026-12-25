@@ -16,7 +16,7 @@ import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
-import { lockAccountRow } from '@/lib/coach/lock-wait'
+import { lockAccountRow, lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -807,6 +807,13 @@ async function stripDeletedSuffixFromOwnPhaseSets(db: Db, userId: string, progra
   }
 }
 
+/** #5172: `(user_id, name)` is unique. A second save of one name is answered in words, not by the index. */
+async function refuseTakenPhaseSetName(db: Db, userId: string, name: string): Promise<void> {
+  const [taken] = await db.select({ id: s.phaseSets.id }).from(s.phaseSets)
+    .where(and(eq(s.phaseSets.userId, userId), eq(s.phaseSets.name, name))).limit(1)
+  if (taken) throw new UserFacingError(`A phase set named "${name}" already exists`, 409)
+}
+
 export async function createPhaseSet(
   db: Db,
   userId: string,
@@ -814,9 +821,10 @@ export async function createPhaseSet(
   phases: Omit<ProgramPhase, 'id' | 'phaseSetId'>[],
 ): Promise<PhaseSetWithPhases> {
   return db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     const setId = randomUUID()
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
+    await refuseTakenPhaseSetName(tx as never, userId, name)
     await tx.insert(s.phaseSets).values({ id: setId, userId, name, isDefault: false })
 
     const saved = phases.length
@@ -841,9 +849,10 @@ export async function createOwnedPhaseSetClone(
 ): Promise<PhaseSetWithPhases> {
   const name = buildOwnedPhaseSetName(templateBaseName, programName)
   return db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     const setId = randomUUID()
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
+    await refuseTakenPhaseSetName(tx as never, userId, name)
     await tx.insert(s.phaseSets).values({ id: setId, userId, name, isDefault: false, templateBaseName })
 
     const saved = phases.length

@@ -68,7 +68,7 @@ import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health
 import { activityHrWindows } from '@trainingai/shared/health/activity-hr-windows'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { logError } from '@/lib/observability/log-error'
-import { lockAccountRow } from '@/lib/coach/lock-wait'
+import { lockAccountRow, lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -3447,7 +3447,7 @@ export async function replaceOuraDailySummary(db: Db, userId: string, rows: Oura
   if (rows.length === 0) return
   const values = collapseOnConflict(rows.map(r => summaryRowValues(userId, r)), r => r.date)
   await db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     await tx.delete(s.ouraDailySummary).where(eq(s.ouraDailySummary.userId, userId))
     await tx.insert(s.ouraDailySummary).values(values)
   })

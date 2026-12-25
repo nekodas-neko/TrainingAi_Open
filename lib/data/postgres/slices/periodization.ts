@@ -1,7 +1,7 @@
 import { eq, and, inArray, asc, desc, sql, isNull, isNotNull, gte } from 'drizzle-orm'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { NotFoundError, BusyError } from '@trainingai/shared/errors'
-import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites, lockAccountRow } from '../../../coach/lock-wait'
+import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites, lockAccountRow, lockAccountRowForReplace } from '../../../coach/lock-wait'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
 import { safeErrorText } from '@/lib/observability/scrub-params'
@@ -1201,7 +1201,7 @@ export async function listVolumeTargets(db: Db, userId: string, programId: strin
 
 export async function replaceVolumeTargets(db: Db, userId: string, programId: string, targets: { muscleGroup: string; targetSetsPerWeek: number }[]): Promise<void> {
   await db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     // program_volume_targets has no user_id column, so this DELETE can only be scoped by first
     // proving the program belongs to the caller. Without it the statement is
     // `DELETE ... WHERE program_id = $1` against a client-supplied id — the same

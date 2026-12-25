@@ -123,6 +123,12 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 
 Not traced: single statements outside a transaction.
 
+**Saves that replace a row there is one of (#5172).** `createMealPlan`, `setMealPlanActive` (activate),
+`createPhaseSet`, `createOwnedPhaseSetClone`, `replaceVolumeTargets` and `replaceOuraDailySummary` take the
+account row `FOR NO KEY UPDATE` (`lockAccountRowForReplace`), not `FOR KEY SHARE`. That mode conflicts with
+itself, so two of these for one person run one after the other; it does not conflict with `FOR KEY SHARE`,
+so the other writers above neither wait on them nor make them wait (`overlapping-saves-5172.test.ts`).
+
 **Writer against writer.** The same writers were run in pairs for one account, one paused before each
 statement. The one deadlock that lock order explains was two `reorderMealTypes` with different arrangements;
 it now locks the meal type rows in id order before writing. The preference save, the only common write that

@@ -19,7 +19,7 @@ import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time'
 import { listMealTypes } from './nutrition'
 import type { getDb } from '../client'
 import * as s from '../schema'
-import { lockAccountRow } from '@/lib/coach/lock-wait'
+import { lockAccountRow, lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 import type {
   MealPlan, MealPlanVariant, MealPlanMeal, MealPlanDayType, NutritionIngredient,
   DietaryRestriction, UserDietaryRestriction, DietaryCategory, DietarySeverity,
@@ -237,7 +237,7 @@ export async function getActiveMealPlan(db: Db, userId: string): Promise<MealPla
 export async function createMealPlan(db: Db, userId: string, input: CreateMealPlanInput): Promise<MealPlan> {
   const mealTypes = await listMealTypes(db, userId)
   const planId = await db.transaction(async tx => {
-    await lockAccountRow(tx as never, userId) // #5124
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     // RV-42. Inside the transaction and before the first insert, so a refusal writes nothing.
     await assertOwnedMealRefs(tx, userId, input.variants.flatMap(v => v.meals))
 
@@ -333,7 +333,7 @@ export async function setMealPlanActive(
   if (!owned) return null
   await db.transaction(async tx => {
     if (active) {
-      await lockAccountRow(tx as never, userId) // #5124: two plan rows are written
+      await lockAccountRowForReplace(tx as never, userId) // #5124, #5172: one active plan
       await tx.update(s.mealPlans)
         .set({ isActive: false, updatedAt: new Date() })
         .where(and(eq(s.mealPlans.userId, userId), eq(s.mealPlans.isActive, true)))
