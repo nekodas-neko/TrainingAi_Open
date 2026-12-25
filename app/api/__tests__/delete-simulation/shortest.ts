@@ -20,6 +20,6 @@ export async function editAfterRemovingANight(env: Env): Promise<boolean> {
     const { body } = await a.call('GET', 'sleep-sessions', { query: 'days=30' })
     return JSON.stringify(body).includes(id)
   } finally {
-    await removeAccount(env, a.userId)
+    await removeAccount(env, a)
   }
 }

@@ -47,6 +47,8 @@ export interface Answer {
 export interface Account {
   env: Env
   userId: string
+  /** Made-up other people (friends, a trainer) this account brought in, removed with it. */
+  others: string[]
   today: string
   mealType: string
   otherMealType: string
@@ -206,6 +208,7 @@ export async function makeAccount(env: Env): Promise<Account> {
   const account: Account = {
     env,
     userId,
+    others: [],
     today: TODAY,
     mealType: '', otherMealType: '', foodId: '', riceId: '', styleId: '',
     program: { id: '', dayA: '', dayB: '', lifts: {} },
@@ -247,13 +250,13 @@ export async function makeAccount(env: Env): Promise<Account> {
   return account
 }
 
-export async function removeAccount(env: Env, userId: string) {
+export async function removeAccount(env: Env, { userId, others }: Account) {
   await settle(env)
   // Meals and logs first: they hold the food rows the account cascade would delete.
   for (const table of ['food_logs', 'saved_meals', 'ai_call_log']) {
     await env.pool.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId])
   }
-  await env.pool.query(`DELETE FROM users WHERE id = $1`, [userId])
+  await env.pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[userId, ...others]])
 }
 
 /** Every row the account owns directly, for the check that nobody else's delete touched it. */
@@ -502,7 +505,7 @@ export async function runSeed(env: Env, seed: number, only?: string): Promise<Ru
     }
     return { seed, violations, steps }
   } finally {
-    if (account) await removeAccount(env, account.userId)
-    await removeAccount(env, other.userId)
+    if (account) await removeAccount(env, account)
+    await removeAccount(env, other)
   }
 }

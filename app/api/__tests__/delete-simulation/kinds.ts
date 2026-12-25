@@ -278,6 +278,7 @@ const receivedProgramKind: Kind = {
       `INSERT INTO users (id, email, password_hash, is_active, timezone) VALUES (gen_random_uuid(), $1, 'x', true, $2) RETURNING id`,
       [`delete-sim-trainer-${uuid()}@example.com`, TZ])
     const trainerId = trainer.rows[0].id as string
+    a.others.push(trainerId)
     await a.env.pool.query(`INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES ($1, $2, 'accepted')`, [trainerId, a.userId])
     return { markers: [], trainerId }
   },
@@ -808,6 +809,7 @@ async function buddy(a: Account) {
   await a.env.pool.query(
     `INSERT INTO users (id, email, password_hash, is_active, timezone, display_name, friend_code) VALUES ($1, $2, 'x', true, $3, $4, $5)`,
     [id, `delete-sim-friend-${id}@example.com`, TZ, `Marker friend ${id.slice(0, 6)}`, id.slice(0, 8).toUpperCase()])
+  a.others.push(id)
   return { id, name: `Marker friend ${id.slice(0, 6)}` }
 }
 const befriend = async (a: Account, friendId: string) => (await a.env.pool.query(
