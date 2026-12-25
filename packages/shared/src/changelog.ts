@@ -6,6 +6,32 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.556.0",
+    date: "2026-12-25",
+    changes: [
+      "TrainingAi Preview, saving: a check-in, a program or an activity you save no longer undoes something you changed on another phone or on the web. If a program was changed in the same place elsewhere, it says so and keeps your edits. This needs the new Preview build.",
+      "TrainingAi Preview, clearer controls: anything that opens a list, a date or a time has a border and an arrow, and rows that open have an arrow that turns. Small labels that carry data are larger. This needs the new Preview build.",
+      "TrainingAi Preview, Light theme: Blue, Cyan and Gold are now three clearly different colours. Dark has not changed.",
+      "Both apps, workouts: training phases now read Build, Intensify and Peak instead of the gym-science names. Strength trend says 3 of 30 when a program has more than 12 lifts.",
+      "TrainingAi Preview, sign-in: signing in as someone else now names an unfinished workout and Trials notes that would be removed, and asks first. Signed-in devices lists only phones that can still connect.",
+      "Accounts: switching an account off also removes its invite, and disconnecting the Oura ring stays disconnected even if a renewal was on its way. Deleting an account no longer gets stuck behind a save.",
+      "Friends: a challenge sent twice by accident is one challenge, a team week keeps the share of someone whose account is switched off, and a Trial you switch off leaves nothing saved on the phone.",
+      "TrainingAi Preview: after 14 days or more without a workout, Home offers a lighter first session. Missed reps and hard sets from before a break that long no longer lead to a suggested deload. When your sign-in runs out, the app says so and that your unsent changes are safe. New Preview build.",
+      "Behind the scenes: the server is ready for workouts started without a program. The button for it comes in a later Preview build.",
+      "Coach: Undo no longer writes into something you deleted since. When an Undo can never work, the button goes and the row says why. A Coach card for something you have deleted says so and offers no Apply, and a weekly check-in about a deleted injury or lift can be changed again. In Coach history, a change to something you deleted says so in place of Undo, and a check-in no longer says a lift is one step lighter once that has changed or writes over your newer choice. Undo on a program that is not the active one now changes that program only. Deactivating an account that is already off also removes its invite.",
+      "TrainingAi Preview, workouts: the rest screen now asks how every set felt, not just the last one, and shows a tapped answer on that set. The floating window has the same three buttons. New Preview build.",
+      "Meal plans: when the AI writes a whole day, it now knows each meal's own calories, protein, carbs and fat, so meals land closer to their targets a little more often.",
+      "Behind the scenes: the server can take blood oxygen and breathing rate from Health Connect. They will be shown and not scored. The phone starts sending them in a later Preview build.",
+      "TrainingAi Preview, Health and Nutrition: clearer names and charts. Training Load on the Training tab is now Weekly volume, the weight charts have labelled lines, Estimated 1RM explains its colours, each meal shows its calories once, and End of Day is now Review today. New Preview build.",
+      "Sleep: heart-rate variability recorded before midnight now counts towards its night even when it arrives late from Health Connect.",
+      "TrainingAi Preview, Body tab: the cards sit under clearer headings, and Steps and Water are one card each with the figure, the change and the chart. Without a ring, strap or watch, one card says what is missing. A calorie figure that is still being read again shows a small spinner. New Preview build.",
+      "TrainingAi Preview, More and Nutrition: More opens on Setup, with every settings screen in one list, then Profile and Friends. Nutrition shows today's meals first, with Log food and water above them and the meal plan below. An ingredient with guessed figures now says \"estimate\". New Preview build.",
+      "TrainingAi Preview, scores and walks: on Sleep, Readiness, Activity and Heart rate, tap a factor and its explanation opens under it; the weakest one is open already. The interval walk is set up on one card, with Start fixed at the bottom. New Preview build.",
+      "Coach and check-in: undoing or ending an early deload keeps today's workout marked when another program's deload still covers it, and a lift you rename still shows as held in the weekly check-in. A saved meal plan keeps the \"estimate\" tag.",
+      "TrainingAi Preview, Nutrition: after you log a food, the phone no longer downloads pictures it already has, so the day refreshes with far less data. The water sheet no longer says \"none yet\" when it doesn't know today's total. New Preview build.",
+    ],
+  },
+  {
     version: "1.555.0",
     date: "2026-12-24",
     changes: [
