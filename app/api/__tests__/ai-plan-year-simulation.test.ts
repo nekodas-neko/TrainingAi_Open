@@ -135,9 +135,6 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
     const list = (o: Record<string, number>) => Object.entries(o).sort().map(([k, v]) => `${k} ${v}`).join(', ')
     process.stdout.write(`AI plan year: seeds ${FIRST}..${FIRST + SEEDS - 1}\n${list(counts)}\nmodel: ${list(answers)}\n${report.join('\n')}${traces}\n`)
     expect(hoisted.reached).toEqual([])
-    expect(report.filter(line => !KNOWN.has(line.slice(0, line.indexOf(': ', line.indexOf(': ') + 2))))).toEqual([])
+    expect(report).toEqual([])
   }, 120_000 + SEEDS * 120_000)
 })
-
-/** Failures already filed, by the text of the rule that reports them. */
-const KNOWN = new Map<string, number>([])

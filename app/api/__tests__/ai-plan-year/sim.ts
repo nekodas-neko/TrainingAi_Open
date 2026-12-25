@@ -204,9 +204,16 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
   }
 
   try {
+    // The editor never leaves a lift without a style (`defaultStyleIdForSlot`), and the style's sets are
+    // what the plan falls back to when the model gives no answer.
+    const style = await repo.saveProgressionStyle(userId, {
+      id: '', userId, name: 'Made-up 3x8',
+      sets: [1, 2, 3].map(setNumber => ({ id: '', styleId: '', setNumber, pct: 72, reps: 8, restSec: 120, useFor1rm: true })),
+    })
     const saved = await repo.saveProgram(userId, {
       id: '', userId, name: 'Made-up plan', isActive: true, createdAt: new Date(clock), updatedAt: new Date(clock),
-      totalWeeks: 52, trainingGoal: goal, sessions: types,
+      totalWeeks: 52, trainingGoal: goal,
+      sessions: types.map(t => ({ ...t, exercises: t.exercises.map(e => ({ ...e, styleId: style.id })) })),
     } as never)
     await repo.updateProgramPhaseSettings(saved.id, userId, { phaseMode: 'ai_dynamic' })
     await pool.query(`UPDATE programs SET auto_apply_prescriptions = true, created_at = $2 WHERE id = $1`, [saved.id, new Date(clock)])
@@ -344,7 +351,8 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
 
 
     // ── Rules 3 and 6, on the plan a workout is about to be trained on ──
-    const lastBar = new Map<string, number>()
+    /** Per lift, the top set's bar as a share of the 1RM it was worked out from. */
+    const lastShare = new Map<string, number>()
     function checkPlan(data: WorkoutData) {
       for (const ex of data.exercises) {
         if (ex.exerciseType === 'bodyweight' || !ex.progressionStyle?.length) continue
@@ -364,14 +372,15 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
           }
         }
         const top = Math.max(...ex.progressionStyle.map(s => prescribedBar(basis, s.pct, ex.equipment) ?? 0))
-        const before = lastBar.get(ex.name)
+        const before = lastShare.get(ex.name)
         if (before) {
-          // Between two workouts: the zones' own span, with room for a plate step.
+          // Between two workouts: the zones' own span, with room for a plate step. The 1RM itself
+          // follows what was last lifted, which the app bounds nowhere, so it is divided out.
           const span = (highest / lowest) * 1.05
-          const ratio = top / before
-          if (ratio > span || ratio < 1 / span) fail(6, 'rule 6: the planned weight jumps further than the zones allow', `${ex.name}: ${before} to ${top}`)
+          const ratio = top / basis / before
+          if (ratio > span || ratio < 1 / span) fail(6, 'rule 6: the planned weight jumps further than the zones allow', `${ex.name}: ${Math.round(before * 100)}% of the 1RM to ${Math.round(100 * top / basis)}%`)
         }
-        lastBar.set(ex.name, top)
+        lastShare.set(ex.name, top / basis)
       }
     }
 
@@ -574,7 +583,7 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
         count('exercises deleted')
       }
       // The made-up person's history lost a row, so the next bar may rightly differ.
-      lastBar.clear()
+      lastShare.clear()
       await drain(env)
     }
 
@@ -606,7 +615,7 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
         await repo.updateInjury(injuryId, userId, { resolvedDate: dayStr(today) } as never)
         did('the injury is resolved')
         injuryId = ''
-        lastBar.clear()
+        lastShare.clear()
       }
       if (!injuryId && r.chance(0.008)) {
         const muscleName = r.pick(['quads', 'chest', 'back', 'shoulders'])
@@ -616,7 +625,7 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
         injuryUntil = today + r.int(7, 25)
         count('injuries')
         did(`injury: ${muscleName}`)
-        lastBar.clear()
+        lastShare.clear()
       }
       if (r.chance(0.04)) {
         const sore = r.pick(['quads', 'chest', 'back', 'shoulders'])
