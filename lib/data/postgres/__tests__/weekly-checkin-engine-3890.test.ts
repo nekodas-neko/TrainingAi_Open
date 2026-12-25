@@ -109,6 +109,8 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `weekly-checkin-${id}@example.com`, TZ])
     }
     // A rename test leaves a library row renamed; one test here deletes one.
+    // Out of the way first: two of them can be holding each other's names.
+    await pool.query(`UPDATE exercise_library SET name = id::text WHERE id = ANY($1)`, [[ids[`lib:${SQ}`], ids[`lib:${BP}`]]])
     await pool.query(`UPDATE exercise_library SET name = $1 WHERE id = $2`, [SQ, ids[`lib:${SQ}`]])
     await pool.query(
       `INSERT INTO exercise_library (id, name, equipment, muscles) VALUES ($1,$2,ARRAY['barbell'],'[{"muscle":"chest","role":"main"}]')
@@ -922,6 +924,35 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
        VALUES ($1,'Checkin Press 3890 Renamed',$2,'lighter',now(),'coach')`, [A, ids[`lib:${BP}`]])
     await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'step_up', liftId: liftOf(state, BP).liftId }, 'accept')
     expect(await pref('Checkin Press 3890 Renamed')).toMatchObject({ next_load_step: 'heavier' })
+  })
+
+  const ownBoth = () => pool.query(`UPDATE exercise_library SET created_by = $1 WHERE id = ANY($2)`, [A, [ids[`lib:${SQ}`], ids[`lib:${BP}`]]])
+  const rename = (from: string, to: string) => ctxFor(A).repo.renameExercise(A, ids[`lib:${from}`], to)
+
+  it('#5183: two answered lifts that exchange names: saving again keeps the name each row was saved under', async () => {
+    const first = await fullSave()
+    await ownBoth()
+    await rename(SQ, 'Checkin Press 3890 Again')
+    await rename(BP, SQ)
+    await rename(SQ, BP)
+    const second = await fullSave()
+    expect(second.state.checkin!.id).toBe(first.state.checkin!.id)
+    const rows = await liftRows()
+    expect(rows.map(r => [r.exercise_id, r.exercise_name]).sort()).toEqual([[ids[`lib:${SQ}`], SQ], [ids[`lib:${BP}`], BP]].sort())
+    expect(liftOf(second.state, SQ)).toMatchObject({ answer: 'heavy', effect: 'lowered_one_step' })
+    expect(liftOf(second.state, BP)).toMatchObject({ answer: 'light', effect: 'offered_step_up' })
+  })
+
+  it('#5183: a lift renamed onto the name an earlier answer was saved under is still saved', async () => {
+    const only = (id: string) => fullSave({ lifts: [{ sessionExerciseId: id, answer: 'heavy' }], pain: false, swap: null })
+    await only(ids['a:sq'])
+    await ownBoth()
+    await rename(SQ, 'Checkin Squat 3890 Renamed')
+    await rename(BP, SQ)
+    const { state } = await only(ids['a:bp'])
+    expect(state.checkin!.lifts.map(l => [l.exerciseName, l.exerciseId])).toEqual([[SQ, ids[`lib:${BP}`]]])
+    // The row no longer answered takes its lift's present name, out of the way.
+    expect((await liftRows()).find(r => r.exercise_id === ids[`lib:${SQ}`])).toMatchObject({ exercise_name: 'Checkin Squat 3890 Renamed' })
   })
 
   it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {
