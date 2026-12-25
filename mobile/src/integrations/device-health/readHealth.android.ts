@@ -1,5 +1,5 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
-import { formatBpm, formatKg, formatMs } from '@trainingai/shared/format/units';
+import { formatBpm, formatBreathingRate, formatKg, formatMs } from '@trainingai/shared/format/units';
 import {
   requestHealthConnectPermissions,
   grantedHealthConnectTypes,
@@ -22,6 +22,8 @@ const labels = {
   ActiveCaloriesBurned: 'Active energy',
   Weight: 'Body weight',
   ExerciseSession: 'Workouts',
+  OxygenSaturation: 'Blood oxygen',
+  RespiratoryRate: 'Breathing rate',
 };
 // The profile's zone, passed by HealthProvider; DEFAULT_TZ only when there is no profile yet,
 // never the device's zone (#3117).
@@ -128,6 +130,16 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
     Weight: {
       value: latest('Weight') ? formatKg(latest('Weight')!.value!) : null,
       source: latest('Weight')?.sourcePackage,
+    },
+    OxygenSaturation: {
+      value: latest('OxygenSaturation')
+        ? `${formatCount(latest('OxygenSaturation')!.value!, { decimals: 1 })}%`
+        : null,
+      source: latest('OxygenSaturation')?.sourcePackage,
+    },
+    RespiratoryRate: {
+      value: latest('RespiratoryRate') ? formatBreathingRate(latest('RespiratoryRate')!.value) : null,
+      source: latest('RespiratoryRate')?.sourcePackage,
     },
     ExerciseSession: {
       value: records.some((row) => row.type === 'ExerciseSession')

@@ -4,6 +4,9 @@ import { z } from 'zod';
 import {
   healthConnectBatch,
   healthConnectTypes,
+  olderHealthConnectTypes,
+  askFirstHealthConnectTypes,
+  isAskFirstHealthConnectType,
   type HealthConnectType,
   type HealthConnectBatch,
   type HealthConnectRecord,
@@ -13,7 +16,12 @@ import type { AccountConnection } from '../../account/session.ts';
 import type { HealthConnectReader } from '../../../integrations/health-connect/types.ts';
 import { failureNotice, plainNotice, reportError } from '../../../core/reporting/index.ts';
 import { withDeadline } from '../../../core/sync/deadline.ts';
-import { HealthConnectPersistence } from './health-connect-persistence.ts';
+import { HealthConnectPersistence, type HealthConnectSaved } from './health-connect-persistence.ts';
+import {
+  setAsideUnknownTypes,
+  uploadChunks,
+  type Aside,
+} from './health-connect-unknown-types.ts';
 import { DEFAULT_TZ, midnightDaysAgoInTz } from '@trainingai/shared/date-utils';
 import {
   FirstHandFilter,
@@ -66,6 +74,14 @@ const scanSchema = z.object({
   seen: z.array(z.string()),
   token: z.string(),
 });
+/** #4928: one newer type's own change token, so reading it never rewinds the older types'. */
+const streamSchema = z.object({
+  token: z.string().nullable(),
+  tokenAt: z.string().nullable(),
+  rescanFrom: z.string().nullable(),
+});
+const newStream: z.infer<typeof streamSchema> = { token: null, tokenAt: null, rescanFrom: null };
+const older = (a: string, b: string | null) => (b && Date.parse(b) < Date.parse(a) ? b : a);
 const diskSchema = z.object({
   origin: z.string(),
   userId: z.string(),
@@ -98,6 +114,8 @@ const diskSchema = z.object({
       z.object({
         batch: z.custom<HealthConnectBatch>((value) => healthConnectBatch.safeParse(value).success),
         since: z.string(),
+        // #4928: held because the server does not take the type, not for a permission.
+        server: z.boolean().optional(),
       }),
     )
     .default([]),
@@ -118,6 +136,11 @@ const diskSchema = z.object({
   // longer delivered. Empty on a disk from before it, which falls back to "the connection is gone".
   firstHandTypes: z.array(z.string()).default([]),
   completed: completedSchema.nullable(),
+  // #4928: the newer types the last sync answer named. Kept for offline runs.
+  serverTypes: z.array(z.string()).default([]),
+  extra: z.record(z.string(), streamSchema).default({}),
+  // #4928: saved entries of types this build does not know, kept untouched.
+  aside: z.custom<Aside>().optional(),
 });
 type Disk = z.infer<typeof diskSchema>;
 export const emptyHealthConnectImport = {
@@ -140,7 +163,7 @@ export const emptyHealthConnectImport = {
 };
 function heldByType(blocked: Disk['blocked']) {
   const held: Record<string, number> = {};
-  for (const entry of blocked)
+  for (const entry of blocked.filter((row) => !row.server))
     for (const row of entry.batch.records) held[row.type] = (held[row.type] ?? 0) + 1;
   return held;
 }
@@ -161,6 +184,7 @@ export class HealthConnectImportStore {
   private running: Promise<void> | null = null;
   private canceled = false;
   private lastAttempt = 0;
+  private answered = false;
   private persistence: HealthConnectPersistence;
   // One per run, so its counts are that run's (#3197); filters nothing until the run knows the connection.
   private filter = newFilter(null);
@@ -199,6 +223,8 @@ export class HealthConnectImportStore {
       requested: [],
       firstHandTypes: [],
       completed: null,
+      serverTypes: [],
+      extra: {},
     };
   }
   getSnapshot = () => this.state;
@@ -230,7 +256,8 @@ export class HealthConnectImportStore {
       try {
         const raw = await this.persistence.read();
         if (raw) {
-          const saved = diskSchema.parse(raw);
+          const opened = setAsideUnknownTypes(raw);
+          const saved = diskSchema.parse(opened.saved);
           if (
             saved.origin !== this.connection.origin ||
             saved.userId !== this.connection.userId
@@ -239,7 +266,12 @@ export class HealthConnectImportStore {
           this.disk = saved;
           // Moves the old single value across, or clears leftovers; a failure keeps what is saved
           // readable and the next write retries (#3121).
-          await this.persistence.opened(saved).catch(reportError);
+          // With entries moved, what is on disk is still the old shape, so that is what it is told
+          // of before the new one is written.
+          await this.persistence
+            .opened(opened.changed ? (raw as HealthConnectSaved) : saved)
+            .then(() => (opened.changed ? this.persistence.write(saved) : undefined))
+            .catch(reportError);
         }
         if (!this.canceled) this.publish({ ready: true });
       } catch (failure) {
@@ -375,6 +407,7 @@ export class HealthConnectImportStore {
       token: null,
       rescanFrom: null,
       scan: null,
+      extra: {},
       enabled: true,
     });
     // Never the sheet: a partial grant must not ask again for types never asked (#3906 review).
@@ -422,22 +455,7 @@ export class HealthConnectImportStore {
     }
     for (const id of deleted) delete cache[id];
     const queue = [...this.disk.queue];
-    let chunk: HealthConnectRecord[] = [];
-    let bytes = 0;
-    const flush = () => {
-      if (chunk.length) {
-        queue.push({ records: chunk, deleted: [] });
-        chunk = [];
-        bytes = 0;
-      }
-    };
-    for (const row of records) {
-      const size = new TextEncoder().encode(JSON.stringify(row)).length;
-      if (chunk.length && (chunk.length >= 100 || bytes + size > 1024 * 1024)) flush();
-      chunk.push(row);
-      bytes += size;
-    }
-    flush();
+    for (const chunk of uploadChunks(records)) queue.push({ records: chunk, deleted: [] });
     for (let i = 0; i < deleted.length; i += 500)
       queue.push({ records: [], deleted: deleted.slice(i, i + 500) });
     await this.write({
@@ -456,25 +474,27 @@ export class HealthConnectImportStore {
     let rebuilds = 0;
     while (remaining-- > 0 && this.disk.queue.length && !this.canceled) {
       const item = this.disk.queue[0];
-      if ('records' in item && item.records.some((row) => !types.includes(row.type))) {
+      if (
+        'records' in item &&
+        item.records.some((row) => !types.includes(row.type) || !this.takes(row.type))
+      ) {
         // #3117: one revoked type used to stop the whole queue here, every run. Its records are
         // set aside until the permission returns, and the rest of the batch carries on (keeping
-        // any retry backoff it had, which is checked next).
-        const held = item.records.filter((row) => !types.includes(row.type));
-        const ids = new Set(held.map((row) => row.id));
-        const rest = { ...item, records: item.records.filter((row) => types.includes(row.type)) };
+        // any retry backoff it had, which is checked next). #4928: the same for a type the server
+        // stopped taking, until an answer names it again.
+        const revoked = item.records.filter((row) => !types.includes(row.type));
+        const waiting = item.records.filter(
+          (row) => types.includes(row.type) && !this.takes(row.type),
+        );
+        const rest = {
+          ...item,
+          records: item.records.filter((row) => types.includes(row.type) && this.takes(row.type)),
+        };
         const keep = rest.records.length || rest.deleted.length;
         await this.write({
           ...this.disk,
           queue: [...(keep ? [rest] : []), ...this.disk.queue.slice(1)],
-          blocked: [
-            // A record held again replaces its earlier copy rather than being held twice.
-            ...this.disk.blocked.flatMap((entry) => {
-              const records = entry.batch.records.filter((row) => !ids.has(row.id));
-              return records.length ? [{ ...entry, batch: { records, deleted: [] } }] : [];
-            }),
-            { batch: { records: held, deleted: [] }, since: new Date(this.now()).toISOString() },
-          ],
+          blocked: this.hold(this.hold(this.disk.blocked, revoked), waiting, true),
         });
         if (keep) remaining++;
         continue;
@@ -512,6 +532,7 @@ export class HealthConnectImportStore {
         continue;
       }
       if (this.canceled) return;
+      await this.heard(reply);
       let completed = this.disk.completed;
       const retry =
         'rebuild' in item
@@ -520,12 +541,25 @@ export class HealthConnectImportStore {
             : null
           : acknowledgedUpload(item, reply);
       if ('rebuild' in item) completed = completedSchema.parse(reply);
+      const rejected = new Set(
+        'rebuild' in item
+          ? []
+          : ((reply as { rejected?: { id: string | null }[] }).rejected ?? []).map((row) => row.id),
+      );
+      // #4928: a server rolled back since its last answer refuses the newer types. They wait.
+      const waiting =
+        'rebuild' in item
+          ? []
+          : item.records.filter((row) => rejected.has(row.id) && !this.takes(row.type));
       const refused =
-        'rebuild' in item ? 0 : ((reply as { rejected?: unknown[] }).rejected?.length ?? 0);
+        'rebuild' in item
+          ? 0
+          : ((reply as { rejected?: unknown[] }).rejected?.length ?? 0) - waiting.length;
       await this.write({
         ...this.disk,
         queue: [...this.disk.queue.slice(1), ...(retry ? [retry] : [])],
         skipped: this.disk.skipped + refused,
+        blocked: this.hold(this.disk.blocked, waiting, true),
         completed,
         needsRebuild:
           this.disk.needsRebuild ||
@@ -539,6 +573,36 @@ export class HealthConnectImportStore {
       }
     }
   }
+  /** A newer type is read and sent only once the server has named it (#4928). */
+  private takes(type: string) {
+    return !isAskFirstHealthConnectType(type) || this.disk.serverTypes.includes(type);
+  }
+  /** Every sync answer says which types the server takes; no list means the older ones. */
+  private async heard(reply: unknown) {
+    const list = (reply as { acceptedTypes?: unknown } | null)?.acceptedTypes;
+    const serverTypes = askFirstHealthConnectTypes.filter(
+      (type) => Array.isArray(list) && list.includes(type),
+    );
+    this.answered = true;
+    if (serverTypes.join() !== this.disk.serverTypes.join())
+      await this.write({ ...this.disk, serverTypes });
+  }
+  /** `blocked` with these records set aside; one held again replaces its earlier copy. */
+  private hold(blocked: Disk['blocked'], records: HealthConnectRecord[], server?: boolean) {
+    if (!records.length) return blocked;
+    const ids = new Set(records.map((row) => row.id));
+    return [
+      ...blocked.flatMap((entry) => {
+        const kept = entry.batch.records.filter((row) => !ids.has(row.id));
+        return kept.length ? [{ ...entry, batch: { records: kept, deleted: [] } }] : [];
+      }),
+      {
+        batch: { records, deleted: [] },
+        since: new Date(this.now()).toISOString(),
+        ...(server ? { server } : {}),
+      },
+    ];
+  }
   /**
    * Puts set-aside records whose permission is back into the queue, and drops the ones held past
    * `BLOCKED_TTL_MS`, counting them as skipped.
@@ -549,15 +613,28 @@ export class HealthConnectImportStore {
     const blocked: Disk['blocked'] = [];
     const queue: Disk['queue'] = [];
     let dropped = 0;
+    let moved = false;
     for (const entry of this.disk.blocked) {
-      const allowed = entry.batch.records.filter((row) => types.includes(row.type));
-      const held = entry.batch.records.filter((row) => !types.includes(row.type));
+      const sendable = (row: HealthConnectRecord) =>
+        types.includes(row.type) && this.takes(row.type);
+      const allowed = entry.batch.records.filter(sendable);
+      // #4928: held for a permission that is back, while the server does not take the type: from
+      // here it waits for the server.
+      const waiting = entry.server
+        ? []
+        : entry.batch.records.filter((row) => types.includes(row.type) && !this.takes(row.type));
+      const held = entry.batch.records.filter((row) => !sendable(row) && !waiting.includes(row));
       if (allowed.length) queue.push({ records: allowed, deleted: [] });
+      if (waiting.length) {
+        blocked.push({ ...entry, batch: { records: waiting, deleted: [] }, server: true });
+        moved = true;
+      }
       if (!held.length) continue;
-      if (now - Date.parse(entry.since) > BLOCKED_TTL_MS) dropped += held.length;
+      // Only a revoked permission runs out: what waits for the server waits for it.
+      if (!entry.server && now - Date.parse(entry.since) > BLOCKED_TTL_MS) dropped += held.length;
       else blocked.push({ ...entry, batch: { records: held, deleted: [] } });
     }
-    if (!queue.length && !dropped) return;
+    if (!queue.length && !dropped && !moved) return;
     await this.write({
       ...this.disk,
       queue: [...this.disk.queue, ...queue],
@@ -591,7 +668,7 @@ export class HealthConnectImportStore {
    * or held keeps its id, and so does anything during a scan, whose deletion check reads the
    * cache.
    */
-  private async prune(hasHistory: boolean) {
+  private async prune(hasHistory: boolean, types: HealthConnectType[]) {
     if (this.disk.scan) return;
     // #3143: where a rescan would start now. `now` and `tokenAt` only move forward, so while
     // the history permission stays as it is, a later rescan resuming from the last good read (or
@@ -603,7 +680,14 @@ export class HealthConnectImportStore {
     // record older than the floor that was deleted in Health Connect since the last good read is
     // then not removed on the server. Records it still has are re-uploaded harmlessly (the server
     // keys on the record id). Keeping every id forever to close that is not worth it.
-    const floor = this.rescanStart(hasHistory, this.disk.rescanFrom ?? this.disk.tokenAt);
+    // #4928: a newer type's own rescan may reach further back than the older types'.
+    const resume = [
+      this.disk,
+      ...types.flatMap((type) => (this.takes(type) ? (this.disk.extra[type] ?? []) : [])),
+    ]
+      .flatMap((stream) => stream.rescanFrom ?? stream.tokenAt ?? [])
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+    const floor = this.rescanStart(hasHistory, resume ?? null);
     const waiting = new Set<string>();
     for (const item of this.disk.queue)
       if ('records' in item) for (const row of item.records) waiting.add(row.id);
@@ -616,6 +700,96 @@ export class HealthConnectImportStore {
     );
     if (Object.keys(records).length !== Object.keys(this.disk.records).length)
       await this.write({ ...this.disk, records });
+  }
+  /** A change token first, then the scan of what was there before it. */
+  private async startScan(
+    types: HealthConnectType[],
+    hasHistory: boolean,
+    rescanFrom: string | null,
+    patch: Partial<Disk>,
+  ) {
+    const initial = await this.native(this.reader.changes(types), NATIVE_PAGE_MS);
+    if (this.canceled) return;
+    const from = new Date(this.rescanStart(hasHistory, rescanFrom)).toISOString();
+    await this.write({
+      ...this.disk,
+      ...patch,
+      scan: {
+        types,
+        index: 0,
+        pageToken: null,
+        from,
+        end: new Date(this.now()).toISOString(),
+        oldIds: Object.values(this.disk.records)
+          .filter((row) => types.includes(row.type) && Date.parse(row.start) >= Date.parse(from))
+          .map((row) => row.id),
+        seen: [],
+        token: initial.token,
+      },
+    });
+    await this.append(initial.records, initial.deleted, {
+      skipped: this.disk.skipped + initial.skipped,
+    });
+    await this.flush(types);
+  }
+  /** One page of the scan under way, or its end: what was not seen again is deleted. */
+  private async scanPage(granted: HealthConnectType[]) {
+    const scan = this.disk.scan!;
+    if (scan.index === scan.types.length) {
+      const seen = new Set(scan.seen);
+      const newer = scan.types.find(isAskFirstHealthConnectType);
+      await this.append(
+        [],
+        scan.oldIds.filter((id) => !seen.has(id)),
+        {
+          scan: null,
+          needsRebuild: true,
+          ...(newer
+            ? {
+                extra: {
+                  ...this.disk.extra,
+                  [newer]: { token: scan.token, tokenAt: scan.end, rescanFrom: null },
+                },
+              }
+            : { token: scan.token, tokenAt: scan.end }),
+        },
+      );
+      await this.flush(granted);
+      return;
+    }
+    const page = await this.native(
+      this.reader.history(
+        scan.types[scan.index],
+        scan.from,
+        scan.end,
+        scan.pageToken ?? undefined,
+      ),
+      NATIVE_PAGE_MS,
+    );
+    if (this.canceled) return;
+    await this.append(page.records, [], {
+      skipped: this.disk.skipped + page.skipped,
+      scan: {
+        ...scan,
+        seen: [...new Set([...scan.seen, ...(page.seenIds ?? page.records.map((row) => row.id))])],
+        pageToken: page.pageToken,
+        index: scan.index + (page.pageToken ? 0 : 1),
+      },
+    });
+    await this.flush(granted);
+  }
+  /** #4928: an empty batch, only for the answer's list. A failure leaves the last answer. */
+  private async ask() {
+    try {
+      await this.heard(
+        await this.native(
+          this.connection.post('/api/health-connect/sync', { records: [], deleted: [] }),
+          NATIVE_PAGE_MS,
+        ),
+      );
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === RUN_STILL_READING) throw cause;
+    }
   }
   run(manual = false, options: { ask?: boolean } = {}): Promise<void> {
     if (this.running) return this.running;
@@ -636,7 +810,8 @@ export class HealthConnectImportStore {
         if (this.canceled) return;
         // A type this install has never been asked for, once. Recorded before asking, so a denial,
         // a dismissed sheet or a crash is not asked again; the sync carries on with what is granted.
-        const unasked = healthConnectTypes.filter(
+        // #4928: the newer types are never asked for on their own, only along with the rest.
+        const unasked = olderHealthConnectTypes.filter(
           (type) => !types.includes(type) && !this.disk.requested.includes(type),
         );
         if (unasked.length && this.reader.request && options.ask !== false) {
@@ -675,6 +850,16 @@ export class HealthConnectImportStore {
             rescanFrom: pending && Date.parse(pending) < Date.parse(since) ? pending : since,
             firstHandSince: null,
             firstHandTypes: [],
+            extra: Object.fromEntries(
+              Object.entries(this.disk.extra).map(([type, stream]) => [
+                type,
+                {
+                  ...stream,
+                  token: null,
+                  rescanFrom: older(since, stream.rescanFrom ?? stream.tokenAt),
+                },
+              ]),
+            ),
           });
         }
         if (!this.disk.grantedAt)
@@ -684,102 +869,116 @@ export class HealthConnectImportStore {
             Promise.resolve(this.reader.hasHistoryPermission?.()),
             NATIVE_READ_MS,
           )) ?? false;
+        this.answered = false;
         await this.release(types);
         // Before the uploads, so an offline run still keeps the cache in bounds.
-        await this.prune(hasHistory);
+        await this.prune(hasHistory, types);
         await this.flush(types);
-        const permissionKey = [...types].sort().join(',') + (hasHistory ? ':history' : '');
-        if (permissionKey !== this.disk.permissionKey)
-          await this.write({
-            ...this.disk,
-            token: null,
-            // A stale token as well as a permission change still covers the gap since it.
-            rescanFrom: this.disk.rescanFrom ?? this.disk.tokenAt,
-            scan: null,
-            permissionKey,
-          });
-        if (!this.disk.token && !this.disk.scan) {
-          const initial = await this.native(this.reader.changes(types), NATIVE_PAGE_MS);
-          if (this.canceled) return;
-          const from = new Date(this.rescanStart(hasHistory, this.disk.rescanFrom)).toISOString();
-          await this.write({
-            ...this.disk,
-            rescanFrom: null,
-            scan: {
-              types,
-              index: 0,
-              pageToken: null,
-              from,
-              end: new Date(this.now()).toISOString(),
-              oldIds: Object.values(this.disk.records)
-                .filter(
-                  (row) =>
-                    types.includes(row.type) && Date.parse(row.start) >= Date.parse(from),
-                )
-                .map((row) => row.id),
-              seen: [],
-              token: initial.token,
-            },
-          });
-          await this.append(initial.records, initial.deleted, {
-            skipped: this.disk.skipped + initial.skipped,
-          });
-          await this.flush(types);
-        }
+        // #4928: a scan of a newer type that may no longer be read starts again when it may.
+        const readable = (type: HealthConnectType) => types.includes(type) && this.takes(type);
+        const interrupted = this.disk.scan?.types.find(isAskFirstHealthConnectType);
+        if (interrupted && !readable(interrupted))
+          await this.write({ ...this.disk, scan: null });
         let pages = 0;
-        while (this.disk.scan && !this.canceled && pages++ < 40) {
-          const scan = this.disk.scan;
-          if (scan.index === scan.types.length) {
-            const seen = new Set(scan.seen);
-            await this.append(
-              [],
-              scan.oldIds.filter((id) => !seen.has(id)),
-              { scan: null, token: scan.token, tokenAt: scan.end, needsRebuild: true },
+        const main = olderHealthConnectTypes.filter((type) => types.includes(type));
+        if (main.length) {
+          const permissionKey = [...main].sort().join(',') + (hasHistory ? ':history' : '');
+          if (permissionKey !== this.disk.permissionKey)
+            await this.write({
+              ...this.disk,
+              token: null,
+              // A stale token as well as a permission change still covers the gap since it.
+              rescanFrom: this.disk.rescanFrom ?? this.disk.tokenAt,
+              scan: null,
+              permissionKey,
+            });
+          const scanningMain = () =>
+            !!this.disk.scan && !this.disk.scan.types.some(isAskFirstHealthConnectType);
+          if (!this.disk.token && !scanningMain())
+            await this.startScan(main, hasHistory, this.disk.rescanFrom, { rescanFrom: null });
+          while (scanningMain() && !this.canceled && pages++ < 40) await this.scanPage(types);
+          let more = true;
+          while (!scanningMain() && this.disk.token && more && !this.canceled && pages++ < 40) {
+            const page = await this.native(
+              this.reader.changes(main, this.disk.token),
+              NATIVE_PAGE_MS,
             );
+            if (this.canceled) return;
+            if (page.expired) {
+              await this.write({ ...this.disk, token: null, rescanFrom: this.disk.tokenAt });
+              break;
+            }
+            await this.append(page.records, page.deleted, {
+              token: page.token,
+              tokenAt: new Date(this.now()).toISOString(),
+              skipped: this.disk.skipped + page.skipped,
+            });
             await this.flush(types);
-            break;
+            more = page.more;
           }
-          const page = await this.native(
-            this.reader.history(
-              scan.types[scan.index],
-              scan.from,
-              scan.end,
-              scan.pageToken ?? undefined,
-            ),
-            NATIVE_PAGE_MS,
-          );
-          if (this.canceled) return;
-          await this.append(page.records, [], {
-            skipped: this.disk.skipped + page.skipped,
-            scan: {
-              ...scan,
-              seen: [
-                ...new Set([
-                  ...scan.seen,
-                  ...(page.seenIds ?? page.records.map((row) => row.id)),
-                ]),
-              ],
-              pageToken: page.pageToken,
-              index: scan.index + (page.pageToken ? 0 : 1),
-            },
-          });
+        }
+        // #4928: the newer types, after the older ones. With nothing sent this run there was no
+        // answer, so an empty batch asks for one.
+        const unsure = askFirstHealthConnectTypes.some(
+          (type) => types.includes(type) && !this.takes(type),
+        );
+        if (unsure && !this.answered && !this.canceled) await this.ask();
+        // Only for a newer type: a second flush would post a failing rebuild twice a run.
+        if (askFirstHealthConnectTypes.some(readable)) {
+          await this.release(types);
           await this.flush(types);
         }
-        let more = true;
-        while (!this.disk.scan && this.disk.token && more && !this.canceled && pages++ < 40) {
-          const page = await this.native(this.reader.changes(types, this.disk.token), NATIVE_PAGE_MS);
-          if (this.canceled) return;
-          if (page.expired) {
-            await this.write({ ...this.disk, token: null, rescanFrom: this.disk.tokenAt });
-            break;
+        // #4928: each newer type on its own, so one that cannot be read does not stop the rebuild.
+        let failure: unknown;
+        for (const type of askFirstHealthConnectTypes) {
+          if (!readable(type) || this.canceled || pages >= 40) continue;
+          try {
+            // One scan at a time: a half-read main or other newer type finishes first.
+            if (this.disk.scan && this.disk.scan.types[0] !== type) continue;
+            const stream = this.disk.extra[type] ?? newStream;
+            if (!stream.token && !this.disk.scan)
+              await this.startScan([type], hasHistory, stream.rescanFrom, {});
+            while (this.disk.scan && !this.canceled && pages++ < 40) {
+              if (!this.takes(type)) await this.write({ ...this.disk, scan: null });
+              else await this.scanPage(types);
+            }
+            let more = true;
+            while (!this.disk.scan && more && !this.canceled && pages++ < 40) {
+              const current = this.disk.extra[type];
+              if (!current?.token || !this.takes(type)) break;
+              const page = await this.native(
+                this.reader.changes([type], current.token),
+                NATIVE_PAGE_MS,
+              );
+              if (this.canceled) return;
+              if (page.expired) {
+                await this.write({
+                  ...this.disk,
+                  extra: {
+                    ...this.disk.extra,
+                    [type]: { ...current, token: null, rescanFrom: current.tokenAt },
+                  },
+                });
+                break;
+              }
+              await this.append(page.records, page.deleted, {
+                extra: {
+                  ...this.disk.extra,
+                  [type]: {
+                    token: page.token,
+                    tokenAt: new Date(this.now()).toISOString(),
+                    rescanFrom: null,
+                  },
+                },
+                skipped: this.disk.skipped + page.skipped,
+              });
+              await this.flush(types);
+              more = page.more;
+            }
+          } catch (error) {
+            if (error instanceof Error && error.message === RUN_STILL_READING) throw error;
+            failure = error;
           }
-          await this.append(page.records, page.deleted, {
-            token: page.token,
-            tokenAt: new Date(this.now()).toISOString(),
-            skipped: this.disk.skipped + page.skipped,
-          });
-          await this.flush(types);
-          more = page.more;
         }
         if (this.disk.needsRebuild && !this.canceled) {
           await this.write({
@@ -791,8 +990,10 @@ export class HealthConnectImportStore {
           });
           await this.flush(types);
         }
+        if (failure) throw failure;
         // Everything else has gone; say what is still waiting on a permission.
-        if (this.disk.blocked.length && !this.canceled)
+        // #4928: what waits for the server is not the person's to restore.
+        if (this.disk.blocked.some((entry) => !entry.server) && !this.canceled)
           this.publish({ error: RESTORE_PERMISSION });
       } catch (error) {
         if (!this.canceled)
