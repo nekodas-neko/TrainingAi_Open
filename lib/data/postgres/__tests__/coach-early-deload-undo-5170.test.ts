@@ -1,6 +1,6 @@
 /**
  * #5170: an Undo of an early deload cleared today's workout mark although another program's early deload still
- * held for that day.
+ * held for that day. #5181: ending one did the same.
  *
  * Runs only against a real Postgres (DATABASE_URL). Made-up names only; no model is called.
  */
@@ -19,6 +19,7 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let apply: typeof import('@/lib/coach/apply')
+  let consequences: typeof import('@/lib/coach/consequences')
 
   beforeAll(async () => {
     const client = await import('@/lib/data/postgres/client')
@@ -26,6 +27,7 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
     pool = client.getPool()
     db = client.getDb()
     apply = await import('@/lib/coach/apply')
+    consequences = await import('@/lib/coach/consequences')
   })
   afterAll(async () => { if (pool) await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, OTHER]]) })
   beforeEach(async () => {
@@ -51,6 +53,7 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
   }
   const marked = async (id: string) => (await pool.query(`SELECT is_early_deload FROM workout_sessions WHERE id = $1`, [id])).rows[0].is_early_deload as boolean
   const start = (programId: string) => change(programId, true)
+  const end = (programId: string) => change(programId, false)
   const change = async (programId: string, to: boolean) => {
     const changes = [{ id: 'c', field: 'deloadNow', from: !to, to }]
     const res = await apply.applyCoachPatch(db, U, { domain: 'early_deload', targetId: programId, changes } as never, ['c'], TODAY, TZ)
@@ -131,6 +134,37 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
     const { w, change: startedA } = await startedOnA(new Date(dateStrMidnightInTz(TODAY, TZ).getTime() + 8 * 3_600_000))
     await program(false, TODAY)
     await undo(startedA)
+    expect(await marked(w)).toBe(true)
+  })
+
+  it('#5181: ending a deload keeps the mark another program’s holds, and Undo of that end leaves it marked', async () => {
+    const { w } = await startedOnA()
+    const b = await program(false)
+    await activate(b)
+    await start(b)
+    const endedB = await end(b)
+    expect(await marked(w)).toBe(true)
+    await undo(endedB)
+    expect(await marked(w)).toBe(true)
+  })
+
+  it('#5181: the card counts only the workouts that ending will unmark', async () => {
+    const { a } = await startedOnA()
+    const b = await program(false, TODAY)
+    const text = async () => (await consequences.previewPatch(db, U,
+      { domain: 'early_deload', targetId: a, changes: [{ id: 'c', field: 'deloadNow', from: true, to: false }] } as never, TODAY, TZ))
+      .consequences.map(c => c.text).join(' | ')
+    expect(await text()).not.toContain('toward your cycle')
+    await pool.query(`UPDATE programs SET early_deload_week_start = NULL WHERE id = $1`, [b])
+    expect(await text()).toContain('1 session logged today count toward your cycle again')
+  })
+
+  it('#5181: ending with one program unmarks, and Undo marks again even where another program now holds the day', async () => {
+    const { a, w } = await startedOnA()
+    const ended = await end(a)
+    expect(await marked(w)).toBe(false)
+    await program(false, TODAY)
+    await undo(ended)
     expect(await marked(w)).toBe(true)
   })
 })

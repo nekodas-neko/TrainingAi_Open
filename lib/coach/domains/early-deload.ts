@@ -93,7 +93,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
 
 /**
  * #5170: of these workouts, the ones whose mark another of this person's programs could have set, so
- * an Undo on `programId` leaves it. A week that only covers a workout's day is not
+ * ending or undoing the deload on `programId` leaves it. A week that only covers a workout's day is not
  * enough: a mark is set by starting a week (every workout of that day), or by logging a workout during an
  * automatic program's week. An AI-planned program marks nothing at logging (`log-exercise-core`).
  */
@@ -174,10 +174,12 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         consequences.push({ kind: 'good', text: 'Logged history and personal records are untouched' })
       } else if (change?.to === false) {
         consequences.push({ kind: 'info', text: 'Ends the deload week — normal prescriptions resume' })
-        if (state.todaySessionIds.length > 0) {
+        const counted = state.todaySessionIds.length
+          - (await markedByAnotherDeload(db, userId, state.programId, state.todaySessionIds)).size
+        if (counted > 0) {
           consequences.push({
             kind: 'good',
-            text: `${state.todaySessionIds.length} session${state.todaySessionIds.length === 1 ? '' : 's'} logged today count toward your cycle again`,
+            text: `${counted} session${counted === 1 ? '' : 's'} logged today count toward your cycle again`,
           })
         }
       }
@@ -225,12 +227,16 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
           await tx.update(s.programs)
             .set({ earlyDeloadWeekStart: starting ? today : null })
             .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-          if (state.todaySessionIds.length > 0) {
+          // #5181: ending leaves a mark another program's deload set. The record below keeps every id:
+          // Undo puts this week back, and marks them all as `main` always has.
+          const held = starting ? new Set<string>() : await markedByAnotherDeload(tx as unknown as Db, userId, state.programId, state.todaySessionIds)
+          const write = state.todaySessionIds.filter(id => !held.has(id))
+          if (write.length > 0) {
             await tx.update(s.workoutSessions)
               .set({ isEarlyDeload: starting })
               .where(and(
                 eq(s.workoutSessions.userId, userId),
-                inArray(s.workoutSessions.id, state.todaySessionIds),
+                inArray(s.workoutSessions.id, write),
               ))
           }
         })
