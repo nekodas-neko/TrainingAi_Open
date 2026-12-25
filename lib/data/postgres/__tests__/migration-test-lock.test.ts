@@ -143,3 +143,53 @@ describe.skipIf(!canRun)('runMigrationSql — a foreign user deleted mid-migrati
     }
   }, 30_000)
 })
+
+/**
+ * #5188: an account deletion holds the person's row and has read `ai_call_log` before its `DELETE`. A replay
+ * that only held `users` in SHARE mode got in between, asked for `ai_call_log` to itself, and each waited
+ * for the other (40P01).
+ */
+describe.skipIf(!canRun)('runMigrationSql — an account deletion already under way (#5188)', () => {
+  let pool: import('pg').Pool
+  const GONE = '00000000-0000-4000-8000-000000051880'
+  const lock = migrationTestLock(() => pool)
+  const migration = () =>
+    readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/202612101635_ai_call_log_outcome.sql'), 'utf8')
+
+  beforeAll(async () => {
+    const { getPool } = await import('@/lib/data/postgres/client')
+    pool = getPool()
+    await lock.acquire()
+  })
+
+  afterAll(async () => {
+    if (!canRun) return
+    await pool.query(`DELETE FROM users WHERE id = $1`, [GONE])
+    await lock.release()
+  })
+
+  it('lets the deletion finish first', async () => {
+    await pool.query(`DELETE FROM users WHERE id = $1`, [GONE])
+    await pool.query(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'x')`, [GONE, `q5188-${GONE}@example.com`])
+
+    const deleter = await pool.connect()
+    try {
+      // The order `slices/account-deletion.ts` takes: the account row, then what it counts, then the delete.
+      await deleter.query('BEGIN')
+      await deleter.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [GONE])
+      await deleter.query(`SELECT count(*) FROM ai_call_log WHERE user_id = $1`, [GONE])
+      const holder = await clientBackendPid(deleter)
+
+      const migrating = runMigrationSql(pool, migration()).then(() => 'ok', (e: { code?: string }) => e.code)
+      await waitUntilBlockedBy(pool, holder)
+      const deleted = await deleter.query(`DELETE FROM users WHERE id = $1`, [GONE])
+        .then(() => deleter.query('COMMIT'))
+        .then(() => 'ok', (e: { code?: string }) => e.code)
+
+      expect([deleted, await migrating]).toEqual(['ok', 'ok'])
+    } finally {
+      await deleter.query('ROLLBACK')
+      deleter.release()
+    }
+  }, 30_000)
+})

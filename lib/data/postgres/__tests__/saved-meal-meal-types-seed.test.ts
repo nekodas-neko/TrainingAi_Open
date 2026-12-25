@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { runMigrationSql } from './migration-test-lock'
 
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-000000002153'
@@ -42,7 +43,7 @@ describe.skipIf(!canRun)('saved meal meal-type seed (issue 2153)', () => {
   const tagsOf = async (mealId: string) => (await pool.query(
     `SELECT meal_type_id FROM saved_meal_meal_types WHERE saved_meal_id = $1`, [mealId])).rows
     .map(r => r.meal_type_id as string).sort()
-  const seed = () => pool.query(SQL)
+  const seed = () => runMigrationSql(pool, SQL)
   const one = [{ foodItemId: '', quantityMultiplier: 1 }]
 
   beforeAll(async () => {

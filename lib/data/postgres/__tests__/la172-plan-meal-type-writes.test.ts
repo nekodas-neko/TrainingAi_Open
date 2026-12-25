@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
+import { runMigrationSql } from './migration-test-lock'
 
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-000000172a01'
@@ -61,7 +62,7 @@ describe.skipIf(!canRun)('LA-172 plan meal types', () => {
     const created = await repo.createMealPlan(USER, plan([{ suggestedTime: '16:20' }, { suggestedTime: '07:00', mealTypeId: type.dinner }]) as never)
     const [a, tagged] = created.variants[0].meals
     await pool.query(`UPDATE meal_plan_meals SET meal_type_id = NULL WHERE id = $1`, [a.id]) // as written before LA-172
-    await pool.query(BACKFILL)
+    await runMigrationSql(pool, BACKFILL)
     const typeOf = async (id: string) => (await pool.query(`SELECT meal_type_id FROM meal_plan_meals WHERE id = $1`, [id])).rows[0].meal_type_id
     expect(await typeOf(a.id)).toBe(type.lunch)
     expect(await typeOf(tagged.id)).toBe(type.dinner)

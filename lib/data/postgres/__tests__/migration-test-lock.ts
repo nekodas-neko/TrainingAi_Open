@@ -86,9 +86,18 @@ export const LOCK_PG_LOCKS_OBJID = MIGRATION_TEST_LOCK_KEY
  *
  * Not a retry, deliberately — Q-171 says so, and a flaky red is how a real regression gets waved
  * through.
+ *
+ * **#5188 — the user rows come before the table.** `deleteAccount` locks the person's row and reads
+ * tables (`ai_call_log`, `error_events`, `exercise_library`, more for an admin wipe) before its
+ * `DELETE`. `SHARE` on `users` does not wait for that row lock, so a replay that then altered one of
+ * those tables waited for the deletion while the deletion's `DELETE` waited for the replay. Locking
+ * every user row first, in id order as the deletion does, waits such a deletion out while the replay
+ * holds nothing it wants, and one that starts later stops at its first statement. `FOR NO KEY UPDATE`
+ * does not conflict with the `FOR KEY SHARE` of a foreign-key check, so other tests' inserts carry on.
+ * Left open: an account created and already being deleted between these two statements.
  */
 export function runMigrationSql(pool: Pool, sql: string) {
-  return pool.query(`LOCK TABLE users IN SHARE MODE;\n${sql}`)
+  return pool.query(`SELECT 1 FROM users ORDER BY id FOR NO KEY UPDATE;\nLOCK TABLE users IN SHARE MODE;\n${sql}`)
 }
 
 export interface MigrationLock {
