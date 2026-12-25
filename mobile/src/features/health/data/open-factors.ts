@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 
 // Which factors of a score screen stand open (#4146). Kept outside the component, per account and
-// per screen-and-day, so the weakest one opens on the first look at a day and a later look finds what
-// the person left open. Nothing is written to storage.
+// per screen-and-day, so the weakest one stands open on a day until the person taps, and a later look
+// finds what they left open. Nothing is written to storage.
 const seen = new WeakMap<object, Map<string, Set<string>>>();
 
 export type FactorMemory = { account: object | null | undefined; day: string };
@@ -16,24 +16,19 @@ export function useOpenFactors(memory: FactorMemory | undefined, weakest: string
     days = new Map();
     seen.set(account, days);
   }
-  let open = days.get(day);
-  if (!open && weakest) {
-    open = new Set([weakest]);
-    days.set(day, open);
-  }
+  // Only a tap is remembered. The phone draws its saved copy before the fresh answer, so until then
+  // the factor that stands open follows whichever is weakest now.
+  const open = days.get(day) ?? (weakest ? new Set([weakest]) : undefined);
   const [, redraw] = useState(0);
   return {
     isOpen: (key: string) => open?.has(key) ?? false,
-    /** Returns whether the factor is now open. */
     toggle(key: string) {
       const next = new Set(open);
-      const opening = !next.delete(key);
-      if (opening) {
+      if (!next.delete(key)) {
         next.add(key);
       }
       days.set(day, next);
       redraw((n) => n + 1);
-      return opening;
     },
   };
 }

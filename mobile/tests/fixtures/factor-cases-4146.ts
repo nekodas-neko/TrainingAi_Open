@@ -12,7 +12,6 @@ export const redirects = [
       '../../../shared/ui/Pressable',
       '../../../shared/ui',
       '../../../shared/ui/DisclosureIcon',
-      '../../../shared/ui/HealthDetailLayout',
       '../../../shared/theme/ThemeProvider',
     ],
   },

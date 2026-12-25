@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { after, test } from 'node:test';
 import { loadDom } from './fixtures/dom-harness.ts';
 import { activity, heart, readiness, redirects, sleep } from './fixtures/factor-cases-4146.ts';
-import { jumps } from './fixtures/contributor-card-stubs.ts';
 
 // #4146: a factor's text opens under its own row instead of standing in a card below the list.
 const dom = await loadDom(redirects);
@@ -86,13 +85,38 @@ test('a day keeps what was left open, and another day starts again', async () =>
   const day = (date: string) => card(scores, { memory: { account, day: `sleep:${date}` } });
   await draw(day('2026-11-08'));
   const [weakest, other] = rows().map(label);
-  jumps.length = 0;
   await tap(weakest);
-  assert.equal(jumps.length, 0, 'closing does not scroll');
   await tap(other);
-  assert.equal(jumps.length, 1, 'opening brings the factor into view');
   await draw(day('2026-11-08'));
   assert.deepEqual(openNames(), [other]);
   await draw(day('2026-11-09'));
   assert.deepEqual(openNames(), [weakest]);
+});
+
+const saved = { meet_daily_targets: 20, recovery_time: 70 };
+const fresh = { meet_daily_targets: 90, recovery_time: 35 };
+const onDay = (scores: Record<string, number>, account: object) =>
+  card(scores, { memory: { account, day: 'activity:2026-11-08' } });
+/** A new answer arriving in the card already on screen. */
+async function update(element: unknown) {
+  await dom.act(async () => dom.root.render(dom.h('div', { key: drawn - 1 }, element)));
+}
+
+test('the fresh answer after the saved copy opens its own weakest, not the saved one’s', async () => {
+  const account = {};
+  await draw(onDay(saved, account));
+  assert.deepEqual(openNames(), [label(rows()[0])]);
+  const first = openNames();
+  await update(onDay(fresh, account));
+  assert.deepEqual(openNames(), [label(rows()[0])]);
+  assert.notDeepEqual(openNames(), first);
+});
+
+test('a tap made on the saved copy is kept when the fresh answer arrives', async () => {
+  const account = {};
+  await draw(onDay(saved, account));
+  const [weakest, other] = rows().map(label);
+  await tap(other);
+  await update(onDay(fresh, account));
+  assert.deepEqual(openNames().sort(), [weakest, other].sort());
 });

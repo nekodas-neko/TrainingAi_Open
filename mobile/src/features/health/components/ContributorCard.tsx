@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { guideFor, guideMeaning } from '@trainingai/shared/health/contributor-guide';
@@ -6,7 +6,6 @@ import { scoreBand } from '@trainingai/shared/health/score-band';
 import { contributorNote } from '@trainingai/shared/health/score-gap-copy';
 import { AppText, Card, Icon, Legend, ProgressBar, Stack } from '../../../shared/ui';
 import { DisclosureIcon } from '../../../shared/ui/DisclosureIcon';
-import { useHealthAnchor } from '../../../shared/ui/HealthDetailLayout';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { contributorFactors, type ContributorFactor } from '../data/contributor-factors';
 import { useOpenFactors, type FactorMemory } from '../data/open-factors';
@@ -25,29 +24,23 @@ export function FactorRow({
 }: {
   factor: Pick<ContributorFactor, 'key' | 'label'> & Partial<ContributorFactor>;
   open: boolean;
-  onToggle: () => boolean;
+  onToggle: () => void;
   accessibilityLabel?: string;
   children: ReactNode;
 }) {
   const { theme } = useTheme();
-  const jump = useHealthAnchor();
-  const node = useRef<View>(null);
   const guide = guideFor(f.key);
   const face = { minHeight: theme.sizes.touchTarget, justifyContent: 'center' as const };
   if (!guide) {
     return <View style={face}>{children}</View>;
   }
   return (
-    <View ref={node} collapsable={false}>
+    <View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ expanded: open }}
-        onPress={() => {
-          if (onToggle()) {
-            jump(node.current);
-          }
-        }}
+        onPress={onToggle}
         style={face}
       >
         {children}

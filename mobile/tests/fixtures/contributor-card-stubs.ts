@@ -21,10 +21,6 @@ export const Pressable = ({ children, accessibilityLabel, accessibilityState, on
     },
     children,
   );
-/** Every node the screen was asked to bring into view. */
-export const jumps: unknown[] = [];
-const jump = (node: unknown) => jumps.push(node);
-export const useHealthAnchor = () => jump;
 export const useTheme = () => ({
   textScale: 1,
   theme: {
