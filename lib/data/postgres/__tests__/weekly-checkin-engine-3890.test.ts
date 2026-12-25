@@ -907,6 +907,13 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect(swap.kind === 'swap' && swap.alternatives.map(a => a.exerciseId)).not.toContain(ids[`lib:${BP}`])
   })
 
+  it('#5171: after a rename, the lift itself cannot be accepted as its own swap', async () => {
+    const { state } = await fullSave()
+    await renameTo(BP, 'Checkin Press 3890 Renamed')
+    await expect(engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'swap', toExerciseId: ids[`lib:${BP}`] }, 'accept'))
+      .rejects.toMatchObject({ status: 400 })
+  })
+
   it('#5171: after a rename, a step up is accepted against the preference the lift has now', async () => {
     const { state } = await fullSave()
     await renameTo(BP, 'Checkin Press 3890 Renamed')

@@ -320,7 +320,7 @@ async function viewOf(ctx: EngineCtx, row: CheckinRow): Promise<CheckinView> {
       }
     }
     if (row.painExerciseName && row.painOfferStatus) {
-      const lift = await asNamedNow(ctx.db, { exerciseId: row.painExerciseId, exerciseName: row.painExerciseName })
+      const lift = { exerciseId: row.painExerciseId, exerciseName: row.painExerciseName }
       offers.push({
         kind: 'pain', exerciseName: row.painExerciseName, where: row.painWhere, status: row.painOfferStatus, injuryId: row.painInjuryId,
         muscles: row.painOfferStatus === 'open' ? await painMuscles(ctx, lift) : [],
@@ -862,7 +862,7 @@ export async function resolveOffer(
   const pre = await getCheckinById(ctx.db, ctx.userId, checkinId)
   if (!pre) throw notFound()
   const painChoices = offer.kind === 'pain' && decision === 'accept' && pre.painExerciseName
-    ? await painMuscles(ctx, await asNamedNow(ctx.db, { exerciseId: pre.painExerciseId, exerciseName: pre.painExerciseName })) : []
+    ? await painMuscles(ctx, { exerciseId: pre.painExerciseId, exerciseName: pre.painExerciseName }) : []
   const swapChoices = offer.kind === 'swap' && decision === 'accept' && pre.swapExerciseName
     ? await swapAlternatives(ctx, await asNamedNow(ctx.db, { exerciseId: pre.swapExerciseId, exerciseName: pre.swapExerciseName })) : []
 
@@ -942,7 +942,7 @@ export async function resolveOffer(
     if (decision === 'accept') {
       const alt = swapChoices.find(a => a.exerciseId === offer.toExerciseId)
       if (!alt) throw new CheckinRefusal(400, 'alternative', 'Pick one of the offered alternatives')
-      const slot = await slotFor(tx, ctx.userId, await asNamedNow(tx, { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName }))
+      const slot = await slotFor(tx, ctx.userId, { exerciseId: row.swapExerciseId, exerciseName: row.swapExerciseName })
       if (!slot) throw new CheckinRefusal(409, 'lift_gone', 'That lift is no longer in your program')
       const marker = changeMarker(row.id, 'swap')
       const patch = coachPatch('session_exercise', slot.sessionExerciseId, [
