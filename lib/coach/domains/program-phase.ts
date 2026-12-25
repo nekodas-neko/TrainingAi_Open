@@ -8,6 +8,7 @@ import { driftAgainst, DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { drawnForAnotherProgram } from './drawn-program'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
+import { activeProgramIdSql } from '@/lib/data/postgres/slices/active-program'
 
 /** Key in `beforeState` holding the anchor this change wrote; never a column. */
 const ANCHOR_AFTER = '_anchorAfter'
@@ -53,7 +54,7 @@ async function loadState(db: Db, userId: string, programId?: string): Promise<Ph
     .from(s.programs)
     .where(and(
       eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
-      programId ? eq(s.programs.id, programId) : eq(s.programs.isActive, true),
+      eq(s.programs.id, programId ?? activeProgramIdSql(userId)),
     ))
     .limit(1)
   if (!program) return null

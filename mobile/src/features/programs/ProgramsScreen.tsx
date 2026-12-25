@@ -40,6 +40,7 @@ import { ProgramEditor } from './ProgramEditor';
 import { StyleEditor } from './StyleEditor';
 import { PhaseEditor } from './PhaseEditor';
 import { ProgramCard } from './ProgramCard';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
 
 export function ProgramsScreen({
   onBack,
@@ -125,6 +126,7 @@ export function ProgramsScreen({
       ]);
     });
   }
+  const activeId = resolveActiveProgram(programs.data?.programs ?? [])?.id;
   if (
     editor?.kind === 'program' &&
     (!editor.id || program) &&
@@ -134,6 +136,7 @@ export function ProgramsScreen({
       <ProgramEditor
         key={`${programs.resources?.connection.userId}:${editor.id}`}
         program={program}
+        active={!!program && program.id === activeId}
         onClose={() => setEditor(null)}
       />
     );
@@ -191,11 +194,12 @@ export function ProgramsScreen({
         )}
         {programs.data?.programs
           .slice()
-          .sort((a, b) => Number(b.isActive) - Number(a.isActive))
+          .sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId))
           .map((program) => (
             <ProgramCard
               key={program.id}
               program={program}
+              active={program.id === activeId}
               pending={!!sync.store?.pendingFor(programSpec.path, program.id).length}
               busy={action.busy}
               onEdit={() => setEditor({ kind: 'program', id: program.id })}

@@ -7,7 +7,7 @@ import { isEarlyDeloadWeek } from '@trainingai/shared/phase-engine'
 import { isNoProgramRow, NO_PROGRAM_PHASE } from './no-program'
 import { isDeloadedForEstimate } from '../1rm';
 import { oneRmImplausible } from '@trainingai/shared/validation/plausibility'
-import { aestMidnight, todayInTz, normalizeDateParam } from '@trainingai/shared/date-utils';
+import { aestMidnight, toAestDay, todayInTz, normalizeDateParam, normalizeDateParamIso } from '@trainingai/shared/date-utils';
 import { resolveSessionPhase, isStoredBaseline } from '@trainingai/shared/workout/read-session';
 import { estimateOneRm, BW_REF, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
@@ -24,6 +24,22 @@ import { logMayConsumeOneShot } from '@trainingai/shared/ai-periodization/lift-p
 export { LogExercisePayloadSchema, LogExerciseUploadSchema } from './log-payload';
 import type { LogExercisePayload } from './log-payload';
 export type { LogExercisePayload } from './log-payload';
+
+/**
+ * The day a workout was trained, `yyyy-MM-dd` (#5195). A bare `localDate` says it (the native app). The web
+ * app sends the date with a time, and its replay of a stranded set an ISO stamp, so there the workout's own
+ * start is read in the person's timezone first. With no start, an ISO stamp is read there too, and any other
+ * `localDate` gives the day written at its front. With no `localDate` at all, today.
+ */
+function trainedDay(p: { localDate?: string; workoutStartedAt?: number; setStartTimes?: (number | null)[] }, tz: string): string {
+  const bare = p.localDate ? normalizeDateParamIso(p.localDate) : null;
+  if (bare) return bare;
+  const startedAt = p.workoutStartedAt ?? p.setStartTimes?.find((t): t is number => typeof t === 'number');
+  if (startedAt != null) return toAestDay(new Date(startedAt), tz);
+  const stamp = p.localDate?.includes('T') ? new Date(p.localDate) : null;
+  if (stamp && !Number.isNaN(stamp.getTime())) return toAestDay(stamp, tz);
+  return normalizeDateParamIso(p.localDate?.slice(0, 10) ?? '') ?? todayInTz(tz);
+}
 
 // PR gate: deload work is deliberately submaximal, so its 1RM estimate must
 // never enter personal_records. Whole-session deloads were already excluded;
@@ -119,7 +135,9 @@ export async function logExerciseWithRepo(
     currentPhaseType = NO_PROGRAM_PHASE as ProgramPhaseType;
   } else if (programWithPhases) {
     const { program: activeProg, phases: phaseList } = programWithPhases;
-    const todayStr = todayInTz(tz);
+    // #5195: the day the workout was trained, not the day it arrived (a held upload crosses midnight). Where
+    // the program stands in its phases is counted from the workouts stored now; that has no date to read.
+    const workoutDay = trainedDay(payload, tz);
     if (phaseList.length > 0) {
       const sessionCounts = await repo.countAllSessionsSinceStart(userId, activeProg.id);
       // Keyed by program-session id (WK-15). Prefer the payload's program-session id; fall
@@ -130,7 +148,7 @@ export async function logExerciseWithRepo(
       const thisSessionCount = resolvedSessionId ? (sessionCounts.get(resolvedSessionId) ?? 0) : 0;
       // The one phase resolution the screen, the card and the Coach share (#4114): the phase and its type.
       const { phaseStatus } = resolveSessionPhase({
-        program: activeProg, todayStr, allPhases: phaseList, thisSessionCount, periodization: null,
+        program: activeProg, todayStr: workoutDay, allPhases: phaseList, thisSessionCount, periodization: null,
       });
       if (phaseStatus) {
         currentPhaseId = phaseStatus.phase.id;
@@ -138,8 +156,12 @@ export async function logExerciseWithRepo(
         // #5186: only a confirmed early week. `isDeloadActive` is also true for the phase's own deload, and a
         // workout marked early is left out of the cycle count, so the program never left that phase. The
         // phase's own deload is stored as `phaseType`.
-        sessionIsEarlyDeload = isEarlyDeloadWeek(activeProg, todayStr);
+        sessionIsEarlyDeload = isEarlyDeloadWeek(activeProg, workoutDay);
       }
+      // #4097's rule for what was trained, one way only: 'deload' is the person's own choice. 'full' says
+      // nothing here, because the native app sends it for an automatic program's lighter rows too (they come
+      // from the phase's style, not from a per-exercise deload), so it must not undo the phase or the week.
+      if (intensityMode === 'deload') currentPhaseType = 'deload';
     }
   } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {
     // getActiveProgramWithPhases only resolves for 'automatic' programs, so it's always null

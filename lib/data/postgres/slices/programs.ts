@@ -15,8 +15,10 @@ import { isUuid } from '@trainingai/shared/validation/uuid'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
-import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
+import { withProgramWriteLock, voidProgramPrescriptionsIn, busyProgramWrite } from './periodization'
+import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
+import { activeProgramIdSql } from './active-program'
 
 type Db = ReturnType<typeof getDb>
 
@@ -76,14 +78,11 @@ async function cycleAnchorFromHistory(db: Db, userId: string, phaseSetId: string
 /**
  * The active program, else the oldest. #3793 ⑤: this used to load every program with all its
  * sessions, exercises and schedule days and keep one (3,203 calls, 7% of all statements). The row is
- * now chosen first, by the same rule (`is_active` first, then oldest by `created_at`, as
- * `listPrograms` orders them, with the id breaking a tie so the pick is stable), and only its children are loaded.
+ * now chosen first, by the shared rule (`activeProgramIdSql`, #5194), and only its children are loaded.
  */
 export async function getActiveProgram(db: Db, userId: string): Promise<Program | null> {
   const pRows = await db.select().from(s.programs)
-    .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-    .orderBy(desc(s.programs.isActive), asc(s.programs.createdAt), asc(s.programs.id))
-    .limit(1)
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.id, activeProgramIdSql(userId))))
   return (await programsWithChildren(db, pRows))[0] ?? null
 }
 
@@ -183,7 +182,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  * those sessions' stored-plan rows (several rows, no stated order); a weekly check-in updates one plan row
  * per lift. So an edit takes the person's lift-write lock first, like the phase movers (#4082 review 2):
  * a wait past the bound, a statement timeout or a deadlock rolls the whole save back as `BusyError` (409).
- * A new program has no plan rows and takes none.
+ * A new program has no plan rows and takes no lift lock; it takes the account row first (#5198), and a wait
+ * past the bound for that is the same `BusyError`.
  */
 export async function saveProgram(db: Db, userId: string, input: Program, opts: { voidPrescriptions?: boolean; editedFrom?: string } = {}): Promise<Program> {
   // #4329: the write schema makes sessions, exercises and muscle groups optional, so a hand-built body can
@@ -196,6 +196,8 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     })),
   }
   const write = async (tx: Tx): Promise<Program> => {
+    // #5198: before any row, as the other phase-set saves do: a rename below picks a free phase-set name.
+    await lockAccountRowForReplace(tx as never, userId) // #5124, #5172
     const [nameClash] = await tx.select({ id: s.programs.id })
       .from(s.programs)
       .where(and(
@@ -271,9 +273,10 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       .from(s.phaseSets)
       .where(and(eq(s.phaseSets.ownerProgramId, programId), eq(s.phaseSets.userId, userId)))
     if (ownedPhaseSet?.templateBaseName) {
-      const renamedTo = buildOwnedPhaseSetName(ownedPhaseSet.templateBaseName, program.name)
+      const wanted = buildOwnedPhaseSetName(ownedPhaseSet.templateBaseName, program.name)
+      if (wanted !== ownedPhaseSet.name) await freePhaseSetNameFromDeletedPrograms(tx, userId, wanted)
+      const renamedTo = wanted === ownedPhaseSet.name ? wanted : await freePhaseSetName(tx, userId, wanted, ownedPhaseSet.id)
       if (renamedTo !== ownedPhaseSet.name) {
-        await freePhaseSetNameFromDeletedPrograms(tx, userId, renamedTo)
         await tx.update(s.phaseSets).set({ name: renamedTo }).where(eq(s.phaseSets.id, ownedPhaseSet.id))
       }
     }
@@ -534,7 +537,12 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       createdAt: pRow.createdAt, updatedAt: pRow.updatedAt,
     }
   }
-  return program.id ? withProgramWriteLock(db, userId, write) : db.transaction(write)
+  if (program.id) return withProgramWriteLock(db, userId, write)
+  // #5198: a new program waits for the account row too, so its wait past the bound answers busy the same way.
+  return db.transaction(write).catch((err: unknown) => {
+    if (isLockWaitTimeout(err)) throw busyProgramWrite(db, userId, err)
+    throw err
+  })
 }
 
 /**
@@ -805,6 +813,18 @@ async function stripDeletedSuffixFromOwnPhaseSets(db: Db, userId: string, progra
     // A set took the name between the check and the update: the suffix stays, the restore still stands.
     if ((e as { code?: string }).code !== '23505') throw e
   }
+}
+
+/**
+ * #5198: the first of `wanted`, `wanted (2)`, … that no other set of this person's has. For a set renamed
+ * along with its program: nobody typed this name, so there is nothing to refuse.
+ */
+async function freePhaseSetName(tx: Tx, userId: string, wanted: string, ownId: string): Promise<string> {
+  const taken = new Set((await tx.select({ name: s.phaseSets.name }).from(s.phaseSets)
+    .where(and(eq(s.phaseSets.userId, userId), ne(s.phaseSets.id, ownId)))).map(r => r.name))
+  let name = wanted
+  for (let n = 2; taken.has(name); n++) name = `${wanted} (${n})`
+  return name
 }
 
 /** #5172: `(user_id, name)` is unique. A second save of one name is answered in words, not by the index.

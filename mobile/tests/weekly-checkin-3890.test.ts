@@ -8,6 +8,7 @@ import {
   changeCount,
   changesLine,
   lenientCheckinStateSchema,
+  lenientSaveOutcomeSchema,
   isReviewWeek,
   LIFTS_CHANGED_MESSAGE,
   liftsChangedMessage,
@@ -436,13 +437,14 @@ test('a lift’s reason is cleared when its row changes', () => {
       { exerciseName: 'Bench Press', detail: 'c', reason: 'refused' },
     ],
   };
-  assert.deepEqual(withoutNotesFor(notes, 'Squat'), {
+  const squat = { liftId: ID.squatLift, exerciseName: 'Squat' };
+  assert.deepEqual(withoutNotesFor(notes, squat), {
     kept: [],
     notApplied: [{ exerciseName: 'Bench Press', detail: 'c', reason: 'refused' }],
   });
-  assert.equal(withoutNotesFor(null, 'Squat'), null);
-  assert.equal(liftOf(saved.checkin!, { kind: 'lift', liftId: ID.squatLift }), 'Squat');
-  assert.equal(liftOf(saved.checkin!, { kind: 'step_up', liftId: ID.rowLift }), 'Barbell Row');
+  assert.equal(withoutNotesFor(null, squat), null);
+  assert.equal(liftOf(saved.checkin!, { kind: 'lift', liftId: ID.squatLift })?.exerciseName, 'Squat');
+  assert.equal(liftOf(saved.checkin!, { kind: 'step_up', liftId: ID.rowLift })?.exerciseName, 'Barbell Row');
   assert.equal(liftOf(saved.checkin!, { kind: 'pain' }), null);
 });
 
@@ -578,4 +580,34 @@ test('wording: a lowered lift says it is also no heavier than last time only whe
   assert.equal(lowered({ capped: 'yes' }).status, 'One step lighter next time');
   const held = resultRows(lenientCheckinStateSchema.parse(rawLift(saved, { effect: 'held', holdLive: true, capped: true })).checkin!, null)[0];
   assert.equal(held.status, 'Holding Squat next week');
+});
+
+// #5192: a row keeps the name it was answered under, and library names move between lifts, so a note
+// matched by name can be lost or land on the other lift. The server now sends the row's id.
+test('a save’s reason follows the row id through a rename and an exchange of names', () => {
+  const view = saved.checkin!;
+  const [first, second] = view.lifts;
+  const noteOn = (rows: ReturnType<typeof resultRows>, liftId: string) => rows.find((r) => r.key === `lift:${liftId}`)!.note;
+  const notes = lenientSaveOutcomeSchema.parse({
+    state: savedWithNotApplied.state,
+    kept: [{ liftId: first!.liftId, exerciseName: second!.exerciseName, detail: 'It stays.' }],
+    notApplied: [{ liftId: second!.liftId, exerciseName: 'A name no row has now', reason: 'refused', detail: 'Refused.' }],
+  });
+  const rows = resultRows(view, notes);
+  assert.equal(noteOn(rows, first!.liftId), 'It stays.');
+  assert.equal(noteOn(rows, second!.liftId), 'Refused.');
+  const after = resultRows(view, withoutNotesFor(notes, first!));
+  assert.equal(noteOn(after, first!.liftId), undefined);
+  assert.equal(noteOn(after, second!.liftId), 'Refused.');
+});
+
+test('an older server sends no row id, and the reason is matched by name', () => {
+  const [lift] = saved.checkin!.lifts;
+  const notes = lenientSaveOutcomeSchema.parse({
+    state: savedWithNotApplied.state,
+    kept: [{ exerciseName: lift!.exerciseName, detail: 'It stays.' }],
+    notApplied: [],
+  });
+  assert.equal(resultRows(saved.checkin!, notes).find((r) => r.key === `lift:${lift!.liftId}`)!.note, 'It stays.');
+  assert.deepEqual(withoutNotesFor(notes, lift!)!.kept, []);
 });

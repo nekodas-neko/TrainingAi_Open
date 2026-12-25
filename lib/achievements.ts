@@ -13,6 +13,7 @@ import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import type { FitnessGoal } from '@trainingai/shared/types/user'
 import { budgetMovement } from '@/lib/health/oura-budget-activities'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { activeProgramIdSql } from '@/lib/data/postgres/slices/active-program'
 
 function computeLevel(xp: number): { level: number; levelLabel: string; currentLevelXp: number; nextLevelXp: number } {
   let level = 1
@@ -333,7 +334,7 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
       FROM programs p
       JOIN schedules sc ON sc.program_id = p.id
       LEFT JOIN schedule_days sd ON sd.schedule_id = sc.id
-      WHERE p.user_id = ${userId}::uuid AND p.is_active = true AND p.deleted_at IS NULL
+      WHERE p.id = ${activeProgramIdSql(userId)} AND p.deleted_at IS NULL
       GROUP BY sc.type, sc.rest_after_n
       LIMIT 1
     `),
