@@ -26,7 +26,7 @@ import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-
 import { selectLibraryMeals } from '@trainingai/shared/nutrition/library-match'
 import { planNameFromMeals, restDayCarbLine } from '@trainingai/shared/nutrition/plan-naming'
 import { macrosForDayType } from '@trainingai/shared/nutrition/rest-day-macros'
-import { NutritionIngredientsSchema, SavedNutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
+import { SavedNutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
