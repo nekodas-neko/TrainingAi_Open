@@ -19,6 +19,7 @@ import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time'
 import { listMealTypes } from './nutrition'
 import type { getDb } from '../client'
 import * as s from '../schema'
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 import type {
   MealPlan, MealPlanVariant, MealPlanMeal, MealPlanDayType, NutritionIngredient,
   DietaryRestriction, UserDietaryRestriction, DietaryCategory, DietarySeverity,
@@ -236,6 +237,7 @@ export async function getActiveMealPlan(db: Db, userId: string): Promise<MealPla
 export async function createMealPlan(db: Db, userId: string, input: CreateMealPlanInput): Promise<MealPlan> {
   const mealTypes = await listMealTypes(db, userId)
   const planId = await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     // RV-42. Inside the transaction and before the first insert, so a refusal writes nothing.
     await assertOwnedMealRefs(tx, userId, input.variants.flatMap(v => v.meals))
 
@@ -331,6 +333,7 @@ export async function setMealPlanActive(
   if (!owned) return null
   await db.transaction(async tx => {
     if (active) {
+      await lockAccountRow(tx as never, userId) // #5124: two plan rows are written
       await tx.update(s.mealPlans)
         .set({ isActive: false, updatedAt: new Date() })
         .where(and(eq(s.mealPlans.userId, userId), eq(s.mealPlans.isActive, true)))
@@ -466,6 +469,7 @@ export async function replaceMealPlanStructure(
 
   try {
   await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     // RV-42. Before the delete below, so a refused request does not destroy the existing structure.
     await assertOwnedMealRefs(tx, userId, input.variants.flatMap(v => v.meals))
 
@@ -585,6 +589,7 @@ export async function replaceUserDietaryRestrictions(
   db: Db, userId: string, entries: { restrictionId: string; severity: DietarySeverity }[],
 ): Promise<UserDietaryRestriction[]> {
   await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     await tx.delete(s.userDietaryRestrictions).where(eq(s.userDietaryRestrictions.userId, userId))
     if (entries.length === 0) return
     const known = await tx.select({ id: s.dietaryRestrictions.id }).from(s.dietaryRestrictions)

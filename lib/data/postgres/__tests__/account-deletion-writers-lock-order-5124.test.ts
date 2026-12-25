@@ -1,0 +1,418 @@
+/**
+ * #5124: account writes that run several statements in one transaction, against an account deletion.
+ *
+ * A deletion holds the person's `users` row `FOR UPDATE` and then takes their rows table by table. A writer
+ * that held one of those rows and then needed the `users` row (a foreign key to it), or a row the cascade had
+ * already reached, made a cycle: Postgres ended it with 40P01, usually by stopping the deletion. Each writer
+ * below now takes the account row first (`lockAccountRow`).
+ *
+ * Each case runs the real writer and the real `deleteAccount` on two connections. The writer is paused before
+ * its first statement, then before its second, and so on; at each point the deletion is started and runs
+ * until it waits or finishes. One more round has the deletion hold the account row before the writer starts,
+ * for a cycle that forms inside a single statement.
+ *
+ * Real Postgres only (DATABASE_URL). A fresh account per round, made-up names.
+ */
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { Client } from 'pg'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { todayInTz } from '@trainingai/shared/date-utils'
+
+vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+
+const canRun = !!process.env.DATABASE_URL
+const TZ = 'Australia/Brisbane'
+const TODAY = todayInTz(TZ)
+
+/** Counts the statements one writer sends, and holds it before the `at`th. */
+type Gate = { n: number; at: number; reached: () => void; release: Promise<void> }
+const gate = new AsyncLocalStorage<Gate>()
+const send = Client.prototype.query as unknown as (...args: unknown[]) => unknown
+function gatedQuery(this: Client, ...args: unknown[]): unknown {
+  const g = gate.getStore()
+  if (!g || ++g.n !== g.at) return send.apply(this, args)
+  g.reached()
+  if (typeof args[args.length - 1] === 'function') { void g.release.then(() => send.apply(this, args)); return }
+  return g.release.then(() => send.apply(this, args))
+}
+
+/** The Postgres code in an error's cause chain, else what it says. */
+const outcome = (e: unknown): string => {
+  for (let x = e, i = 0; x && typeof x === 'object' && i < 6; x = (x as { cause?: unknown }).cause, i++) {
+    const c = (x as { code?: unknown }).code
+    if (typeof c === 'string') return c
+  }
+  return e instanceof Error ? `${e.name}: ${e.message.slice(0, 60)}` : String(e)
+}
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+type Writer = () => Promise<unknown>
+/** The account to delete, and the write made against it. */
+type Case = () => Promise<[string, Writer]>
+
+describe.skipIf(!canRun)('#5124: multi-statement account writes against an account deletion', () => {
+  let pool: import('pg').Pool
+  let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
+  let repo: import('@/lib/data/repository').WorkoutRepository
+  let watch: Client
+  const users: string[] = []
+  const libraryIds: string[] = []
+  const cases: Record<string, Case> = {}
+
+  const rows = async (text: string, values: unknown[] = []) => (await pool.query(text, values)).rows
+  const insert = async (table: string, row: Record<string, unknown>) => {
+    const keys = Object.keys(row)
+    const [r] = await rows(
+      `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')}) RETURNING *`,
+      keys.map(k => row[k]))
+    return r
+  }
+  const account = async () => {
+    const id = randomUUID()
+    users.push(id)
+    await rows(`INSERT INTO users (id, email, timezone, is_active) VALUES ($1,$2,$3,true)`, [id, `q5124-${id}@example.com`, TZ])
+    return id
+  }
+  const liftName = async (creator: string) => {
+    const name = `Q5124 Lift ${randomUUID().slice(0, 8)}`
+    const row = await insert('exercise_library', { name, created_by: creator })
+    libraryIds.push(row.id)
+    return { id: row.id as string, name }
+  }
+  const workout = async (userId: string, name = 'Q5124 Lift') => {
+    const w = await insert('workout_sessions', { user_id: userId, session_name: 'Day', started_at: new Date() })
+    const l = await insert('exercise_logs', { workout_session_id: w.id, exercise_name: name, logged_at: new Date(), muscle_groups: [], estimated_1rm: 100 })
+    const s = await insert('set_logs', { exercise_log_id: l.id, set_number: 1, weight_kg: 100, reps: 5 })
+    return { w: w.id as string, l: l.id as string, s: s.id as string }
+  }
+  const program = async (userId: string) => {
+    const p = await insert('programs', { user_id: userId, name: 'Q5124', phase_mode: 'automatic', is_active: true })
+    const ses = await insert('program_sessions', { program_id: p.id, name: 'Day', position: 0 })
+    await insert('session_exercises', { session_id: ses.id, exercise_name: 'Q5124 Lift', position: 0 })
+    return p.id as string
+  }
+  const mealType = async (userId: string, name: string, order = 0) =>
+    (await insert('meal_types', { user_id: userId, name, sort_order: order })).id as string
+  const food = async (userId: string, name = 'Q5124 Food') =>
+    (await insert('food_items', { user_id: userId, name, calories: 100, source: 'manual', serving_size_g: 100 })).id as string
+  const macros = { targetCalories: 1, targetProteinG: 1, targetCarbsG: 1, targetFatG: 1 }
+  const planInput = (mealTypeId: string, savedMealId?: string) => ({
+    name: 'Q5124', mealsPerDay: 1, ...macros, activate: true, trainingTime: null,
+    variants: [{ dayType: 'training' as const, ...macros,
+      meals: [{ position: 0, name: 'm', mealTypeId, savedMealId, ...macros, ingredients: [] }] }],
+  })
+  const phase = (primaryStyleId: string) => ({ position: 0, name: 'a', durationCycles: 1, phaseType: 'normal' as const, primaryStyleId })
+  const style = async (userId: string) => (await insert('progression_styles', { user_id: userId, name: 'Q5124' })).id as string
+  const message = (text: string) => ({ role: 'user', parts: [{ type: 'text', text }] })
+  const hash = () => randomBytes(32).toString('hex')
+  const tomorrow = () => new Date(Date.now() + 86_400_000)
+  const signIn = (userId: string) =>
+    repo.createNativeRefreshToken({ userId, tokenHash: hash() as never, deviceLabel: 'd', deviceId: 'device-q5124', expiresAt: tomorrow() })
+  const rotate = (userId: string, id: string) =>
+    repo.rotateNativeRefreshToken({ userId, id, newTokenHash: hash() as never, expiresAt: tomorrow() })
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+  const record = (id: string, h: number, type = 'Steps') =>
+    ({ id, type, start: hoursAgo(h), end: hoursAgo(h - 1), value: 10, sourcePackage: 'p', modifiedAt: hoursAgo(0) }) as never
+
+  function defineCases(mods: {
+    threads: typeof import('@/lib/coach/threads')
+    edits: typeof import('@/lib/workout/exercise-log-edits-core')
+    rederive: typeof import('@/lib/workout/rederive-styleless-one-rm')
+    merge: typeof import('@/lib/nutrition/merge-look-alike-foods')
+    oura: typeof import('@/lib/data/postgres/slices/oura')
+  }) {
+    cases['a workout log upload'] = async () => {
+      const u = await account(); const w = await workout(u)
+      return [u, () => repo.logExerciseAndSets(u, { workoutSessionId: w.w, exerciseName: 'Q5124 Lift', muscleGroups: [], loggedAt: new Date() } as never, [{ setNumber: 1, weightKg: 100, reps: 5 }] as never)]
+    }
+    cases['an activity edit onto a deleted minute'] = async () => {
+      const u = await account()
+      const a = await insert('activity_logs', { user_id: u, date: TODAY, title: 'a', start_time: '07:00', activity_type: 'run' })
+      await insert('activity_logs', { user_id: u, date: TODAY, title: 'b', start_time: '08:00', activity_type: 'run', deleted_at: new Date() })
+      return [u, () => repo.saveActivityLog(u, { id: a.id, date: TODAY, title: 'a', startTime: '08:00', activityType: 'run' } as never, { overwrite: true })]
+    }
+    cases['a rename by the exercise’s creator'] = async () => {
+      const u = await account(); const lift = await liftName(u); await workout(u, lift.name)
+      return [u, () => repo.renameExercise(u, lift.id, `${lift.name} X`)]
+    }
+    cases['an admin rename, deleting someone who holds the name'] = async () => {
+      const creator = await account(); const holder = await account(); const lift = await liftName(creator)
+      const w = await workout(holder, lift.name)
+      await insert('exercise_preferences', { user_id: holder, exercise_name: lift.name, exercise_id: lift.id, source: 'coach' })
+      await insert('set_hr_stats', { set_log_id: w.s, user_id: holder, workout_session_id: w.w, exercise_name: lift.name, set_number: 1 })
+      return [holder, () => repo.adminUpdateExercise({ id: lift.id, name: `${lift.name} X`, muscles: [], equipment: [] })]
+    }
+    cases['the lbs-to-kg fix'] = async () => {
+      const u = await account(); await workout(u)
+      return [u, () => repo.applyLbsToKgFix(u, ['Q5124 Lift'], '2099-01-01', TZ)]
+    }
+    cases['a new active meal plan'] = async () => {
+      const u = await account(); const mt = await mealType(u, 'a')
+      await repo.createMealPlan(u, planInput(mt))
+      return [u, () => repo.createMealPlan(u, planInput(mt))]
+    }
+    cases['switching the active meal plan'] = async () => {
+      const u = await account()
+      const plan = (is_active: boolean) => insert('meal_plans', { user_id: u, name: 'p', meals_per_day: 1, is_active,
+        target_calories: 1, target_protein_g: 1, target_carbs_g: 1, target_fat_g: 1 })
+      const next = await plan(false); await plan(true)
+      return [u, () => repo.setMealPlanActive(next.id, u, true)]
+    }
+    cases['replacing a meal plan’s structure'] = async () => {
+      const u = await account(); const mt = await mealType(u, 'a')
+      const saved = await insert('saved_meals', { user_id: u, name: 's' })
+      const plan = await repo.createMealPlan(u, planInput(mt, saved.id))
+      return [u, () => repo.replaceMealPlanStructure(plan.id, u, planInput(mt, saved.id))]
+    }
+    cases['the dietary restriction set'] = async () => {
+      const u = await account()
+      const ids = (await rows(`SELECT id FROM dietary_restrictions LIMIT 2`)).map(r => r.id as string)
+      await repo.replaceUserDietaryRestrictions(u, [{ restrictionId: ids[0], severity: 'allergy' }])
+      return [u, () => repo.replaceUserDietaryRestrictions(u, ids.map(restrictionId => ({ restrictionId, severity: 'allergy' as const })))]
+    }
+    cases['moving a meal type’s logs and deleting it'] = async () => {
+      const u = await account(); const a = await mealType(u, 'a'); const b = await mealType(u, 'b', 1)
+      await insert('food_logs', { user_id: u, date: TODAY, meal_type_id: a, food_item_id: await food(u) })
+      await repo.ensureMealLoggingDay(u, TODAY)
+      return [u, () => repo.reassignAndDeleteMealType(u, a, b)]
+    }
+    cases['reordering meal types'] = async () => {
+      const u = await account(); const a = await mealType(u, 'a'); const b = await mealType(u, 'b', 1)
+      return [u, () => repo.reorderMealTypes(u, [b, a])]
+    }
+    cases['a saved meal edit'] = async () => {
+      const u = await account(); const item = await food(u); const mt = await mealType(u, 'a')
+      const meal = await repo.createSavedMeal(u, 'm', [{ foodItemId: item, quantityMultiplier: 1 }], undefined, 1, undefined, [mt])
+      return [u, () => repo.updateSavedMeal(meal.id, u, 'n', [{ foodItemId: item, quantityMultiplier: 2 }], 1, undefined, [mt])]
+    }
+    cases['a new phase set taking a deleted program’s name'] = async () => {
+      const u = await account(); const s = await style(u); const p = await program(u)
+      await insert('phase_sets', { user_id: u, name: 'ps', owner_program_id: p })
+      await rows(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [p])
+      return [u, () => repo.createPhaseSet(u, 'ps', [phase(s)])]
+    }
+    cases['a program’s own copy of a phase set'] = async () => {
+      const u = await account(); const s = await style(u); const p = await program(u)
+      const first = await repo.createOwnedPhaseSetClone(u, 'Template', 'Q5124', [phase(s)])
+      await rows(`UPDATE phase_sets SET owner_program_id = $1 WHERE id = $2`, [p, first.id])
+      await rows(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [p])
+      return [u, () => repo.createOwnedPhaseSetClone(u, 'Template', 'Q5124', [phase(s)])]
+    }
+    cases['a phase set edit'] = async () => {
+      const u = await account(); const s = await style(u)
+      const set = await repo.createPhaseSet(u, 'ps', [phase(s)])
+      return [u, () => repo.updatePhaseSet(set.id, u, 'ps2', [phase(s)])]
+    }
+    cases['replacing volume targets'] = async () => {
+      const u = await account(); const p = await program(u)
+      await insert('program_volume_targets', { program_id: p, muscle_group: 'chest', target_sets_per_week: 1 })
+      return [u, () => repo.replaceVolumeTargets(u, p, [{ muscleGroup: 'back', targetSetsPerWeek: 2 }])]
+    }
+    cases['a trainer’s program assignment'] = async () => {
+      const trainer = await account(); const trainee = await account()
+      await insert('trainer_relationships', { trainer_id: trainer, trainee_id: trainee, status: 'accepted' })
+      const s = await style(trainer)
+      return [trainee, () => repo.assignProgramToTrainee(trainer, trainee, { name: 'A', sessions: [{ name: 'D', exercises: [{ exerciseName: 'Q5124 Lift', styleId: s }] }], schedule: null } as never)]
+    }
+    cases['a full Coach chat save'] = async () => {
+      const u = await account(); const saved = await mods.threads.saveThreadState(db, u, null, [message('a')])
+      return [u, () => mods.threads.saveThreadState(db, u, saved.id, [message('a2'), message('b')])]
+    }
+    cases['a Coach chat delta save'] = async () => {
+      const u = await account(); const saved = await mods.threads.saveThreadState(db, u, null, [message('a')])
+      return [u, () => mods.threads.saveThreadDelta(db, u, { threadId: saved.id, base: { revision: saved.revision, count: 1 }, length: 2, changed: [{ index: 0, message: message('a2') }], append: [message('b')] } as never)]
+    }
+    cases['a Health Connect batch that moves a record to another day'] = async () => {
+      const u = await account()
+      await repo.applyHealthConnectBatch(u, { records: [record('a', 3)], deleted: [] }, TZ)
+      return [u, () => repo.applyHealthConnectBatch(u, { records: [record('a', 100)], deleted: [] }, TZ)]
+    }
+    cases['an Apple Health batch of deletions'] = async () => {
+      const u = await account(); const id = randomUUID(); const type = 'HKQuantityTypeIdentifierStepCount'
+      await repo.applyAppleHealthBatch(u, { type, deleted: [], samples: [{ id, start: hoursAgo(3), end: hoursAgo(2), value: 1, sourceBundleId: 'b', sourceName: 'n', deviceName: null, deviceModel: null }] } as never, TZ)
+      return [u, () => repo.applyAppleHealthBatch(u, { type, samples: [], deleted: [id, randomUUID()] } as never, TZ)]
+    }
+    cases['a native health rebuild that adds a night'] = async () => {
+      const u = await account()
+      await repo.applyHealthConnectBatch(u, { records: [record('a', 30)], deleted: [] }, TZ)
+      await repo.rebuildHealthConnect(u, TZ)
+      await repo.applyHealthConnectBatch(u, { deleted: [], records: [record('b', 30), { ...(record('s', 32, 'SleepSession') as object), end: hoursAgo(25), value: 0, stages: [] } as never] }, TZ)
+      return [u, () => repo.rebuildHealthConnect(u, TZ)]
+    }
+    cases['a repeat native sign-in'] = async () => {
+      const u = await account(); await signIn(u)
+      return [u, () => signIn(u)]
+    }
+    cases['a sign-in token rotation'] = async () => {
+      const u = await account(); const t = await signIn(u)
+      return [u, () => rotate(u, t.id)]
+    }
+    cases['a sign-in token regrant'] = async () => {
+      const u = await account(); const t = await signIn(u); await rotate(u, t.id)
+      return [u, () => repo.regrantNativeRefreshToken({ userId: u, id: t.id, newTokenHash: hash() as never, expiresAt: tomorrow(), graceSeconds: 600 })]
+    }
+    const period = (ouraId: string, sleepType: string) => ({ ouraId, day: TODAY, bedtimeStart: new Date(), bedtimeEnd: new Date(), sleepType,
+      heartRate: null, hrv: null, sleepPhase30Sec: null, movement30Sec: null, sleepAlgorithmVersion: null, lowBatteryAlert: null,
+      sleepAnalysisReason: null, period: 0, ringId: null }) as never
+    cases['Oura Cloud sleep periods'] = async () => {
+      const u = await account()
+      await insert('sleep_sessions', { user_id: u, date: TODAY, sleep_start: new Date(Date.now() - 3_600_000), sleep_end: new Date(), oura_id: 'a' })
+      await repo.upsertOuraCloudSleepPeriods(u, [period('a', 'long_sleep')])
+      return [u, () => repo.upsertOuraCloudSleepPeriods(u, [period('a', 'sleep'), period('b', 'sleep')])]
+    }
+    cases['a day of daytime stress'] = async () => {
+      const u = await account(); const buckets = [{ bucketMid: new Date(), level: 1 }]
+      await mods.oura.replaceDaytimeStressBuckets(db, u, TODAY, buckets)
+      return [u, () => mods.oura.replaceDaytimeStressBuckets(db, u, TODAY, buckets)]
+    }
+    cases['the ring daily summary rebuild'] = async () => {
+      const u = await account(); await insert('oura_daily_summary', { user_id: u, date: TODAY })
+      return [u, () => repo.replaceOuraDailySummary(u, [{ date: TODAY }] as never)]
+    }
+    cases['per-set heart rate recovery'] = async () => {
+      const u = await account(); const w = await workout(u)
+      const second = (await insert('set_logs', { exercise_log_id: w.l, set_number: 2, weight_kg: 1, reps: 1 })).id as string
+      for (const [n, id] of [w.s, second].entries()) await insert('set_hr_stats', { set_log_id: id, user_id: u, workout_session_id: w.w, exercise_name: 'Q5124 Lift', set_number: n + 1 })
+      const update = (setLogId: string) => ({ setLogId, hrr1Bpm: 1, restAdequate: true, drop30s: 1, drop60s: 1, drop90s: 1, drop120s: 1 })
+      return [u, () => repo.writeSetHrr1(u, [update(second), update(w.s)])]
+    }
+    cases['deleting an exercise log'] = async () => {
+      const u = await account(); const w = await workout(u)
+      await insert('personal_records', { user_id: u, exercise_name: 'Q5124 Lift', estimated_1rm: 100 })
+      return [u, () => mods.edits.deleteExerciseLogWithRepo(repo, u, w.l)]
+    }
+    cases['the styleless 1RM rewrite'] = async () => {
+      const u = await account(); const a = await workout(u); const b = await workout(u)
+      return [u, () => mods.rederive.applyOneRmRewrite(u, [b, a].map(x => ({ exerciseLogId: x.l, before: { estimated1rm: 100 }, after: { estimated1rm: 110, target80: 88 }, sets: [{ setLogId: x.s, intensityPct: 80 }] })) as never)]
+    }
+    cases['merging look-alike foods'] = async () => {
+      const u = await account(); const mt = await mealType(u, 'a')
+      const a = await food(u, 'Same Oats'); const b = await food(u, 'Same Oats')
+      for (const item of [a, b, b]) await insert('food_logs', { user_id: u, date: TODAY, meal_type_id: mt, food_item_id: item })
+      await repo.createSavedMeal(u, 'm', [{ foodItemId: a, quantityMultiplier: 1 }, { foodItemId: b, quantityMultiplier: 1 }])
+      return [u, () => mods.merge.mergeLookAlikeFoods(db, u, { dryRun: false })]
+    }
+  }
+
+  const NAMES = [
+    'a workout log upload', 'an activity edit onto a deleted minute', 'a rename by the exercise’s creator',
+    'an admin rename, deleting someone who holds the name', 'the lbs-to-kg fix', 'a new active meal plan',
+    'switching the active meal plan', 'replacing a meal plan’s structure', 'the dietary restriction set',
+    'moving a meal type’s logs and deleting it', 'reordering meal types', 'a saved meal edit',
+    'a new phase set taking a deleted program’s name', 'a program’s own copy of a phase set', 'a phase set edit',
+    'replacing volume targets', 'a trainer’s program assignment', 'a full Coach chat save', 'a Coach chat delta save',
+    'a Health Connect batch that moves a record to another day', 'an Apple Health batch of deletions',
+    'a native health rebuild that adds a night', 'a repeat native sign-in', 'a sign-in token rotation',
+    'a sign-in token regrant', 'Oura Cloud sleep periods', 'a day of daytime stress', 'the ring daily summary rebuild',
+    'per-set heart rate recovery', 'deleting an exercise log', 'the styleless 1RM rewrite', 'merging look-alike foods',
+  ]
+
+  /** Waits until some statement on this database is queued on a lock, or `done` says there is no need. */
+  async function untilBlocked(done: () => boolean) {
+    for (let i = 0; i < 300 && !done(); i++) {
+      const { rows: [r] } = await watch.query(
+        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+      if (r.n > 0) return
+      await sleep(10)
+    }
+  }
+
+  /** The writer held before statement `at`, with `other` started against it. Null when it has fewer statements. */
+  async function meet(write: Writer, at: number, other: Writer) {
+    let reached!: () => void, release!: () => void
+    const atGate = new Promise<true>(r => { reached = () => r(true) })
+    const g: Gate = { n: 0, at, reached: () => reached(), release: new Promise<void>(r => { release = r }) }
+    const first = gate.run(g, write).then(() => 'ok', outcome)
+    if (!await Promise.race([atGate, first.then(() => false)])) return null
+    let settled = false
+    const second = other().then(() => 'ok', outcome).finally(() => { settled = true })
+    await untilBlocked(() => settled)
+    release()
+    return Promise.all([first, second])
+  }
+
+  beforeAll(async () => {
+    const client = await import('@/lib/data/postgres/client')
+    await client.ensureSchema()
+    pool = client.getPool()
+    db = client.getDb()
+    repo = await (await import('@/lib/data')).getRepositoryAsync()
+    defineCases({
+      threads: await import('@/lib/coach/threads'),
+      edits: await import('@/lib/workout/exercise-log-edits-core'),
+      rederive: await import('@/lib/workout/rederive-styleless-one-rm'),
+      merge: await import('@/lib/nutrition/merge-look-alike-foods'),
+      oura: await import('@/lib/data/postgres/slices/oura'),
+    })
+    watch = new Client({ connectionString: process.env.DATABASE_URL })
+    await watch.connect()
+    Client.prototype.query = gatedQuery as never
+  }, 60_000)
+
+  afterAll(async () => {
+    if (!canRun) return
+    Client.prototype.query = send as never
+    await watch?.end()
+    for (const id of users) await repo.deleteAccount(id)
+    await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[])`, [libraryIds])
+  }, 60_000)
+
+  it('has a case for every name listed', () => {
+    expect(Object.keys(cases).sort()).toEqual([...NAMES].sort())
+  })
+
+  it.each(NAMES)('%s never deadlocks with the deletion, which succeeds', async name => {
+    const failures: string[] = []
+    for (let at = 1; at < 80; at++) {
+      const [victim, write] = await cases[name]()
+      const met = await meet(write, at, async () => {
+        if (!(await repo.deleteAccount(victim)).deleted) throw new Error('not deleted')
+      })
+      if (!met) break
+      const [wrote, deleted] = met
+      if (deleted !== 'ok' || wrote === '40P01' || wrote === '55P03') failures.push(`before statement ${at}: writer ${wrote}, deletion ${deleted}`)
+    }
+
+    // The deletion holds the account row first, as `slices/account-deletion.ts` does, then cascades.
+    const [victim, write] = await cases[name]()
+    const deletion = await pool.connect()
+    try {
+      await deletion.query('BEGIN')
+      await deletion.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [victim])
+      let settled = false
+      const written = write().then(() => 'ok', outcome).finally(() => { settled = true })
+      await untilBlocked(() => settled)
+      const deleted = await deletion.query('SET CONSTRAINTS ALL DEFERRED')
+        .then(() => deletion.query('DELETE FROM users WHERE id = $1', [victim]))
+        .then(() => deletion.query('COMMIT'))
+        .then(() => 'ok', outcome)
+      await deletion.query('ROLLBACK')
+      const wrote = await written
+      if (deleted !== 'ok' || wrote === '40P01' || wrote === '55P03') failures.push(`deletion first: writer ${wrote}, deletion ${deleted}`)
+    } finally {
+      deletion.release()
+    }
+
+    expect(failures).toEqual([])
+  }, 120_000)
+
+  it('two meal type reorders in opposite orders both succeed', async () => {
+    for (let at = 1; at < 80; at++) {
+      const u = await account(); const a = await mealType(u, 'a'); const b = await mealType(u, 'b', 1)
+      const met = await meet(() => repo.reorderMealTypes(u, [b, a]), at, () => repo.reorderMealTypes(u, [a, b]))
+      if (!met) break
+      expect(met, `second reorder started before statement ${at}`).toEqual(['ok', 'ok'])
+    }
+  }, 120_000)
+
+  it.each(NAMES)('%s and a preference save at the same moment both succeed', async name => {
+    // The preference save takes the account row `FOR UPDATE`, the one ordinary write the account lock waits on.
+    for (let at = 1; at < 80; at++) {
+      const [userId, write] = await cases[name]()
+      const met = await meet(write, at, () => repo.updateUserPreferences(userId, { restTimerSound: false }))
+      if (!met) break
+      expect(met, `preference save started before statement ${at}`).toEqual(['ok', 'ok'])
+    }
+  }, 120_000)
+})

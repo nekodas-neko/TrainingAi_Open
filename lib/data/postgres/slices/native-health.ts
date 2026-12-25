@@ -8,6 +8,7 @@ import { HR_RETENTION_DAYS, dropObservedHrDayFor, markZoneMinutesStale, readines
 import { initialSourceMap, mergeSet, type SourceColumn } from '../../health-source';
 import type { getDb } from '../client';
 import * as s from '../schema';
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>;
 export type NativeHealthSource = 'apple_health' | 'health_connect_native';
@@ -113,6 +114,7 @@ export async function rebuildNativeHealth(
   const heartChanged: Date[] = [];
   const done = await db.transaction(async (tx) => {
     await tx.execute(projectionLock(userId, source));
+    await lockAccountRow(tx as never, userId); // #5124
     const state = s.nativeHealthProjectionDays;
     const pending = await tx
       .select()
