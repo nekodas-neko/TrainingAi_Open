@@ -12,6 +12,7 @@ import type { SupplementDayLog, SupplementDayContributionRow, SupplementLogReadb
 import { randomUUID } from 'node:crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
   SavedMeal, SavedMealItem, NutritionTargets, NutritionTargetsInput,
@@ -191,6 +192,7 @@ export async function reassignAndDeleteMealType(
   const window = { timeStartHour: target.timeStartHour, timeEndHour: target.timeEndHour }
 
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     const rows = await tx.select({ id: s.foodLogs.id, date: s.foodLogs.date, loggedAt: s.foodLogs.loggedAt })
       .from(s.foodLogs)
       .where(and(
@@ -256,8 +258,12 @@ export async function deleteMealType(db: Db, id: string, userId: string): Promis
  */
 export async function reorderMealTypes(db: Db, userId: string, orderedIds: string[]): Promise<boolean> {
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
+    // Every row is locked in id order before any is written: two saves of different arrangements
+    // otherwise take them in opposite orders and deadlock each other (#5124).
     const live = await tx.select({ id: s.mealTypes.id }).from(s.mealTypes)
       .where(and(eq(s.mealTypes.userId, userId), isNull(s.mealTypes.deletedAt)))
+      .orderBy(s.mealTypes.id).for('no key update')
     const liveIds = new Set(live.map(r => r.id))
     if (orderedIds.some(id => !liveIds.has(id))) return false
 
@@ -1347,6 +1353,7 @@ export async function listSavedMeals(db: Db, userId: string): Promise<SavedMeal[
 // phone's outbox and must not bring the meal back.
 async function writeSavedMeal(db: Db, userId: string, id: string, name: string, items: { foodItemId: string; quantityMultiplier: number }[], servings: number, imageDataUri?: string | null, mealTypeIds?: string[]): Promise<SavedMeal> {
   await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     const [meal] = await tx.insert(s.savedMeals)
       // `undefined` means "the caller did not mention the image", which must not clear a stored one
       // — only an explicit `null` removes it. That distinction is why the parameter is optional

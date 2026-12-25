@@ -16,6 +16,7 @@ import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -813,6 +814,7 @@ export async function createPhaseSet(
   phases: Omit<ProgramPhase, 'id' | 'phaseSetId'>[],
 ): Promise<PhaseSetWithPhases> {
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     const setId = randomUUID()
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
     await tx.insert(s.phaseSets).values({ id: setId, userId, name, isDefault: false })
@@ -839,6 +841,7 @@ export async function createOwnedPhaseSetClone(
 ): Promise<PhaseSetWithPhases> {
   const name = buildOwnedPhaseSetName(templateBaseName, programName)
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     const setId = randomUUID()
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
     await tx.insert(s.phaseSets).values({ id: setId, userId, name, isDefault: false, templateBaseName })
@@ -878,6 +881,7 @@ export async function updatePhaseSet(
   if (existing.isDefault) throw new UserFacingError('Default phase set cannot be modified', 403)
 
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
     // #4601: the owner is in the write; no row means the set changed hands since the read, and the
     // throw rolls the transaction back before its phases are replaced.

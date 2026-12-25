@@ -24,7 +24,17 @@ describe.skipIf(!canRun)('listExerciseMuscleMap is listExerciseLibrary\'s names 
       [NAMES[0], NAMES[1], JSON.stringify([{ muscle: 'chest', role: 'primary' }]), JSON.stringify([{ muscle: 'back', role: 'primary' }])],
     )
     const repo = await getRepository()
-    const [full, light] = await Promise.all([repo.listExerciseLibrary(), repo.listExerciseMuscleMap()])
+    // #4696: the catalogue is shared by every test file, and one that adds or removes a lift between the two
+    // reads made them differ. Compare only a read the catalogue held still around, over every entry as before.
+    let full: Awaited<ReturnType<typeof repo.listExerciseLibrary>>, light: Awaited<ReturnType<typeof repo.listExerciseMuscleMap>>
+    let attempts = 0
+    for (;;) {
+      const before = await repo.listExerciseLibrary()
+      light = await repo.listExerciseMuscleMap()
+      full = await repo.listExerciseLibrary()
+      if (JSON.stringify(before) === JSON.stringify(full)) break
+      expect(++attempts, 'the catalogue never held still').toBeLessThan(50)
+    }
     expect(light.length).toBeGreaterThanOrEqual(2)
     expect(light).toEqual(full.map(e => ({ name: e.name, muscles: e.muscles })))
   })

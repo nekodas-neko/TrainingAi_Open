@@ -115,7 +115,10 @@ describe.skipIf(!canRun)('a lost periodization read refuses only the write that 
   // change must not send more on any path (the program lookup that replaced the ownership check is one
   // statement, as that was).
   describe('a healthy write sends no more statements than main did', () => {
-    const MAIN = { firstSet: 30, laterSet: 31, noIdSet: 32, finish: 9 }
+    // Since #5124 a set takes the account row first in two transactions, the log's and the personal record's
+    // (`lockAccountRow`: read the lock timeout, set it, lock the row, put the timeout back). A finish does not.
+    const ACCOUNT_LOCKS = 2 * 4
+    const MAIN = { firstSet: 30 + ACCOUNT_LOCKS, laterSet: 31 + ACCOUNT_LOCKS, noIdSet: 32 + ACCOUNT_LOCKS, finish: 9 }
     it('counts', async () => {
       const a = W.payload('base')
       const firstSet = await W.countQueries(() => W.log('base', a))

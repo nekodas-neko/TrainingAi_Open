@@ -76,6 +76,20 @@ export async function lockAccountRow(db: Db, userId: string): Promise<boolean> {
   return there
 }
 
+/**
+ * #5124: `lockAccountRow` for a transaction run with plain queries on a `pg` client. Same row, same lock
+ * mode, same bound.
+ */
+export async function lockAccountRowOn(
+  client: { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> }, userId: string,
+): Promise<boolean> {
+  const { rows: [prev] } = await client.query(`SELECT current_setting('lock_timeout') AS v`)
+  await client.query(`SELECT set_config('lock_timeout', $1, true)`, [`${lockWait.ms}ms`])
+  const { rows } = await client.query(`SELECT id FROM users WHERE id = $1 FOR KEY SHARE`, [userId])
+  await client.query(`SELECT set_config('lock_timeout', $1, true)`, [(prev as { v: string }).v])
+  return rows.length > 0
+}
+
 /** #4098: take the lift-write lock only if it is free right now, never waiting. Inside a transaction. */
 export async function tryLiftWrites(db: Db, userId: string): Promise<boolean> {
   const res = await db.execute(sql`SELECT pg_try_advisory_xact_lock(hashtext('lift_writes:user'), hashtext(${userId})) AS ok`)

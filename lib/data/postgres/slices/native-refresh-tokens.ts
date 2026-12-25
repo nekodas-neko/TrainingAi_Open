@@ -19,6 +19,7 @@ import type { getDb } from '../client'
 import * as s from '../schema'
 import { issuedBeforeSignInCutoff } from '@/lib/auth/session-cutoff'
 import type { RefreshTokenHash } from '@/lib/auth/refresh-token-hash'
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -164,6 +165,7 @@ export async function createNativeRefreshToken(db: Db, input: CreateNativeRefres
         .orderBy(t.familyId)
       for (const f of older) await lockFamily(tx, f.familyId)
       if (older.length) {
+        await lockAccountRow(tx as never, input.userId) // #5124: after the families, before the rows
         await tx.update(t)
           .set({ revokedAt: sql`now()`, revokedReason: 'sign_out' })
           .where(and(
@@ -222,6 +224,7 @@ export async function rotateNativeRefreshToken(
       .where(and(eq(t.id, input.id), eq(t.userId, userId))).limit(1)
     if (!row) return null
     await lockFamily(tx, row.familyId)
+    await lockAccountRow(tx as never, userId) // #5124: after the family, before the rows
     if (await issuedBeforeCutOff(tx, userId, input.id)) throw new NativeSignInCutOffError()
     const [old] = await tx.update(t)
       .set({ rotatedAt: sql`now()`, lastUsedAt: sql`now()` })
@@ -270,6 +273,7 @@ export async function regrantNativeRefreshToken(
       .where(and(eq(t.id, input.id), eq(t.userId, userId))).limit(1)
     if (!row) return null
     await lockFamily(tx, row.familyId)
+    await lockAccountRow(tx as never, userId) // #5124: after the family, before the rows
     if (await issuedBeforeCutOff(tx, userId, input.id)) throw new NativeSignInCutOffError()
     const [old] = await tx.select({ replacedBy: t.replacedBy, deviceLabel: t.deviceLabel, deviceId: t.deviceId })
       .from(t)

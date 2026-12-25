@@ -16,6 +16,7 @@ import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-
 import { progressionStyleIdsOwned, saveProgram } from './programs'
 import { styleCopyName } from './style-copy-name'
 import { accountIsOn, pairLockKey, requestCoolOffEnds } from './social'
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -353,6 +354,7 @@ export async function assignProgramToTrainee(
   db: Db, trainerId: string, traineeId: string, input: AssignProgramBody['program'],
 ): Promise<{ assignmentId: string; program: Program }> {
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, traineeId) // #5124: before the relationship row's lock
     const t = tx as unknown as Db
     const relationshipId = await acceptedTrainerRelationshipId(t, trainerId, traineeId, { lock: 'update' })
     if (!relationshipId) throw forbidden()

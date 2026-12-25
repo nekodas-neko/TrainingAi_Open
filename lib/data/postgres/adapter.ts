@@ -16,10 +16,10 @@ import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInR
 import { NotFoundError, UserFacingError, isBusyError, isSavedMealDeletedError, SAVED_MEAL_DELETED_WARNING, VALUE_DISCARDED_WARNING_PREFIX, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
-import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
+import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
 import { withUserLock } from './user-lock'
-import { withBoundedLockWait, lockLiftWrites } from '../../coach/lock-wait'
+import { withBoundedLockWait, lockLiftWrites, lockAccountRow } from '../../coach/lock-wait'
 import { estWorkoutKcal, plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy'
 import { ageFromDob } from '@trainingai/shared/date-utils'
@@ -1463,6 +1463,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     stamp: EditStamp = { kind: 'server' },
   ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean; deleted?: true }> {
     const written = await this.db.transaction(async tx => {
+      await lockAccountRow(tx as never, userId) // #5124: before the first row
       // Resolve exercise_id from library (best-effort; NULL for custom exercises)
       const [libRow] = await tx.select({ id: s.exerciseLibrary.id })
         .from(s.exerciseLibrary)
@@ -3365,6 +3366,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // when it is next written, whereas shifting it to another minute could hit a third row.
         // `updated_at` is bumped so the change reaches every device.
         const updated = await this.db.transaction(async x => {
+          await lockAccountRow(x as never, userId) // #5124: two of the person’s rows may be written
           if (data.startTime) {
             const [clash] = await x.select({ id: s.activityLogs.id, deletedAt: s.activityLogs.deletedAt })
               .from(s.activityLogs)
@@ -3620,6 +3622,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
       // First, before any row is locked: the lift-write lock of each person the preference moves collide for.
       await lockCollidingLiftWrites(tx, oldName, newName)
+      await lockRenameAccounts(tx, oldName, newName, userId) // #5124
       await renameSessionExercises(tx, oldName, newName)
       // Issue 2939: a rename is a server-decided edit of the log, so it stamps like the lbs-to-kg fix does;
       // without `clientEditedAt` a stale phone replay puts the old name back. GREATEST never moves a newer
@@ -3652,6 +3655,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         if (conflict) throw new UserFacingError(`An exercise named "${newName}" already exists`, 409)
 
         await lockCollidingLiftWrites(tx, oldName, newName)
+        await lockRenameAccounts(tx, oldName, newName, existing.createdBy) // #5124
         await renameSessionExercises(tx, oldName, newName)
         // Issue 2939: a rename is a server-decided edit of the log, so it stamps like the lbs-to-kg fix does;
         // without `clientEditedAt` a stale phone replay puts the old name back. GREATEST never moves a newer
@@ -5387,6 +5391,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // lock. A log that cannot be found for this user (deleted, not theirs) keeps the caller's name.
   async upsertPersonalRecordIfBetter(userId: string, exerciseName: string, estimated1rm: number, achievedAt: Date = new Date(), exerciseLogId?: string): Promise<boolean> {
     return this.db.transaction(async tx => {
+      await lockAccountRow(tx as never, userId) // #5124: before the log row this holds
       let name = exerciseName
       if (exerciseLogId) {
         const [current] = await tx
@@ -5692,6 +5697,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const cutoff = aestMidnight(y, m, d, tz)
 
     return this.db.transaction(async tx => {
+      await lockAccountRow(tx as never, userId) // #5124
       const allLogs = await tx.select({
         id: s.exerciseLogs.id,
         exerciseName: s.exerciseLogs.exerciseName,

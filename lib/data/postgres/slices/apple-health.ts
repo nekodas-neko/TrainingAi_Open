@@ -9,6 +9,7 @@ import { projectAppleHealth } from '@trainingai/shared/health/apple-health-proje
 import type { getDb } from '../client';
 import * as s from '../schema';
 import { projectionLock, queueHealthDays, rebuildNativeHealth, healthProjectionStart } from './native-health';
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 type Db = ReturnType<typeof getDb>;
 const source = 'apple_health' as const;
 export async function applyAppleHealthBatch(
@@ -20,6 +21,7 @@ export async function applyAppleHealthBatch(
   const t = s.appleHealthSamples;
   await db.transaction(async (tx) => {
     await tx.execute(projectionLock(userId, source));
+    await lockAccountRow(tx as never, userId); // #5124
     const ids = [...batch.samples.map((row) => row.id), ...batch.deleted];
     const previous = ids.length
       ? await tx

@@ -1,3 +1,4 @@
+import { lockAccountRowOn } from '@/lib/coach/lock-wait'
 import { getPool } from '@/lib/data/postgres/client'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { toAestDateStr } from '@trainingai/shared/date-utils'
@@ -183,6 +184,7 @@ export async function applyOneRmRewrite(
   let written = 0
   try {
     await client.query('BEGIN')
+    await lockAccountRowOn(client, userId) // #5124: before the first row
     for (const c of toWrite) {
       // Conditional on the value this change was planned from: a log edited since the read is
       // left alone, and the count check below then rolls the whole run back. The owner is in the

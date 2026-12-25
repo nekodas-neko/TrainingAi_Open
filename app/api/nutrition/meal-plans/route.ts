@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import type { MealPlan } from '@trainingai/shared/types/nutrition'
-import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
+import { SavedNutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
@@ -32,7 +32,7 @@ const MealSchema = z.object({
   targetFatG: z.number().min(0).max(1000),
   // Q-192: the food itself, snapshotted. Without this a saved plan cannot be re-scaled or edited,
   // so swapping one meal meant rebuilding the plan.
-  ingredients: NutritionIngredientsSchema.optional(),
+  ingredients: SavedNutritionIngredientsSchema.optional(),
   suggestedTime: z.string().regex(/^\d{1,2}:\d{2}$/).nullable().optional(),
 }).strict()
 

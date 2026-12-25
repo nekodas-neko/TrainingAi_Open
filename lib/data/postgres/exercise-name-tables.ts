@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { lockLiftWrites } from '../../coach/lock-wait'
+import { lockLiftWrites, withBoundedLockWait } from '../../coach/lock-wait'
 
 type SqlTx = { execute: (query: ReturnType<typeof sql>) => Promise<{ rows: unknown[]; rowCount?: number | null }> }
 
@@ -107,6 +107,32 @@ export async function lockCollidingLiftWrites(tx: SqlTx, oldName: string, newNam
      ORDER BY s.user_id
   `)).rows as { user_id: string }[]
   for (const u of users) await lockLiftWrites(tx as never, u.user_id)
+}
+
+/**
+ * #5124: the account rows a rename writes under, `FOR KEY SHARE` in id order, before its first row lock:
+ * everyone holding a row under either name, and the exercise's creator (whose deletion unlinks the library
+ * row). A rename holds rows from several tables of each of them, in an order an account deletion's cascade
+ * does not share. Taking the account rows first means one waits for the other
+ * (`docs/lift-write-lock-order.md`). Bounded by `lockWait`, so a long wait is the rename's "busy" refusal.
+ */
+export async function lockRenameAccounts(tx: SqlTx, oldName: string, newName: string, creatorId: string | null): Promise<void> {
+  if (oldName === newName) return
+  await withBoundedLockWait(tx as never, () => tx.execute(sql`
+    SELECT id FROM users WHERE id IN (
+      SELECT ${creatorId}::uuid
+      UNION SELECT ws.user_id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+        WHERE el.exercise_name = ${oldName}
+      UNION SELECT user_id FROM personal_records WHERE exercise_name IN (${oldName}, ${newName})
+      UNION SELECT user_id FROM exercise_estimates WHERE exercise_name IN (${oldName}, ${newName})
+      UNION SELECT user_id FROM exercise_preferences WHERE exercise_name IN (${oldName}, ${newName})
+      UNION SELECT user_id FROM set_hr_stats WHERE exercise_name = ${oldName}
+      UNION SELECT p.user_id FROM session_exercises se
+        JOIN program_sessions ps ON ps.id = se.session_id JOIN programs p ON p.id = ps.program_id
+        WHERE se.exercise_name = ${oldName}
+    )
+    ORDER BY id FOR KEY SHARE
+  `))
 }
 
 export async function repointStoredExerciseNames(tx: SqlTx, oldName: string, newName: string): Promise<void> {
