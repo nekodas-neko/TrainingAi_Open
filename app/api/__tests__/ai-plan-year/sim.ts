@@ -654,7 +654,9 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
         if (r.chance(0.18)) mood = r.pick(['normal', 'normal', 'deload-happy', 'move-happy', 'broken'] as const)
         model.setMood(mood)
       }
-      const away = skippedWeek || (today >= breakFrom && today < breakTo)
+      const onBreak = today >= breakFrom && today < breakTo
+      if (onBreak) count('break days')
+      const away = skippedWeek || onBreak
       await injuryAndSoreness()
       if (r.chance(0.015)) await editProgram()
       if (!away) {

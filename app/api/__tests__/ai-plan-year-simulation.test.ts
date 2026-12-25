@@ -1,8 +1,9 @@
 /**
  * A year on an AI-planned program (#5197, simulation 3). See `ai-plan-year/sim.ts`.
  *
- * Five fixed seeds by default. A longer run: AI_YEAR_SEEDS=200 (AI_YEAR_FIRST_SEED to start
- * elsewhere, AI_YEAR_DAYS to shorten each run). Needs DATABASE_URL; skips without it.
+ * One fixed seed by default, one that trains a deload, takes a break and uploads a workout late, then
+ * the scripted sequences. A longer run: AI_YEAR_SEEDS=200 (AI_YEAR_FIRST_SEED to start elsewhere,
+ * AI_YEAR_DAYS to shorten each run). Needs DATABASE_URL; skips without it.
  *
  * The model is a stand-in (`ai-plan-year/model.ts`). Anything that would reach a real one, or any
  * network at all, is refused and fails the test.
@@ -63,7 +64,7 @@ vi.mock('@trainingai/shared/ai-periodization/regenerate-in-background', async im
   }
 })
 
-const SEEDS = Number(process.env.AI_YEAR_SEEDS ?? 5)
+const SEEDS = Number(process.env.AI_YEAR_SEEDS ?? 1)
 const FIRST = Number(process.env.AI_YEAR_FIRST_SEED ?? 1)
 const DAYS = Number(process.env.AI_YEAR_DAYS ?? 365)
 /** Failures already filed, by the text of the rule that reports them: the issue number. */
@@ -138,6 +139,10 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
     process.stdout.write(`AI plan year: seeds ${FIRST}..${FIRST + SEEDS - 1}\n${list(counts)}\nmodel: ${list(answers)}\n${report.join('\n')}${traces}\n`)
     expect(hoisted.reached).toEqual([])
     expect(report.filter(line => ![...KNOWN.keys()].some(code => line.startsWith(`${code}:`)))).toEqual([])
+    // The default run is one seed, so it has to be one that reaches these.
+    if (!process.env.AI_YEAR_SEEDS && !process.env.AI_YEAR_FIRST_SEED && !process.env.AI_YEAR_DAYS) {
+      for (const what of ['deload workouts', 'break days', 'uploaded late']) expect(counts[what] ?? 0, what).toBeGreaterThan(0)
+    }
   }, 120_000 + SEEDS * 120_000)
 
   // #5210. The issue's sequence: a deload for its one training week, then Build.
