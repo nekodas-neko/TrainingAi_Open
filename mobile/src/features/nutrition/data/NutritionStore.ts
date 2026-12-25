@@ -48,7 +48,8 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
 import { PHOTO_VERSIONS_QUERY } from '@trainingai/shared/nutrition/food-photo';
-import { carriesFoods, fillPhotos, heldPhotos, type PhotoKind } from './food-photos.ts';
+import { carriesFoods, fillPhotos, heldPhotos } from './food-photos.ts';
+import { isConnectionFailure } from '../../../core/sync/Connectivity.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { validFood, type FoodEntry } from './food-values.ts';
 import { recentFoods as liveRecentFoods } from './food-library.ts';
@@ -1115,21 +1116,12 @@ export class NutritionStore {
                       schema: z.object({ answers: z.array(answerSchema) }),
                     }
                   : coreSpecs[kind];
-        const query = 'query' in spec ? spec.query : undefined;
-        // #4429. Food rows are asked for without their pictures once the phone holds any.
-        const short = carriesFoods(kind) && heldPhotos(this.current).size > 0;
-        let response: unknown = spec.schema.parse(
-          await this.connection.get(spec.path, short ? { ...query, ...PHOTO_VERSIONS_QUERY } : query),
+        const response = await this.readAnswer(
+          kind,
+          spec,
+          'query' in spec ? spec.query : undefined,
+          generation,
         );
-        if (short && generation === this.generation) {
-          response = await fillPhotos(
-            kind as PhotoKind,
-            response,
-            heldPhotos(this.current),
-            this.photoVersions,
-            (path, body) => this.connection.post(path, body),
-          );
-        }
         // #3476. With the food list only: what a look-alike merge retired, and its keepers.
         const retired = kind === 'foods' ? await this.retiredFoods() : null;
         if (generation !== this.generation || revision !== this.revision) {
@@ -1240,6 +1232,42 @@ export class NutritionStore {
     this.requests.set(key, work);
     void work.finally(() => this.requests.delete(key));
     return work;
+  }
+  /**
+   * One view's answer. #4429: food rows are asked for without their pictures once the phone holds
+   * any, and filled here. A picture that cannot be filled (the photo read fails, or leaves a food
+   * out) must not stop the view for good, so the whole answer is then read as it always was.
+   */
+  private async readAnswer(
+    kind: string,
+    spec: { path: string; schema: z.ZodType },
+    query: Record<string, string> | undefined,
+    generation: number,
+  ): Promise<unknown> {
+    const read = async (asked?: Record<string, string>): Promise<unknown> =>
+      spec.schema.parse(await this.connection.get(spec.path, asked));
+    if (!carriesFoods(kind) || heldPhotos(this.current).size === 0) {
+      return read(query);
+    }
+    const short = await read({ ...query, ...PHOTO_VERSIONS_QUERY });
+    if (generation !== this.generation) {
+      return short;
+    }
+    try {
+      return await fillPhotos(
+        kind,
+        short,
+        heldPhotos(this.current),
+        this.photoVersions,
+        (path, body) => this.connection.post(path, body),
+      );
+    } catch (cause) {
+      // Offline or signed out, a second read would fail the same way.
+      if (isAuthRefusal(cause) || isConnectionFailure(cause)) {
+        throw cause;
+      }
+      return read(query);
+    }
   }
   /**
    * #4594. The day's views, and every view that last failed on any day. The status sheet lists the

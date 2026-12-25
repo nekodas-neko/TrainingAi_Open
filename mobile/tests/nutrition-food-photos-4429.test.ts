@@ -13,6 +13,7 @@ import {
   type FoodLog,
   type SavedMeal,
 } from '../src/features/nutrition/data/models.ts';
+import { ApiError } from '../src/features/account/api/client.ts';
 import { date, id, mealType as lunch, now } from './nutrition-fixture-4427.ts';
 
 const mealType = mealTypeSchema.parse(lunch);
@@ -43,7 +44,10 @@ function server(knowsOption = true) {
   const meals: SavedMeal[] = [];
   const photoReads: string[][] = [];
   let bytes = 0;
-  let failPhotos = false;
+  let failPhotos: Error | null = null;
+  /** Ids the photo read does not return, as for a food it does not own. */
+  const unlisted = new Set<string>();
+  let fullReads = 0;
   let gate: Promise<void> | null = null;
   const log = (n: number, foodId: string) =>
     logs.push(
@@ -75,6 +79,7 @@ function server(knowsOption = true) {
         return knowsOption && query?.photos === 'versions' ? withPhotoVersion(current) : current;
       };
       if (path.endsWith('food-logs')) {
+        if (!query?.photos) fullReads++;
         return answer(logs.map((l) => ({ ...l, foodItem: row(l.foodItem) })));
       }
       if (path.endsWith('/food-items')) return answer([...foods.values()].map(row));
@@ -95,9 +100,9 @@ function server(knowsOption = true) {
         const { ids } = body as { ids: string[] };
         photoReads.push(ids);
         if (gate) await gate;
-        if (failPhotos) throw new Error('No connection.');
+        if (failPhotos) throw failPhotos;
         return answer({
-          photos: ids.map((i) => ({ id: i, imageDataUri: foods.get(i)!.imageDataUri ?? null })),
+          photos: ids.filter((i) => !unlisted.has(i)).map((i) => ({ id: i, imageDataUri: foods.get(i)!.imageDataUri ?? null })),
         });
       }
       const batch = (
@@ -123,7 +128,9 @@ function server(knowsOption = true) {
     connection,
     photoReads,
     bytes: () => bytes,
-    failPhotos: (on: boolean) => void (failPhotos = on),
+    failPhotos: (error: Error | null) => void (failPhotos = error),
+    unlisted,
+    fullReads: () => fullReads,
     holdPhotos: (promise: Promise<void> | null) => void (gate = promise),
   };
 }
@@ -266,7 +273,7 @@ test('a server that does not know the option is used as it is', async () => {
   p.store.cancel();
 });
 
-test('when the picture read fails nothing is saved, and the next read puts it right', async () => {
+test('offline during the picture read nothing is saved, and the next read puts it right', async () => {
   const at = server();
   const p = phone(at);
   await p.start();
@@ -274,11 +281,11 @@ test('when the picture read fails nothing is saved, and the next read puts it ri
   const f = food(7, picture('GGGG'));
   at.foods.set(f.id, f);
   at.log(407, f.id);
-  at.failPhotos(true);
+  at.failPhotos(new TypeError('Network request failed'));
   await p.store.refresh('logs', date, true);
   assert.deepEqual(p.shown(), had, 'the day is as it was, with no row lacking its picture');
   assert.ok(p.store.getSnapshot().errors[`logs:${date}`]);
-  at.failPhotos(false);
+  at.failPhotos(null);
   await p.store.refresh('logs', date, true);
   assert.deepEqual(p.shown(), all(at));
   p.store.cancel();
@@ -336,3 +343,29 @@ test('a new food still waiting to upload gives its own picture to the read that 
   assert.equal(p.shown().get(uploaded.id), picture('IIII'));
   p.store.cancel();
 });
+
+/** A day with one food the phone does not hold, read while the photo read misbehaves. */
+async function newFoodThen(arrange: (at: ReturnType<typeof server>, foodId: string) => void) {
+  const at = server();
+  const p = phone(at);
+  await p.start();
+  const f = food(7, picture('GGGG'));
+  at.foods.set(f.id, f);
+  at.log(407, f.id);
+  arrange(at, f.id);
+  const before = at.fullReads();
+  await p.store.refresh('logs', date, true);
+  assert.equal(at.photoReads.length, 1);
+  assert.equal(at.fullReads() - before, 1, 'one read without the option');
+  assert.deepEqual(p.shown(), all(at));
+  assert.equal(p.store.getSnapshot().errors[`logs:${date}`], undefined);
+  p.store.cancel();
+}
+
+test('a food the photo read leaves out is read whole instead', () =>
+  newFoodThen((at, foodId) => at.unlisted.add(foodId)));
+
+for (const status of [404, 429, 500]) {
+  test(`a photo read answered ${status} is read whole instead`, () =>
+    newFoodThen((at) => at.failPhotos(new ApiError(status))));
+}
