@@ -14,7 +14,7 @@ import {
 import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { rescaleRemaining } from '@trainingai/shared/nutrition/plan-rescale';
 import { randomUUID } from 'expo-crypto';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import {
@@ -24,6 +24,7 @@ import {
   Card,
   Disclosure,
   Icon,
+  ListRow,
   Skeleton,
   Stack,
   StatusIndicator,
@@ -33,6 +34,7 @@ import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { energySpec } from '../../health/data/models';
 import { MacroLine } from '../../nutrition/components/NutritionElements';
+import { IngredientName } from '../../nutrition/components/IngredientName';
 import { planSpec, totals, type MealPlan } from '../../nutrition/data/models';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { ingredientItems, recipeDuplicate } from '../../nutrition/data/recipes';
@@ -89,8 +91,14 @@ export function ActiveMealPlan({
   onStepByStep,
   onLogFood,
   estimateRequest,
+  foodsRow,
+  children,
 }: {
   date: string;
+  /** The day's meals, which stand between the estimated ones and the plan (#4146). */
+  children?: ReactNode;
+  /** The "My foods" row, which shares a card with the plan's row (#4146). */
+  foodsRow?: ReactNode;
   onManage: (plan?: MealPlan) => void;
   onSetup: (plan?: MealPlan) => void;
   /** The stepper, offered beside the coach conversation when there is no plan yet. */
@@ -187,43 +195,225 @@ export function ActiveMealPlan({
     ? daysBetweenDateStrs(toAestDay(new Date(last), n.timezone), n.today) >= 28
     : false;
   // The plan read is still in flight: hold the card's place rather than offer to build a plan.
+  let below: ReactNode;
   if (!plan && resourceWaiting(state)) {
-    return <PlanPlaceholder />;
+    below = (
+      <>
+        {foodsRow && <Card padded={false}>{foodsRow}</Card>}
+        <PlanPlaceholder />
+      </>
+    );
+  } else if (!plan || !variant) {
+    below = <BuildPlanPrompt foodsRow={foodsRow} onSetup={() => onSetup()} onStepByStep={onStepByStep} />;
+  } else {
+    below = (
+      <>
+        {foodsRow && <Card padded={false}>{foodsRow}</Card>}
+        {overdue && (
+          <Card>
+            <AppText variant="heading">Time to review your meal plan</AppText>
+            <AppText tone="muted">
+              {energy.data?.target?.recommendedKcal == null
+                ? 'Current target advice is unavailable; review whether the meals still suit you.'
+                : Math.abs(energy.data.target.recommendedKcal - plan.targetCalories) > 100
+                  ? `Rebuilding would use ${formatKcal(energy.data.target.recommendedKcal)}/day, ${energy.data.target.recommendedKcal > plan.targetCalories ? 'up' : 'down'} from ${formatCount(plan.targetCalories)}.`
+                  : 'The target has not moved much. Rebuild if the meals no longer suit you.'}
+            </AppText>
+            <Stack direction="row">
+              <AppButton title="Rebuild plan" onPress={() => onSetup(plan)} />
+              <AppButton
+                title="Keep this plan"
+                variant="secondary"
+                busy={busy}
+                onPress={() =>
+                  void action(async () => {
+                    await resources!.write('POST', `${planSpec.path}/${plan.id}/review`, {}, [
+                      planSpec.path,
+                    ]);
+                    state.refresh();
+                  })
+                }
+              />
+            </Stack>
+          </Card>
+        )}
+        <Card>
+          <>
+            <Stack direction="row" align="center" justify="space-between">
+              <AppText variant="heading" style={{ flex: 1 }}>
+                {plan.name}
+              </AppText>
+              <StatusIndicator
+                label="Active meal plan"
+                busy={busy || state.loading}
+                error={error ?? state.error}
+                onRetry={state.refresh}
+              />
+            </Stack>
+            <MacroLine
+              value={{
+                calories: variant.targetCalories,
+                proteinG: variant.targetProteinG,
+                carbsG: variant.targetCarbsG,
+                fatG: variant.targetFatG,
+              }}
+            />
+            {plan.variants.some((v) => v.dayType !== 'all') && (
+              <AppText variant="caption" tone="muted">
+                {knownTraining === undefined
+                  ? 'Day type unknown · showing rest-day plan'
+                  : knownTraining
+                    ? 'Training-day plan'
+                    : 'Rest-day plan'}
+              </AppText>
+            )}
+            <AppText variant="caption" tone="muted">
+              Planned meals count only when you confirm what you ate. Unrecorded and skipped
+              meals are excluded.
+            </AppText>
+            {/* The floor sentence: shown only when the plan can no longer be met as written. */}
+            {rescale?.note && (
+              <AppText variant="caption" tone="muted">
+                {rescale.note}
+              </AppText>
+            )}
+            {!!eligible.length && (
+              <AppButton
+                title="Log planned meals I ate"
+                variant="secondary"
+                busy={busy}
+                onPress={() =>
+                  void action(async () => {
+                    for (const m of eligible) {
+                      await logPlanMeal(n, m, date, plan);
+                    }
+                  })
+                }
+              />
+            )}
+            <ExpanderRow
+              title={expanded ? 'Hide planned meals' : 'Show planned meals'}
+              expanded={expanded}
+              onPress={() => setExpanded(!expanded)}
+            />
+            {expanded &&
+              variant.meals.map((m) => {
+                const saved = m.id ? (n.view.planLinks[m.id] ?? m.savedMealId) : m.savedMealId;
+                const adjusted = rescale?.byPosition.get(m.position);
+                return (
+                  <Card key={m.id ?? m.position}>
+                    <AppText variant="label">{m.name}</AppText>
+                    {/* The planned figure stays beside the re-balanced one, as in the current app:
+                        the plan itself has not changed. */}
+                    <AppText variant="caption" tone="muted">
+                      {mealTimeText(m.suggestedTime) ? `${mealTimeText(m.suggestedTime)} · ` : ''}
+                      {adjusted ? (
+                        <>
+                          <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
+                            {formatKcal(adjusted.calories)}
+                          </AppText>{' '}
+                          (planned {formatCount(m.targetCalories)})
+                        </>
+                      ) : (
+                        `${formatKcal(m.targetCalories)} target`
+                      )}
+                    </AppText>
+                    {adjusted && (
+                      <AppText variant="caption" tone="muted">
+                        {adjusted.proteinG}P · {adjusted.carbsG}C · {adjusted.fatG}F
+                      </AppText>
+                    )}
+                    <Badge
+                      label={
+                        logged(m)
+                          ? 'Logged'
+                          : skipped(m)
+                            ? 'Skipped'
+                            : declined(m)
+                              ? 'Not this meal'
+                              : answer(m)?.answer === 'estimated'
+                                ? 'Not recorded · estimated'
+                                : 'Planned'
+                      }
+                    />
+                    <Stack direction="row" wrap>
+                      <AppButton
+                        title={logged(m) ? 'Logged' : 'I ate this'}
+                        variant="secondary"
+                        busy={busy}
+                        disabled={logged(m) || skipped(m) || !m.ingredients.length}
+                        onPress={() => void action(() => logPlanMeal(n, m, date, plan))}
+                      />
+                      <AppButton
+                        title={declined(m) ? 'Undo decline' : 'Not this meal'}
+                        variant="ghost"
+                        busy={busy}
+                        disabled={logged(m) || !m.id}
+                        onPress={() =>
+                          void action(() =>
+                            n.store!.enqueue([
+                              {
+                                domain: 'plan_meal_answers',
+                                date,
+                                payload: {
+                                  planMealId: m.id!,
+                                  logDate: date,
+                                  ...(declined(m) ? { deleted: true } : {}),
+                                },
+                              },
+                            ]),
+                          )
+                        }
+                      />
+                      <AppButton
+                        title={
+                          saved && n.view.meals.some((x) => x.id === saved)
+                            ? 'In My foods'
+                            : 'Save'
+                        }
+                        variant="ghost"
+                        busy={busy}
+                        disabled={!!saved && n.view.meals.some((x) => x.id === saved)}
+                        onPress={() => void action(() => savePlanMeal(n, m))}
+                      />
+                    </Stack>
+                    <Disclosure title="Ingredients">
+                      {m.ingredients.map((i, index) => (
+                        <IngredientName
+                          key={index}
+                          variant="caption"
+                          text={`${i.name} · ${i.weightG} g`}
+                          estimated={i.estimated}
+                        />
+                      ))}
+                    </Disclosure>
+                  </Card>
+                );
+              })}
+            {expanded && (
+              <AppButton
+                title="Save all to My foods"
+                variant="secondary"
+                busy={busy}
+                onPress={() =>
+                  void action(async () => {
+                    for (const m of variant.meals) {
+                      await savePlanMeal(n, m);
+                    }
+                  })
+                }
+              />
+            )}
+            <AppButton title="Manage plan" variant="surface" onPress={() => onManage(plan)} />
+          </>
+        </Card>
+      </>
+    );
   }
-  if (!plan || !variant) {
-    return <BuildPlanPrompt onSetup={() => onSetup()} onStepByStep={onStepByStep} />;
-  }
+  // One place each for the three, so a meal card stays as it is while the plan arrives.
   return (
     <>
-      {overdue && (
-        <Card>
-          <AppText variant="heading">Time to review your meal plan</AppText>
-          <AppText tone="muted">
-            {energy.data?.target?.recommendedKcal == null
-              ? 'Current target advice is unavailable; review whether the meals still suit you.'
-              : Math.abs(energy.data.target.recommendedKcal - plan.targetCalories) > 100
-                ? `Rebuilding would use ${formatKcal(energy.data.target.recommendedKcal)}/day, ${energy.data.target.recommendedKcal > plan.targetCalories ? 'up' : 'down'} from ${formatCount(plan.targetCalories)}.`
-                : 'The target has not moved much. Rebuild if the meals no longer suit you.'}
-          </AppText>
-          <Stack direction="row">
-            <AppButton title="Rebuild plan" onPress={() => onSetup(plan)} />
-            <AppButton
-              title="Keep this plan"
-              variant="secondary"
-              busy={busy}
-              onPress={() =>
-                void action(async () => {
-                  await resources!.write('POST', `${planSpec.path}/${plan.id}/review`, {}, [
-                    planSpec.path,
-                  ]);
-                  state.refresh();
-                })
-              }
-            />
-          </Stack>
-        </Card>
-      )}
-      {onLogFood && (
+      {plan && variant && onLogFood ? (
         <EstimatedMeals
           date={date}
           n={n}
@@ -232,174 +422,9 @@ export function ActiveMealPlan({
           request={estimateRequest}
           onLogFood={onLogFood}
         />
-      )}
-      <Card>
-        <>
-          <Stack direction="row" align="center" justify="space-between">
-            <AppText variant="heading" style={{ flex: 1 }}>
-              {plan.name}
-            </AppText>
-            <StatusIndicator
-              label="Active meal plan"
-              busy={busy || state.loading}
-              error={error ?? state.error}
-              onRetry={state.refresh}
-            />
-          </Stack>
-          <MacroLine
-            value={{
-              calories: variant.targetCalories,
-              proteinG: variant.targetProteinG,
-              carbsG: variant.targetCarbsG,
-              fatG: variant.targetFatG,
-            }}
-          />
-          {plan.variants.some((v) => v.dayType !== 'all') && (
-            <AppText variant="caption" tone="muted">
-              {knownTraining === undefined
-                ? 'Day type unknown · showing rest-day plan'
-                : knownTraining
-                  ? 'Training-day plan'
-                  : 'Rest-day plan'}
-            </AppText>
-          )}
-          <AppText variant="caption" tone="muted">
-            Planned meals count only when you confirm what you ate. Unrecorded and skipped
-            meals are excluded.
-          </AppText>
-          {/* The floor sentence: shown only when the plan can no longer be met as written. */}
-          {rescale?.note && (
-            <AppText variant="caption" tone="muted">
-              {rescale.note}
-            </AppText>
-          )}
-          {!!eligible.length && (
-            <AppButton
-              title="Log planned meals I ate"
-              variant="secondary"
-              busy={busy}
-              onPress={() =>
-                void action(async () => {
-                  for (const m of eligible) {
-                    await logPlanMeal(n, m, date, plan);
-                  }
-                })
-              }
-            />
-          )}
-          <ExpanderRow
-            title={expanded ? 'Hide planned meals' : 'Show planned meals'}
-            expanded={expanded}
-            onPress={() => setExpanded(!expanded)}
-          />
-          {expanded &&
-            variant.meals.map((m) => {
-              const saved = m.id ? (n.view.planLinks[m.id] ?? m.savedMealId) : m.savedMealId;
-              const adjusted = rescale?.byPosition.get(m.position);
-              return (
-                <Card key={m.id ?? m.position}>
-                  <AppText variant="label">{m.name}</AppText>
-                  {/* The planned figure stays beside the re-balanced one, as in the current app:
-                      the plan itself has not changed. */}
-                  <AppText variant="caption" tone="muted">
-                    {mealTimeText(m.suggestedTime) ? `${mealTimeText(m.suggestedTime)} · ` : ''}
-                    {adjusted ? (
-                      <>
-                        <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
-                          {formatKcal(adjusted.calories)}
-                        </AppText>{' '}
-                        (planned {formatCount(m.targetCalories)})
-                      </>
-                    ) : (
-                      `${formatKcal(m.targetCalories)} target`
-                    )}
-                  </AppText>
-                  {adjusted && (
-                    <AppText variant="caption" tone="muted">
-                      {adjusted.proteinG}P · {adjusted.carbsG}C · {adjusted.fatG}F
-                    </AppText>
-                  )}
-                  <Badge
-                    label={
-                      logged(m)
-                        ? 'Logged'
-                        : skipped(m)
-                          ? 'Skipped'
-                          : declined(m)
-                            ? 'Not this meal'
-                            : answer(m)?.answer === 'estimated'
-                              ? 'Not recorded · estimated'
-                              : 'Planned'
-                    }
-                  />
-                  <Stack direction="row" wrap>
-                    <AppButton
-                      title={logged(m) ? 'Logged' : 'I ate this'}
-                      variant="secondary"
-                      busy={busy}
-                      disabled={logged(m) || skipped(m) || !m.ingredients.length}
-                      onPress={() => void action(() => logPlanMeal(n, m, date, plan))}
-                    />
-                    <AppButton
-                      title={declined(m) ? 'Undo decline' : 'Not this meal'}
-                      variant="ghost"
-                      busy={busy}
-                      disabled={logged(m) || !m.id}
-                      onPress={() =>
-                        void action(() =>
-                          n.store!.enqueue([
-                            {
-                              domain: 'plan_meal_answers',
-                              date,
-                              payload: {
-                                planMealId: m.id!,
-                                logDate: date,
-                                ...(declined(m) ? { deleted: true } : {}),
-                              },
-                            },
-                          ]),
-                        )
-                      }
-                    />
-                    <AppButton
-                      title={
-                        saved && n.view.meals.some((x) => x.id === saved)
-                          ? 'In My foods'
-                          : 'Save'
-                      }
-                      variant="ghost"
-                      busy={busy}
-                      disabled={!!saved && n.view.meals.some((x) => x.id === saved)}
-                      onPress={() => void action(() => savePlanMeal(n, m))}
-                    />
-                  </Stack>
-                  <Disclosure title="Ingredients">
-                    {m.ingredients.map((i, index) => (
-                      <AppText key={index} variant="caption">
-                        {i.name} · {i.weightG} g
-                      </AppText>
-                    ))}
-                  </Disclosure>
-                </Card>
-              );
-            })}
-          {expanded && (
-            <AppButton
-              title="Save all to My foods"
-              variant="secondary"
-              busy={busy}
-              onPress={() =>
-                void action(async () => {
-                  for (const m of variant.meals) {
-                    await savePlanMeal(n, m);
-                  }
-                })
-              }
-            />
-          )}
-          <AppButton title="Manage plan" variant="surface" onPress={() => onManage(plan)} />
-        </>
-      </Card>
+      ) : null}
+      {children}
+      {below}
     </>
   );
 }
@@ -414,42 +439,29 @@ function PlanPlaceholder() {
   );
 }
 
-/** meal-plan-section.tsx with no plan: a compact dashed card, and the stepper as an underlined link. */
+/** No plan yet: the "Meal plan" row beside "My foods", and the stepper as an underlined link. */
 function BuildPlanPrompt({
+  foodsRow,
   onSetup,
   onStepByStep,
 }: {
+  foodsRow?: ReactNode;
   onSetup: () => void;
   onStepByStep?: () => void;
 }) {
   const { theme } = useTheme();
   return (
-    <Stack gap="xs">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Build a meal plan"
-        onPress={onSetup}
-        style={{
-          minHeight: theme.sizes.touchTarget,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: theme.spacing.md,
-          padding: theme.spacing.lg,
-          borderRadius: theme.radii.card,
-          borderWidth: 1,
-          borderStyle: 'dashed',
-          borderColor: theme.colors.border,
-          backgroundColor: `${theme.colors.raised}66`,
-        }}
-      >
-        <Icon name="foods" tone="muted" size={theme.sizes.iconCompact} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <AppText variant="subheading">Build a meal plan</AppText>
-          <AppText variant="weekTileDelta" tone="muted">
-            Talk it through with your coach — it already knows your target and when you train
-          </AppText>
-        </View>
-      </Pressable>
+    <Card padded={false}>
+      {foodsRow}
+      <View style={foodsRow ? { borderTopWidth: 1, borderColor: theme.colors.border } : undefined}>
+        <ListRow
+          title="Meal plan"
+          subtitle="Build one with your coach"
+          leading={<Icon name="foods" tone="muted" size={theme.sizes.iconCompact} />}
+          onPress={onSetup}
+          divider={false}
+        />
+      </View>
       {onStepByStep && (
         <Pressable
           accessibilityRole="button"
@@ -471,6 +483,6 @@ function BuildPlanPrompt({
           </AppText>
         </Pressable>
       )}
-    </Stack>
+    </Card>
   );
 }

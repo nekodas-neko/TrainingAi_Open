@@ -21,7 +21,7 @@ const dom = await loadDom([
       '../../health/data/HealthDataProvider', '../../meal-plans/components/MealPlansSheet',
       '../../meal-plans/data/estimated-meals', '../../workouts/data/WorkoutDataProvider',
       '../components/FoodLogger', '../components/MealSectionHeader', '../components/NutritionElements',
-      '../components/NutritionRecordsCard', '../components/NutritionSettings', '../components/RecipesSheet',
+      '../components/NutritionRecordsCard', '../components/NutritionSettings', '../components/RecipesSheet', '../components/WaterButton',
       'expo-crypto',
     ],
   },

@@ -6,7 +6,7 @@ import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { FoodItemPushSchema } from '@trainingai/shared/validation/food-item';
 import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds';
 import { SupplementCreateSchema } from '@trainingai/shared/validation/supplement';
-import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
+import { heldIngredientsSchema } from './estimated-ingredient.ts';
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal';
 import { z } from 'zod';
 import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
@@ -244,7 +244,7 @@ export const planMealSchema = z
     targetProteinG: n,
     targetCarbsG: n,
     targetFatG: n,
-    ingredients: NutritionIngredientsSchema.default([]),
+    ingredients: heldIngredientsSchema.default([]),
     actual: z
       .object({ calories: n, proteinG: n, carbsG: n, fatG: n, servingSizeG: n })
       .nullish(),
@@ -326,7 +326,7 @@ export const scanSchema = z
     imageDataUri: optionalText,
     notes: optionalText,
     confidence: z.string().optional(),
-    ingredients: NutritionIngredientsSchema.optional(),
+    ingredients: heldIngredientsSchema.optional(),
     candidates: z.array(z.unknown()).optional(),
   })
   .passthrough();

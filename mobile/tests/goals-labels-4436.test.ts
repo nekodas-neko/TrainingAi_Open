@@ -17,14 +17,14 @@ test('the calories goal says it is food eaten', () => {
 
 test('a goal the person can set and has not is named, with where to set it', () => {
   assert.equal(goalsHint([]), null);
-  assert.equal(goalsHint(['Water']), 'Your water goal shows here once set. Set it in More, under Goals.');
+  assert.equal(goalsHint(['Water']), 'Your water goal shows here once set. Set it in More → My goals.');
   assert.equal(
     goalsHint(['Steps', 'Water', 'Sleep']),
-    'Your steps, water and sleep goals show here once set. Set them in More, under Goals.',
+    'Your steps, water and sleep goals show here once set. Set them in More → My goals.',
   );
   assert.equal(
     goalsHint(['Sleep', 'Workouts']),
-    'Your sleep goal shows here once set. Set it in More, under Goals.',
+    'Your sleep goal shows here once set. Set it in More → My goals.',
   );
 });
 
