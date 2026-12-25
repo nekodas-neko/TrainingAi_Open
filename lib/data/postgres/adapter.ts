@@ -5819,6 +5819,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async findFoodItemsByBarcode(userId: string, barcode: string) { return n.findFoodItemsByBarcode(this.db, userId, barcode) }
   async listFoodItemsByNames(userId: string, names: readonly string[]) { return n.listFoodItemsByNames(this.db, userId, names) }
   async getFoodItemById(userId: string, id: string) { return n.getFoodItemById(this.db, userId, id) }
+  async listFoodItemPhotos(userId: string, ids: readonly string[]) { return n.listFoodItemPhotos(this.db, userId, ids) }
   async listRetiredFoodItems(userId: string, since: Date) { return n.listRetiredFoodItems(this.db, userId, since) }
   async getSupplementDayLog(userId: string, supplementId: string, date: string) { return n.getSupplementDayLog(this.db, userId, supplementId, date) }
   async listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string) { return n.listSupplementLogsInRange(this.db, userId, supplementId, from, to) }

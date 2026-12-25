@@ -9,6 +9,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { withNoStore } from '@/lib/api/no-store'
+import { wantsPhotoVersions, withPhotoVersion } from '@trainingai/shared/nutrition/food-photo'
 
 // A date, two ids and a multiplier. 8 KB is generous for four fields.
 const MAX_BODY_BYTES = 8 * 1024
@@ -24,7 +25,11 @@ async function getHandler(req: Request) {
   if (!date) return NextResponse.json({ error: 'Invalid date' }, { status: 400 })
   const repo = await getRepository()
   const logs = await repo.listFoodLogs(userId, date)
-  return NextResponse.json(logs, { headers: { "Cache-Control": "private, no-store" } })
+  // #4429. Asked for, each food's picture is left out and its version sent in its place.
+  const body = wantsPhotoVersions(req)
+    ? logs.map((log) => ({ ...log, foodItem: withPhotoVersion(log.foodItem) }))
+    : logs
+  return NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } })
 }
 
 export async function POST(req: Request) {

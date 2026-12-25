@@ -47,6 +47,9 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
+import { PHOTO_VERSIONS_QUERY } from '@trainingai/shared/nutrition/food-photo';
+import { carriesFoods, fillPhotos, holdsAPhoto, type PhotoKind } from './food-photos.ts';
+import { isConnectionFailure } from '../../../core/sync/Connectivity.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { validFood, type FoodEntry } from './food-values.ts';
 import { recentFoods as liveRecentFoods } from './food-library.ts';
@@ -703,6 +706,8 @@ export class NutritionStore {
   // #4791. Readers that show no status (`syncing`, `loading`) listen here instead: a publish that
   // changes only those two fields does not wake them, and their snapshot keeps its identity.
   private dataListeners = new Set<() => void>();
+  /** #4429. A saved row's picture version. Keyed by the row, so it goes when the row goes. */
+  private readonly photoVersions = new WeakMap<object, string>();
   private dataCurrent: NutritionState = emptyNutrition;
   private announceTimer: ReturnType<typeof setTimeout> | null = null;
   private announcePending = false;
@@ -1111,9 +1116,13 @@ export class NutritionStore {
                       schema: z.object({ answers: z.array(answerSchema) }),
                     }
                   : coreSpecs[kind];
-        const response = spec.schema.parse(
-          await this.connection.get(spec.path, 'query' in spec ? spec.query : undefined),
-        );
+        const query = 'query' in spec ? spec.query : undefined;
+        // #4429. Food rows are asked for without their pictures once the phone holds any. Every
+        // other read goes straight to the server, with no step in between.
+        const response =
+          carriesFoods(kind) && holdsAPhoto(this.current)
+            ? await this.readWithoutPhotos(kind, spec, query, generation)
+            : spec.schema.parse(await this.connection.get(spec.path, query));
         // #3476. With the food list only: what a look-alike merge retired, and its keepers.
         const retired = kind === 'foods' ? await this.retiredFoods() : null;
         if (generation !== this.generation || revision !== this.revision) {
@@ -1224,6 +1233,39 @@ export class NutritionStore {
     this.requests.set(key, work);
     void work.finally(() => this.requests.delete(key));
     return work;
+  }
+  /**
+   * #4429. A read of food rows asked for without their pictures, filled here. A picture that cannot
+   * be filled (the photo read fails, or leaves a food out) must not stop the view for good, so the
+   * whole answer is then read as it always was.
+   */
+  private async readWithoutPhotos(
+    kind: PhotoKind,
+    spec: { path: string; schema: z.ZodType },
+    query: Record<string, string> | undefined,
+    generation: number,
+  ): Promise<unknown> {
+    const read = async (asked?: Record<string, string>): Promise<unknown> =>
+      spec.schema.parse(await this.connection.get(spec.path, asked));
+    const short = await read({ ...query, ...PHOTO_VERSIONS_QUERY });
+    if (generation !== this.generation) {
+      return short;
+    }
+    try {
+      return await fillPhotos(
+        kind,
+        short,
+        this.current,
+        this.photoVersions,
+        (path, body) => this.connection.post(path, body),
+      );
+    } catch (cause) {
+      // Offline or signed out, a second read would fail the same way.
+      if (isAuthRefusal(cause) || isConnectionFailure(cause)) {
+        throw cause;
+      }
+      return read(query);
+    }
   }
   /**
    * #4594. The day's views, and every view that last failed on any day. The status sheet lists the

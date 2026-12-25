@@ -7,6 +7,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { rateLimit } from '@/lib/rate-limit'
 import { withNoStore } from '@/lib/api/no-store'
+import { wantsPhotoVersions, withPhotoVersion } from '@trainingai/shared/nutrition/food-photo'
 
 // 100 items of a uuid and a multiplier plus a 120-char name is well under 10 KB.
 // 64 KB, raised from 32 KB with Q-396. A capped thumbnail is 16 KB DECODED, which is ~21.3 KB of
@@ -14,12 +15,20 @@ import { withNoStore } from '@/lib/api/no-store'
 // max-size image with a 413 that looked like a bug in the upload.
 const MAX_BODY_BYTES = 64 * 1024
 
-async function getHandler() {
+async function getHandler(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const repo = await getRepository()
-  return NextResponse.json(await repo.listSavedMeals(userId), { headers: { "Cache-Control": "private, no-store" } })
+  const meals = await repo.listSavedMeals(userId)
+  // #4429. The ingredients are food rows; the meal's own picture is not one and is sent as it is.
+  const body = wantsPhotoVersions(req)
+    ? meals.map((meal) => ({
+        ...meal,
+        items: meal.items.map((item) => ({ ...item, foodItem: item.foodItem && withPhotoVersion(item.foodItem) })),
+      }))
+    : meals
+  return NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } })
 }
 
 export async function POST(req: Request) {

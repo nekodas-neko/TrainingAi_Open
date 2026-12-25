@@ -23,9 +23,12 @@ export function waterEntry(raw: string): { ml: number | null; error: string | nu
     : { ml, error: null };
 }
 
-/** The line the water sheet shows: the total the Water tile shows, in the same words (#4361). */
-export function waterTodayLine(totalMl: number | null | undefined): string {
-  return `Today so far: ${totalMl ? formatWaterMl(totalMl) : 'none yet'}`;
+/**
+ * The line the water sheet shows: today's total in the tile's words (#4361). Null, an unknown total,
+ * draws no line; "none yet" is only for a known zero (#5179).
+ */
+export function waterTodayLine(totalMl: number | null): string | null {
+  return totalMl === null ? null : `Today so far: ${totalMl ? formatWaterMl(totalMl) : 'none yet'}`;
 }
 
 /**

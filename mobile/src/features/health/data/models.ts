@@ -1,3 +1,4 @@
+import { PHOTO_VERSIONS_QUERY } from '@trainingai/shared/nutrition/food-photo';
 import { formatCount } from '@trainingai/shared/format/number';
 import { z } from 'zod';
 import { isMarked } from '../../../core/sync/marked-answer.ts';
@@ -892,7 +893,8 @@ export const monthWindowSpec = (week: string) => ({
 });
 export const foodTimelineSpec = (date: string) => ({
   path: '/api/nutrition/food-logs',
-  query: { date },
+  // #4429. Only times and calories are read here, so the pictures are not sent.
+  query: { date, ...PHOTO_VERSIONS_QUERY },
   ttl: 300_000,
   schema: z.array(z.object({ loggedAt: z.string(), calories: z.number().finite() })),
 });

@@ -1248,6 +1248,7 @@ export interface WorkoutRepository {
   listFoodItemsByNames(userId: string, names: readonly string[]): Promise<FoodItem[]>
   /** One owned food item, or null for an unknown id and another user's id alike. */
   getFoodItemById(userId: string, id: string): Promise<FoodItem | null>
+  listFoodItemPhotos(userId: string, ids: readonly string[]): Promise<{ id: string; imageDataUri: string | null }[]>
   /** #3476. Foods the look-alike merge retired since `since`, and fresh copies of their keepers. */
   listRetiredFoodItems(userId: string, since: Date): Promise<{ retired: { id: string; deletedAt: string }[]; keepers: FoodItem[] }>
 
