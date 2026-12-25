@@ -1,8 +1,9 @@
 /**
  * A year on an AI-planned program (#5197, simulation 3). See `ai-plan-year/sim.ts`.
  *
- * Five fixed seeds by default. A longer run: AI_YEAR_SEEDS=200 (AI_YEAR_FIRST_SEED to start
- * elsewhere, AI_YEAR_DAYS to shorten each run). Needs DATABASE_URL; skips without it.
+ * One fixed seed by default, one that trains a deload, takes a break and uploads a workout late, then
+ * the scripted sequences. A longer run: AI_YEAR_SEEDS=200 (AI_YEAR_FIRST_SEED to start elsewhere,
+ * AI_YEAR_DAYS to shorten each run). Needs DATABASE_URL; skips without it.
  *
  * The model is a stand-in (`ai-plan-year/model.ts`). Anything that would reach a real one, or any
  * network at all, is refused and fails the test.
@@ -63,13 +64,11 @@ vi.mock('@trainingai/shared/ai-periodization/regenerate-in-background', async im
   }
 })
 
-const SEEDS = Number(process.env.AI_YEAR_SEEDS ?? 5)
+const SEEDS = Number(process.env.AI_YEAR_SEEDS ?? 1)
 const FIRST = Number(process.env.AI_YEAR_FIRST_SEED ?? 1)
 const DAYS = Number(process.env.AI_YEAR_DAYS ?? 365)
 /** Failures already filed, by the text of the rule that reports them: the issue number. */
-const KNOWN = new Map<string, number>([
-  ['rule 3: a deload outlived its one training week, on a plan stamped with an earlier phase’s weeks', 5210],
-])
+const KNOWN = new Map<string, number>()
 
 describe.skipIf(!canRun)('a year on an AI-planned program', () => {
   let env: Env
@@ -140,19 +139,49 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
     process.stdout.write(`AI plan year: seeds ${FIRST}..${FIRST + SEEDS - 1}\n${list(counts)}\nmodel: ${list(answers)}\n${report.join('\n')}${traces}\n`)
     expect(hoisted.reached).toEqual([])
     expect(report.filter(line => ![...KNOWN.keys()].some(code => line.startsWith(`${code}:`)))).toEqual([])
+    // The default run is one seed, so it has to be one that reaches these.
+    if (!process.env.AI_YEAR_SEEDS && !process.env.AI_YEAR_FIRST_SEED && !process.env.AI_YEAR_DAYS) {
+      for (const what of ['deload workouts', 'break days', 'uploaded late']) expect(counts[what] ?? 0, what).toBeGreaterThan(0)
+    }
   }, 120_000 + SEEDS * 120_000)
 
-  // #5210. Today's behaviour, not the wanted one: the week after the deload week the session type whose plan
-  // moved the program is still shown a deload, and the warm does not refresh it.
-  it('keeps a deload past its week when the plan that moved the program into it is still stored', async () => {
-    const { deloadPlanFromTheMove } = await import('./ai-plan-year/shortest')
-    expect(await deloadPlanFromTheMove(env)).toEqual({
+  // #5210. The issue's sequence: a deload for its one training week, then Build.
+  it('ends a deload after its week when the plan that moved the program into it is still stored', async () => {
+    const { planFromTheMove } = await import('./ai-plan-year/shortest')
+    expect(await planFromTheMove(env, 'realisation')).toEqual({
       firstWarm: 'generated',
-      atTheMove: { phase: 'deload', planned: 'deload', weeks: 2 },
-      nextWarm: 'not_needed',
-      nextScreen: 'Deload',
-      nextPlan: { phase: 'deload', planned: 'deload', weeks: 2 },
+      atTheMove: { phase: 'deload', planned: 'deload', weeks: 0 },
+      nextWarm: 'generated',
+      nextScreen: 'Build',
+      nextPlan: { phase: 'accumulation', planned: 'accumulation', weeks: 0 },
+      reads: { screens: ['Build'], modelCalls: 0 },
     })
     expect(hoisted.reached).toEqual([])
+  })
+
+  // #5210, the other phases. A built-in window is at least two weeks and a plan lasts seven days, so
+  // only a phase set's one-week window lets the moving plan still be stored when the window is up.
+  it.each([
+    { from: 'accumulation', into: 'intensification', next: 'realisation', windows: [2, 1], label: 'Peak' },
+    { from: 'intensification', into: 'realisation', next: 'deload', windows: [2, 2, 1], label: 'Deload' },
+  ] as const)('ends a one-week $into window on time after the plan that moved the program into it', async c => {
+    const { planFromTheMove } = await import('./ai-plan-year/shortest')
+    expect(await planFromTheMove(env, c.from, [...c.windows])).toEqual({
+      firstWarm: 'generated',
+      atTheMove: { phase: c.into, planned: c.into, weeks: 0 },
+      nextWarm: 'generated',
+      nextScreen: c.label,
+      nextPlan: { phase: c.next, planned: c.next, weeks: 0 },
+      reads: { screens: [c.label], modelCalls: 0 },
+    })
+    expect(hoisted.reached).toEqual([])
+  })
+
+  it('drops the stored plan on a tapped move, so the next one is counted in the new phase', async () => {
+    const { planAfterATappedMove } = await import('./ai-plan-year/shortest')
+    const out = await planAfterATappedMove(env)
+    expect(out.tap).toBe(200)
+    expect(out.after).toEqual({ phase: 'intensification', planned: null, weeks: null })
+    expect(out.replanned).toEqual({ phase: 'intensification', planned: 'intensification', weeks: 0 })
   })
 })

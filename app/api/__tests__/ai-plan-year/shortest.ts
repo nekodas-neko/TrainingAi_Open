@@ -1,6 +1,6 @@
 /**
- * The shortest sequence for each failure the year runs found, step by step through the same real
- * pieces as `sim.ts`. Rows are set directly only to start the program where the sequence begins.
+ * Scripted sequences, step by step through the same real pieces as `sim.ts`. Rows are set directly
+ * only to start the program where a sequence begins.
  */
 import { NextRequest } from 'next/server'
 import { vi } from 'vitest'
@@ -11,8 +11,26 @@ import { LogExerciseUploadSchema } from '@trainingai/shared/workout/log-payload'
 import { CompleteWorkoutPayloadSchema } from '@trainingai/shared/workout/complete-payload'
 import { makeModel } from './model'
 import { drain, FIRST_DAY, TZ, type Env } from './sim'
+import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
+import type { ProgramSession } from '@trainingai/shared/types/program'
 
-export async function deloadPlanFromTheMove(env: Env) {
+interface Program {
+  a: { id: string }
+  b: ProgramSession
+  onDay: (n: number, hour: number) => void
+  warm: (sessionId: string) => Promise<string>
+  screen: (sessionId: string) => Promise<string>
+  train: (session: ProgramSession, day: number) => Promise<void>
+  tap: (sessionId: string, newPhase: PeriodizationPhase) => Promise<number>
+  plan: (sessionId?: string) => Promise<{ phase: string; planned: string | null; weeks: number | null }>
+  modelCalls: () => number
+}
+/**
+ * Two session types on one phase since the first Monday, its training weeks done (Day A in week 1,
+ * Day B in week 2). `windows` gives the program a phase set, in weeks per phase; without it the
+ * built-in caps hold.
+ */
+async function onTwoWeeksOf(env: Env, start: PeriodizationPhase, windows: number[] | null, steps: (p: Program) => Promise<void>) {
   const { pool, repo, routes } = env
   const model = makeModel(1)
   model.setMood('calm')
@@ -68,31 +86,79 @@ export async function deloadPlanFromTheMove(env: Env) {
       await drain(env)
     }
 
-    // Both session types on Peak since the first Monday, with its two training weeks trained.
     for (const s of [a, b]) await routes.sessionState(req(`/api/ai-periodization/session/${s.id}`), params(s.id))
     await pool.query(
-      `UPDATE session_periodization SET phase = 'realisation', phase_started_at = $2, baseline_complete = true WHERE user_id = $1`,
-      [userId, new Date(at(0, 5))])
+      `UPDATE session_periodization SET phase = $3, phase_started_at = $2, baseline_complete = true WHERE user_id = $1`,
+      [userId, new Date(at(0, 5)), start])
+    if (windows) {
+      const set = await repo.createPhaseSet(userId, 'Made-up windows', windows.map((weeks, i) => ({
+        position: i, name: `Block ${i + 1}`, durationCycles: weeks, phaseType: i === 2 ? 'peak' as const : 'normal' as const,
+      })))
+      await pool.query(`UPDATE programs SET phase_set_id = $2 WHERE id = $1`, [saved.id, set.id])
+    }
     await train(a, 1)
     await train(b, 8)
 
-    // Week 3, Monday: Day A is opened, not trained. Its plan moves the program into the deload.
-    vi.setSystemTime(at(14, 8))
-    const firstWarm = await warm(a.id)
-    const plan = async () => (await pool.query(
+    const tap = async (sessionId: string, newPhase: PeriodizationPhase) => {
+      const res = await routes.transition(
+        req(`/api/ai-periodization/session/${sessionId}/transition`, { newPhase, force: true }), params(sessionId))
+      await drain(env)
+      return res.status
+    }
+    const plan = async (sessionId = a.id) => (await pool.query(
       `SELECT phase, prescription->>'phase' AS planned, (prescription->>'programWeeksDoneAtPlan')::int AS weeks
-         FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`, [userId, a.id])).rows[0]
-    const atTheMove = await plan()
-    // The deload week is trained.
-    await train(b, 16)
+         FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`, [userId, sessionId])).rows[0]
+    const onDay = (n: number, hour: number) => vi.setSystemTime(at(n, hour))
 
-    // Week 4, Monday: the deload has had its one training week.
-    vi.setSystemTime(at(21, 6))
-    const nextWarm = await warm(a.id)
-    return { firstWarm, atTheMove, nextWarm, nextScreen: await screen(a.id), nextPlan: await plan() }
+    await steps({ a, b, onDay, warm, screen, train, tap, plan, modelCalls: () => model.stats.calls })
   } finally {
     await drain(env)
     await pool.query(`DELETE FROM ai_call_log WHERE user_id = $1`, [userId])
     await pool.query(`DELETE FROM users WHERE id = $1`, [userId])
   }
+}
+
+/** Five reads of the workout, and how many times they asked the model. */
+async function fiveReads(p: Program) {
+  const before = p.modelCalls()
+  const screens: string[] = []
+  for (let i = 0; i < 5; i++) screens.push(await p.screen(p.a.id))
+  return { screens: [...new Set(screens)], modelCalls: p.modelCalls() - before }
+}
+
+/**
+ * Day A is opened on week 3's Monday and not trained: its plan moves the program into the next
+ * phase. Day B trains that week. Day A is opened again on week 4's Monday.
+ */
+export async function planFromTheMove(env: Env, start: PeriodizationPhase, windows: number[] | null = null) {
+  const out: Record<string, unknown> = {}
+  await onTwoWeeksOf(env, start, windows, async p => {
+    p.onDay(14, 8)
+    out.firstWarm = await p.warm(p.a.id)
+    out.atTheMove = await p.plan()
+    await p.train(p.b, 16)
+
+    p.onDay(21, 6)
+    out.nextWarm = await p.warm(p.a.id)
+    out.nextScreen = await p.screen(p.a.id)
+    out.nextPlan = await p.plan()
+    out.reads = await fiveReads(p)
+  })
+  return out
+}
+
+/** The person's own move on week 3's Monday, after both session types had been given a plan. */
+export async function planAfterATappedMove(env: Env) {
+  const out: Record<string, unknown> = {}
+  await onTwoWeeksOf(env, 'accumulation', null, async p => {
+    p.onDay(14, 8)
+    await p.warm(p.a.id)
+    out.before = await p.plan()
+    out.tap = await p.tap(p.a.id, 'intensification')
+    out.after = await p.plan()
+    p.onDay(14, 9)
+    await p.warm(p.a.id)
+    out.replanned = await p.plan()
+  })
+  return out
 }

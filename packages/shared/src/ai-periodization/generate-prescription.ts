@@ -619,9 +619,10 @@ async function runPrescriptionGeneration(
     programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
     state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   }
-  // The deload count this plan was made at, stored on it: `workout-data` regenerates a plan in a
-  // finished deload only when it was made before the count got there (`deloadEndDue`), so a plan made
-  // after this exit check does not ask for another generation on every read.
+  // The program's week count this plan was made at, stored on it: a read regenerates a plan only when it
+  // was stamped below the count (`deloadEndDue`), so a plan made after this exit check does not ask for
+  // another generation on every read. #5210: a plan that moves the program sets it to the new phase's.
+  let weeksDoneAtPlan = programPhase.trainingWeeksDone
   // #3893: the session read of each exercise's last session, in shadow. It is stored beside the plan
   // and read by nothing that builds it; a failed read stores no read and the plan is unchanged.
   // #3896: the session's lift preferences, read once for the session read and the plan.
@@ -639,7 +640,7 @@ async function runPrescriptionGeneration(
     sessionsInPhaseAtPlan: state.sessionsInPhase,
     // An aligned program's deload ends at its cap, not the type's count: the same once-only stamp,
     // in the program's weeks.
-    ...(programPhase.aligned && { programWeeksDoneAtPlan: programPhase.trainingWeeksDone }),
+    ...(programPhase.aligned && { programWeeksDoneAtPlan: weeksDoneAtPlan }),
   })
   /**
    * Stores the plan and answers the plan as stored (false: the slot's phase, start or structure moved, so
@@ -1698,6 +1699,10 @@ async function runPrescriptionGeneration(
       const moved = await repo.advanceProgramPhase(userId, programSessionId, prescription.phase, generatedFor)
       if (moved?.phaseMoveRefused) phaseMoveRefused = true
       storeFor = { phase: prescription.phase, phaseStartedAt: moved?.phaseStartedAt ?? generatedFor.phaseStartedAt, structure, ...(finishMarker !== undefined && { finishMarker }) }
+      // #5210: the plan is stored under the phase it moved to, which has no training week done yet. The
+      // count of the phase left is at or above the new one's cap, so it would never come due again. A
+      // move that gave up (below) moved nothing and keeps its stamp.
+      weeksDoneAtPlan = 0
     } catch (err) {
       // #4082 review 2: this runs AFTER the model call, which is paid for. The move gave up waiting for the
       // person's other write (a check-in, a Coach apply) and wrote nothing (`BusyError`); answering 409 here
