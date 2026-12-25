@@ -35,7 +35,11 @@ interface PhaseState {
   exerciseCount: number
 }
 
-async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
+/**
+ * This person's active program, or with `programId` that one, active or not (#5164): a change already made is
+ * compared with, and undone on, the program it was made to.
+ */
+async function loadState(db: Db, userId: string, programId?: string): Promise<PhaseState | null> {
   const [program] = await db
     .select({
       id: s.programs.id,
@@ -47,7 +51,10 @@ async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
       cycleAnchorAt: s.programs.cycleAnchorAt,
     })
     .from(s.programs)
-    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
+    .where(and(
+      eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
+      programId ? eq(s.programs.id, programId) : eq(s.programs.isActive, true),
+    ))
     .limit(1)
   if (!program) return null
 
@@ -100,8 +107,8 @@ export async function deletedProgramUndos(db: Db, userId: string, changes: UndoC
 }
 
 export const programPhaseHandler: DomainHandler = {
-  async currentState(db, userId) {
-    const state = await loadState(db, userId)
+  async currentState(db, userId, targetId) {
+    const state = await loadState(db, userId, targetId)
     return state ? (state as unknown as Record<string, unknown>) : null
   },
 
@@ -229,10 +236,10 @@ export const programPhaseHandler: DomainHandler = {
     const { [ANCHOR_AFTER]: anchorAfter, ...fields } = before as Record<string, unknown>
     if (anchorAfter && typeof anchorAfter === 'object') {
       const wrote = anchorAfter as { startedAt: string | null; cycleAnchorAt: string | null }
-      const now = await loadState(db, userId)
+      const now = await loadState(db, userId, targetId)
       const sameInstant = (a: string | null, b: string | null) =>
         a == null || b == null ? a === b : new Date(a).getTime() === new Date(b).getTime()
-      if (!now || now.programId !== targetId
+      if (!now
         || !sameInstant(now.startedAt, wrote.startedAt) || !sameInstant(now.cycleAnchorAt, wrote.cycleAnchorAt)) {
         delete fields.startedAt
         delete fields.cycleAnchorAt
