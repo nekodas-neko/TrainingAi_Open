@@ -1205,6 +1205,8 @@ export class WorkoutResources {
       const data = entry.state.data as {
         trainedDays: Record<string, string[]>;
         completedDays?: Record<string, string[]>;
+        emptyOnlyDays?: Record<string, string[]>;
+        emptyOnlyCompletedDays?: Record<string, string[]>;
       };
       const trainedDays = { ...data.trainedDays };
       const completedDays = data.completedDays && { ...data.completedDays };
@@ -1222,9 +1224,24 @@ export class WorkoutResources {
           else delete completedDays[key];
         }
       }
+      // #5150: a name that left a day leaves its empty-only list too, or a later read of the same name
+      // would be taken for an empty workout's.
+      const inStep = (only: Record<string, string[]> | undefined, days: Record<string, string[]> | undefined) =>
+        only &&
+        Object.fromEntries(
+          Object.entries(only)
+            .map(([date, list]) => [date, list.filter((name) => days?.[date]?.includes(name))] as const)
+            .filter(([, list]) => list.length > 0),
+        );
       this.publish(entry, {
         ...entry.state,
-        data: entry.spec.schema.parse({ ...data, trainedDays, completedDays }),
+        data: entry.spec.schema.parse({
+          ...data,
+          trainedDays,
+          completedDays,
+          emptyOnlyDays: inStep(data.emptyOnlyDays, trainedDays),
+          emptyOnlyCompletedDays: inStep(data.emptyOnlyCompletedDays, completedDays),
+        }),
         saved: true,
       });
     }
