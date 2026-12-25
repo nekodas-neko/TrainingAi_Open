@@ -47,6 +47,8 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
+import { PHOTO_VERSIONS_QUERY } from '@trainingai/shared/nutrition/food-photo';
+import { carriesFoods, fillPhotos, heldPhotos, type PhotoKind } from './food-photos.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { validFood, type FoodEntry } from './food-values.ts';
 import { recentFoods as liveRecentFoods } from './food-library.ts';
@@ -703,6 +705,8 @@ export class NutritionStore {
   // #4791. Readers that show no status (`syncing`, `loading`) listen here instead: a publish that
   // changes only those two fields does not wake them, and their snapshot keeps its identity.
   private dataListeners = new Set<() => void>();
+  /** #4429. A held picture's version, so each is worked out once. */
+  private readonly photoVersions = new Map<string, string>();
   private dataCurrent: NutritionState = emptyNutrition;
   private announceTimer: ReturnType<typeof setTimeout> | null = null;
   private announcePending = false;
@@ -1111,9 +1115,21 @@ export class NutritionStore {
                       schema: z.object({ answers: z.array(answerSchema) }),
                     }
                   : coreSpecs[kind];
-        const response = spec.schema.parse(
-          await this.connection.get(spec.path, 'query' in spec ? spec.query : undefined),
+        const query = 'query' in spec ? spec.query : undefined;
+        // #4429. Food rows are asked for without their pictures once the phone holds any.
+        const short = carriesFoods(kind) && heldPhotos(this.current).size > 0;
+        let response: unknown = spec.schema.parse(
+          await this.connection.get(spec.path, short ? { ...query, ...PHOTO_VERSIONS_QUERY } : query),
         );
+        if (short && generation === this.generation) {
+          response = await fillPhotos(
+            kind as PhotoKind,
+            response,
+            heldPhotos(this.current),
+            this.photoVersions,
+            (path, body) => this.connection.post(path, body),
+          );
+        }
         // #3476. With the food list only: what a look-alike merge retired, and its keepers.
         const retired = kind === 'foods' ? await this.retiredFoods() : null;
         if (generation !== this.generation || revision !== this.revision) {
