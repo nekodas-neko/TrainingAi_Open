@@ -310,8 +310,15 @@ describe.skipIf(!canRun)('writes a read reaches wait at most readLockWait (#4098
       other.release()
     }
     expect((await row(legs)).sessions_in_phase).toBe(3)
+    // #4696: this once read 3 after the second call, under a full-suite run, and has not been reproduced. The
+    // repair skips without a word when the lift lock or a plan row is held, so a failure says what was held.
+    const locks = async () => JSON.stringify((await pool.query(
+      `SELECT l.pid, l.locktype, l.mode, l.granted, left(a.query, 120) AS query FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+       WHERE a.datname = current_database() AND l.pid <> pg_backend_pid() AND (l.locktype IN ('advisory', 'tuple') OR NOT l.granted)`)).rows)
+    const before = await locks()
     await repo.reconcileSessionsInPhase(USER, program)
-    expect((await row(legs)).sessions_in_phase).toBe(6)
+    const count = (await row(legs)).sessions_in_phase
+    expect(count, count === 6 ? undefined : `locks before the repair: ${before}; after it: ${await locks()}`).toBe(6)
   })
 
   it('the restate of a spent one-shot on a preferences read: skipped, the plan still carries the stamp; the next read takes it off', async () => {
