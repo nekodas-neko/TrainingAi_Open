@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import { AppText, Card, Stack, ZoneGauge } from '../../../shared/ui';
+import { AppText, ZoneGauge } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
 import { BULLET_GLYPH, bulletLayout, explainerBadge, explainerShape } from '../data/explainer-card';
 
 // The explainer the current app shows under a score (contributor-details.tsx and
-// contributor-detail.tsx): one card per factor with its name, a coloured band badge, a zone gauge,
-// then What it measures / Measured against / What your score means / How to improve it. Readiness,
-// Sleep and Heart rate all draw it here, so they cannot drift apart again (#3507).
+// contributor-detail.tsx): a coloured band badge, a zone gauge, then What it measures / Measured
+// against / What your score means / How to improve it. It opens under its factor's row (#4146), which
+// carries the name. Readiness, Sleep, Activity and Heart rate all draw it here, so they cannot drift
+// apart again (#3507).
 export function ExplainerCard({
-  label,
   score,
   learning = false,
   gauge,
@@ -21,7 +21,6 @@ export function ExplainerCard({
   remediate,
   footer,
 }: {
-  label: string;
   /** The factor's 0-100 score; null when nothing was recorded (no badge, no gauge, no meaning heading). */
   score: number | null;
   /** A scored factor still settling against its baseline: no badge or gauge, but it keeps its heading. */
@@ -40,17 +39,12 @@ export function ExplainerCard({
   const shape = explainerShape({ score, learning, gauge });
   const badge = shape.badge ? explainerBadge(score, theme.status) : null;
   return (
-    <Card>
-      <Stack direction="row" justify="space-between" align="baseline">
-        <AppText variant="subheading" accessibilityRole="header" style={{ flex: 1 }}>
-          {label}
+    <View style={{ gap: theme.spacing.sm, paddingBottom: theme.spacing.sm }}>
+      {badge && (
+        <AppText variant="explainerBadge" style={{ color: badge.color, fontVariant: ['tabular-nums'] }}>
+          {badge.text}
         </AppText>
-        {badge && (
-          <AppText variant="explainerBadge" style={{ color: badge.color, fontVariant: ['tabular-nums'] }}>
-            {badge.text}
-          </AppText>
-        )}
-      </Stack>
+      )}
       {shape.gauge === 'centered' ? (
         <ZoneGauge centered value={gauge!} />
       ) : shape.gauge === 'toward-high' ? (
@@ -88,7 +82,7 @@ export function ExplainerCard({
           </AppText>
         )}
       </View>
-    </Card>
+    </View>
   );
 }
 

@@ -70,7 +70,6 @@ test('an unscored factor has no badge, gauge or heading, and a middle-is-best ga
 test('the card is accessible and styled as the current app is', async () => {
   const card = await readFile(new URL('../src/features/health/components/ExplainerCard.tsx', import.meta.url), 'utf8');
   assert.match(card, /importantForAccessibility="no-hide-descendants"/, 'TalkBack skips the bullet dot');
-  assert.match(card, /variant="subheading" accessibilityRole="header"/, 'the factor name is a header');
   assert.match(card, /variant="explainerFooter"/);
   assert.match(card, /<Field title="Your values" tabular>/);
   assert.match(card, /gap: theme\.spacing\.xs \}\}>\s*<AppText variant="explainerLabel" tone="muted">\s*How to improve it/);
