@@ -3,7 +3,7 @@ import { foodRestrictions } from '@trainingai/shared/nutrition/restricted-foods'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
+import { SavedNutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
 import { scaleWithTopUp } from '@/lib/nutrition/meal-top-up'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 import { invalidBodyResponse, invalidUuidResponse, routeErrorResponse } from '@/lib/api/route-errors'
@@ -28,7 +28,7 @@ const PatchSchema = z.object({
   targetFatG: z.number().min(0).max(1000).optional(),
   mealTypeId: z.string().uuid().nullable().optional(),
   savedMealId: z.string().uuid().nullable().optional(),
-  ingredients: NutritionIngredientsSchema.optional(),
+  ingredients: SavedNutritionIngredientsSchema.optional(),
   suggestedTime: z.string().regex(/^\d{1,2}:\d{2}$/).nullable().optional(),
   /**
    * Portion the supplied ingredients to this meal's stored targets before saving, topping the meal
