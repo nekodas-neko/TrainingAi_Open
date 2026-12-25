@@ -28,6 +28,7 @@ import type {
   PrescriptionGeneratedFor as GeneratedFor,
 } from '@trainingai/shared/types/ai-periodization'
 import { logError } from '@/lib/observability/log-error'
+import { notEmptiedWorkoutSql } from '../emptied-workout'
 
 type Db = ReturnType<typeof getDb>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -1289,6 +1290,7 @@ export async function getRecentSessionsOfType(db: Db, userId: string, programSes
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.programSessionId, programSessionId),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
     .limit(limit)

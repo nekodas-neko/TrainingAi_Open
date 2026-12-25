@@ -855,7 +855,7 @@ describe('D2 prep — Oura local read/write accessors (Phase-1 Task 1)', () => {
 
       await store.getWorkoutHistory('2026-06-01')
 
-      const inCalls = querySQL.mock.calls.filter(c => String(c[0]).includes('FROM exercise_logs'))
+      const inCalls = querySQL.mock.calls.filter(c => String(c[0]).includes('SELECT * FROM exercise_logs'))
       // 900 ids at a 400 chunk size = 3 statements, none over the cap.
       expect(inCalls).toHaveLength(3)
       for (const c of inCalls) expect((c[1] as unknown[]).length).toBeLessThanOrEqual(400)

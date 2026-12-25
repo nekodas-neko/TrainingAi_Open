@@ -1,6 +1,8 @@
 import type { PoolClient } from 'pg'
 import { getPool } from '@/lib/data/postgres/client'
 import { DECREMENT_SESSIONS_IN_PHASE_SQL } from '@/lib/data/postgres/slices/periodization'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
+import { lockAccountRowOn } from '@/lib/coach/lock-wait'
 
 /**
  * Soft-deletes a whole workout session and its exercise_logs + set_logs
@@ -26,6 +28,33 @@ export async function deleteWorkoutSession(
     }
     await client.query('COMMIT')
     return { deleted: true, exerciseNames: done.exerciseNames }
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * #5206: deletes a workout that is being finished with every exercise deleted, as a session delete
+ * does. Anything else (finished already, holding an exercise, deleted, not this user's) is left alone.
+ * Children keep the `deleted_at` they were given.
+ */
+export async function removeEmptiedWorkout(userId: string, workoutSessionId: string): Promise<boolean> {
+  const client = await getPool().connect()
+  try {
+    await client.query('BEGIN')
+    await lockAccountRowOn(client, userId) // #5124: before the first row
+    const { rows } = await client.query(
+      `SELECT 1 FROM workout_sessions ws
+       WHERE ws.id = $1 AND ws.user_id = $2 AND ws.deleted_at IS NULL AND NOT ${notEmptiedWorkoutSql('ws')}`,
+      [workoutSessionId, userId],
+    )
+    const done = rows.length === 0 ? null
+      : await tombstoneWorkoutSessionInTx(client, userId, workoutSessionId, new Date().toISOString(), { liveChildrenOnly: true })
+    await client.query(done ? 'COMMIT' : 'ROLLBACK')
+    return done != null
   } catch (e) {
     await client.query('ROLLBACK')
     throw e

@@ -218,6 +218,8 @@ import {
 // number on the client and a second copy is how two implementations of one metric begin.
 import { LBS_TO_KG } from '@trainingai/shared/workout/units'
 import { logError, logWarn } from '@/lib/observability/log-error'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
+import { removeEmptiedWorkout } from '@/lib/workout/delete-session'
 
 /** #3044. How long a Health Connect session is safe from a window sweep after it is stored. */
 const SWEEP_MIN_AGE_MS = 15 * 60_000
@@ -1380,7 +1382,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * there first", which is the normal idempotent path.
    */
   async completeWorkoutSession(workoutSessionId: string, userId: string, completedAt: Date, pausedSec?: number, planPhase?: PeriodizationPhase): Promise<boolean> {
-    const rows = await this.db.update(s.workoutSessions)
+    // #5206: a workout whose every exercise was deleted is never stamped finished; it is removed, so no
+    // empty workout reaches history or any counter. The account row is the lock that delete takes
+    // (`deleteExerciseLogWithRepo`), so the two cannot cross.
+    const rows = await this.db.transaction(async tx => {
+      await lockAccountRow(tx as never, userId) // #5124: before the first row
+      return tx.update(s.workoutSessions)
       // #3266: only a build that can pause sends it; an older one leaves the column NULL (never paused).
       // #4119: `plan_phase` is stamped in this same statement, before any counter runs, so every counter reads
       // the row as stored. The guard above makes it a one-time write (a repeated finish matches no row), and
@@ -1394,8 +1401,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         eq(s.workoutSessions.id, workoutSessionId),
         eq(s.workoutSessions.userId, userId),
         isNull(s.workoutSessions.completedAt),
+        sql.raw(notEmptiedWorkoutSql()),
       ))
       .returning({ id: s.workoutSessions.id })
+    })
+    if (rows.length === 0) await removeEmptiedWorkout(userId, workoutSessionId)
     // #3850: completing is what gives the session its heart-rate window, so a past day it falls on
     // (a workout finished offline and synced later) recomputes its zone minutes.
     if (rows.length > 0) {
@@ -1994,6 +2004,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         gte(s.workoutSessions.startedAt, from),
         lt(s.workoutSessions.startedAt, to),
         isNull(s.workoutSessions.deletedAt),
+        sql.raw(notEmptiedWorkoutSql()),
       ))
       .orderBy(asc(s.workoutSessions.startedAt))
     return this.buildWorkoutSessions(wsRows)
@@ -2045,7 +2056,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async programExerciseIds(userId: string, programId: string) { return prog.programExerciseIds(this.db, userId, programId) }
   async getWorkoutSessionsFrom(userId: string, from: Date, to?: Date): Promise<WorkoutSession[]> {
     const wsRows = await this.db.select().from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
       .orderBy(asc(s.workoutSessions.startedAt))
     return this.buildWorkoutSessions(wsRows)
   }
@@ -2069,7 +2080,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
   async getWorkoutSessionDetail(userId: string, id: string): Promise<WorkoutSession | null> {
     const wsRows = await this.db.select().from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.id, id), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.id, id), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
     const sessions = await this.buildWorkoutSessions(wsRows)
     return sessions[0] ?? null
   }
@@ -2084,7 +2095,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
       .groupBy(s.workoutSessions.id)
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
@@ -2109,7 +2120,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
       .groupBy(s.workoutSessions.id)
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
@@ -4701,7 +4712,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         pausedSec: s.workoutSessions.pausedSec,
       })
       .from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, since), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, since), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
     const wsIds = wsRows.map(r => r.id)
     if (wsIds.length === 0) return { sets: [], exercises: [], sessions: [] }
 
@@ -5325,6 +5336,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           eq(s.workoutSessions.userId, userId),
           inArray(s.workoutSessions.programSessionId, programSessionIds),
           isNull(s.workoutSessions.deletedAt),
+          sql.raw(notEmptiedWorkoutSql()),
         )
       )
       .orderBy(asc(s.workoutSessions.startedAt))

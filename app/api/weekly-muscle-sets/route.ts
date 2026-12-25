@@ -8,6 +8,7 @@ import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { weeklyVolumeTarget, phaseVolumeScale, trainedWeekPhases } from '@trainingai/shared/ai-periodization/volume-targets'
 import { withNoStore } from '@/lib/api/no-store'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
 
 export interface MuscleSetsEntry {
   muscle: string
@@ -109,6 +110,7 @@ async function getHandler() {
       AND ws.started_at >= ${weekStartUtc.toISOString()}
       AND ws.session_id IS NOT NULL
       AND ws.deleted_at IS NULL
+      AND ${sql.raw(notEmptiedWorkoutSql('ws'))}
   `) : { rows: [] as { program_session_id: string }[] }
   const periodization = program ? await repo.listSessionPeriodizationForProgram(userId, program.id) : []
   const phaseBySession = new Map(periodization.map(p => [p.programSessionId, p.phase as string]))

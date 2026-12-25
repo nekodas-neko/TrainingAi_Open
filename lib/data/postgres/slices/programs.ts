@@ -19,6 +19,7 @@ import { withProgramWriteLock, voidProgramPrescriptionsIn, busyProgramWrite } fr
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 import { activeProgramIdSql } from './active-program'
+import { notEmptiedWorkoutSql } from '../emptied-workout'
 
 type Db = ReturnType<typeof getDb>
 
@@ -46,6 +47,7 @@ async function anchorForMostRecentSessions(db: Db, userId: string, n: number): P
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
     .limit(n + 1)
@@ -67,7 +69,7 @@ async function cycleAnchorFromHistory(db: Db, userId: string, phaseSetId: string
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(s.workoutSessions)
-    .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.isEarlyDeload, false), isNull(s.workoutSessions.deletedAt)))
+    .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.isEarlyDeload, false), isNull(s.workoutSessions.deletedAt), sql.raw(notEmptiedWorkoutSql())))
 
   const n = (row?.count ?? 0) % blockLength
   return anchorForMostRecentSessions(db, userId, n)
@@ -1020,6 +1022,7 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
     ))
@@ -1061,6 +1064,7 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
       eq(s.workoutSessions.userId, userId),
       eq(s.workoutSessions.isEarlyDeload, false),
       isNull(s.workoutSessions.deletedAt),
+      sql.raw(notEmptiedWorkoutSql()),
       sql`${s.workoutSessions.phaseType} IS DISTINCT FROM ${NO_PROGRAM_PHASE}`,
       sql`${s.workoutSessions.startedAt} > coalesce(${prog?.cycleAnchorAt ?? null}, ${prog?.startedAt ?? null}::timestamptz, '-infinity'::timestamptz)`,
     ))
@@ -1126,6 +1130,7 @@ export async function getProgramPhaseState(
            SELECT w.session_id AS sid, lower(w.session_name) AS sname, count(*)::int AS cnt
            FROM workout_sessions w, prog
            WHERE w.user_id = ${userId} AND w.is_early_deload = false AND w.deleted_at IS NULL
+             AND ${sql.raw(notEmptiedWorkoutSql('w'))}
              AND w.phase_type IS DISTINCT FROM ${NO_PROGRAM_PHASE}
              AND w.started_at > coalesce(date_trunc('milliseconds', prog.cycle_anchor_at), prog.started_at::timestamptz, '-infinity'::timestamptz)
              AND EXISTS (SELECT 1 FROM ph)

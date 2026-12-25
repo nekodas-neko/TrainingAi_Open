@@ -116,8 +116,9 @@ describe.skipIf(!canRun)('the owner is in the log edit writes (#4632)', () => {
     const pool = (await import('@/lib/data/postgres/client')).getPool()
     const repo = await (await import('@/lib/data')).getRepositoryAsync()
     const { deleteExerciseLogWithRepo } = await import('@/lib/workout/exercise-log-edits-core')
+    // Finished: only a finished workout is tombstoned with its last log (#5206).
     await pool.query(`DELETE FROM workout_sessions WHERE id = $1`, [WS])
-    await pool.query(`INSERT INTO workout_sessions (id, user_id, session_name, started_at) VALUES ($1,$2,'Owner Day','2026-12-01T00:00:00Z')`, [WS, A])
+    await pool.query(`INSERT INTO workout_sessions (id, user_id, session_name, started_at, completed_at) VALUES ($1,$2,'Owner Day','2026-12-01T00:00:00Z','2026-12-01T02:00:00Z')`, [WS, A])
     await pool.query(`INSERT INTO exercise_logs (id, workout_session_id, exercise_name, logged_at, muscle_groups) VALUES ($1,$2,'Owner Curl 4632','2026-12-01T01:00:00Z',ARRAY['biceps'])`, [EL, WS])
     await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1,1,20,10)`, [EL])
     arm.when = 'UPDATE workout_sessions SET deleted_at'

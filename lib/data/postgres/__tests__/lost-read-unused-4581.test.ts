@@ -116,9 +116,12 @@ describe.skipIf(!canRun)('a lost periodization read refuses only the write that 
   // statement, as that was).
   describe('a healthy write sends no more statements than main did', () => {
     // Since #5124 a set takes the account row first in two transactions, the log's and the personal record's
-    // (`lockAccountRow`: read the lock timeout, set it, lock the row, put the timeout back). A finish does not.
+    // (`lockAccountRow`: read the lock timeout, set it, lock the row, put the timeout back). Since #5206 a finish
+    // takes it too, in one transaction with its stamp (BEGIN, the four, COMMIT), so the delete of the workout's last
+    // exercise cannot cross it.
     const ACCOUNT_LOCKS = 2 * 4
-    const MAIN = { firstSet: 30 + ACCOUNT_LOCKS, laterSet: 31 + ACCOUNT_LOCKS, noIdSet: 32 + ACCOUNT_LOCKS, finish: 9 }
+    const FINISH_LOCK = 4 + 2
+    const MAIN = { firstSet: 30 + ACCOUNT_LOCKS, laterSet: 31 + ACCOUNT_LOCKS, noIdSet: 32 + ACCOUNT_LOCKS, finish: 9 + FINISH_LOCK }
     it('counts', async () => {
       const a = W.payload('base')
       const firstSet = await W.countQueries(() => W.log('base', a))

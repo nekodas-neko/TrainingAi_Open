@@ -237,7 +237,12 @@ export class SQLiteLocalStore implements LocalStore {
 
   async getWorkoutSessions(cutoffDate: string): Promise<LocalWorkoutSession[]> {
     const rows = await querySQL<Record<string, unknown>>(
-      `SELECT * FROM workout_sessions WHERE started_at >= ? AND deleted_at IS NULL ORDER BY started_at`,
+      // #5206: a workout not finished with no exercise left (all deleted) is not a workout to show. The
+      // server keeps its row for the next exercise, and a pull removes the deleted logs themselves.
+      `SELECT * FROM workout_sessions ws WHERE started_at >= ? AND deleted_at IS NULL
+         AND (completed_at IS NOT NULL
+              OR EXISTS (SELECT 1 FROM exercise_logs el WHERE el.workout_session_id = ws.id AND el.deleted_at IS NULL))
+       ORDER BY started_at`,
       [cutoffDate],
     );
     return rows.map(r => ({
