@@ -1,13 +1,13 @@
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
-import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
-import { aestMidnight } from '@trainingai/shared/date-utils'
+import { aestMidnight, DEFAULT_TZ, toAestDay } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { deletedProgramUndos } from './program-phase'
 import { drawnForAnotherProgram } from './drawn-program'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
-import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
+import { earlyDeloadApplies, isEarlyDeloadWeek, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
 
@@ -89,6 +89,29 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
     todaySessionIds: todayRows.map(r => r.id),
     deloadNow: program.earlyDeloadWeekStart != null,
   }
+}
+
+/**
+ * #5170: of these workouts, the ones on a day another of this person's programs still has an early deload for.
+ * Their mark is that deload's too, so an Undo on `programId` leaves it.
+ */
+async function coveredByAnotherDeload(db: Db, userId: string, programId: string, sessionIds: string[]): Promise<Set<string>> {
+  const others = (await db.select({ start: s.programs.earlyDeloadWeekStart, phaseMode: s.programs.phaseMode }).from(s.programs)
+    .where(and(
+      eq(s.programs.userId, userId), ne(s.programs.id, programId), isNull(s.programs.deletedAt),
+      isNotNull(s.programs.earlyDeloadWeekStart),
+    )))
+    .filter(p => earlyDeloadApplies(p.phaseMode))
+  if (others.length === 0) return new Set()
+  const [user] = await db.select({ timezone: s.users.timezone }).from(s.users).where(eq(s.users.id, userId)).limit(1)
+  const workouts = await db.select({ id: s.workoutSessions.id, startedAt: s.workoutSessions.startedAt }).from(s.workoutSessions)
+    .where(and(eq(s.workoutSessions.userId, userId), inArray(s.workoutSessions.id, sessionIds)))
+  return new Set(workouts
+    .filter(w => {
+      const day = toAestDay(w.startedAt, user?.timezone ?? DEFAULT_TZ)
+      return others.some(p => isEarlyDeloadWeek({ earlyDeloadWeekStart: p.start ?? undefined }, day))
+    })
+    .map(w => w.id))
 }
 
 const UNDO_NOT_APPLICABLE_NOTE = 'The program is now run by hand, so the deload week was not put back.'
@@ -246,12 +269,15 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         await tx.update(s.programs)
           .set({ earlyDeloadWeekStart: (before.earlyDeloadWeekStart as string | null) ?? null })
           .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-        if (sessionIds.length > 0) {
+        const held = !wasFlagged && sessionIds.length > 0
+          ? await coveredByAnotherDeload(tx as unknown as Db, userId, targetId, sessionIds) : new Set<string>()
+        const marked = sessionIds.filter(id => !held.has(id))
+        if (marked.length > 0) {
           await tx.update(s.workoutSessions)
             .set({ isEarlyDeload: wasFlagged })
             .where(and(
               eq(s.workoutSessions.userId, userId),
-              inArray(s.workoutSessions.id, sessionIds),
+              inArray(s.workoutSessions.id, marked),
               isNull(s.workoutSessions.deletedAt), // #5122: a workout deleted since is left as it is
             ))
         }
