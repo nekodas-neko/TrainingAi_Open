@@ -16,7 +16,9 @@ import {
 import { AppText, Card, Icon, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { IconName } from '../../../shared/ui/Icon';
-import { ContributorDetails } from './ContributorCard';
+import { DisclosureIcon } from '../../../shared/ui/DisclosureIcon';
+import { FactorRow, FactorTapHint } from './ContributorCard';
+import { useOpenFactors, type FactorMemory } from '../data/open-factors';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { hrProfileSpec, readinessSpec, metricValue } from '../data/models';
 import { dateAxis } from '../data/body-view';
@@ -115,31 +117,46 @@ export function TodayTile({ label, value, unit }: { label: string; value: number
 }
 export function HeartFactors({
   data,
+  memory,
 }: {
   data: z.infer<ReturnType<typeof readinessSpec>['schema']> | null;
+  memory?: FactorMemory;
 }) {
+  // Neither has a score of its own here, so none opens by itself.
+  const { isOpen, toggle } = useOpenFactors(memory, null);
+  const factors = [
+    {
+      key: 'resting_heart_rate',
+      label: 'Resting heart rate',
+      extra:
+        data?.hrMin != null ? `Lowest recorded today: ${metricValue(data.hrMin, 'bpm')}` : undefined,
+    },
+    {
+      key: 'hrv_balance',
+      label: 'Heart-rate variability (HRV)',
+      extra:
+        data?.recentHrv != null || data?.baselineHrv != null
+          ? `Recent 7-day HRV ${metricValue(data?.recentHrv, 'ms')} · baseline ${metricValue(data?.baselineHrv, 'ms')}`
+          : undefined,
+    },
+  ];
   return (
-    <ContributorDetails
-      title="Understanding your heart metrics"
-      factors={[
-        {
-          key: 'resting_heart_rate',
-          label: 'Resting heart rate',
-          extra:
-            data?.hrMin != null
-              ? `Lowest recorded today: ${metricValue(data.hrMin, 'bpm')}`
-              : undefined,
-        },
-        {
-          key: 'hrv_balance',
-          label: 'Heart-rate variability (HRV)',
-          extra:
-            data?.recentHrv != null || data?.baselineHrv != null
-              ? `Recent 7-day HRV ${metricValue(data?.recentHrv, 'ms')} · baseline ${metricValue(data?.baselineHrv, 'ms')}`
-              : undefined,
-        },
-      ]}
-    />
+    <Card>
+      <AppText variant="eyebrow" tone="muted">
+        Understanding your heart metrics
+      </AppText>
+      {factors.map((f) => (
+        <FactorRow key={f.key} factor={f} open={isOpen(f.key)} onToggle={() => toggle(f.key)}>
+          <Stack direction="row" align="center" gap="xxs">
+            <AppText variant="factorLabel" style={{ flexShrink: 1 }}>
+              {f.label}
+            </AppText>
+            <DisclosureIcon expanded={isOpen(f.key)} collapsed="right" size={12} />
+          </Stack>
+        </FactorRow>
+      ))}
+      <FactorTapHint />
+    </Card>
   );
 }
 function HeartProgressImpl({ trends }: { trends: TrendPoint[] | undefined }) {

@@ -105,6 +105,8 @@ export function HealthDetailScreen({
           // `readinessContributors` was Oura's and is never shown as ours (#3000).
           null;
   const heartTiles = heartDetailTiles(state.data);
+  // Which factors stand open, for this screen on this day (#4146).
+  const factorMemory = { account: health.store, day: `${detail}:${health.today}` };
   const gapText = scoreGapText(state.data?.availability, detail);
   const currentNight = health.sleep[0];
   const trendField =
@@ -213,7 +215,7 @@ export function HealthDetailScreen({
               )}
             </Stack>
             <ObservedHeartCard />
-            <HeartFactors data={state.data} />
+            <HeartFactors data={state.data} memory={factorMemory} />
             <HrDayCard title="24h heart rate" />
             <HeartProgress trends={trends.data?.trends} />
           </>
@@ -268,6 +270,7 @@ export function HealthDetailScreen({
               score !== null &&
               state.data?.readinessCompositeContributors && (
                 <ContributorCard
+                  memory={factorMemory}
                   title="What goes into this score"
                   weights={READINESS_WEIGHTS}
                   temperature={state.data.temperatureDeviation}
@@ -292,7 +295,11 @@ export function HealthDetailScreen({
                 />
               )
             ) : (
-              <ContributorCard title={`${title} Contributors`} contributors={contributors} />
+              <ContributorCard
+                memory={factorMemory}
+                title={`${title} Contributors`}
+                contributors={contributors}
+              />
             )}
             {detail === 'sleep' && (
               <>
