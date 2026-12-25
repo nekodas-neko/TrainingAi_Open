@@ -6,7 +6,7 @@ type Props = { children?: ReactNode; title?: string };
 const pass = ({ children }: Props) => createElement('div', null, children);
 const none = () => null;
 
-export const state: { data: Record<string, unknown> | null; today: string } = {
+export const state: { data: Record<string, unknown> | null; today: string; store?: object } = {
   data: null,
   today: '2026-11-08',
 };
@@ -39,6 +39,8 @@ export const [HeartFactors, HeartProgress, HeartHeroValue, HeartTrendCard, Today
 ];
 export const useHealthData = () => ({
   today: state.today,
+  // The same object for an account on every draw: what is open is remembered against it.
+  store: state.store,
   sleep: [],
   ready: true,
 });
