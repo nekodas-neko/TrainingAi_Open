@@ -67,9 +67,7 @@ const SEEDS = Number(process.env.AI_YEAR_SEEDS ?? 5)
 const FIRST = Number(process.env.AI_YEAR_FIRST_SEED ?? 1)
 const DAYS = Number(process.env.AI_YEAR_DAYS ?? 365)
 /** Failures already filed, by the text of the rule that reports them: the issue number. */
-const KNOWN = new Map<string, number>([
-  ['rule 3: a deload outlived its one training week, on a plan stamped with an earlier phase’s weeks', 5210],
-])
+const KNOWN = new Map<string, number>()
 
 describe.skipIf(!canRun)('a year on an AI-planned program', () => {
   let env: Env
@@ -142,17 +140,43 @@ describe.skipIf(!canRun)('a year on an AI-planned program', () => {
     expect(report.filter(line => ![...KNOWN.keys()].some(code => line.startsWith(`${code}:`)))).toEqual([])
   }, 120_000 + SEEDS * 120_000)
 
-  // #5210. Today's behaviour, not the wanted one: the week after the deload week the session type whose plan
-  // moved the program is still shown a deload, and the warm does not refresh it.
-  it('keeps a deload past its week when the plan that moved the program into it is still stored', async () => {
-    const { deloadPlanFromTheMove } = await import('./ai-plan-year/shortest')
-    expect(await deloadPlanFromTheMove(env)).toEqual({
+  // #5210. The issue's sequence: a deload for its one training week, then Build.
+  it('ends a deload after its week when the plan that moved the program into it is still stored', async () => {
+    const { planFromTheMove } = await import('./ai-plan-year/shortest')
+    expect(await planFromTheMove(env, 'realisation')).toEqual({
       firstWarm: 'generated',
-      atTheMove: { phase: 'deload', planned: 'deload', weeks: 2 },
-      nextWarm: 'not_needed',
-      nextScreen: 'Deload',
-      nextPlan: { phase: 'deload', planned: 'deload', weeks: 2 },
+      atTheMove: { phase: 'deload', planned: 'deload', weeks: 0 },
+      nextWarm: 'generated',
+      nextScreen: 'Build',
+      nextPlan: { phase: 'accumulation', planned: 'accumulation', weeks: 0 },
+      reads: { screens: ['Build'], modelCalls: 0 },
     })
     expect(hoisted.reached).toEqual([])
+  })
+
+  // #5210, the other phases. A built-in window is at least two weeks and a plan lasts seven days, so
+  // only a phase set's one-week window lets the moving plan still be stored when the window is up.
+  it.each([
+    { from: 'accumulation', into: 'intensification', next: 'realisation', windows: [2, 1], label: 'Peak' },
+    { from: 'intensification', into: 'realisation', next: 'deload', windows: [2, 2, 1], label: 'Deload' },
+  ] as const)('ends a one-week $into window on time after the plan that moved the program into it', async c => {
+    const { planFromTheMove } = await import('./ai-plan-year/shortest')
+    expect(await planFromTheMove(env, c.from, [...c.windows])).toEqual({
+      firstWarm: 'generated',
+      atTheMove: { phase: c.into, planned: c.into, weeks: 0 },
+      nextWarm: 'generated',
+      nextScreen: c.label,
+      nextPlan: { phase: c.next, planned: c.next, weeks: 0 },
+      reads: { screens: [c.label], modelCalls: 0 },
+    })
+    expect(hoisted.reached).toEqual([])
+  })
+
+  it('drops the stored plan on a tapped move, so the next one is counted in the new phase', async () => {
+    const { planAfterATappedMove } = await import('./ai-plan-year/shortest')
+    const out = await planAfterATappedMove(env)
+    expect(out.tap).toBe(200)
+    expect(out.after).toEqual({ phase: 'intensification', planned: null, weeks: null })
+    expect(out.replanned).toEqual({ phase: 'intensification', planned: 'intensification', weeks: 0 })
   })
 })
