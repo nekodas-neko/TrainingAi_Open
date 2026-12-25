@@ -70,7 +70,7 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
     await undo(change)
     expect(await marked(w)).toBe(true)
     await undo(onB)
-    // B recorded the workout as already marked by the time it started, and no deload covers the day now.
+    // No deload covers the day now.
     expect(await marked(w)).toBe(false)
   })
 
