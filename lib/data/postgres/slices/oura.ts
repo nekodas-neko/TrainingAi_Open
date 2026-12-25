@@ -68,6 +68,7 @@ import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health
 import { activityHrWindows } from '@trainingai/shared/health/activity-hr-windows'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { logError } from '@/lib/observability/log-error'
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -1151,6 +1152,7 @@ export async function upsertOuraCloudSleepPeriods(db: Db, userId: string, rows: 
   const values = collapseOnConflict(rows.map(r => ({ ...r, userId })), r => r.ouraId)
   const t = s.ouraCloudSleepPeriods
   await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     await tx.insert(t).values(values.map(v => ({ ...v, sleepType: null })))
       .onConflictDoUpdate({
         target: [t.userId, t.ouraId],
@@ -2839,7 +2841,7 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  *  would judge only what is left. Returns how many verdicts it stored. */
 export async function freezeWorkoutHrDensity(tx: Db | Tx, cutoff: SQL): Promise<number> {
   const rows = await tx
-    .select({ id: s.workoutHrStats.workoutSessionId, span: workoutHrSpanSql(s.workoutSessions.userId) })
+    .select({ id: s.workoutHrStats.workoutSessionId, userId: s.workoutSessions.userId, span: workoutHrSpanSql(s.workoutSessions.userId) })
     .from(s.workoutHrStats)
     .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.workoutHrStats.workoutSessionId))
     .where(and(
@@ -2850,6 +2852,13 @@ export async function freezeWorkoutHrDensity(tx: Db | Tx, cutoff: SQL): Promise<
             AND r.timestamp >= ${s.workoutSessions.startedAt} AND r.timestamp <= ${s.workoutSessions.completedAt}
             AND r.timestamp < ${cutoff})`,
     ))
+  // #5124: the account rows before the first verdict is written, in id order. The prune then deletes heart
+  // rate, which an account deletion's cascade may already hold while it waits for these verdict rows.
+  if (rows.length > 0) {
+    await tx.select({ id: s.users.id }).from(s.users)
+      .where(inArray(s.users.id, [...new Set(rows.map(r => r.userId))]))
+      .orderBy(s.users.id).for('key share')
+  }
   let stored = 0
   for (const verdict of [true, false]) {
     const ids = rows.filter(r => workoutHrSpanVerdict(r.span) === verdict).map(r => r.id)
@@ -3203,6 +3212,7 @@ export async function writeSetHrr1(
 ): Promise<number> {
   if (!updates.length) return 0
   return db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     let written = 0
     for (const u of updates) {
       const res = await tx.update(s.setHrStats)
@@ -3437,6 +3447,7 @@ export async function replaceOuraDailySummary(db: Db, userId: string, rows: Oura
   if (rows.length === 0) return
   const values = collapseOnConflict(rows.map(r => summaryRowValues(userId, r)), r => r.date)
   await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     await tx.delete(s.ouraDailySummary).where(eq(s.ouraDailySummary.userId, userId))
     await tx.insert(s.ouraDailySummary).values(values)
   })
@@ -4023,6 +4034,7 @@ export async function replaceDaytimeStressBuckets(
   db: Db, userId: string, day: string, buckets: StressBucketRow[],
 ): Promise<void> {
   await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     await tx.delete(s.ouraDaytimeStressBuckets).where(
       and(eq(s.ouraDaytimeStressBuckets.userId, userId), eq(s.ouraDaytimeStressBuckets.day, day)),
     )

@@ -14,6 +14,7 @@ import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume'
 import { toAestDateStr } from '@trainingai/shared/date-utils'
 import { PushedEditedAtSchema, isSupersededEdit, type EditStamp } from '@trainingai/shared/sync/edited-at'
 import { loggedStyleFromSetRows } from '@trainingai/shared/workout/logged-style'
+import { lockAccountRowOn } from '@/lib/coach/lock-wait'
 
 /**
  * Editing and deleting a logged exercise — the ONE implementation both write paths call (RV-175).
@@ -312,6 +313,7 @@ export async function deleteExerciseLogWithRepo(
   let sessionDeleted = false
   try {
     await client.query('BEGIN')
+    await lockAccountRowOn(client, userId) // #5124: before the first row
 
     // Capture the parent session (and exercise name, for PR reconcile below) before
     // deleting so we can remove it if this was its last exercise — otherwise a phantom

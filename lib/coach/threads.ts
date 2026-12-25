@@ -4,6 +4,7 @@ import type { getDb } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
 import { coachUndoGone } from './apply'
 import { TRAINED_SINCE_UNDO, undoRefusalText } from './undo-answer'
+import { lockAccountRow } from './lock-wait'
 
 type Db = ReturnType<typeof getDb>
 
@@ -134,6 +135,7 @@ export async function saveThreadState(
     let existing: StoredMessage[] = []
     let updatedAt: Date | null = null
     if (id) {
+      await lockAccountRow(tx as never, userId) // #5124: the message rows name the person
       // Row lock first (and the ownership check with it): two overlapping saves of one thread queue
       // here instead of interleaving into the (thread_id, position) unique index. A client-supplied
       // id must not reach another user's thread.
@@ -228,6 +230,7 @@ async function insertRows(tx: Tx, threadId: string, userId: string, from: number
  */
 export async function saveThreadDelta(db: Db, userId: string, delta: CoachDelta): Promise<SavedThread | null> {
   const saved = await db.transaction(async tx => {
+    await lockAccountRow(tx as never, userId) // #5124
     const [locked] = await tx
       .select({ id: s.coachThreads.id, title: s.coachThreads.title, updatedAt: s.coachThreads.updatedAt })
       .from(s.coachThreads)

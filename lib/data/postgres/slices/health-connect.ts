@@ -5,6 +5,7 @@ import { projectHealthConnect } from '@trainingai/shared/health/health-connect-p
 import type { getDb } from '../client';
 import * as s from '../schema';
 import { projectionLock, queueHealthDays, rebuildNativeHealth, healthProjectionStart } from './native-health';
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 type Db = ReturnType<typeof getDb>;
 const source = 'health_connect_native' as const;
 export async function applyHealthConnectBatch(
@@ -16,6 +17,7 @@ export async function applyHealthConnectBatch(
   const t = s.healthConnectRecords;
   await db.transaction(async (tx) => {
     await tx.execute(projectionLock(userId, source));
+    await lockAccountRow(tx as never, userId); // #5124
     const ids = [...batch.records.map((row) => row.id), ...batch.deleted];
     const previous = ids.length
       ? await tx

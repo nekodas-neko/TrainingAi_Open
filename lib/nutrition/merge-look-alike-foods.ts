@@ -28,6 +28,7 @@
 // A group that fails rolls back alone and is reported; the others still run. Run again, a merged
 // group plans nothing. Run after a straggler (a log an unsynced device pushed against a retired row)
 // and the straggler moves, which is why a tombstoned row with logs still pointing at it is planned.
+import { lockAccountRow } from '@/lib/coach/lock-wait'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { planLookAlikeMerge, type GroupKind, type MergeFood, type PlannedGroup, type WorstChange } from '@trainingai/shared/nutrition/food-merge'
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds'
@@ -243,6 +244,7 @@ async function applyGroup(
     const groupDates: string[] = []
     const now = new Date()
 
+    await lockAccountRow(tx as never, userId) // #5124: before the first row
     for (const e of g.extras) {
       // Scoped on the user in the WHERE, so a row of someone else's can never be moved even if an id
       // were wrong. `quantity_multiplier * factor` is the whole of the rescale: grams eaten are
