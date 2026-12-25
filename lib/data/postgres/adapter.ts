@@ -1288,7 +1288,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async deletePhaseSet(phaseSetId: string, userId: string): Promise<void> { return prog.deletePhaseSet(this.db, phaseSetId, userId) }
   async updateProgramPhaseSettings(programId: string, userId: string, settings: { phaseMode?: 'manual' | 'automatic' | 'ai_dynamic'; startedAt?: string | null; sessionsPerCycle?: number | null; phaseSetId?: string | null }): Promise<void> { return prog.updateProgramPhaseSettings(this.db, programId, userId, settings) }
   async countSessionsSinceStart(userId: string, programId: string): Promise<number> { return prog.countSessionsSinceStart(this.db, userId, programId) }
-  async countAllSessionsSinceStart(userId: string, programId: string): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId) }
+  async countAllSessionsSinceStart(userId: string, programId: string, opts?: { includeDeleted?: boolean }): Promise<Map<string, number>> { return prog.countAllSessionsSinceStart(this.db, userId, programId, opts) }
+  async getProgramForLateLog(userId: string, programId: string) { return prog.getProgramForLateLog(this.db, userId, programId) }
   async autoRecalibrateCycleAnchor(userId: string, programId: string): Promise<void> { return prog.autoRecalibrateCycleAnchor(this.db, userId, programId) }
   async getActiveProgramWithPhases(userId: string) { return prog.getActiveProgramWithPhases(this.db, userId) }
   async confirmEarlyDeload(userId: string, programId: string, today: string, timezone = DEFAULT_TZ): Promise<void> { return prog.confirmEarlyDeload(this.db, userId, programId, today, timezone) }

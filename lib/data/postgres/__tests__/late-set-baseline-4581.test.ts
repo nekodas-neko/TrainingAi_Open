@@ -263,7 +263,7 @@ describe.skipIf(!canRun)('what the log asks about the session and the workout, i
   it('another person\'s session is not known; a malformed id is not known', async () => {
     expect(await ask(undefined, W.prog.theirs.session)).toBeNull()
     expect(await ask(undefined, 'not-an-id')).toBeNull()
-    expect(await ask()).toEqual({ phaseMode: 'ai_dynamic', workoutSessionExists: false, workoutFinishedInBaseline: false })
+    expect(await ask()).toEqual({ programId: expect.any(String), phaseMode: 'ai_dynamic', workoutSessionExists: false, workoutFinishedInBaseline: false })
   })
 
   it('the workout counts as stored only when it is this person\'s and not deleted', async () => {
