@@ -47,7 +47,7 @@ Code: `lib/coach/lock-wait.ts` (`lockLiftWrites`, `tryLiftWrites`, `withDomainLo
 | `POST /api/injuries`, `logActiveInjury` (#4426) | the per-user, per-area injury lock, through `lockInjuryAreaKey` (the one helper the Coach's create, resolve and Undo use too), bounded by `lockWait` → one select → one insert or update of the injury's own row | takes one lock and holds one row, and nothing else: no lift lock, domain lock, plan, preference or program row, no `users`-row lock. Nothing that holds the area lock waits for a lock this takes after it, so it cannot be one side of a cycle; a wait past `lockWait` is 55P03, answered 503 `busy` with nothing written (`injury-post-lock-4426.test.ts`, the lock held through the helper from a second connection) |
 | A workout log that uses up a lift's one-off, `consumeLiftOneShot` (#4007; `adapter.consumeLiftOneShot`, called from `logExerciseFromPayload`, so both the `workout_log` upload routes) | lift lock (bounded by `lockWait`, a transaction of its own that holds nothing else) → the one conditional `UPDATE` of the lift's preference row → commit, **lock released** → then `restateSpentOneShot` (below) on its own connections | takes the lift lock first and holds one row for one statement; the restate runs after the release, so no lock spans a pooled read (the rule under the store). Ordering against the generation's store: the store holds the lift lock from its re-read of the preferences to its commit, so the consume cannot clear the one-off between that re-read and the store's commit; it runs wholly before the re-read (the store then sees no one-off) or wholly after the commit (the restate's scan then finds the stored plan and strips the step). Before, the consume took no lock and its scan could run before the store committed, leaving the spent step in that plan. A wait past `lockWait` is 55P03 with nothing written; the log is already saved. Its caller logs it and tries the clear once more 500 ms after the log has answered, not in-line (an in-line retry would meet the same lock holder; #4188). A second miss leaves the one-off for the next log. Gated two-connection test: `consume-one-shot-lock-4007.test.ts` |
 | `restateSpentOneShot`, `voidSessionPrescription`, `storePrescription` (the plain store, whose UPDATE carries the same `NOT EXISTS` read of `workout_sessions`, #4113: a plan that carries no preference, a program that is not the AI plan, the check-in fit on a read, the duration re-fit and the Workout Review apply, which pass the marker since #4147, and the fallback below), `exitDeload`, `advancePhase`, `storePendingTransition`, `incrementSessionsInPhase`, the decrement, `setLastSessionRanPrescription`, `updatePrescriptionStatus`, the cache and replace writers | none | one statement on one row each, released with the statement: they wait on a row, never while holding another (#4097, #4119: `setLastSessionRanPrescription` gained a `NOT EXISTS` read of `workout_sessions`. `incrementSessionsInPhase` is now one `UPDATE ... FROM workout_sessions` that reads the finished workout's own row (`completed_at`, `plan_phase`) and writes only the one `session_periodization` row; `completeWorkoutSession` stamps `plan_phase` in the statement that already stamped `completed_at`. A plain read takes no lock, and none of the three holds a second row or takes a lift lock. Measured: with the lift lock held from another connection, a `workout_log` + `complete_workout` upload took 118-135 ms.) |
-| `logExerciseAndSets` (the `workout_log` upload, both routes: `POST /api/log-exercise` and the sync push) and, since #4159, the per-set `effort_vs_plan` / `effort_source` it writes | the person's `users` row, `FOR KEY SHARE` (#5124) → the workout's rows | the two columns ride in the set's own `INSERT ... ON CONFLICT`, in the transaction that already wrote the exercise log and its sets. It takes no lift lock and holds no plan, preference or program row, so it cannot cycle with a lift writer. Measured with the lift lock held 6 s from another connection: a `workout_log` carrying per-set answers + `complete_workout` took 93 ms (`set-log-effort-vs-plan-upload-4159.test.ts`) |
+| `logExerciseAndSets` (the `workout_log` upload, both routes: `POST /api/log-exercise` and the sync push) and, since #4159, the per-set `effort_vs_plan` / `effort_source` it writes | the person's `users` row, `FOR KEY SHARE` (#5124) → the workout row, `FOR KEY SHARE` (#5206, below) → the workout's rows | the two columns ride in the set's own `INSERT ... ON CONFLICT`, in the transaction that already wrote the exercise log and its sets. It takes no lift lock and holds no plan, preference or program row, so it cannot cycle with a lift writer. Measured with the lift lock held 6 s from another connection: a `workout_log` carrying per-set answers + `complete_workout` took 93 ms (`set-log-effort-vs-plan-upload-4159.test.ts`) |
 | `replaceVolumeTargets`, phase-set and phase edits (`program_phases`), `updateProgramPhaseSettings`, `autoRecalibrateCycleAnchor`, `confirmEarlyDeload` | no lift lock (`replaceVolumeTargets` and phase-set saves take the person's `users` row first, `FOR NO KEY UPDATE`, #5124, #5172) | no lift writer touches `program_volume_targets` or `program_phases`; the others write one `programs` row |
 | On-device SQLite writers | none | not Postgres |
 
@@ -149,6 +149,31 @@ written. The app writers among them, all of which take the account row first:
 
 The rest were single statements on their own (a second write only inside a test's transaction), migrations, or the
 deletion's own cascade. A path no test runs is not in that log.
+
+## The workout row: finish, exercise delete and set upload (#5206)
+
+A workout whose exercises were all deleted is kept until a finish removes it, so these writers decide
+what a workout is from its exercises and must not cross. **The order is account row, workout row,
+exercise log, set logs.** `lockAccountRow` does not serialise them: it is `FOR KEY SHARE`, which does
+not conflict with itself. The workout row does.
+
+| Writer | Workout row |
+|---|---|
+| The finish (`finishWorkoutSessionRow`), which stamps the workout or removes an emptied one | `FOR UPDATE`, then every read in a later statement |
+| The delete of one exercise (`deleteExerciseLogWithRepo`) | `FOR UPDATE`, before the log is touched |
+| The delete of a whole workout (`tombstoneWorkoutSessionInTx`) | `FOR UPDATE`, its first statement |
+| The set upload (`logExerciseAndSets`) | `FOR KEY SHARE` with owner and `deleted_at IS NULL`, so it is refused once the workout is deleted |
+
+`FOR NO KEY UPDATE` would not do for the first three: it does not conflict with the `FOR KEY SHARE` an
+upload holds. Uploads do not wait for each other on it (two new logs of one workout still queue for the
+session count, #4659). The first two and the upload bound the wait by `lockWait`, and a wait that runs
+out is 55P03: a 503 on the routes, held and retried by the sync push, never "not found".
+
+No writer locks or updates an exercise log or set and **then** updates `workout_sessions`, which is what
+would deadlock against these. The ones that write both take the workout first: the four above and the
+#3802 history clean. The exercise edit (`editExerciseLogWithRepo`), the exercise renames, the
+lbs-to-kg fix, the style-less 1RM rederive and the record write (`upsertPersonalRecordIfBetter`) hold
+log or set rows and never ask for the workout row. A new writer that does both takes the workout first.
 
 ## What a busy answer is, and who may wait
 

@@ -19,7 +19,7 @@ import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
 import { withUserLock } from './user-lock'
-import { withBoundedLockWait, lockLiftWrites, lockAccountRow } from '../../coach/lock-wait'
+import { withBoundedLockWait, lockLiftWrites, lockAccountRow, lockAccountThenWorkout } from '../../coach/lock-wait'
 import { estWorkoutKcal, plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy'
 import { ageFromDob } from '@trainingai/shared/date-utils'
@@ -219,7 +219,7 @@ import {
 import { LBS_TO_KG } from '@trainingai/shared/workout/units'
 import { logError, logWarn } from '@/lib/observability/log-error'
 import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
-import { removeEmptiedWorkout } from '@/lib/workout/delete-session'
+import { finishWorkoutSessionRow } from '@/lib/workout/delete-session'
 
 /** #3044. How long a Health Connect session is safe from a window sweep after it is stored. */
 const SWEEP_MIN_AGE_MS = 15 * 60_000
@@ -1383,37 +1383,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * there first", which is the normal idempotent path.
    */
   async completeWorkoutSession(workoutSessionId: string, userId: string, completedAt: Date, pausedSec?: number, planPhase?: PeriodizationPhase): Promise<boolean> {
-    // #5206: a workout whose every exercise was deleted is never stamped finished; it is removed, so no
-    // empty workout reaches history or any counter. The account row is the lock that delete takes
-    // (`deleteExerciseLogWithRepo`), so the two cannot cross.
-    const rows = await this.db.transaction(async tx => {
-      await lockAccountRow(tx as never, userId) // #5124: before the first row
-      return tx.update(s.workoutSessions)
-      // #3266: only a build that can pause sends it; an older one leaves the column NULL (never paused).
-      // #4119: `plan_phase` is stamped in this same statement, before any counter runs, so every counter reads
-      // the row as stored. The guard above makes it a one-time write (a repeated finish matches no row), and
-      // COALESCE means a value already stored is never replaced and an absent one leaves NULL.
-      .set({
-        completedAt,
-        ...(pausedSec === undefined ? {} : { pausedSec }),
-        ...(planPhase === undefined ? {} : { planPhase: sql`COALESCE(${s.workoutSessions.planPhase}, ${planPhase})` }),
-      })
-      .where(and(
-        eq(s.workoutSessions.id, workoutSessionId),
-        eq(s.workoutSessions.userId, userId),
-        isNull(s.workoutSessions.completedAt),
-        sql.raw(notEmptiedWorkoutSql()),
-      ))
-      .returning({ id: s.workoutSessions.id })
-    })
-    if (rows.length === 0) await removeEmptiedWorkout(userId, workoutSessionId)
+    // #5206: decided and written in one transaction holding the workout row (`finishWorkoutSessionRow`),
+    // so a set upload or an exercise delete of this workout waits for it, or it waits for them.
+    const stamped = await finishWorkoutSessionRow(userId, workoutSessionId, completedAt, pausedSec, planPhase)
     // #3850: completing is what gives the session its heart-rate window, so a past day it falls on
     // (a workout finished offline and synced later) recomputes its zone minutes.
-    if (rows.length > 0) {
+    if (stamped) {
       dropSessionHrr(userId)   // #4338: completing a session is what gives it a recovery to derive
       await this.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
     }
-    return rows.length > 0
+    return stamped
   }
 
   /**
@@ -1474,7 +1453,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     stamp: EditStamp = { kind: 'server' },
   ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean; deleted?: true }> {
     const written = await this.db.transaction(async tx => {
-      await lockAccountRow(tx as never, userId) // #5124: before the first row
+      // #5124 and #5206: the account row, then the workout row, before the first row (docs/lift-write-lock-order.md).
+      const sessionOwned = await lockAccountThenWorkout(tx as never, userId, log.workoutSessionId)
       // Resolve exercise_id from library (best-effort; NULL for custom exercises)
       const [libRow] = await tx.select({ id: s.exerciseLibrary.id })
         .from(s.exerciseLibrary)
@@ -1496,14 +1476,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // data layer refuses it on its own. One statement, as the replay read alone was.
       const probeRes = await tx.execute(sql`SELECT
           (SELECT ws.user_id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id WHERE el.id = ${clientExerciseLogId} LIMIT 1) AS owner_id,
-          EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed,
-          EXISTS (SELECT 1 FROM workout_sessions WHERE id = ${log.workoutSessionId} AND user_id = ${userId} AND deleted_at IS NULL) AS session_owned`)
-      const probe = (probeRes.rows as { owner_id: string | null; existed: boolean; session_owned: boolean }[])[0]
+          EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed`)
+      const probe = (probeRes.rows as { owner_id: string | null; existed: boolean }[])[0]
       const existing = probe.existed ? { ownerId: probe.owner_id } : undefined
       if (existing && existing.ownerId !== userId) {
         throw new NotFoundError('Exercise log')
       }
-      if (!probe.session_owned) throw new NotFoundError('Workout session')
+      if (!sessionOwned) throw new NotFoundError('Workout session')
       const seenBefore = !!existing
 
       // Issue 2721: a push stamped older than the row's last decided edit is a stale copy — a phone

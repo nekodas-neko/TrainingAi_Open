@@ -36,6 +36,9 @@ const B = '00000000-0000-4000-8000-0000046321b2'
 const id = (n: number) => `00000000-0000-4000-9000-${String(4632_100 + n).padStart(12, '0')}`
 const WS = id(1), EL = id(2)
 
+/** The statement that takes the workout row for an exercise delete. */
+const DELETE_LOCK = 'SELECT id FROM workout_sessions WHERE user_id = $1 AND id ='
+
 describe.skipIf(!canRun)('the owner is in the log edit writes (#4632)', () => {
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
@@ -105,14 +108,15 @@ describe.skipIf(!canRun)('the owner is in the log edit writes (#4632)', () => {
     await pool.query(`INSERT INTO workout_sessions (id, user_id, session_name, started_at) VALUES ($1,$2,'Owner Day','2026-12-01T00:00:00Z')`, [WS, A])
     await pool.query(`INSERT INTO exercise_logs (id, workout_session_id, exercise_name, logged_at, muscle_groups) VALUES ($1,$2,'Owner Curl 4632','2026-12-01T01:00:00Z',ARRAY['biceps'])`, [EL, WS])
     await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1,1,20,10)`, [EL])
-    arm.when = 'UPDATE exercise_logs SET deleted_at'
+    // Just before the workout lock (#5206): once it is held the row cannot change hands.
+    arm.when = DELETE_LOCK
     arm.run = () => pool.query(`UPDATE workout_sessions SET user_id = $1 WHERE id = $2`, [B, WS])
     expect(await deleteExerciseLogWithRepo(repo, A, EL)).toEqual({ found: false, sessionDeleted: false })
     const { rows } = await pool.query(`SELECT (SELECT deleted_at FROM exercise_logs WHERE id=$1) AS el, (SELECT count(*)::int FROM set_logs WHERE exercise_log_id=$1 AND deleted_at IS NULL) AS sets`, [EL])
     expect(rows[0]).toEqual({ el: null, sets: 1 })
   })
 
-  it('a delete of the last log: the session changes hands before its tombstone, nothing is written (#4637 review)', async () => {
+  it('a delete of the last log: the session changes hands before the delete takes it, nothing is written (#4637 review)', async () => {
     const pool = (await import('@/lib/data/postgres/client')).getPool()
     const repo = await (await import('@/lib/data')).getRepositoryAsync()
     const { deleteExerciseLogWithRepo } = await import('@/lib/workout/exercise-log-edits-core')
@@ -121,7 +125,7 @@ describe.skipIf(!canRun)('the owner is in the log edit writes (#4632)', () => {
     await pool.query(`INSERT INTO workout_sessions (id, user_id, session_name, started_at, completed_at) VALUES ($1,$2,'Owner Day','2026-12-01T00:00:00Z','2026-12-01T02:00:00Z')`, [WS, A])
     await pool.query(`INSERT INTO exercise_logs (id, workout_session_id, exercise_name, logged_at, muscle_groups) VALUES ($1,$2,'Owner Curl 4632','2026-12-01T01:00:00Z',ARRAY['biceps'])`, [EL, WS])
     await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1,1,20,10)`, [EL])
-    arm.when = 'UPDATE workout_sessions SET deleted_at'
+    arm.when = DELETE_LOCK
     arm.run = () => pool.query(`UPDATE workout_sessions SET user_id = $1 WHERE id = $2`, [B, WS])
     expect(await deleteExerciseLogWithRepo(repo, A, EL)).toEqual({ found: false, sessionDeleted: false })
     const { rows } = await pool.query(`SELECT (SELECT deleted_at FROM exercise_logs WHERE id=$1) AS el, (SELECT count(*)::int FROM set_logs WHERE exercise_log_id=$1 AND deleted_at IS NULL) AS sets, (SELECT deleted_at FROM workout_sessions WHERE id=$2) AS ws`, [EL, WS])

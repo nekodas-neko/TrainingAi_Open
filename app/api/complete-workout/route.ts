@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isRetryableWriteError } from "@trainingai/shared/sync/retryable-error";
 import { auth } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { CompleteWorkoutPayloadSchema, completeWorkoutFromPayload } from "@trainingai/shared/workout/complete-workout";
 import { reportServerError } from "@/lib/observability";
 import { isLostReadError } from "@trainingai/shared/errors";
+import { safeErrorText } from "@/lib/observability/scrub-params";
 import { reportWithheldOnce, reportStoredWithoutReadOnce } from "@/lib/health/withheld-write-report";
 import { todayInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { syncAndAttributeSessionHr } from "@/lib/workout/post-completion-hr";
@@ -37,6 +39,15 @@ export async function POST(req: NextRequest) {
     // have skipped the baseline step and the plan flag). The answer the phone retries; one report per day.
     if (isLostReadError(err)) {
       reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), 'workout finish (complete_workout)', [err.read]);
+      return NextResponse.json(
+        { error: "Could not finish this workout right now. Try again in a moment." },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+    // #5206: the finish waits for a set upload or an exercise delete of the same workout; a wait that runs
+    // out stored nothing and is not "not found". The answer the phone retries.
+    if (isRetryableWriteError(err)) {
+      console.warn(`[complete-workout] retryable failure, answered 503: ${safeErrorText(err)}`);
       return NextResponse.json(
         { error: "Could not finish this workout right now. Try again in a moment." },
         { status: 503, headers: { "Cache-Control": "private, no-store" } },

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isRetryableWriteError } from "@trainingai/shared/sync/retryable-error";
 import { auth } from "@/auth";
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
@@ -70,6 +71,13 @@ export async function DELETE(req: NextRequest) {
     if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ success: true, sessionDeleted });
   } catch (e) {
+    // #5206: a wait for the workout that ran out deleted nothing. Retryable, and not a fault.
+    if (isRetryableWriteError(e)) {
+      return NextResponse.json(
+        { error: "Could not delete this right now. Try again in a moment." },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     reportServerError(e, { userId, url: '/api/workout-entry' })
     logError('[workout-entry DELETE]', e);
     return NextResponse.json({ error: "Delete failed" }, { status: 500 });
