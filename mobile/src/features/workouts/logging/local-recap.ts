@@ -58,7 +58,7 @@ export function localRecap(
   const session: WorkoutSession = {
     id: workout.id,
     userId: '',
-    sessionId: workout.sessionId,
+    sessionId: workout.sessionId ?? undefined,
     sessionName: workout.sessionName,
     startedAt: new Date(workout.startedAt),
     completedAt: new Date(workout.completedAt),
@@ -74,6 +74,8 @@ export function localRecap(
     .filter(
       (other) =>
         other.id !== workout.id &&
+        // #5102: empty workouts are not a session type, as on the server.
+        workout.sessionId !== null &&
         other.sessionId === workout.sessionId &&
         other.status === 'completed' &&
         other.completedAt !== null,

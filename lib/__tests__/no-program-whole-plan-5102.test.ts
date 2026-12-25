@@ -44,11 +44,17 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
       localDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(at)),
       workoutStartedAt: at,
       setEndTimes: [at + 60_000],
+      // A planned bar only bears on the estimate beside the style that says what share of the basis it is.
+      ...(where.plannedWeights && { progressionStyle: [{ pct: 80, reps: 5, restSec: 90, useFor1rm: true }] }),
       ...where,
     })
     await logExerciseWithRepo(repo, user, payload, TZ)
-    // Saving the same log again, unchanged.
-    return async () => { await logExerciseWithRepo(repo, user, payload, TZ) }
+    return {
+      /** What is stored for this log, whatever else the person has logged. */
+      estimate: async () => (await pool.query('SELECT estimated_1rm FROM exercise_logs WHERE id = $1', [payload.exerciseLogId])).rows[0].estimated_1rm,
+      /** Saves the same log again, unchanged. */
+      saveAgain: async () => { await logExerciseWithRepo(repo, user, payload, TZ) },
+    }
   }
 
   /** A program whose one session is also called "Workout", made now: after any empty workout. */
@@ -132,22 +138,19 @@ describe.skipIf(!canRun)('the plan with and without an empty workout (#5102)', (
   })
 
   it('saving a program log again reads no basis from an empty workout before it', async () => {
-    const saveAgain = new Map<string, () => Promise<void>>()
+    const saved = new Map<string, Awaited<ReturnType<typeof log>>>()
     for (const user of [WITH, WITHOUT]) {
       const sessionId = made.get(user)!.sessionId
       await log(user, TYPED, 80, 9, { sessionId, plannedWeights: [80] })
       if (user === WITH) await log(user, TYPED, 150, 8, { noProgram: true })
-      saveAgain.set(user, await log(user, TYPED, 82, 7, { sessionId, plannedWeights: [82] }))
+      saved.set(user, await log(user, TYPED, 82, 7, { sessionId, plannedWeights: [82] }))
     }
-    // The newest log of a program workout: the first test left a later empty one of the same lift.
-    const newest = async (user: string) => (await pool.query(
-      `SELECT el.estimated_1rm FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
-       WHERE ws.user_id = $1 AND el.exercise_name = $2 AND ws.phase_type IS DISTINCT FROM 'no_program'
-       ORDER BY el.logged_at DESC LIMIT 1`, [user, TYPED])).rows[0].estimated_1rm
-    const before = await newest(WITH)
-    expect(before).toBe(await newest(WITHOUT))
-    for (const user of [WITH, WITHOUT]) await saveAgain.get(user)!()
-    expect(await newest(WITH)).toBe(before)
+    const before = await saved.get(WITH)!.estimate()
+    expect(before).toBe(await saved.get(WITHOUT)!.estimate())
+    // 82 kg read against the 100 kg basis the first log left, not against the empty workout's.
+    expect(before).toBe(100)
+    for (const user of [WITH, WITHOUT]) await saved.get(user)!.saveAgain()
+    expect(await saved.get(WITH)!.estimate()).toBe(before)
   })
 
   it('one logged between two program sessions changes nothing', async () => {

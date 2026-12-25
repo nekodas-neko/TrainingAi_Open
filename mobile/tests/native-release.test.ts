@@ -294,6 +294,9 @@ test("the workflow's permission floor covers everything our own config and modul
   for (const name of [...config.android.permissions, ...modules]) {
     assert.ok(pinned.has(name) || legacy.has(name), `${name} is declared but not pinned in native-release.yml`);
   }
+  // #4928: a release build without these two would read no blood oxygen or breathing rate.
+  for (const name of ['READ_OXYGEN_SATURATION', 'READ_RESPIRATORY_RATE'])
+    assert.ok(pinned.has(`android.permission.health.${name}`), `${name} is not pinned`);
   assert.deepEqual(pinnedBlock('FORBIDDEN_PERMISSIONS'), ['android.permission.ACCESS_BACKGROUND_LOCATION']);
   assert.ok(!pinned.has('android.permission.ACCESS_BACKGROUND_LOCATION'));
 });

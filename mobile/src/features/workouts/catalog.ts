@@ -97,6 +97,8 @@ export type WorkoutCatalog = {
    */
   partial?: true;
   program: WorkoutProgram | null;
+  /** With no program: the server takes an empty workout (#5102). Saved, so it holds offline. */
+  emptyWorkouts?: true;
   recommendation: {
     sessionId: string | null;
     isRestDay: boolean;
@@ -398,7 +400,8 @@ export function buildCatalog(
     ) {
       throw new Error('Inconsistent program response.');
     }
-    return { ...base, program: null };
+    // #5102: only a server that says so keeps an empty workout apart from a program's.
+    return { ...base, program: null, ...(meta.emptyWorkouts === true ? { emptyWorkouts: true as const } : {}) };
   }
   const program = object(meta.program);
   // Not `isActive`: with the active program deleted the server answers with the oldest remaining (#5194).
@@ -560,6 +563,9 @@ export function readSavedCatalog(
     }
     if (recommendation.restSignals !== undefined) {
       recommendation.restSignals = recommendationRestSignals(recommendation.restSignals);
+    }
+    if (saved.emptyWorkouts !== true) {
+      delete saved.emptyWorkouts;
     }
     if (saved.program !== null) {
       const program = object(saved.program);

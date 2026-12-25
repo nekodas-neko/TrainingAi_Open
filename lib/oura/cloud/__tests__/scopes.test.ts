@@ -100,6 +100,7 @@ describe('ouraCloudDeliveredTypes', () => {
     expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.Steps).toBe(OURA_SCOPE_FOR.daily_activity)
     expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.ActiveCaloriesBurned).toBe(OURA_SCOPE_FOR.daily_activity)
     expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.OxygenSaturation).toBe(OURA_SCOPE_FOR.daily_spo2)
+    expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.RespiratoryRate).toBe(OURA_SCOPE_FOR.sleep)
     expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.HeartRate).toBe(OURA_SCOPE_FOR.heartrate)
     expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.HeartRateSeries).toBe(OURA_SCOPE_FOR.heartrate)
     expect(OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE.ActivitySession).toBe(OURA_SCOPE_FOR.workout)

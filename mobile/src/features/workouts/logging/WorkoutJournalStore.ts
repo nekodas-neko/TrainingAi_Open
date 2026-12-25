@@ -48,11 +48,18 @@ import {
 import { previousValueChanges, reusePreviousValues } from './reuse.ts';
 import { prepareSession, recordedIntensity, type SessionStartOptions } from './session-options.ts';
 import {
+  addLift,
+  createEmptyWorkout,
   createWorkout,
+  removeLift,
+  withNextSet,
+  type AddedLift,
   emptyJournal,
   endRest,
   finishStaleWorkout,
   finishWorkout,
+  isNoProgram,
+  openWeight,
   isStaleWorkout,
   mutationFor,
   pauseWorkout,
@@ -655,6 +662,47 @@ export class WorkoutJournalStore {
     }
   };
 
+  /** #5102: an empty workout, with no program. Returns its id, or the open workout's. */
+  startEmpty = async (): Promise<string | null> => {
+    if (!this.current.ready || this.current.busy) {
+      return null;
+    }
+    const active = this.current.data.workouts.find((workout) => workout.status === 'active');
+    if (active) {
+      if (isStaleWorkout(active, this.now())) {
+        this.publish({ message: STALE_WORKOUT_NOTICE });
+        return null;
+      }
+      return active.id;
+    }
+    const workout = createEmptyWorkout(this.connection.timezone, this.now(), this.uuid);
+    workout.timers = { ...this.current.data.preferences.timers };
+    const saved = await this.action((data) => ({ ...data, workouts: [...data.workouts, workout] }));
+    return saved ? workout.id : null;
+  };
+
+  addLift = (workoutId: string, lift: AddedLift) =>
+    this.action((data) => {
+      const weightUnit = data.preferences.unitsByName[liftKey(lift.name)] ?? 'kg';
+      const next = replaceWorkout(data, workoutId, (workout) =>
+        addLift(workout, { ...lift, weightUnit }, this.uuid),
+      );
+      // The list and the history sheet look a unit up by the lift's id, which is new here.
+      const added = next.workouts.find((workout) => workout.id === workoutId)!.exercises.at(-1)!;
+      return {
+        ...next,
+        preferences: {
+          ...next.preferences,
+          units: { ...next.preferences.units, [added.id]: weightUnit },
+        },
+      };
+    });
+
+  removeLift = (workoutId: string, exerciseId: string) =>
+    this.action((data) =>
+      replaceWorkout(data, workoutId, (workout) => removeLift(workout, exerciseId)),
+    );
+
   updateSet = (
     workoutId: string,
     exerciseId: string,
@@ -1015,12 +1063,16 @@ export class WorkoutJournalStore {
           },
         );
         // #4225: a weight recorded away from the one the set opened on carries to the later sets.
-        const next: WorkoutRecord = {
-          ...recordedSet,
-          exercises: recordedSet.exercises.map((x) =>
-            x.id === exerciseId ? carryWeightForward(x, setId) : x,
-          ),
-        };
+        const next: WorkoutRecord = withNextSet(
+          {
+            ...recordedSet,
+            exercises: recordedSet.exercises.map((x) =>
+              x.id === exerciseId ? carryWeightForward(x, setId) : x,
+            ),
+          },
+          exerciseId,
+          this.uuid,
+        );
         const partner = supersetNext(next, exerciseId, setId);
         const summary =
           !partner &&
@@ -1152,7 +1204,8 @@ export class WorkoutJournalStore {
         const rested = endRest(running(workout), now);
         return {
           ...rested,
-          warmupEndedAt: workout.warmupEndedAt ?? now,
+          // An empty workout has no warm-up to measure (#5102).
+          warmupEndedAt: isNoProgram(workout) ? workout.warmupEndedAt : (workout.warmupEndedAt ?? now),
           soloExerciseId: solo ? exerciseId : null,
           exercises: rested.exercises.map((item) =>
             item.id === exerciseId
@@ -1312,6 +1365,18 @@ export class WorkoutJournalStore {
           readyStartedAt: now,
           // Filled in again below in the lift's unit, so no set keeps an earlier one (#5031).
           sets: remaining.map(({ shownUnit: _old, ...set }) => {
+            // #5102: nothing is planned in an empty workout, so the new lift opens as an added one does.
+            if (isNoProgram(workout)) {
+              const weight = openWeight(alternative.exerciseType);
+              return {
+                ...set,
+                id: setIds.get(set.id)!,
+                weight,
+                filledWeight: weight,
+                reps: '',
+                startedAt: null,
+              };
+            }
             const plan = swappedSet(workout, source, set, alternative, history, done);
             return {
               ...set,

@@ -167,6 +167,8 @@ export const historySchema = z.object({
       estimated1rm: finite.nullable(),
       volume: finite.nullable(),
       isDeload: z.boolean(),
+      /** #5102: from an empty workout. Absent from an older server or saved copy. */
+      noProgram: z.boolean().optional(),
       rpeDelta: finite.nullable(),
     }),
   ),

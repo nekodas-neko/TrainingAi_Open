@@ -223,7 +223,7 @@ function HomeRecommendationImpl({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Edit exercise readiness"
-          onPress={() => onReadiness(session)}
+          onPress={() => onReadiness(session ?? undefined)}
           style={{
             minHeight: theme.sizes.touchTarget,
             flexShrink: 1,
@@ -262,14 +262,14 @@ function HomeRecommendationImpl({
       </Stack>
       <Stack direction="row" align="center">
         <SessionGlyph
-          icon={session.icon}
-          position={session.position}
+          icon={session?.icon}
+          position={session?.position ?? 0}
           size={theme.sizes.avatar}
           color={theme.colors.brand}
         />
         <Stack style={{ flex: 1 }}>
           <AppText variant="hero">{model.name}</AppText>
-          {!done && (
+          {!done && session && (
             <Stack direction="row" align="center" wrap gap="lg">
               <Pressable
                 accessibilityRole="button"
@@ -313,14 +313,14 @@ function HomeRecommendationImpl({
           </Stack>
         ))}
       </Stack>
-      {session.phaseDetail && (
+      {session?.phaseDetail && (
         <AppText variant="caption" tone="muted">
           {session.phaseDetail}
         </AppText>
       )}
       {model.action === 'resume' && model.activeId ? (
         <AppButton title="Resume workout" onPress={() => onResume(model.activeId!)} />
-      ) : model.action === 'completed' ? (
+      ) : !session ? null : model.action === 'completed' ? (
         <Stack
           direction="row"
           align="center"

@@ -7,9 +7,9 @@ export type NormalSession = { reps: number[]; weightKg: number[]; plannedReps?: 
 
 /** The newest entry that was not a deload (the history list is newest first), or null. */
 export function lastNormalSession(
-  entries: readonly (NormalSession & { isDeload: boolean })[],
+  entries: readonly (NormalSession & { isDeload: boolean; noProgram?: boolean })[],
 ): NormalSession | null {
-  const entry = entries.find((x) => !x.isDeload && x.reps.length > 0);
+  const entry = entries.find((x) => !x.isDeload && !x.noProgram && x.reps.length > 0);
   if (!entry) return null;
   const { reps, weightKg, plannedReps } = entry;
   return { reps, weightKg, ...(plannedReps ? { plannedReps } : {}) };

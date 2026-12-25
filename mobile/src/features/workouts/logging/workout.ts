@@ -28,6 +28,7 @@ import {
   workoutPreferencesSchema,
 } from './preferences.ts';
 import { warmupBudgetMin } from '@trainingai/shared/workout/duration-model';
+import { NO_PROGRAM_WORKOUT_NAME } from '@trainingai/shared/workout/no-program';
 
 const timestamp = z.number().int().min(1_600_000_000_000).max(4_100_000_000_000);
 const plannedSet = z.object({
@@ -118,8 +119,9 @@ export const pendingDomain = z.enum(['workout_log', 'complete_workout']);
 const reference = z.object({ exerciseId: z.uuid(), setId: z.uuid() });
 const workoutSchema = z.object({
   id: z.uuid(),
-  programId: z.uuid(),
-  sessionId: z.uuid(),
+  // #5102: both null for an empty workout, started with no program (`isNoProgram`).
+  programId: z.uuid().nullable(),
+  sessionId: z.uuid().nullable(),
   sessionName: z.string().min(1).max(200),
   timezone: z.string().min(1),
   date: z
@@ -159,7 +161,8 @@ const workoutSchema = z.object({
   pausedMs: z.number().int().min(0).max(86_400_000).default(0),
   completedAt: timestamp.nullable(),
   status: z.enum(['active', 'completed', 'discarded']),
-  exercises: z.array(exerciseSchema).min(1),
+  // Empty only for an empty workout, before its first lift (checked in `checkSavedWorkout`).
+  exercises: z.array(exerciseSchema),
   runningSet: reference.nullable(),
   // `lastSet`: the rest after an exercise's last set, timed on its summary (#3111). It is never
   // recorded against the set, as in the current app, where the summary opens as the set is logged.
@@ -512,6 +515,12 @@ function checkSavedWorkout(workout: WorkoutRecord, identities: Set<string>) {
   }
   {
     if (
+      (workout.programId === null) !== (workout.sessionId === null) ||
+      (!isNoProgram(workout) && !workout.exercises.length)
+    ) {
+      throw new Error('Missing saved workout session.');
+    }
+    if (
       workout.flow &&
       !workout.exercises.some((exercise) => exercise.id === workout.flow!.exerciseId)
     ) {
@@ -571,6 +580,142 @@ function checkSavedWorkout(workout: WorkoutRecord, identities: Set<string>) {
     }
   }
   own.forEach((id) => identities.add(id));
+}
+
+/**
+ * #5102: whether this is an empty workout, started with no program. It has no session and no planned
+ * sets, weights or reps; everything that would read a plan goes through this.
+ */
+export function isNoProgram(workout: Pick<WorkoutRecord, 'programId'>): boolean {
+  return workout.programId === null;
+}
+
+/** #5102. A new empty workout, named "Workout", with no lifts and no warm-up. */
+export function createEmptyWorkout(
+  timezone: string | null,
+  now: number,
+  uuid: () => string,
+): WorkoutRecord {
+  const tz = timezone ?? DEFAULT_TZ;
+  return workoutSchema.parse({
+    id: uuid(),
+    programId: null,
+    sessionId: null,
+    sessionName: NO_PROGRAM_WORKOUT_NAME,
+    timezone: tz,
+    date: toAestDay(new Date(now), tz),
+    phase: null,
+    isBaseline: false,
+    fromSavedPlan: false,
+    planGeneratedAt: null,
+    startedAt: now,
+    completedAt: null,
+    status: 'active',
+    exercises: [],
+    runningSet: null,
+    rest: null,
+    pending: [],
+    syncedAt: null,
+    syncError: null,
+  });
+}
+
+/** What an empty workout takes from the library, and what was done last with it, if anything. */
+export type AddedLift = Pick<
+  WorkoutExercise,
+  'name' | 'muscles' | 'mainMuscles' | 'secondaryMuscles' | 'equipment' | 'instructions' | 'exerciseType'
+> &
+  Partial<
+    Pick<WorkoutExercise, 'estimated1rm' | 'lastReps' | 'lastWeights' | 'lastDate' | 'allTimePr1rm' | 'weightUnit'>
+  >;
+
+/** The weight a lift opens on in an empty workout: nothing invented, and no added load for bodyweight. */
+export const openWeight = (exerciseType: WorkoutExercise['exerciseType']) =>
+  exerciseType === 'bodyweight' ? '0' : '';
+
+/** A set nothing was planned for: the person fills it in. */
+function openSet(id: string, weight: string, reps = ''): WorkoutSet {
+  return setSchema.parse({
+    id,
+    weight,
+    filledWeight: weight,
+    reps,
+    startedAt: null,
+    completedAt: null,
+    restAfterSec: null,
+    planned: null,
+  });
+}
+
+export function addLift(
+  workout: WorkoutRecord,
+  lift: AddedLift,
+  uuid: () => string,
+): WorkoutRecord {
+  if (workout.status !== 'active' || !isNoProgram(workout)) {
+    throw new Error('Lifts can only be added to an empty workout.');
+  }
+  const exercise = exerciseSchema.parse({
+    ...lift,
+    id: uuid(),
+    logId: uuid(),
+    style: null,
+    deloaded: false,
+    lastWeights: lift.lastWeights ?? [],
+    sets: [openSet(uuid(), openWeight(lift.exerciseType))],
+  });
+  return {
+    ...workout,
+    exercises: [...workout.exercises, exercise],
+    // The person stays on the list: without a flow, the first lift would open its own logger.
+    flow: workout.flow ?? { stage: 'review', exerciseId: exercise.id },
+  };
+}
+
+/** A lift can be taken off the list until it has a logged set. */
+export function removeLift(workout: WorkoutRecord, exerciseId: string): WorkoutRecord {
+  const exercise = workout.exercises.find((x) => x.id === exerciseId);
+  if (workout.status !== 'active' || !isNoProgram(workout) || !exercise) {
+    throw new Error('This lift cannot be removed.');
+  }
+  if (
+    workout.runningSet?.exerciseId === exerciseId ||
+    exercise.sets.some((set) => set.completedAt !== null)
+  ) {
+    throw new Error('A lift with a logged or running set cannot be removed.');
+  }
+  const exercises = workout.exercises.filter((x) => x.id !== exerciseId);
+  return {
+    ...workout,
+    exercises,
+    flow:
+      workout.flow && workout.flow.exerciseId !== exerciseId
+        ? workout.flow
+        : exercises.length
+          ? { stage: 'review', exerciseId: exercises[0].id }
+          : undefined,
+  };
+}
+
+/**
+ * An empty workout has no set count, so a lift always has one open set waiting. After a set is
+ * logged, the next opens on what was just done. Twenty is the most a log holds.
+ */
+export function withNextSet(
+  workout: WorkoutRecord,
+  exerciseId: string,
+  uuid: () => string,
+): WorkoutRecord {
+  if (!isNoProgram(workout)) return workout;
+  return {
+    ...workout,
+    exercises: workout.exercises.map((exercise) => {
+      const last = exercise.sets[exercise.sets.length - 1];
+      return exercise.id !== exerciseId || last.completedAt === null || exercise.sets.length >= 20
+        ? exercise
+        : { ...exercise, sets: [...exercise.sets, openSet(uuid(), last.weight, last.reps)] };
+    }),
+  };
 }
 
 export function createWorkout(
@@ -764,7 +909,8 @@ export function mutationFor(
         }
       : {}),
     sessionName: workout.sessionName,
-    sessionId: workout.sessionId,
+    // #5102: an empty workout names no session, and says so, or the server would match it by name.
+    ...(isNoProgram(workout) ? { noProgram: true } : { sessionId: workout.sessionId }),
     workoutSessionId: workout.id,
     exerciseLogId: exercise.logId,
     setLogIds: sets.map((set) => set.id),

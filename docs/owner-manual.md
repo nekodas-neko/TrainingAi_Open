@@ -397,6 +397,9 @@ release left it. That is why a release with a migration takes a snapshot first, 
 summary flags migrations under *Needs your eyes*. If a migration is what broke, say so — that is
 a restore from the snapshot, which is confirm-first and the Orchestrator walks you through it.
 
+**⚠ Don't roll the server back below `v1.556.0` while a phone holds an empty workout that has not
+uploaded.** An older server saves it as a normal workout, and it stays one.
+
 ### CI is broken and nothing can merge
 
 The ruleset requires five checks, and nobody can bypass it — including you, by design. If CI

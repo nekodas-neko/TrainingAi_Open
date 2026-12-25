@@ -66,8 +66,11 @@ function fixture(
     timezone: 'Australia/Brisbane',
     get: async () => ({}),
     post: async (_path: string, body: unknown) => {
+      // #4928: a server that takes every type says so on each answer.
+      const acceptedTypes = [...healthConnectTypes];
       if ((body as { rebuild?: boolean }).rebuild)
         return {
+          acceptedTypes,
           measurements: remote.size,
           nights: 0,
           days: 0,
@@ -78,7 +81,7 @@ function fixture(
       const batch = healthConnectBatch.parse(body);
       for (const r of batch.records) remote.set(r.id, r);
       for (const id of batch.deleted) remote.delete(id);
-      return { accepted: batch.records.length, deleted: batch.deleted.length };
+      return { acceptedTypes, accepted: batch.records.length, deleted: batch.deleted.length };
     },
   };
   const store = new HealthConnectImportStore(

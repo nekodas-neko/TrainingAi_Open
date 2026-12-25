@@ -119,7 +119,7 @@ Production rejects `android-dev` unless the backend explicitly sets `NATIVE_AUTH
 
 ## Health Connect and data flow
 
-The current reader covers sleep/stages, heart rate, resting heart rate, RMSSD, steps, active calories and weight. More exposes the platform-appropriate connection screen. On a supported phone, make sure Health Connect is available and another health app actually writes data into it; data visible only in that app is not necessarily available through Health Connect. Refer to [Android Health Connect setup](https://developer.android.com/health-and-fitness/health-connect/get-started).
+The current reader covers sleep/stages, heart rate, resting heart rate, RMSSD, steps, active calories, weight, exercise sessions, blood oxygen and breathing rate (the last two only for a server that takes them). More exposes the platform-appropriate connection screen. On a supported phone, make sure Health Connect is available and another health app actually writes data into it; data visible only in that app is not necessarily available through Health Connect. Refer to [Android Health Connect setup](https://developer.android.com/health-and-fitness/health-connect/get-started).
 
 Read `src/integrations/health-connect/reader.android.ts`, `src/features/health/data/HealthConnectImportStore.ts` and `src/features/health/useDeviceHealthImport.android.ts`. The persisted queue uploads to `/api/health-connect/sync`. Backend code retains raw records/provenance and projects supported records into existing health views. Imports resume paged history, process corrections/deletions and recover expired cursors; foreground activity triggers uploads. Background delivery and additional record types remain deferred.
 

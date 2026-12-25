@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { nextExerciseFlow } from './flow.ts';
 import { formatLastSets } from './targets.ts';
 import type { WorkoutExercise, WorkoutRecord } from './workout.ts';
@@ -32,9 +33,19 @@ export function oneRmLine(estimate: string, loadShare: number | null): string {
 }
 
 /** True while any exercise that is still in play has a set not yet done: ending now is early, not the natural finish (#4361). */
-export function setsRemain(workout: Pick<WorkoutRecord, 'exercises'>): boolean {
-  return workout.exercises.some(
+export function setsRemain(workout: Pick<WorkoutRecord, 'exercises'> & Partial<Pick<WorkoutRecord, 'programId'>>): boolean {
+  // #5102: an empty workout always has an open set waiting; finishing it is never "early".
+  return workout.programId !== null && workout.exercises.some(
     (exercise) =>
       !exercise.skipped && !exercise.retired && exercise.sets.some((set) => set.completedAt === null),
   );
+}
+
+/**
+ * What a screen reader says for a row of the session list. `loggedSets` is given for a lift with no
+ * planned number of sets (#5102, an empty workout), which is never "completed".
+ */
+export function exerciseRowLabel(name: string, completed: boolean, loggedSets: number | null) {
+  if (loggedSets === null) return completed ? `${name}, completed` : name;
+  return loggedSets ? `${name}, ${plural(loggedSets, 'set', 'sets')} logged` : name;
 }

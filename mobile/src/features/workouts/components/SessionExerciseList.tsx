@@ -1,4 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
+import { exerciseRowLabel } from '../logging/logger-copy';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
@@ -19,6 +20,8 @@ export function SessionExerciseList({
   completedIds = [],
   injuredMuscles = [],
   trailing,
+  zeroSetsLabel,
+  openEnded = false,
 }: {
   exercises: readonly ExercisePreview[];
   onSelect?: (exercise: ExercisePreview) => void;
@@ -26,6 +29,10 @@ export function SessionExerciseList({
   injuredMuscles?: readonly string[];
   /** A control at the row's end, such as the lift's "…" Coach menu (#3896 step 7). */
   trailing?: (exercise: ExercisePreview) => ReactNode;
+  /** Said in place of “0 sets”, where `setCount` is what has been logged (#5102). */
+  zeroSetsLabel?: string;
+  /** #5102: no number of sets is planned, so a row is never read as completed. */
+  openEnded?: boolean;
 }) {
   const { theme } = useTheme();
   const units = useWeightUnits();
@@ -42,7 +49,7 @@ export function SessionExerciseList({
           <View key={exercise.id}>
             <TouchSurface
               accessibilityRole={onSelect ? 'button' : undefined}
-              accessibilityLabel={`${exercise.name}${completed ? ', completed' : ''}`}
+              accessibilityLabel={exerciseRowLabel(exercise.name, completed, openEnded ? exercise.setCount : null)}
               onPress={onSelect ? () => onSelect(exercise) : undefined}
             >
               <Card
@@ -64,7 +71,7 @@ export function SessionExerciseList({
                     {onSelect ? (
                       <>
                         <AppText variant="micro" tone="brand">
-                          {plural(exercise.setCount, 'set', 'sets')}{exercise.style ? ` · ${exercise.style}` : ''}
+                          {exercise.setCount === 0 && zeroSetsLabel ? zeroSetsLabel : plural(exercise.setCount, 'set', 'sets')}{exercise.style ? ` · ${exercise.style}` : ''}
                         </AppText>
                         <AppText variant="caption" tone="muted">
                           {exercise.lastReps?.length
