@@ -404,7 +404,8 @@ export function buildCatalog(
     return { ...base, program: null, ...(meta.emptyWorkouts === true ? { emptyWorkouts: true as const } : {}) };
   }
   const program = object(meta.program);
-  if (program.userId !== identity.userId || program.isActive !== true) {
+  // Not `isActive`: with the active program deleted the server answers with the oldest remaining (#5194).
+  if (program.userId !== identity.userId) {
     throw new Error('The program belongs to a different account.');
   }
   const programId = text(program.id);

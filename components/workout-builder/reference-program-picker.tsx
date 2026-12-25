@@ -3,6 +3,7 @@
 import { memo } from 'react'
 import { cn } from '@trainingai/shared/utils'
 import type { Program } from '@trainingai/shared/types'
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program'
 
 /**
  * BF-67 step 3 — pick an existing program for the generator to build the new one *similar to*.
@@ -32,6 +33,7 @@ export const ReferenceProgramPicker = memo(function ReferenceProgramPicker({
 }) {
   // Nothing to reference on a first program, and an empty picker explaining itself is furniture.
   if (programs.length === 0) return null
+  const activeId = resolveActiveProgram(programs)?.id
 
   return (
     <div className="space-y-2 pt-2">
@@ -67,7 +69,7 @@ export const ReferenceProgramPicker = memo(function ReferenceProgramPicker({
             )}
           >
             <span className="block truncate">{p.name}</span>
-            {p.isActive && (
+            {p.id === activeId && (
               <span className="block text-2xs font-normal text-muted-foreground">Current</span>
             )}
           </button>

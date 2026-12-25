@@ -5,6 +5,7 @@ import type {
   LocalProgram, LocalProgramSession, LocalSessionExercise,
   LocalProgressionStyle, LocalStyleSet, LocalExerciseLibraryEntry,
 } from './types';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program'
 
 export interface LocalProgramRows {
   programs:    LocalProgram[];
@@ -35,7 +36,7 @@ export interface LocalActiveProgram {
 // today", phase-resolved style) are intentionally null/empty — the offline read
 // paints the *structure* (sessions, exercises, per-set progression) only.
 export function assembleLocalActiveProgram(rows: LocalProgramRows): LocalActiveProgram | null {
-  const program = rows.programs.find(p => p.isActive) ?? rows.programs[0];
+  const program = resolveActiveProgram(rows.programs);
   if (!program) return null;
 
   const setsByStyleId = new Map<string, LocalStyleSet[]>();

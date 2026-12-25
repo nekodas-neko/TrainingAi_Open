@@ -389,5 +389,5 @@ test('an AI program\'s editor and builder no longer offer Auto-apply, and the ma
   assert.ok(row.includes('Change phase manually'));
   assert.ok(row.includes('override'));
   // Still reachable: the active AI program's editor draws it.
-  assert.match(read('ProgramEditor.tsx'), /program\?\.isActive && program\.phaseMode === 'ai_dynamic'[\s\S]{0,40}<ProgramPhaseRow/);
+  assert.match(read('ProgramEditor.tsx'), /active && program\?\.phaseMode === 'ai_dynamic'[\s\S]{0,40}<ProgramPhaseRow/);
 });

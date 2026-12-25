@@ -7,6 +7,7 @@ import type { SavedProgram } from '../workouts/data/models';
 
 export function ProgramCard({
   program,
+  active,
   pending,
   busy,
   onEdit,
@@ -15,6 +16,8 @@ export function ProgramCard({
   onReview,
 }: {
   program: SavedProgram;
+  /** Whether this is the program in use (`resolveActiveProgram`), switched on or not (#5194). */
+  active: boolean;
   pending: boolean;
   busy: boolean;
   onEdit: () => void;
@@ -30,12 +33,12 @@ export function ProgramCard({
         ? 'Phase based'
         : 'Linear';
   return (
-    <Card tone={program.isActive ? 'brand' : 'neutral'} style={{ padding: theme.spacing.sm }}>
+    <Card tone={active ? 'brand' : 'neutral'} style={{ padding: theme.spacing.sm }}>
       <Disclosure
         compact
         title={program.name}
         subtitle={[
-          program.isActive ? 'Active' : null,
+          active ? 'Active' : null,
           approach,
           `${program.sessions.length} ${program.sessions.length === 1 ? 'session' : 'sessions'}`,
           pending ? 'Upload pending' : null,
@@ -58,7 +61,7 @@ export function ProgramCard({
                 <AppText variant="label" style={{ flex: 1 }}>
                   {session.name}
                 </AppText>
-                {program.isActive && program.phaseMode === 'ai_dynamic' && (
+                {active && program.phaseMode === 'ai_dynamic' && (
                   <IconButton
                     icon="forward"
                     label={`Review ${session.name}`}

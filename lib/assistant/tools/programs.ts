@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { toAestDay } from '@trainingai/shared/date-utils'
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program'
 import { withoutTrainerName } from '@/lib/data/postgres/slices/style-copy-name'
 import { defineTool, pageInput, paginate } from '../tool'
 
@@ -15,9 +16,10 @@ export const programsTool = defineTool({
       ctx.repo.listPrograms(ctx.userId),
       ctx.repo.listProgressionStyles(ctx.userId),
     ])
+    const activeId = resolveActiveProgram(all)?.id
     const ordered = all
-      .filter(p => !args.current_only || p.isActive)
-      .sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.createdAt.getTime() - a.createdAt.getTime())
+      .filter(p => !args.current_only || p.id === activeId)
+      .sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId) || b.createdAt.getTime() - a.createdAt.getTime())
     const { items, page } = paginate(ordered, args, 10, 3)
 
     const programs = []
@@ -25,7 +27,7 @@ export const programsTool = defineTool({
       const targets = await ctx.repo.listVolumeTargets(ctx.userId, p.id)
       programs.push({
         name: p.name,
-        current: p.isActive,
+        current: p.id === activeId,
         created_date: toAestDay(p.createdAt, ctx.tz),
         started_date: p.startedAt?.slice(0, 10) ?? null,
         training_goal: p.trainingGoal,

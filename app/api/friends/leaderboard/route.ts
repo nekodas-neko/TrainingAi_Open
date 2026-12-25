@@ -14,6 +14,7 @@ import { longestWeeklyStreak } from '@trainingai/shared/workout/year-review'
 import { profileDisplayName } from '@trainingai/shared/greeting'
 import { rateLimit } from '@/lib/rate-limit'
 import { tooManyRequests } from '@/lib/api/route-errors'
+import { activeProgramIdsSql } from '@/lib/data/postgres/slices/active-program'
 
 function getMondayUtc(tz: string): Date {
   return dateStrMidnightInTz(weekStartForDay(todayInTz(tz)), tz)
@@ -93,7 +94,7 @@ async function handleGet(_req: Request) {
     }).from(s.programs)
       .innerJoin(s.schedules, eq(s.schedules.programId, s.programs.id))
       .leftJoin(s.scheduleDays, eq(s.scheduleDays.scheduleId, s.schedules.id))
-      .where(and(inArray(s.programs.userId, allIds), eq(s.programs.isActive, true), isNull(s.programs.deletedAt))),
+      .where(sql`${s.programs.id} IN ${activeProgramIdsSql(allIds)}`),
 
     // #4635 — the same trained days as above, but bucketed in EACH USER'S OWN timezone. The rows
     // above use the caller's, which is right for the ranking the caller compares; a friend's

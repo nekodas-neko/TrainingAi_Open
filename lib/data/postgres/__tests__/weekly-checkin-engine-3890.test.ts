@@ -204,7 +204,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     const first = await fullSave()
     await pool.query(`INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1,'Later',now() + interval '1 minute')`, [A])
     const second = await fullSave({ lifts: [{ sessionExerciseId: ids['a:sq'], answer: 'about_right' }] })
-    expect(second.kept.map(k => k.exerciseName)).toEqual([SQ])
+    expect(second.kept.map(k => [k.exerciseName, k.liftId])).toEqual([[SQ, liftOf(second.state, SQ).liftId]])
     expect(liftOf(second.state, SQ)).toMatchObject({ effect: 'lowered_one_step', appliedChangeId: liftOf(first.state, SQ).appliedChangeId })
     expect((await coachChanges()).filter(c => !c.undone_at)).toHaveLength(1)
     await expect(engine.undoCheckinEffect(ctxFor(A), first.state.checkin!.id, { kind: 'lift', liftId: liftOf(first.state, SQ).liftId }))
@@ -591,7 +591,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await workoutSince()
     const before = await prefRow()
     const saved = await resaveSquat('about_right')
-    expect(saved.kept).toEqual([{ exerciseName: SQ, detail: "You've trained since this change, so it stays." }])
+    expect(saved.kept).toEqual([{ liftId: liftOf(saved.state, SQ).liftId, exerciseName: SQ, detail: "You've trained since this change, so it stays." }])
     expect((await liftRows()).find(r => r.exercise_name === SQ)).toMatchObject({ effect: 'lowered_one_step' })
     expect(await prefRow()).toEqual(before)
   })
@@ -870,6 +870,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await swap()
     const saved = await save()
     expect(saved.notApplied).toEqual([expect.objectContaining({ exerciseName: BP, reason: 'swapped' })])
+    expect(saved.state.checkin!.lifts.map(l => l.liftId)).toContain(saved.notApplied[0].liftId)
     expect(liftOf(saved.state, BP)).toMatchObject({ effect: 'held' })
   })
 
@@ -1091,6 +1092,26 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
   const heavyOnly = { lifts: [{ sessionExerciseId: ids['a:sq'] ?? '', answer: 'heavy' as const }], pain: null, swap: null, daysOff: null, shorterSessionMin: null }
   const heavySq = () => fullSave({ ...heavyOnly, lifts: [{ sessionExerciseId: ids['a:sq'], answer: 'heavy' }] })
 
+  // #5194: deleting the program moves the check-in to the oldest one left, which holds the same lift in
+  // another slot. A lowering the person undid must still read as undone there.
+  it('#5194: an undone lowering is not re-applied after the program it was made in is deleted', async () => {
+    const first = await heavySq()
+    await engine.undoCheckinEffect(ctxFor(A), first.state.checkin!.id, { kind: 'lift', liftId: liftOf(first.state, SQ).liftId })
+    const old = (await pool.query(
+      `INSERT INTO programs (user_id, name, phase_mode, is_active, training_goal, created_at)
+       VALUES ($1,'Spare 5194','ai_dynamic',false,'strength', now() - interval '200 days') RETURNING id`, [A])).rows[0].id
+    const session = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Spare day',0) RETURNING id`, [old])).rows[0].id
+    const slot = (await pool.query(
+      `INSERT INTO session_exercises (session_id, exercise_name, exercise_id, position, exercise_role, muscle_groups)
+       SELECT $1, exercise_name, exercise_id, 0, exercise_role, muscle_groups FROM session_exercises WHERE id = $2 RETURNING id`,
+      [session, ids['a:sq']])).rows[0].id
+    const { rows } = await pool.query(`SELECT program_id FROM program_sessions WHERE id = (SELECT session_id FROM session_exercises WHERE id = $1)`, [ids['a:sq']])
+    await (await import('@/lib/data')).getRepositoryAsync().then(r => r.deleteProgram(A, rows[0].program_id))
+    const again = await fullSave({ ...heavyOnly, lifts: [{ sessionExerciseId: slot, answer: 'heavy' }] })
+    expect(again.notApplied.map(n => n.reason)).toEqual(['undone'])
+    expect((await coachChanges()).filter(c => !c.undone_at)).toHaveLength(0)
+  })
+
   it('B1: a miss loaded heavier than planned is not a missed rep; GET and the save agree, and Heavy is held', async () => {
     await setSqMiss('weight_kg = 82.5')
     const state = await engine.readCheckinState(ctxFor(A))
@@ -1132,7 +1153,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     await engine.undoCheckinEffect(ctxFor(A), first.state.checkin!.id, { kind: 'lift', liftId })
     const again = await heavySq()
     expect(liftOf(again.state, SQ)).toMatchObject({ effect: 'held', appliedChangeId: null })
-    expect(again.notApplied).toEqual([expect.objectContaining({ exerciseName: SQ, reason: 'undone' })])
+    expect(again.notApplied).toEqual([expect.objectContaining({ exerciseName: SQ, reason: 'undone', liftId: liftOf(again.state, SQ).liftId })])
     expect((await coachChanges()).filter(c => !c.undone_at)).toHaveLength(0)
     expect(await pref(SQ)).toMatchObject({ next_load_step: null })
     // And once more: still not.

@@ -17,7 +17,7 @@ async function show(isActive: boolean) {
   const program = { id: 'p', name: 'Test program', isActive, phaseMode: 'automatic', sessions: [] };
   await dom.act(async () =>
     dom.root.render(
-      dom.h(ProgramCard, { key: String(isActive), program, pending: false, busy: false, onEdit: noop, onActivate: () => activations++, onDelete: noop, onReview: noop }),
+      dom.h(ProgramCard, { key: String(isActive), program, active: isActive, pending: false, busy: false, onEdit: noop, onActivate: () => activations++, onDelete: noop, onReview: noop }),
     ),
   );
 }
@@ -41,4 +41,17 @@ test('an inactive program: no tick on the row, a named button above Delete, and 
 test('the active program has no such button', async () => {
   await show(true);
   assert.ok(!buttons().includes(TITLE));
+});
+
+// #5194: the program in use after the active one is deleted carries the mark, and can still be switched on.
+test('a program in use but not switched on acts as the active one and keeps its button', async () => {
+  const program = { id: 'p', name: 'Test program', isActive: false, phaseMode: 'ai_dynamic', sessions: [{ id: 's', name: 'Upper' }] };
+  const noop = () => {};
+  await dom.act(async () =>
+    dom.root.render(
+      dom.h(ProgramCard, { key: 'fallback', program, active: true, pending: false, busy: false, onEdit: noop, onActivate: noop, onDelete: noop, onReview: noop }),
+    ),
+  );
+  assert.match(root().textContent ?? '', /Review Upper/);
+  assert.ok(buttons().includes(TITLE));
 });

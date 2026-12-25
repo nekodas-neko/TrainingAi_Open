@@ -155,8 +155,11 @@ export const checkinStateSchema = z.object({
 
 export const saveOutcomeSchema = z.object({
   state: checkinStateSchema,
-  /** Lifts whose earlier change could not be taken back and so stays as it was (never doubled). */
-  kept: z.array(z.object({ exerciseName: z.string(), detail: z.string() })),
+  /**
+   * Lifts whose earlier change could not be taken back and so stays as it was (never doubled). Both lists
+   * name the answer's row by `liftId` (`checkin.lifts[].liftId`): a row's name can differ after a rename (#5192).
+   */
+  kept: z.array(z.object({ liftId: z.string(), exerciseName: z.string(), detail: z.string() })),
   /**
    * Lifts whose lowering was not applied, so they are `held` instead:
    *   - `refused`: the writer refused it (the detail says why);
@@ -164,7 +167,7 @@ export const saveOutcomeSchema = z.object({
    *     redo it. Changing the answer away and back is the way to ask for it again;
    *   - `swapped`: the slot now holds the lift an accepted swap put there, so a lowering would land on it.
    */
-  notApplied: z.array(z.object({ exerciseName: z.string(), detail: z.string(), reason: z.enum(CHECKIN_NOT_APPLIED_REASONS) })),
+  notApplied: z.array(z.object({ liftId: z.string(), exerciseName: z.string(), detail: z.string(), reason: z.enum(CHECKIN_NOT_APPLIED_REASONS) })),
 })
 
 export type CheckinSummaryShape = z.infer<typeof checkinSummarySchema>
@@ -233,7 +236,9 @@ export const lenientCheckinStateSchema = checkinStateSchema.extend({
 
 export const lenientSaveOutcomeSchema = saveOutcomeSchema.extend({
   state: lenientCheckinStateSchema,
-  notApplied: z.array(z.object({ exerciseName: z.string(), detail: z.string(), reason: z.string() })),
+  // An older server sends no `liftId`: the phone then matches the row by name (#5192).
+  kept: z.array(z.object({ liftId: z.string().optional(), exerciseName: z.string(), detail: z.string() })),
+  notApplied: z.array(z.object({ liftId: z.string().optional(), exerciseName: z.string(), detail: z.string(), reason: z.string() })),
 })
 
 export type LenientCheckinState = z.infer<typeof lenientCheckinStateSchema>
