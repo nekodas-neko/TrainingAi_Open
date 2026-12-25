@@ -8,13 +8,13 @@ import { waterTodayLine } from '../src/features/health/data/water-entry.ts';
 
 test('the sheet line is the tile total in the tile’s words', () => {
   assert.equal(waterTodayLine(750), 'Today so far: 750 ml');
-  assert.equal(waterTodayLine(null), 'Today so far: none yet');
+  assert.equal(waterTodayLine(null), null);
   assert.equal(waterTodayLine(0), 'Today so far: none yet');
 });
 
 test('the sheet reads the same body total as the tile and no longer repeats its title', () => {
   const sheet = readFileSync(new URL('../src/features/health/components/MetricLogSheet.tsx', import.meta.url), 'utf8');
-  assert.match(sheet, /waterTodayLine\(health\.body\?\.today\?\.waterMl\)/);
+  assert.match(sheet, /waterTodayLine\(useHealthSelector\(knownWaterMl\)\)/);
   assert.doesNotMatch(sheet, /title="Add water"/);
 });
 

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
 import { AppButton, AppText, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
-import { useHealthData } from '../data/HealthDataProvider';
-import { waterEntry, waterLogAction, waterTodayLine } from '../data/water-entry';
+import { useHealthData, useHealthSelector } from '../data/HealthDataProvider';
+import { knownWaterMl, waterEntry, waterLogAction, waterTodayLine } from '../data/water-entry';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 export type LogMetric = 'weightKg' | 'bodyFat' | 'steps' | 'waterMl';
 export const logLabels: Record<LogMetric, string> = {
@@ -27,6 +27,7 @@ export function MetricLogSheet({
   onClose: () => void;
 }) {
   const health = useHealthData();
+  const todayLine = waterTodayLine(useHealthSelector(knownWaterMl));
   const [value, setValue] = useState(initial === null ? '' : String(initial));
   const undo = useUndo();
   const [busy, setBusy] = useState(false);
@@ -105,9 +106,7 @@ export function MetricLogSheet({
   }
   return (
     <Sheet visible title={`Log ${logLabels[field]}`} onClose={onClose}>
-      {field === 'waterMl' && (
-        <AppText tone="muted">{waterTodayLine(health.body?.today?.waterMl)}</AppText>
-      )}
+      {field === 'waterMl' && todayLine && <AppText tone="muted">{todayLine}</AppText>}
       {field === 'waterMl' && (
         <Grid columns={3}>
           {[150, 250, 330, 500, 750, 1000].map((ml) => (
