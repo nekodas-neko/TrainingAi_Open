@@ -95,7 +95,7 @@ export const LOCK_PG_LOCKS_OBJID = MIGRATION_TEST_LOCK_KEY
 export async function runMigrationSql(
   pool: Pool,
   sql: string,
-  { onBusy, timeoutMs = 20_000 }: { onBusy?: () => void; timeoutMs?: number } = {},
+  { onBusy, timeoutMs = 12_000 }: { onBusy?: () => void; timeoutMs?: number } = {},
 ) {
   const client = await pool.connect()
   try {
