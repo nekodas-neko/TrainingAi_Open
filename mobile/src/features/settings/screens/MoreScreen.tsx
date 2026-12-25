@@ -163,11 +163,13 @@ function MoreScreenImpl({
                     density="snug"
                     divider={false}
                     title={pendingLine}
-                    titleTone="danger"
+                    titleColor={theme.status.warning}
                     accessibilityLabel={`${pendingLine}. Review`}
-                    leading={<Icon name="shieldPlain" tone="danger" size={theme.sizes.iconCompact} />}
+                    leading={
+                      <Icon name="shieldPlain" color={theme.status.warning} size={theme.sizes.iconCompact} />
+                    }
                     trailing={
-                      <AppText variant="label" tone="danger">
+                      <AppText variant="label" style={{ color: theme.status.warning }}>
                         Review
                       </AppText>
                     }

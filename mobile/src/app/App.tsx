@@ -157,7 +157,7 @@ function AppShell() {
       refreshWorkoutsIfStale();
     }
   }
-  const moreTab = useMoreTabRequest();
+  const moreTab = useMoreTabRequest(accountKey);
   // A way in that is about the person asks for Profile; the tab bar keeps whichever view was in use.
   function openProfileView() {
     moreTab.ask('profile');

@@ -25,10 +25,10 @@ export const Icon = () => null;
 export const AttentionDot = () => h('span', { id: 'dot' });
 export const MetricTile = () => null;
 export const StatusIndicator = () => null;
-export const ListRow = ({ title, subtitle, trailing, onPress, disabled }: P) =>
+export const ListRow = ({ title, titleColor, subtitle, trailing, onPress, disabled }: P) =>
   h(
     'button',
-    { 'data-row': title, 'data-subtitle': subtitle ?? '', onClick: onPress as () => void, disabled: !!disabled },
+    { 'data-row': title, 'data-titlecolor': titleColor, 'data-subtitle': subtitle ?? '', onClick: onPress as () => void, disabled: !!disabled },
     title as string,
     trailing as ReactNode,
   );
@@ -42,7 +42,7 @@ export const SegmentedControl = ({ options, onChange }: P) =>
     ),
   );
 export const useTheme = () => ({
-  theme: { spacing: {}, sizes: {}, colors: {}, status: {} },
+  theme: { spacing: {}, sizes: {}, colors: {}, status: { warning: 'amber' } },
 });
 export const deviceHealthName = 'Health Connect';
 export const FriendsPanel = () => h('div', { id: 'friends' });

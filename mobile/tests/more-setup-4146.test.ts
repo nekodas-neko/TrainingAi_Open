@@ -95,6 +95,7 @@ test('an admin gets the Admin console row, and a first row only while something 
   const line = '2 accounts waiting · 1 new feedback';
   assert.equal(titles()[0], line);
   assert.match(rows()[0].textContent!, /Review$/);
+  assert.equal(rows()[0].dataset.titlecolor, 'amber', 'a caution, not a fault');
   await tap(line);
   assert.deepEqual(opened, ['openAdmin']);
   await tap('Admin console');

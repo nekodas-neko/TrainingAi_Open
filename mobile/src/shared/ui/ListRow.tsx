@@ -10,6 +10,7 @@ import { PRESSED_OPACITY } from './pressFeedback';
 export function ListRow({
   title,
   titleTone,
+  titleColor,
   subtitle,
   subtitleColor,
   highlight,
@@ -29,6 +30,7 @@ export function ListRow({
   title: string;
   /** 'danger' draws the title red, for a destructive row. */
   titleTone?: 'danger';
+  titleColor?: string;
   subtitle?: string;
   subtitleColor?: string;
   /** Spoken name when it must carry more than the title (it should still contain the visible words). */
@@ -68,7 +70,11 @@ export function ListRow({
     <>
       {leading}
       <Stack gap="xs" style={{ flex: 1 }}>
-        <AppText variant="label" tone={titleTone}>
+        <AppText
+          variant="label"
+          tone={titleTone}
+          style={titleColor ? { color: titleColor } : undefined}
+        >
           {title}
         </AppText>
         {!!subtitle && (
