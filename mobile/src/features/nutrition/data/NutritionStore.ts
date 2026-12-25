@@ -706,8 +706,8 @@ export class NutritionStore {
   // #4791. Readers that show no status (`syncing`, `loading`) listen here instead: a publish that
   // changes only those two fields does not wake them, and their snapshot keeps its identity.
   private dataListeners = new Set<() => void>();
-  /** #4429. A held picture's version, so each is worked out once. */
-  private readonly photoVersions = new Map<string, string>();
+  /** #4429. A saved row's picture version. Keyed by the row, so it goes when the row goes. */
+  private readonly photoVersions = new WeakMap<object, string>();
   private dataCurrent: NutritionState = emptyNutrition;
   private announceTimer: ReturnType<typeof setTimeout> | null = null;
   private announcePending = false;

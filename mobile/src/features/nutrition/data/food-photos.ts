@@ -61,26 +61,29 @@ export async function fillPhotos(
   kind: PhotoKind,
   answer: unknown,
   state: Held,
-  /** Versions already worked out, by picture. */
-  versions: Map<string, string>,
+  /** Versions already worked out, by row, so the picture's text is never kept as a key. */
+  versions: WeakMap<object, string>,
   post: (path: string, body: unknown) => Promise<unknown>,
 ): Promise<unknown> {
-  const versionOf = (uri: string) => {
-    let version = versions.get(uri);
-    if (!version) versions.set(uri, (version = foodPhotoVersion(uri)));
+  const versionOf = (row: object, uri: string) => {
+    let version = versions.get(row);
+    if (!version) versions.set(row, (version = foodPhotoVersion(uri)));
     return version;
   };
   const left = foodsOf(kind, answer).filter((food) => typeof food.photoVersion === 'string');
   if (!left.length) return answer;
   const found = new Map<string, string | null>();
+  const matched = new Set<string>();
   /** The version still being looked for, by food. */
   const wanted = new Map(left.map((food) => [food.id, food.photoVersion as string]));
-  for (const { id, imageDataUri: uri } of copies(state)) {
+  for (const row of copies(state)) {
+    const { id, imageDataUri: uri } = row;
     if (typeof id !== 'string' || typeof uri !== 'string') continue;
     const version = wanted.get(id);
     // A version starts with its picture's length, so another length is not worth hashing.
-    if (version?.startsWith(`${uri.length}-`) && versionOf(uri) === version) {
+    if (version?.startsWith(`${uri.length}-`) && versionOf(row, uri) === version) {
       found.set(id, uri);
+      matched.add(id);
       wanted.delete(id);
       // Before the next copy is touched.
       if (!wanted.size) break;
@@ -96,8 +99,12 @@ export async function fillPhotos(
     if (picture === undefined) {
       throw new Error('A food picture could not be read.');
     }
-    const { photoVersion: _, ...rest } = food;
-    return { ...rest, imageDataUri: picture } as Food;
+    const { photoVersion, ...rest } = food;
+    const filled = { ...rest, imageDataUri: picture } as Food;
+    // A picture matched on the phone has the version the server named, so the next read need not
+    // work it out again from this row.
+    if (matched.has(food.id)) versions.set(filled, photoVersion as string);
+    return filled;
   };
   if (kind === 'foods') return (answer as Food[]).map(fill);
   if (kind === 'logs') {
