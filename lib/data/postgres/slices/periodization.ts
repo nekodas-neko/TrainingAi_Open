@@ -154,6 +154,27 @@ export async function boundedReadWrite<T>(db: Db, write: (tx: Db) => Promise<T>)
   }
 }
 
+/** A program write that gave up on a lock: its one `error_events` row, and the `BusyError` (409) to throw. */
+export function busyProgramWrite(db: Db, userId: string, err: unknown, reportOncePerMs?: number): BusyError {
+  // Written straight to `error_events` with the same handle: `reportServerError` reaches the database
+  // through `@/lib/data`, which would make this slice import its own composition root (as `oura.ts`'s
+  // `recordPruneFailure`). Only the code and a fixed text, never the failed statement's parameters.
+  const code = [err, (err as { cause?: unknown })?.cause].map(e => (e as { code?: unknown } | null)?.code).find(c => typeof c === 'string')
+  const message = `program write gave up on a lock (${code ?? 'lock wait'}); nothing was written`
+  const once = reportOncePerMs
+  trackPendingWrite((once == null
+    ? db.insert(s.errorEvents).values({ userId, source: 'server', message, stack: null, url: 'periodization/program-write', userAgent: null })
+    : db.execute(sql`
+        INSERT INTO error_events (user_id, source, message, url)
+        SELECT ${userId}::uuid, 'server', ${message}::text, 'periodization/program-write'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM error_events
+          WHERE user_id = ${userId} AND message = ${message} AND url = 'periodization/program-write'
+            AND created_at > now() - make_interval(secs => ${once / 1000}))`)
+  ).catch(e => logError('[periodization] could not record the busy write:', e)))
+  return new BusyError()
+}
+
 /**
  * #4082 review: one transaction for a writer that updates SEVERAL of a program's stored-plan rows, holding
  * the person's lift-write lock (`lockLiftWrites`, the one a Coach apply and a weekly check-in take first).
@@ -197,25 +218,7 @@ export async function withProgramWriteLock<T>(db: Db, userId: string, run: (tx: 
     })
   } catch (err) {
     if (isLockWaitTimeout(err) && read) throw new BusyError()
-    if (isLockWaitTimeout(err)) {
-      // Written straight to `error_events` with the same handle: `reportServerError` reaches the database
-      // through `@/lib/data`, which would make this slice import its own composition root (as `oura.ts`'s
-      // `recordPruneFailure`). Only the code and a fixed text, never the failed statement's parameters.
-      const code = [err, (err as { cause?: unknown })?.cause].map(e => (e as { code?: unknown } | null)?.code).find(c => typeof c === 'string')
-      const message = `program write gave up on a lock (${code ?? 'lock wait'}); nothing was written`
-      const once = mode.reportOncePerMs
-      trackPendingWrite((once == null
-        ? db.insert(s.errorEvents).values({ userId, source: 'server', message, stack: null, url: 'periodization/program-write', userAgent: null })
-        : db.execute(sql`
-            INSERT INTO error_events (user_id, source, message, url)
-            SELECT ${userId}::uuid, 'server', ${message}::text, 'periodization/program-write'
-            WHERE NOT EXISTS (
-              SELECT 1 FROM error_events
-              WHERE user_id = ${userId} AND message = ${message} AND url = 'periodization/program-write'
-                AND created_at > now() - make_interval(secs => ${once / 1000}))`)
-      ).catch(e => logError('[periodization] could not record the busy write:', e)))
-      throw new BusyError()
-    }
+    if (isLockWaitTimeout(err)) throw busyProgramWrite(db, userId, err, mode.reportOncePerMs)
     throw err
   }
 }

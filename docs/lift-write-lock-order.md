@@ -32,7 +32,7 @@ Code: `lib/coach/lock-wait.ts` (`lockLiftWrites`, `tryLiftWrites`, `withDomainLo
 | `clearProgramPrescriptions` | program lock → one update | same |
 | `setBaselineComplete`, `recordBaselineAnchors` (complete) | program lock → program's plan rows, id order → own row | same |
 | `recordBaselineAnchors` (partial), `revertAutoAdoptedBaseline` | none | one row, one statement |
-| `saveProgram` of an existing program (editor save, with the plan void) | program lock → programs row → sessions, exercises, cascade-deleted plan rows → restore → void | same; a new program has no plan rows and takes no lock |
+| `saveProgram` of an existing program (editor save, with the plan void) | program lock → programs row → sessions, exercises, cascade-deleted plan rows → restore → void | same. A new program has no plan rows and takes no lift lock; it takes the account row first (#5198, the saves-that-replace paragraph below), and a wait past `lockWait` is `BusyError` too |
 | `deleteProgram` (a tombstone since #4145) | program lock → one `UPDATE programs SET deleted_at` on the program's own row. No cascade: the sessions, plan rows and phase set are left in place, so it holds no plan row | takes the lift lock first, holds one row |
 | `restoreProgram` (Undo of the delete, #4145) | none | one `UPDATE` of one `programs` row (clears `deleted_at`, and `is_active` when another program is active by then); it waits for a row, never while holding another |
 | `reconcileSessionsInPhase` | one statement: try-lift-lock, then the update; skips if the lock is not free | never waits for the lock. The try-lock runs first on EVERY call and is held for that one statement, drift or not (#4098: the earlier comment said a read with nothing to repair never took it). While it holds it no other lift-lock taker holds a row, and the lock-free writers hold one row for one statement, so the update's row order cannot cycle |
@@ -107,7 +107,7 @@ cycle: they had no row the cascade could meet. Test a new writer against a fille
 | `ensureMealLoggingDay`, `setMealLoggingStatus` | day's status rows | no cycle reproduced |
 | `pruneHeartrate` | the account rows of the workouts it freezes, id order → their verdict rows → the old heart rate | cycle: it held a verdict row and then deleted heart rate the cascade had already reached |
 | `saveProgram` of an existing program | lift lock → account → program → sessions, exercises, plan rows | cycle, once the program has one linked workout or plan row |
-| `saveProgram` of a new program | its first insert names the user → the rest | no cycle |
+| `saveProgram` of a new program | account (`FOR NO KEY UPDATE`, #5198) → its own new rows | no cycle: it takes the account before any row |
 | `setProgramPhase`, `realignProgramPhase` (and `advanceProgramPhase`, which calls the first) | lift lock → account → plan rows, some written twice | cycle |
 | the other program-lock writers (`setProgramPendingTransition`, `clearProgramPrescriptions`, the baseline writes, `deleteProgram`, the generation's store) | lift lock → account → their rows | no cycle reproduced before; take the account through `withProgramWriteLock` |
 | `upsertPersonalRecordIfBetter` | account → exercise log `FOR SHARE` → record | cycle |

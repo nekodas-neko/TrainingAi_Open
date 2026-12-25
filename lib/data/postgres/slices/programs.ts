@@ -15,7 +15,8 @@ import { isUuid } from '@trainingai/shared/validation/uuid'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
 import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
-import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
+import { withProgramWriteLock, voidProgramPrescriptionsIn, busyProgramWrite } from './periodization'
+import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
 import { activeProgramIdSql } from './active-program'
 
@@ -181,7 +182,8 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  * those sessions' stored-plan rows (several rows, no stated order); a weekly check-in updates one plan row
  * per lift. So an edit takes the person's lift-write lock first, like the phase movers (#4082 review 2):
  * a wait past the bound, a statement timeout or a deadlock rolls the whole save back as `BusyError` (409).
- * A new program has no plan rows and takes none.
+ * A new program has no plan rows and takes no lift lock; it takes the account row first (#5198), and a wait
+ * past the bound for that is the same `BusyError`.
  */
 export async function saveProgram(db: Db, userId: string, input: Program, opts: { voidPrescriptions?: boolean; editedFrom?: string } = {}): Promise<Program> {
   // #4329: the write schema makes sessions, exercises and muscle groups optional, so a hand-built body can
@@ -535,7 +537,12 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       createdAt: pRow.createdAt, updatedAt: pRow.updatedAt,
     }
   }
-  return program.id ? withProgramWriteLock(db, userId, write) : db.transaction(write)
+  if (program.id) return withProgramWriteLock(db, userId, write)
+  // #5198: a new program waits for the account row too, so its wait past the bound answers busy the same way.
+  return db.transaction(write).catch((err: unknown) => {
+    if (isLockWaitTimeout(err)) throw busyProgramWrite(db, userId, err)
+    throw err
+  })
 }
 
 /**
