@@ -369,3 +369,34 @@ for (const status of [404, 429, 500]) {
   test(`a photo read answered ${status} is read whole instead`, () =>
     newFoodThen((at) => at.failPhotos(new ApiError(status))));
 }
+
+test('a save made while the pictures are on their way is not covered by the older answer', async () => {
+  const at = server();
+  const p = phone(at);
+  await p.start();
+  const f = food(7, picture('GGGG'));
+  at.foods.set(f.id, f);
+  at.log(407, f.id);
+  let release = () => {};
+  at.holdPhotos(new Promise<void>((resolve) => (release = resolve)));
+  const savedAt = p.store.getSnapshot().savedAt[`logs:${date}`];
+  const reading = p.store.refresh('logs', date, true);
+  for (let i = 0; i < 200 && !at.photoReads.length; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(at.photoReads.length, 1, 'the picture read is in flight');
+  await p.store.logFoods(
+    [{ ...at.foods.get(id(201))!, quantityMultiplier: 3 }],
+    date,
+    mealType.id,
+  );
+  release();
+  at.holdPhotos(null);
+  await reading;
+  assert.equal(p.shown().has(f.id), false, 'the answer read before the save is dropped');
+  assert.ok(p.store.view(date).logs.some((l) => l.quantityMultiplier === 3));
+  assert.equal(p.store.getSnapshot().savedAt[`logs:${date}`], savedAt);
+  await p.store.refresh('logs', date, true);
+  assert.equal(p.shown().get(f.id), picture('GGGG'));
+  p.store.cancel();
+});
