@@ -42,11 +42,17 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
     await pool.query(`UPDATE programs SET is_active = false WHERE user_id = $1`, [U])
     await pool.query(`UPDATE programs SET is_active = true WHERE id = $1`, [id])
   }
-  const workout = async () => (await pool.query(
-    `INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1,'Day',$2) RETURNING id`, [U, NOON])).rows[0].id as string
+  const workout = async (at = NOON, programId: string | null = null) => {
+    const session = programId && (await pool.query(
+      `INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'Day',0) RETURNING id`, [programId])).rows[0].id
+    return (await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_id, session_name, started_at) VALUES ($1,$2,'Day',$3) RETURNING id`,
+      [U, session, at])).rows[0].id as string
+  }
   const marked = async (id: string) => (await pool.query(`SELECT is_early_deload FROM workout_sessions WHERE id = $1`, [id])).rows[0].is_early_deload as boolean
-  const start = async (programId: string) => {
-    const changes = [{ id: 'c', field: 'deloadNow', from: false, to: true }]
+  const start = (programId: string) => change(programId, true)
+  const change = async (programId: string, to: boolean) => {
+    const changes = [{ id: 'c', field: 'deloadNow', from: !to, to }]
     const res = await apply.applyCoachPatch(db, U, { domain: 'early_deload', targetId: programId, changes } as never, ['c'], TODAY, TZ)
     expect(res).toMatchObject({ ok: true })
     return (res as { changeId: string }).changeId
@@ -54,9 +60,9 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
   const undo = async (changeId: string) => expect(await apply.undoCoachChange(db, U, changeId)).toMatchObject({ ok: true })
 
   /** A deload started on program A, today's workout marked by it. */
-  const startedOnA = async () => {
+  const startedOnA = async (at = NOON) => {
     const a = await program(true)
-    const w = await workout()
+    const w = await workout(at)
     const change = await start(a)
     expect(await marked(w)).toBe(true)
     return { a, w, change }
@@ -91,21 +97,40 @@ describe.skipIf(!canRun)('Undo of an early deload while another program has one 
     expect(await marked(w)).toBe(false)
   })
 
+  // Another program's week holds a mark only where it could have set it.
+  const sixDaysAgo = shiftDateStr(TODAY, -6)
   it.each([
-    ['started six days ago', () => program(false, shiftDateStr(TODAY, -6)), true],
-    ['ended, started seven days ago', () => program(false, shiftDateStr(TODAY, -7)), false],
-    ['starting only tomorrow', () => program(false, shiftDateStr(TODAY, 1)), false],
-    ['on a program since switched to manual', () => program(false, TODAY, U, 'manual'), false],
-    ['belonging to another person', () => program(false, TODAY, OTHER), false],
-    ['on a deleted program', async () => {
-      const id = await program(false, TODAY)
-      await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [id])
-      return id
-    }, false],
-  ] as const)('another deload %s', async (_n, other, stays) => {
-    const { w, change } = await startedOnA()
-    await other()
-    await undo(change)
+    ['started today', TODAY, U, 'automatic', false, true],
+    ['started today, AI-planned', TODAY, U, 'ai_dynamic', false, true],
+    ['started three days ago, the workout not its own', shiftDateStr(TODAY, -3), U, 'automatic', false, false],
+    ['started six days ago, the workout its own', sixDaysAgo, U, 'automatic', true, true],
+    ['started six days ago, AI-planned, the workout its own', sixDaysAgo, U, 'ai_dynamic', true, false],
+    ['ended, started seven days ago', shiftDateStr(TODAY, -7), U, 'automatic', true, false],
+    ['starting only tomorrow', shiftDateStr(TODAY, 1), U, 'automatic', true, false],
+    ['on a program since switched to manual', TODAY, U, 'manual', true, false],
+    ['belonging to another person', TODAY, OTHER, 'automatic', false, false],
+  ] as const)('another deload %s', async (_n, weekStart, owner, mode, ownWorkout, stays) => {
+    const a = await program(true)
+    const b = await program(false, weekStart, owner, mode)
+    const w = await workout(NOON, ownWorkout ? b : null)
+    const startedA = await start(a)
+    await undo(startedA)
     expect(await marked(w)).toBe(stays)
+  })
+
+  it('another deload on a deleted program holds nothing', async () => {
+    const { w, change: startedA } = await startedOnA()
+    const b = await program(false, TODAY)
+    await pool.query(`UPDATE programs SET deleted_at = now() WHERE id = $1`, [b])
+    await undo(startedA)
+    expect(await marked(w)).toBe(false)
+  })
+
+  it('takes the workout’s day in the person’s timezone', async () => {
+    // 08:00 in Brisbane is the evening before in UTC.
+    const { w, change: startedA } = await startedOnA(new Date(dateStrMidnightInTz(TODAY, TZ).getTime() + 8 * 3_600_000))
+    await program(false, TODAY)
+    await undo(startedA)
+    expect(await marked(w)).toBe(true)
   })
 })

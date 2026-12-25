@@ -92,24 +92,29 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
 }
 
 /**
- * #5170: of these workouts, the ones on a day another of this person's programs still has an early deload for.
- * Their mark is that deload's too, so an Undo on `programId` leaves it.
+ * #5170: of these workouts, the ones whose mark another of this person's programs could have set, so
+ * an Undo on `programId` leaves it. A week that only covers a workout's day is not
+ * enough: a mark is set by starting a week (every workout of that day), or by logging a workout during an
+ * automatic program's week. An AI-planned program marks nothing at logging (`log-exercise-core`).
  */
-async function coveredByAnotherDeload(db: Db, userId: string, programId: string, sessionIds: string[]): Promise<Set<string>> {
-  const others = (await db.select({ start: s.programs.earlyDeloadWeekStart, phaseMode: s.programs.phaseMode }).from(s.programs)
+async function markedByAnotherDeload(db: Db, userId: string, programId: string, sessionIds: string[]): Promise<Set<string>> {
+  const others = (await db.select({ id: s.programs.id, start: s.programs.earlyDeloadWeekStart, phaseMode: s.programs.phaseMode }).from(s.programs)
     .where(and(
       eq(s.programs.userId, userId), ne(s.programs.id, programId), isNull(s.programs.deletedAt),
       isNotNull(s.programs.earlyDeloadWeekStart),
     )))
     .filter(p => earlyDeloadApplies(p.phaseMode))
-  if (others.length === 0) return new Set()
+  if (others.length === 0 || sessionIds.length === 0) return new Set()
   const [user] = await db.select({ timezone: s.users.timezone }).from(s.users).where(eq(s.users.id, userId)).limit(1)
-  const workouts = await db.select({ id: s.workoutSessions.id, startedAt: s.workoutSessions.startedAt }).from(s.workoutSessions)
+  const workouts = await db.select({ id: s.workoutSessions.id, startedAt: s.workoutSessions.startedAt, programId: s.programSessions.programId })
+    .from(s.workoutSessions)
+    .leftJoin(s.programSessions, eq(s.programSessions.id, s.workoutSessions.programSessionId))
     .where(and(eq(s.workoutSessions.userId, userId), inArray(s.workoutSessions.id, sessionIds)))
   return new Set(workouts
     .filter(w => {
       const day = toAestDay(w.startedAt, user?.timezone ?? DEFAULT_TZ)
-      return others.some(p => isEarlyDeloadWeek({ earlyDeloadWeekStart: p.start ?? undefined }, day))
+      return others.some(p => p.start === day
+        || (p.phaseMode === 'automatic' && p.id === w.programId && isEarlyDeloadWeek({ earlyDeloadWeekStart: p.start ?? undefined }, day)))
     })
     .map(w => w.id))
 }
@@ -269,8 +274,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         await tx.update(s.programs)
           .set({ earlyDeloadWeekStart: (before.earlyDeloadWeekStart as string | null) ?? null })
           .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-        const held = !wasFlagged && sessionIds.length > 0
-          ? await coveredByAnotherDeload(tx as unknown as Db, userId, targetId, sessionIds) : new Set<string>()
+        const held = wasFlagged ? new Set<string>() : await markedByAnotherDeload(tx as unknown as Db, userId, targetId, sessionIds)
         const marked = sessionIds.filter(id => !held.has(id))
         if (marked.length > 0) {
           await tx.update(s.workoutSessions)
