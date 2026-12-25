@@ -1081,10 +1081,10 @@ export interface WorkoutRepository {
 
   // ── Queries ────────────────────────────────────────────────────────────────
   getFirstWorkoutDateForProgram(userId: string, programSessionIds: string[]): Promise<Date | null>
-  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }>
+  getCalendarData(userId: string, year: number, month: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]>; emptyOnlyCompletedDays?: Record<string, string[]> }>
   // Rolling-window trained-day map (not month-aligned) for streak/week-strip
   // widgets that must not lose data at calendar-month boundaries.
-  getRecentTrainedDays(userId: string, days: number, timezone?: string): Promise<Record<string, string[]>>
+  getRecentTrainedDays(userId: string, days: number, timezone?: string): Promise<{ trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> }>
   /** Every local day the user trained, all history, `YYYY-MM-DD` ascending. Distinct days only —
    *  the collection fold (LB-60) spawns once per day and does not care which session it was, and a
    *  windowed read would replay a partial history into a wrong answer. */

@@ -50,7 +50,7 @@ describe.skipIf(!canRun)('a workout not finished survives losing its only exerci
       detail: (await repo.getWorkoutSessionDetail(USER, ws)) ? 1 : 0,
       summaries: (await repo.getDaySessionSummaries(USER, day, TZ)).length,
       calendar: Object.keys(calendar.trainedDays).length + Object.keys(calendar.completedDays).length,
-      streak: Object.keys(await repo.getRecentTrainedDays(USER, 7, TZ)).length + (await repo.listTrainedDayKeys(USER, TZ)).length,
+      streak: Object.keys((await repo.getRecentTrainedDays(USER, 7, TZ)).trainedDays).length + (await repo.listTrainedDayKeys(USER, TZ)).length,
       cycle: await repo.countSessionsSinceStart(USER, PROGRAM),
       cyclePerSession: (await repo.countAllSessionsSinceStart(USER, PROGRAM)).get(SESSION) ?? 0,
       phaseState: (await repo.getProgramPhaseState(USER, PROGRAM)).sessionCounts.get(SESSION) ?? 0,

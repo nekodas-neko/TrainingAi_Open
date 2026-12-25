@@ -5,6 +5,7 @@ import { homeWidgets } from '../../integrations/widgets/platform';
 import { useHealthBody, useHealthClock, useHealthSleep } from '../health/data/HealthDataProvider';
 import { batterySpec, energySpec, goalsSpec, readinessSpec } from '../health/data/models';
 import { useHomeState } from '../home/data/HomeProvider';
+import { programCalendar } from '../home/data/models';
 import { useHeldAnswer, useHeldEnergy } from './use-held-energy';
 import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
@@ -123,7 +124,8 @@ function useWidgetInputs(userId: string): WidgetInputs {
   );
   const waterMl = body?.today?.waterMl ?? null;
   const goalMl = goals.data?.waterGoalMl ?? DEFAULT_WATER_GOAL_ML;
-  const trainedDays = [streak.data?.trainedDays, lastCalendar.data?.trainedDays, calendar.data?.trainedDays];
+  // #5150: the widget only matches these against program sessions, so empty-only names are left out.
+  const trainedDays = [streak.data, lastCalendar.data, calendar.data].map(programCalendar);
   const moodFailed = !!home.errors[`mood:${today}`];
   const restChoice = home.restDays[today];
   return useMemo(

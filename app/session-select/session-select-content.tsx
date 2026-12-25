@@ -122,6 +122,8 @@ export default function SessionSelectContent({ userId, isAdmin }: { userId?: str
   const [logWidget, setLogWidget]           = useState<WidgetDef | null>(null);
   const [recommendation, setRecommendation] = useState<NextSessionRecommendation | null>(null);
   const [calendarDays, setCalendarDays] = useState<Record<string, string[]>>({});
+  /** #5150: names in `calendarDays` that only an empty workout gave. */
+  const [emptyOnlyDays, setEmptyOnlyDays] = useState<Record<string, string[]>>({});
   // RV-86: `{}` is both "no history" and "the fetch failed", and the card rendered the second
   // as the first — a confident 0-day streak at exactly the moment the data is least trustworthy.
   // Set from the cache seed and from `onData`, never from `onError`, so a failure keeps it false.
@@ -275,17 +277,25 @@ export default function SessionSelectContent({ userId, isAdmin }: { userId?: str
     // Seed calendar and recommendation from cache so these sections render immediately.
     try {
       const merged: Record<string, string[]> = {};
+      const empty: Record<string, string[]> = {};
+      // Each day's empty-only names come from the same answer as its names.
+      const takeDays = (from: { trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> }) => {
+        for (const [day, names] of Object.entries(from.trainedDays)) {
+          merged[day] = names;
+          empty[day] = from.emptyOnlyDays?.[day] ?? [];
+        }
+      };
       // TTL-backed reads (survive across sessions)
       const cur = calendarMonthInTz(tz);
       const cachedCal = readCacheSync<{ trainedDays: Record<string, string[]> }>(`calendar-data:${cur.year}-${cur.mm}`);
-      if (cachedCal?.trainedDays) Object.assign(merged, cachedCal.trainedDays);
+      if (cachedCal?.trainedDays) takeDays(cachedCal);
       // Also seed previous month so streaks spanning the month boundary are correct on first paint.
       const prev = previousCalendarMonth(cur);
       const cachedPrevCal = readCacheSync<{ trainedDays: Record<string, string[]> }>(`calendar-data:${prev.year}-${prev.mm}`);
-      if (cachedPrevCal?.trainedDays) Object.assign(merged, cachedPrevCal.trainedDays);
+      if (cachedPrevCal?.trainedDays) takeDays(cachedPrevCal);
       const cachedStreak = readCacheSync<{ trainedDays: Record<string, string[]> }>('streak-data');
-      if (cachedStreak?.trainedDays) Object.assign(merged, cachedStreak.trainedDays);
-      if (Object.keys(merged).length > 0) { setCalendarDays(merged); setStreakLoaded(true); }
+      if (cachedStreak?.trainedDays) takeDays(cachedStreak);
+      if (Object.keys(merged).length > 0) { setCalendarDays(merged); setEmptyOnlyDays(empty); setStreakLoaded(true); }
     } catch { /* ignore */ }
 
     try {
@@ -531,13 +541,17 @@ export default function SessionSelectContent({ userId, isAdmin }: { userId?: str
         // longer fetches it redundantly (activityDays is never read here). The parenthetical
         // said "90 days" until RV-57: that is the pre-BF-176 window, and BF-176 is the bug where
         // the route sent 90 while this file walked 365.
-        cachedFetch<{ trainedDays: Record<string, string[]> }>(
+        cachedFetch<{ trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> }>(
           'streak-data',
           '/api/streak-data',
           TTL_LONG,
           (d) => {
             if (!d?.trainedDays) return;
             setCalendarDays(prev => ({ ...prev, ...d.trainedDays }));
+            setEmptyOnlyDays(prev => ({
+              ...prev,
+              ...Object.fromEntries(Object.keys(d.trainedDays).map(day => [day, d.emptyOnlyDays?.[day] ?? []])),
+            }));
             // An empty `trainedDays` from a 2xx is a real answer — a user with no history —
             // so this is keyed off the response arriving, not off it being non-empty.
             setStreakLoaded(true);
@@ -978,13 +992,14 @@ export default function SessionSelectContent({ userId, isAdmin }: { userId?: str
 
   // Additive union, so a pending workout adds itself to a day the server already knows about
   // instead of being masked by it.
-  const trainedDays = useMemo(
+  const merged = useMemo(
     () => mergeCalendarOverlay(
-      { trainedDays: calendarDays, activityDays: {} },
+      { trainedDays: calendarDays, activityDays: {}, emptyOnlyDays },
       { trainedDays: pendingDays, activityDays: {} },
-    ).trainedDays,
-    [calendarDays, pendingDays],
+    ),
+    [calendarDays, emptyOnlyDays, pendingDays],
   );
+  const trainedDays = merged.trainedDays;
 
   // Current ISO week Mon–Sun, keyed off the server tz (DATE-A7) — matches the AEST bucketing
   // the server uses for day summaries/session dots, so the strip, morning-checkin marker, and
@@ -1002,11 +1017,12 @@ export default function SessionSelectContent({ userId, isAdmin }: { userId?: str
         dateKey,
         dayNum: parseInt(dateKey.slice(8), 10),
         sessions: trainedDays[dateKey] ?? [] as string[],
+        emptyOnly: merged.emptyOnlyDays?.[dateKey],
         isToday: dateKey === todayStr,
         isFuture: i > todayDowIdx,
       };
     });
-  }, [trainedDays, tz]);
+  }, [trainedDays, merged.emptyOnlyDays, tz]);
 
   const streak = useMemo(() => computeStreak(trainedDays, todayInTz(tz), streakSchedule), [trainedDays, tz, streakSchedule]);
 
@@ -1208,11 +1224,13 @@ export default function SessionSelectContent({ userId, isAdmin }: { userId?: str
                   }
                   const todaySessionNames = trainedDays[dayKey(0)] ?? [];
                   const todaySessionName = todaySessionNames[0] ?? null;
+                  const todayProgramName = todaySessionNames.find(n => !merged.emptyOnlyDays?.[dayKey(0)]?.includes(n)) ?? null;
                   return (
                     <>
                       <RecommendationCard
                         recommendation={recommendation}
                         todaySessionName={todaySessionName}
+                        todayProgramName={todayProgramName}
                         activeSessions={activeSessions}
                         moodLog={moodLog}
                         phaseStatus={phaseStatus}

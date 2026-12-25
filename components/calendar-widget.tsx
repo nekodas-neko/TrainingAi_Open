@@ -146,6 +146,8 @@ export function CalendarWidget({ onDayClick, userId }: CalendarWidgetProps) {
           // A payload cached before `completedDays` existed dots what it has until it revalidates.
           const sessions = (merged.completedDays ?? merged.trainedDays)[dateStr] ?? [];
           const logged = merged.trainedDays[dateStr] ?? [];
+          // #5150: a name only an empty workout gave gets no session colour.
+          const emptyOnly = (merged.completedDays ? merged.emptyOnlyCompletedDays : merged.emptyOnlyDays)?.[dateStr] ?? [];
           const hasActivity = (merged.activityDays[dateStr] ?? []).length > 0;
           const isClickable = !!onDayClick;
 
@@ -166,7 +168,7 @@ export function CalendarWidget({ onDayClick, userId }: CalendarWidgetProps) {
                   ? (
                     <>
                       {sessions.map((s) => (
-                        <div key={s} className={cn("h-1 w-1 rounded-full", getDotClass(s))} />
+                        <div key={s} className={cn("h-1 w-1 rounded-full", emptyOnly.includes(s) ? "bg-muted-foreground" : getDotClass(s))} />
                       ))}
                       {hasActivity && <div className="h-1 w-1 rounded-full bg-cyan-400" />}
                     </>

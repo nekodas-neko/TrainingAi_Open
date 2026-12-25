@@ -204,7 +204,7 @@ import { loadNightTemperature } from '@/lib/health/night-temperature'
 import { clampWindowStart } from '@trainingai/shared/workout/time-audit'
 import { computeAiDynamicNextSession, TEMP_ALERT_THRESHOLD_C, type AiDynamicInput } from '@trainingai/shared/ai-periodization/ai-dynamic'
 import { loggedAsSession, programSessionFor } from '@trainingai/shared/workout/session-identity'
-import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
+import { NO_PROGRAM_PHASE, collectDayNames } from '@trainingai/shared/workout/no-program'
 import { computeMuscleRecovery } from '@trainingai/shared/ai-periodization/muscle-recovery'
 import { suggestedSoreMuscles } from '@trainingai/shared/checkin/suggested-soreness'
 import { resolveSelfReportedSick } from '@trainingai/shared/ai-periodization/signals'
@@ -1785,7 +1785,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   // ── Queries ───────────────────────────────────────────────────────────────
-  async getCalendarData(userId: string, year: number, month: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]> }> {
+  async getCalendarData(userId: string, year: number, month: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; completedDays: Record<string, string[]>; activityDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]>; emptyOnlyCompletedDays?: Record<string, string[]> }> {
     // Boundaries are local midnight in the user's own zone, so a session logged in the evening
     // doesn't land on the next calendar day. `aestMidnight` normalises month overflow, so
     // `month + 1` rolls December → January safely (the hand-rolled `Date.UTC(...) - 10h` this
@@ -1796,6 +1796,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       dateKey: sql<string>`to_char(${s.workoutSessions.startedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
       // Use current program session name (via FK) so renames are reflected; fall back to stored name
       sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+      phaseType: s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       // The current name is taken only from a session in one of the caller's own programs; a link
@@ -1814,11 +1815,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         isNull(s.exerciseLogs.deletedAt),
       ))
 
-    const trainedDays: Record<string, string[]> = {}
-    for (const r of rows) {
-      if (!trainedDays[r.dateKey]) trainedDays[r.dateKey] = []
-      if (!trainedDays[r.dateKey].includes(r.sessionName)) trainedDays[r.dateKey].push(r.sessionName)
-    }
+    const { days: trainedDays, emptyOnly: emptyOnlyDays } = collectDayNames(rows)
 
     // #4610: what the Training calendar dots. "Trained" is a completed workout on the local day it was
     // completed, as the "last done" cards read it: a workout never finished has no day, and one that
@@ -1827,6 +1824,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const completedRows = await this.db.select({
       dateKey: sql<string>`to_char(${s.workoutSessions.completedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
       sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+      phaseType: s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       .leftJoin(s.programSessions, and(
@@ -1841,11 +1839,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       ))
       .orderBy(asc(s.workoutSessions.completedAt))
 
-    const completedDays: Record<string, string[]> = {}
-    for (const r of completedRows) {
-      if (!completedDays[r.dateKey]) completedDays[r.dateKey] = []
-      if (!completedDays[r.dateKey].includes(r.sessionName)) completedDays[r.dateKey].push(r.sessionName)
-    }
+    const { days: completedDays, emptyOnly: emptyOnlyCompletedDays } = collectDayNames(completedRows)
 
     // activity_logs.date is a plain 'YYYY-MM-DD' already in the user's local day
     const nextMonth = month === 12 ? 1 : month + 1
@@ -1871,10 +1865,15 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (!activityDays[dateKey].includes(r.activityType)) activityDays[dateKey].push(r.activityType)
     }
 
-    return { trainedDays, completedDays, activityDays }
+    return {
+      trainedDays, completedDays, activityDays,
+      // #5150: sent only when there is something in them, so the answer otherwise reads as it did.
+      ...(Object.keys(emptyOnlyDays).length > 0 && { emptyOnlyDays }),
+      ...(Object.keys(emptyOnlyCompletedDays).length > 0 && { emptyOnlyCompletedDays }),
+    }
   }
 
-  async getRecentTrainedDays(userId: string, days: number, timezone: string = DEFAULT_TZ): Promise<Record<string, string[]>> {
+  async getRecentTrainedDays(userId: string, days: number, timezone: string = DEFAULT_TZ): Promise<{ trainedDays: Record<string, string[]>; emptyOnlyDays?: Record<string, string[]> }> {
     // Shifted on the date string (which normalises month ends) and turned back into the local
     // midnight instant, so a clock change inside the window does not move either edge (#3222).
     const todayStr = todayInTz(timezone)
@@ -1884,6 +1883,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const rows = await this.db.select({
       dateKey: sql<string>`to_char(${s.workoutSessions.startedAt} AT TIME ZONE ${timezone}, 'YYYY/MM/DD')`,
       sessionName: sql<string>`COALESCE(${s.programSessions.name}, ${s.workoutSessions.sessionName})`,
+      phaseType: s.workoutSessions.phaseType,
     })
       .from(s.workoutSessions)
       .leftJoin(s.programSessions, eq(s.workoutSessions.programSessionId, s.programSessions.id))
@@ -1896,12 +1896,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         isNull(s.exerciseLogs.deletedAt),
       ))
 
-    const trainedDays: Record<string, string[]> = {}
-    for (const r of rows) {
-      if (!trainedDays[r.dateKey]) trainedDays[r.dateKey] = []
-      if (!trainedDays[r.dateKey].includes(r.sessionName)) trainedDays[r.dateKey].push(r.sessionName)
-    }
-    return trainedDays
+    const { days: trainedDays, emptyOnly: emptyOnlyDays } = collectDayNames(rows)
+    return { trainedDays, ...(Object.keys(emptyOnlyDays).length > 0 && { emptyOnlyDays }) }
   }
 
   async listTrainedDayKeys(userId: string, timezone: string = DEFAULT_TZ): Promise<string[]> {

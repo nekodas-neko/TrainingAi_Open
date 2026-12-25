@@ -287,6 +287,9 @@ export const calendarSpec = (year: number, month: number) => ({
     // #4610: completed workouts by the day they finished, what the Training calendar dots. Optional:
     // a view saved before it, or a server without it, has none.
     completedDays: z.record(text, z.array(text)).optional(),
+    // #5150: the names in the two lists above that only empty workouts gave that day.
+    emptyOnlyDays: z.record(text, z.array(text)).optional(),
+    emptyOnlyCompletedDays: z.record(text, z.array(text)).optional(),
     activityDays: z.record(text, z.array(text)),
   }),
   ttl: TTL_MEDIUM * 1000,
@@ -295,7 +298,10 @@ export const calendarSpec = (year: number, month: number) => ({
 // feed makes the count describe the window edge (BF-176). Same route the web Home reads.
 export const streakDataSpec = {
   path: '/api/streak-data',
-  schema: z.object({ trainedDays: z.record(text, z.array(text)) }),
+  schema: z.object({
+    trainedDays: z.record(text, z.array(text)),
+    emptyOnlyDays: z.record(text, z.array(text)).optional(),
+  }),
   ttl: TTL_LONG * 1000,
 };
 export const dayExerciseSchema = z.object({

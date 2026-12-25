@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import { selectWorkouts } from '../../workouts/logging/journal-selectors';
-import { programDays, trainingDays } from './models';
+import { programCalendar, programDays, trainingDays } from './models';
 import { trainingDaySpecs } from './training-days';
 
 /** Home's trained days: the calendars and streak above, and the journal's completed workouts. */
@@ -20,6 +20,18 @@ export function useTrainingDays(today: string) {
     () => trainingDays([streakDays, lastDays, thisDays], workouts),
     [streakDays, lastDays, thisDays, workouts],
   );
-  const matched = useMemo(() => programDays(days, workouts), [days, workouts]);
+  // #5150: matched against program sessions without the names that only empty workouts gave. `days` keeps
+  // them, since those days were trained.
+  const streakAnswer = streakData.data;
+  const lastAnswer = lastCalendar.data;
+  const thisAnswer = calendar.data;
+  const matched = useMemo(
+    () =>
+      programDays(
+        trainingDays([streakAnswer, lastAnswer, thisAnswer].map(programCalendar), workouts),
+        workouts,
+      ),
+    [streakAnswer, lastAnswer, thisAnswer, workouts],
+  );
   return { days, matched, calendar, lastCalendar, streakData };
 }

@@ -10,6 +10,8 @@ interface WeekDay {
   dateKey: string;
   dayNum: number;
   sessions: string[];
+  /** #5150: names in `sessions` that only an empty workout gave, which colour no program session. */
+  emptyOnly?: string[];
   isToday: boolean;
   isFuture: boolean;
 }
@@ -29,7 +31,7 @@ function WeekStripCardComponent({ weekStrip, activeSessions, onDayClick }: WeekS
     <div className="px-4 pb-3">
       <div className="flex justify-between gap-1">
         {weekStrip.map(day => {
-          const sessionIdx = activeSessions.findIndex(s => day.sessions.includes(s.name));
+          const sessionIdx = activeSessions.findIndex(s => day.sessions.includes(s.name) && !day.emptyOnly?.includes(s.name));
           const palette = sessionIdx >= 0 ? getPaletteEntry(sessionIdx) : null;
           const sessionName = day.sessions[0] ?? null;
           return (
