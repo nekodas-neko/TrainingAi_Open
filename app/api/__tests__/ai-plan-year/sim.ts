@@ -400,11 +400,14 @@ export async function runSeed(env: Env, seed: number, opts: SimOptions = {}): Pr
       if (done.some(c => c.completedAt.getTime() < s.startedAt && week(c.completedAt.getTime()) === startWeek)) weeks.delete(startWeek)
       const full = [...weeks].filter(w => w < week(clock)).length
       if (full < 1) return
-      // #5210: the plan that moved the program here carries the week count of the phase it left.
-      const stamp = (await pool.query(
-        `SELECT (prescription->>'programWeeksDoneAtPlan')::int AS weeks FROM session_periodization
-          WHERE user_id = $1 AND program_session_id = $2 AND prescription_status <> 'consumed'`, [userId, sessionId])).rows[0]?.weeks
-      fail(3, `rule 3: a deload outlived its one training week${stamp >= full ? STALE_STAMP : ''}`,
+      // #5210: the plan that moved the program here carries the week count of the phase it left. Only
+      // such a plan has a count at all in the deload's first week.
+      const plan = (await pool.query(
+        `SELECT (prescription->>'programWeeksDoneAtPlan')::int AS weeks, prescription_generated_at AS at
+           FROM session_periodization
+          WHERE user_id = $1 AND program_session_id = $2 AND prescription_status <> 'consumed'`, [userId, sessionId])).rows[0]
+      const stale = plan?.weeks > 0 && week((plan.at as Date).getTime()) === startWeek
+      fail(3, `rule 3: a deload outlived its one training week${stale ? STALE_STAMP : ''}`,
         `${full} full weeks, started ${toAestDay(new Date(s.startedAt), TZ)}`)
     }
 
