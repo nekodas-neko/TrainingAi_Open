@@ -23,7 +23,6 @@ const FIRST = Number(process.env.TWO_PHONE_FIRST_SEED ?? 1)
 /** The issue each kind of failure is filed as. */
 const LAST_ARRIVAL = 5204
 const TICK = 5205
-const LOST_WORKOUT = 5206
 const OVERWRITTEN = ['a mood log', 'a food log quantity', 'a supplement dose', 'a saved meal name', 'an injury note']
 
 describe.skipIf(!canRun)('two phones on one account', () => {
@@ -90,9 +89,9 @@ describe.skipIf(!canRun)('two phones on one account', () => {
     expect(await shortest.tickedAfter(env, false)).toBe(false)
   })
 
-  // The rules above do not flag this one: the phone is told. The set is still lost.
-  it(`KNOWN #${LOST_WORKOUT}: an exercise logged after the workout's only other one is deleted is refused`, async () => {
-    expect(await shortest.logAfterDeletingTheOnlyExercise(env)).toContain('Workout session not found')
+  // The rules above would not flag this one: a refused phone is told, and the set would still be lost.
+  it('an exercise logged after the workout’s only other one is deleted is stored (#5206)', async () => {
+    expect(await shortest.logAfterDeletingTheOnlyExercise(env)).toBe('stored')
   })
 })
 
