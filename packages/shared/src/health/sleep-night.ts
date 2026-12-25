@@ -483,6 +483,8 @@ export interface AggregatableSleep extends SleepWindow {
   efficiency?: number | null
   onsetLatencySec?: number | null
   averageHrvMs?: number | null
+  /** #3374: our overnight HRV, held by the night's main period only; see `SleepSession`. */
+  overnightHrvMs?: number | null
   avgHeartRate?: number | null
   lowestHeartRate?: number | null
   restlessPeriods?: number | null
@@ -580,6 +582,11 @@ export function aggregateNight<T extends AggregatableSleep>(period: SleepPeriod<
     // Falling asleep is something you do once, at the start of the night.
     onsetLatencySec: first.onsetLatencySec ?? null,
     averageHrvMs: weighted(x => x.averageHrvMs),
+    // #3374: ours is not averaged over windows. It is the main period's figure, the one readiness reads,
+    // so the longest window that holds one gives it. Added only when set, as below.
+    ...(w.some(x => x.overnightHrvMs != null)
+      ? { overnightHrvMs: w.filter(x => x.overnightHrvMs != null).reduce((a, b) => ((b.durationHours ?? 0) > (a.durationHours ?? 0) ? b : a)).overnightHrvMs }
+      : {}),
     avgHeartRate: weighted(x => x.avgHeartRate),
     ...nightBreathing(w, weighted),
     lowestHeartRate: (() => {

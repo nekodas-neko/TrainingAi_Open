@@ -298,3 +298,26 @@ describe('writeOuraCloudData brackets a sleep write with the re-score', () => {
     expect(repo.listSleepSessions).not.toHaveBeenCalled()
   })
 })
+
+// #3374: only the Sleep Score reads our overnight HRV, so a change to it alone owes nothing else.
+describe('our overnight HRV arriving or changing on a night (#3374)', () => {
+  it('re-scores sleep only: readiness and the battery anchor are not touched', async () => {
+    const today = todayInTz(TZ)
+    const { repo, calls, derived, battery, setSessions } = makeRepo(today)
+    setSessions(s => s.map(n => ({ ...n, overnightHrvMs: n.date === today ? undefined : 40 })))
+    derived.set(today, { readinessScore: 71, sleepScore: 80 })
+    battery.set(today, 'readiness')
+
+    const before = await repo.listSleepSessions('u1', shiftDateStr(today, -40), today)
+    await withNightRescore(repo, 'u1', async () => {
+      setSessions(s => s.map(n => (n.date === today ? { ...n, overnightHrvMs: 22 } : n)))
+    })
+
+    const after = await repo.listSleepSessions('u1', shiftDateStr(today, -40), today)
+    expect(scoreNightForDate(after, today, TZ)?.score).toBeLessThan(scoreNightForDate(before, today, TZ)!.score)
+    expect(calls.upserts).toEqual([{ day: today, patch: expect.objectContaining({ sleepScore: scoreNightForDate(after, today, TZ)!.score }) }])
+    expect(calls.cleared).toEqual([])
+    expect(derived.get(today)?.readinessScore).toBe(71)
+    expect(repo.releaseBodyBatteryAnchor).not.toHaveBeenCalled()
+  })
+})

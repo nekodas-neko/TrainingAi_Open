@@ -9,7 +9,7 @@ import { perDeviceNormal, normalOrCarriedOver, nightAlgorithmVersion } from '@tr
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
 import { computeObservedHr } from '@trainingai/shared/health/observed-hr'
 import { resolveBatteryHrMax, batteryConfidence, HR_PEAK_WINDOW_DAYS, type BatteryConfidence } from '@trainingai/shared/health/body-battery-inputs'
-import { computeSleepScore, sleepScoreBaselines } from '@trainingai/shared/health/sleep-score'
+import { computeSleepScore, sleepScoreBaselines, onSourceAverageHrv } from '@trainingai/shared/health/sleep-score'
 import { bodyBatteryLabelFor, type BodyBatteryLabel } from '@trainingai/shared/health/body-battery-band'
 import { nightSessions, nightWokenFrom } from '@trainingai/shared/health/sleep-night'
 import { walkBodyBattery, restThresholdFromOffset } from '@trainingai/shared/health/body-battery-walk'
@@ -278,9 +278,10 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   // exactly why the sleep-score fallback matters in the early morning.
   // Baselines from the prior nights only — same derivation the readiness route uses, so this
   // early-morning fallback anchor can't disagree with the score the Health screen shows later.
+  // #3374: an input to energy, so it stays on the source's average HRV.
   const ownSleepScore = daySleep
-    ? computeSleepScore(daySleep, tz, sleepScoreBaselines(
-        nights.filter(s => s.sleepEnd.getTime() < daySleep.sleepEnd.getTime()), tz, daySleep,
+    ? computeSleepScore(onSourceAverageHrv([daySleep])[0], tz, sleepScoreBaselines(
+        onSourceAverageHrv(nights.filter(s => s.sleepEnd.getTime() < daySleep.sleepEnd.getTime())), tz, daySleep,
       ))?.score ?? null
     : null
   // The precedence itself is unchanged; what changed is that a readiness anchor, once today has

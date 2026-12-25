@@ -25,6 +25,8 @@ export interface ReadinessAuditInput {
   priorSummary: OuraDailySummaryRow | null
   /** Our own sleep score for the night ending on `date`. */
   sleepScore: number | null
+  /** #3374: set when `sleepScore` is not the Sleep pillar's, to say why. */
+  sleepScoreSource?: string
   /** The activity-balance input: the previous completed day's finalised PRE-taper score (#2435). */
   activityScore: number | null
   ouraDaily: OuraDailyRow | null
@@ -178,7 +180,7 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
     },
     {
       key: 'previousNight', label: "Previous night's sleep score",
-      input: { value: sleepScore, unit: '0-100', source: 'computeSleepScore (see the Sleep pillar)' },
+      input: { value: sleepScore, unit: '0-100', source: input.sleepScoreSource ?? 'computeSleepScore (see the Sleep pillar)' },
       subScore: c.previousNight.score, provisional: c.previousNight.provisional,
       excludedReason: 'no scoreable sleep session → neutral 50',
     },

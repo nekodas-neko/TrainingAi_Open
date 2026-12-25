@@ -4413,6 +4413,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         efficiency:      r.efficiency      ?? undefined,
         onsetLatencySec: r.onsetLatencySec ?? undefined,
         averageHrvMs:    r.averageHrvMs    ?? undefined,
+        overnightHrvMs:  r.overnightHrvMs  ?? undefined,
         avgHeartRate:    r.avgHeartRate    ?? undefined,
         lowestHeartRate: r.lowestHeartRate ?? undefined,
         restlessPeriods: r.restlessPeriods ?? undefined,

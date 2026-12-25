@@ -2,7 +2,7 @@
 // lib/ai-periodization/signals.ts and adapter.ts:getNextSession previously carried
 // duplicate inline copies of the duration variant (One Formula, One Place).
 import type { SleepSession } from '@trainingai/shared/types/body'
-import { computeSleepScoreSeries } from '@trainingai/shared/health/sleep-score'
+import { computeSleepScoreSeries, onSourceAverageHrv } from '@trainingai/shared/health/sleep-score'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
 import { nightsWithDuration } from '@trainingai/shared/health/partial-night'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
@@ -75,7 +75,8 @@ export function sleepScoreTrendReading(sessions: SleepSession[], tz: string = DE
   // Nights only — `computeSleepScore` has no minimum-duration guard, so a 20-minute nap fed
   // straight in scores ~5 and drags the trend (the F-1 bug class, in a caller the original fix
   // missed).
-  const rows = computeSleepScoreSeries(nightSessions(sessions, tz), tz)
+  // #3374: this trend feeds the training plan, so it stays on the source's average HRV.
+  const rows = computeSleepScoreSeries(onSourceAverageHrv(nightSessions(sessions, tz)), tz)
     .flatMap(r => r.result?.score != null ? [{ date: r.session.date, value: r.result.score }] : [])
   return ratioReading(rows)
 }
