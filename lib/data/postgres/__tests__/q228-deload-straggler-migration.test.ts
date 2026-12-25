@@ -97,8 +97,7 @@ describe.skipIf(!canRun)('migration 186 — the Q-115 deload straggler (Q-228)',
   })
 
   it('is idempotent — a second run changes nothing', async () => {
-    // runMigrationSql prefixes a LOCK, so the query is multi-statement and answers an array; the
-    // migration's own result is the last one.
+    // A file with several statements answers an array; the migration's own result is the last one.
     const results = await runMigrationSql(pool, migrationSql()) as unknown as import('pg').QueryResult | import('pg').QueryResult[]
     const res = Array.isArray(results) ? results[results.length - 1] : results
     expect(res.rowCount).toBe(0)

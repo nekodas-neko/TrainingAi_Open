@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { clientBackendPid, waitUntilBlockedBy } from '@/lib/__tests__/helpers/lock-wait'
@@ -13,6 +13,18 @@ import {
  */
 
 const canRun = !!process.env.DATABASE_URL
+
+/**
+ * Starts the replay and returns once it has met the lock `holder` has: it found the lock taken and let go, or
+ * it is waiting on it. Either way the race is staged; with neither, this throws.
+ */
+async function replayAgainst(pool: import('pg').Pool, holder: number, sql: string) {
+  let busy!: () => void
+  const letGo = new Promise<void>(resolve => { busy = resolve })
+  const migrated = runMigrationSql(pool, sql, { onBusy: () => busy() }).then(() => 'ok', (e: { code?: string }) => e.code ?? String(e))
+  await Promise.race([letGo, waitUntilBlockedBy(pool, holder)])
+  return { migrated }
+}
 
 describe.skipIf(!canRun)('migrationTestLock', () => {
   let pool: import('pg').Pool
@@ -130,13 +142,11 @@ describe.skipIf(!canRun)('runMigrationSql — a foreign user deleted mid-migrati
       await deleter.query(`DELETE FROM users WHERE id = $1`, [FOREIGN])
       const holder = await clientBackendPid(deleter)
 
-      const migrating = runMigrationSql(pool, migration163())
-      const settled = migrating.then(() => 'ok' as const, e => e as Error)
       // Scoped to the deleter, so another session's lock wait cannot pass for the migration's (#3929).
-      await waitUntilBlockedBy(pool, holder)
+      const { migrated } = await replayAgainst(pool, holder, migration163())
       await deleter.query('COMMIT')
 
-      expect(await settled).toBe('ok')
+      expect(await migrated).toBe('ok')
     } finally {
       deleter.release()
       await pool.query(`DELETE FROM users WHERE id = $1`, [FOREIGN])
@@ -168,6 +178,56 @@ describe.skipIf(!canRun)('runMigrationSql — an account deletion already under 
     await lock.release()
   })
 
+  // The other order: nothing is being deleted when the replay starts. It met a row held by one test and, while
+  // it held the rows before that one, another test's plain delete asked for one of them (40P01).
+  it('lets a plain delete that arrives while another row is held finish', async () => {
+    const LOW = '00000000-0000-4000-8000-000000051881'
+    const HIGH = 'ffffffff-ffff-4fff-bfff-000000051882'
+    await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[LOW, HIGH]])
+    for (const id of [LOW, HIGH]) {
+      await pool.query(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'x')`, [id, `q5188-${id}@example.com`])
+    }
+    const holding = await pool.connect()
+    const plain = await pool.connect()
+    try {
+      await holding.query('BEGIN')
+      await holding.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [HIGH])
+      const { migrated } = await replayAgainst(pool, await clientBackendPid(holding), migration())
+
+      const pid = await clientBackendPid(plain)
+      let settled = false
+      const deleted = plain.query(`DELETE FROM users WHERE id = $1`, [LOW])
+        .then(() => 'ok', (e: { code?: string }) => e.code)
+        .finally(() => { settled = true })
+      // Until it has either finished or is waiting on the replay.
+      await vi.waitFor(async () => {
+        const { rows: [r] } = await pool.query(`SELECT wait_event_type AS w FROM pg_stat_activity WHERE pid = $1`, [pid])
+        expect(settled || r.w === 'Lock').toBe(true)
+      })
+      await holding.query('COMMIT')
+
+      expect([await deleted, await migrated]).toEqual(['ok', 'ok'])
+    } finally {
+      await holding.query('ROLLBACK')
+      holding.release()
+      plain.release()
+      await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[LOW, HIGH]])
+    }
+  }, 30_000)
+
+  it('says so when users is never free, and passes a failing migration’s own error on', async () => {
+    const holding = await pool.connect()
+    try {
+      await holding.query('BEGIN')
+      await holding.query('LOCK TABLE users IN ROW EXCLUSIVE MODE')
+      await expect(runMigrationSql(pool, 'SELECT 1', { timeoutMs: 100 })).rejects.toThrow(/never free for 100 ms/)
+    } finally {
+      await holding.query('ROLLBACK')
+      holding.release()
+    }
+    await expect(runMigrationSql(pool, 'SELECT 1/0')).rejects.toMatchObject({ code: '22012' })
+  }, 30_000)
+
   it('lets the deletion finish first', async () => {
     await pool.query(`DELETE FROM users WHERE id = $1`, [GONE])
     await pool.query(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'x')`, [GONE, `q5188-${GONE}@example.com`])
@@ -180,13 +240,12 @@ describe.skipIf(!canRun)('runMigrationSql — an account deletion already under 
       await deleter.query(`SELECT count(*) FROM ai_call_log WHERE user_id = $1`, [GONE])
       const holder = await clientBackendPid(deleter)
 
-      const migrating = runMigrationSql(pool, migration()).then(() => 'ok', (e: { code?: string }) => e.code)
-      await waitUntilBlockedBy(pool, holder)
+      const { migrated } = await replayAgainst(pool, holder, migration())
       const deleted = await deleter.query(`DELETE FROM users WHERE id = $1`, [GONE])
         .then(() => deleter.query('COMMIT'))
         .then(() => 'ok', (e: { code?: string }) => e.code)
 
-      expect([deleted, await migrating]).toEqual(['ok', 'ok'])
+      expect([deleted, await migrated]).toEqual(['ok', 'ok'])
     } finally {
       await deleter.query('ROLLBACK')
       deleter.release()
