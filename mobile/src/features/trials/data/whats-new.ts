@@ -1,5 +1,6 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
 import { daysPerWeek, type SheetProgram } from './program-sheet';
 import type { ReceivedAssignment } from './trainer-models';
 import { receivedFrom, receivedProgram } from './trainer-view';
@@ -18,6 +19,8 @@ type ExerciseLike = { exerciseName: string; exerciseId?: string | null | undefin
 type SessionLike = { exercises?: readonly ExerciseLike[] | undefined; deletedAt?: string | null | undefined };
 export type NewsProgram = SheetProgram & {
   userId?: string | undefined;
+  /** Which program is the oldest, so which one is in use when none is switched on. */
+  createdAt?: Date | string | undefined;
   sessions?: readonly (SessionLike & NonNullable<SheetProgram['sessions']>[number])[] | undefined;
 };
 
@@ -111,7 +114,7 @@ export function idReadTargets(
   resolve?: (id: string) => string,
 ): string[] {
   const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
-  const active = own.find((program) => program.isActive === true);
+  const active = resolveActiveProgram(own);
   if (!active || assignments.length === 0) return [];
   // The route knows server ids only: a program made on the phone and not yet synced carries a local id (#4846).
   const server = (id: string | undefined) => (id && resolve ? resolve(id) : id);
@@ -133,7 +136,8 @@ export function newsRows(
   reading: ReadonlySet<string> = new Set(),
 ): NewsRow[] {
   const own = (programs ?? []).filter((program) => !program.userId || !userId || program.userId === userId);
-  const found = own.find((program) => program.isActive === true) ?? null;
+  // #5199: the program in use, which after a delete is one nothing switched on.
+  const found = resolveActiveProgram(own);
   // The ids are read and held under the server id (`idReadTargets`), so a phone-local id is looked up through `resolve`.
   const server = (id: string) => (resolve ? resolve(id) : id);
   const active = found && found.id ? withExerciseIds(found, ids[server(found.id)]) : found;

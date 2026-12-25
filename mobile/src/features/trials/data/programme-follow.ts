@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { daysBetweenDateStrs, formatDateDisplay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
 import { getScheduledSessionsPerWeekFor } from '@trainingai/shared/schedule-utils';
 import type { ReceivedAssignment } from './trainer-models.ts';
 import { assignedDay, receivedFrom, receivedProgram } from './trainer-view.ts';
@@ -30,6 +31,8 @@ type ProgramLike = {
   id?: string | undefined;
   userId?: string | undefined;
   isActive?: boolean | undefined;
+  createdAt?: Date | string | null | undefined;
+  deletedAt?: string | null | undefined;
   startedAt?: string | null | undefined;
   schedule?: ScheduleLike | null | undefined;
 };
@@ -59,6 +62,8 @@ export type FollowRow = {
   /** What TalkBack reads for the row. */
   spoken: string;
   active: boolean;
+  /** #5199: in use here without being switched on, because the program that was has been deleted. */
+  inUseOnly: boolean;
 };
 
 export const sentWhen = (sentDay: string, today: string): string => {
@@ -146,7 +151,8 @@ export function firstSessionDay(
 
 /**
  * The rows, newest sent first. A programme is on when the server says so or the phone's own copy does. When the caller
- * knows which of the two is newer (`phoneNewer`), that one alone is believed.
+ * knows which of the two is newer (`phoneNewer`), that one alone is believed. A copy the phone is using with nothing
+ * switched on is active whichever is newer: the server's answer only says what was switched on.
  */
 export function followRows(
   assignments: readonly ReceivedAssignment[],
@@ -159,12 +165,14 @@ export function followRows(
   phoneNewer?: boolean,
 ): FollowRow[] {
   const windowStart = shiftDateStr(today, -WINDOW_DAYS);
+  const inUse = resolveActiveProgram((programs ?? []).filter((p) => !p.userId || !userId || p.userId === userId));
   return [...assignments]
     .sort((a, b) => Date.parse(b.assignedAt) - Date.parse(a.assignedAt))
     .map((assignment) => {
       const copy = receivedProgram(programs, assignment, userId, resolve);
-      const onPhone = copy?.isActive === true;
-      const active = !copy || phoneNewer === undefined ? assignment.isActive || onPhone : phoneNewer ? onPhone : assignment.isActive;
+      const inUseOnly = !!copy && copy.id === inUse?.id && copy.isActive !== true;
+      const onPhone = copy?.isActive === true || inUseOnly;
+      const active = !copy || phoneNewer === undefined ? assignment.isActive || onPhone : phoneNewer ? onPhone : assignment.isActive || inUseOnly;
       const sentDay = assignedDay(assignment.assignedAt, timezone);
       const sent = sentWhen(sentDay, today);
       const title = `From ${receivedFrom(assignment)}, ${assignment.name}`;
@@ -192,7 +200,7 @@ export function followRows(
         }
       }
       const spoken = [`${title}.`, line, summary ? `${summary}.` : null, ...weeks.map((w) => `${w.text}.`)].filter(Boolean).join(' ');
-      return { key: assignment.assignmentId, title, line, summary, weeks, spoken, active };
+      return { key: assignment.assignmentId, title, line, summary, weeks, spoken, active, inUseOnly };
     });
 }
 

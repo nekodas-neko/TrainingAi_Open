@@ -1,4 +1,5 @@
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { resolveActiveProgram } from '@trainingai/shared/programs/active-program';
 import { AppButton, AppText, Card, Notice, Stack } from '../../../shared/ui';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { activateProgramAction } from '../../programs/activation';
@@ -38,6 +39,8 @@ export function TrainerReceived({
 }) {
   const undo = useUndo();
   const sync = useTrainingSync();
+  // #5199: with your active program deleted, the oldest one left is in use, switched on or not.
+  const inUse = resolveActiveProgram((programs ?? []).filter((program) => !program.userId || program.userId === userId));
   const activate = (program: SavedProgram) => {
     const changes = resources?.changes;
     if (!changes) return;
@@ -64,7 +67,7 @@ export function TrainerReceived({
               <AppText variant="label">{assignment.name}</AppText>
               <AppText variant="caption" tone="muted">
                 From {receivedFrom(assignment)} · {formatDateDisplay(assignedDay(assignment.assignedAt, timezone), 'short')}
-                {program?.isActive || assignment.isActive ? ' · Active' : ' · Off'}
+                {program?.isActive || assignment.isActive || (program && program.id === inUse?.id) ? ' · Active' : ' · Off'}
               </AppText>
             </Stack>
             {program ? (

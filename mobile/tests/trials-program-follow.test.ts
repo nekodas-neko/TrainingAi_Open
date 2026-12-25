@@ -94,7 +94,9 @@ test('only this program’s sessions count, and only since it was active', () =>
 });
 
 test('a program never made active shows arrival only, whatever sessions exist', () => {
-  const [row] = followRows([assignment(1)], [{ id: 'p1', userId: 'me', isActive: false, schedule: weekly }], 'me', TZ, TODAY, undefined, [done('2026-12-14')]);
+  // Another program is switched on; a sent copy that were the only one would be in use (#5199).
+  const programs = [{ id: 'p1', userId: 'me', isActive: false, schedule: weekly }, { id: 'mine', userId: 'me', isActive: true }];
+  const [row] = followRows([assignment(1)], programs, 'me', TZ, TODAY, undefined, [done('2026-12-14')]);
   assert.equal(row.summary, null);
   assert.deepEqual(row.weeks, []);
   assert.equal(row.line, 'Sent 3 days ago, not active.');
@@ -149,4 +151,17 @@ test('the read is your own finished sessions, held in memory only', () => {
   assert.equal(programSessionsSpec.cache(), false);
   assert.ok(programSessionsSpec.schema.safeParse({ sessions: [{ date: '2026-12-14', programId: 'p1', programSessionId: 's1' }] }).success);
   assert.ok(!programSessionsSpec.schema.safeParse({ sessions: [{ date: '2026-12-14' }] }).success);
+});
+
+test('a sent copy in use because your active program was deleted reads as active and counts, whichever list is newer (#5199)', () => {
+  const copy = [{ id: 'p1', userId: 'me', isActive: false }];
+  for (const phoneNewer of [undefined, true, false]) {
+    const [row] = followRows([assignment(1)], copy, 'me', TZ, TODAY, undefined, [], phoneNewer);
+    assert.equal(row.line, 'Sent 3 days ago, active.');
+    assert.equal(row.inUseOnly, true);
+    assert.equal(row.summary, 'No sessions finished against it yet');
+  }
+  // With another program switched on it is not in use.
+  const [off] = followRows([assignment(1)], [...copy, { id: 'mine', userId: 'me', isActive: true }], 'me', TZ, TODAY);
+  assert.equal(off.line, 'Sent 3 days ago, not active.');
 });
