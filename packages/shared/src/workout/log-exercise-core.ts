@@ -25,14 +25,11 @@ export { LogExercisePayloadSchema, LogExerciseUploadSchema } from './log-payload
 import type { LogExercisePayload } from './log-payload';
 export type { LogExercisePayload } from './log-payload';
 
-// PR gate: deload work is deliberately submaximal, so its 1RM estimate must
-// never enter personal_records. Whole-session deloads were already excluded;
-// a per-exercise deload excludes just that exercise — and unlike the session
-// flag it has no baseline exception, since the exercise itself was cut.
 /**
  * The day a workout was trained, `yyyy-MM-dd` (#5195). A bare `localDate` says it (the native app). The web
  * app sends the date with a time, and its replay of a stranded set an ISO stamp, so there the workout's own
- * start is read in the person's timezone first. With none of those, today.
+ * start is read in the person's timezone first. With no start, an ISO stamp is read there too, and any other
+ * `localDate` gives the day written at its front. With no `localDate` at all, today.
  */
 function trainedDay(p: { localDate?: string; workoutStartedAt?: number; setStartTimes?: (number | null)[] }, tz: string): string {
   const bare = p.localDate ? normalizeDateParamIso(p.localDate) : null;
@@ -44,6 +41,10 @@ function trainedDay(p: { localDate?: string; workoutStartedAt?: number; setStart
   return normalizeDateParamIso(p.localDate?.slice(0, 10) ?? '') ?? todayInTz(tz);
 }
 
+// PR gate: deload work is deliberately submaximal, so its 1RM estimate must
+// never enter personal_records. Whole-session deloads were already excluded;
+// a per-exercise deload excludes just that exercise — and unlike the session
+// flag it has no baseline exception, since the exercise itself was cut.
 export function shouldCountTowardPr(args: {
   estimated1rm: number
   isAnyDeload: boolean
