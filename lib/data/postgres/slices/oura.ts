@@ -3387,6 +3387,19 @@ export async function getWorkoutSessionById(db: Db, userId: string, id: string) 
   return row ?? null
 }
 
+/** #5206: true for this user's workout that is deleted and was never finished. */
+export async function isDeletedUnfinishedWorkout(db: Db, userId: string, id: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: s.workoutSessions.id })
+    .from(s.workoutSessions)
+    .where(and(
+      eq(s.workoutSessions.id, id), eq(s.workoutSessions.userId, userId),
+      isNotNull(s.workoutSessions.deletedAt), isNull(s.workoutSessions.completedAt),
+    ))
+    .limit(1)
+  return rows.length > 0
+}
+
 // ── Oura BLE Phase 5 — per-night daily summary + rolling personal baselines ────
 
 function summaryRowValues(userId: string, r: OuraDailySummaryRow) {

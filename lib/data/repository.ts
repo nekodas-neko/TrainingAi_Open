@@ -1923,6 +1923,8 @@ export interface WorkoutRepository {
   getUnsyncedHrSessionsForDay(userId: string, day: string, timezone?: string): Promise<{ id: string; startedAt: Date; completedAt: Date | null }[]>
   getUnsyncedHrSessions(userId: string, from: Date, to: Date): Promise<{ id: string; startedAt: Date; completedAt: Date | null }[]>
   getWorkoutSessionById(userId: string, id: string): Promise<{ id: string; startedAt: Date; completedAt: Date | null } | null>
+  /** #5206: true for this user's workout that is deleted and was never finished. */
+  isDeletedUnfinishedWorkout(userId: string, id: string): Promise<boolean>
   // Full session detail (exercises + sets) for a single workout session — used by the
   // post-session recap, which needs the same hydrated shape as getWorkoutSessionsFrom
   // but scoped to one id instead of a whole window.
