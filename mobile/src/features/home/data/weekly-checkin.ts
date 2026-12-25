@@ -24,6 +24,11 @@ export type CheckinOffer = CheckinView['offers'][number];
 export type SaveOutcome = LenientSaveOutcome;
 export type SaveNotes = Pick<SaveOutcome, 'kept' | 'notApplied'>;
 
+type NoteLift = { liftId: string; exerciseName: string };
+/** By row id: a rename or an exchange of names moves the name (#5192). An older server sends the name only. */
+const isNoteFor = (note: { liftId?: string | undefined; exerciseName: string }, lift: NoteLift) =>
+  note.liftId ? note.liftId === lift.liftId : note.exerciseName === lift.exerciseName;
+
 /**
  * The state, cached under one key so a repeat visit paints the last known card at once and revalidates
  * behind it. A cached state is only shown while it is for a week the card can still be about
@@ -210,15 +215,15 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /** One row per answer, saying what the server reports it did or is offering. */
 export function resultRows(view: CheckinView, notes: SaveNotes | null): ResultRow[] {
   const rows: ResultRow[] = [];
-  const noteFor = (name: string) => {
+  const noteFor = (lift: NoteLift) => {
     const reasons = [
-      ...(notes?.notApplied.filter((n) => n.exerciseName === name) ?? []),
-      ...(notes?.kept.filter((n) => n.exerciseName === name) ?? []),
+      ...(notes?.notApplied.filter((n) => isNoteFor(n, lift)) ?? []),
+      ...(notes?.kept.filter((n) => isNoteFor(n, lift)) ?? []),
     ].map((n) => n.detail);
     return reasons.length ? reasons.join(' ') : undefined;
   };
   for (const lift of view.lifts) {
-    const base = { key: `lift:${lift.liftId}`, note: noteFor(lift.exerciseName) };
+    const base = { key: `lift:${lift.liftId}`, note: noteFor(lift) };
     if (lift.effect === 'lowered_one_step') {
       rows.push({
         ...base,
@@ -399,15 +404,15 @@ export function prepareSave(weekStart: string, state: CheckinState, answers: Che
 }
 
 /** The server's reasons for one lift, dropped once that lift's row changes or is undone. */
-export function withoutNotesFor(notes: SaveNotes | null, exerciseName: string): SaveNotes | null {
+export function withoutNotesFor(notes: SaveNotes | null, lift: NoteLift): SaveNotes | null {
   if (!notes) return notes;
   return {
-    kept: notes.kept.filter((n) => n.exerciseName !== exerciseName),
-    notApplied: notes.notApplied.filter((n) => n.exerciseName !== exerciseName),
+    kept: notes.kept.filter((n) => !isNoteFor(n, lift)),
+    notApplied: notes.notApplied.filter((n) => !isNoteFor(n, lift)),
   };
 }
 /** The lift a row's undo or offer touches, if it is a lift's. */
 export function liftOf(view: CheckinView | null, target: UndoTarget | OfferAction) {
   if (target.kind !== 'lift' && target.kind !== 'step_up') return null;
-  return view?.lifts.find((l) => l.liftId === target.liftId)?.exerciseName ?? null;
+  return view?.lifts.find((l) => l.liftId === target.liftId) ?? null;
 }

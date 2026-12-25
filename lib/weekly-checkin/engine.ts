@@ -627,6 +627,9 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
       const prev = previous.find(p => sameLift(p, identity)) ?? null
       if (prev) touched.add(prev.id)
       const missedRep = viaSwap ? (prev?.missedRep ?? null) : a.lift.missedRep
+      // #5192: the row's id is not known until it is written, so the reasons are listed after that.
+      let keptWhy: string | null = null
+      let refused: Omit<SaveOutcome['notApplied'][number], 'liftId' | 'exerciseName'> | null = null
       let effect: CheckinEffect = effectForAnswer(a.answer, missedRep)
       let offerStatus: 'open' | 'accepted' | 'declined' | null = effect === 'offered_step_up' ? 'open' : null
       let appliedChangeId: string | null = null
@@ -650,7 +653,7 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
           const undone = await tryUndo(tx, ctx.userId, prev.appliedChangeId!)
           if (!undone.ok && !undone.gone) {
             // It stays, and the row says so: the app did this, and a second step is not added on top.
-            kept.push({ exerciseName: identity.exerciseName, detail: undone.detail })
+            keptWhy = undone.detail
             effect = prev.effect
             offerStatus = prev.offerStatus
             appliedChangeId = prev.appliedChangeId
@@ -668,7 +671,7 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
         // answer again on the same logs must not lower it again behind their back. A redo's own undo
         // happens only when the answer or the missed rep changed, so it never matches here.
         effect = 'held'
-        notApplied.push({ exerciseName: identity.exerciseName, reason: 'undone', detail: 'You undid this lowering, so saving again does not redo it. Change the answer and back to ask for it again.' })
+        refused = { reason: 'undone', detail: 'You undid this lowering, so saving again does not redo it. Change the answer and back to ask for it again.' }
       } else if (sameAnswer && !viaSwap && effect === 'lowered_one_step' && prev.appliedChangeId == null
         && (await unwrittenStep(tx, ctx.userId, { ...prev, effect: 'lowered_one_step' })) === 'replaced') {
         const name = await liftNameNow(tx, prev)
@@ -689,27 +692,29 @@ export async function saveCheckin(ctx: EngineCtx, input: SaveInput): Promise<Sav
 
       if (effect === 'lowered_one_step' && appliedChangeId == null && !newerChoice) {
         if (viaSwap) {
-          notApplied.push({ exerciseName: identity.exerciseName, reason: 'swapped', detail: 'That slot now holds the swapped-in lift, so nothing was lowered.' })
+          refused = { reason: 'swapped', detail: 'That slot now holds the swapped-in lift, so nothing was lowered.' }
           effect = 'held'
         } else {
           const step = await applyLoadStep(tx, ctx, a.lift, a.slot.sessionExerciseId, 'lighter', marker, today)
           if (step.ok) {
             appliedChangeId = step.changeId
           } else {
-            notApplied.push({ exerciseName: identity.exerciseName, reason: 'refused', detail: step.detail })
+            refused = { reason: 'refused', detail: step.detail }
             effect = 'held'
           }
         }
       }
       const id = await upsertLiftRow(tx, ctx.userId, row.id, prev?.id ?? null, identity, a.answer, missedRep, effect, offerStatus, appliedChangeId)
       touched.add(id)
+      if (keptWhy != null) kept.push({ liftId: id, exerciseName: identity.exerciseName, detail: keptWhy })
+      if (refused) notApplied.push({ liftId: id, exerciseName: identity.exerciseName, ...refused })
     }
     // Lifts the redo no longer answers: their change taken back, then the row tombstoned.
     for (const prev of previous) {
       if (touched.has(prev.id) || prev.deletedAt) continue
       if (await changeLive(tx, ctx.userId, prev.appliedChangeId)) {
         const undone = await tryUndo(tx, ctx.userId, prev.appliedChangeId!)
-        if (!undone.ok && !undone.gone) { kept.push({ exerciseName: prev.exerciseName, detail: undone.detail }); continue }
+        if (!undone.ok && !undone.gone) { kept.push({ liftId: prev.id, exerciseName: prev.exerciseName, detail: undone.detail }); continue }
       }
       const res = await tx.update(s.weeklyCheckinExercises)
         .set({ deletedAt: new Date(), updatedAt: new Date(), appliedChangeId: null, effect: 'none', offerStatus: null })

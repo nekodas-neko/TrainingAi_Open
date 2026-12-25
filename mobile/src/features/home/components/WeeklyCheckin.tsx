@@ -100,7 +100,7 @@ function WeeklyCheckinImpl() {
   async function send(
     key: string,
     call: () => Promise<CheckinResult>,
-    touchedLift: string | null = null,
+    touchedLift: ReturnType<typeof liftOf> = null,
   ) {
     setSending(key);
     setMessage(null);
