@@ -12,20 +12,19 @@ import { CompleteWorkoutPayloadSchema } from '@trainingai/shared/workout/complet
 import { makeModel } from './model'
 import { drain, FIRST_DAY, TZ, type Env } from './sim'
 import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
+import type { ProgramSession } from '@trainingai/shared/types/program'
 
 interface Program {
   a: { id: string }
-  b: Session
+  b: ProgramSession
   onDay: (n: number, hour: number) => void
   warm: (sessionId: string) => Promise<string>
   screen: (sessionId: string) => Promise<string>
-  train: (session: Session, day: number) => Promise<void>
+  train: (session: ProgramSession, day: number) => Promise<void>
   tap: (sessionId: string, newPhase: PeriodizationPhase) => Promise<number>
   plan: (sessionId?: string) => Promise<{ phase: string; planned: string | null; weeks: number | null }>
   modelCalls: () => number
 }
-type Session = { id: string; name: string; exercises: { exerciseName: string }[] }
-
 /**
  * Two session types on one phase since the first Monday, its training weeks done (Day A in week 1,
  * Day B in week 2). `windows` gives the program a phase set, in weeks per phase; without it the
