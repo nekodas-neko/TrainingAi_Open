@@ -1,6 +1,7 @@
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
-import { and, eq, gte, inArray, isNotNull, isNull, lt, ne } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
+import { notEmptiedWorkoutSql } from '@/lib/data/postgres/emptied-workout'
 import { aestMidnight, DEFAULT_TZ, toAestDay } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
@@ -40,6 +41,8 @@ interface DeloadState {
   sessionsThisCycle: number
   /** Sessions logged today — the rows `confirmEarlyDeload` flags, and the ones undo must restore. */
   todaySessionIds: string[]
+  /** #5206: of those, the ones whose exercises were all deleted: flagged like the rest, never counted. */
+  todayEmptiedIds: string[]
   deloadNow: boolean
 }
 
@@ -71,7 +74,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
 
   const { start, end } = dayBounds(today, timezone)
   const todayRows = await db
-    .select({ id: s.workoutSessions.id })
+    .select({ id: s.workoutSessions.id, holds: sql<boolean>`${sql.raw(notEmptiedWorkoutSql())}` })
     .from(s.workoutSessions)
     .where(and(
       eq(s.workoutSessions.userId, userId),
@@ -88,6 +91,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
     sessionsPerCycle: program.sessionsPerCycle,
     sessionsThisCycle: await countSessionsSinceStart(db, userId, program.id),
     todaySessionIds: todayRows.map(r => r.id),
+    todayEmptiedIds: todayRows.filter(r => !r.holds).map(r => r.id),
     deloadNow: program.earlyDeloadWeekStart != null,
   }
 }
@@ -192,10 +196,10 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
             text: `You are ${into} of ${per} sessions into this cycle — the deload starts ${remaining} session${remaining === 1 ? '' : 's'} early`,
           })
         }
-        if (state.todaySessionIds.length > 0) {
+        const n = state.todaySessionIds.length - state.todayEmptiedIds.length
+        if (n > 0) {
           // The real cost, and the one nobody expects: flagged sessions are excluded from every
           // cycle count in `slices/programs.ts`, so today's work stops advancing the block.
-          const n = state.todaySessionIds.length
           consequences.push({
             kind: 'warn',
             text: `${n} session${n === 1 ? '' : 's'} logged today stop${n === 1 ? 's' : ''} counting toward your cycle`,
@@ -204,8 +208,8 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         consequences.push({ kind: 'good', text: 'Logged history and personal records are untouched' })
       } else if (change?.to === false) {
         consequences.push({ kind: 'info', text: 'Ends the deload week — normal prescriptions resume' })
-        const counted = state.todaySessionIds.length
-          - (await markedByAnotherDeload(db, userId, state.programId, state.todaySessionIds)).size
+        const held = await markedByAnotherDeload(db, userId, state.programId, state.todaySessionIds)
+        const counted = state.todaySessionIds.filter(id => !held.has(id) && !state.todayEmptiedIds.includes(id)).length
         if (counted > 0) {
           consequences.push({
             kind: 'good',
