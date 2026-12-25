@@ -17,6 +17,7 @@ import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { NO_PROGRAM_PHASE } from '@trainingai/shared/workout/no-program'
 import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
 import { lockAccountRowForReplace } from '@/lib/coach/lock-wait'
+import { activeProgramIdSql } from './active-program'
 
 type Db = ReturnType<typeof getDb>
 
@@ -76,14 +77,11 @@ async function cycleAnchorFromHistory(db: Db, userId: string, phaseSetId: string
 /**
  * The active program, else the oldest. #3793 ⑤: this used to load every program with all its
  * sessions, exercises and schedule days and keep one (3,203 calls, 7% of all statements). The row is
- * now chosen first, by the same rule (`is_active` first, then oldest by `created_at`, as
- * `listPrograms` orders them, with the id breaking a tie so the pick is stable), and only its children are loaded.
+ * now chosen first, by the shared rule (`activeProgramIdSql`, #5194), and only its children are loaded.
  */
 export async function getActiveProgram(db: Db, userId: string): Promise<Program | null> {
   const pRows = await db.select().from(s.programs)
-    .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-    .orderBy(desc(s.programs.isActive), asc(s.programs.createdAt), asc(s.programs.id))
-    .limit(1)
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.id, activeProgramIdSql(userId))))
   return (await programsWithChildren(db, pRows))[0] ?? null
 }
 

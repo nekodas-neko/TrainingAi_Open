@@ -8,6 +8,7 @@ import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, Preview
 import { REPLACES_NOTE, type CoachPatch, type PatchChange } from '../patch'
 import { driftAgainst, undoRefused } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
+import { activeProgramIdSql } from '@/lib/data/postgres/slices/active-program'
 
 /**
  * Logging an injury, and nothing else.
@@ -290,7 +291,7 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
     .where(and(
       eq(s.programs.userId, userId),
-      eq(s.programs.isActive, true),
+      eq(s.programs.id, activeProgramIdSql(userId)),
       isNull(s.programs.deletedAt),
       isNull(s.sessionExercises.deletedAt),
       isNull(s.programSessions.deletedAt),

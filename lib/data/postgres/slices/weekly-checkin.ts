@@ -6,6 +6,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import type { getDb } from '../client'
 import * as s from '../schema'
+import { activeProgramIdSql } from './active-program'
 
 type Db = ReturnType<typeof getDb>
 
@@ -152,7 +153,7 @@ export interface ProgramLift {
 }
 
 /**
- * Lift slots of the user's ACTIVE program, in session then exercise order. `primaryOnly` gives the
+ * Lift slots of the user's ACTIVE program (`activeProgramIdSql`), in session then exercise order. `primaryOnly` gives the
  * main lifts (the program's own `exercise_role = 'primary'`, the role the time budget, the prompt and
  * the session read already treat as the main lift). `sessionExerciseId` narrows to one slot, so a
  * client-supplied id is ownership-checked by the same query that reads it.
@@ -164,7 +165,7 @@ export async function listProgramLifts(
     SELECT se.id, se.exercise_name, COALESCE(se.exercise_id, l.id) AS exercise_id, se.exercise_role, se.muscle_groups
       FROM session_exercises se
       JOIN program_sessions ps ON ps.id = se.session_id AND ps.deleted_at IS NULL
-      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId} AND p.is_active = true AND p.deleted_at IS NULL
+      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId} AND p.id = ${activeProgramIdSql(userId)}
       LEFT JOIN exercise_library l ON l.name = se.exercise_name
      WHERE se.deleted_at IS NULL
        ${opts.primaryOnly ? sql`AND se.exercise_role = 'primary'` : sql``}

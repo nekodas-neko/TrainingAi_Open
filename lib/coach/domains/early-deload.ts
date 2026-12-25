@@ -10,6 +10,7 @@ import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult 
 import { earlyDeloadApplies, isEarlyDeloadWeek, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
+import { activeProgramIdSql } from '@/lib/data/postgres/slices/active-program'
 
 /**
  * Starting (or cancelling) a deload week ahead of schedule.
@@ -63,7 +64,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
     .from(s.programs)
     .where(and(
       eq(s.programs.userId, userId), isNull(s.programs.deletedAt),
-      programId ? eq(s.programs.id, programId) : eq(s.programs.isActive, true),
+      eq(s.programs.id, programId ?? activeProgramIdSql(userId)),
     ))
     .limit(1)
   if (!program) return null
