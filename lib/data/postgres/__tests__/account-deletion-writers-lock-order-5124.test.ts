@@ -393,7 +393,7 @@ describe.skipIf(!canRun)('#5124: multi-statement account writes against an accou
     on('recalibrating the cycle anchor', (u, f) => () => repo.autoRecalibrateCycleAnchor(u, f.programId))
     on('confirming an early deload', (u, f) => () => repo.confirmEarlyDeload(u, f.programId, TODAY, TZ))
     on('a new personal record', (u, f) => () => repo.upsertPersonalRecordIfBetter(u, f.lift, 200, new Date(), f.logs[0]))
-    on('a first personal record', (u, f) => () => repo.upsertPersonalRecordIfBetter(u, 'Q5124 other', 50, new Date()))
+    on('a first personal record', (u) => () => repo.upsertPersonalRecordIfBetter(u, 'Q5124 other', 50, new Date()))
     on('a friend request', async (u) => { const other = await account(); return () => repo.sendFriendRequest(u, `q5124-${other}@example.com`) })
     cases['a friend request to the account being deleted'] = async () => {
       const u = await account(); const other = await account()
