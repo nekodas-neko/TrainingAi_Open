@@ -94,7 +94,7 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
   })
 
   const removeLibraryRows = () =>
-    pool.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[SQ, BP, ALT, ACC, 'Checkin Squat 3890 Renamed']])
+    pool.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[SQ, BP, ALT, ACC, 'Checkin Squat 3890 Renamed', 'Checkin Press 3890 Renamed', 'Checkin Press 3890 Again']])
 
   afterAll(async () => {
     // Users first: their session exercises, logs and check-ins go with them; the rest of the keys to a
@@ -108,7 +108,11 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     for (const id of [A, B, C]) {
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `weekly-checkin-${id}@example.com`, TZ])
     }
-    await pool.query(`UPDATE exercise_library SET name = $1 WHERE id = $2`, [SQ, ids[`lib:${SQ}`]]) // a rename test
+    // A rename test leaves a library row renamed; one test here deletes one.
+    await pool.query(`UPDATE exercise_library SET name = $1 WHERE id = $2`, [SQ, ids[`lib:${SQ}`]])
+    await pool.query(
+      `INSERT INTO exercise_library (id, name, equipment, muscles) VALUES ($1,$2,ARRAY['barbell'],'[{"muscle":"chest","role":"main"}]')
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`, [ids[`lib:${BP}`], BP])
     Object.assign(ids, Object.fromEntries(Object.entries(await seedUser(A, true)).map(([k, v]) => [`a:${k}`, v])))
     Object.assign(ids, Object.fromEntries(Object.entries(await seedUser(B, false)).map(([k, v]) => [`b:${k}`, v])))
   })
@@ -865,6 +869,59 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     const saved = await save()
     expect(saved.notApplied).toEqual([expect.objectContaining({ exerciseName: BP, reason: 'swapped' })])
     expect(liftOf(saved.state, BP)).toMatchObject({ effect: 'held' })
+  })
+
+  // #5171: the card read a renamed lift's last bar and type by the name the check-in kept.
+  const renameTo = async (from: string, to: string) => {
+    await pool.query(`UPDATE exercise_library SET created_by = $1 WHERE id = $2`, [A, ids[`lib:${from}`]])
+    await ctxFor(A).repo.renameExercise(A, ids[`lib:${from}`], to)
+  }
+  const holdPress = async () => {
+    const { state } = await fullSave({ lifts: [{ sessionExerciseId: ids['a:bp'], answer: 'heavy' }], swap: null, pain: false })
+    expect(liftOf(state, BP)).toMatchObject({ effect: 'held', holdLive: true })
+    return state
+  }
+  const heldPressRow = async () => (await engine.readCheckinState(ctxFor(A))).checkin!.lifts[0]
+
+  it('#5171: a renamed lift still reads as held, under the name it was answered with, renamed once or twice', async () => {
+    await holdPress()
+    for (const name of ['Checkin Press 3890 Renamed', 'Checkin Press 3890 Again']) {
+      await renameTo(BP, name)
+      expect(await heldPressRow()).toMatchObject({ exerciseName: BP, effect: 'held', holdLive: true, capped: true })
+    }
+  })
+
+  it.each([
+    ['deleted from the library', () => pool.query(`DELETE FROM exercise_library WHERE id = $1`, [ids[`lib:${BP}`]])],
+    ['whose row has no library id', () => pool.query(`UPDATE weekly_checkin_exercises SET exercise_id = NULL WHERE user_id = $1`, [A])],
+  ] as const)('#5171: a lift %s is read by its name', async (_n, change) => {
+    await holdPress()
+    await change()
+    expect(await heldPressRow()).toMatchObject({ exerciseName: BP, effect: 'held', holdLive: true })
+  })
+
+  it('#5171: after a rename, a swap offer does not offer the lift itself', async () => {
+    await fullSave()
+    await renameTo(BP, 'Checkin Press 3890 Renamed')
+    const swap = (await engine.readCheckinState(ctxFor(A))).checkin!.offers.find(o => o.kind === 'swap')!
+    expect(swap.kind === 'swap' && swap.alternatives.map(a => a.exerciseId)).not.toContain(ids[`lib:${BP}`])
+  })
+
+  it('#5171: after a rename, the lift itself cannot be accepted as its own swap', async () => {
+    const { state } = await fullSave()
+    await renameTo(BP, 'Checkin Press 3890 Renamed')
+    await expect(engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'swap', toExerciseId: ids[`lib:${BP}`] }, 'accept'))
+      .rejects.toMatchObject({ status: 400 })
+  })
+
+  it('#5171: after a rename, a step up is accepted against the preference the lift has now', async () => {
+    const { state } = await fullSave()
+    await renameTo(BP, 'Checkin Press 3890 Renamed')
+    await pool.query(
+      `INSERT INTO exercise_preferences (user_id, exercise_name, exercise_id, next_load_step, one_shot_set_at, source)
+       VALUES ($1,'Checkin Press 3890 Renamed',$2,'lighter',now(),'coach')`, [A, ids[`lib:${BP}`]])
+    await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'step_up', liftId: liftOf(state, BP).liftId }, 'accept')
+    expect(await pref('Checkin Press 3890 Renamed')).toMatchObject({ next_load_step: 'heavier' })
   })
 
   it('#5163: an accepted step up on a lift already heavier stops claiming it when that changes', async () => {

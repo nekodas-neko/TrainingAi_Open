@@ -1,13 +1,13 @@
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
-import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, isNull, lt, ne } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
-import { aestMidnight } from '@trainingai/shared/date-utils'
+import { aestMidnight, DEFAULT_TZ, toAestDay } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { DELETED_PROGRAM_UNDO, undoRefused } from './types'
 import { deletedProgramUndos } from './program-phase'
 import { drawnForAnotherProgram } from './drawn-program'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
-import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
+import { earlyDeloadApplies, isEarlyDeloadWeek, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 import { lockLiveProgramRow } from '@/lib/data/postgres/program-row-lock'
 
@@ -91,6 +91,34 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
   }
 }
 
+/**
+ * #5170: of these workouts, the ones whose mark another of this person's programs could have set, so
+ * ending or undoing the deload on `programId` leaves it. A week that only covers a workout's day is not
+ * enough: a mark is set by starting a week (every workout of that day), or by logging a workout during an
+ * automatic program's week. An AI-planned program marks nothing at logging (`log-exercise-core`).
+ */
+async function markedByAnotherDeload(db: Db, userId: string, programId: string, sessionIds: string[]): Promise<Set<string>> {
+  const others = (await db.select({ id: s.programs.id, start: s.programs.earlyDeloadWeekStart, phaseMode: s.programs.phaseMode }).from(s.programs)
+    .where(and(
+      eq(s.programs.userId, userId), ne(s.programs.id, programId), isNull(s.programs.deletedAt),
+      isNotNull(s.programs.earlyDeloadWeekStart),
+    )))
+    .filter(p => earlyDeloadApplies(p.phaseMode))
+  if (others.length === 0 || sessionIds.length === 0) return new Set()
+  const [user] = await db.select({ timezone: s.users.timezone }).from(s.users).where(eq(s.users.id, userId)).limit(1)
+  const workouts = await db.select({ id: s.workoutSessions.id, startedAt: s.workoutSessions.startedAt, programId: s.programSessions.programId })
+    .from(s.workoutSessions)
+    .leftJoin(s.programSessions, eq(s.programSessions.id, s.workoutSessions.programSessionId))
+    .where(and(eq(s.workoutSessions.userId, userId), inArray(s.workoutSessions.id, sessionIds)))
+  return new Set(workouts
+    .filter(w => {
+      const day = toAestDay(w.startedAt, user?.timezone ?? DEFAULT_TZ)
+      return others.some(p => p.start === day
+        || (p.phaseMode === 'automatic' && p.id === w.programId && isEarlyDeloadWeek({ earlyDeloadWeekStart: p.start ?? undefined }, day)))
+    })
+    .map(w => w.id))
+}
+
 const UNDO_NOT_APPLICABLE_NOTE = 'The program is now run by hand, so the deload week was not put back.'
 
 export function earlyDeloadHandler(today: string, timezone: string): DomainHandler {
@@ -146,10 +174,12 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         consequences.push({ kind: 'good', text: 'Logged history and personal records are untouched' })
       } else if (change?.to === false) {
         consequences.push({ kind: 'info', text: 'Ends the deload week — normal prescriptions resume' })
-        if (state.todaySessionIds.length > 0) {
+        const counted = state.todaySessionIds.length
+          - (await markedByAnotherDeload(db, userId, state.programId, state.todaySessionIds)).size
+        if (counted > 0) {
           consequences.push({
             kind: 'good',
-            text: `${state.todaySessionIds.length} session${state.todaySessionIds.length === 1 ? '' : 's'} logged today count toward your cycle again`,
+            text: `${counted} session${counted === 1 ? '' : 's'} logged today count toward your cycle again`,
           })
         }
       }
@@ -197,12 +227,16 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
           await tx.update(s.programs)
             .set({ earlyDeloadWeekStart: starting ? today : null })
             .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-          if (state.todaySessionIds.length > 0) {
+          // #5181: ending leaves a mark another program's deload set. The record below keeps every id:
+          // Undo puts this week back, and marks them all as `main` always has.
+          const held = starting ? new Set<string>() : await markedByAnotherDeload(tx as unknown as Db, userId, state.programId, state.todaySessionIds)
+          const write = state.todaySessionIds.filter(id => !held.has(id))
+          if (write.length > 0) {
             await tx.update(s.workoutSessions)
               .set({ isEarlyDeload: starting })
               .where(and(
                 eq(s.workoutSessions.userId, userId),
-                inArray(s.workoutSessions.id, state.todaySessionIds),
+                inArray(s.workoutSessions.id, write),
               ))
           }
         })
@@ -246,12 +280,14 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         await tx.update(s.programs)
           .set({ earlyDeloadWeekStart: (before.earlyDeloadWeekStart as string | null) ?? null })
           .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-        if (sessionIds.length > 0) {
+        const held = wasFlagged ? new Set<string>() : await markedByAnotherDeload(tx as unknown as Db, userId, targetId, sessionIds)
+        const marked = sessionIds.filter(id => !held.has(id))
+        if (marked.length > 0) {
           await tx.update(s.workoutSessions)
             .set({ isEarlyDeload: wasFlagged })
             .where(and(
               eq(s.workoutSessions.userId, userId),
-              inArray(s.workoutSessions.id, sessionIds),
+              inArray(s.workoutSessions.id, marked),
               isNull(s.workoutSessions.deletedAt), // #5122: a workout deleted since is left as it is
             ))
         }
