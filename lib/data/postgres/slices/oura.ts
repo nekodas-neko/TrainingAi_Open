@@ -15,6 +15,7 @@ import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr } from '@trainingai/s
 import { shouldPrune } from '../retention-throttle'
 import { errorLog } from '@trainingai/shared/logger'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
+import { pickMainSleepRows, mainWindowOf } from '../sleep-session-rows'
 import { collapseOnConflict, keepLatestNonNull } from '../collapse-conflicts'
 import { bodyCompSnapshot } from '@trainingai/shared/health/body-composition'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
@@ -934,21 +935,13 @@ export async function getOuraMainSleepPeriods(
       JOIN oura_cloud_sleep_periods p ON p.user_id = s.user_id AND p.oura_id = s.oura_id
      WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry
        AND s.date IN (${sql.join(dates.map(d => sql`${d}::date`), sql`, `)})
-       AND p.sleep_type IN ('long_sleep', 'sleep')
-     ORDER BY s.date, (p.sleep_type = 'long_sleep') DESC, s.duration_hours DESC NULLS LAST, s.sleep_start`)
-  const out = new Map<string, MainSleepPeriod>()
-  for (const r of rows.rows) {
-    if (out.has(r.date)) continue
-    const window = { sleepStart: new Date(r.sleep_start), sleepEnd: new Date(r.sleep_end), durationHours: r.duration_hours }
-    if (r.sleep_type !== 'long_sleep' && !isNightWindow(window, tz)) continue
-    out.set(r.date, {
-      sleepSessionId: r.id, date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
-      overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
-      overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, window),
-      sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
-    })
-  }
-  return [...out.values()]
+       AND p.sleep_type IN ('long_sleep', 'sleep')`)
+  return pickMainSleepRows(rows.rows, tz).map(r => ({
+    sleepSessionId: r.id, date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
+    overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
+    overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, mainWindowOf(r)),
+    sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
+  }))
 }
 
 /**
