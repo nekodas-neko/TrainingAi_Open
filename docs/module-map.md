@@ -637,7 +637,7 @@ The display analogue of One-Formula-One-Place (review 2026-07-16 §4). Any new c
 
 | Metric | Canonical source | Canonical label |
 |---|---|---|
-| Daily HRV | `body_metrics.hrvMs` (verbatim copy of `sleep_sessions.averageHrvMs`, the quality-gated overnight median — adapter `:4144-4151`) | "HRV (overnight)" / unit "ms rMSSD · overnight" |
+| Daily HRV | `body_metrics.hrvMs` (our series median, else the source's average: `chooseNightHrv`, `syncOuraMainSleepBodyMetrics`) | "HRV (overnight)" / unit "ms rMSSD · overnight" |
 | HRV baseline deviation | `/api/readiness-score` `recentHrv`/`baselineHrv` | "HRV · 7d vs 28d baseline" |
 | Daily resting HR | `body_metrics.restingHeartRate` | "Resting HR" |
 | Overnight lowest HR | `sleep_sessions.lowestHeartRate` | "Lowest HR" (never "RHR") |
