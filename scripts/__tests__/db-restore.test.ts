@@ -15,7 +15,15 @@ const SERVER = process.env.DATABASE_URL ?? ''
 
 const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { encoding: 'utf8' })
 
-/** Why this machine cannot run the restore for real, or null when it can. */
+/**
+ * The client tools must be the server's major version, as the workflows pin them: a newer pg_dump
+ * writes settings an older server refuses, and an older one will not dump a newer server. A machine
+ * can carry several, with a different one on PATH (CI's runner does).
+ */
+let PG_BIN = ''
+const tool = (name: string) => (PG_BIN ? path.join(PG_BIN, name) : name)
+
+/** Why this machine cannot run the restore for real, or null when it can. Sets PG_BIN. */
 function missing(): string | null {
   if (!SERVER) return 'DATABASE_URL is not set'
   if (!['localhost', '127.0.0.1', '::1'].includes(new URL(SERVER).hostname)) return 'DATABASE_URL is not this machine'
@@ -23,9 +31,11 @@ function missing(): string | null {
   const server = run('psql', [SERVER, '-XAtc', 'show server_version_num'])
   if (server.status !== 0) return 'psql is not installed, or the server does not answer'
   const serverMajor = Math.floor(Number(server.stdout.trim()) / 10000)
-  for (const tool of ['pg_dump', 'pg_restore']) {
-    const major = Number(/\) (\d+)/.exec(run(tool, ['--version']).stdout ?? '')?.[1] ?? 0)
-    if (major < serverMajor) return `${tool} ${major || '(absent)'} is older than the server (${serverMajor})`
+  const installed = `/usr/lib/postgresql/${serverMajor}/bin`
+  if (existsSync(path.join(installed, 'pg_dump'))) PG_BIN = installed
+  for (const name of ['pg_dump', 'pg_restore', 'psql']) {
+    const major = Number(/\) (\d+)/.exec(run(tool(name), ['--version']).stdout ?? '')?.[1] ?? 0)
+    if (major !== serverMajor) return `${name} ${major || '(absent)'} does not match the server (${serverMajor})`
   }
   return null
 }
@@ -50,7 +60,7 @@ function url(name: string): string {
 }
 
 function sql(target: string, text: string): string {
-  return execFileSync('psql', [target, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-c', text], {
+  return execFileSync(tool('psql'), [target, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-c', text], {
     encoding: 'utf8',
   }).trim()
 }
@@ -62,7 +72,7 @@ function recreate(name: string): void {
 
 /** Everything a dump carries (tables, rows, constraints, sequences, owners, grants), plus `public`. */
 function picture(name: string): string {
-  const dump = execFileSync('pg_dump', [url(name)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const dump = execFileSync(tool('pg_dump'), [url(name)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\n')
     .filter(l => !/^(\\(un)?restrict |-- Dumped )/.test(l))
     .join('\n')
@@ -129,7 +139,7 @@ function restoreEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     DATABASE_URL: url(db.live),
     OUT_DIR: mkdtempSync(path.join(root, 'pre-')),
     GITHUB_STEP_SUMMARY: '',
-    PG_BIN: '',
+    PG_BIN,
     ...extra,
   }
 }
@@ -144,7 +154,7 @@ function restore(extra: Record<string, string> = {}) {
 function binWith(tool: string, body: string): string {
   const dir = mkdtempSync(path.join(root, 'bin-'))
   for (const name of ['pg_dump', 'pg_restore', 'psql']) {
-    const real = execFileSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim()
+    const real = execFileSync('bash', ['-c', `command -v ${tool(name)}`], { encoding: 'utf8' }).trim()
     const script = name === tool ? `REAL=${real}\n${body}` : `exec ${real} "$@"`
     writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${script}\n`)
     chmodSync(path.join(dir, name), 0o755)
@@ -177,7 +187,7 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
         PASSPHRASE,
         OUT_DIR: out,
         LABEL: 'test',
-        PG_BIN: '',
+        PG_BIN,
         GITHUB_OUTPUT: '',
         GITHUB_STEP_SUMMARY: '',
       },
@@ -192,7 +202,7 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
       '--output', plain, '--decrypt', backup,
     ], { stdio: 'pipe' })
     recreate(db.ref)
-    execFileSync('pg_restore', ['--exit-on-error', `--dbname=${url(db.ref)}`, plain], { stdio: 'pipe' })
+    execFileSync(tool('pg_restore'), ['--exit-on-error', `--dbname=${url(db.ref)}`, plain], { stdio: 'pipe' })
     reference = picture(db.ref)
     // Its objects would otherwise keep the owner role from being dropped below.
     sql(SERVER, `drop database ${db.ref}`)

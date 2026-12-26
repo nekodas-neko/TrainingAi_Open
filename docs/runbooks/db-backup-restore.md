@@ -79,7 +79,7 @@ changes nothing, if the backup names a role the server no longer has.
 
 `scripts/__tests__/db-restore.test.ts` runs the whole path against a local server, including a
 failure half way, SQL cut short and a job killed mid-restore. It is skipped, saying so, without a
-local `DATABASE_URL`, gpg, or client tools as new as the server. It runs on the Postgres version of
+local `DATABASE_URL`, gpg, or client tools of the server's major version. It runs on the Postgres version of
 CI and of local development (16); production is on 18.
 
 ### Restore drill: every three months
