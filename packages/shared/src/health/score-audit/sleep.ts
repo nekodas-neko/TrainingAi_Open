@@ -3,7 +3,7 @@ import { rowsInNormalGroup } from '../per-device-normal'
 import {
   computeSleepScore,
   sleepScoreBaselines,
-  sleepNightHrv,
+  priorNightHrv, sleepNightHrv,
   SLEEP_MODEL,
   SLEEP_WEIGHTS,
   SLEEP_HRV_BASELINE_MIN_NIGHTS,
@@ -71,7 +71,7 @@ export function buildSleepAudit(input: SleepAuditInput): PillarAudit {
   const priorHrv = (night
     ? rowsInNormalGroup(mainPrior, s => s.hrvSource, s => s.sourceAlgorithmVersion, { source: night.hrvSource, algorithmVersion: night.sourceAlgorithmVersion })
     : mainPrior)
-    .map(s => sleepNightHrv(s)).filter((h): h is NonNullable<typeof h> => h != null && hrvNightInNormal(h.method))
+    .map(s => priorNightHrv(s, night ?? undefined)).filter((h): h is NonNullable<typeof h> => h != null && hrvNightInNormal(h.method))
   // #3374: which of the two figures this night and its normal are made of, so neither is silent.
   const nightHrv = night ? sleepNightHrv(night) : null
   const ours = nightHrv?.method === 'series_median'

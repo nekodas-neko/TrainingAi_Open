@@ -40,6 +40,13 @@ describe('the Sleep Score reads our overnight HRV (#3374)', () => {
     expect(hrvPart(night(11, { averageHrvMs: 40 }), bare)).toBeLessThan(hrvPart(night(11), bare))
   })
 
+  it("judges a night without our figure against source averages only, not against our normal", () => {
+    // As a night an older server wrote after a rollback: ten priors hold ours (50), and their source average (70).
+    const tonight = night(11)
+    expect(sleepScoreBaselines(priors, TZ, tonight).hrvBaselineMs).toBe(70)
+    expect(hrvPart(tonight)).toBe(hrvPart(tonight, priors.map(p => ({ ...p, overnightHrvMs: null }))))
+  })
+
   it('a split night keeps the main period figure rather than averaging it away', () => {
     const at = (t: string) => new Date(`${t}:00+10:00`)
     const head = night(12, { id: 'head', durationHours: 1.5, averageHrvMs: 90, sleepStart: at('2026-09-11T22:30'), sleepEnd: at('2026-09-12T00:00') })

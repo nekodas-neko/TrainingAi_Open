@@ -481,6 +481,18 @@ export function onSourceAverageHrv<T extends { overnightHrvMs?: number | null }>
   return sessions.map(s => (s.overnightHrvMs == null ? s : { ...s, overnightHrvMs: null }))
 }
 
+/**
+ * #3374: a prior night's figure for judging `scored`. A night without our figure is judged against
+ * source averages only, which every night has: the two are read by different rules, and a night that an
+ * older server wrote (a rollback) must not be measured against a normal built from ours.
+ */
+export function priorNightHrv(
+  prior: { overnightHrvMs?: number | null; averageHrvMs?: number | null },
+  scored?: { overnightHrvMs?: number | null },
+) {
+  return scored && scored.overnightHrvMs == null ? chooseNightHrv(null, prior.averageHrvMs) : sleepNightHrv(prior)
+}
+
 /** Minimal shape `sleepScoreBaselines` needs from a prior session. */
 export interface BaselineSessionInput {
   sleepStart: Date
@@ -507,7 +519,7 @@ export interface BaselineSessionInput {
 }
 
 /** The night being scored, as far as `sleepScoreBaselines` needs it: which devices measured it, under which algorithm. */
-export type ScoredNightDevices = Pick<BaselineSessionInput, 'durationSource' | 'hrvSource' | 'avgHeartRateSource' | 'sourceAlgorithmVersion'>
+export type ScoredNightDevices = Pick<BaselineSessionInput, 'durationSource' | 'hrvSource' | 'avgHeartRateSource' | 'sourceAlgorithmVersion' | 'overnightHrvMs'>
 
 /** Mean of a set of clock hours, taken on the circle so 23:50 and 00:10 average to midnight. */
 function circularMeanHour(hours: number[]): number {
@@ -591,7 +603,7 @@ export function sleepScoreBaselines(
 
   return {
     hrvBaselineMs: autonomic(s => {
-      const h = sleepNightHrv(s)
+      const h = priorNightHrv(s, scored)
       return h && hrvNightInNormal(h.method) ? h.hrvMs : null
     }, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS),
     hrBaselineBpm: autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS),
