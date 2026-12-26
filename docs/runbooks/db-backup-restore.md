@@ -47,10 +47,10 @@ without one.
 - **`target: production`** replaces the live database with the backup. Everything written since
   that backup is lost, including ring data the ring won't send again. So it is **confirm-first,
   every time, on the owner's say-so**, and needs `confirm` set to exactly `restore production`. It
-  first checks the backup restores, then backs up production as it is now
-  (`trainingai-pre-restore-…`, kept on the run). Then it restores in one transaction: on any error,
-  or if the job is cancelled, production is left as it was. It waits for the app's in-flight
-  queries, and the app's requests wait while it runs.
+  first checks the backup restores, writes the whole restore out as SQL, and backs up production as
+  it is now (`trainingai-pre-restore-…`, kept on the run). Then it restores in one transaction: on
+  any error, or if the job is cancelled, production is left as it was. It waits for the app's
+  in-flight queries, and the app's requests wait while it runs.
 - **After a production restore,** restart the app: Release with `rollback_to` set to the current
   tag. Migrations newer than the backup re-run on that start.
 - **To undo a production restore,** run it again with `backup` set to that run's
@@ -59,7 +59,36 @@ without one.
   file name.
 
 By hand, without GitHub: download the artifact, run
-`gpg --decrypt -o backup.dump trainingai-….dump.gpg` with the passphrase, then `pg_restore` as below.
+`gpg --decrypt -o backup.dump trainingai-….dump.gpg` with the passphrase, then `pg_restore` into a
+new database (below).
+
+### What a production restore does to the database (#5233)
+
+It **empties** the database and loads the backup into it, in one transaction: every schema,
+extension, publication and large object goes, then `public` is made again as a new database has it.
+So it works however far production has moved on since the backup (a newer table or view depending on
+an old one used to stop it), and nothing newer is left behind. `schema_migrations` is the backup's,
+so the next start applies the newer migrations again.
+
+The SQL is written to a file and checked for its closing lines before production is touched, and the
+file opens and commits its own transaction, so a file that stops early commits nothing.
+
+It does not change what a dump of one database doesn't carry: roles, database settings (the
+`claude_ro` owner id), database grants and database-wide default privileges. The restore fails, and
+changes nothing, if the backup names a role the server no longer has.
+
+`scripts/__tests__/db-restore.test.ts` runs the whole path against a local server, including a
+failure half way, SQL cut short and a job killed mid-restore. It is skipped, saying so, without a
+local `DATABASE_URL`, gpg, or client tools as new as the server. It runs on the Postgres version of
+CI and of local development (16); production is on 18.
+
+### Restore drill: every three months
+
+Run `db-restore.yml` with `target: check` and `backup` blank. It opens the newest locked backup with
+the real passphrase and restores it, which is the only proof that the backups and the secret still
+work. It changes nothing. Record it here:
+
+- **Last drill:** 13 Oct 2026, run 38483337809.
 
 ## Railway's built-in backups
 
@@ -94,12 +123,10 @@ backups above.
 ⚠️ Destructive — this overwrites existing data. Confirm you actually want to
 replace the current database contents before running.
 
-```bash
-pg_restore --clean --if-exists --dbname="$DATABASE_URL" trainingai-backup-<date>.dump
-```
-
-`--clean --if-exists` drops existing objects before recreating them from the
-dump, so the target ends up matching the dump exactly.
+Use `db-restore.yml` (above), or the script it runs, `scripts/db-restore.sh`, whose header lists
+what it needs: the locked backup, the passphrase and two empty scratch databases. Don't use
+`pg_restore --clean` over a live database: it drops only what the backup lists, so it stops as soon
+as something newer depends on one of those, and leaves newer tables behind.
 
 ## Restore to a new instance (disaster recovery walkthrough)
 

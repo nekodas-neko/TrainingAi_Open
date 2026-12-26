@@ -60,17 +60,22 @@ AS_OF="$("$PSQL" "$SCRATCH_URL" -XAtc "select coalesce(max(applied_at)::text, 'u
 summary "Check: \`$NAME\` opens and restores: $CHECK_TABLES tables, $CHECK_ROWS rows, $CHECK_MIGRATIONS migrations (newest applied $AS_OF)."
 [ "$TARGET" = production ] || exit 0
 
+echo "Writing the whole restore out as SQL…"
+write_replacement_sql "$WORK/backup.dump" "$WORK/replace.sql"
+
 echo "Backing up production as it is now, so this restore can be undone…"
 DATABASE_URL="$DATABASE_URL" SCRATCH_URL="$PRE_SCRATCH_URL" PASSPHRASE="$PASSPHRASE" \
   OUT_DIR="$OUT_DIR" LABEL=pre-restore GITHUB_OUTPUT='' GITHUB_STEP_SUMMARY='' \
   "$(dirname "$0")/db-backup-verified.sh"
 
 echo "Replacing production with $NAME…"
-# One transaction: if any statement fails, or the job is cancelled or times out, production is left
-# exactly as it was. It waits for the app's in-flight queries, and the app's requests wait for it.
-# (A lock_timeout can't shorten that wait: every dump opens with `SET lock_timeout = 0`.)
-if ! "$PG_RESTORE" --clean --if-exists --single-transaction \
-    --exit-on-error --dbname="$DATABASE_URL" "$WORK/backup.dump" 2> "$WORK/prod-restore.log"; then
+# One transaction, opened and committed inside the file: if any statement fails, or the job is
+# cancelled or times out, production is left exactly as it was. (Not psql's --single-transaction,
+# which commits whatever it has read when the input ends early.) It waits for the app's in-flight
+# queries, and the app's requests wait for it. (A lock_timeout can't shorten that wait: every dump
+# opens with `SET lock_timeout = 0`.)
+if ! "$PSQL" -X -q -v ON_ERROR_STOP=1 -f "$WORK/replace.sql" "$DATABASE_URL" \
+    > /dev/null 2> "$WORK/prod-restore.log"; then
   echo "::error::The restore into production failed and was rolled back; production is unchanged."
   tail -20 "$WORK/prod-restore.log"
   exit 1
