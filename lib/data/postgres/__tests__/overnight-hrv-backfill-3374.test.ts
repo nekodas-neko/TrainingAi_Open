@@ -28,6 +28,7 @@ describe.skipIf(!canRun)('backfill of our overnight HRV (#3374)', () => {
     const { mapOuraDocuments, SleepDoc } = await import('@/lib/oura/cloud/documents')
     const { writeOuraCloudData } = await import('@/lib/oura/cloud/ingest')
     const doc = {
+    expect(dry.stdout).toContain('To undo: roll back to 1.557.0')
       ...sleepPeriod, id: 'backfill-1', average_hrv: 70,
       hrv: { interval: 300, items: [45, 47, 49, 51, 96], timestamp: '2026-10-09T22:30:00+10:00' },
     }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Issue 3374 — fills `sleep_sessions.overnight_hrv_ms` for past nights from the stored 5-minute series.
+ * Issue 3374 — a repair tool: fills or corrects `sleep_sessions.overnight_hrv_ms` for past nights from the
+ * stored 5-minute series. No release needs it: every sync fills a person's past nights before it writes.
  *
  *   node scripts/backfill-overnight-hrv.cjs            # dry run: counts what would change, writes nothing
  *   node scripts/backfill-overnight-hrv.cjs --apply    # writes it
@@ -10,6 +11,10 @@
  */
 const path = require('path')
 const { execFileSync } = require('child_process')
+
+const UNDO = 'To undo: roll back to 1.557.0, then run ' +
+  '"UPDATE sleep_sessions SET overnight_hrv_ms = NULL WHERE overnight_hrv_ms IS NOT NULL". ' +
+  'On this release the next sync fills it again. Stored Sleep Scores are not touched either way.'
 
 async function main() {
   const args = process.argv.slice(2)
@@ -27,6 +32,7 @@ async function main() {
     const r = await backfillOvernightHrv({ apply: args.includes('--apply') })
     console.log(`${r.applied ? 'APPLIED' : 'DRY RUN, nothing written'}: ${r.users} user(s), ${r.nights} night(s) looked at; ` +
       `${r.filled} to fill, ${r.changed} to change, ${r.cleared} to clear`)
+    console.log(UNDO)
   } finally {
     await closePool()
   }
