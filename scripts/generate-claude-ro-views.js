@@ -21,6 +21,8 @@
  * long-lived one with hand-applied changes: those would be written into the views.
  */
 const { Client } = require('pg')
+const fs = require('fs')
+const path = require('path')
 
 // Columns that must never leave the database. Verified against the live schema 2026-07-26 with a
 // broad pattern scan (passw|secret|token|refresh|screenshot|credential|api_key|auth|endpoint|
@@ -188,6 +190,69 @@ const DENIED = new Set([
   'email_normalisation_preimage', // LA-61's undo record: every account's pre-backfill address
 ])
 
+// ── error_event_counts (#5232) ───────────────────────────────────────────────
+// The one view that counts other people's rows: how many faults, never whose or what they said.
+// A stored url can be written by a person (a client report sends its own), so a path segment is shown
+// only when it is a fixed word: a static folder name under `app/`, or one of the report labels below.
+// Everything else, ids, emails and free text included, becomes `:x`. A new route or label is masked
+// until the file is regenerated.
+const REPORT_LABELS = [
+  // `reportServerError` urls that are not routes, and the `#stage` suffixes on those that are.
+  'action:signOut', 'ai-daily-limit', 'ai-provider', 'cardio-week:lost-read', 'coach-lift-preference:lost-read',
+  'ai-periodization-warm:lost-read', 'ingredient-densities', 'meal-top-up', 'native-build-sighting',
+  'oura-autopack', 'oura:connect-backfill', 'oura:document', 'oura:freshness', 'oura:reconcile',
+  'oura:refresh', 'oura:sleep', 'oura:still-rhr', 'oura:webhook', 'oura:webhook-delete',
+  'oura:webhook-heartrate', 'oura:webhook-renewal', 'oura:webhook-ring-battery', 'oura:webhook-signature',
+  'periodization', 'program-write', 'shadow-readiness:daily', 'shadow-readiness:fuel',
+  'shadow-readiness:lost-read', 'sleep-rescore:lost-read', 'sync-provider', 'walking-plan settle',
+  'aggregate', 'hr-pipeline', 'initSQLite', 'prescribe', 'recost', 'set-hr-stats', 'store', 'stress',
+  'workout-hr-stats',
+]
+const HTTP_METHODS = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS'
+
+/** Folder names under `app/` that are literal url segments: not `[param]`, `(group)`, `@slot` or `_private`. */
+function routeWords(dir = path.join(__dirname, '..', 'app'), words = new Set()) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === '__tests__') continue
+    if (/^[a-z0-9][a-z0-9._-]*$/i.test(entry.name)) words.add(entry.name)
+    routeWords(path.join(dir, entry.name), words)
+  }
+  return words
+}
+
+/** `expr` masked segment by segment against `w.words`. */
+function maskedPath(expr) {
+  return `(SELECT string_agg(CASE WHEN s.seg = '' OR s.seg = ANY (w.words) THEN s.seg ELSE ':x' END, '/' ORDER BY s.n)
+         FROM unnest(string_to_array(${expr}, '/')) WITH ORDINALITY AS s(seg, n))`
+}
+
+function errorEventCountsView() {
+  const words = [...new Set([...routeWords(), ...REPORT_LABELS])].sort()
+  return `-- #5232: fault counts across every account. No message, stack, user id, user agent or raw url.
+-- A path segment is shown only if it is one of the words below; the query string is dropped.
+CREATE VIEW claude_ro.error_event_counts AS
+SELECT
+  date_trunc('hour', t.created_at, 'UTC') AS hour,
+  t.source,
+  substring(t.url from '^(${HTTP_METHODS}) ') AS method,
+  ${maskedPath("split_part(u.bare, '#', 1)")}
+    || CASE WHEN position('#' in u.bare) = 0 THEN ''
+            WHEN substr(u.bare, position('#' in u.bare) + 1) = ANY (w.words) THEN substr(u.bare, position('#' in u.bare))
+            ELSE '#:x' END AS path,
+  CASE WHEN t.user_id IS NULL THEN 'none' WHEN t.user_id = ${OWNER_SQL} THEN 'owner' ELSE 'other' END AS whose,
+  count(*) AS faults
+FROM public.error_events t
+-- The url without its method, origin or query string.
+CROSS JOIN LATERAL (SELECT regexp_replace(
+  split_part(regexp_replace(t.url, '^(${HTTP_METHODS}) ', ''), '?', 1), '^https?://[^/]*', '') AS bare) u
+CROSS JOIN (SELECT ARRAY[
+${words.map(x => `  ${lit(x)}`).join(',\n')}
+]::text[] AS words) w
+-- Fails closed like every other view: a role with no owner set reads nothing.
+WHERE ${OWNER_SQL} IS NOT NULL
+GROUP BY 1, 2, 3, 4, 5;`
+}
+
 async function main() {
   const client = new Client({
     connectionString: process.env.LOCAL_DATABASE_URL
@@ -257,6 +322,9 @@ async function main() {
     )
     out.push('')
   }
+
+  out.push(errorEventCountsView())
+  out.push('')
 
   // Q-530: the export drift gate reads these two at request time to prove no table/column was added
   // without regenerating this migration. Emitted from the SAME DENIED/DENY objects that built the
