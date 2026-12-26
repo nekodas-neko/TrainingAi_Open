@@ -20,7 +20,7 @@ const AT = '2001-03-09T05:10:00Z'
 function sources(dir: string): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap(e => {
     const path = `${dir}/${e.name}`
-    if (e.isDirectory()) return e.name === '__tests__' || e.name === 'node_modules' ? [] : sources(path)
+    if (e.isDirectory()) return e.name === '__tests__' || e.name === '__check_fixture__' || e.name === 'node_modules' ? [] : sources(path)
     return /\.tsx?$/.test(e.name) && !/\.(test|d)\.tsx?$/.test(e.name) ? [path] : []
   })
 }
