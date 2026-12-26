@@ -6,6 +6,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.557.0",
+    date: "2026-12-26",
+    changes: [
+      "TrainingAi Preview, Workout: without a program you can now start an empty workout and add lifts as you go. The button is on the Workout tab, beside Create a program. New Preview build.",
+      "TrainingAi Preview, Health Connect: blood oxygen and breathing rate can now come in from Health Connect. They are shown and never scored. If you already allowed Health Connect, turn the two on in its own settings. New Preview build.",
+      "Workouts on the web: deleting the only exercise you had logged part way through a workout no longer loses the exercises you log after it. The phone app was not affected.",
+      "Automatic programs: a planned deload week now ends by itself. Before, its workouts were not counted and the program could stay in deload.",
+      "AI-planned programs: a deload now always ends after its week. Before, one workout could still be shown as a deload in the week after.",
+      "AI-planned programs: moving to another phase now makes the new plan straight away. Before, a move tapped within 30 seconds of the last plan could leave no plan for that workout.",
+      "Programs: after you delete your active program, every screen now agrees on which one is in use, including the screens for a program someone sent you.",
+      "Workouts that arrive late: one trained offline is judged by the day you trained it and by its own program's phase, not by what is active when it arrives.",
+      "Weekly check-in: a renamed lift keeps its note, and answering a check-in on one program no longer clears a lift swap you made in another.",
+      "Calendar and week strip: a workout without a program no longer takes the colour of a program day with the same name. It still counts as a day trained.",
+      "Behind the scenes: the server has a place to keep our own overnight heart-rate variability with each night. No score changes yet.",
+    ],
+  },
+  {
     version: "1.556.0",
     date: "2026-12-25",
     changes: [
