@@ -8,6 +8,7 @@ import { GROCERY_CATALOGUE, type GroceryCatalogueKey } from '@trainingai/shared/
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { matchesExerciseQuery } from '@/lib/coach/exercise-query'
 import { withNoStore } from '@/lib/api/no-store'
 
@@ -145,6 +146,7 @@ async function getHandler(req: Request) {
     })
   } catch (error) {
     errorLog(error, 'API /coach/options')
+    reportServerError(error, { userId: userId, url: '/api/coach/options' })
     return NextResponse.json({ error: 'Could not load options' }, { status: 500 })
   }
 }

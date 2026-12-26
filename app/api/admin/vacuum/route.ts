@@ -7,6 +7,7 @@ import { VACUUM_FULL_TABLES, type VacuumFullTable } from '@/lib/data/postgres/sl
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
 import { withNoStore } from '@/lib/api/no-store'
 
 // One table name. 4 KB is generous.
@@ -76,6 +77,7 @@ export async function POST(req: Request) {
     // A VACUUM FULL needs free disk equal to the table's current size, so "it failed" and "there was
     // nothing to reclaim" are very different answers and must not both read as a 200.
     logError('[admin] vacuum full failed:', err)
+    reportServerError(err, { userId: session.user.id, url: '/api/admin/vacuum' })
     return NextResponse.json(
       { error: err instanceof Error ? safeErrorText(err) : 'vacuum failed' },
       { status: 500 },

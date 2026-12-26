@@ -8,6 +8,7 @@ import { undoCoachChange } from '@/lib/coach/apply'
 import { TRAINED_SINCE_UNDO, undoRefusalText } from '@/lib/coach/undo-answer'
 import { UNDO_REFUSALS } from '@/lib/coach/domains/types'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 
 /**
@@ -73,6 +74,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ summary: result.summary })
   } catch (error) {
     errorLog(error, 'API /coach/apply/undo')
+    reportServerError(error, { userId: userId, url: '/api/coach/apply/[id]/undo' })
     return NextResponse.json({ error: 'Undo failed' }, { status: 500 })
   }
 }

@@ -6,6 +6,7 @@ import { CoachPatchSchema } from '@/lib/coach/patch'
 import { previewPatch } from '@/lib/coach/consequences'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // The same patch shape coach/apply takes.
@@ -53,6 +54,7 @@ export async function POST(req: Request) {
     return NextResponse.json(result)
   } catch (error) {
     errorLog(error, 'API /coach/preview')
+    reportServerError(error, { userId: userId, url: '/api/coach/preview' })
     return NextResponse.json({ error: 'Preview failed' }, { status: 500 })
   }
 }
