@@ -150,12 +150,12 @@ function restore(extra: Record<string, string> = {}) {
   return spawnSync('bash', [path.join(SCRIPTS, 'db-restore.sh')], { encoding: 'utf8', env: restoreEnv(extra) })
 }
 
-/** A PG_BIN whose `tool` is the given bash, with the real one as `$REAL`; the others are untouched. */
-function binWith(tool: string, body: string): string {
+/** A PG_BIN whose `swapped` tool is the given bash, with the real one as `$REAL`; the others are untouched. */
+function binWith(swapped: string, body: string): string {
   const dir = mkdtempSync(path.join(root, 'bin-'))
   for (const name of ['pg_dump', 'pg_restore', 'psql']) {
     const real = execFileSync('bash', ['-c', `command -v ${tool(name)}`], { encoding: 'utf8' }).trim()
-    const script = name === tool ? `REAL=${real}\n${body}` : `exec ${real} "$@"`
+    const script = name === swapped ? `REAL=${real}\n${body}` : `exec ${real} "$@"`
     writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${script}\n`)
     chmodSync(path.join(dir, name), 0o755)
   }
