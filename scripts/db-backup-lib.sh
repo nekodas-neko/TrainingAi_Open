@@ -84,7 +84,8 @@ restore_and_check() {
 # backup is left behind. `pg_restore --clean` can't do this: it drops only what the backup lists,
 # and Postgres refuses once a newer table or view depends on one of those (#5233).
 # Not touched, because a dump of one database does not carry them either: roles, database settings
-# (`claude_ro`'s owner id), database grants and database-wide default privileges.
+# (`claude_ro`'s owner id) and database grants. Database-wide default privileges are different: the
+# dump does carry the backup's, but newer ones are not reset here. db-restore.sh names them.
 EMPTY_DATABASE_SQL="$(cat <<'SQL'
 -- As the dump sets them a few lines further down: waiting for the app is fine, giving up is not.
 SET statement_timeout = 0;

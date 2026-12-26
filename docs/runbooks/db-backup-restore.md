@@ -74,8 +74,10 @@ The SQL is written to a file and checked for its closing lines before production
 file opens and commits its own transaction, so a file that stops early commits nothing.
 
 It does not change what a dump of one database doesn't carry: roles, database settings (the
-`claude_ro` owner id), database grants and database-wide default privileges. The restore fails, and
-changes nothing, if the backup names a role the server no longer has.
+`claude_ro` owner id) and database grants. A dump does carry database-wide default privileges, so
+the backup's are loaded, but ones added since are not reset: the restore prints a warning naming any
+that are set. No migration sets any. The restore fails, and changes nothing, if the backup names a
+role the server no longer has.
 
 `scripts/__tests__/db-restore.test.ts` runs the whole path against a local server, including a
 failure half way, SQL cut short and a job killed mid-restore. It is skipped, saying so, without a

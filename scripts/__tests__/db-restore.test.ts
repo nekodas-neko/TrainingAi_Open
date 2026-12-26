@@ -247,6 +247,14 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
     expect(sql(url(db.live), `select has_table_privilege('${READER}', 'claude_ro.users', 'select')`)).toBe('t')
   }, 120_000)
 
+  it('names database-wide default privileges added since the backup, which it does not reset', () => {
+    sql(url(db.live), `alter default privileges grant select on tables to ${READER}`)
+    const result = restore()
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('Database-wide default privileges are set')
+    expect(result.stdout).toContain(`${READER}=r/`)
+  }, 120_000)
+
   it('changes nothing when a statement fails half way', () => {
     // The backup names an owner that no longer exists: the database has been emptied and partly
     // filled by the time that statement runs.

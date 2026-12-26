@@ -81,4 +81,11 @@ if ! "$PSQL" -X -q -v ON_ERROR_STOP=1 -f "$WORK/replace.sql" "$DATABASE_URL" \
   exit 1
 fi
 LIVE_MIGRATIONS="$("$PSQL" "$DATABASE_URL" -XAtc 'select count(*) from schema_migrations')"
+# The backup's own database-wide default privileges are loaded; ones added since it are still there.
+if ! DEFAULTS="$("$PSQL" "$DATABASE_URL" -XAtc "select pg_catalog.pg_get_userbyid(defaclrole) || ' on ' || defaclobjtype::text || ': ' || defaclacl::text from pg_catalog.pg_default_acl where defaclnamespace = 0 order by 1")"; then
+  echo "::warning::Could not read pg_default_acl; check for database-wide default privileges by hand."
+elif [ -n "$DEFAULTS" ]; then
+  echo "::warning::Database-wide default privileges are set on production. The restore does not reset them, so compare them with what you expect:"
+  echo "$DEFAULTS"
+fi
 summary "Production now holds \`$NAME\` ($LIVE_MIGRATIONS migrations recorded). The backup taken just before is the \`trainingai-pre-restore-…\` artifact on this run. Restart the app next: Release with rollback_to set to the current tag."
