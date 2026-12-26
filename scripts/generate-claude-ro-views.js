@@ -193,28 +193,60 @@ const DENIED = new Set([
 // ── error_event_counts (#5232) ───────────────────────────────────────────────
 // The one view that counts other people's rows: how many faults, never whose or what they said.
 // A stored url can be written by a person (a client report sends its own), so a path segment is shown
-// only when it is a fixed word: a static folder name under `app/`, or one of the report labels below.
-// Everything else, ids, emails and free text included, becomes `:x`. A new route or label is masked
-// until the file is regenerated.
+// only when it is a fixed word: a folder name under `app/`, or one of the report labels built
+// below from the lists. Everything else, ids, emails and free text included, becomes `:x`. A new route
+// or label is masked until the file is regenerated; `claude-ro-report-labels.test.ts` reads the report
+// urls out of the source and fails when one would be.
 const REPORT_LABELS = [
   // `reportServerError` urls that are not routes, and the `#stage` suffixes on those that are.
-  'action:signOut', 'ai-daily-limit', 'ai-provider', 'cardio-week:lost-read', 'coach-lift-preference:lost-read',
-  'ai-periodization-warm:lost-read', 'ingredient-densities', 'meal-top-up', 'native-build-sighting',
-  'oura-autopack', 'oura:connect-backfill', 'oura:document', 'oura:freshness', 'oura:reconcile',
-  'oura:refresh', 'oura:sleep', 'oura:still-rhr', 'oura:webhook', 'oura:webhook-delete',
-  'oura:webhook-heartrate', 'oura:webhook-renewal', 'oura:webhook-ring-battery', 'oura:webhook-signature',
-  'periodization', 'program-write', 'shadow-readiness:daily', 'shadow-readiness:fuel',
-  'shadow-readiness:lost-read', 'sleep-rescore:lost-read', 'sync-provider', 'walking-plan settle',
+  'action:signOut', 'ai-daily-limit', 'ai-provider', 'ingredient-densities', 'meal-top-up',
+  'native-build-sighting', 'oura-autopack', 'periodization', 'prescription', 'program-write',
+  'sync-provider', 'walking-plan settle',
   'aggregate', 'hr-pipeline', 'initSQLite', 'prescribe', 'recost', 'set-hr-stats', 'store', 'stress',
-  'workout-hr-stats',
+  'workout-boundary', 'workout-hr-stats',
 ]
+// The other labels are a listed word and a listed suffix or prefix.
+/** `AI_SECTIONS` in `lib/ai/instrument.ts`, reported as `ai:<section>`. */
+const AI_SECTION_NAMES = [
+  'builder-chat', 'coach', 'exercise-image', 'exercises-generate', 'generate-program', 'meal-plan-edit-meal',
+  'meal-plan-generate', 'meal-plan-generate-meal', 'meal-plan-top-up', 'nutrition-scan', 'prescription',
+]
+/** Kinds of `reportOuraCloudIssue`, up to their first `:`, reported as `oura:<kind>`. */
+const OURA_KINDS = [
+  'connect-backfill', 'document', 'freshness', 'reconcile', 'refresh', 'sleep', 'still-rhr', 'webhook',
+  'webhook-delete', 'webhook-heartrate', 'webhook-renewal', 'webhook-ring-battery', 'webhook-signature',
+]
+/** Tables `recordPruneFailure` is called for, reported as `prune:<table>`. */
+const PRUNED_TABLES = ['oura_heartrate', 'rr_intervals']
+/** `lostReads` routes and withheld writes, reported as `<name>:lost-read`. */
+const LOST_READ_NAMES = [
+  'ai-periodization-warm', 'body-battery', 'cardio-trends', 'cardio-week', 'coach-lift-preference',
+  'daily-digest', 'day-log', 'health-insight', 'health-trends', 'month-window', 'next-session-prescription',
+  'readiness-score', 'run-type-stats', 'running-bests', 'segment-stats', 'set log (workout_log)',
+  'shadow-readiness', 'sleep-rescore', 'week-window', 'weekly-digest', 'workout finish (complete_workout)',
+  'workout-data',
+]
+/** Writes stored without a read, reported as `<name>:stored-without-read`. */
+const STORED_WITHOUT_READ_NAMES = ['set log (workout_log)', 'workout finish (complete_workout)']
+
+function reportWords() {
+  return [
+    ...REPORT_LABELS,
+    ...AI_SECTION_NAMES.map(x => `ai:${x}`),
+    ...OURA_KINDS.map(x => `oura:${x}`),
+    ...PRUNED_TABLES.map(x => `prune:${x}`),
+    ...LOST_READ_NAMES.map(x => `${x}:lost-read`),
+    ...STORED_WITHOUT_READ_NAMES.map(x => `${x}:stored-without-read`),
+    ...['daily', 'fuel'].map(x => `shadow-readiness:${x}`),
+  ]
+}
 const HTTP_METHODS = 'GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS'
 
-/** Folder names under `app/` that are literal url segments: not `[param]`, `(group)`, `@slot` or `_private`. */
+/** Folder names under `app/` that are stand for themselves (`[id]` included: a report writes it literally), not `(group)`, `@slot` or `_private`. */
 function routeWords(dir = path.join(__dirname, '..', 'app'), words = new Set()) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name === '__tests__') continue
-    if (/^[a-z0-9][a-z0-9._-]*$/i.test(entry.name)) words.add(entry.name)
+    if (/^([a-z0-9][a-z0-9._-]*|\[(\.\.\.)?[a-z0-9]+\])$/i.test(entry.name)) words.add(entry.name)
     routeWords(path.join(dir, entry.name), words)
   }
   return words
@@ -227,7 +259,7 @@ function maskedPath(expr) {
 }
 
 function errorEventCountsView() {
-  const words = [...new Set([...routeWords(), ...REPORT_LABELS])].sort()
+  const words = [...new Set([...routeWords(), ...reportWords()])].sort()
   return `-- #5232: fault counts across every account. No message, stack, user id, user agent or raw url.
 -- A path segment is shown only if it is one of the words below; the query string is dropped.
 CREATE VIEW claude_ro.error_event_counts AS
