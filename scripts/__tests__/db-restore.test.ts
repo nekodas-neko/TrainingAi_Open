@@ -255,6 +255,42 @@ describe.skipIf(reason !== null)('scripts/db-restore.sh over a newer database (#
     expect(result.stdout).toContain(`${READER}=r/`)
   }, 120_000)
 
+  // What follows the COMMIT, with a psql that misbehaves only once the live database is replaced.
+  const afterReplacing = (then: string) => binWith('psql', `
+    for a in "$@"; do
+      case "$a" in */replace.sql)
+        "$REAL" "$@" || exit $?
+        touch "$(dirname "$0")/replaced"
+        ${then}
+        exit 0 ;;
+      *schema_migrations*)
+        if [ -e "$(dirname "$0")/count-fails" ]; then exit 2; fi ;;
+      esac
+    done
+    exec "$REAL" "$@"`)
+
+  it('says production WAS replaced when only the count afterwards fails', () => {
+    const result = restore({ PG_BIN: afterReplacing('touch "$(dirname "$0")/count-fails"') })
+    expect(result.stdout).toContain('Production WAS replaced')
+    expect(result.stdout).not.toContain('unchanged')
+    expect(result.status).toBe(0)
+  }, 120_000)
+
+  it('fails loudly when the replaced database does not record the backup\u2019s migrations', () => {
+    const extra = `"$REAL" "\${@: -1}" -Xqc "insert into schema_migrations (filename) values ('004_extra.sql')"`
+    const result = restore({ PG_BIN: afterReplacing(extra) })
+    expect(result.stdout).toContain('records 3 migrations where the backup has 2')
+    expect(result.status).toBe(1)
+  }, 120_000)
+
+  it('says the outcome is unknown when the connection is lost while applying', () => {
+    const result = restore({ PG_BIN: afterReplacing('exit 2') })
+    expect(result.stdout).toContain('UNKNOWN')
+    expect(result.stdout).toContain('schema_migrations')
+    expect(result.stdout).not.toContain('production is unchanged')
+    expect(result.status).toBe(1)
+  }, 120_000)
+
   it('changes nothing when a statement fails half way', () => {
     // The backup names an owner that no longer exists: the database has been emptied and partly
     // filled by the time that statement runs.

@@ -50,7 +50,10 @@ without one.
   first checks the backup restores, writes the whole restore out as SQL, and backs up production as
   it is now (`trainingai-pre-restore-…`, kept on the run). Then it restores in one transaction: on
   any error, or if the job is cancelled, production is left as it was. It waits for the app's
-  in-flight queries, and the app's requests wait while it runs.
+  in-flight queries, and the app's requests wait while it runs. **Anything the app writes after the
+  pre-restore backup and before the restore takes its locks is lost, and is in neither backup.**
+  "Unchanged" is only said when a statement failed. If the connection is lost, the run says the
+  outcome is unknown: compare `schema_migrations` with the backup's.
 - **After a production restore,** restart the app: Release with `rollback_to` set to the current
   tag. Migrations newer than the backup re-run on that start.
 - **To undo a production restore,** run it again with `backup` set to that run's

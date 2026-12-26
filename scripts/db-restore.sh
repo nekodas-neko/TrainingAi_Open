@@ -74,13 +74,28 @@ echo "Replacing production with $NAME…"
 # which commits whatever it has read when the input ends early.) It waits for the app's in-flight
 # queries, and the app's requests wait for it. (A lock_timeout can't shorten that wait: every dump
 # opens with `SET lock_timeout = 0`.)
-if ! "$PSQL" -X -q -v ON_ERROR_STOP=1 -f "$WORK/replace.sql" "$DATABASE_URL" \
-    > /dev/null 2> "$WORK/prod-restore.log"; then
+status=0
+"$PSQL" -X -q -v ON_ERROR_STOP=1 -f "$WORK/replace.sql" "$DATABASE_URL" \
+  > /dev/null 2> "$WORK/prod-restore.log" || status=$?
+COMPARE="The backup has $CHECK_MIGRATIONS migrations (newest applied $AS_OF): compare with \`select count(*), max(applied_at) from schema_migrations\` on production."
+# 3 is a statement failing under ON_ERROR_STOP, so COMMIT was never reached. Anything else (2 is a
+# lost connection) can happen after the server has been sent the COMMIT.
+if [ "$status" = 3 ]; then
   echo "::error::The restore into production failed and was rolled back; production is unchanged."
   tail -20 "$WORK/prod-restore.log"
   exit 1
+elif [ "$status" != 0 ]; then
+  summary "::error::The restore stopped with psql exit code $status, so whether production was replaced is UNKNOWN. $COMPARE"
+  tail -20 "$WORK/prod-restore.log"
+  exit 1
 fi
-LIVE_MIGRATIONS="$("$PSQL" "$DATABASE_URL" -XAtc 'select count(*) from schema_migrations')"
+if ! LIVE_MIGRATIONS="$("$PSQL" "$DATABASE_URL" -XAtc 'select count(*) from schema_migrations')"; then
+  summary "::warning::Production WAS replaced with \`$NAME\`. Only the count afterwards failed. $COMPARE"
+  LIVE_MIGRATIONS=""
+elif [ "$LIVE_MIGRATIONS" != "$CHECK_MIGRATIONS" ]; then
+  summary "::error::Production WAS replaced with \`$NAME\`, but it records $LIVE_MIGRATIONS migrations where the backup has $CHECK_MIGRATIONS. An app start since the restore would add some; check before going on. The pre-restore backup is on this run."
+  exit 1
+fi
 # The backup's own database-wide default privileges are loaded; ones added since it are still there.
 if ! DEFAULTS="$("$PSQL" "$DATABASE_URL" -XAtc "select pg_catalog.pg_get_userbyid(defaclrole) || ' on ' || defaclobjtype::text || ': ' || defaclacl::text from pg_catalog.pg_default_acl where defaclnamespace = 0 order by 1")"; then
   echo "::warning::Could not read pg_default_acl; check for database-wide default privileges by hand."
@@ -88,4 +103,4 @@ elif [ -n "$DEFAULTS" ]; then
   echo "::warning::Database-wide default privileges are set on production. The restore does not reset them, so compare them with what you expect:"
   echo "$DEFAULTS"
 fi
-summary "Production now holds \`$NAME\` ($LIVE_MIGRATIONS migrations recorded). The backup taken just before is the \`trainingai-pre-restore-…\` artifact on this run. Restart the app next: Release with rollback_to set to the current tag."
+summary "Production now holds \`$NAME\` (${LIVE_MIGRATIONS:-uncounted} migrations recorded). The backup taken just before is the \`trainingai-pre-restore-…\` artifact on this run. Restart the app next with Release and rollback_to: the tag BEFORE the release if it or its migration is why you restored, else the current tag (see the runbook)."
