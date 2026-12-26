@@ -111,8 +111,8 @@ what makes comparing them possible, and it is also why these rules exist:
      (`mobile/scripts/verify-release-apk.mjs`).
    - The current app has nothing unsent, of any of the five kinds: the outbox and dead letters,
      unsent settings, the sensor upload queues, an unfinished workout, activity or walk, and
-     detected walks awaiting review. Look before signing in to it again: a sign-in can clear its
-     store (step 2a of [the runbook](runbooks/native-switch-over.md)).
+     detected walks awaiting review. Read a copy of its data before opening it again: opening and
+     signing in can each discard some of it (step 2a of [the runbook](runbooks/native-switch-over.md)).
    - Preview's queues are empty, and its phone-only settings and Trials notes are noted down.
    - A rollback Capacitor build is ready, signed with the same key and carrying an even higher
      version code, because Android won't downgrade without an uninstall. The old web screens stay
