@@ -56,7 +56,9 @@ async function getHandler(req: NextRequest) {
     // K8: one of the two reads the whole offline architecture leans on. An
     // uncaught throw here (e.g. drifted prod data the local seed can't reproduce)
     // otherwise 500s with no server trace — record it before the framework 500.
-    reportServerError(err, { url: req.nextUrl.pathname });
+    // The handler's own session is out of scope here; asked again, and never allowed to replace the fault.
+    const session = await auth().catch(() => null);
+    reportServerError(err, { userId: session?.user?.id, url: req.nextUrl.pathname });
     return NextResponse.json({ error: "Failed to load workout data" }, { status: 500 });
   }
 }

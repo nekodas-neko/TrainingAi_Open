@@ -10,9 +10,10 @@ import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { withNoStore } from '@/lib/api/no-store'
 
 async function getHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  let userId: string | undefined
   try {
     const session = await auth()
-    const userId = session?.user?.id
+    userId = session?.user?.id
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { id: sessionId } = await params
@@ -61,7 +62,7 @@ async function getHandler(req: Request, { params }: { params: Promise<{ id: stri
     // `session-recap:<id>` stay for history and nothing reads them.
     return NextResponse.json({ recap: recapText(facts) }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
-    reportServerError(error, { url: '/api/workout-sessions/[id]/recap' })
+    reportServerError(error, { userId, url: '/api/workout-sessions/[id]/recap' })
     // Q-483: `errorLog` returns `[ERROR]: ${error}`, and returning that as the body published the
     // whole failing statement — every column of `workout_sessions` — to the client. Measured on a
     // malformed id, which reaches the driver as 22P02. The log line above keeps the full detail and

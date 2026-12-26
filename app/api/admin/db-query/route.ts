@@ -264,7 +264,7 @@ async function getHandler(req: NextRequest) {
       views,
     })
   } catch (err) {
-    reportServerError(err, { url: '/api/admin/db-query' })
+    reportServerError(err, { userId: authed.userId, url: '/api/admin/db-query' })
     logError('[admin/db-query] schema read failed:', err)
     return NextResponse.json({
       error: safeErrorText(err),
