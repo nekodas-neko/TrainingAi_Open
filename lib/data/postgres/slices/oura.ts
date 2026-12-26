@@ -953,12 +953,14 @@ export async function setOvernightHrv(
   db: Db, userId: string, date: string, main: { sleepSessionId: string; overnightHrvMs: number | null } | null,
   /** Stores nothing new: the main row keeps a figure that already equals `overnightHrvMs`, every other figure goes. */
   keepOnly = false,
-): Promise<void> {
+  /** How many rows changed; with `keepOnly`, how many figures were emptied. */
+): Promise<number> {
   const ms = sql`${main?.overnightHrvMs ?? null}::double precision`
   const next = sql`CASE WHEN id = ${main?.sleepSessionId ?? null}::uuid ${keepOnly ? sql`AND overnight_hrv_ms = ${ms}` : sql``} THEN ${ms} END`
-  await db.execute(sql`
+  const changed = await db.execute(sql`
     UPDATE sleep_sessions SET overnight_hrv_ms = ${next}
      WHERE user_id = ${userId} AND date = ${date}::date AND overnight_hrv_ms IS DISTINCT FROM ${next}`)
+  return changed.rowCount ?? 0
 }
 
 /**
@@ -967,11 +969,18 @@ export async function setOvernightHrv(
  */
 export const SLEEP_HRV_OWED_KEY = 'sleep_hrv'
 
-/** #3374. Marks a day owed where its main night holds no figure though its series gives one. */
-export async function markOvernightHrvOwed(db: Db, userId: string, date: string, sleepSessionId: string): Promise<void> {
+/**
+ * #3374. Marks a day owed where its main night holds no figure though its series gives one, and the
+ * failed pass took the figure away (`emptied`) or the day has no stored Sleep Score yet. A day scored
+ * on the average that the pass left alone stays as it is, as after a fill that worked.
+ */
+export async function markOvernightHrvOwed(
+  db: Db, userId: string, date: string, sleepSessionId: string, emptied: boolean,
+): Promise<void> {
   const held = await db.execute<{ ms: number | null }>(sql`
     SELECT overnight_hrv_ms AS ms FROM sleep_sessions WHERE id = ${sleepSessionId}::uuid AND user_id = ${userId} AND deleted_at IS NULL`)
   if (held.rows.length === 0 || held.rows[0].ms != null) return
+  if (!emptied && (await getOuraDailyDerived(db, userId, date, date))[0]?.sleepScore != null) return
   await upsertOuraDailyDerived(db, userId, date, { modelVersions: { [SLEEP_HRV_OWED_KEY]: 'owed' } })
 }
 

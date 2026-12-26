@@ -47,10 +47,12 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
   const today = todayInTz(TZ)
   const days = Array.from({ length: 31 }, (_, i) => shiftDateStr(today, i - 30))
   const past = days.slice(0, -1)
-  const average = (d: string) => 66 + [-6, 0, 6][days.indexOf(d) % 3]
+  /** Days after `days[0]`, never negative in a remainder, for the longer history below. */
+  const at = (d: string, mod: number) => ((Math.round((Date.parse(d) - Date.parse(days[0])) / 86_400_000) % mod) + mod) % mod
+  const average = (d: string) => 66 + [-6, 0, 6][at(d, 3)]
   /** Nights Oura has since sent with another series. */
   const revised = new Map<string, number>()
-  const median = (d: string) => revised.get(d) ?? 50 + [8, 0, -8, 4][days.indexOf(d) % 4]
+  const median = (d: string) => revised.get(d) ?? 50 + [8, 0, -8, 4][at(d, 4)]
 
   const doc = (d: string) => {
     const m = median(d)
@@ -93,7 +95,7 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
     const onOurs = scoreSleepForDate(all.map(s => ({ ...s, overnightHrvMs: median(s.date) })), date, TZ)!.result.score
     return { onAverage, onOurs, low: Math.min(onAverage, onOurs), high: Math.max(onAverage, onOurs) }
   }
-  const stored = async () => new Map((await repo.getOuraDailyDerived(USER, days[0], today)).map(r => [r.day, r.sleepScore]))
+  const stored = async () => new Map((await repo.getOuraDailyDerived(USER, shiftDateStr(today, -70), today)).map(r => [r.day, r.sleepScore]))
   const figures = async () => new Map((await pool.query(
     `SELECT date::text AS date, overnight_hrv_ms::float AS ours FROM sleep_sessions WHERE user_id = $1 ORDER BY date`, [USER])).rows.map(r => [r.date, r.ours]))
 
@@ -171,8 +173,24 @@ describe.skipIf(!canRun)('releasing our overnight HRV onto a database 1.557.0 le
     await sync([today])
     expect([...(await figures()).values()]).toEqual(days.map(median))
     await expectWithinBounds(after)
-    for (const d of [...past.slice(-2), today]) expect((await stored()).get(d), d).toBe((await bounds(d)).onOurs)
+    // Today had no score before the failure; the two nights the failed pass left alone keep theirs.
+    expect((await stored()).get(today)).toBe((await bounds(today)).onOurs)
+    for (const d of past) expect((await stored()).get(d), d).toBe(before.get(d))
   })
+
+  it.each([14, 60])('a first fill that fails on a %i-day pass rewrites no finished day once it succeeds', async passDays => {
+    const history = Array.from({ length: 60 }, (_, i) => shiftDateStr(today, i - 60))
+    await asOldServer(history)
+    const before = await stored()
+    fault.noFill = true
+    await sync(history.slice(-passDays))
+    fault.noFill = false
+    await sync([today])
+    const after = await stored()
+    expect(after.get(today)).toBe((await bounds(today)).onOurs)
+    after.delete(today)
+    expect(after).toEqual(before)
+  }, 30_000)
 
   it('a failed fill keeps the figures a filled person holds and empties only a stale one', async () => {
     await asOldServer(past)

@@ -89,7 +89,7 @@ import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
 import { overnightRecoveryHours, recoveryContributors } from './slices/readiness-signals'
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
-import { withNightRescore, partialNightRescore, scoreNightForDate } from '@/lib/health/rescore-nights'
+import { withNightRescore, partialNightRescore, scoreNightForDate, RESCORE_WINDOW_DAYS } from '@/lib/health/rescore-nights'
 import { fillMissingOvernightHrv } from './overnight-hrv-backfill'
 import { SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
@@ -9564,7 +9564,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * #3376: the series-or-average choice is the generic `chooseNightHrv`, and the row is marked with the
    * method it took (`stampNightHrvMethod`), so a normal can tell the two rulers apart.
    */
-  // #3374: the caller holds the person's `oura-sleep-write` lock (`withNightRescore`).
+  // #3374: the person's `oura-sleep-write` lock is held whenever a re-score target is given
+  // (`withNightRescore`), which every production caller gives.
   async fillOvernightHrv(userId: string) {
     let tz: string
     try {
@@ -9605,6 +9606,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const values: { date: string; hrvMs?: number; restingHeartRate?: number }[] = []
     const methods: { date: string; method: NightHrvMethod }[] = []
     let cleared = 0
+    const today = todayInTz(tz)
     for (const date of dates) {
       const m = main.get(date)
       const hrv = chooseNightHrv(m?.overnightHrvMs, m?.averageHrvMs)
@@ -9612,9 +9614,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (hrv) methods.push({ date, method: hrv.method })
       // #3374: on the night's own row only the series figure; the source's average is already beside it.
       // After a failed fill (`overnightHrv: false`) nothing new is stored, and a night left without its
-      // figure is owed a score once a fill restores it.
-      await oura.setOvernightHrv(this.db, userId, date, m ?? null, opts.overnightHrv === false)
-      if (opts.overnightHrv === false && m?.overnightHrvMs != null) await oura.markOvernightHrvOwed(this.db, userId, date, m.sleepSessionId)
+      // figure may be owed a score once a fill restores it, inside the night re-score's window only.
+      const emptied = await oura.setOvernightHrv(this.db, userId, date, m ?? null, opts.overnightHrv === false)
+      if (opts.overnightHrv === false && m?.overnightHrvMs != null && date >= shiftDateStr(today, -RESCORE_WINDOW_DAYS) && date <= today) {
+        await oura.markOvernightHrvOwed(this.db, userId, date, m.sleepSessionId, emptied > 0)
+      }
       const restingHeartRate = m?.lowestHeartRate ?? null
       if (hrvMs != null || restingHeartRate != null) {
         values.push({ date, ...(hrvMs != null ? { hrvMs } : {}), ...(restingHeartRate != null ? { restingHeartRate } : {}) })
