@@ -50,8 +50,9 @@ restore_and_check() {
   local dump="$1" scratch="$2" expected_migrations="${3:-}"
   local dump_tables
   require_empty_db "$scratch" "The scratch database" || return 1
-  # A table appears twice in the list, as `TABLE` (its definition) and `TABLE DATA` (its rows).
-  dump_tables="$("$PG_RESTORE" --list "$dump" | awk '$4 == "TABLE" && $5 != "DATA"' | wc -l)"
+  # A table appears twice in the list, as `TABLE` (its definition) and `TABLE DATA` (its rows), and a
+  # partition a third time, as `TABLE ATTACH`.
+  dump_tables="$("$PG_RESTORE" --list "$dump" | awk '$4 == "TABLE" && $5 != "DATA" && $5 != "ATTACH"' | wc -l)"
   if ! "$PG_RESTORE" --no-owner --no-privileges --exit-on-error --dbname="$scratch" "$dump" \
       2> "$WORK/restore.log"; then
     echo "::error::The dump did not restore into an empty database, so it is not a usable backup."
@@ -62,7 +63,7 @@ restore_and_check() {
   CHECK_MIGRATIONS="$("$PSQL" "$scratch" -XAtc 'select count(*) from schema_migrations')"
   CHECK_ROWS="$("$PSQL" "$scratch" -XAtc "
     select coalesce(sum((xpath('/row/n/text()',
-             query_to_xml(format('select count(*) as n from %I.%I', schemaname, tablename), false, true, '')
+             query_to_xml(format('select count(*) as n from only %I.%I', schemaname, tablename), false, true, '')
            ))[1]::text::bigint), 0)
     from pg_tables where schemaname not in ('pg_catalog', 'information_schema')")"
 

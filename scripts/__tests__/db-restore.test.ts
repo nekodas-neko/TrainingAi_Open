@@ -99,6 +99,9 @@ const OLD_SCHEMA = `
   create view recent_workouts as select * from workouts where id > 10;
   alter table workouts owner to ${OWNER};
   create schema claude_ro;
+  create table readings (day int not null, value int) partition by range (day);
+  create table readings_low partition of readings for values from (0) to (100);
+  insert into readings values (1, 10), (2, 20);
   create view claude_ro.users as select id from public.users;
   grant usage on schema claude_ro to ${READER};
   grant select on all tables in schema claude_ro to ${READER};
@@ -117,6 +120,9 @@ const NEWER = `
   create extension citext;
   create schema newer_schema;
   create table newer_schema.things (user_id int references public.users);
+  create table readings_high partition of readings for values from (100) to (200);
+  create table newer_events (day int, user_id int references public.users) partition by range (day);
+  create table newer_events_low partition of newer_events for values from (0) to (100);
   create publication dbr_newer for table users;
   select lo_from_bytea(0, 'newer');
   grant select on users to ${READER};
