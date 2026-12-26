@@ -1792,7 +1792,13 @@ export interface WorkoutRepository {
   /** #2859: tombstones Cloud sleep periods Oura reports deleted. Never a manual or ring night. */
   tombstoneOuraCloudSleep(userId: string, ouraIds: string[], opts?: { keepPeriodType?: boolean }): Promise<number>
   /** #3080: sets each touched day's HRV and resting HR from its main Oura period, or clears Oura's. */
-  syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }): Promise<{ written: number; cleared: number }>
+  /** `overnightHrv: false` (#3374) stores no new overnight figure on the touched days: a figure that still
+   *  matches its series stays, a stale one goes, and a recent day left without one may be owed a Sleep Score (`markOvernightHrvOwed`). */
+  syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }, opts?: { overnightHrv?: boolean }): Promise<{ written: number; cleared: number }>
+  /** #3374: stores our overnight HRV for every past night that has a series and none yet, before a sync
+   *  writes or scores a night, then scores the days an earlier failure left owed. The caller holds
+   *  `withOuraSleepWriteLock`. False when the fill failed: the sync then stores no new figure. */
+  fillOvernightHrv(userId: string): Promise<boolean>
   /** #3099: wake dates that hold a tombstoned Oura Cloud night (a night window in `tz`, never a nap). */
   listDeletedOuraCloudSleepDates(userId: string, from: string, to: string, tz: string): Promise<string[]>
   /** #3079: runs `run` as the only Oura sleep write (and its night re-score) for this user, across

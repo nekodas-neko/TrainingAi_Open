@@ -263,6 +263,7 @@ function makeIngestFor(today: string, opts: { omit?: string[]; scored?: string[]
       return { written: rows.length, skippedOverlap: 0 }
     }),
     tombstoneOuraCloudSleep: vi.fn(async () => 0),
+    fillOvernightHrv: async () => true,
     syncOuraMainSleepBodyMetrics: vi.fn(async () => {}),
     upsertOuraWorkouts: vi.fn(async () => 0),
     upsertOuraCloudDaily: vi.fn(async (_u: string, rows: { date: string; readinessContributors?: Record<string, number | null> | null }[]) => {

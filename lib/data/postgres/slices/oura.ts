@@ -15,6 +15,7 @@ import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr } from '@trainingai/s
 import { shouldPrune } from '../retention-throttle'
 import { errorLog } from '@trainingai/shared/logger'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
+import { pickMainSleepRows, mainWindowOf } from '../sleep-session-rows'
 import { collapseOnConflict, keepLatestNonNull } from '../collapse-conflicts'
 import { bodyCompSnapshot } from '@trainingai/shared/health/body-composition'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
@@ -654,6 +655,8 @@ export async function upsertOuraSleep(
       ...OURA_SLEEP_SOURCE_COLS.map(c => [c.prop, c.col] as [string, string]),
     ]
     const out: Record<string, SQL> = { ...set }
+    // #3374: ours is computed after the write, never sent with it, so a revived row starts without one.
+    out.overnightHrvMs = sql.raw(`CASE WHEN sleep_sessions.deleted_at IS NOT NULL THEN NULL ELSE sleep_sessions.overnight_hrv_ms END`)
     for (const [prop, col] of fresh) {
       out[prop] = sql`CASE WHEN ${cond} THEN ${sql.raw(`EXCLUDED.${col}`)} ELSE ${set[prop]} END`
     }
@@ -894,6 +897,8 @@ export async function settleNights<T extends { sleepStart: Date; sleepEnd: Date;
 
 /** A day's main Oura Cloud period, as `body_metrics` reads it (#3080). */
 export interface MainSleepPeriod {
+  /** The `sleep_sessions` row this period is, where our overnight figure is stored (#3374). */
+  sleepSessionId: string
   date: string
   /** Oura's own per-night average, as stored on `sleep_sessions`. Kept beside ours, not used for the night. */
   averageHrvMs: number | null
@@ -920,31 +925,70 @@ export async function getOuraMainSleepPeriods(
 ): Promise<MainSleepPeriod[]> {
   if (dates.length === 0) return []
   const rows = await db.execute<{
-    date: string; sleep_type: string; sleep_start: Date; sleep_end: Date; duration_hours: number | null
+    id: string; date: string; sleep_type: string; sleep_start: Date; sleep_end: Date; duration_hours: number | null
     average_hrv_ms: number | null; lowest_heart_rate: number | null; hrv_series: s.OuraSampleSeries | null
     hr_series: s.OuraSampleSeries | null; sleep_phase_30_sec: string | null; bedtime_start: Date | null
   }>(sql`
-    SELECT s.date::text AS date, p.sleep_type, s.sleep_start, s.sleep_end, s.duration_hours, s.average_hrv_ms, s.lowest_heart_rate,
+    SELECT s.id, s.date::text AS date, p.sleep_type, s.sleep_start, s.sleep_end, s.duration_hours, s.average_hrv_ms, s.lowest_heart_rate,
            p.hrv AS hrv_series, p.heart_rate AS hr_series, p.sleep_phase_30_sec, p.bedtime_start
       FROM sleep_sessions s
       JOIN oura_cloud_sleep_periods p ON p.user_id = s.user_id AND p.oura_id = s.oura_id
      WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry
        AND s.date IN (${sql.join(dates.map(d => sql`${d}::date`), sql`, `)})
-       AND p.sleep_type IN ('long_sleep', 'sleep')
-     ORDER BY s.date, (p.sleep_type = 'long_sleep') DESC, s.duration_hours DESC NULLS LAST, s.sleep_start`)
-  const out = new Map<string, MainSleepPeriod>()
-  for (const r of rows.rows) {
-    if (out.has(r.date)) continue
-    const window = { sleepStart: new Date(r.sleep_start), sleepEnd: new Date(r.sleep_end), durationHours: r.duration_hours }
-    if (r.sleep_type !== 'long_sleep' && !isNightWindow(window, tz)) continue
-    out.set(r.date, {
-      date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
-      overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
-      overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, window),
-      sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
-    })
-  }
-  return [...out.values()]
+       AND p.sleep_type IN ('long_sleep', 'sleep')`)
+  return pickMainSleepRows(rows.rows, tz).map(r => ({
+    sleepSessionId: r.id, date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
+    overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
+    overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, mainWindowOf(r)),
+    sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
+  }))
+}
+
+/**
+ * #3374. Stores a wake date's overnight HRV on its main period's row and empties every other row of
+ * that date, so a delete, a retype or a revision to no usable series leaves nothing behind. Generic:
+ * the caller says which row and which figure. `updated_at` is left alone, as no device holds the column.
+ */
+export async function setOvernightHrv(
+  db: Db, userId: string, date: string, main: { sleepSessionId: string; overnightHrvMs: number | null } | null,
+  /** Stores nothing new: the main row keeps a figure that already equals `overnightHrvMs`, every other figure goes. */
+  keepOnly = false,
+  /** How many rows changed; with `keepOnly`, how many figures were emptied. */
+): Promise<number> {
+  const ms = sql`${main?.overnightHrvMs ?? null}::double precision`
+  const next = sql`CASE WHEN id = ${main?.sleepSessionId ?? null}::uuid ${keepOnly ? sql`AND overnight_hrv_ms = ${ms}` : sql``} THEN ${ms} END`
+  const changed = await db.execute(sql`
+    UPDATE sleep_sessions SET overnight_hrv_ms = ${next}
+     WHERE user_id = ${userId} AND date = ${date}::date AND overnight_hrv_ms IS DISTINCT FROM ${next}`)
+  return changed.rowCount ?? 0
+}
+
+/**
+ * #3374. The `model_versions` key saying a day was scored while a failed fill had left its night
+ * without our figure: `'owed'` until a later fill restores it and scores the day again.
+ */
+export const SLEEP_HRV_OWED_KEY = 'sleep_hrv'
+
+/**
+ * #3374. Marks a day owed where its main night holds no figure though its series gives one, and the
+ * failed pass took the figure away (`emptied`) or the day has no stored Sleep Score yet. A day scored
+ * on the average that the pass left alone stays as it is, as after a fill that worked.
+ */
+export async function markOvernightHrvOwed(
+  db: Db, userId: string, date: string, sleepSessionId: string, emptied: boolean,
+): Promise<void> {
+  const held = await db.execute<{ ms: number | null }>(sql`
+    SELECT overnight_hrv_ms AS ms FROM sleep_sessions WHERE id = ${sleepSessionId}::uuid AND user_id = ${userId} AND deleted_at IS NULL`)
+  if (held.rows.length === 0 || held.rows[0].ms != null) return
+  if (!emptied && (await getOuraDailyDerived(db, userId, date, date))[0]?.sleepScore != null) return
+  await upsertOuraDailyDerived(db, userId, date, { modelVersions: { [SLEEP_HRV_OWED_KEY]: 'owed' } })
+}
+
+export async function getOvernightHrvOwedDays(db: Db, userId: string): Promise<string[]> {
+  const rows = await db.execute<{ day: string }>(sql`
+    SELECT day::text AS day FROM oura_daily_derived
+     WHERE user_id = ${userId} AND model_versions->>${SLEEP_HRV_OWED_KEY}::text = 'owed' ORDER BY day`)
+  return rows.rows.map(r => r.day)
 }
 
 /** #3080. The wake dates of the Oura Cloud sleep rows holding these ids, live or tombstoned. */

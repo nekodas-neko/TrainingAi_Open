@@ -62,7 +62,7 @@ export async function refreshStillRhrAfterHeartRate(
 export type OuraBatteryStore = Pick<WorkoutRepository, 'getLatestOuraCloudBatteryAt' | 'insertOuraCloudBatteryReadings'>
 
 export type OuraCloudWriter = Pick<WorkoutRepository,
-  'upsertOuraDaily' | 'upsertBodyMetrics' | 'upsertOuraCloudSleep' | 'tombstoneOuraCloudSleep' | 'syncOuraMainSleepBodyMetrics' |
+  'upsertOuraDaily' | 'upsertBodyMetrics' | 'upsertOuraCloudSleep' | 'tombstoneOuraCloudSleep' | 'syncOuraMainSleepBodyMetrics' | 'fillOvernightHrv' |
   'upsertOuraWorkouts' | 'tombstoneOuraWorkouts' | 'tombstoneOuraWorkoutsAbsent' | 'upsertOuraCloudHeartrate' |
   'upsertOuraCloudSleepPeriods' | 'upsertOuraCloudDaily' | 'upsertOuraSessions' | 'tombstoneOuraSessions' | 'tombstoneOuraSessionsAbsent'>
 
@@ -180,6 +180,10 @@ async function writeHeld(
   // its main period once every period is in. All of it inside the window, so the re-score sees it.
   const touchesSleep = writes.sleep.length > 0 || writes.deletedSleepIds.length > 0 ||
     writes.retypedSleepIds.length > 0 || writes.sleepPeriods.length > 0
+  // #3374: before any night is written or scored, the person's past nights get our figure, so none is
+  // judged against a normal only partly ours. Only a sleep write does this or waits for the sleep lock.
+  let overnightHrv = true
+  const fill = touchesSleep ? async () => { overnightHrv = await writer.fillOvernightHrv(userId) } : undefined
   const { sleep, sleepTombstoned, sleepPeriods } = await withNightRescore(touchesSleep ? rescore : undefined, userId, async () => {
     const sleepPeriods = await writer.upsertOuraCloudSleepPeriods(userId, writes.sleepPeriods)
     const sleep = writes.sleep.length > 0 ? await writer.upsertOuraCloudSleep(userId, writes.sleep) : { written: 0, skippedOverlap: 0 }
@@ -189,10 +193,10 @@ async function writeHeld(
       await writer.syncOuraMainSleepBodyMetrics(userId, {
         days: [...writes.sleep.map(r => r.date), ...writes.sleepPeriods.map(p => p.day)],
         ouraIds: [...writes.deletedSleepIds, ...writes.retypedSleepIds],
-      })
+      }, { overnightHrv })
     }
     return { sleep, sleepTombstoned, sleepPeriods }
-  })
+  }, undefined, fill)
   // After the night's own re-score, so a batch carrying both scores the day on both.
   if (rescore) await rescoreReadinessDocuments(rescore, userId, readinessDays, temperatureArrived, priorReadiness)
   // #3080: a period a higher-ranked night keeps out is reported, counts only, never silent.

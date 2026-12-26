@@ -94,6 +94,8 @@ export interface NightWatch {
   today: string
   /** Wake date → fingerprint of that date's canonical night, before the write. */
   before: Map<string, string>
+  /** #3374: wake date → our overnight HRV on that night, before the write. */
+  beforeOvernightHrv: Map<string, number>
   /** Wake dates that held a tombstoned Oura Cloud night (never a nap) before the write. */
   hadDeletedOuraNight: Set<string>
 }
@@ -113,11 +115,12 @@ export interface RescoreOutcome {
 /**
  * Every value that can change a night's score, in a stable order. Row ids and write stamps are not,
  * and neither is Oura's own sleep score, which is never ours (#3000) and which Oura re-scores without
- * changing the night.
+ * changing the night. Our overnight HRV is left out too (#3374): only the Sleep Score reads it, so a
+ * change to it alone re-scores that and leaves readiness and the battery anchor as they were.
  */
 function fingerprint(night: object): string {
   const entries = Object.entries(night)
-    .filter(([k]) => !/^(id|userId|updatedAt|createdAt|syncedAt|sleepScore)$/.test(k))
+    .filter(([k]) => !/^(id|userId|updatedAt|createdAt|syncedAt|sleepScore|overnightHrvMs)$/.test(k))
     .map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v] as const)
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify(entries)
@@ -168,6 +171,17 @@ export function nightFingerprints(sessions: readonly SleepSession[], tz: string,
   return out
 }
 
+/** #3374: wake date → our overnight HRV on its canonical night, for dates in `[from, to]` that have one. */
+export function nightOvernightHrv(sessions: readonly SleepSession[], tz: string, from: string, to: string): Map<string, number> {
+  const nights = nightSessions(sessions.filter(s => s.date >= shiftDateStr(from, -1) && s.date <= to), tz)
+  const out = new Map<string, number>()
+  for (const date of new Set(nights.map(n => n.date))) {
+    const ms = date >= from && date <= to ? canonicalNightForDate(nights, date, tz)?.overnightHrvMs : null
+    if (ms != null) out.set(date, ms)
+  }
+  return out
+}
+
 /** Dates whose night appeared, went, or changed between the two sides, oldest first. */
 export function changedNightDates(before: Map<string, string>, after: Map<string, string>): string[] {
   const dates = new Set([...before.keys(), ...after.keys()])
@@ -194,7 +208,10 @@ export async function watchNights(repo: NightRescoreRepo, userId: string): Promi
     repo.listSleepSessions(userId, shiftDateStr(from, -1), today),
     repo.listDeletedOuraCloudSleepDates(userId, from, today, tz),
   ])
-  return { userId, tz, today, before: nightFingerprints(sessions, tz, from, today), hadDeletedOuraNight: new Set(ouraDates) }
+  return {
+    userId, tz, today, before: nightFingerprints(sessions, tz, from, today),
+    beforeOvernightHrv: nightOvernightHrv(sessions, tz, from, today), hadDeletedOuraNight: new Set(ouraDates),
+  }
 }
 
 /**
@@ -324,6 +341,20 @@ export async function rescoreChangedNights(
   const after = nightFingerprints(sessions, tz, from, today)
   const changed = [...new Set([...changedNightDates(watch.before, after), ...ownerDates, ...owedDays.map(([d]) => d)])].sort()
   const out: RescoreOutcome = { changed, sleepRescored: [], sleepCleared: [], readinessCleared: [], readinessScored: [], readinessMarked: [], batteryReleased: [] }
+  // #3374: dates where only our overnight HRV moved owe a Sleep Score and nothing else. With the lookup
+  // lost they keep their stored score until the night changes again (a read never stores a finished
+  // day), rather than being owed a readiness pass they never asked for.
+  const afterHrv = nightOvernightHrv(sessions, tz, from, today)
+  const sleepOnly = switchDayLost ? [] : [...after.keys()]
+    .filter(d => !changed.includes(d) && watch.beforeOvernightHrv.get(d) !== afterHrv.get(d)).sort()
+  for (const day of sleepOnly) {
+    const scored = scoreNightForDate(sessions, day, tz)
+    if (!scored) continue
+    await repo.upsertOuraDailyDerived(userId, day, {
+      sleepScore: scored.score, sleepContributors: scored.contributors, modelVersions: { sleep: scored.modelVersion },
+    })
+    out.sleepRescored.push(day)
+  }
   if (changed.length === 0) return out
   // What this pass would ask of each day, kept for the next pass if the Sleep Score is withheld below.
   const asked = (day: string): OwedNight => ({
@@ -528,10 +559,16 @@ export async function withNightRescore<T>(
   target: NightRescoreTarget | undefined, userId: string, write: () => Promise<T>,
   /** Wake dates the write changed by the owner's own hand, from its result: re-scored outside the window too. */
   ownerChanged?: (result: T) => string[],
+  /** #3374: run under the same lock before the nights are read, so what it changes re-scores nothing. */
+  beforeWatch?: () => Promise<void>,
 ): Promise<T> {
-  if (!target) return write()
+  if (!target) {
+    await beforeWatch?.()
+    return write()
+  }
   const { repo, scoring } = unpackRescoreTarget(target)
   return repo.withOuraSleepWriteLock(userId, async () => {
+    await beforeWatch?.()
     let watch: NightWatch | null = null
     try {
       watch = await watchNights(repo, userId)

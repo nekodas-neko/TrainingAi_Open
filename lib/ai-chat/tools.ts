@@ -168,7 +168,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           // Nights, not rows (Q-76): the model reads this as one row per night, so a same-day nap
           // arrives as a second "night" with a 0.1 h duration and its own efficiency.
           // #4254: `overnightHrvMs` is the night's `body_metrics.hrv_ms`, the number the HRV card
-          // shows, not Oura's average off the sleep row.
+          // shows, not Oura's average off the sleep row. It is not `SleepSession.overnightHrvMs`, the
+          // series column the Sleep Score reads (#3374), which is empty where there was no series.
           sleepSessions: nightSessions(sleep, tz).map(s => ({
             date: s.date, durationHours: s.durationHours ?? null, efficiencyPct: s.efficiency ?? null,
             overnightHrvMs: metrics.find(m => m.date === s.date)?.hrvMs ?? null, lowestHrBpm: s.lowestHeartRate ?? null,

@@ -11,6 +11,7 @@ import { sleepFeelLabel } from '@trainingai/shared/health/sleep-feel-calibration
 import { nightSessions, canonicalNightsByDate } from '@trainingai/shared/health/sleep-night'
 import { ouraDailyWear, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 import { buildSleepAudit } from './sleep'
+import { onSourceAverageHrv } from '../sleep-score'
 import { buildReadinessAudit } from './readiness'
 import { buildActivityAudit } from './activity'
 import { buildHeartRateAudit } from './heart-rate'
@@ -211,9 +212,15 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDeg
     ?? null
 
   const nightsAll = nightSessions(sleepSessions, tz)
+  // #3374: readiness takes the Sleep Score on the source's average HRV, as the live payload does.
+  const readinessSleepScore = sleep
+    ? buildSleepAudit({ date, tz, sleepSessions: onSourceAverageHrv(sleepSessions), derived: derivedForDay }).score
+    : null
   safe('Readiness', () => buildReadinessAudit({
     date, summary, priorSummary,
-    sleepScore: sleep?.score ?? null,
+    sleepScore: readinessSleepScore,
+    ...(sleep && readinessSleepScore !== sleep.score
+      ? { sleepScoreSource: "computeSleepScore on the source's average HRV, so it differs from the Sleep pillar (#3374)" } : {}),
     activityScore: prevCompletedDayActivity,
     ouraDaily: ouraToday,
     derived: derivedForDay,

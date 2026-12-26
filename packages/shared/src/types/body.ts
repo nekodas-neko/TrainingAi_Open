@@ -233,6 +233,13 @@ export interface SleepSession {
   efficiency?: number | null         // 0-100 %
   onsetLatencySec?: number | null    // seconds to fall asleep
   averageHrvMs?: number | null       // rMSSD during sleep (ms)
+  /**
+   * #3374 — OUR overnight HRV (the median of the source's series), beside the source's `averageHrvMs`,
+   * never in place of it. Set on the night's main period only; null where there was no usable series.
+   * The Sleep Score reads it first (`sleepNightHrv`). `/api/sleep-sessions` and the Coach tool send a
+   * field of the same name that is `body_metrics.hrv_ms` instead.
+   */
+  overnightHrvMs?: number | null
   avgHeartRate?: number | null       // bpm
   lowestHeartRate?: number | null    // bpm (proxy for resting HR)
   restlessPeriods?: number | null

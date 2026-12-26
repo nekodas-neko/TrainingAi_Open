@@ -19,6 +19,7 @@ import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites, lockRenameAccounts } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
 import { withUserLock } from './user-lock'
+import { cloudNightShape, cloudNightRecording, toSleepSessions } from './sleep-session-rows'
 import { withBoundedLockWait, lockLiftWrites, lockAccountRow, lockAccountThenWorkout } from '../../coach/lock-wait'
 import { estWorkoutKcal, plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy'
@@ -51,7 +52,6 @@ import { classifyClockRegression, resolveDsToMs, resolveMsToDs, dsToMs, msToDs, 
 import { spo2PctFromR } from '@/lib/oura-ble/spo2'
 import { numericField as numArr } from '@trainingai/shared/health/night-vitals'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
-import { fillMissingNightSources } from '@trainingai/shared/health/per-device-normal'
 import { readSwitchDay } from '@trainingai/shared/health/switch-day-read'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
 import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readiness'
@@ -83,17 +83,15 @@ import {
   WATER_ML_MAX,
 } from '@trainingai/shared/validation/body-metrics'
 import { sleepImplausibleReason, oneRmImplausible, MAX_PLAUSIBLE_ONE_RM_KG } from '@trainingai/shared/validation/plausibility'
-import { preferDeviceNights } from '@trainingai/shared/health/sleep-night'
-import { sleepShapeFromHypnogram } from '@trainingai/shared/health/oura-sleep-detail'
-import { restlessnessFromMovement } from '@trainingai/shared/health/sleep-recording'
 import { perMinuteMovementSeries } from './slices/movement-series'
 import { sourceActivitySessions } from './slices/activity-sessions'
 import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
 import { overnightRecoveryHours, recoveryContributors } from './slices/readiness-signals'
-import { ouraMovementSeries, ouraRecordingIncomplete, ouraAlgorithmVersion } from '@/lib/oura/cloud/sleep-recording-map'
 import { parseManualNight, isManualSleepRemoval, ManualSleepRemovePayloadSchema } from '@trainingai/shared/health/manual-sleep'
 import { PartialNightPayloadSchema } from '@trainingai/shared/health/partial-night'
-import { withNightRescore, partialNightRescore } from '@/lib/health/rescore-nights'
+import { withNightRescore, partialNightRescore, scoreNightForDate, RESCORE_WINDOW_DAYS } from '@/lib/health/rescore-nights'
+import { fillMissingOvernightHrv } from './overnight-hrv-backfill'
+import { SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { ActivityLogBody, activityClashMessage, deriveEndTime, sameActivity } from '@trainingai/shared/validation/activity-log'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
@@ -363,36 +361,6 @@ async function renameSessionExercises(tx: SqlTx, oldName: string, newName: strin
 // volume/intensity figures by the same factor. The per-exercise personal
 // record is then recomputed as the max estimated1rm across both the
 // (rescaled) in-range logs and the untouched out-of-range logs.
-/**
- * #3075 stage 3. The real onset, final wake and awakenings of an Oura Cloud row, from its period's
- * 30-second hypnogram. Nothing for a row with no usable hypnogram (a ring, manual or Health Connect
- * row joins no period), so those rows are exactly what they were; `sleepStart` and `sleepEnd` stay the bed window.
- */
-function cloudNightShape(r: { sleepPhase30Sec: string | null; bedtimeStart: Date | null }): { onsetAt?: Date; finalWakeAt?: Date; computedAwakenings?: number } {
-  const shape = sleepShapeFromHypnogram(r.sleepPhase30Sec, r.bedtimeStart)
-  return shape ? { onsetAt: shape.sleepOnset, finalWakeAt: shape.finalWake, computedAwakenings: shape.awakenings } : {}
-}
-
-/**
- * #3075 stages 4 and 5. The Oura connector's part: map the period's movement series, low-battery flag
- * and algorithm version into the generic night fields (`lib/oura/cloud/sleep-recording-map.ts`), and
- * count restlessness inside the sleep window (`window`: onset to final wake where the hypnogram gives
- * them, else the bed window). Each field is added only when the period gave one, so a ring, manual or
- * Health Connect row, which joins no period, is exactly what it was.
- */
-function cloudNightRecording(
-  r: { movement30Sec: string | null; bedtimeStart: Date | null; lowBatteryAlert: boolean | null; sleepAlgorithmVersion: string | null },
-  window: { from: Date; to: Date },
-) {
-  const restless = restlessnessFromMovement(ouraMovementSeries(r.movement30Sec, r.bedtimeStart), window)
-  const version = ouraAlgorithmVersion(r.sleepAlgorithmVersion)
-  return {
-    ...(restless ? { restlessMin: restless.restlessMin, movementMeasuredMin: restless.measuredMin } : {}),
-    ...(ouraRecordingIncomplete(r.lowBatteryAlert) ? { recordingIncomplete: true } : {}),
-    ...(version != null ? { sourceAlgorithmVersion: version } : {}),
-  }
-}
-
 function computeLbsToKgFix(
   exerciseNames: string[],
   allLogs: LbsToKgLogRow[],
@@ -4386,50 +4354,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // stores from the nights hears of it through `onSwitchDayUnread` and withholds.
     const { day: switchDay, ok: switchDayOk } = await readSwitchDay(this, userId)
     if (!switchDayOk) options?.onSwitchDayUnread?.()
-    const nightSources = (r: (typeof rows)[number]) => {
-      if (r.manualEntry) {
-        return { durationSource: 'manual', respiratoryRateSource: 'manual', hrvSource: 'manual', avgHeartRateSource: 'manual' }
-      }
-      return fillMissingNightSources(r.date, {
-        durationSource: r.sourceMap?.duration_hours ?? undefined,
-        respiratoryRateSource: r.sourceMap?.respiratory_rate ?? undefined,
-        hrvSource: r.sourceMap?.average_hrv_ms ?? undefined,
-        avgHeartRateSource: r.sourceMap?.avg_heart_rate ?? undefined,
-      }, switchDay)
-    }
-    return preferDeviceNights(rows).filter(r => r.date >= from && r.date <= to).map(r => {
-      const shape = cloudNightShape(r)
-      return {
-        id: r.id, userId: r.userId, date: r.date,
-        sleepStart:      r.sleepStart,
-        sleepEnd:        r.sleepEnd,
-        durationHours:   r.durationHours   ?? undefined,
-        deepSleepHours:  r.deepSleepHours  ?? undefined,
-        remSleepHours:   r.remSleepHours   ?? undefined,
-        lightSleepHours: r.lightSleepHours ?? undefined,
-        awakHours:       r.awakHours       ?? undefined,
-        createdAt:       r.createdAt,
-        ouraId:          r.ouraId          ?? null,
-        efficiency:      r.efficiency      ?? undefined,
-        onsetLatencySec: r.onsetLatencySec ?? undefined,
-        averageHrvMs:    r.averageHrvMs    ?? undefined,
-        avgHeartRate:    r.avgHeartRate    ?? undefined,
-        lowestHeartRate: r.lowestHeartRate ?? undefined,
-        restlessPeriods: r.restlessPeriods ?? undefined,
-        // `sleep_score` is not read (#3011): nothing of ours writes it, so a value there could only
-        // be Oura's sleep score, and Oura's scores are never ours (scoring doc, rule 5).
-        respiratoryRate: r.respiratoryRate ?? undefined,
-        sleepPhase5Min:  r.sleepPhase5Min  ?? undefined,
-        timeInBedHours:  r.timeInBedHours  ?? undefined,
-        manualSleepStart: r.manualSleepStart ?? null,
-        manualEntry:     r.manualEntry,
-        partialNightAt:  r.partialNightAt ?? null,
-        ...nightSources(r),
-        ouraSleepType:   r.ouraSleepType   ?? null,
-        ...shape,
-        ...cloudNightRecording(r, { from: shape.onsetAt ?? r.sleepStart, to: shape.finalWakeAt ?? r.sleepEnd }),
-      }
-    })
+    return toSleepSessions(rows, switchDay).filter(r => r.date >= from && r.date <= to)
   }
 
   /**
@@ -9633,10 +9558,47 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    * `sleep_sessions.average_hrv_ms` beside it. A period with no usable series keeps Oura's average
    * rather than losing the night. Resting HR is still Oura's (a later stage).
    *
+   * #3374: the series median is also stored on the main period's row (`overnight_hrv_ms`), which the
+   * Sleep Score reads. No usable series leaves it empty, and the score falls back to the average there.
+   *
    * #3376: the series-or-average choice is the generic `chooseNightHrv`, and the row is marked with the
    * method it took (`stampNightHrvMethod`), so a normal can tell the two rulers apart.
    */
-  async syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }) {
+  // #3374: the person's `oura-sleep-write` lock is held whenever a re-score target is given
+  // (`withNightRescore`), which every production caller gives.
+  async fillOvernightHrv(userId: string) {
+    let tz: string
+    try {
+      tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
+      await fillMissingOvernightHrv(this.db, userId, tz)
+    } catch (err) {
+      logError('[oura] could not fill the past nights\' overnight HRV; this sync stores none:', err)
+      return false
+    }
+    try {
+      await this.scoreOvernightHrvOwedDays(userId, tz)
+    } catch (err) {
+      logError('[oura] could not score the days a failed overnight HRV fill left owed:', err)
+    }
+    return true
+  }
+  /** #3374: scores again the days a failed fill left on the source's average. They stay owed until it works. */
+  private async scoreOvernightHrvOwedDays(userId: string, tz: string) {
+    const days = await oura.getOvernightHrvOwedDays(this.db, userId)
+    if (days.length === 0) return
+    let switchDayLost = false
+    const sessions = await this.listSleepSessions(userId, shiftDateStr(days[0], -SLEEP_SCORE_HISTORY_DAYS), days[days.length - 1],
+      { onSwitchDayUnread: () => { switchDayLost = true } })
+    if (switchDayLost) return
+    for (const day of days) {
+      const scored = scoreNightForDate(sessions, day, tz)
+      await this.upsertOuraDailyDerived(userId, day, {
+        ...(scored ? { sleepScore: scored.score, sleepContributors: scored.contributors } : {}),
+        modelVersions: { ...(scored ? { sleep: scored.modelVersion } : {}), [oura.SLEEP_HRV_OWED_KEY]: 'restored' },
+      })
+    }
+  }
+  async syncOuraMainSleepBodyMetrics(userId: string, touched: { days: string[]; ouraIds: string[] }, opts: { overnightHrv?: boolean } = {}) {
     const dates = [...new Set([...touched.days, ...await oura.getOuraCloudSleepDatesForIds(this.db, userId, touched.ouraIds)])].sort()
     if (dates.length === 0) return { written: 0, cleared: 0 }
     const tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
@@ -9644,11 +9606,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const values: { date: string; hrvMs?: number; restingHeartRate?: number }[] = []
     const methods: { date: string; method: NightHrvMethod }[] = []
     let cleared = 0
+    const today = todayInTz(tz)
     for (const date of dates) {
       const m = main.get(date)
       const hrv = chooseNightHrv(m?.overnightHrvMs, m?.averageHrvMs)
       const hrvMs = hrv?.hrvMs ?? null
       if (hrv) methods.push({ date, method: hrv.method })
+      // #3374: on the night's own row only the series figure; the source's average is already beside it.
+      // After a failed fill (`overnightHrv: false`) nothing new is stored, and a night left without its
+      // figure may be owed a score once a fill restores it, inside the night re-score's window only.
+      const emptied = await oura.setOvernightHrv(this.db, userId, date, m ?? null, opts.overnightHrv === false)
+      if (opts.overnightHrv === false && m?.overnightHrvMs != null && date >= shiftDateStr(today, -RESCORE_WINDOW_DAYS) && date <= today) {
+        await oura.markOvernightHrvOwed(this.db, userId, date, m.sleepSessionId, emptied > 0)
+      }
       const restingHeartRate = m?.lowestHeartRate ?? null
       if (hrvMs != null || restingHeartRate != null) {
         values.push({ date, ...(hrvMs != null ? { hrvMs } : {}), ...(restingHeartRate != null ? { restingHeartRate } : {}) })

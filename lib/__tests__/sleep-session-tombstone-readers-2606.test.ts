@@ -89,12 +89,21 @@ const ALLOWED: { file: string; marker: string; reason: string }[] = [
     reason: 'confirms the manual_sleep mutation, which is how a queued removal goes back to synced' },
   { file: 'lib/local-store/sqlite-backend.ts', marker: "UPDATE sleep_sessions SET sync_status='synced' WHERE date=?",
     reason: 'confirms a manual_bedtime flag by date; changes no value a reader sees' },
+  { file: 'lib/data/postgres/slices/oura.ts', marker: 'UPDATE sleep_sessions SET overnight_hrv_ms = ${next}',
+    reason: 'issue 3374: empties our overnight figure from every row of a date that is not its main period, removed rows included, so a revived row cannot bring an old figure back; it shows no night' },
+  { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'OR EXISTS (SELECT 1 FROM sleep_sessions s WHERE s.user_id = u.id AND s.overnight_hrv_ms IS NOT NULL)',
+    reason: 'issue 3374: which users hold a figure at all, removed rows included, so a stale one is found' },
+  { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'SELECT DISTINCT t.date::text AS date FROM sleep_sessions t',
+    reason: 'issue 3374: the dates to look at, removed rows included for the same reason; it shows no night' },
+  { file: 'lib/data/postgres/overnight-hrv-backfill.ts', marker: 'SELECT s.id, s.date::text AS date, s.overnight_hrv_ms AS ms FROM sleep_sessions s',
+    reason: 'issue 3374: finds rows holding a figure they should not, removed rows included; it reads only that column and shows no night' },
 ]
 
 /** Every module that touches sleep_sessions directly. Adding one means deciding which kind it is. */
 const MODULES = [
   'lib/achievements.ts',
   'lib/data/postgres/adapter.ts',
+  'lib/data/postgres/overnight-hrv-backfill.ts',
   'lib/data/postgres/slices/oura.ts',
   'lib/local-store/sqlite-backend.ts',
 ]
@@ -125,7 +134,8 @@ describe('every statement on sleep_sessions honours the removal tombstone, or sa
 
   it('the two shared reads every consumer goes through carry the predicate', () => {
     const adapter = readFileSync(join(root, 'lib/data/postgres/adapter.ts'), 'utf8')
-    const list = adapter.slice(adapter.indexOf('async listSleepSessions('), adapter.indexOf('return preferDeviceNights(rows)'))
+    const list = adapter.slice(adapter.indexOf('async listSleepSessions('), adapter.indexOf('return toSleepSessions(rows'))
+    expect(adapter).toContain('return toSleepSessions(rows')
     expect(list).toContain('isNull(s.sleepSessions.deletedAt)')
     const local = readFileSync(join(root, 'lib/local-store/sqlite-backend.ts'), 'utf8')
     const get = local.slice(local.indexOf('async getSleepSessions('), local.indexOf('return preferDeviceNights(rows.map'))
